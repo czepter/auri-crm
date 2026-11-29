@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
+import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import ProjectShell from '@/admin/components/crm/ProjectShell.vue'
@@ -9,6 +10,7 @@ import { toPayload, toRow } from '@/admin/lib/formFields'
 import GroupPhotoField from '@/portal/components/GroupPhotoField.vue'
 import Card from '@/ui/page/Card.vue'
 import { Button } from '@/ui/button'
+import { copyText } from '@/ui/copy-button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
@@ -40,6 +42,11 @@ function createFrom(template: string) {
 
 function share(id: string, shared: boolean) {
   router.post(`/frageboegen/${id}/freigeben`, { shared }, { preserveScroll: true })
+}
+
+async function copyLink(url: string) {
+  if (await copyText(url)) toast.success(t('quotes.copied'))
+  else toast.error(t('quotes.copyLinkFailed'))
 }
 
 function close(id: string, closed: boolean) {
@@ -260,6 +267,9 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                 @update:model-value="share(instance.id, $event)"
               />
               <Label variant="inline" :for="`share-${instance.id}`">{{ $t('formInstances.share') }}</Label>
+              <Button v-if="instance.shareUrl" class="ml-auto" type="button" variant="outline" @click="copyLink(instance.shareUrl)">
+                {{ $t('quotes.copyLink') }}
+              </Button>
             </div>
             <div class="mt-3 flex items-center gap-2.5">
               <Switch

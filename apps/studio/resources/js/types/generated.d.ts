@@ -289,6 +289,7 @@ updatedAt: string,
 sharedAt: string | null,
 closedAt: string | null,
 fields: App.Crm.Data.FormInstanceFieldData[],
+shareUrl: string | null,
 };
 export type FormInstanceFieldData = {
 id: string,

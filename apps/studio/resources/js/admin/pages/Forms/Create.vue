@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
+import { toast } from 'vue-sonner'
+import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import CreateSummary from '@/admin/components/CreateSummary.vue'
@@ -9,6 +11,7 @@ import ProjectTypeahead from '@/admin/components/crm/ProjectTypeahead.vue'
 import FormFieldsEditor from '@/admin/components/templates/FormFieldsEditor.vue'
 import { toPayload, toRow } from '@/admin/lib/formFields'
 import { Button } from '@/ui/button'
+import { copyText } from '@/ui/copy-button'
 import { Checkbox } from '@/ui/checkbox'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
@@ -22,6 +25,8 @@ const props = defineProps<{
   fieldTypes: { value: string; label: string }[]
   instance: App.Crm.Data.FormInstanceData | null
 }>()
+
+const { t } = useI18n()
 
 const project = ref(props.project)
 
@@ -58,6 +63,11 @@ function share(shared: boolean) {
   if (props.instance) {
     router.post(`/frageboegen/${props.instance.id}/freigeben`, { shared })
   }
+}
+
+async function copyLink(url: string) {
+  if (await copyText(url)) toast.success(t('quotes.copied'))
+  else toast.error(t('quotes.copyLinkFailed'))
 }
 
 const LONG = ['text', 'name_list', 'group_photos']
@@ -111,6 +121,9 @@ const LONG = ['text', 'name_list', 'group_photos']
               <div class="mt-4 flex items-center gap-2.5 pt-3.5 border-t border-rule">
                 <Switch id="form-share" :model-value="Boolean(instance.sharedAt)" @update:model-value="share" />
                 <Label variant="inline" for="form-share">{{ $t('formInstances.share') }}</Label>
+                <Button v-if="instance.shareUrl" class="ml-auto" type="button" variant="outline" @click="copyLink(instance.shareUrl)">
+                  {{ $t('quotes.copyLink') }}
+                </Button>
               </div>
             </Card>
 
