@@ -26,7 +26,7 @@ class FormInstanceController extends Controller
 {
     public function index(ClientCase $case): JsonResponse
     {
-        $instances = $case->formInstances()->with(['fields.currentAnswer', 'case'])->get();
+        $instances = $case->formInstances()->with('fields.currentAnswer')->get();
 
         return response()->json(['data' => $instances->map(FormInstanceData::fromModel(...))->all()]);
     }

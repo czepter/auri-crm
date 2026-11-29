@@ -83,14 +83,15 @@ watch(branding, applyAccent)
       "
     >
       <div class="mx-auto flex max-w-[var(--page)] items-center gap-6 px-6 py-4">
-        <Link
+        <component
+          :is="nav ? Link : 'span'"
           class="flex flex-none items-center gap-2.25 text-[15px] leading-none font-semibold tracking-[-0.012em] text-inherit no-underline"
-          href="/"
+          :href="nav ? '/' : undefined"
         >
           <img v-if="branding?.logoUrl" :src="branding.logoUrl" alt="" class="h-[18px] w-auto" />
           <i v-else class="size-[7px] flex-none rounded-full bg-action" />
           <span>{{ branding?.displayName }}</span>
-        </Link>
+        </component>
 
         <!-- The way back to the other bookings, named after the one you
              are in. A client who has only this one is shown nothing: a badge

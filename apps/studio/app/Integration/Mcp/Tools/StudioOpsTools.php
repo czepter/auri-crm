@@ -478,7 +478,7 @@ final class StudioOpsTools
                     'uploadedAt' => $schema->string(),
                 ])),
             ])),
-            'portalUrl' => $schema->string()->nullable()->description('Direct link for the client; null until the form is shared on a project visible in the portal.'),
+            'shareUrl' => $schema->string()->nullable()->description('Direct link for the client, no login needed; null until the form is shared.'),
         ]);
     }
 }
