@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Fragment, computed, reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import GroupPhotoField from '@/portal/components/GroupPhotoField.vue'
@@ -168,7 +168,7 @@ function errorFor(id: string) {
             <h2 class="font-serif text-[22px] leading-[1.2]">{{ field.label }}</h2>
             <p v-if="field.help" class="mt-1 whitespace-pre-line text-[12.5px] leading-[1.45] text-muted-foreground">{{ field.help }}</p>
           </div>
-          <component :is="field.help ? 'div' : Fragment" v-else-if="field.type === 'boolean'">
+          <div v-else-if="field.type === 'boolean'">
           <label
             class="flex cursor-pointer items-start gap-3.5 text-[14.5px] leading-[1.5] [&_[data-slot=checkbox]]:mt-0.5 [&_[data-slot=checkbox]]:size-[17px] [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
           >
@@ -180,7 +180,7 @@ function errorFor(id: string) {
             <span>{{ field.label }}</span>
           </label>
           <p v-if="field.help" :id="`${field.id}-help`" class="mt-1 pl-[31px] whitespace-pre-line text-[12.5px] leading-[1.45] text-muted-foreground">{{ field.help }}</p>
-          </component>
+          </div>
 
           <PortalField
             v-else
