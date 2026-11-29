@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 /**
  * E-02: a project's own questionnaire. Seeded from a FormTemplate
@@ -31,6 +32,15 @@ class FormInstance extends Model
     use HasPublicId;
 
     protected $fillable = ['case_id', 'name', 'source_template_name'];
+
+    protected $hidden = ['share_token'];
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $instance) {
+            $instance->share_token ??= Str::random(40);
+        });
+    }
 
     protected function casts(): array
     {

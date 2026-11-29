@@ -65,6 +65,19 @@ Route::middleware('portal.maintenance')->group(function () {
     Route::post('/angebot/{quote:share_token}/teilen/gesehen', [QuoteShareController::class, 'viewed'])
         ->middleware('throttle:30,1')->name('portal.quotes.share.viewed');
 
+    // Same credential shape as the quote link above, for a questionnaire the
+    // studio has shared (form_instances.shared_at).
+    Route::get('/fragebogen/{token}', [QuestionnaireController::class, 'showShared'])
+        ->name('portal.questionnaires.share.show');
+    Route::patch('/fragebogen/{token}', [QuestionnaireController::class, 'updateShared'])
+        ->name('portal.questionnaires.share.update');
+    Route::post('/fragebogen/{token}/datei', [QuestionnaireController::class, 'uploadShared'])
+        ->name('portal.questionnaires.share.upload');
+    Route::get('/fragebogen/{token}/datei/{file}', [QuestionnaireController::class, 'downloadShared'])
+        ->name('portal.questionnaires.share.file.download');
+    Route::delete('/fragebogen/{token}/datei/{file}', [QuestionnaireController::class, 'destroySharedFile'])
+        ->name('portal.questionnaires.share.file.destroy');
+
     Route::middleware('audience:portal')->group(function () {
         Route::post('/abmelden', [MagicLinkController::class, 'destroy'])->name('portal.logout');
 

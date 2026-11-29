@@ -20,6 +20,7 @@ type Field = App.Crm.Data.FormInstanceFieldData
 
 const props = defineProps<{
   contact: { name: string }
+  baseUrl: string
   project: { id: string; name: string }
   questionnaire: { id: string; name: string; closed: boolean; fields: Field[] }
 }>()
@@ -44,14 +45,14 @@ function upload(fieldId: string, event: Event) {
   if (!file) return
 
   router.post(
-    `/projekte/${props.project.id}/fragebogen/${props.questionnaire.id}/datei`,
+    `${props.baseUrl}/datei`,
     { field: fieldId, file },
     { preserveScroll: true, onFinish: () => (input.value = '') },
   )
 }
 
 function removeFile(fileId: string) {
-  router.delete(`/projekte/${props.project.id}/fragebogen/${props.questionnaire.id}/datei/${fileId}`, {
+  router.delete(`${props.baseUrl}/datei/${fileId}`, {
     preserveScroll: true,
   })
 }
@@ -94,7 +95,7 @@ function submit() {
   const open = pages.value.findIndex((_, index) => blocked(index))
   if (open !== -1) return goTo(open)
 
-  form.patch(`/projekte/${props.project.id}/fragebogen/${props.questionnaire.id}`, {
+  form.patch(props.baseUrl, {
     preserveScroll: true,
     onError: () => goTo(Math.max(0, pages.value.findIndex((page) => page.some((f) => serverError(f.id))))),
   })
@@ -151,7 +152,7 @@ function errorFor(id: string) {
               v-for="file in field.files"
               :key="file.id"
               class="underline underline-offset-2"
-              :href="`/projekte/${project.id}/fragebogen/${questionnaire.id}/datei/${file.id}`"
+              :href="`${baseUrl}/datei/${file.id}`"
             >{{ file.name }}</a>
           </dd>
           <dd v-else class="mt-1 whitespace-pre-line text-[14.5px] leading-[1.5]">{{ field.type === 'group_photos' ? shotNames(field) : field.currentAnswer || $t('portal.none') }}</dd>

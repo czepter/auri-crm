@@ -5,6 +5,7 @@ namespace App\Portal\Http\Controllers;
 use App\Crm\Actions\NotifyStudio;
 use App\Crm\Data\FormInstanceFieldData;
 use App\Crm\Enums\FormFieldType;
+use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\FormInstanceFile;
@@ -43,15 +44,25 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class QuestionnaireController extends Controller
 {
+    private const WITH = ['case', 'fields.currentAnswer', 'fields.files'];
+
     public function __construct(private readonly NotifyStudio $notifyStudio) {}
 
     public function show(string $case, string $questionnaire): Response
     {
-        $contact = auth('portal')->user();
-        $instance = $this->find($case, $questionnaire);
+        return $this->render($this->find($case, $questionnaire), auth('portal')->user(), "/projekte/{$case}/fragebogen/{$questionnaire}");
+    }
 
+    public function showShared(string $token): Response
+    {
+        return $this->render($this->findShared($token), null, "/fragebogen/{$token}");
+    }
+
+    private function render(FormInstance $instance, ?Contact $contact, string $baseUrl): Response
+    {
         return Inertia::render('Questionnaire', [
-            'contact' => ['name' => $contact->name],
+            'contact' => ['name' => $contact?->name ?? ''],
+            'baseUrl' => $baseUrl,
             'project' => ['id' => $instance->case->public_id, 'name' => $instance->case->name],
             'questionnaire' => [
                 'id' => $instance->public_id,
@@ -70,8 +81,16 @@ class QuestionnaireController extends Controller
      */
     public function update(Request $request, string $case, string $questionnaire): RedirectResponse
     {
-        $contact = auth('portal')->user();
-        $instance = $this->find($case, $questionnaire);
+        return $this->save($request, $this->find($case, $questionnaire), auth('portal')->user());
+    }
+
+    public function updateShared(Request $request, string $token): RedirectResponse
+    {
+        return $this->save($request, $this->findShared($token), null);
+    }
+
+    private function save(Request $request, FormInstance $instance, ?Contact $contact): RedirectResponse
+    {
         abort_if($instance->isClosed(), 403);
 
         $answers = $request->validate([
@@ -104,7 +123,7 @@ class QuestionnaireController extends Controller
         if ($changed > 0) {
             AuditLogger::record(
                 event: 'portal.questionnaire.answered',
-                context: ['contact' => $contact->public_id, 'fields' => $changed],
+                context: ['contact' => $contact?->public_id, 'fields' => $changed],
                 subject: $instance->public_id,
                 projectId: $instance->case_id,
             );
@@ -125,8 +144,16 @@ class QuestionnaireController extends Controller
      */
     public function download(string $case, string $questionnaire, string $file): StreamedResponse
     {
-        $instance = $this->find($case, $questionnaire);
+        return $this->send($this->find($case, $questionnaire), $file);
+    }
 
+    public function downloadShared(string $token, string $file): StreamedResponse
+    {
+        return $this->send($this->findShared($token), $file);
+    }
+
+    private function send(FormInstance $instance, string $file): StreamedResponse
+    {
         $found = FormInstanceFile::query()
             ->whereIn('form_instance_field_id', $instance->fields->pluck('id'))
             ->where('public_id', $file)
@@ -137,8 +164,16 @@ class QuestionnaireController extends Controller
 
     public function upload(Request $request, string $case, string $questionnaire): RedirectResponse
     {
-        $contact = auth('portal')->user();
-        $instance = $this->find($case, $questionnaire);
+        return $this->store($request, $this->find($case, $questionnaire), auth('portal')->user());
+    }
+
+    public function uploadShared(Request $request, string $token): RedirectResponse
+    {
+        return $this->store($request, $this->findShared($token), null);
+    }
+
+    private function store(Request $request, FormInstance $instance, ?Contact $contact): RedirectResponse
+    {
         abort_if($instance->isClosed(), 403);
 
         $field = $instance->fields
@@ -152,7 +187,7 @@ class QuestionnaireController extends Controller
 
         AuditLogger::record(
             event: 'portal.questionnaire.file_uploaded',
-            context: ['contact' => $contact->public_id, 'name' => $file->name],
+            context: ['contact' => $contact?->public_id, 'name' => $file->name],
             subject: $instance->public_id,
             projectId: $instance->case_id,
         );
@@ -165,8 +200,16 @@ class QuestionnaireController extends Controller
     /** Scoped through the questionnaire, so a file id from another booking is a 404 and not a delete. */
     public function destroyFile(string $case, string $questionnaire, string $file): RedirectResponse
     {
-        $contact = auth('portal')->user();
-        $instance = $this->find($case, $questionnaire);
+        return $this->remove($this->find($case, $questionnaire), auth('portal')->user(), $file);
+    }
+
+    public function destroySharedFile(string $token, string $file): RedirectResponse
+    {
+        return $this->remove($this->findShared($token), null, $file);
+    }
+
+    private function remove(FormInstance $instance, ?Contact $contact, string $file): RedirectResponse
+    {
         abort_if($instance->isClosed(), 403);
 
         $row = FormInstanceFile::query()
@@ -179,7 +222,7 @@ class QuestionnaireController extends Controller
 
         AuditLogger::record(
             event: 'portal.questionnaire.file_deleted',
-            context: ['contact' => $contact->public_id, 'name' => $name],
+            context: ['contact' => $contact?->public_id, 'name' => $name],
             subject: $instance->public_id,
             projectId: $instance->case_id,
         );
@@ -242,7 +285,16 @@ class QuestionnaireController extends Controller
             ->shared()
             ->where('case_id', $found->id)
             ->where('public_id', $questionnaire)
-            ->with(['case', 'fields.currentAnswer', 'fields.files'])
+            ->with(self::WITH)
+            ->firstOrFail();
+    }
+
+    private function findShared(string $token): FormInstance
+    {
+        return FormInstance::query()
+            ->shared()
+            ->where('share_token', $token)
+            ->with(self::WITH)
             ->firstOrFail();
     }
 }
