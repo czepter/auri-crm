@@ -193,7 +193,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
             >
               <template v-if="field.type === 'file'">
                 <div v-for="file in field.files" :key="file.id" class="flex items-center gap-2.5 text-ui leading-[1.35]">
-                  <span>{{ file.name }}</span>
+                  <a class="underline underline-offset-2" :href="`/fragebogen-dateien/${file.id}`">{{ file.name }}</a>
                   <Button v-if="header.canManageForms" variant="ghost" class="text-small" type="button" @click="removeFile(file.id)">
                     {{ $t('common.remove') }}
                   </Button>
