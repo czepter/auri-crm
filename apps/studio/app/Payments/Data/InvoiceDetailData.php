@@ -29,6 +29,9 @@ class InvoiceDetailData extends Data
         public int $gross,
         public string $vatRate,
         public array $events,
+        // Wie in InvoiceSent: config('portal.url') statt route(), die
+        // Portal-Route existiert im Admin-Prozess nicht.
+        public ?string $portalUrl,
     ) {}
 
     public static function fromModel(Invoice $invoice): self
@@ -63,6 +66,9 @@ class InvoiceDetailData extends Data
             gross: $figures->gross,
             vatRate: $figures->ratePercentage(),
             events: self::events($invoice),
+            portalUrl: $invoice->case?->portal_visible
+                ? config('portal.url')."/projekte/{$invoice->case->public_id}/zahlungen/{$invoice->public_id}"
+                : null,
         );
     }
 

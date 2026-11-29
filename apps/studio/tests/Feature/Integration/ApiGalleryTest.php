@@ -36,7 +36,8 @@ it('lists and gets a gallery with its project, version and draft count', functio
         ->assertJsonPath('data.0.projectId', $gallery->case->public_id)
         ->assertJsonPath('data.0.currentVersion', null)
         ->assertJsonPath('data.0.draftAssetCount', 1)
-        ->assertJsonPath('data.0.status', 'draft');
+        ->assertJsonPath('data.0.status', 'draft')
+        ->assertJsonPath('data.0.url', $gallery->publicUrl());
 
     $this->getJson("/api/gallery-records/{$gallery->public_id}")
         ->assertOk()

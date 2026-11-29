@@ -337,6 +337,7 @@ final class ReadTools
             ])),
             'shoots' => $schema->array()->items(self::shoot($schema)),
             'quotes' => $schema->array()->items(self::quote($schema)),
+            'portalUrl' => $schema->string()->nullable()->description('The client\'s project page on the portal; null while the project is hidden there.'),
         ]);
     }
 

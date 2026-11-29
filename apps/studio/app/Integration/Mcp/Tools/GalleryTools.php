@@ -188,6 +188,7 @@ final class GalleryTools
             'draftAssetCount' => $schema->integer(),
             'status' => $schema->string()->enum(['draft', 'prerelease', 'published', 'withdrawn']),
             'updatedAt' => $schema->string(),
+            'url' => $schema->string()->description('The gallery link for the client.'),
         ]);
     }
 
@@ -202,7 +203,7 @@ final class GalleryTools
             'status' => $schema->string()->enum(['draft', 'prerelease', 'published', 'withdrawn']),
             'updatedAt' => $schema->string(),
             'slug' => $schema->string(),
-            'url' => $schema->string(),
+            'url' => $schema->string()->description('The gallery link for the client.'),
             'isExternal' => $schema->boolean(),
             'externalUrl' => $schema->string()->nullable(),
             'expiresAt' => $schema->string()->nullable(),

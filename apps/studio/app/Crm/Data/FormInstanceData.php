@@ -20,6 +20,9 @@ class FormInstanceData extends Data
         public ?string $sharedAt,
         public ?string $closedAt,
         public array $fields,
+        // config('portal.url') statt route(): die Portal-Route existiert im
+        // Admin-Prozess nicht. Null, solange der Kunde den Bogen nicht öffnen kann.
+        public ?string $portalUrl = null,
     ) {}
 
     public static function fromModel(FormInstance $instance): self
@@ -32,6 +35,9 @@ class FormInstanceData extends Data
             sharedAt: $instance->shared_at?->toIso8601String(),
             closedAt: $instance->closed_at?->toIso8601String(),
             fields: $instance->fields->map(FormInstanceFieldData::fromModel(...))->all(),
+            portalUrl: $instance->isShared() && $instance->case->portal_visible
+                ? config('portal.url')."/projekte/{$instance->case->public_id}/fragebogen/{$instance->public_id}"
+                : null,
         );
     }
 }

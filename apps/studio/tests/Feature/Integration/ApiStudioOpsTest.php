@@ -81,6 +81,21 @@ it('sets legal text links and leaves the others alone', function () {
         ->assertUnprocessable();
 });
 
+it('links a shared form on a portal-visible project, and nothing else', function () {
+    $this->withHeader('Authorization', 'Bearer '.opsToken(Capability::ManageFormTemplates));
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $form = $project->formInstances()->create(['name' => 'Ablauf']);
+
+    $this->getJson("/api/cases/{$project->public_id}/forms")->assertJsonPath('data.0.portalUrl', null);
+
+    $this->withHeader('Idempotency-Key', 'link-1')
+        ->postJson("/api/forms/{$form->public_id}/share", ['shared' => true])
+        ->assertJsonPath('data.portalUrl', config('portal.url')."/projekte/{$project->public_id}/fragebogen/{$form->public_id}");
+
+    $project->update(['portal_visible' => false]);
+    $this->getJson("/api/cases/{$project->public_id}/forms")->assertJsonPath('data.0.portalUrl', null);
+});
+
 it('creates a form from a template, updates it, shares it and records an answer', function () {
     $this->withHeader('Authorization', 'Bearer '.opsToken(Capability::ManageFormTemplates));
     $project = ClientCase::factory()->create();
