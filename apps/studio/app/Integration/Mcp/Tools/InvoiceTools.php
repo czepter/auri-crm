@@ -32,7 +32,7 @@ final class InvoiceTools
             new ToolDefinition(
                 name: 'get_invoice',
                 title: 'Get an invoice',
-                description: 'One invoice with its positions, net, VAT, gross and what happened to it.',
+                description: 'One invoice with its positions, net, VAT, gross and what happened to it. portalUrl is the client\'s link to it, null while its project is hidden in the portal.',
                 method: 'GET',
                 path: '/invoices/{invoice}',
                 schema: fn (JsonSchema $schema) => [

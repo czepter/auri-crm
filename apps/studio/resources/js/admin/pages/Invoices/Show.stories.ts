@@ -40,6 +40,7 @@ const meta = {
       gross: 29_500,
       vatRate: '0 %',
       events: [{ kind: 'created', on: '2026-11-16', amount: null }],
+      portalUrl: null,
     },
   },
 } satisfies Meta<typeof Show>

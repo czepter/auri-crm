@@ -322,3 +322,40 @@ it('holds the submit until a required file field actually has a file', function 
     // The file never became a FormAnswer version — that ledger stays text.
     expect($field->answers()->count())->toBe(0);
 });
+
+it('opens a shared questionnaire through its link without a login', function () {
+    [$instance] = sharedQuestionnaire();
+
+    $props = test()->get("/fragebogen/{$instance->share_token}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['questionnaire']['name'])->toBe('Vor der Hochzeit')
+        ->and($props['contact']['name'])->toBe('')
+        ->and($props['baseUrl'])->toBe("/fragebogen/{$instance->share_token}");
+});
+
+it('404s the link of a questionnaire the studio has not shared', function () {
+    [$instance] = sharedQuestionnaire(shared: false);
+
+    test()->get("/fragebogen/{$instance->share_token}")->assertNotFound();
+});
+
+it('records answers made through the link with no contact', function () {
+    [$instance] = sharedQuestionnaire();
+    $field = $instance->fields->first();
+
+    test()->patch("/fragebogen/{$instance->share_token}", ['answers' => [$field->public_id => 'Perfect']])
+        ->assertRedirect();
+
+    expect($field->fresh()->currentAnswer->value)->toBe('Perfect')
+        ->and($field->fresh()->currentAnswer->contact_id)->toBeNull()
+        ->and($field->fresh()->currentAnswer->author_id)->toBeNull();
+});
+
+it('takes no answers through the link of a closed questionnaire', function () {
+    [$instance] = sharedQuestionnaire();
+    $instance->forceFill(['closed_at' => now()])->save();
+
+    test()->patch("/fragebogen/{$instance->share_token}", ['answers' => []])->assertForbidden();
+});

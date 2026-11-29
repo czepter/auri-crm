@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
@@ -46,6 +47,22 @@ it('issues an invoice from positions and lists and shows it', function () {
 
     $this->getJson('/api/invoices')->assertOk()->assertJsonPath('data.0.id', $id);
     $this->getJson("/api/invoices/{$id}")->assertOk()->assertJsonPath('data.recipient', $contact->name);
+});
+
+it('links an invoice for the client only while its project shows in the portal', function () {
+    $contact = Contact::factory()->create();
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+
+    $id = $this->withHeader('Idempotency-Key', 'inv-link')
+        ->postJson('/api/invoices', invoiceBody($contact, ['case_id' => $project->public_id]))
+        ->assertCreated()
+        ->json('data.row.id');
+
+    $this->getJson("/api/invoices/{$id}")
+        ->assertJsonPath('data.portalUrl', config('portal.url')."/projekte/{$project->public_id}/zahlungen/{$id}");
+
+    $project->update(['portal_visible' => false]);
+    $this->getJson("/api/invoices/{$id}")->assertJsonPath('data.portalUrl', null);
 });
 
 it('refuses an invoice without positions', function () {

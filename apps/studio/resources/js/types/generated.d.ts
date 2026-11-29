@@ -289,6 +289,7 @@ updatedAt: string,
 sharedAt: string | null,
 closedAt: string | null,
 fields: App.Crm.Data.FormInstanceFieldData[],
+shareUrl: string | null,
 };
 export type FormInstanceFieldData = {
 id: string,
@@ -723,6 +724,7 @@ openTaskCount: number,
 contacts: App.Integration.Data.CaseContactReadData[],
 shoots: App.Integration.Data.ShootReadData[],
 quotes: App.Quotes.Data.QuoteData[],
+portalUrl: string | null,
 };
 export type CaseLeadReadData = {
 stage: string,
@@ -796,6 +798,7 @@ currentVersion: number | null,
 draftAssetCount: number,
 status: string,
 updatedAt: string,
+url: string,
 };
 export type LeadReadData = {
 id: string,
@@ -950,6 +953,7 @@ kind: string,
 on: string,
 amount: number | null,
 }[],
+portalUrl: string | null,
 };
 export type InvoiceRowData = {
 id: string,

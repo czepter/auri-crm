@@ -55,6 +55,7 @@ const meta = {
       gross: 68_500,
       vatRate: '0 %',
       events: [{ kind: 'created', on: '2026-11-02', amount: null }],
+      portalUrl: null,
     },
     creditable: 68_500,
     draft: null,
