@@ -25,6 +25,7 @@ class GalleryReadData extends Data
         public int $draftAssetCount,
         public string $status,
         public string $updatedAt,
+        public string $url,
     ) {}
 
     public static function fromModel(Gallery $gallery): self
@@ -37,6 +38,7 @@ class GalleryReadData extends Data
             draftAssetCount: (int) $gallery->asset_count,
             status: self::status($gallery),
             updatedAt: $gallery->updated_at->toIso8601String(),
+            url: $gallery->publicUrl(),
         );
     }
 

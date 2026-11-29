@@ -41,6 +41,9 @@ class CaseDetailReadData extends Data
         public array $shoots,
         /** @var list<QuoteData> */
         public array $quotes,
+        // config('portal.url') statt route(): die Portal-Route existiert im
+        // Admin-Prozess nicht.
+        public ?string $portalUrl,
     ) {}
 
     public static function fromModel(ClientCase $project): self
@@ -68,6 +71,7 @@ class CaseDetailReadData extends Data
                 ->map(fn (Shoot $shoot) => ShootReadData::fromModel($shoot->setRelation('case', $project)))
                 ->all(),
             quotes: $project->quotes->map(QuoteData::fromModel(...))->all(),
+            portalUrl: $project->portal_visible ? config('portal.url')."/projekte/{$project->public_id}" : null,
         );
     }
 }
