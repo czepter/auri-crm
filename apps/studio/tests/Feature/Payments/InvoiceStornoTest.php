@@ -23,7 +23,7 @@ beforeEach(function () {
 
 function stornoableInstallment(): PaymentInstallment
 {
-    Storage::fake('local');
+    Storage::fake('s3');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -84,7 +84,7 @@ it('keeps the number, the date and the document on the cancelled invoice', funct
 
 // #480: the whole document goes, every rate on it.
 it('retires every rate an invoice carries', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Bus::fake();
 
     $rates = invoiceablePlan()->plan->installments()->orderBy('sort_order')->get();

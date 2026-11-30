@@ -176,7 +176,7 @@ it('leaves the settings a pane does not show untouched', function () {
 // Der Kontakt ist eine Person und steht deshalb auf einem eigenen Bildschirm:
 // Name und Bild waren vorher nirgends zu hinterlegen.
 it('stores the portal contact person, its picture and serves the picture on both surfaces', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $owner = staffMember(StaffRole::Admin);
 
     $this->actingAs($owner, 'staff')
@@ -195,7 +195,7 @@ it('stores the portal contact person, its picture and serves the picture on both
         ->and($row->portal_contact_response_time)->toBe('Antwort binnen 24 Stunden')
         ->and($row->portal_contact_avatar_path)->not->toBeNull();
 
-    Storage::disk('local')->assertExists($row->portal_contact_avatar_path);
+    Storage::disk('s3')->assertExists($row->portal_contact_avatar_path);
 
     expect(AuditLog::where('event', 'studio_settings.updated')
         ->where('context->key', 'portal_contact_avatar_path')->sole()->actor_id)->toBe($owner->id);
@@ -208,7 +208,7 @@ it('stores the portal contact person, its picture and serves the picture on both
 });
 
 it('removes the contact picture and the file behind it', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $owner = staffMember(StaffRole::Admin);
 
     $this->actingAs($owner, 'staff')
@@ -224,13 +224,13 @@ it('removes the contact picture and the file behind it', function () {
         ->assertRedirect();
 
     expect(StudioSettings::query()->sole()->portal_contact_avatar_path)->toBeNull();
-    Storage::disk('local')->assertMissing($path);
+    Storage::disk('s3')->assertMissing($path);
 });
 
 // Aus einer Kamera kommen acht Megapixel für einen Kreis von 54. Was ankommt,
 // ist nicht, was liegen bleibt.
 it('shrinks the uploaded contact picture to the width the card needs', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
         ->patch('/einstellungen/portal/kontakt', [
@@ -239,7 +239,7 @@ it('shrinks the uploaded contact picture to the width the card needs', function 
         ->assertSessionHasNoErrors();
 
     $path = StudioSettings::query()->sole()->portal_contact_avatar_path;
-    $stored = imagecreatefromstring(Storage::disk('local')->get($path));
+    $stored = imagecreatefromstring(Storage::disk('s3')->get($path));
 
     expect($path)->toEndWith('.webp')
         ->and(imagesx($stored))->toBe(320)

@@ -109,7 +109,7 @@ it('refuses more than was paid', function () {
 });
 
 it('refuses an invoice that was never paid', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $installment = invoiceablePlan();
     app(IssueInvoice::class)($installment);
@@ -178,7 +178,7 @@ it('records the number, the invoice it credits and the reason', function () {
 });
 
 it('renders the Gutschrift against the pinned template, with the reference line resolved', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::CreditNote,
@@ -204,11 +204,11 @@ it('renders the Gutschrift against the pinned template, with the reference line 
     $note = app(IssueCreditNote::class)($installment->invoice, 25_000, 'Nachlass');
 
     expect($note->fresh()->pdf_path)->toBe("credit-notes/{$note->tenant_id}/{$note->public_id}.pdf");
-    Storage::disk('local')->assertExists($note->fresh()->pdf_path);
+    Storage::disk('s3')->assertExists($note->fresh()->pdf_path);
 });
 
 it('escapes merge-field values in the Gutschrift', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::CreditNote,
@@ -239,7 +239,7 @@ it('documents every creditNote path with a sample that resolves', function () {
 });
 
 it('lets staff issue a Gutschrift through the route and download it', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::CreditNote,

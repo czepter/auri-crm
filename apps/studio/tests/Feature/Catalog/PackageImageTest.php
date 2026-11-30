@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
 });
 
@@ -25,13 +25,13 @@ it('stores a block picture under the tenant’s own catalogue folder', function 
     $path = $item->fresh()->image_path;
 
     expect($path)->toStartWith("catalog/{$package->tenant_id}/");
-    Storage::disk('local')->assertExists($path);
+    Storage::disk('s3')->assertExists($path);
 });
 
 // Der Befund aus der Sicherheitspruefung: ein Pfad aus dem Formular waere das
 // Lesen jeder Datei auf dem Disk, ueber eine Route, die das Bild ausliefert.
 it('refuses to take a stored path from the form', function () {
-    Storage::disk('local')->put('contracts/secret.pdf', '%PDF-geheim');
+    Storage::disk('s3')->put('contracts/secret.pdf', '%PDF-geheim');
 
     $package = Package::factory()->create();
     $item = PackageItem::factory()->for($package)->create();

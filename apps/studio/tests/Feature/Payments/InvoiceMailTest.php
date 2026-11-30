@@ -21,7 +21,7 @@ beforeEach(function () {
 /** An issued invoice whose PDF is on the faked disk. */
 function mailableInvoice()
 {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::Invoice,
@@ -34,7 +34,7 @@ function mailableInvoice()
 }
 
 it('sends the issue button into the compose screen', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Bus::fake();
 
     $installment = invoiceablePlan();

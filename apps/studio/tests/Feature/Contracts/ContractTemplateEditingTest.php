@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 it('leaves an already-rendered contract byte-for-byte untouched after its template is edited', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-original-bytes', 200)]);
 
     $template = DocumentTemplate::factory()->create(['body' => '<p>{{ project.name }}</p>']);
@@ -26,7 +26,7 @@ it('leaves an already-rendered contract byte-for-byte untouched after its templa
     $contract->refresh();
 
     expect($contract->status)->toBe(ContractStatus::Rendered);
-    $bytesBefore = Storage::disk('local')->get($contract->artifact_path);
+    $bytesBefore = Storage::disk('s3')->get($contract->artifact_path);
     $pathBefore = $contract->artifact_path;
 
     // Editing the template creates a new version — never mutates $template.
@@ -35,7 +35,7 @@ it('leaves an already-rendered contract byte-for-byte untouched after its templa
     $contract->refresh();
     expect($contract->contract_template_id)->toBe($template->id)
         ->and($contract->artifact_path)->toBe($pathBefore)
-        ->and(Storage::disk('local')->get($contract->artifact_path))->toBe($bytesBefore);
+        ->and(Storage::disk('s3')->get($contract->artifact_path))->toBe($bytesBefore);
 
     // The template row the contract still points at is exactly what it was.
     $template->refresh();

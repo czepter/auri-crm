@@ -96,7 +96,7 @@ it('always produces exactly $count amounts summing to exactly $total, across man
 // --- CreatePaymentPlan -----------------------------------------------------
 
 it('creates a plan whose installments sum exactly to the total, split evenly with the remainder on the last', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $project = acceptedQuoteProject();
 
     $plan = app(CreatePaymentPlan::class)($project, 1000, ['2026-09-01', '2026-10-01', '2026-11-01']);
@@ -111,7 +111,7 @@ it('burns no invoice number on creation — M-06 moved the Verwendungszweck onto
     // Once real invoices existed, every one of those was a number no invoice
     // carried — a hole in the sequence a Betriebsprüfung asks about. The
     // client now transfers under the issued invoice's own number.
-    Storage::fake('local');
+    Storage::fake('s3');
     $project = acceptedQuoteProject();
 
     $plan = app(CreatePaymentPlan::class)($project, 500, ['2026-09-01']);
@@ -121,7 +121,7 @@ it('burns no invoice number on creation — M-06 moved the Verwendungszweck onto
 });
 
 it('logs the creation, naming the total', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $project = acceptedQuoteProject();
 
     $plan = app(CreatePaymentPlan::class)($project, 500, ['2026-09-01']);
@@ -145,7 +145,7 @@ it('refuses to create a plan against a quote that was sent but never accepted', 
 })->throws(HttpException::class);
 
 it('refuses a second plan for a project that already has one', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $project = acceptedQuoteProject();
     app(CreatePaymentPlan::class)($project, 1000, ['2026-09-01']);
 
@@ -353,7 +353,7 @@ it('lets a plan whose installments genuinely sum to its total commit cleanly', f
 // --- The admin screen: creating and editing through the HTTP boundary -----
 
 it('creates a payment plan through the admin screen, split evenly across the due dates given', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $project = acceptedQuoteProject();
     $user = staffMember(StaffRole::Admin);
 
@@ -443,7 +443,7 @@ it('sums an issued row at its stored amount, and takes no status for it', functi
 });
 
 it('refuses a role without ManageContracts, and lets one with it through', function (StaffRole $role, int $status) {
-    Storage::fake('local');
+    Storage::fake('s3');
     $project = acceptedQuoteProject();
 
     $this->actingAs(staffMember($role), 'staff')
@@ -462,7 +462,7 @@ it('refuses a role without ManageContracts, and lets one with it through', funct
 // --- No float, anywhere in the path ----------------------------------------
 
 it('sends the payment plan to the overview screen as integer minor units, never a float', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $project = acceptedQuoteProject();
     app(CreatePaymentPlan::class)($project, 100001, ['2026-09-01', '2026-10-01', '2026-11-01']);
 
@@ -484,7 +484,7 @@ it('sends the payment plan to the overview screen as integer minor units, never 
 });
 
 it('labels installments Anzahlung, N. Rate and Restbetrag by position, mockup 04-auftrag\'s own vocabulary', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $project = acceptedQuoteProject();
     $plan = app(CreatePaymentPlan::class)($project, 900, ['2026-09-01', '2026-10-01', '2026-11-01']);
 

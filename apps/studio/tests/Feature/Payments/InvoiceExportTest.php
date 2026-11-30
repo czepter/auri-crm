@@ -65,7 +65,7 @@ it('404s a role without ManageSettings', function () {
 // GoBD Rz. 59 Beispiel 4: das PDF von damals muss aus den Daten von damals
 // entstehen, auch wenn die Datei verloren ging.
 it('re-renders a lost PDF from the snapshot, not from today settings', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::Invoice,
@@ -87,10 +87,10 @@ it('re-renders a lost PDF from the snapshot, not from today settings', function 
     $invoice = app(IssueInvoice::class)(invoiceablePlan());
     $path = $invoice->fresh()->pdf_path;
 
-    expect(Storage::disk('local')->exists(MergeDataSnapshot::pathFor($path)))->toBeTrue();
+    expect(Storage::disk('s3')->exists(MergeDataSnapshot::pathFor($path)))->toBeTrue();
 
     app(UpdateStudioSetting::class)('bank_iban', 'DE89370400440532013000', null);
-    Storage::disk('local')->delete($path);
+    Storage::disk('s3')->delete($path);
 
     (new RenderInvoiceJob($invoice->fresh()))->handle(
         app(GotenbergClient::class),
@@ -112,7 +112,7 @@ it('freezes a Gutschrift beside its own PDF', function () {
     $installment = creditableInstallment();
     $note = app(IssueCreditNote::class)($installment->invoice, 20_000, 'Teilleistung entfallen');
 
-    expect(Storage::disk('local')->exists(MergeDataSnapshot::pathFor($note->fresh()->pdf_path)))->toBeTrue();
+    expect(Storage::disk('s3')->exists(MergeDataSnapshot::pathFor($note->fresh()->pdf_path)))->toBeTrue();
 });
 
 // #565: the shape DocumentMergeDataBuilder wrote into every snapshot issued before it
@@ -153,7 +153,7 @@ it('builds the same blocks and fields a stored invoice snapshot carries', functi
 });
 
 it('renders an invoice stored before the merge data was split unchanged', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $invoice = app(IssueInvoice::class)(invoiceablePlan());
 
     $frozen = array_map(fn (array $keys) => array_fill_keys($keys, ''), legacyMergeShape());
@@ -168,7 +168,7 @@ it('renders an invoice stored before the merge data was split unchanged', functi
         'totalNet' => '1.000,00 €', 'totalVat' => '190,00 €', 'totalGross' => '1.190,00 €',
     ] + $frozen['invoice'];
 
-    Storage::disk('local')->put(MergeDataSnapshot::pathFor('invoices/alt.pdf'), json_encode($frozen));
+    Storage::disk('s3')->put(MergeDataSnapshot::pathFor('invoices/alt.pdf'), json_encode($frozen));
 
     $html = app(RenderInvoicePdf::class)->forInvoice($invoice, null, 'invoices/alt.pdf');
 

@@ -38,6 +38,6 @@ class BrandingController extends Controller
 
         abort_if($path === null, 404);
 
-        return Storage::disk('local')->response($path);
+        return Storage::disk('s3')->response($path);
     }
 }

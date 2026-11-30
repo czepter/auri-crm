@@ -130,7 +130,7 @@ class PackStudioExport
 
     private function stored(?string $path): ?string
     {
-        return $path === null ? null : Storage::disk('local')->get($path);
+        return $path === null ? null : Storage::disk('s3')->get($path);
     }
 
     private function messages(): string

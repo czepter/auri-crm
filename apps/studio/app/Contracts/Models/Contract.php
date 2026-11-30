@@ -118,7 +118,7 @@ class Contract extends Model
      */
     public function hasArtifact(): bool
     {
-        return $this->artifact_path !== null && Storage::disk('local')->exists($this->artifact_path);
+        return $this->artifact_path !== null && Storage::disk('s3')->exists($this->artifact_path);
     }
 
     protected static function newFactory(): Factory

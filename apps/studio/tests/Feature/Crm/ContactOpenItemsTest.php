@@ -14,7 +14,7 @@ uses(RefreshDatabase::class);
 
 function contactWithOpenWork(): Contact
 {
-    Storage::fake('local');
+    Storage::fake('s3');
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
 
     $installment = invoiceablePlan();

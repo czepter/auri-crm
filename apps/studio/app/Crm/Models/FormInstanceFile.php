@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Storage;
  * Deliberately not a Media\Asset either — that family is the gallery's
  * S3 quarantine-ingest pipeline (multipart, EXIF, derivatives, blurhash,
  * checksum dedup) and none of it applies to a PDF somebody attaches to a
- * question. Answer files ride the private local disk next to invoices, which is already where this app keeps client documents.
+ * question. Answer files ride the s3 disk next to invoices, which is already where this app keeps client documents.
  */
 class FormInstanceFile extends Model
 {
@@ -44,7 +44,7 @@ class FormInstanceFile extends Model
     /** Bytes and row go together; a row pointing at nothing is worse than neither. */
     public function purge(): void
     {
-        Storage::disk('local')->delete($this->path);
+        Storage::disk('s3')->delete($this->path);
         $this->delete();
     }
 }

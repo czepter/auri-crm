@@ -24,8 +24,8 @@ final class GalleryWatermark
         $text = trim((string) ($gallery->watermark_text ?: $studio->display_name));
 
         $path = $gallery->view_mode === 'logo' ? $studio->logo_path : null;
-        $logo = $path !== null && ! str_ends_with($path, '.svg') && Storage::disk('local')->exists($path)
-            ? Storage::disk('local')->get($path)
+        $logo = $path !== null && ! str_ends_with($path, '.svg') && Storage::disk('s3')->exists($path)
+            ? Storage::disk('s3')->get($path)
             : null;
 
         return new Watermark($text, $logo);

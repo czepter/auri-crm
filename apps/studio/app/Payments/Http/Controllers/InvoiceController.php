@@ -533,7 +533,7 @@ class InvoiceController extends Controller
 
         abort_if($invoice->pdf_path === null, 404);
 
-        return Storage::disk('local')->response($invoice->pdf_path, "rechnung-{$invoice->number}.pdf");
+        return Storage::disk('s3')->response($invoice->pdf_path, "rechnung-{$invoice->number}.pdf");
     }
 
     /**
@@ -746,7 +746,7 @@ class InvoiceController extends Controller
 
         abort_if($creditNote->invoice_id !== $invoice->id || $creditNote->pdf_path === null, 404);
 
-        return Storage::disk('local')->response($creditNote->pdf_path, "gutschrift-{$creditNote->number}.pdf");
+        return Storage::disk('s3')->response($creditNote->pdf_path, "gutschrift-{$creditNote->number}.pdf");
     }
 
     /**

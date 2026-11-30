@@ -40,7 +40,7 @@ class SignContract
         // pins the signature to what the client read instead.
         abort_unless($stored || $shown !== null, 422);
 
-        $hash = hash('sha256', $stored ? Storage::disk('local')->get($contract->artifact_path) : $shown);
+        $hash = hash('sha256', $stored ? Storage::disk('s3')->get($contract->artifact_path) : $shown);
         $templateVersion = $contract->template->version;
 
         $signature = DB::transaction(function () use ($contract, $contact, $typedName, $hash, $templateVersion, $ip, $userAgent) {

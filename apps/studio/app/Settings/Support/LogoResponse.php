@@ -18,7 +18,7 @@ final class LogoResponse
 {
     public static function for(string $path): StreamedResponse
     {
-        return Storage::disk('local')->response($path, headers: [
+        return Storage::disk('s3')->response($path, headers: [
             'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; sandbox",
             'X-Content-Type-Options' => 'nosniff',
         ]);
