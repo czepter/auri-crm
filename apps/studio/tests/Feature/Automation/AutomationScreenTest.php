@@ -272,7 +272,7 @@ it('keeps invoice fields as written in the preview unless the anchor is an insta
 ]);
 
 it('previews the invoice of the next open instalment on a real project', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Bus::fake();
     StudioSettings::query()->update(['tax_number' => '22/123/45678']);
     $rule = AutomationRule::factory()->create();
@@ -412,7 +412,7 @@ it('refetches the project list for a project type with the preview', function ()
 });
 
 it('lists only projects with an open invoice for the instalment anchor', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Bus::fake();
     StudioSettings::query()->update(['tax_number' => '22/123/45678']);
     $rule = AutomationRule::factory()->create();

@@ -33,7 +33,7 @@ class DocumentRenderer
     private function logo(): string
     {
         $path = StudioSettings::current()->logo_path;
-        $disk = Storage::disk('local');
+        $disk = Storage::disk('s3');
 
         if ($path === null || ! $disk->exists($path)) {
             return '';

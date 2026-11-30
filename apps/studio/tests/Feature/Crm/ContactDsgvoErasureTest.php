@@ -33,7 +33,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     $this->owner = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
     Storage::fake('s3');
-    Storage::fake('local');
+    Storage::fake('s3');
 });
 
 /** A sole-contact project with a gallery asset, a quote, a thread and a note — the ordinary case. */
@@ -101,7 +101,7 @@ it('keeps the payment plan, its issued invoices and their PDFs when erasing a bo
         'pdf_path' => 'invoices/re-2026-0001.pdf',
     ]);
     $installment = PaymentInstallment::factory()->for($plan, 'plan')->create(['amount' => 100000, 'invoice_id' => $invoice->id]);
-    Storage::disk('local')->put($invoice->pdf_path, 'pdf');
+    Storage::disk('s3')->put($invoice->pdf_path, 'pdf');
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen");
 
@@ -109,7 +109,7 @@ it('keeps the payment plan, its issued invoices and their PDFs when erasing a bo
         ->and($project->fresh()->name)->toBe('[gelöscht]')
         ->and(Quote::query()->exists())->toBeFalse();
 
-    Storage::disk('local')->assertExists($invoice->pdf_path);
+    Storage::disk('s3')->assertExists($invoice->pdf_path);
 });
 
 it('exports and erases the address, comments and favorites of a contact on a shared project', function () {
@@ -269,10 +269,10 @@ it('deletes uploaded form files from the disk', function () {
     $field = $project->formInstances()->create(['name' => 'Fragebogen'])
         ->fields()->create(['label' => 'Vertrag', 'type' => 'file']);
     $field->files()->create(['path' => 'form-files/x.pdf', 'name' => 'x.pdf', 'mime' => 'application/pdf', 'size' => 3]);
-    Storage::disk('local')->put('form-files/x.pdf', 'pdf');
+    Storage::disk('s3')->put('form-files/x.pdf', 'pdf');
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen");
 
-    Storage::disk('local')->assertMissing('form-files/x.pdf');
+    Storage::disk('s3')->assertMissing('form-files/x.pdf');
     expect(FormInstanceFile::query()->exists())->toBeFalse();
 });

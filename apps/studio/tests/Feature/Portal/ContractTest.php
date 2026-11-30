@@ -15,7 +15,7 @@ uses(RefreshDatabase::class);
 beforeEach(fn () => useSurface(Surface::PORTAL));
 
 it('shows the contact their own project\'s rendered contract', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     $contract = renderedContract($project);
@@ -47,7 +47,7 @@ it('renders the missing page when the project has no contract yet', function () 
 });
 
 it('404s a contract page for a project the contact is not on', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -57,7 +57,7 @@ it('404s a contract page for a project the contact is not on', function () {
 });
 
 it('404s a contract page for a project the studio has not made portal-visible', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $project = ClientCase::factory()->create(['portal_visible' => false]);
     renderedContract($project);
@@ -68,7 +68,7 @@ it('404s a contract page for a project the studio has not made portal-visible', 
 });
 
 it('downloads the stored artifact', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project, '%PDF-portal-bytes');
@@ -82,7 +82,7 @@ it('downloads the stored artifact', function () {
 });
 
 it('never puts an integer identifier into the portal contract screen', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -103,7 +103,7 @@ it('never puts an integer identifier into the portal contract screen', function 
 // happen: the screen still opens, and it still never links to bytes that are
 // not there.
 it('404s the download and hides the link when the artifact is gone and Gotenberg is down', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Http::fake(['*/forms/chromium/convert/html' => Http::response('boom', 500)]);
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
@@ -111,7 +111,7 @@ it('404s the download and hides the link when the artifact is gone and Gotenberg
     $contact = Contact::factory()->create();
     $project->attachContact($contact, CaseContactRole::Primary);
 
-    Storage::disk('local')->delete($contract->artifact_path);
+    Storage::disk('s3')->delete($contract->artifact_path);
 
     $props = $this->actingAs($contact, 'portal')
         ->get("/projekte/{$project->public_id}/vertrag")

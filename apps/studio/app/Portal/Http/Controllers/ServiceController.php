@@ -89,6 +89,6 @@ class ServiceController extends Controller
     {
         abort_unless($package->portal_offered && $package->portal_image_path !== null, 404);
 
-        return Storage::disk('local')->response($package->portal_image_path);
+        return Storage::disk('s3')->response($package->portal_image_path);
     }
 }

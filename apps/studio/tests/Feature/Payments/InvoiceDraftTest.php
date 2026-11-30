@@ -19,7 +19,7 @@ beforeEach(function () {
 });
 
 it('keeps a half-filled form as a draft without drawing a number, and drops it once issued', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Bus::fake();
 
     $admin = $this->actingAs(staffMember(StaffRole::Admin), 'staff');

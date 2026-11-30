@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
-beforeEach(fn () => Storage::fake('local'));
+beforeEach(fn () => Storage::fake('s3'));
 
 function bookedProjectWithStages(int $total): ClientCase
 {

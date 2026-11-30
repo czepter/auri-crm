@@ -66,11 +66,11 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     $invoice = $installment->invoice;
     $project = $invoice->case;
 
-    Storage::disk('local')->put('invoices/rechnung.pdf', '%PDF-invoice');
+    Storage::disk('s3')->put('invoices/rechnung.pdf', '%PDF-invoice');
     $invoice->update(['pdf_path' => 'invoices/rechnung.pdf']);
 
     $note = app(IssueCreditNote::class)($invoice, 25_000, 'Nachlass');
-    Storage::disk('local')->put('credit-notes/gutschrift.pdf', '%PDF-credit');
+    Storage::disk('s3')->put('credit-notes/gutschrift.pdf', '%PDF-credit');
     $note->update(['pdf_path' => 'credit-notes/gutschrift.pdf']);
 
     Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'number' => 'AN-2026-7', 'sent_at' => now(), 'net' => 100_000, 'vat_amount' => 19_000]);

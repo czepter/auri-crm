@@ -53,10 +53,10 @@ class DeleteTenant
     /** Alles unter `<Verzeichnis>/<Studio>` auf beiden Platten; die Fragebogen-Dateien liegen ohne Studio im Pfad. */
     private function files(string $tenantId): void
     {
-        $local = Storage::disk('local');
+        $s3 = Storage::disk('s3');
 
         $paths = DB::table('form_instance_files')->where('tenant_id', $tenantId)->pluck('path');
-        $paths->map(fn (string $path) => dirname($path))->unique()->each(fn (string $dir) => $local->deleteDirectory($dir));
+        $paths->map(fn (string $path) => dirname($path))->unique()->each(fn (string $dir) => $s3->deleteDirectory($dir));
 
         foreach (['local', 's3'] as $name) {
             $disk = Storage::disk($name);

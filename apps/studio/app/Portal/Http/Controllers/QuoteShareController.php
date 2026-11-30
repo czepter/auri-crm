@@ -70,7 +70,7 @@ class QuoteShareController extends Controller
 
         abort_if($path === null, 404);
 
-        return Storage::disk('local')->response($path);
+        return Storage::disk('s3')->response($path);
     }
 
     public function image(Quote $quote, string $item): StreamedResponse
@@ -79,7 +79,7 @@ class QuoteShareController extends Controller
 
         abort_if($path === null, 404);
 
-        return Storage::disk('local')->response($path);
+        return Storage::disk('s3')->response($path);
     }
 
     public function accept(Request $request, Quote $quote, AcceptQuote $accept, PortalSettings $settings): RedirectResponse

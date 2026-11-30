@@ -34,7 +34,7 @@ trait HasShowcaseImages
     {
         $path = $this->showcaseDirectory().'/'.Str::random(40).'.webp';
 
-        Storage::disk('local')->put($path, ImageVariant::resizeAndEncode($file->get(), 800, 'webp'));
+        Storage::disk('s3')->put($path, ImageVariant::resizeAndEncode($file->get(), 800, 'webp'));
 
         $this->update(['showcase_paths' => [...$this->showcasePaths(), $path]]);
     }
@@ -48,7 +48,7 @@ trait HasShowcaseImages
             return;
         }
 
-        Storage::disk('local')->delete($paths[$index]);
+        Storage::disk('s3')->delete($paths[$index]);
         unset($paths[$index]);
 
         $this->update(['showcase_paths' => array_values($paths)]);
@@ -66,7 +66,7 @@ trait HasShowcaseImages
         return array_values(array_filter(array_map(function (string $path) use ($directory) {
             $copy = $directory.'/'.basename($path);
 
-            return Storage::disk('local')->copy($path, $copy) ? $copy : null;
+            return Storage::disk('s3')->copy($path, $copy) ? $copy : null;
         }, $this->showcasePaths())));
     }
 

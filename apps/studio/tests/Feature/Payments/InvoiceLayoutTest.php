@@ -26,7 +26,7 @@ beforeEach(function () {
 
 function layoutInvoice(): Invoice
 {
-    Storage::fake('local');
+    Storage::fake('s3');
     Bus::fake();
 
     $installment = invoiceablePlan();

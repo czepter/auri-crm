@@ -256,7 +256,7 @@ class FormInstanceController extends Controller
     {
         $this->authorize('manageForms', $file->formInstanceField->formInstance->case);
 
-        return Storage::disk('local')->download($file->path, $file->name);
+        return Storage::disk('s3')->download($file->path, $file->name);
     }
 
     public function destroyFile(FormInstanceFile $file): RedirectResponse

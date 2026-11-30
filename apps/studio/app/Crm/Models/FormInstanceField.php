@@ -178,7 +178,7 @@ class FormInstanceField extends Model
         // name is echoed back to a browser and never trusted as a path.
         $key = (string) new Cuid2;
 
-        $path = Storage::disk('local')->putFileAs(
+        $path = Storage::disk('s3')->putFileAs(
             "form-instance-files/{$this->public_id}",
             $file,
             $key.'.'.$file->extension(),

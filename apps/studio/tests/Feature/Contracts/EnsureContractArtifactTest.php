@@ -26,7 +26,7 @@ uses(RefreshDatabase::class);
 it('renders the missing artifact from the database when the client opens the contract', function () {
     useSurface(Surface::PORTAL);
     config(['inertia.ssr.enabled' => false]);
-    Storage::fake('local');
+    Storage::fake('s3');
     Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-rendered-on-view', 200)]);
 
     $template = DocumentTemplate::factory()->create(['body' => '<p>{{ contact.name }} — {{ project.name }}</p>']);
@@ -55,13 +55,13 @@ it('renders the missing artifact from the database when the client opens the con
         ->and($contract->artifact_path)->toBe("contracts/{$contract->tenant_id}/{$contract->public_id}.pdf")
         ->and($contract->hasArtifact())->toBeTrue();
 
-    Storage::disk('local')->assertExists($contract->artifact_path);
+    Storage::disk('s3')->assertExists($contract->artifact_path);
 });
 
 it('escapes merge-field values in the rendered contract', function () {
     useSurface(Surface::PORTAL);
     config(['inertia.ssr.enabled' => false]);
-    Storage::fake('local');
+    Storage::fake('s3');
     Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-rendered-on-view', 200)]);
 
     $template = DocumentTemplate::factory()->create(['body' => '<p>{{ contact.name }}</p>']);
@@ -85,7 +85,7 @@ it('escapes merge-field values in the rendered contract', function () {
 it('leaves a signed contract alone even when its bytes are gone', function () {
     useSurface(Surface::PORTAL);
     config(['inertia.ssr.enabled' => false]);
-    Storage::fake('local');
+    Storage::fake('s3');
     Http::fake();
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
@@ -96,7 +96,7 @@ it('leaves a signed contract alone even when its bytes are gone', function () {
 
     // The signature holds a sha256 of exactly these bytes. Losing them must
     // never mint replacements a signature would then appear to cover.
-    Storage::disk('local')->delete($contract->artifact_path);
+    Storage::disk('s3')->delete($contract->artifact_path);
 
     $this->actingAs($contact, 'portal')
         ->get("/projekte/{$project->public_id}/vertrag")

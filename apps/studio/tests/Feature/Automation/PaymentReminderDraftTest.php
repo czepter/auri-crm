@@ -90,7 +90,7 @@ it('drafts one reminder per recipient', function () {
 
 it('attaches the invoice PDF when the reminder draft is sent', function () {
     Notification::fake();
-    Storage::fake('local');
+    Storage::fake('s3');
     [$project, $installment, $contacts] = draftedReminder();
 
     $invoice = Invoice::create([
@@ -100,7 +100,7 @@ it('attaches the invoice PDF when the reminder draft is sent', function () {
         'case_id' => $project->id,
         'pdf_path' => 'invoices/re-2026-0001.pdf',
     ]);
-    Storage::disk('local')->put($invoice->pdf_path, 'pdf');
+    Storage::disk('s3')->put($invoice->pdf_path, 'pdf');
     $installment->update(['invoice_id' => $invoice->id]);
 
     $this->actingAs(staffMember(StaffRole::Manager), 'staff')

@@ -34,11 +34,11 @@ class UpdatePortalContactAvatar
 
         if ($file !== null) {
             $path = "branding/{$row->tenant_id}/kontakt.webp";
-            Storage::disk('local')->put($path, ImageVariant::resizeAndEncode($file->get(), 320, 'webp'));
+            Storage::disk('s3')->put($path, ImageVariant::resizeAndEncode($file->get(), 320, 'webp'));
         }
 
         if ($old !== null && $old !== $path) {
-            Storage::disk('local')->delete($old);
+            Storage::disk('s3')->delete($old);
         }
 
         $row->update(['portal_contact_avatar_path' => $path]);

@@ -68,7 +68,7 @@ it('offers the quote only while online acceptance is on', function () {
 });
 
 it('offers the contract only with a contract, a mode above off and online signing', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $project = stepProject($contact);
 
     expect(nextStepsFor($project, $contact))->toBe([]);

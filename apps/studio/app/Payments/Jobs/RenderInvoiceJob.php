@@ -43,7 +43,7 @@ class RenderInvoiceJob implements ShouldQueue
         // installments (#480) keep the path they were rendered under.
         $path = $invoice->pdf_path ?? "invoices/{$invoice->tenant_id}/{$invoice->public_id}.pdf";
 
-        if (Storage::disk('local')->exists($path)) {
+        if (Storage::disk('s3')->exists($path)) {
             return;
         }
 
@@ -55,7 +55,7 @@ class RenderInvoiceJob implements ShouldQueue
 
         $pdf = $gotenberg->htmlToPdf($render->forInvoice($invoice, snapshotPath: $path));
 
-        Storage::disk('local')->put($path, $pdf);
+        Storage::disk('s3')->put($path, $pdf);
 
         $invoice->update(['pdf_path' => $path]);
     }

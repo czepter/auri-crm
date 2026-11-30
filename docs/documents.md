@@ -43,7 +43,7 @@ look like at the moment a render runs:
 | `studio.registerCourt`  | Registering court (Registergericht).          |
 | `studio.representative` | Authorised representative.                    |
 | `studio.website`     | |
-| `studio.logoPath`    | The logo's stored path on the `local` disk (T-02, `StudioSettings' logo_path`) — a filesystem path, not yet a URL. |
+| `studio.logoPath`    | The logo's stored path on the `s3` disk (T-02, `StudioSettings' logo_path`) — a filesystem path, not yet a URL. |
 | `studio.bankHolder`  | Account holder (T-02, Bank fieldset). |
 | `studio.bankIban`    | |
 | `studio.bankBic`     | |

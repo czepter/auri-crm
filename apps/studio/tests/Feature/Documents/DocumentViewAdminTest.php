@@ -36,7 +36,7 @@ it('refuses a staff member without quote rights and hides another tenant\'s view
 
 it('dates an invoice by its earliest counting view', function () {
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
-    Storage::fake('local');
+    Storage::fake('s3');
     Bus::fake();
 
     $invoice = app(IssueInvoice::class)(invoiceablePlan()->plan->installments()->orderBy('sort_order')->get());
