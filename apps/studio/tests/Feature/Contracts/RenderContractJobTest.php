@@ -38,7 +38,7 @@ it('dispatches onto the render queue and nothing runs inline', function () {
 });
 
 it('resolves merge fields from the project at render time and stores the artifact Gotenberg returned', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-fake-bytes', 200)]);
 
     $template = DocumentTemplate::factory()->create([
@@ -63,12 +63,12 @@ it('resolves merge fields from the project at render time and stores the artifac
         ->and($contract->artifact_path)->not->toBeNull()
         ->and($contract->rendered_at)->not->toBeNull();
 
-    Storage::disk('local')->assertExists($contract->artifact_path);
-    expect(Storage::disk('local')->get($contract->artifact_path))->toBe('%PDF-fake-bytes');
+    Storage::disk('s3')->assertExists($contract->artifact_path);
+    expect(Storage::disk('s3')->get($contract->artifact_path))->toBe('%PDF-fake-bytes');
 });
 
 it('resolves studio.* merge fields from T-02\'s settings row, including the one stored logo path', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-fake-bytes', 200)]);
 
     $owner = staffMember();
@@ -97,7 +97,7 @@ it('resolves studio.* merge fields from T-02\'s settings row, including the one 
 });
 
 it('marks the contract failed and keeps the exception when Gotenberg errors', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Http::fake(['*/forms/chromium/convert/html' => Http::response('boom', 500)]);
 
     $contract = Contract::factory()->for(bookedContactProject(), 'case')->create();
@@ -112,7 +112,7 @@ it('marks the contract failed and keeps the exception when Gotenberg errors', fu
 });
 
 it('never re-renders an already-rendered contract', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-first', 200)]);
 
     $contract = Contract::factory()->for(bookedContactProject(), 'case')->create();

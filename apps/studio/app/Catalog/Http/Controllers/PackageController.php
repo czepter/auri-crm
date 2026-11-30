@@ -206,10 +206,10 @@ class PackageController extends Controller
         $request->validate(['image' => ['required', 'file', 'mimes:png,jpg,jpeg', 'max:4096']]);
 
         $old = $packageItem->image_path;
-        $path = $request->file('image')->store("catalog/{$package->tenant_id}", 'local');
+        $path = $request->file('image')->store("catalog/{$package->tenant_id}", 's3');
 
         if ($old !== null && $old !== $path) {
-            Storage::disk('local')->delete($old);
+            Storage::disk('s3')->delete($old);
         }
 
         $packageItem->update(['image_path' => $path]);
@@ -252,7 +252,7 @@ class PackageController extends Controller
 
         abort_if($path === null, 404);
 
-        return Storage::disk('local')->response($path);
+        return Storage::disk('s3')->response($path);
     }
 
     public function image(Package $package, PackageItem $packageItem): StreamedResponse
@@ -261,7 +261,7 @@ class PackageController extends Controller
 
         abort_unless($packageItem->package_id === $package->id && $packageItem->image_path !== null, 404);
 
-        return Storage::disk('local')->response($packageItem->image_path);
+        return Storage::disk('s3')->response($packageItem->image_path);
     }
 
     /** @return CatalogItemData[] */

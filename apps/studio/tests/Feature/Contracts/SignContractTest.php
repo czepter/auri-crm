@@ -16,7 +16,7 @@ uses(RefreshDatabase::class);
 // renderedContract() lives in tests/Pest.php — see the note there.
 
 it('pins the exact stored bytes by hash and names the template version', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $contract = renderedContract(null, '%PDF-exact-bytes');
     $contact = Contact::factory()->create();
@@ -34,20 +34,20 @@ it('pins the exact stored bytes by hash and names the template version', functio
 });
 
 it('re-hashing the stored artifact reproduces the recorded SHA-256', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $contract = renderedContract(null, '%PDF-reproducible-bytes');
     $contact = Contact::factory()->create();
 
     $signature = app(SignContract::class)($contract, $contact, 'Lena Meier', '203.0.113.5', 'Mozilla/5.0');
 
-    $rehash = hash('sha256', Storage::disk('local')->get($contract->artifact_path));
+    $rehash = hash('sha256', Storage::disk('s3')->get($contract->artifact_path));
 
     expect($rehash)->toBe($signature->document_sha256);
 });
 
 it('leaves an existing signature untouched when the template is edited afterwards', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $contract = renderedContract(null, '%PDF-bytes');
     $contact = Contact::factory()->create();
@@ -62,7 +62,7 @@ it('leaves an existing signature untouched when the template is edited afterward
 
 it('fires ContractSigned exactly once, carrying the contract and the signature', function () {
     Event::fake([ContractSigned::class]);
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $contract = renderedContract();
     $contact = Contact::factory()->create();
@@ -74,7 +74,7 @@ it('fires ContractSigned exactly once, carrying the contract and the signature',
 });
 
 it('is a no-op that writes nothing new when a contract is already signed', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $contract = renderedContract();
     $contact = Contact::factory()->create();
@@ -97,7 +97,7 @@ it('refuses to sign a contract with no rendered artifact', function () {
 })->throws(HttpException::class);
 
 it('is append-only: a signature can never be updated or deleted', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $contract = renderedContract();
     $contact = Contact::factory()->create();

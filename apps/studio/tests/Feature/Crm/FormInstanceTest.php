@@ -208,7 +208,7 @@ it('personalises an instance\'s fields and name, wholesale replacing what was th
 });
 
 it('keeps answers and files of fields that survive a save', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create();
     $text = FormInstanceField::factory()->for($instance, 'formInstance')->create(['label' => 'Wer kommt?', 'type' => FormFieldType::ShortText, 'sort_order' => 0]);
     $text->answer('Oma');
@@ -229,11 +229,11 @@ it('keeps answers and files of fields that survive a save', function () {
         ->and($text->fresh()->currentAnswer->value)->toBe('Oma')
         ->and($upload->fresh()->public_id)->toBe($upload->public_id)
         ->and($file->fresh())->not->toBeNull()
-        ->and(Storage::disk('local')->exists($file->path))->toBeTrue();
+        ->and(Storage::disk('s3')->exists($file->path))->toBeTrue();
 });
 
 it('purges the files of a field removed by a save', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create();
     $text = FormInstanceField::factory()->for($instance, 'formInstance')->create(['type' => FormFieldType::ShortText, 'sort_order' => 0]);
     $upload = FormInstanceField::factory()->for($instance, 'formInstance')->create([
@@ -248,7 +248,7 @@ it('purges the files of a field removed by a save', function () {
 
     expect(FormInstanceField::find($upload->id))->toBeNull()
         ->and(FormInstanceFile::count())->toBe(0)
-        ->and(Storage::disk('local')->allFiles())->toBeEmpty();
+        ->and(Storage::disk('s3')->allFiles())->toBeEmpty();
 });
 
 it('rejects a type change on an answered field', function () {
@@ -432,7 +432,7 @@ function fileField(array $options = ['formats' => ['pdf'], 'maxSize' => 5, 'mult
 }
 
 it('stores an allowed file against a file field', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $field = fileField();
 
     $this->actingAs(staffMember(), 'staff')
@@ -443,11 +443,11 @@ it('stores an allowed file against a file field', function () {
 
     $stored = $field->files()->sole();
     expect($stored->name)->toBe('ablauf.pdf')
-        ->and(Storage::disk('local')->exists($stored->path))->toBeTrue();
+        ->and(Storage::disk('s3')->exists($stored->path))->toBeTrue();
 });
 
 it('rejects a file whose format the field never allowed', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $field = fileField();
 
     $this->actingAs(staffMember(), 'staff')
@@ -457,11 +457,11 @@ it('rejects a file whose format the field never allowed', function () {
         ->assertSessionHasErrors('file');
 
     expect($field->files()->count())->toBe(0)
-        ->and(Storage::disk('local')->allFiles())->toBeEmpty();
+        ->and(Storage::disk('s3')->allFiles())->toBeEmpty();
 });
 
 it('rejects a file over the size the field allows', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $field = fileField(['formats' => ['pdf'], 'maxSize' => 1, 'multiple' => false]);
 
     $this->actingAs(staffMember(), 'staff')
@@ -474,7 +474,7 @@ it('rejects a file over the size the field allows', function () {
 });
 
 it('replaces the file on a single-file field and keeps both on a multiple one', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $single = fileField();
     $many = fileField(['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => true]);
 
@@ -490,11 +490,11 @@ it('replaces the file on a single-file field and keeps both on a multiple one', 
     expect($single->files()->pluck('name')->all())->toBe(['zwei.pdf'])
         ->and($many->files()->pluck('name')->all())->toBe(['eins.pdf', 'zwei.pdf'])
         // The replaced upload took its bytes with it: one file per surviving row.
-        ->and(Storage::disk('local')->allFiles())->toHaveCount(3);
+        ->and(Storage::disk('s3')->allFiles())->toHaveCount(3);
 });
 
 it('deletes a file and its bytes', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $field = fileField();
     $file = $field->attachFile(UploadedFile::fake()->create('ablauf.pdf', 10, 'application/pdf'));
 
@@ -503,11 +503,11 @@ it('deletes a file and its bytes', function () {
         ->assertRedirect();
 
     expect($field->files()->count())->toBe(0)
-        ->and(Storage::disk('local')->exists($file->path))->toBeFalse();
+        ->and(Storage::disk('s3')->exists($file->path))->toBeFalse();
 });
 
 it('rejects uploading to a file field for a staff member without ManageFormTemplates', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     $field = fileField();
 
     $this->actingAs(staffMember(StaffRole::Contributor), 'staff')
@@ -555,7 +555,7 @@ it('hands the studio back a file it stored', function () {
     $instance = FormInstance::factory()->for($project, 'case')->create();
     $field = FormInstanceField::factory()->for($instance)->create(['type' => FormFieldType::File]);
 
-    Storage::fake('local');
+    Storage::fake('s3');
     $file = $field->attachFile(UploadedFile::fake()->create('ablauf.pdf', 12, 'application/pdf'), null);
 
     $this->actingAs(User::factory()->create(), 'staff')

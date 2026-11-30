@@ -17,7 +17,7 @@ uses(RefreshDatabase::class);
 // renderedContract() lives in tests/Pest.php — see the note there.
 
 it('never dispatches a render or calls Gotenberg when the admin views an already-rendered contract', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Queue::fake();
     Http::fake();
 
@@ -31,7 +31,7 @@ it('never dispatches a render or calls Gotenberg when the admin views an already
 });
 
 it('never dispatches a render or calls Gotenberg when downloading an admin contract', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Queue::fake();
     Http::fake();
 
@@ -45,7 +45,7 @@ it('never dispatches a render or calls Gotenberg when downloading an admin contr
 });
 
 it('never dispatches a render or calls Gotenberg when the portal views an already-rendered contract', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     Queue::fake();
     Http::fake();
 
@@ -63,7 +63,7 @@ it('never dispatches a render or calls Gotenberg when the portal views an alread
 });
 
 it('serves the stored artifact byte-for-byte rather than anything freshly rendered', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $contract = renderedContract(bytes: '%PDF-stored-bytes');
     $staff = staffMember(StaffRole::Admin);
@@ -75,7 +75,7 @@ it('serves the stored artifact byte-for-byte rather than anything freshly render
 });
 
 it('404s a download for a contract that has not rendered yet', function () {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $project = ClientCase::factory()->create();
     $contract = Contract::factory()->for($project, 'case')->create(['status' => ContractStatus::Pending]);

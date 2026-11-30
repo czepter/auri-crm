@@ -12,9 +12,9 @@ use Illuminate\Support\Facades\Storage;
 /**
  * The logo is stored once (T-02's acceptance criterion) — a re-upload
  * replaces the same tenant's file and removes whatever it replaces, rather
- * than accumulating a second one under a second name. Uses the `local` disk
+ * than accumulating a second one under a second name. Uses the `s3` disk
  * the exact way RenderContractJob stores a rendered contract
- * (Storage::disk('local'), see docs/documents.md), not a second filesystem
+ * (Storage::disk('s3'), see docs/documents.md), not a second filesystem
  * convention invented for branding alone.
  */
 class StoreStudioLogo
@@ -28,14 +28,14 @@ class StoreStudioLogo
         // die ein Beleg braucht: aus einer Kamera oder einem Export kommen
         // Megapixel für ein Zeichen von wenigen Zentimetern.
         if ($file->extension() === 'svg') {
-            $path = $file->storeAs("branding/{$row->tenant_id}", 'logo.svg', 'local');
+            $path = $file->storeAs("branding/{$row->tenant_id}", 'logo.svg', 's3');
         } else {
             $path = "branding/{$row->tenant_id}/logo.webp";
-            Storage::disk('local')->put($path, ImageVariant::resizeAndEncode($file->get(), 800, 'webp'));
+            Storage::disk('s3')->put($path, ImageVariant::resizeAndEncode($file->get(), 800, 'webp'));
         }
 
         if ($old !== null && $old !== $path) {
-            Storage::disk('local')->delete($old);
+            Storage::disk('s3')->delete($old);
         }
 
         $row->update(['logo_path' => $path]);

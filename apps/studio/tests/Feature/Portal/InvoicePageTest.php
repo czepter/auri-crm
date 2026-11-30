@@ -34,7 +34,7 @@ beforeEach(function () {
 /** @return array{0: ClientCase, 1: Contact, 2: Invoice} */
 function portalIssuedInvoice(): array
 {
-    Storage::fake('local');
+    Storage::fake('s3');
     Bus::fake();
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);

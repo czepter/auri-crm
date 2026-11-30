@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('local');
+    Storage::fake('s3');
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
     $this->actingAs(User::factory()->withMfa()->create(), 'staff');
     $this->first = invoiceablePlan();

@@ -160,7 +160,7 @@ class PaymentController extends Controller
 
         abort_if($row->pdf_path === null, 404);
 
-        return Storage::disk('local')->response($row->pdf_path, "rechnung-{$row->number}.pdf");
+        return Storage::disk('s3')->response($row->pdf_path, "rechnung-{$row->number}.pdf");
     }
 
     /** #409, scoped exactly as invoice() is — through the project, never by id alone. */
@@ -171,7 +171,7 @@ class PaymentController extends Controller
 
         abort_if($note === null || $note->pdf_path === null, 404);
 
-        return Storage::disk('local')->response($note->pdf_path, "gutschrift-{$note->number}.pdf");
+        return Storage::disk('s3')->response($note->pdf_path, "gutschrift-{$note->number}.pdf");
     }
 
     /** @return array{0: ClientCase, 1: Invoice} */

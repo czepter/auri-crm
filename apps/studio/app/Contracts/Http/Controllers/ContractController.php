@@ -277,7 +277,7 @@ class ContractController extends Controller
 
         abort_if(! $contract->hasArtifact(), 404);
 
-        return Storage::disk('local')->response($contract->artifact_path, "vertrag-{$contract->public_id}.pdf");
+        return Storage::disk('s3')->response($contract->artifact_path, "vertrag-{$contract->public_id}.pdf");
     }
 
     /** @return Collection<int, Contract> newest Fassung first */

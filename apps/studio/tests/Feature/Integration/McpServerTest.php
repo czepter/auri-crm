@@ -215,7 +215,7 @@ function validateAgainstOutputSchema(string $tool, array $arguments = []): void
 
 function seedFullCase(): ClientCase
 {
-    Storage::fake('local');
+    Storage::fake('s3');
     $case = ClientCase::factory()->booked()->create(['field_values' => ['gaeste' => 80]]);
     ProjectField::factory()->create();
     $case->attachContact(Contact::factory()->create(), CaseContactRole::Primary);

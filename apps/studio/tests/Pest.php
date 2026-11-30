@@ -264,7 +264,7 @@ function markBooked(ClientCase $project, array $attributes = []): ClientCase
 
 /**
  * A Contract already in the `rendered` state, with real bytes sitting on the
- * faked `local` disk at its artifact_path — call Storage::fake('local')
+ * faked `s3` disk at its artifact_path — call Storage::fake('s3')
  * before this.
  */
 function renderedContract(?ClientCase $project = null, string $bytes = '%PDF-stored-bytes'): Contract
@@ -275,7 +275,7 @@ function renderedContract(?ClientCase $project = null, string $bytes = '%PDF-sto
         ->create(['status' => ContractStatus::Pending]);
 
     $path = "contracts/test/{$contract->public_id}.pdf";
-    Storage::disk('local')->put($path, $bytes);
+    Storage::disk('s3')->put($path, $bytes);
     $contract->update(['status' => ContractStatus::Rendered, 'artifact_path' => $path, 'rendered_at' => now()]);
 
     return $contract->fresh();
@@ -455,7 +455,7 @@ function invoiceablePlan(): PaymentInstallment
  */
 function creditableInstallment(SettledVia $via = SettledVia::Transfer, ?string $reference = null): PaymentInstallment
 {
-    Storage::fake('local');
+    Storage::fake('s3');
 
     $installment = invoiceablePlan();
     app(IssueInvoice::class)($installment);

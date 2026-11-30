@@ -17,12 +17,12 @@ trait AttachesInvoicePdf
     {
         $path = $invoice?->pdf_path;
 
-        if ($path === null || ! Storage::disk('local')->exists($path)) {
+        if ($path === null || ! Storage::disk('s3')->exists($path)) {
             return $message;
         }
 
         return $message->attachData(
-            Storage::disk('local')->get($path),
+            Storage::disk('s3')->get($path),
             "rechnung-{$invoice->number}.pdf",
             ['mime' => 'application/pdf'],
         );

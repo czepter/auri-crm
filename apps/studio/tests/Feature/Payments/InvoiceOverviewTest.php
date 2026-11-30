@@ -18,7 +18,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
-    Storage::fake('local');
+    Storage::fake('s3');
     Bus::fake();
 });
 

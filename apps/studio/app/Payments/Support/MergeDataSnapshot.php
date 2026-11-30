@@ -30,7 +30,7 @@ final class MergeDataSnapshot
      */
     public static function remember(string $documentPath, Closure $build): array
     {
-        $disk = Storage::disk('local');
+        $disk = Storage::disk('s3');
         $path = self::pathFor($documentPath);
 
         if ($disk->exists($path)) {
