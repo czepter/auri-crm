@@ -434,7 +434,7 @@ services:
   # has no "create this bucket on boot" env var of its own. aws-cli rather than
   # mc: MinIO pulled its images from Docker Hub and quay.io.
   rustfs-init:
-    image: amazon/aws-cli:2.42.3
+    image: amazon/aws-cli:2.43.0
     environment:
       AWS_ACCESS_KEY_ID: studio
       AWS_SECRET_ACCESS_KEY: studio-media-secret
