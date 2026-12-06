@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 
 const root = join(__dirname, '../../../..')
 const roots = ['apps/studio/resources/js', 'apps/studio/resources/css', 'apps/studio/resources/views', 'apps/studio/resources/mail', 'apps/gallery/src']
-const skip = (path: string) => /node_modules|\.test\.ts$|\.d\.ts$|\/locales\/|\/fonts\.css$|\.stories\.|__stories__/.test(path)
+const skip = (path: string) => /node_modules|\.test\.ts$|\.d\.ts$|\/locales\/|\/fonts\.css$|\.stories\.|__stories__|views\/vendor\/mail\//.test(path)
 
 const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
