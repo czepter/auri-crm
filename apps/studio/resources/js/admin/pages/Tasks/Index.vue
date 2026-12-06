@@ -20,6 +20,7 @@ import { ChoiceGroup } from '@/ui/choice-group'
 import { DatePicker } from '@/ui/date-picker'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
+import { Textarea } from '@/ui/textarea'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import Page from '@/ui/page/Page.vue'
 import Empty from '@/ui/page/Empty.vue'
@@ -57,10 +58,10 @@ function count(key: 'mine' | 'all' | 'done') {
 const selectedId = ref<string | null>(null)
 const selected = computed(() => listed.value.find((task) => task.id === selectedId.value) ?? null)
 
-const form = useForm({ title: '', due_on: '' })
+const form = useForm({ title: '', description: '', due_on: '' })
 
 watch(selected, (task, previous) => {
-  if (task?.id !== previous?.id) form.defaults({ title: task?.title ?? '', due_on: task?.dueOn ?? '' }).reset()
+  if (task?.id !== previous?.id) form.defaults({ title: task?.title ?? '', description: task?.description ?? '', due_on: task?.dueOn ?? '' }).reset()
 })
 
 function save(task: App.Crm.Data.TaskRowData) {
@@ -189,6 +190,9 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
           <form id="task-edit-form" class="mb-4 grid grid-cols-2 gap-x-6 gap-y-4" @submit.prevent="save(selected)">
             <Field v-slot="{ id }" wide :label="$t('project.taskTitle')" :error="form.errors.title">
               <Input :id="id" v-model="form.title" type="text" required />
+            </Field>
+            <Field v-slot="{ id }" wide :label="$t('tasks.description')" :error="form.errors.description">
+              <Textarea :id="id" v-model="form.description" rows="3" />
             </Field>
             <Field wide :label="$t('project.taskDue')" :error="form.errors.due_on">
               <DatePicker v-model="form.due_on" />

@@ -7,6 +7,7 @@ use App\Crm\Actions\CompleteTask;
 use App\Crm\Actions\CreateTask;
 use App\Crm\Actions\DeleteTask;
 use App\Crm\Actions\SetTaskDependency;
+use App\Crm\Actions\UpdateTask;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Task;
@@ -31,10 +32,32 @@ class TaskController extends Controller
         $filters = $request->validate(['done' => ['sometimes', 'in:true,false']]);
 
         $tasks = $case->tasks()
-            ->with(['case:id,public_id', 'shoot', 'dependsOn', 'assignee'])
+            ->with(['case:id,public_id', 'contact', 'shoot', 'dependsOn', 'assignee'])
             ->when($request->has('done'), fn ($query) => $request->boolean('done')
                 ? $query->whereNotNull('completed_at')
                 : $query->open())
+            ->byDueDate()
+            ->get();
+
+        return response()->json(['data' => $tasks->map(TaskReadData::fromModel(...))]);
+    }
+
+    /** Tasks that belong to no project; `contact` narrows to one person's. */
+    public function indexStudio(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'done' => ['sometimes', 'in:true,false'],
+            'contact' => ['sometimes', 'string', Rule::exists('contacts', 'public_id')],
+        ]);
+
+        $tasks = Task::query()
+            ->whereNull('case_id')
+            ->with(['case:id,public_id', 'contact', 'shoot', 'dependsOn', 'assignee'])
+            ->when($request->has('done'), fn ($query) => $request->boolean('done')
+                ? $query->whereNotNull('completed_at')
+                : $query->open())
+            ->when(isset($filters['contact']), fn ($query) => $query
+                ->whereHas('contact', fn ($contact) => $contact->where('public_id', $filters['contact'])))
             ->byDueDate()
             ->get();
 
@@ -45,6 +68,7 @@ class TaskController extends Controller
     {
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
             'audience' => ['required', Rule::enum(TaskAudience::class)],
             'due_on' => ['nullable', 'date', 'prohibits:anchor'],
             'anchor' => ['nullable', 'string'],
@@ -58,6 +82,39 @@ class TaskController extends Controller
         $task->setRelation('case', $case);
 
         return response()->json(['data' => TaskReadData::fromModel($task)], 201);
+    }
+
+    /** Always internal: a client task needs a project to be about. */
+    public function storeStudio(Request $request, CreateTask $createTask): JsonResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+            'audience' => ['prohibited'],
+            'anchor' => ['prohibited'],
+            'shoot' => ['prohibited'],
+            'depends_on' => ['prohibited'],
+            'due_on' => ['nullable', 'date'],
+            'assignee' => ['nullable', 'string', Rule::exists('users', 'public_id')],
+            'contact' => ['nullable', 'string', Rule::exists('contacts', 'public_id')],
+        ]);
+
+        $task = $createTask->forStudio($validated);
+
+        return response()->json(['data' => TaskReadData::fromModel($task)], 201);
+    }
+
+    public function update(Request $request, Task $task, UpdateTask $updateTask): JsonResponse
+    {
+        $validated = $request->validate([
+            'title' => ['sometimes', 'required', 'string', 'max:255'],
+            'description' => ['sometimes', 'nullable', 'string'],
+            'due_on' => ['sometimes', 'nullable', 'date'],
+        ]);
+
+        $updateTask($task, $validated);
+
+        return response()->json(['data' => TaskReadData::fromModel($task->fresh(['case', 'contact', 'shoot', 'dependsOn', 'assignee']))]);
     }
 
     public function depend(Request $request, Task $task, SetTaskDependency $setDependency): JsonResponse

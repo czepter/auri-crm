@@ -1212,6 +1212,7 @@
     "blocked": "Wartet auf",
     "thread": "Unterhaltung",
     "anchor": "Frist",
+    "description": "Beschreibung",
     "empty": "Nichts offen."
   },
   "payments": {
