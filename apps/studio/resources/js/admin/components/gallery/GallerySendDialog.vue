@@ -88,7 +88,7 @@ function rotatePassword() {
         </template>
 
         <template v-else>
-          <div v-for="field in link" :key="field.id" class="flex flex-col gap-1.5">
+          <div v-for="field in link" :key="field.id" class="flex flex-col gap-2">
             <Label :for="`send-${field.id}`">{{ $t(field.label) }}</Label>
             <InputGroup class="bg-sunk">
               <InputGroupInput :id="`send-${field.id}`" :model-value="field.value" readonly @focus="($event.target as HTMLInputElement).select()" />
@@ -96,7 +96,7 @@ function rotatePassword() {
             </InputGroup>
           </div>
 
-          <div class="flex flex-col gap-1.5">
+          <div class="flex flex-col gap-2">
             <Label for="send-password">{{ $t('galleries.passwordField') }}</Label>
             <InputGroup class="bg-sunk">
               <InputGroupInput id="send-password" :model-value="gallery.viewPassword ?? ''" readonly @focus="($event.target as HTMLInputElement).select()" />

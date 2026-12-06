@@ -8,7 +8,7 @@
     <style>
         body { margin: 0; background: #ECECEA; font: 14px/1.4 'Hanken Grotesk', 'Helvetica Neue', Arial, sans-serif; }
         nav { padding: 16px 24px; }
-        nav a { color: #191919; text-decoration: none; font-weight: 500; }
+        nav a { color: #191919; text-decoration: none; font-weight: 600; }
         nav a:hover { text-decoration: underline; }
         main { padding: 0 16px 48px; }
         iframe { display: block; width: 100%; max-width: 794px; min-height: 1123px; margin: 0 auto; border: 0; background: #fff; box-shadow: 0 18px 40px -24px rgba(20, 16, 14, .28); }

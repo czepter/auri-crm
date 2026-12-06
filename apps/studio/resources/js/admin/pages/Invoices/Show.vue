@@ -52,7 +52,7 @@ const sendFirst = computed(() => live.value && unpaid.value && !row.value.sentOn
         </PageHead>
 
         <div class="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-8 px-6 pt-6 max-[900px]:grid-cols-1">
-          <section class="surface-card p-8 max-[640px]:p-5">
+          <section class="surface-card p-8 max-[640px]:p-4">
             <div class="flex items-start justify-between gap-6">
               <div>
                 <div class="text-small text-ink-2">{{ $t('invoiceDetail.recipient') }}</div>
@@ -60,7 +60,7 @@ const sendFirst = computed(() => live.value && unpaid.value && !row.value.sentOn
                 <Link v-if="row.projectId" class="text-small text-ink-2" :href="`/auftraege/${row.projectId}`">{{ row.projectName }}</Link>
               </div>
               <div class="text-right text-small text-ink-2">
-                <div class="text-[20px] font-semibold text-foreground">{{ row.number }}</div>
+                <div class="text-title font-semibold text-foreground">{{ row.number }}</div>
                 <div>{{ dayWithWeekday(row.issuedOn) }}</div>
                 <div v-if="row.dueOn">{{ $t('invoicesOverview.dueOn') }} {{ dayWithWeekday(row.dueOn) }}</div>
               </div>
@@ -69,46 +69,46 @@ const sendFirst = computed(() => live.value && unpaid.value && !row.value.sentOn
             <table class="mt-8 w-full border-collapse text-left">
               <thead>
                 <tr class="border-b border-foreground text-small text-ink-2">
-                  <th class="pb-2 font-medium">{{ $t('invoiceDetail.description') }}</th>
-                  <th class="pb-2 text-right font-medium">{{ $t('invoiceDetail.quantity') }}</th>
-                  <th class="pb-2 text-right font-medium">{{ $t('invoiceDetail.unitPrice') }}</th>
-                  <th class="pb-2 text-right font-medium">{{ $t('invoiceDetail.net') }}</th>
+                  <th class="pb-2 font-semibold">{{ $t('invoiceDetail.description') }}</th>
+                  <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.quantity') }}</th>
+                  <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.unitPrice') }}</th>
+                  <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.net') }}</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="(item, index) in invoice.items" :key="index" class="border-b border-border align-top">
-                  <td class="py-2.5">
+                  <td class="py-2">
                     {{ item.title }}
                     <span v-if="item.description" class="block text-small text-ink-2">{{ item.description }}</span>
                   </td>
-                  <td class="py-2.5 text-right tabular-nums">{{ item.quantity }}</td>
-                  <td class="py-2.5 text-right tabular-nums">{{ formatEuros(item.unitPrice) }}</td>
-                  <td class="py-2.5 text-right font-medium tabular-nums">{{ formatEuros(item.total) }}</td>
+                  <td class="py-2 text-right tabular-nums">{{ item.quantity }}</td>
+                  <td class="py-2 text-right tabular-nums">{{ formatEuros(item.unitPrice) }}</td>
+                  <td class="py-2 text-right font-semibold tabular-nums">{{ formatEuros(item.total) }}</td>
                 </tr>
               </tbody>
             </table>
 
-            <dl class="mt-6 ml-auto grid w-[320px] max-w-full grid-cols-[1fr_auto] gap-x-6 gap-y-1.5 tabular-nums max-[640px]:w-full">
+            <dl class="mt-6 ml-auto grid w-[320px] max-w-full grid-cols-[1fr_auto] gap-x-6 gap-y-2 tabular-nums max-[640px]:w-full">
               <dt class="text-ink-2">{{ $t('invoiceDetail.net') }}</dt>
               <dd class="m-0 text-right text-ink-2">{{ formatEuros(invoice.net) }}</dd>
               <dt class="text-ink-2">{{ $t('invoiceDetail.vat', { rate: invoice.vatRate }) }}</dt>
               <dd class="m-0 text-right text-ink-2">{{ formatEuros(invoice.vat) }}</dd>
-              <dt class="mt-2 border-t border-foreground pt-3 text-[20px] font-semibold">{{ $t('invoiceDetail.gross') }}</dt>
-              <dd class="m-0 mt-2 border-t border-foreground pt-3 text-right text-[20px] font-semibold">{{ formatEuros(invoice.gross) }}</dd>
+              <dt class="mt-2 border-t border-foreground pt-3 text-title font-semibold">{{ $t('invoiceDetail.gross') }}</dt>
+              <dd class="m-0 mt-2 border-t border-foreground pt-3 text-right text-title font-semibold">{{ formatEuros(invoice.gross) }}</dd>
             </dl>
           </section>
 
           <aside class="flex flex-col gap-6">
             <section v-if="invoice.quoteId">
-              <h2 class="m-0 mb-1.5 text-small font-semibold text-ink-2">{{ $t('invoiceDetail.quote') }}</h2>
-              <Link class="font-medium" :href="`/angebote/${invoice.quoteId}`">{{ invoice.quoteNumber ?? $t('invoiceDetail.quoteOpen') }}</Link>
+              <h2 class="m-0 mb-2 text-small font-semibold text-ink-2">{{ $t('invoiceDetail.quote') }}</h2>
+              <Link class="font-semibold" :href="`/angebote/${invoice.quoteId}`">{{ invoice.quoteNumber ?? $t('invoiceDetail.quoteOpen') }}</Link>
             </section>
 
             <section>
               <h2 class="m-0 mb-2 text-small font-semibold text-ink-2">{{ $t('invoiceDetail.history') }}</h2>
               <ol class="m-0 flex list-none flex-col gap-4 p-0">
                 <li v-for="(event, index) in invoice.events" :key="index">
-                  <div class="font-medium">
+                  <div class="font-semibold">
                     {{ $t(`invoiceDetail.event.${event.kind}`) }}
                     <span v-if="event.amount" class="tabular-nums">{{ formatEuros(event.amount) }}</span>
                   </div>

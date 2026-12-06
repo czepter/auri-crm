@@ -359,7 +359,7 @@ function saveFocal(focal: { x: number; y: number }) {
     <Page wide>
     <div data-tokens class="min-w-0 flex-1">
       <PageHead :title="gallery.title ?? '—'">
-        <span class="flex flex-none items-center gap-1.5 text-small font-semibold" :class="stateTone">
+        <span class="flex flex-none items-center gap-2 text-small font-semibold" :class="stateTone">
           <span class="size-1.5 rounded-full bg-current" />{{ stateWord }}
         </span>
         <Chip v-if="gallery.prerelease" tone="warn">{{ $t('galleryRecord.prerelease') }}</Chip>
@@ -367,7 +367,7 @@ function saveFocal(focal: { x: number; y: number }) {
           <Chip tone="warn">{{ $t('galleryRecord.copying', gallery.copy) }}</Chip>
           <Button type="button" variant="outline" @click="resumeCopy">{{ $t('galleryRecord.copyResume') }}</Button>
         </template>
-        <span v-if="actionStatus" class="ml-auto flex items-center gap-1.5">
+        <span v-if="actionStatus" class="ml-auto flex items-center gap-2">
           <span class="text-small" :class="actionStatus.ok ? 'text-ink-2' : 'text-destructive'">{{ actionStatus.message }}</span>
           <Input
             v-if="actionStatus.url"
@@ -454,9 +454,9 @@ function saveFocal(focal: { x: number; y: number }) {
           <AlertDialogHeader>
             <AlertDialogTitle>{{ $t('galleryRecord.deleteTitle') }}</AlertDialogTitle>
           </AlertDialogHeader>
-          <AlertDialogBody class="flex flex-col gap-3">
+          <AlertDialogBody class="flex flex-col gap-2">
             <Button type="button" variant="outline" class="self-start" @click="requestArchive">{{ $t('galleryRecord.deleteArchive') }}</Button>
-            <div v-if="gallery.title" class="flex flex-col gap-1.5">
+            <div v-if="gallery.title" class="flex flex-col gap-2">
               <Label for="gallery-delete-title">{{ $t('galleryRecord.deleteConfirm', { title: gallery.title }) }}</Label>
               <Input id="gallery-delete-title" v-model="typedTitle" type="text" autocomplete="off" />
             </div>
@@ -480,8 +480,8 @@ function saveFocal(focal: { x: number; y: number }) {
               :options="(['version', 'own'] as const).map((value) => ({ value, label: $t(`galleryRecord.prereleaseMode.${value}`) }))"
             />
             <template v-if="prereleaseMode === 'own' && assets.length">
-              <p class="mt-3 text-small text-ink-2">{{ $t('galleryRecord.prereleasePick', { count: copyCount(prereleaseSelection.selected, allAssetIds) }) }}</p>
-              <GalleryAssetPicker v-model="prereleaseSelection" :assets="assets" class="mt-1.5" />
+              <p class="mt-4 text-small text-ink-2">{{ $t('galleryRecord.prereleasePick', { count: copyCount(prereleaseSelection.selected, allAssetIds) }) }}</p>
+              <GalleryAssetPicker v-model="prereleaseSelection" :assets="assets" class="mt-2" />
             </template>
           </DialogBody>
 
@@ -501,10 +501,10 @@ function saveFocal(focal: { x: number; y: number }) {
           </DialogHeader>
 
           <DialogBody>
-            <form id="gallery-preset-form" class="flex flex-col gap-1.5" @submit.prevent="saveAsPreset">
+            <form id="gallery-preset-form" class="flex flex-col gap-2" @submit.prevent="saveAsPreset">
               <Label for="preset-name">{{ $t('galleryPresets.nameField') }}</Label>
               <Input id="preset-name" v-model="presetForm.name" type="text" maxlength="120" required />
-              <p v-if="presetForm.errors.name" class="text-small leading-[1.45] text-destructive">{{ presetForm.errors.name }}</p>
+              <p v-if="presetForm.errors.name" class="text-small  text-destructive">{{ presetForm.errors.name }}</p>
             </form>
           </DialogBody>
 
@@ -526,7 +526,7 @@ function saveFocal(focal: { x: number; y: number }) {
           </DialogHeader>
 
           <DialogBody>
-            <form id="gallery-preset-apply-form" class="flex flex-col gap-1.5" @submit.prevent="applyPreset">
+            <form id="gallery-preset-apply-form" class="flex flex-col gap-2" @submit.prevent="applyPreset">
               <Label for="preset-apply">{{ $t('galleryRecord.applyPresetField') }}</Label>
               <Select v-model="applyForm.gallery_preset_id" required>
                 <SelectTrigger id="preset-apply"><SelectValue :placeholder="$t('galleryRecord.applyPresetPlaceholder')" /></SelectTrigger>
@@ -534,7 +534,7 @@ function saveFocal(focal: { x: number; y: number }) {
                   <SelectItem v-for="preset in presets" :key="preset.id" :value="preset.id">{{ preset.name }}</SelectItem>
                 </SelectContent>
               </Select>
-              <p v-if="presetChanges.length" class="text-small leading-[1.45] text-faint">
+              <p v-if="presetChanges.length" class="text-small  text-faint">
                 {{ $t('galleryRecord.applyPresetChanges') }} {{ presetChanges.join(' · ') }}
               </p>
             </form>
@@ -576,22 +576,22 @@ function saveFocal(focal: { x: number; y: number }) {
               :favorite-keys="favoriteKeys"
             />
           </div>
-          <aside class="flex-none px-6 pt-5 pb-7 min-[1280px]:sticky min-[1280px]:top-0 min-[1280px]:w-[280px] min-[1280px]:self-start min-[1280px]:pl-0">
-            <dl class="m-0 flex flex-col gap-2.5 text-small">
+          <aside class="flex-none px-6 pt-4 pb-6 min-[1280px]:sticky min-[1280px]:top-0 min-[1280px]:w-[280px] min-[1280px]:self-start min-[1280px]:pl-0">
+            <dl class="m-0 flex flex-col gap-2 text-small">
               <div>
                 <dt class="text-ink-2">{{ $t('galleryRecord.published') }}</dt>
                 <dd class="m-0 mt-1 font-semibold" :class="stateTone">{{ stateWord }}</dd>
-                <dd v-if="figures.published !== null" class="m-0 mt-0.5 text-ink-2">{{ $t('galleryRecord.version', { version: figures.published }) }}</dd>
+                <dd v-if="figures.published !== null" class="m-0 mt-1 text-ink-2">{{ $t('galleryRecord.version', { version: figures.published }) }}</dd>
               </div>
-              <div class="flex justify-between gap-3">
+              <div class="flex justify-between gap-2">
                 <dt class="text-ink-2">{{ $t('galleryRecord.viewed') }}</dt>
                 <dd class="m-0 tabular-nums">{{ figures.viewed }}</dd>
               </div>
-              <div class="flex justify-between gap-3">
+              <div class="flex justify-between gap-2">
                 <dt class="text-ink-2">{{ $t('galleryRecord.marked') }}</dt>
                 <dd class="m-0 tabular-nums">{{ figures.marked }}</dd>
               </div>
-              <div class="flex justify-between gap-3">
+              <div class="flex justify-between gap-2">
                 <dt class="text-ink-2">{{ $t('galleryRecord.downloaded') }}</dt>
                 <dd class="m-0 tabular-nums">{{ figures.downloaded }}</dd>
               </div>
@@ -604,7 +604,7 @@ function saveFocal(focal: { x: number; y: number }) {
         <!-- Gestaltung: choosing without seeing is guessing, so the choice is
              on the left and the result on the right. -->
         <div v-else-if="tab === 'gestaltung'" class="flex min-w-0 flex-1 max-[640px]:flex-col">
-          <div class="w-[360px] flex-none pt-5 pr-4 pb-7 pl-8 max-[640px]:w-auto max-[640px]:pl-4">
+          <div class="w-[360px] flex-none pt-4 pr-4 pb-6 pl-8 max-[640px]:w-auto max-[640px]:pl-4">
             <GalleryDesignFields
               v-model="design.design"
               :cover="cover?.src ? { src: cover.src, focal: gallery.coverFocal } : null"
@@ -613,7 +613,7 @@ function saveFocal(focal: { x: number; y: number }) {
             />
           </div>
 
-          <div class="min-w-0 flex-1 bg-sunk px-6 pt-5 pb-7">
+          <div class="min-w-0 flex-1 bg-sunk px-6 pt-4 pb-6">
             <GalleryPreview
               :design="design.design"
               :offers="gallery.offers"
@@ -622,19 +622,19 @@ function saveFocal(focal: { x: number; y: number }) {
               :url="gallery.url"
             />
 
-            <div class="mt-4 flex items-center gap-3">
-              <a class="ml-auto text-small tracking-[-0.01em] whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ $t('galleryRecord.openLive') }}</a>
+            <div class="mt-4 flex items-center gap-2">
+              <a class="ml-auto text-small  whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ $t('galleryRecord.openLive') }}</a>
             </div>
           </div>
         </div>
 
         <!-- Einstellungen: Pixieset's General Settings shape — a
              sub-navigation in the rail, one labelled section at a time here. -->
-        <div v-else-if="tab === 'einstellungen'" class="flex min-w-0 flex-1 px-6 pt-7 pb-8">
+        <div v-else-if="tab === 'einstellungen'" class="flex min-w-0 flex-1 px-6 pt-6 pb-8">
           <Settings :gallery="gallery" :siblings="siblings" :settings-section="settingsSection" />
         </div>
 
-        <div v-else class="flex min-w-0 flex-1 px-6 pt-7 pb-8">
+        <div v-else class="flex min-w-0 flex-1 px-6 pt-6 pb-8">
           <Activity :gallery-id="gallery.id" :activity="activity" :builds="builds" :lists="lists" :versions="versions" />
         </div>
       </div>

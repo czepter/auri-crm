@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <title>Ablauf · {{ $shoot->label ?? $shoot->kind }}</title>
 <style>
-    body { font-family: Helvetica, Arial, sans-serif; color: #1a1a1a; margin: 40px; }
-    h1 { font-size: 18px; margin: 0 0 4px; letter-spacing: -0.01em; }
-    .meta { color: #666; font-size: 12px; margin-bottom: 28px; }
+    body { font-family: Helvetica, Arial, sans-serif; color: #1a1a1a; margin: 32px; }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    .meta { color: #666; font-size: 12px; margin-bottom: 24px; }
     table { width: 100%; border-collapse: collapse; }
-    td { padding: 10px 0; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
-    .time { width: 56px; font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
-    .title { font-weight: 600; font-size: 13px; }
-    .where, .note { color: #666; font-size: 11.5px; margin-top: 2px; }
+    td { padding: 8px 0; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
+    .time { width: 56px; font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .title { font-weight: 600; font-size: 12px; }
+    .where, .note { color: #666; font-size: 12px; margin-top: 4px; }
     tr.transit .title { font-weight: 400; color: #888; }
 </style>
 </head>

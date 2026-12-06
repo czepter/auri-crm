@@ -16,7 +16,7 @@ defineProps<{
 
 <template>
     <RailSection :title="`${$t('leads.type')} · ${$t('leads.source')}`">
-        <div class="text-small leading-[1.47]">{{ [typeLabel, sourceLabel].filter(Boolean).join(" · ") }}</div>
+        <div class="text-small ">{{ [typeLabel, sourceLabel].filter(Boolean).join(" · ") }}</div>
     </RailSection>
 
     <RailSection v-if="dated" :title="$t('lead.week')">
@@ -25,14 +25,14 @@ defineProps<{
                 v-for="entry in week"
                 :key="`${entry.date}${entry.what}`"
                 :href="`/auftraege/${entry.projectId}`"
-                class="group -mx-2 flex gap-2.5 rounded-lg px-2 py-1.5 text-small leading-[1.47] border-t border-rule transition-colors first:border-t-0 hover:bg-paper"
+                class="group -mx-2 flex gap-2 rounded-lg px-2 py-2 text-small  border-t border-rule transition-colors first:border-t-0 hover:bg-paper"
             >
                 <span class="w-[62px] flex-none font-semibold tabular-nums">{{ day(entry.date) }}</span>
                 <span class="text-ink-2 transition-colors group-hover:text-foreground">{{ entry.what }}</span>
             </Link>
         </template>
-        <div v-else class="-mx-2 flex gap-2.5 rounded-lg bg-paper px-2 py-1.5 text-small leading-[1.47]">
-            <span class="font-medium text-ok">{{ $t("lead.weekFree") }}</span>
+        <div v-else class="-mx-2 flex gap-2 rounded-lg bg-paper px-2 py-2 text-small ">
+            <span class="font-semibold text-ok">{{ $t("lead.weekFree") }}</span>
         </div>
     </RailSection>
 
@@ -40,9 +40,9 @@ defineProps<{
         <div
             v-for="(conflict, index) in conflicts"
             :key="index"
-            class="-mx-2 flex gap-2.5 rounded-lg bg-paper px-2 py-1.5 text-small leading-[1.47]"
+            class="-mx-2 flex gap-2 rounded-lg bg-paper px-2 py-2 text-small "
         >
-            <span class="font-medium text-due">{{ conflict.label ?? conflict.projectName }}</span>
+            <span class="font-semibold text-due">{{ conflict.label ?? conflict.projectName }}</span>
         </div>
     </RailSection>
 

@@ -16,7 +16,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="grid" :class="$slots.rail && 'min-[1100px]:grid-cols-[minmax(0,1fr)_360px] min-[1100px]:gap-x-16'">
+  <div class="grid" :class="$slots.rail && 'min-[1100px]:grid-cols-[minmax(0,1fr)_360px] min-[1100px]:gap-x-12'">
     <div class="min-w-0">
       <slot />
     </div>
@@ -28,8 +28,8 @@ defineProps<{
     >
       <div v-if="kicker" class="-mx-2 surface-card p-6">
         <PortalLabel>{{ kicker }}</PortalLabel>
-        <p v-if="amount" class="mt-4 font-serif text-[34px] leading-[1.1] tracking-[-0.015em] tabular-nums">{{ amount }}</p>
-        <p v-if="note" class="mt-2 text-[13.5px] text-muted-foreground">{{ note }}</p>
+        <p v-if="amount" class="mt-4 font-serif text-heading   tabular-nums">{{ amount }}</p>
+        <p v-if="note" class="mt-2 text-small text-muted-foreground">{{ note }}</p>
         <div class="mt-6 grid gap-4 empty:hidden">
           <slot name="rail" />
         </div>

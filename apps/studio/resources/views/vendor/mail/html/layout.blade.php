@@ -12,7 +12,7 @@
       body { margin:0;padding:0;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%; }
       table, td { border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt; }
       img { border:0;height:auto;line-height:100%; outline:none;text-decoration:none;-ms-interpolation-mode:bicubic; }
-      p { display:block;margin:13px 0; }
+      p { display:block;margin:16px 0; }
     </style>
     <!--[if mso]>
     <noscript>
@@ -62,7 +62,7 @@
       >
         
       
-      <!--[if mso | IE]><table align="center" border="0" cellpadding="0" cellspacing="0" class="" role="presentation" style="width:600px;" width="600" bgcolor="#ffffff" ><tr><td style="line-height:0px;font-size:0px;mso-line-height-rule:exactly;"><![endif]-->
+      <!--[if mso | IE]><table align="center" border="0" cellpadding="0" cellspacing="0" class="" role="presentation" style="width:600px;" width="600" bgcolor="#ffffff" ><tr><td style="line-height:0px;font-size:12px;mso-line-height-rule:exactly;"><![endif]-->
     
       
       <div  style="background:#ffffff;background-color:#ffffff;margin:0px auto;max-width:600px;">
@@ -73,12 +73,12 @@
           <tbody>
             <tr>
               <td
-                 style="direction:ltr;font-size:0px;padding:32px 32px 0 32px;text-align:center;"
+                 style="direction:ltr;font-size:12px;padding:32px 32px 0 32px;text-align:center;"
               >
                 <!--[if mso | IE]><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td class="" style="vertical-align:top;width:536px;" ><![endif]-->
             
       <div
-         class="mj-column-per-100 mj-outlook-group-fix" style="font-size:0px;text-align:left;direction:ltr;display:inline-block;vertical-align:top;width:100%;"
+         class="mj-column-per-100 mj-outlook-group-fix" style="font-size:12px;text-align:left;direction:ltr;display:inline-block;vertical-align:top;width:100%;"
       >
         
       <table
@@ -88,7 +88,7 @@
           @if(! empty($logoUrl))
               <tr>
                 <td
-                   align="left" style="font-size:0px;padding:0 0 16px 0;word-break:break-word;"
+                   align="left" style="font-size:12px;padding:0 0 16px 0;word-break:break-word;"
                 >
                   
       <table
@@ -99,7 +99,7 @@
             <td  style="width:120px;">
               
       <img
-         alt="{{ $brand ?? config('app.name') }}" src="{{ $logoUrl ?? null }}" style="border:0;display:block;outline:none;text-decoration:none;height:auto;width:100%;font-size:13px;" width="120" height="auto"
+         alt="{{ $brand ?? config('app.name') }}" src="{{ $logoUrl ?? null }}" style="border:0;display:block;outline:none;text-decoration:none;height:auto;width:100%;font-size:12px;" width="120" height="auto"
       />
     
             </td>
@@ -113,11 +113,11 @@
 @if($showBrand ?? true)
               <tr>
                 <td
-                   align="left" style="font-size:0px;padding:0 0 16px 0;word-break:break-word;"
+                   align="left" style="font-size:12px;padding:0 0 16px 0;word-break:break-word;"
                 >
                   
       <div
-         style="font-family:Helvetica, Arial, sans-serif;font-size:15px;font-weight:700;line-height:1.6;text-align:left;color:#1a1a1a;"
+         style="font-family:Helvetica, Arial, sans-serif;font-size:16px;font-weight: 600;line-height:24px;text-align:left;color:#1a1a1a;"
       >{{ $brand ?? config('app.name') }}</div>
     
                 </td>
@@ -137,7 +137,7 @@
       </div>
     
       
-      <!--[if mso | IE]></td></tr></table><table align="center" border="0" cellpadding="0" cellspacing="0" class="" role="presentation" style="width:600px;" width="600" bgcolor="#ffffff" ><tr><td style="line-height:0px;font-size:0px;mso-line-height-rule:exactly;"><![endif]-->
+      <!--[if mso | IE]></td></tr></table><table align="center" border="0" cellpadding="0" cellspacing="0" class="" role="presentation" style="width:600px;" width="600" bgcolor="#ffffff" ><tr><td style="line-height:0px;font-size:12px;mso-line-height-rule:exactly;"><![endif]-->
     
       
       <div  style="background:#ffffff;background-color:#ffffff;margin:0px auto;max-width:600px;">
@@ -148,12 +148,12 @@
           <tbody>
             <tr>
               <td
-                 style="direction:ltr;font-size:0px;padding:0 32px 32px 32px;text-align:center;"
+                 style="direction:ltr;font-size:12px;padding:0 32px 32px 32px;text-align:center;"
               >
                 <!--[if mso | IE]><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td class="" style="vertical-align:top;width:536px;" ><![endif]-->
             
       <div
-         class="mj-column-per-100 mj-outlook-group-fix" style="font-size:0px;text-align:left;direction:ltr;display:inline-block;vertical-align:top;width:100%;"
+         class="mj-column-per-100 mj-outlook-group-fix" style="font-size:12px;text-align:left;direction:ltr;display:inline-block;vertical-align:top;width:100%;"
       >
         
       <table
@@ -163,11 +163,11 @@
           
               <tr>
                 <td
-                   align="left" style="font-size:0px;padding:0;word-break:break-word;"
+                   align="left" style="font-size:12px;padding:0;word-break:break-word;"
                 >
                   
       <div
-         style="font-family:Helvetica, Arial, sans-serif;font-size:14px;line-height:1.6;text-align:left;color:#1a1a1a;"
+         style="font-family:Helvetica, Arial, sans-serif;font-size:16px;line-height:24px;text-align:left;color:#1a1a1a;"
       >{!! \Illuminate\Mail\Markdown::parse($slot) !!}</div>
     
                 </td>
@@ -175,11 +175,11 @@
             
               <tr>
                 <td
-                   align="left" style="font-size:0px;padding:0;word-break:break-word;"
+                   align="left" style="font-size:12px;padding:0;word-break:break-word;"
                 >
                   
       <div
-         style="font-family:Helvetica, Arial, sans-serif;font-size:12.5px;line-height:1.6;text-align:left;color:#6b7280;"
+         style="font-family:Helvetica, Arial, sans-serif;font-size:12px;line-height:16px;text-align:left;color:#6b7280;"
       >{{ $subcopy ?? '' }}</div>
     
                 </td>
@@ -203,7 +203,7 @@
     
     @if(! empty($mailFooter))
       
-      <!--[if mso | IE]><table align="center" border="0" cellpadding="0" cellspacing="0" class="" role="presentation" style="width:600px;" width="600" bgcolor="#ffffff" ><tr><td style="line-height:0px;font-size:0px;mso-line-height-rule:exactly;"><![endif]-->
+      <!--[if mso | IE]><table align="center" border="0" cellpadding="0" cellspacing="0" class="" role="presentation" style="width:600px;" width="600" bgcolor="#ffffff" ><tr><td style="line-height:0px;font-size:12px;mso-line-height-rule:exactly;"><![endif]-->
     
       
       <div  style="background:#ffffff;background-color:#ffffff;margin:0px auto;max-width:600px;">
@@ -214,12 +214,12 @@
           <tbody>
             <tr>
               <td
-                 style="direction:ltr;font-size:0px;padding:0 32px 32px 32px;text-align:center;"
+                 style="direction:ltr;font-size:12px;padding:0 32px 32px 32px;text-align:center;"
               >
                 <!--[if mso | IE]><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td class="" style="vertical-align:top;width:536px;" ><![endif]-->
             
       <div
-         class="mj-column-per-100 mj-outlook-group-fix" style="font-size:0px;text-align:left;direction:ltr;display:inline-block;vertical-align:top;width:100%;"
+         class="mj-column-per-100 mj-outlook-group-fix" style="font-size:12px;text-align:left;direction:ltr;display:inline-block;vertical-align:top;width:100%;"
       >
         
       <table
@@ -229,15 +229,15 @@
           
               <tr>
                 <td
-                   align="center" style="font-size:0px;padding:0 0 16px 0;word-break:break-word;"
+                   align="center" style="font-size:12px;padding:0 0 16px 0;word-break:break-word;"
                 >
                   
       <p
-         style="border-top:solid 1px #e9e9e7;font-size:1px;margin:0px auto;width:100%;"
+         style="border-top:solid 1px #e9e9e7;font-size:12px;margin:0px auto;width:100%;"
       >
       </p>
       
-      <!--[if mso | IE]><table align="center" border="0" cellpadding="0" cellspacing="0" style="border-top:solid 1px #e9e9e7;font-size:1px;margin:0px auto;width:536px;" role="presentation" width="536px" ><tr><td style="height:0;line-height:0;"> &nbsp;
+      <!--[if mso | IE]><table align="center" border="0" cellpadding="0" cellspacing="0" style="border-top:solid 1px #e9e9e7;font-size:12px;margin:0px auto;width:536px;" role="presentation" width="536px" ><tr><td style="height:0;line-height:0;"> &nbsp;
 </td></tr></table><![endif]-->
     
     
@@ -246,11 +246,11 @@
             
               <tr>
                 <td
-                   align="left" style="font-size:0px;padding:0;word-break:break-word;"
+                   align="left" style="font-size:12px;padding:0;word-break:break-word;"
                 >
                   
       <div
-         style="font-family:Helvetica, Arial, sans-serif;font-size:12px;line-height:1.6;text-align:left;color:#6b7280;"
+         style="font-family:Helvetica, Arial, sans-serif;font-size:12px;line-height:16px;text-align:left;color:#6b7280;"
       >{!! $mailFooter ?? '' !!}</div>
     
                 </td>

@@ -72,8 +72,8 @@ function optionsHint(type: string): string {
 <template>
   <div>
     <div class="flex flex-col">
-      <div v-for="(field, index) in fields" :key="index" class="group/qbrow flex items-start gap-2.5 border-t border-rule py-2.5 first:border-t-0">
-        <span class="mt-0.5 h-[22px] w-3.5 flex-none cursor-grab bg-icon-grip bg-center bg-no-repeat bg-[length:12px_18px] opacity-45 group-hover/qbrow:opacity-80"></span>
+      <div v-for="(field, index) in fields" :key="index" class="group/qbrow flex items-start gap-2 border-t border-rule py-2 first:border-t-0">
+        <span class="mt-1 h-[22px] w-3.5 flex-none cursor-grab bg-icon-grip bg-center bg-no-repeat bg-[length:12px_18px] opacity-45 group-hover/qbrow:opacity-80"></span>
 
         <div v-if="editingIndex === index" class="flex-1">
           <div class="grid grid-cols-2 gap-x-6 gap-y-4">
@@ -92,15 +92,15 @@ function optionsHint(type: string): string {
               </Select>
             </Field>
 
-            <div class="col-span-full flex min-w-0 flex-col gap-1.5">
+            <div class="col-span-full flex min-w-0 flex-col gap-2">
               <Label :for="`field-help-${index}`">{{ $t('formTemplates.helpField') }}</Label>
               <Textarea :id="`field-help-${index}`" v-model="field.helpText" rows="2" maxlength="500" />
             </div>
 
-            <div v-if="field.type === 'select' || field.type === 'file' || field.type === 'group_photos'" class="col-span-full flex min-w-0 flex-col gap-1.5">
+            <div v-if="field.type === 'select' || field.type === 'file' || field.type === 'group_photos'" class="col-span-full flex min-w-0 flex-col gap-2">
               <Label :for="`field-options-${index}`">{{ optionsLabel(field.type) }}</Label>
               <Textarea :id="`field-options-${index}`" v-model="field.optionsText" rows="3" />
-              <span class="text-small leading-[1.45] text-faint">{{ optionsHint(field.type) }}</span>
+              <span class="text-small  text-faint">{{ optionsHint(field.type) }}</span>
             </div>
 
             <Field v-if="field.type === 'group_photos'">
@@ -115,7 +115,7 @@ function optionsHint(type: string): string {
               </Field>
 
               <Field>
-                <div class="flex items-center gap-2.5">
+                <div class="flex items-center gap-2">
                   <Checkbox :id="`field-multiple-${index}`" v-model="field.fileMultiple" />
                   <Label variant="inline" :for="`field-multiple-${index}`">{{ $t('formTemplates.multipleField') }}</Label>
                 </div>
@@ -123,14 +123,14 @@ function optionsHint(type: string): string {
             </template>
 
             <Field v-if="field.type !== 'section'">
-              <div class="flex items-center gap-2.5">
+              <div class="flex items-center gap-2">
                 <Checkbox :id="`field-required-${index}`" v-model="field.required" />
                 <Label variant="inline" :for="`field-required-${index}`">{{ $t('formTemplates.requiredField') }}</Label>
               </div>
             </Field>
           </div>
 
-          <div class="mt-4 flex items-center gap-2.5">
+          <div class="mt-4 flex items-center gap-2">
             <Button variant="outline" type="button" @click="editingIndex = null">{{ $t('formTemplates.done') }}</Button>
             <Button variant="outline" tone="accent" type="button" @click="removeField(index)">{{ $t('common.remove') }}</Button>
           </div>
@@ -138,14 +138,14 @@ function optionsHint(type: string): string {
 
         <template v-else>
           <div class="min-w-0 flex-1">
-            <div class="text-small leading-[1.4] font-medium">{{ field.label || $t('formTemplates.untitled') }}</div>
-            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <span class="block rounded-[5px] bg-muted px-[7px] py-0.5 text-small leading-[1.5] font-semibold text-muted-foreground">{{ typeLabel(field.type) }}</span>
-              <span v-if="field.required && field.type !== 'section'" class="block rounded-[5px] bg-muted px-[7px] py-0.5 text-small leading-[1.5] font-semibold text-muted-foreground">{{ $t('formTemplates.requiredChip') }}</span>
-              <span v-if="(field.type === 'select' || field.type === 'file' || field.type === 'group_photos') && field.optionsText" class="text-small leading-[1.5] text-faint">{{ field.optionsText.split('\n').filter(Boolean).join(', ') }}</span>
-              <span v-if="field.type === 'name_list'" class="text-small leading-[1.5] text-faint">{{ $t('formTemplates.nameListHint') }}</span>
+            <div class="text-small  font-semibold">{{ field.label || $t('formTemplates.untitled') }}</div>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <span class="block rounded-[5px] bg-muted px-2 py-1 text-small  font-semibold text-muted-foreground">{{ typeLabel(field.type) }}</span>
+              <span v-if="field.required && field.type !== 'section'" class="block rounded-[5px] bg-muted px-2 py-1 text-small  font-semibold text-muted-foreground">{{ $t('formTemplates.requiredChip') }}</span>
+              <span v-if="(field.type === 'select' || field.type === 'file' || field.type === 'group_photos') && field.optionsText" class="text-small  text-faint">{{ field.optionsText.split('\n').filter(Boolean).join(', ') }}</span>
+              <span v-if="field.type === 'name_list'" class="text-small  text-faint">{{ $t('formTemplates.nameListHint') }}</span>
             </div>
-            <div v-if="field.helpText" class="mt-1 truncate text-small leading-[1.5] text-faint">{{ field.helpText }}</div>
+            <div v-if="field.helpText" class="mt-1 truncate text-small  text-faint">{{ field.helpText }}</div>
           </div>
           <Button as="a" variant="outline" href="#" @click.prevent="editingIndex = index">{{ $t('formTemplates.edit') }}</Button>
         </template>
@@ -153,12 +153,12 @@ function optionsHint(type: string): string {
     </div>
 
     <div class="mt-4">
-      <span class="mb-1.5 block">{{ $t('formTemplates.questionsLabel') }}</span>
-      <div class="flex flex-wrap gap-1.5">
+      <span class="mb-2 block">{{ $t('formTemplates.questionsLabel') }}</span>
+      <div class="flex flex-wrap gap-2">
         <Button
           v-for="type in fieldTypes"
           :key="type.value"
-          class="px-[11px] py-1.5 text-small leading-[1.4]" as="a"
+          class="px-3 py-2 text-small " as="a"
           variant="outline"
           href="#"
           @click.prevent="addField(type.value)"

@@ -105,29 +105,29 @@ function submit() {
       </template>
 
       <div>
-        <p v-if="form.errors.blocks" class="text-small leading-[1.45] text-destructive">{{ form.errors.blocks }}</p>
-        <p v-if="form.errors.body" class="text-small leading-[1.45] text-destructive">{{ form.errors.body }}</p>
+        <p v-if="form.errors.blocks" class="text-small  text-destructive">{{ form.errors.blocks }}</p>
+        <p v-if="form.errors.body" class="text-small  text-destructive">{{ form.errors.body }}</p>
 
         <div class="mt-4 flex gap-6">
           <!-- Sechs feste Werte, einmal gewählt: nebeneinander sind sie
                schneller getroffen als ein Menü geöffnet ist. -->
-          <div class="flex min-w-0 flex-col gap-1.5">
+          <div class="flex min-w-0 flex-col gap-2">
             <ChoiceGroup v-model="form.type" :label="$t('documentTemplates.type')" :options="types" />
-            <p v-if="form.errors.type" class="text-small leading-[1.45] text-destructive">{{ form.errors.type }}</p>
+            <p v-if="form.errors.type" class="text-small  text-destructive">{{ form.errors.type }}</p>
           </div>
-          <div v-if="chosen !== null" class="flex min-w-0 flex-col gap-1.5 max-w-[240px]">
+          <div v-if="chosen !== null" class="flex min-w-0 flex-col gap-2 max-w-[240px]">
             <Label for="shoot_kind">{{ $t('documentTemplates.shootKind') }}</Label>
             <Input id="shoot_kind" v-model="form.shoot_kind" type="text" maxlength="255" list="shoot-kinds" :placeholder="$t('documentTemplates.shootKindAny')" />
             <datalist id="shoot-kinds">
               <option v-for="kind in shootKinds" :key="kind" :value="kind" />
             </datalist>
           </div>
-          <div v-if="chosen !== null" class="flex min-w-0 flex-col gap-1.5 max-w-[240px]">
+          <div v-if="chosen !== null" class="flex min-w-0 flex-col gap-2 max-w-[240px]">
             <Label for="name">{{ $t('documentTemplates.name') }}</Label>
             <Input id="name" v-model="form.name" type="text" required />
-            <p v-if="form.errors.name" class="text-small leading-[1.45] text-destructive">{{ form.errors.name }}</p>
+            <p v-if="form.errors.name" class="text-small  text-destructive">{{ form.errors.name }}</p>
           </div>
-          <div v-if="chosen !== null && form.type === 'mail'" class="flex min-w-0 flex-col gap-1.5 max-w-[240px]">
+          <div v-if="chosen !== null && form.type === 'mail'" class="flex min-w-0 flex-col gap-2 max-w-[240px]">
             <Label for="subject">{{ $t('sendMail.subject') }}</Label>
             <Input id="subject" v-model="form.subject" type="text" />
           </div>
@@ -138,16 +138,16 @@ function submit() {
              whether this is a page or a whole document. The blank one is the last card
              and carries no surface: it is a choice, not the default. -->
         <section v-if="chosen === null" data-tokens>
-          <div class="grid grid-cols-3 gap-3">
+          <div class="grid grid-cols-3 gap-2">
             <a
               v-for="starter in starters" :key="starter.key"
-              class="block rounded-[12px] bg-sunk px-4 py-3.5" href="#"
+              class="block rounded-[12px] bg-sunk px-4 py-4" href="#"
               @click.prevent="choose(starter)"
             >
-              <span class="block text-ui leading-[1.3] font-semibold tracking-[-0.016em]">{{ starter.name }}</span>
-              <span class="mt-0.5 block text-small leading-[1.47] text-ink-2">{{ types.find((t) => t.value === form.type)?.label }}</span>
-              <span class="mt-[7px] block text-small leading-[1.45] text-ink-2">{{ starter.description }}</span>
-              <span class="mt-[9px] block pt-2 text-small text-ink-2 border-t border-rule">
+              <span class="block text-body  font-semibold ">{{ starter.name }}</span>
+              <span class="mt-1 block text-small  text-ink-2">{{ types.find((t) => t.value === form.type)?.label }}</span>
+              <span class="mt-2 block text-small  text-ink-2">{{ starter.description }}</span>
+              <span class="mt-2 block pt-2 text-small text-ink-2 border-t border-rule">
                 {{ $t('documentTemplates.starterScope', {
                   blocks: scopeOf(starter).blocks,
                   fields: scopeOf(starter).fields,
@@ -155,23 +155,23 @@ function submit() {
               </span>
             </a>
 
-            <a class="block rounded-[12px] border border-rule px-4 py-3.5" href="#" @click.prevent="chooseBlank">
-              <span class="block text-ui leading-[1.3] font-semibold tracking-[-0.016em]">{{ $t('documentTemplates.starterBlank') }}</span>
-              <span class="mt-[7px] block text-small leading-[1.45] text-ink-2">{{ $t('documentTemplates.starterBlankHint') }}</span>
+            <a class="block rounded-[12px] border border-rule px-4 py-4" href="#" @click.prevent="chooseBlank">
+              <span class="block text-body  font-semibold ">{{ $t('documentTemplates.starterBlank') }}</span>
+              <span class="mt-2 block text-small  text-ink-2">{{ $t('documentTemplates.starterBlankHint') }}</span>
             </a>
           </div>
         </section>
 
         <div v-else class="mt-6 grid min-h-0 grid-cols-[minmax(0,1fr)_7px_minmax(0,1fr)] gap-0 max-[1100px]:grid-cols-[minmax(0,1fr)]">
           <section class="flex min-w-0 flex-col">
-            <div class="flex items-center gap-2.5 border-b border-border pb-2.5">
-              <span class="mb-[5px] text-small leading-none font-semibold text-faint">{{ $t('documentTemplates.body') }}</span>
-              <span class="ml-auto text-small leading-[1.45] text-faint">{{ $t('documentTemplates.bodyHint') }}</span>
+            <div class="flex items-center gap-2 border-b border-border pb-2">
+              <span class="mb-1 text-small  font-semibold text-faint">{{ $t('documentTemplates.body') }}</span>
+              <span class="ml-auto text-small  text-faint">{{ $t('documentTemplates.bodyHint') }}</span>
             </div>
-            <div class="mx-auto mt-6 w-full max-w-[520px] rounded-[2px] border border-border bg-white px-10 pb-10">
-              <div class="-mx-10 border-dashed border-line-hover bg-sunk px-3 py-[9px] text-small leading-[1.4] font-medium text-faint mb-6 border-b">{{ $t('documentTemplates.letterhead') }}</div>
+            <div class="mx-auto mt-6 w-full max-w-[520px] rounded-[2px] border border-border bg-white px-8 pb-8">
+              <div class="-mx-8 border-dashed border-line-hover bg-sunk px-3 py-2 text-small  font-semibold text-faint mb-6 border-b">{{ $t('documentTemplates.letterhead') }}</div>
               <DocumentEditor v-model="doc" :palette="palette" :merge-fields="mergeFields" />
-              <div class="-mx-10 border-dashed border-line-hover bg-sunk px-3 py-[9px] text-small leading-[1.4] font-medium text-faint -mb-10 mt-6 border-t">{{ $t('documentTemplates.footer') }}</div>
+              <div class="-mx-8 border-dashed border-line-hover bg-sunk px-3 py-2 text-small  font-semibold text-faint -mb-8 mt-6 border-t">{{ $t('documentTemplates.footer') }}</div>
             </div>
 
             <!-- C-16 (#252): what this document type may not have stands dimmed
@@ -179,7 +179,7 @@ function submit() {
                  menu, so the list sits under the sheet instead of inside it —
                  replacing that inserter is a rewrite of the editor shell, not
                  this issue's subject. -->
-            <div class="flex flex-wrap gap-x-3.5 gap-y-1.5 px-0.5 pt-2.5 text-small text-ink-2">
+            <div class="flex flex-wrap gap-x-4 gap-y-2 px-1 pt-2 text-small text-ink-2">
               <span
                 v-for="entry in palette.filter((block) => !block.inline)"
                 :key="entry.type"

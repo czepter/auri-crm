@@ -100,7 +100,7 @@ export const AlleZustaende: Story = {
     components: parts,
     template: `
       <div style="display: flex; flex-wrap: wrap; gap: 24px;">
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 240px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 240px;">
           <Select>
             <SelectTrigger><SelectValue placeholder="Projekttyp" /></SelectTrigger>
             <SelectContent>
@@ -109,10 +109,10 @@ export const AlleZustaende: Story = {
               <SelectItem value="sonstige">Sonstige</SelectItem>
             </SelectContent>
           </Select>
-          <code style="font-size: 11px; color: var(--muted);">leer</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">leer</code>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 240px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 240px;">
           <Select default-value="portrait">
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -121,20 +121,20 @@ export const AlleZustaende: Story = {
               <SelectItem value="sonstige">Sonstige</SelectItem>
             </SelectContent>
           </Select>
-          <code style="font-size: 11px; color: var(--muted);">gewählt</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">gewählt</code>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 240px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 240px;">
           <Select disabled default-value="hochzeit">
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="hochzeit">Hochzeit</SelectItem>
             </SelectContent>
           </Select>
-          <code style="font-size: 11px; color: var(--muted);">disabled</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">disabled</code>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 240px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 240px;">
           <Select>
             <SelectTrigger size="sm"><SelectValue placeholder="Quelle" /></SelectTrigger>
             <SelectContent>
@@ -144,7 +144,7 @@ export const AlleZustaende: Story = {
               <SelectItem value="hochzeitsmesse">Hochzeitsmesse</SelectItem>
             </SelectContent>
           </Select>
-          <code style="font-size: 11px; color: var(--muted);">size="sm"</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">size="sm"</code>
         </div>
       </div>
     `,

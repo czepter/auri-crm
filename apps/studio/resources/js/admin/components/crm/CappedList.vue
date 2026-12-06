@@ -14,7 +14,7 @@ const count = computed(() => props.total ?? capped.value.total)
     <Link
         v-if="count > capped.shown.length"
         :href="moreHref"
-        class="inline-flex min-h-10 items-center text-ui font-medium text-ring no-underline hover:underline"
+        class="inline-flex min-h-10 items-center text-body font-semibold text-ring no-underline hover:underline"
     >
         {{ $t('project.showAllCount', { count }) }}
     </Link>

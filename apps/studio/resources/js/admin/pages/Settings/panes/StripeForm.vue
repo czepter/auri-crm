@@ -45,15 +45,15 @@ defineExpose({ form, submit })
     <FormSection :title="$t('paymentSettings.stripeSection')">
       <div class="grid gap-6">
         <div>
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2">
             <Checkbox id="cb-payments-stripe-enabled" v-model="form.payments_stripe_enabled" />
             <Label variant="inline" for="cb-payments-stripe-enabled">{{ $t('paymentSettings.stripeEnabled') }}</Label>
           </div>
-          <span class="text-small leading-[1.45] font-normal text-faint">{{ $t('paymentSettings.stripeEnabledHint') }}</span>
+          <span class="text-small  font-normal text-faint">{{ $t('paymentSettings.stripeEnabledHint') }}</span>
         </div>
 
         <div>
-          <div class="flex min-w-0 flex-col gap-1.5" style="max-width: 220px">
+          <div class="flex min-w-0 flex-col gap-2" style="max-width: 220px">
             <Label for="ps-mode">{{ $t('paymentSettings.stripeMode') }}</Label>
             <Select
               :model-value="form.payments_stripe_mode"
@@ -68,13 +68,13 @@ defineExpose({ form, submit })
               </SelectContent>
             </Select>
           </div>
-          <span v-if="!hasActiveKeys" class="text-small leading-[1.45] font-normal text-faint">
+          <span v-if="!hasActiveKeys" class="text-small  font-normal text-faint">
             {{ $t('paymentSettings.stripeKeyMissing', { keys: $t(form.payments_stripe_mode === 'live' ? 'paymentSettings.stripeLiveKeys' : 'paymentSettings.stripeTestKeys') }) }}
           </span>
         </div>
 
         <div v-for="mode in (['test', 'live'] as const)" :key="mode">
-          <div class="mb-2.5 text-small leading-none font-semibold text-faint">{{ $t(`paymentSettings.stripe${mode === 'live' ? 'Live' : 'Test'}Keys`) }}</div>
+          <div class="mb-2 text-small  font-semibold text-faint">{{ $t(`paymentSettings.stripe${mode === 'live' ? 'Live' : 'Test'}Keys`) }}</div>
           <div class="grid grid-cols-2 gap-4">
             <Field :label="$t('paymentSettings.stripePublishableKey')" :id="`ps-${mode}-pk`" :error="form.errors[`payments_stripe_${mode}_publishable_key`]">
               <Input
@@ -93,10 +93,10 @@ defineExpose({ form, submit })
                 :placeholder="stripe[mode === 'live' ? 'hasStripeLiveKeys' : 'hasStripeTestKeys'] ? '••••••••••••' : ''" />
             </Field>
           </div>
-          <span class="text-small leading-[1.45] font-normal text-faint">{{ $t('paymentSettings.stripeKeyHint') }}</span>
+          <span class="text-small  font-normal text-faint">{{ $t('paymentSettings.stripeKeyHint') }}</span>
         </div>
 
-        <dl class="m-0 grid gap-2 text-ui">
+        <dl class="m-0 grid gap-2 text-body">
           <div class="flex justify-between gap-4">
             <dt class="text-ink-2">{{ $t('paymentSettings.statusWebhook') }}</dt>
             <dd class="m-0 tabular-nums">{{ day(status.lastWebhookAt) }}</dd>

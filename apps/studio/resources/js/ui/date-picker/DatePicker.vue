@@ -91,7 +91,7 @@ function onBlur() {
       inputmode="numeric"
       autocomplete="off"
       placeholder="TT.MM.JJJJ"
-      :class="cn(inputVariants({ size }), 'pr-9', props.class)"
+      :class="cn(inputVariants({ size }), 'pr-8', props.class)"
       @input="onInput"
       @blur="onBlur"
     >

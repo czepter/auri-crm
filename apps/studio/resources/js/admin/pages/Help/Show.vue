@@ -17,11 +17,11 @@ defineProps<{
   <AdminLayout active="hilfe">
     <Page data-tokens>
       <template #left>
-        <nav class="flex w-[196px] flex-none flex-col gap-0.5 p-4">
+        <nav class="flex w-[196px] flex-none flex-col gap-1 p-4">
           <Link
             v-for="eintrag in [...aufgaben, ...referenz]"
             :key="eintrag.slug"
-            class="rounded-[7px] px-2.5 py-[9px] text-ui leading-none no-underline hover:bg-muted"
+            class="rounded-[7px] px-2 py-2 text-body  no-underline hover:bg-muted"
             :class="eintrag.slug === artikel.slug ? 'font-semibold text-foreground' : 'text-muted-foreground'"
             :href="`/hilfe/${eintrag.slug}`"
           >{{ eintrag.titel }}</Link>
@@ -30,7 +30,7 @@ defineProps<{
 
       <div class="min-w-0 flex-1">
         <PageHead :title="artikel.titel" />
-        <div class="help-prose max-w-[68ch] px-6 pt-7 pb-8" v-html="artikel.html" />
+        <div class="help-prose max-w-[68ch] px-6 pt-6 pb-8" v-html="artikel.html" />
       </div>
     </Page>
   </AdminLayout>

@@ -39,11 +39,11 @@ defineExpose({ form, submit })
           :model-value="form.vat_mode"
           @update:model-value="(value) => (form.vat_mode = String(value))"
         >
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2">
             <RadioGroupItem id="vat-standard" value="standard" />
             <Label variant="inline" for="vat-standard">{{ $t('settings.vatModeStandard') }}</Label>
           </div>
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2">
             <RadioGroupItem id="vat-small-business" value="small_business" />
             <Label variant="inline" for="vat-small-business">{{ $t('settings.vatModeSmallBusiness') }}</Label>
           </div>
@@ -76,12 +76,12 @@ defineExpose({ form, submit })
     </FormSection>
 
     <FormSection :title="$t('settings.vatPreviewLabel')">
-      <div class="relative block cursor-default rounded-lg border border-border p-2.5">
-        <div class="mb-4 flex items-center justify-between"><span class="mb-[5px] text-small leading-none font-semibold text-faint">{{ $t('settings.vatPreviewKicker') }}</span></div>
-        <p v-if="form.vat_note" style="margin: 0; font: 400 13px/1.5 var(--font); color: var(--ink)">
+      <div class="relative block cursor-default rounded-lg border border-border p-2">
+        <div class="mb-4 flex items-center justify-between"><span class="mb-1 text-small  font-semibold text-faint">{{ $t('settings.vatPreviewKicker') }}</span></div>
+        <p v-if="form.vat_note" style="margin: 0; font:400 var(--text-small)/var(--text-small--line-height) var(--font); color: var(--ink)">
           {{ form.vat_note }}
         </p>
-        <p v-else class="m-0 text-small leading-[1.45] text-faint">{{ $t('settings.vatPreviewEmpty') }}</p>
+        <p v-else class="m-0 text-small  text-faint">{{ $t('settings.vatPreviewEmpty') }}</p>
       </div>
     </FormSection>
     </template>

@@ -134,7 +134,7 @@ function open(row: Row) {
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
         <PageHead :title="$t('templates.title')">
-          <div class="ml-auto flex items-center gap-2.5">
+          <div class="ml-auto flex items-center gap-2">
             <Input :aria-label="$t('templates.search')" v-model="query" class="min-w-60 w-60" type="search" :placeholder="$t('templates.search')" />
             <TemplateCreateDialog
               :kinds="kinds"
@@ -146,32 +146,32 @@ function open(row: Row) {
           </div>
         </PageHead>
 
-        <div class="flex flex-wrap items-center gap-2 px-6 pt-5">
+        <div class="flex flex-wrap items-center gap-2 px-6 pt-4">
           <Link
-            class="rounded-lg border border-transparent px-2.5 py-[5px] text-small leading-[1.3] no-underline"
-            :class="kind === null ? 'bg-paper font-medium text-foreground border-faint' : 'bg-sunk-2 text-foreground'"
+            class="rounded-lg border border-transparent px-2 py-1 text-small  no-underline"
+            :class="kind === null ? 'bg-paper font-semibold text-foreground border-faint' : 'bg-sunk-2 text-foreground'"
             href="/vorlagen"
           >
             {{ $t('templates.all') }}
-            <span class="ml-1.5" :class="kind === null ? 'text-faint' : 'text-ink-2'">{{ total }}</span>
+            <span class="ml-2" :class="kind === null ? 'text-faint' : 'text-ink-2'">{{ total }}</span>
           </Link>
           <Link
             v-for="entry in kinds"
             :key="entry"
-            class="rounded-lg border border-transparent px-2.5 py-[5px] text-small leading-[1.3] no-underline"
-            :class="kind === entry ? 'bg-paper font-medium text-foreground border-faint' : 'bg-sunk-2 text-foreground'"
+            class="rounded-lg border border-transparent px-2 py-1 text-small  no-underline"
+            :class="kind === entry ? 'bg-paper font-semibold text-foreground border-faint' : 'bg-sunk-2 text-foreground'"
             :href="`/vorlagen?typ=${entry}`"
           >
             {{ $t(KIND_LABEL[entry]) }}
-            <span class="ml-1.5" :class="kind === entry ? 'text-faint' : 'text-ink-2'">{{ counts[entry] }}</span>
+            <span class="ml-2" :class="kind === entry ? 'text-faint' : 'text-ink-2'">{{ counts[entry] }}</span>
           </Link>
         </div>
 
         <div class="px-6 pt-6 pb-8">
           <!-- Übersicht: jede Art als eigene Karte, in der Reihenfolge der Chips. -->
           <div v-if="kind === null" class="max-w-[980px]">
-            <section v-for="entry in kinds.filter((each) => matching(rows[each]).length)" :key="entry" class="mt-7 first:mt-0">
-              <div class="mb-2.5 text-small leading-none font-semibold text-faint">
+            <section v-for="entry in kinds.filter((each) => matching(rows[each]).length)" :key="entry" class="mt-6 first:mt-0">
+              <div class="mb-2 text-small  font-semibold text-faint">
                 {{ $t(KIND_LABEL[entry]) }}
               </div>
 
@@ -180,12 +180,12 @@ function open(row: Row) {
                   :is="row.href ? Link : 'button'"
                   v-for="row in matching(rows[entry]).slice(0, 4)"
                   :key="row.id"
-                  class="flex w-full cursor-pointer items-center gap-3.5 border-t border-border bg-transparent p-2.5 text-left no-underline transition-[background-color] duration-[.12s] ease-out first:border-t-0 hover:bg-muted"
+                  class="flex w-full cursor-pointer items-center gap-4 border-t border-border bg-transparent p-2 text-left no-underline transition-[background-color] duration-[.12s] ease-out first:border-t-0 hover:bg-muted"
                   v-bind="row.href ? { href: row.href } : { type: 'button', onClick: () => open(row) }"
                 >
                   <span class="min-w-0 flex-1">
-                    <span class="block text-small leading-[1.3] font-semibold" :class="!row.active && 'text-muted-foreground'">{{ row.name }}</span>
-                    <span class="mt-px block text-small leading-[1.3] text-muted-foreground">{{ row.meta }}</span>
+                    <span class="block text-small  font-semibold" :class="!row.active && 'text-muted-foreground'">{{ row.name }}</span>
+                    <span class="mt-px block text-small  text-muted-foreground">{{ row.meta }}</span>
                   </span>
                   <span v-if="row.note" class="flex-none text-small tabular-nums text-faint">{{ row.note }}</span>
                   <Chip v-if="!row.active">{{ $t('formTemplates.paused') }}</Chip>
@@ -193,7 +193,7 @@ function open(row: Row) {
 
                 <Link
                   v-if="matching(rows[entry]).length > 4"
-                  class="flex items-center gap-2.5 border-t border-border p-2.5 text-small leading-[1.3] text-muted-foreground no-underline hover:bg-muted"
+                  class="flex items-center gap-2 border-t border-border p-2 text-small  text-muted-foreground no-underline hover:bg-muted"
                   :href="`/vorlagen?typ=${entry}`"
                 >{{ $t('templates.more', { count: matching(rows[entry]).length - 4 }) }}</Link>
               </div>
@@ -201,19 +201,19 @@ function open(row: Row) {
           </div>
 
           <!-- Eine Art: Liste links, ihr Editor rechts. -->
-          <div v-else class="flex items-start gap-7 max-[1080px]:flex-col">
-            <div class="flex w-[392px] flex-none flex-col gap-0.5 max-[1080px]:w-full">
+          <div v-else class="flex items-start gap-6 max-[1080px]:flex-col">
+            <div class="flex w-[392px] flex-none flex-col gap-1 max-[1080px]:w-full">
               <component
                 :is="row.href ? Link : 'button'"
                 v-for="row in matching(rows[kind])"
                 :key="row.id"
-                class="flex cursor-pointer items-center gap-3.5 rounded-lg border-0 bg-transparent p-2.5 text-left no-underline transition-[background-color] duration-[.12s] ease-out hover:bg-muted"
+                class="flex cursor-pointer items-center gap-4 rounded-lg border-0 bg-transparent p-2 text-left no-underline transition-[background-color] duration-[.12s] ease-out hover:bg-muted"
                 :class="current && row.id === current.id && 'bg-sunk-2'"
                 v-bind="row.href ? { href: row.href } : { type: 'button', onClick: () => open(row) }"
               >
                 <span class="min-w-0 flex-1">
-                  <span class="block text-small leading-[1.3] font-semibold" :class="!row.active && 'text-muted-foreground'">{{ row.name }}</span>
-                  <span class="mt-px block text-small leading-[1.3] text-muted-foreground">{{ row.meta }}</span>
+                  <span class="block text-small  font-semibold" :class="!row.active && 'text-muted-foreground'">{{ row.name }}</span>
+                  <span class="mt-px block text-small  text-muted-foreground">{{ row.meta }}</span>
                 </span>
                 <span v-if="row.note" class="flex-none text-small tabular-nums text-faint">{{ row.note }}</span>
                 <Chip v-if="!row.active">{{ $t('formTemplates.paused') }}</Chip>

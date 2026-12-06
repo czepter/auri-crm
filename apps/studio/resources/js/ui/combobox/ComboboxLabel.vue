@@ -15,7 +15,7 @@ const delegatedProps = reactiveOmit(props, "class")
   <ComboboxLabel
     data-slot="combobox-label"
     v-bind="delegatedProps"
-    :class="cn('px-[11px] py-[6px] text-small font-semibold leading-none text-faint', props.class)"
+    :class="cn('px-3 py-2 text-small font-semibold  text-faint', props.class)"
   >
     <slot />
   </ComboboxLabel>

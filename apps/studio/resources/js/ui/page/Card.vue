@@ -43,16 +43,16 @@ function cancel() {
 <template>
     <section class="surface-card">
         <header
-            class="flex h-[52px] cursor-pointer items-center gap-3 pr-5 pl-6 max-[640px]:h-auto max-[640px]:min-h-[52px] max-[640px]:flex-wrap max-[640px]:gap-y-2 max-[640px]:py-2.5 max-[640px]:pr-3 max-[640px]:pl-4"
+            class="flex h-[52px] cursor-pointer items-center gap-2 pr-4 pl-6 max-[640px]:h-auto max-[640px]:min-h-[52px] max-[640px]:flex-wrap max-[640px]:gap-y-2 max-[640px]:py-2 max-[640px]:pr-3 max-[640px]:pl-4"
             @click="open = !open"
         >
-            <h2 class="m-0 text-[15px] leading-[1.2] font-semibold tracking-[-0.015em]">
+            <h2 class="m-0 text-body  font-semibold ">
                 {{ title }}
             </h2>
             <slot name="meta" />
             <span v-if="summary && !open" class="min-w-0 truncate text-ink-2">{{ summary }}</span>
 
-            <div class="ml-auto flex flex-none items-center gap-3.5 max-[640px]:flex-initial max-[640px]:flex-wrap max-[640px]:justify-end max-[640px]:gap-2">
+            <div class="ml-auto flex flex-none items-center gap-4 max-[640px]:flex-initial max-[640px]:flex-wrap max-[640px]:justify-end max-[640px]:gap-2">
                 <slot name="action" />
 
                 <!-- Ohne .stop klappt jeder dieser Klicks die Karte zu: sie
@@ -68,7 +68,7 @@ function cancel() {
                     ><Pencil class="size-[15px]" /></a>
                     <template v-else>
                         <a
-                            class="text-small tracking-[-0.01em] whitespace-nowrap text-ink-2 no-underline hover:underline"
+                            class="text-small  whitespace-nowrap text-ink-2 no-underline hover:underline"
                             href="#"
                             @click.stop.prevent="cancel"
                         >{{ $t('common.cancel') }}</a>

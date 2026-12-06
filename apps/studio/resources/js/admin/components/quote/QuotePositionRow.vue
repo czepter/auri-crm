@@ -93,34 +93,34 @@ function saveAsPackage() {
     <template #summary>
       <span
         v-if="mode === 'choice'"
-        class="rounded-[10px] px-2 py-0.5 text-small leading-none font-semibold"
+        class="rounded-[10px] px-2 py-1 text-small  font-semibold"
         :class="portalStatus === 'included' ? 'bg-sunk-2 text-ink-2' : 'bg-[var(--accent-bg)] text-[var(--accent)]'"
       >{{ $t(portalLabels[portalStatus]) }}</span>
       <span
         v-else-if="optional"
-        class="rounded-[10px] bg-sunk-2 px-2 py-0.5 text-small leading-none font-semibold text-ink-2"
+        class="rounded-[10px] bg-sunk-2 px-2 py-1 text-small  font-semibold text-ink-2"
       >{{ $t('quotes.optional') }}</span>
       <span class="tabular-nums">{{ formatEuros(amount) }}</span>
     </template>
 
     <div class="flex flex-col gap-4">
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('quotes.itemTitle') }}</Label>
         <Input v-model="row.title" type="text" @blur="emit('change')" />
       </div>
 
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('quotes.itemDescription') }}</Label>
         <Input v-model="row.description" type="text" @blur="emit('change')" />
       </div>
 
       <div class="grid grid-cols-3 gap-4">
-        <div class="flex min-w-0 flex-col gap-1.5">
+        <div class="flex min-w-0 flex-col gap-2">
           <Label>{{ $t('quotes.itemQuantity') }}</Label>
           <!-- #480: a rate picked into an invoice bills its own gross; quantity, price and discount are not the author's to change. -->
           <Input v-model.number="row.quantity" class="tabular-nums" type="number" min="1" :disabled="!!row.installmentId" @blur="emit('change')" />
         </div>
-        <div class="flex min-w-0 flex-col gap-1.5">
+        <div class="flex min-w-0 flex-col gap-2">
           <Label>{{ $t('quotes.itemPrice') }}</Label>
           <InputGroup>
             <InputGroupInput
@@ -135,13 +135,13 @@ function saveAsPackage() {
             <InputGroupAddon align="inline-end">€</InputGroupAddon>
           </InputGroup>
         </div>
-        <div class="flex min-w-0 flex-col gap-1.5">
+        <div class="flex min-w-0 flex-col gap-2">
           <Label>{{ $t('quotes.discount') }}</Label>
           <DiscountInput v-model="row.discount" :disabled="!!row.installmentId" @change="emit('change')" />
         </div>
       </div>
 
-      <div v-if="vatMode === 'standard'" class="flex min-w-0 max-w-[200px] flex-col gap-1.5">
+      <div v-if="vatMode === 'standard'" class="flex min-w-0 max-w-[200px] flex-col gap-2">
         <Label>{{ $t('quotes.itemVatRate') }}</Label>
         <VatRateSelect
           v-model="row.vatRate"
@@ -198,7 +198,7 @@ function saveAsPackage() {
       </DialogHeader>
 
       <DialogBody>
-        <form :id="`item-package-${quoteId}`" class="flex flex-col gap-1.5" @submit.prevent="saveAsPackage">
+        <form :id="`item-package-${quoteId}`" class="flex flex-col gap-2" @submit.prevent="saveAsPackage">
           <Label :for="`item-package-name-${quoteId}`">{{ $t('quotes.packageName') }}</Label>
           <Input :id="`item-package-name-${quoteId}`" v-model="packageForm.name" type="text" required />
           <p v-if="packageForm.errors.name" class="text-small text-destructive">{{ packageForm.errors.name }}</p>

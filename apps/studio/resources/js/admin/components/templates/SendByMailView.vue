@@ -99,19 +99,19 @@ function send() {
 
 <template>
   <div class="flex h-screen flex-col">
-    <header class="flex h-16 flex-none items-center gap-3.5 px-7">
+    <header class="flex h-16 flex-none items-center gap-4 px-6">
       <BackButton @click="emit('cancel')" />
 
-      <h1 class="m-0 text-title leading-7 font-semibold tracking-[-0.02em]">{{ $t('sendMail.title') }}</h1>
+      <h1 class="m-0 text-title  font-semibold ">{{ $t('sendMail.title') }}</h1>
     </header>
 
     <div class="flex min-h-0 flex-1">
-      <div class="flex w-1/2 flex-none flex-col gap-5 overflow-y-auto p-6">
+      <div class="flex w-1/2 flex-none flex-col gap-4 overflow-y-auto p-6">
         <slot name="document" />
 
         <Field :label="$t('sendMail.recipient')" dense>
           <div class="flex flex-col gap-2">
-            <div v-for="recipient in recipients" :key="recipient.email" class="flex items-center gap-2.5 rounded-md border border-border px-3 py-2.5">
+            <div v-for="recipient in recipients" :key="recipient.email" class="flex items-center gap-2 rounded-md border border-border px-3 py-2">
               <div class="flex size-[26px] flex-none items-center justify-center rounded-full bg-sunk text-small font-semibold text-ink-2">
                 {{ recipient.name.slice(0, 1) }}
               </div>
@@ -128,7 +128,7 @@ function send() {
         </Field>
 
         <Field v-if="templates.length || saveAs" v-slot="{ id }" :label="$t('sendMail.template')" dense>
-          <div class="flex items-center gap-3">
+          <div class="flex items-center gap-2">
             <Select class="flex-1" @update:model-value="(value) => useTemplate(String(value))">
               <SelectTrigger :id="id" class="flex-1"><SelectValue placeholder="—" /></SelectTrigger>
               <SelectContent>
@@ -140,7 +140,7 @@ function send() {
         </Field>
 
         <Field :label="$t('sendMail.message')" dense class="min-h-[160px] flex-1">
-          <div class="flex-1 overflow-y-auto rounded-md border border-border px-3 py-2.5">
+          <div class="flex-1 overflow-y-auto rounded-md border border-border px-3 py-2">
             <DocumentEditor :key="editorKey" v-model="message" :palette="palette" :merge-fields="mergeFields" />
           </div>
         </Field>
@@ -170,11 +170,11 @@ function send() {
                 <option v-for="kind in shootKinds" :key="kind" :value="kind" />
               </datalist>
             </Field>
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2">
               <Checkbox id="save-with-subject" v-model="save.with_subject" />
               <Label variant="inline" for="save-with-subject">{{ $t('sendMail.withSubject') }}</Label>
             </div>
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2">
               <Checkbox id="save-as-default" v-model="save.as_default" />
               <Label variant="inline" for="save-as-default">{{ $t('sendMail.asDefault') }}</Label>
             </div>

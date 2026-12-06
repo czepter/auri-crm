@@ -50,15 +50,15 @@ function cancel() {
     >
       <template #nav><SettingsNav active="deletion" /></template>
 
-      <div class="min-w-0 rounded-[var(--r)] border border-destructive/40 p-5">
+      <div class="min-w-0 rounded-[var(--r)] border border-destructive/40 p-4">
         <div v-if="page.props.studioDeletion" class="flex items-center gap-4 py-3 border-b border-rule">
-          <span class="flex-1 text-ui font-semibold">{{ $t('settings.deletionOn', { date: page.props.studioDeletion }) }}</span>
+          <span class="flex-1 text-body font-semibold">{{ $t('settings.deletionOn', { date: page.props.studioDeletion }) }}</span>
           <Button variant="outline" @click="cancel">{{ $t('common.cancel') }}</Button>
         </div>
 
         <template v-else>
           <div class="flex items-center gap-4 py-3 border-b border-rule">
-            <span class="flex-1 text-ui">{{ $t('settings.deletionGrace', { days: graceDays }) }}</span>
+            <span class="flex-1 text-body">{{ $t('settings.deletionGrace', { days: graceDays }) }}</span>
             <Button variant="outline" tone="destructive" @click="requestCode">
               {{ codeSent ? $t('settings.deletionNewCode') : $t('settings.deletionRequest') }}
             </Button>
@@ -66,7 +66,7 @@ function cancel() {
 
           <form v-if="codeSent" class="mt-6" @submit.prevent="confirm">
             <Field :label="$t('settings.deletionCode')" id="deletion-code" :error="form.errors.code">
-              <div class="flex items-center gap-2.5">
+              <div class="flex items-center gap-2">
                 <PinInput v-model="digits" @complete="confirm">
                   <PinInputGroup>
                     <PinInputSlot v-for="index in LENGTH" :key="index" :id="index === 1 ? 'deletion-code' : undefined" :index="index - 1" />

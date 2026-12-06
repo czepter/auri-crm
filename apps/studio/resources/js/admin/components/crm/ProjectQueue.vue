@@ -49,7 +49,7 @@ watch(shown, (groups) => emit("update:rows", groups.flatMap((group) => group.row
             <div class="flex items-center gap-2">
                 <span
                     id="queue-due"
-                    class="cursor-pointer text-small leading-none font-semibold tracking-[-0.012em]"
+                    class="cursor-pointer text-small  font-semibold "
                     @click="due = !due"
                 >
                     {{ $t("projectQueue.due") }}

@@ -76,8 +76,8 @@ function submit() {
       </DialogHeader>
 
       <DialogBody>
-        <form id="settle-plan-form" class="grid gap-3" @submit.prevent="submit">
-          <div v-for="row in rows" :key="row.id" class="flex items-center gap-3 text-small">
+        <form id="settle-plan-form" class="grid gap-2" @submit.prevent="submit">
+          <div v-for="row in rows" :key="row.id" class="flex items-center gap-2 text-small">
             <span class="flex-1">{{ row.label }}</span>
             <span class="w-[100px] flex-none text-right font-semibold tabular-nums">{{ formatEuros(row.amount) }}</span>
 

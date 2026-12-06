@@ -45,23 +45,23 @@ const DOT: Record<string, string> = {
     class="flex min-h-[130px] flex-col rounded-[var(--r)] no-underline text-foreground"
     :class="[
       'surface-card',
-      day ? 'overflow-hidden p-0' : 'px-[17px] pt-[15px] pb-3.5',
+      day ? 'overflow-hidden p-0' : 'px-4 pt-4 pb-4',
       href && 'hover:bg-accent',
     ]"
   >
     <template v-if="day">
-      <div class="flex items-start gap-[11px] px-[17px] pt-[15px]">
+      <div class="flex items-start gap-2 px-4 pt-4">
         <div
-          class="flex size-[46px] flex-none flex-col items-center justify-center rounded-[var(--r-sm)] bg-foreground leading-none text-paper"
+          class="flex size-[46px] flex-none flex-col items-center justify-center rounded-[var(--r-sm)] bg-foreground  text-paper"
         >
-          <b class="text-title leading-none font-semibold tracking-[-0.03em]">{{ day.number }}</b>
-          <i class="mt-[3px] text-[8px] not-italic opacity-85">{{ day.weekday }}</i>
+          <b class="text-title  font-semibold ">{{ day.number }}</b>
+          <i class="mt-1 text-small not-italic opacity-85">{{ day.weekday }}</i>
         </div>
         <div>
           <!-- 11px, not the 10.5px of the metric's own label: .metric.date
                .what span outranks .metric .lab on this one. -->
           <span class="text-small text-ink-2">{{ label }}</span>
-          <b class="mt-0.5 block text-ui leading-[1.25] font-semibold tracking-[-0.018em]">{{ day.what }}</b>
+          <b class="mt-1 block text-body  font-semibold ">{{ day.what }}</b>
           <span class="text-small text-ink-2">{{ day.who }}</span>
         </div>
       </div>
@@ -70,20 +70,20 @@ const DOT: Record<string, string> = {
     <template v-else>
       <div class="text-small text-ink-2">{{ label }}</div>
       <div
-        class="mt-2 flex items-baseline gap-[3px] font-mono text-heading leading-none font-medium tracking-[-0.02em] tabular-nums"
+        class="mt-2 flex items-baseline gap-1 font-mono text-heading  font-semibold  tabular-nums"
         :class="warn && 'text-due'"
       >
-        {{ value }}<span v-if="unit" class="text-[0.52em] font-medium text-ink-2">{{ unit }}</span>
+        {{ value }}<span v-if="unit" class="text-body font-semibold text-ink-2">{{ unit }}</span>
       </div>
     </template>
 
     <!-- The slot's paragraphs were styled by .metric .proof p; without the
          class the rule stops matching, so the wrapper says it itself. -->
     <div
-      class="mt-auto [&_p]:mt-[7px] [&_p]:text-small [&_p]:text-ink-2 [&_p_b]:font-semibold [&_p_b]:text-foreground"
-      :class="day ? 'px-[17px] pt-0 pb-3.5' : 'pt-3'"
+      class="mt-auto [&_p]:mt-2 [&_p]:text-small [&_p]:text-ink-2 [&_p_b]:font-semibold [&_p_b]:text-foreground"
+      :class="day ? 'px-4 pt-0 pb-4' : 'pt-3'"
     >
-      <div class="flex items-center gap-[5px]">
+      <div class="flex items-center gap-1">
         <i
           v-for="(tone, index) in proof.shown"
           :key="index"
@@ -92,7 +92,7 @@ const DOT: Record<string, string> = {
         />
         <span
           v-if="proof.overflow"
-          class="ml-[3px] text-small leading-none font-semibold tracking-[-0.01em] tabular-nums text-ink-2"
+          class="ml-1 text-small  font-semibold  tabular-nums text-ink-2"
         >+{{ proof.overflow }}</span>
       </div>
       <slot />

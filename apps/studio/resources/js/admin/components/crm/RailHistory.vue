@@ -25,16 +25,16 @@ const byline = (author: string | null) =>
 <template>
     <!-- Der Verlauf steht am Fuß der Rail: er wird gelesen, wenn die
          Gruppen darüber eine Frage offen lassen. -->
-    <div v-if="events.length" class="mt-7">
+    <div v-if="events.length" class="mt-6">
         <h3
-            class="m-0 mb-[7px] text-small leading-none font-medium text-ink-2"
+            class="m-0 mb-2 text-small  font-semibold text-ink-2"
         >
             {{ $t("project.history") }}
         </h3>
         <div
             v-for="entry in recent"
             :key="entry.key"
-            class="flex gap-2.5 py-1 text-small leading-[1.47]"
+            class="flex gap-2 py-1 text-small "
         >
             <span class="w-24 flex-none text-ink-2">{{ entry.at ? day(entry.at) : "" }}</span>
             <span class="min-w-0 flex-1">
@@ -43,8 +43,8 @@ const byline = (author: string | null) =>
             </span>
         </div>
         <template v-if="origin">
-            <div class="py-0.5 text-small leading-[1.47] text-faint">⋯</div>
-            <div class="flex gap-2.5 py-1 text-small leading-[1.47]">
+            <div class="py-1 text-small  text-faint">⋯</div>
+            <div class="flex gap-2 py-1 text-small ">
                 <span class="w-24 flex-none text-ink-2">{{ origin.at ? day(origin.at) : "" }}</span>
                 <span class="min-w-0 flex-1">
                     {{ origin.count > 1 ? $t("project.historyCount", { body: origin.body, count: origin.count }) : origin.body }}

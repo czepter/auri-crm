@@ -106,13 +106,13 @@ function defaultLabel(key: string) {
   <div
     v-for="key in switches"
     :key="key"
-    class="flex items-center gap-3 py-[9px] border-t border-rule first-of-type:border-t-0"
+    class="flex items-center gap-2 py-2 border-t border-rule first-of-type:border-t-0"
   >
     <div class="min-w-0 flex-1 text-small">
       {{ $t(`contacts.portalKey.${key}`) }}
       <a
         v-if="!choice && portal[key] !== ''"
-        class="text-small tracking-[-0.01em] whitespace-nowrap text-ink-2 no-underline hover:underline"
+        class="text-small  whitespace-nowrap text-ink-2 no-underline hover:underline"
         href="#"
         @click.prevent="reset(key)"
       >
@@ -142,12 +142,12 @@ function defaultLabel(key: string) {
   <!-- The caption is the inline one, not the field caption: under the
        rail's section headings a second heading-like caption reads as a third
        section rather than as the name of the control. -->
-  <div v-if="group === 'all' || group === 'permissions'" class="py-[9px] border-t border-rule first-of-type:border-t-0">
+  <div v-if="group === 'all' || group === 'permissions'" class="py-2 border-t border-rule first-of-type:border-t-0">
     <Label variant="inline" for="portal-messaging">
       {{ $t('contacts.portalKey.messaging_mode') }}
     </Label>
     <Select v-model="messagingMode">
-      <SelectTrigger id="portal-messaging" size="sm" class="mt-[3px] w-full">
+      <SelectTrigger id="portal-messaging" size="sm" class="mt-1 w-full">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -164,7 +164,7 @@ function defaultLabel(key: string) {
   <div
     v-for="state in (group === 'all' || group === 'welcome' ? WELCOME_STATES : [])"
     :key="state"
-    class="py-[9px] border-t border-rule first-of-type:border-t-0"
+    class="py-2 border-t border-rule first-of-type:border-t-0"
   >
     <Label variant="inline" :for="`portal-welcome-${state}`">
       {{ $t(`portalSettings.welcomeState.${state}`) }}
@@ -172,7 +172,7 @@ function defaultLabel(key: string) {
     <Textarea
       :id="`portal-welcome-${state}`"
       v-model="portal[`welcome_${state}`]"
-      class="mt-[3px]"
+      class="mt-1"
       rows="2"
       @blur="emit('change')"
     />

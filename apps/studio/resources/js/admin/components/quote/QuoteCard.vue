@@ -11,12 +11,12 @@ const open = defineModel<boolean>('open', { required: true })
     <slot name="handle" />
     <button
       type="button"
-      class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-4 text-left"
-      :class="flat ? 'pl-5 pr-1' : 'px-5'"
+      class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-4 text-left"
+      :class="flat ? 'pl-4 pr-1' : 'px-4'"
       :aria-expanded="open"
       @click="open = !open"
     >
-      <span class="flex-1 truncate text-ui font-semibold tracking-[-0.02em]">{{ title }}</span>
+      <span class="flex-1 truncate text-body font-semibold ">{{ title }}</span>
       <span v-if="!open" class="flex min-w-0 items-center gap-2 text-small text-ink-2">
         <slot name="summary">{{ summary }}</slot>
       </span>
@@ -28,7 +28,7 @@ const open = defineModel<boolean>('open', { required: true })
     </button>
     </div>
 
-    <div v-if="open" class="border-t border-rule px-5 py-4">
+    <div v-if="open" class="border-t border-rule px-4 py-4">
       <slot />
     </div>
   </div>

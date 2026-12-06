@@ -10,17 +10,17 @@ import RailSection from "@/ui/page/RailSection.vue"
 
 defineProps<{ header: App.Crm.Screens.CaseHeaderData }>()
 
-const link = "block truncate text-small leading-[1.47] text-ring no-underline hover:underline max-[1080px]:flex max-[1080px]:min-h-11 max-[1080px]:items-center"
+const link = "block truncate text-small  text-ring no-underline hover:underline max-[1080px]:flex max-[1080px]:min-h-11 max-[1080px]:items-center"
 </script>
 
 <template>
     <RailSection v-if="header.people.length" :title="$t('lead.people')">
         <div v-for="person in header.people" :key="person.id" class="py-2 border-t border-rule first:border-t-0">
             <div class="flex items-center gap-2">
-                <Link :href="`/kontakte/${person.id}`" class="min-w-0 truncate text-small leading-[1.47] font-semibold tracking-[-0.012em]">
+                <Link :href="`/kontakte/${person.id}`" class="min-w-0 truncate text-small  font-semibold ">
                     {{ person.name }}
                 </Link>
-                <span class="ml-auto flex-none rounded-[var(--r-sm)] bg-sunk-2 px-2 py-0.5 text-small leading-[1.4] text-ink-2">
+                <span class="ml-auto flex-none rounded-[var(--r-sm)] bg-sunk-2 px-2 py-1 text-small  text-ink-2">
                     {{ roleLabel(person.role) }}
                 </span>
             </div>
@@ -30,12 +30,12 @@ const link = "block truncate text-small leading-[1.47] text-ring no-underline ho
     </RailSection>
 
     <RailSection v-if="header.paymentPlan" :title="$t('dashboard.payments')">
-        <div v-for="instalment in header.paymentPlan.installments" :key="instalment.id" class="py-[5px] text-small leading-[1.47]">
-            <div class="flex gap-2.5">
+        <div v-for="instalment in header.paymentPlan.installments" :key="instalment.id" class="py-1 text-small ">
+            <div class="flex gap-2">
                 <span :class="['min-w-0 flex-1 truncate', instalment.status === 'paid' ? 'text-ink-2' : '']">{{ instalment.label }}</span>
                 <span class="tabular-nums" :class="instalment.status === 'paid' ? 'text-ink-2' : ''">{{ formatEurosRounded(Number(instalment.amount)) }}</span>
             </div>
-            <div class="flex gap-2.5 text-ink-2">
+            <div class="flex gap-2 text-ink-2">
                 <span>{{ instalment.status === 'paid' && instalment.paidOn ? day(instalment.paidOn) : day(instalment.dueOn) }}</span>
                 <span v-if="instalment.status === 'paid'">{{ instalment.statusLabel }}</span>
                 <span v-else-if="instalment.isLate" class="text-destructive">{{ $t('dashboard.overdue') }}</span>

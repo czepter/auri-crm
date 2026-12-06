@@ -219,13 +219,13 @@ function regenerateCarddavSecret() {
         </FormSection>
 
         <FormSection :title="$t('profile.mfaSection')">
-          <div class="flex items-center gap-3 text-small leading-none">
+          <div class="flex items-center gap-2 text-small ">
             <span>{{ mfaConfirmed ? $t('profile.mfaOn') : $t('profile.mfaOff') }}</span>
             <Button v-if="!mfaConfirmed" as-child variant="ghost" type="button">
               <Link href="/auth/mfa/enroll">{{ $t('profile.mfaEnroll') }}</Link>
             </Button>
           </div>
-          <div v-if="mfaConfirmed" class="mt-4 flex items-center gap-3 text-small leading-none">
+          <div v-if="mfaConfirmed" class="mt-4 flex items-center gap-2 text-small ">
             <span>{{ $t('profile.recoveryCodesLeft', { count: recoveryCodesLeft }) }}</span>
             <!-- Its own POST, not part of the password form: it hands back
                  eight codes on the screen that shows them once. -->
@@ -319,9 +319,9 @@ function regenerateCarddavSecret() {
             { label: 'profile.davServer', copy: 'profile.davCopyServer', value: carddav.server },
             { label: 'profile.davUser', copy: 'profile.davCopyUser', value: carddav.username },
             { label: 'profile.davPassword', copy: 'profile.davCopyPassword', value: carddav.password },
-          ]" :key="row.label" class="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3">
-            <dt class="text-ui text-muted-foreground sm:w-32 sm:flex-none">{{ $t(row.label) }}</dt>
-            <div class="flex min-w-0 max-w-full flex-1 items-center gap-3">
+          ]" :key="row.label" class="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
+            <dt class="text-body text-muted-foreground sm:w-32 sm:flex-none">{{ $t(row.label) }}</dt>
+            <div class="flex min-w-0 max-w-full flex-1 items-center gap-2">
               <dd class="min-w-0 flex-1"><code class="text-small break-all">{{ row.value }}</code></dd>
               <CopyButton :value="row.value" :label="$t(row.copy)" />
             </div>
@@ -348,7 +348,7 @@ function regenerateCarddavSecret() {
            also steht sie neben dem Weg, sie zurückzuziehen. -->
       <template v-else>
       <FormSection :title="$t('calendar.feedUrl')">
-        <code class="block text-small leading-[1.5] break-all">{{ calendarFeedUrl }}</code>
+        <code class="block text-small  break-all">{{ calendarFeedUrl }}</code>
         <div class="mt-4 flex items-center gap-2">
           <CopyButton :value="calendarFeedUrl!" />
           <Button type="button" variant="secondary" @click="regenerateFeedUrl()">

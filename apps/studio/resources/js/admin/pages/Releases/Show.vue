@@ -45,9 +45,9 @@ function toggle(key: string, index: number) {
     <AdminLayout active="neuigkeiten">
         <Page data-tokens wide>
             <div class="min-w-0 flex-1">
-                <div class="px-6 pt-5 max-[640px]:px-5 max-[640px]:pt-4">
+                <div class="px-6 pt-4 max-[640px]:px-4 max-[640px]:pt-4">
                     <Link
-                        class="inline-flex items-center gap-1.5 text-small leading-none font-medium text-ink-2 no-underline hover:text-foreground"
+                        class="inline-flex items-center gap-2 text-small  font-semibold text-ink-2 no-underline hover:text-foreground"
                         href="/neuigkeiten"
                     >
                         <svg
@@ -59,18 +59,18 @@ function toggle(key: string, index: number) {
                         {{ $t("releases.title") }}
                     </Link>
 
-                    <div class="mt-2.5 flex items-baseline gap-3">
+                    <div class="mt-2 flex items-baseline gap-2">
                         <h1
-                            class="m-0 text-title leading-7 font-semibold tracking-[-0.02em]"
+                            class="m-0 text-title  font-semibold "
                         >
                             {{ release.version }}
                         </h1>
-                        <span class="text-small leading-none tabular-nums text-ink-2">
+                        <span class="text-small  tabular-nums text-ink-2">
                             {{ monthDate(release.date) }}
                         </span>
                         <span
                             v-if="mark"
-                            class="inline-flex rounded-[12px] px-2 py-[3px] text-small leading-[1.5] font-semibold"
+                            class="inline-flex rounded-[12px] px-2 py-1 text-small  font-semibold"
                             :class="mark.class"
                         >
                             {{ $t(mark.key) }}
@@ -79,7 +79,7 @@ function toggle(key: string, index: number) {
 
                     <div
                         v-if="release.headline"
-                        class="mt-3.5 text-title leading-[1.3] font-semibold tracking-[-0.022em]"
+                        class="mt-4 text-title  font-semibold "
                     >
                         {{ release.headline }}
                     </div>
@@ -87,13 +87,13 @@ function toggle(key: string, index: number) {
                     <p
                         v-for="(paragraph, index) in release.body"
                         :key="index"
-                        class="mt-3 max-w-[620px] text-small leading-[1.6] text-ink-2"
+                        class="mt-4 max-w-[620px] text-small  text-ink-2"
                     >
                         {{ paragraph }}
                     </p>
                 </div>
 
-                <div v-if="image" class="px-6 pt-5 max-[640px]:px-5">
+                <div v-if="image" class="px-6 pt-4 max-[640px]:px-4">
                     <img
                         class="block w-[560px] max-w-full rounded-[12px] border border-rule"
                         :src="image"
@@ -101,10 +101,10 @@ function toggle(key: string, index: number) {
                     />
                 </div>
 
-                <div class="flex gap-2 px-6 pt-6 max-[640px]:px-5">
+                <div class="flex gap-2 px-6 pt-6 max-[640px]:px-4">
                     <Button
                         variant="outline"
-                        :class="filter === null && 'border-faint bg-paper font-medium text-foreground hover:border-faint'"
+                        :class="filter === null && 'border-faint bg-paper font-semibold text-foreground hover:border-faint'"
                         type="button"
                         @click="filter = null"
                     >
@@ -114,7 +114,7 @@ function toggle(key: string, index: number) {
                         v-for="section in release.sections"
                         :key="section.key"
                         variant="outline"
-                        :class="filter === section.key && 'border-faint bg-paper font-medium text-foreground hover:border-faint'"
+                        :class="filter === section.key && 'border-faint bg-paper font-semibold text-foreground hover:border-faint'"
                         type="button"
                         @click="filter = section.key"
                     >
@@ -122,17 +122,17 @@ function toggle(key: string, index: number) {
                     </Button>
                 </div>
 
-                <div class="px-6 pb-15 max-[640px]:px-5">
+                <div class="px-6 pb-12 max-[640px]:px-4">
                     <section
                         v-for="section in sections"
                         :key="section.key"
-                        class="mt-[30px]"
+                        class="mt-8"
                     >
                         <h2
-                            class="m-0 mb-1 flex items-center gap-2.5 text-body leading-[1.2] font-semibold tracking-[-0.02em]"
+                            class="m-0 mb-1 flex items-center gap-2 text-body  font-semibold "
                         >
                             {{ $t(section.name ?? "", 2) }}
-                            <span class="text-small font-medium tabular-nums text-ink-2">
+                            <span class="text-small font-semibold tabular-nums text-ink-2">
                                 {{ section.items?.length ?? 0 }}
                             </span>
                         </h2>
@@ -142,11 +142,11 @@ function toggle(key: string, index: number) {
                             :key="change.commit + index"
                         >
                             <button
-                                class="-mx-2.5 flex w-[calc(100%+20px)] cursor-pointer items-baseline gap-2.5 bg-transparent px-2.5 py-[9px] text-left border-t border-rule hover:bg-sunk"
+                                class="-mx-2 flex w-[calc(100%+20px)] cursor-pointer items-baseline gap-2 bg-transparent px-2 py-2 text-left border-t border-rule hover:bg-sunk"
                                 type="button"
                                 @click="toggle(section.key, index)"
                             >
-                                <span class="min-w-0 flex-1 text-small leading-[1.47]">
+                                <span class="min-w-0 flex-1 text-small ">
                                     {{ change.title }}
                                 </span>
                                 <svg
@@ -166,7 +166,7 @@ function toggle(key: string, index: number) {
 
                             <div
                                 v-if="open[`${section.key}${index}`] && change.description"
-                                class="-mx-2.5 px-2.5 pt-0.5 pb-3 pl-[34px] text-small leading-[1.6] whitespace-pre-line text-ink-2"
+                                class="-mx-2 px-2 pt-1 pb-3 pl-8 text-small  whitespace-pre-line text-ink-2"
                             >
                                 {{ change.description }}
                             </div>

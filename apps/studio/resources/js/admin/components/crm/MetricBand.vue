@@ -19,9 +19,9 @@ const props = withDefaults(defineProps<{ metrics: BandMetric[]; columns?: number
         class="grid overflow-hidden rounded-[var(--r)] bg-sunk"
         :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }"
     >
-        <div v-for="metric in bandMetrics(props.metrics)" :key="metric.label" class="min-w-0 px-5 py-4">
+        <div v-for="metric in bandMetrics(props.metrics)" :key="metric.label" class="min-w-0 px-4 py-4">
             <p class="m-0 text-small text-ink-2">{{ metric.label }}</p>
-            <b class="block truncate text-[26px] leading-[1.15] font-semibold tracking-[-0.02em] tabular-nums">
+            <b class="block truncate text-title  font-semibold  tabular-nums">
                 {{ metric.value }}<span v-if="metric.unit" class="ml-2 text-small font-normal text-ink-2">{{ metric.unit }}</span>
             </b>
             <small v-if="metric.sub" class="mt-1 block truncate text-small" :class="metric.subTone === 'late' ? 'text-destructive' : 'text-ink-2'">

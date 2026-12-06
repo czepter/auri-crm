@@ -41,7 +41,7 @@ function submit() {
       <form id="contract-settings-form" class="min-w-0 max-w-[620px] flex-1" @submit.prevent="submit">
         <FormSection :title="$t('contractSettings.title')">
           <ChoiceGroup v-model="form.contract_mode" :options="modes" />
-          <div v-if="form.contract_mode !== 'off'" class="mt-4 flex items-center gap-2.5">
+          <div v-if="form.contract_mode !== 'off'" class="mt-4 flex items-center gap-2">
             <Checkbox id="cb-contract-sign-online" v-model="form.portal_sign_contracts_enabled" />
             <Label variant="inline" for="cb-contract-sign-online">{{ $t('contractSettings.signOnline') }}</Label>
           </div>

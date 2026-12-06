@@ -53,24 +53,24 @@ const shown = computed(() => {
         <PageHead :title="$t('contractsOverview.title')" />
 
         <template v-if="contracts.length">
-          <dl class="m-0 mx-6 mt-4.5 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
+          <dl class="m-0 mx-6 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('contractsOverview.kpiSent') }}</dt>
-              <dd class="m-0 text-[22px] font-semibold tabular-nums">{{ sentRows.length }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ sentRows.length }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ count(sentRows) }}</dd>
             </div>
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('contractsOverview.kpiSigned', { year }) }}</dt>
-              <dd class="m-0 text-[22px] font-semibold tabular-nums">{{ signedRows.length }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ signedRows.length }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ count(signedRows) }}</dd>
             </div>
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('contractsOverview.kpiDrafts') }}</dt>
-              <dd class="m-0 text-[22px] font-semibold tabular-nums">{{ draftRows.length }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ draftRows.length }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ count(draftRows) }}</dd>
             </div>
           </dl>
-          <div class="flex flex-wrap items-center gap-3 px-6 pt-4.5">
+          <div class="flex flex-wrap items-center gap-2 px-6 pt-4">
             <Input :aria-label="$t('contractsOverview.searchPlaceholder')" v-model="query" class="h-8 min-w-60 w-64 shrink-0" type="search" :placeholder="$t('contractsOverview.searchPlaceholder')" />
             <ChoiceGroup v-model="filter" :options="filters" />
           </div>
@@ -101,7 +101,7 @@ const shown = computed(() => {
                 <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ contract.deadlineOn ? dayWithWeekday(contract.deadlineOn) : '' }}</TableCell>
                 <TableCell class="whitespace-nowrap"><Chip :tone="CHIP[statusOf(contract)]">{{ statusOf(contract) === 'drafts' ? $t('invoicesOverview.draft') : $t(`contractsOverview.${statusOf(contract)}`) }}</Chip></TableCell>
                 <TableCell align="right">
-                  <div class="flex items-center justify-end gap-1.5">
+                  <div class="flex items-center justify-end gap-2">
                     <Button :as="Link" variant="outline" :href="`/auftraege/${contract.projectId}/vertrag`">{{ $t(contract.state === 'draft' ? 'common.edit' : 'project.view') }}</Button>
                     <DropdownMenu v-if="contract.hasDocument">
                       <DropdownMenuTrigger as-child>

@@ -31,7 +31,7 @@ export const Feld: Story = {
     components: { Label, Input },
     setup: () => ({ args }),
     template: `
-      <div style="display: flex; flex-direction: column; gap: 6px; width: 280px;">
+      <div style="display: flex; flex-direction: column; gap: 8px; width: 280px;">
         <Label v-bind="args">{{ $t('leads.projectName') }}</Label>
         <Input id="projektname" model-value="Hochzeit Rahn" />
       </div>
@@ -45,7 +45,7 @@ export const FeldOptional: Story = {
     components: { Label, Input },
     setup: () => ({ args }),
     template: `
-      <div style="display: flex; flex-direction: column; gap: 6px; width: 280px;">
+      <div style="display: flex; flex-direction: column; gap: 8px; width: 280px;">
         <Label v-bind="args">{{ $t('project.venueName') }} <em>optional</em></Label>
         <Input id="projektname" model-value="Gut Basthorst" />
       </div>
@@ -88,23 +88,23 @@ export const AlleVarianten: Story = {
   render: () => ({
     components: { Label, Input, Checkbox },
     template: `
-      <div style="display: flex; flex-direction: column; gap: 22px; width: 300px;">
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+      <div style="display: flex; flex-direction: column; gap: 24px; width: 300px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <Label variant="field">{{ $t('leads.projectName') }} <em>optional</em></Label>
           <Input model-value="Hochzeit Rahn" />
-          <code style="font-size: 11px; color: var(--muted);">field</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">field</code>
         </div>
         <div style="display: flex; flex-direction: column; gap: 4px;">
           <Label variant="micro">{{ $t('leads.contact') }}</Label>
           <Input size="sm" model-value="Lena Brandt" />
-          <code style="font-size: 11px; color: var(--muted);">micro</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">micro</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <div class="cbrow">
             <Checkbox :default-value="true" />
             <Label variant="inline">{{ $t('contacts.portalKey.gallery_downloads') }}</Label>
           </div>
-          <code style="font-size: 11px; color: var(--muted);">inline</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">inline</code>
         </div>
       </div>
     `,

@@ -20,7 +20,7 @@ function onDragStart(event: DragEvent) {
   <button
     type="button"
     draggable="true"
-    class="-mr-3 ml-2 flex h-8 w-6 flex-none cursor-grab items-center justify-center rounded-[6px] text-faint hover:text-ink-2 active:cursor-grabbing"
+    class="-mr-4 ml-2 flex h-8 w-6 flex-none cursor-grab items-center justify-center rounded-[6px] text-faint hover:text-ink-2 active:cursor-grabbing"
     :aria-label="$t('quotes.move')"
     @dragstart="onDragStart"
     @dragend="emit('dragEnd')"

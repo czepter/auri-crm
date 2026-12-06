@@ -14,7 +14,7 @@ const emit = defineEmits<{ send: [] }>()
     >
         <textarea
             v-model="model"
-            class="min-h-14 w-full resize-none border-0 bg-transparent p-0 text-ui leading-[1.5] text-foreground outline-none placeholder:text-faint"
+            class="min-h-14 w-full resize-none border-0 bg-transparent p-0 text-body  text-foreground outline-none placeholder:text-faint"
             :placeholder="placeholder"
             :aria-label="label"
             @keydown.meta.enter="emit('send')"

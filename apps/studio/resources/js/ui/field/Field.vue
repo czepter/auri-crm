@@ -74,24 +74,24 @@ const id = () => props.id ?? fallback
   <div
     data-field
     :data-invalid="message ? '' : undefined"
-    :class="cn('flex min-w-0 flex-col gap-1.5', dense && 'gap-1', wide && 'col-span-full', props.class)"
+    :class="cn('flex min-w-0 flex-col gap-2', dense && 'gap-1', wide && 'col-span-full', props.class)"
     @input="checkNative"
     @focusout="checkNative"
     @invalid.capture.prevent="checkNative"
   >
     <Label v-if="label" :for="id()" :variant="dense ? 'micro' : 'field'">{{ label }}</Label>
     <slot :id="id()" />
-    <span v-if="hint" class="text-small leading-[1.45] text-faint">{{ hint }}</span>
+    <span v-if="hint" class="text-small  text-faint">{{ hint }}</span>
     <div
       aria-live="polite"
       class="grid transition-[grid-template-rows] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
-      :class="[message ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]', dense ? '-mt-1' : '-mt-1.5']"
+      :class="[message ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]', dense ? '-mt-1' : '-mt-2']"
     >
       <div class="overflow-hidden">
         <p
           :id="`${id()}-error`"
-          class="text-small leading-[1.45] text-destructive transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
-          :class="[message ? 'translate-y-0 opacity-100' : '-translate-y-0.5 opacity-0', dense ? 'pt-1' : 'pt-1.5']"
+          class="text-small  text-destructive transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+          :class="[message ? 'translate-y-0 opacity-100' : '-translate-y-0.5 opacity-0', dense ? 'pt-1' : 'pt-2']"
         >{{ shown }}</p>
       </div>
     </div>

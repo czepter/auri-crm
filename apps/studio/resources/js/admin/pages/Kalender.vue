@@ -139,11 +139,11 @@ const groups = computed(() => {
           </Button>
         </PageHead>
 
-        <div v-if="view === 'monat'" class="grid grid-cols-7 px-6 py-5 max-[640px]:px-2">
+        <div v-if="view === 'monat'" class="grid grid-cols-7 px-6 py-4 max-[640px]:px-2">
           <div
             v-for="weekday in WEEKDAYS"
             :key="weekday"
-            class="pb-2 pl-0.5 text-small leading-none font-semibold text-ink-2"
+            class="pb-2 pl-1 text-small  font-semibold text-ink-2"
           >
             {{ weekday }}
           </div>
@@ -151,12 +151,12 @@ const groups = computed(() => {
           <div
             v-for="day in days"
             :key="day.date"
-            class="min-h-[104px] overflow-hidden px-2 pt-2 pb-2.5 max-[640px]:px-1 border-t border-l border-rule [&:nth-child(7n+1)]:border-l-0"
+            class="min-h-[104px] overflow-hidden px-2 pt-2 pb-2 max-[640px]:px-1 border-t border-l border-rule [&:nth-child(7n+1)]:border-l-0"
           >
             <span
               class="text-small tabular-nums"
               :class="day.today
-                ? 'inline-block min-w-5 rounded-full bg-foreground px-[5px] py-px text-center font-semibold text-paper'
+                ? 'inline-block min-w-5 rounded-full bg-foreground px-1 py-px text-center font-semibold text-paper'
                 : day.inMonth ? 'font-semibold' : 'font-normal text-ink-2'"
             >
               {{ dayNumber(day.date) }}
@@ -166,7 +166,7 @@ const groups = computed(() => {
               :is="entry.projectId ? Link : 'span'"
               v-for="(entry, index) in entries(day)"
               :key="index"
-              class="mt-[5px] block text-small no-underline max-[640px]:mt-0 max-[640px]:inline-block max-[640px]:min-w-4 max-[640px]:py-2 max-[640px]:text-center"
+              class="mt-1 block text-small no-underline max-[640px]:mt-0 max-[640px]:inline-block max-[640px]:min-w-4 max-[640px]:py-2 max-[640px]:text-center"
               :aria-label="entryLabel(entry)"
               :class="{ hold: 'text-ring', away: 'text-ink-2' }[entry.kind ?? ''] ?? 'text-inherit'"
               :href="entry.projectId ? `/auftraege/${entry.projectId}` : undefined"
@@ -187,11 +187,11 @@ const groups = computed(() => {
                    suggest: a second .who rule reaches this span as well. -->
               <span
                 v-if="entry.who"
-                class="pr-[18px] text-ui leading-[1.35] font-semibold tracking-[-0.015em] text-ink-2 max-[640px]:hidden"
+                class="pr-4 text-body  font-semibold  text-ink-2 max-[640px]:hidden"
               > · {{ entry.who }}</span>
             </component>
 
-            <span v-if="overflow(day)" class="mt-[5px] block text-small text-ink-2">
+            <span v-if="overflow(day)" class="mt-1 block text-small text-ink-2">
               {{ $t('calendar.more', { count: overflow(day) }) }}
             </span>
           </div>

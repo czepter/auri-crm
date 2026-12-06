@@ -96,16 +96,16 @@ function hint(entry: App.Crm.Data.CaseSuggestionData) {
     : `${t('invoicesCreate.ratesOpen', rates.length)} · ${formatEuros(rates.reduce((sum, rate) => sum + rate.amount, 0))}`
 }
 
-const GROUP = 'mt-4 mb-1 px-0.5 text-small leading-none font-semibold text-muted-foreground'
+const GROUP = 'mt-4 mb-1 px-1 text-small  font-semibold text-muted-foreground'
 
-const ROW = 'flex w-full cursor-pointer items-baseline gap-[9px] rounded-none border-t border-rule bg-none px-0 py-2 text-left text-inherit no-underline'
+const ROW = 'flex w-full cursor-pointer items-baseline gap-2 rounded-none border-t border-rule bg-none px-0 py-2 text-left text-inherit no-underline'
 </script>
 
 <template>
-  <div v-if="project || contact" class="flex items-center gap-[11px] rounded-md border border-line-hover px-3 py-[9px]">
+  <div v-if="project || contact" class="flex items-center gap-2 rounded-md border border-line-hover px-3 py-2">
     <div class="min-w-0">
-      <div class="truncate text-small leading-[1.25] font-semibold">{{ project?.name ?? contact?.name }}</div>
-      <div v-if="project?.contactName ?? contact?.email" class="mt-px text-small leading-[1.3] font-normal text-muted-foreground">
+      <div class="truncate text-small  font-semibold">{{ project?.name ?? contact?.name }}</div>
+      <div v-if="project?.contactName ?? contact?.email" class="mt-px text-small  font-normal text-muted-foreground">
         {{ project?.contactName ?? contact?.email }}
       </div>
     </div>
@@ -121,14 +121,14 @@ const ROW = 'flex w-full cursor-pointer items-baseline gap-[9px] rounded-none bo
     <template v-if="!typing">
       <p v-if="billable.length" :class="GROUP">{{ $t('invoicesCreate.groupBillable') }}</p>
       <Button v-for="entry in billable" :key="entry.id" variant="ghost" :class="ROW" type="button" @click="chooseProject(entry)">
-        <span class="min-w-0 flex-1 truncate text-small leading-[1.25] font-semibold">{{ entry.name }}</span>
-        <span class="flex-none text-small leading-[1.3] font-semibold text-ring">{{ hint(entry) }}</span>
+        <span class="min-w-0 flex-1 truncate text-small  font-semibold">{{ entry.name }}</span>
+        <span class="flex-none text-small  font-semibold text-ring">{{ hint(entry) }}</span>
       </Button>
 
       <p v-if="others.length && billable.length" :class="GROUP">{{ $t('invoicesCreate.groupOther') }}</p>
       <Button v-for="entry in others" :key="entry.id" variant="ghost" :class="ROW" type="button" @click="chooseProject(entry)">
-        <span class="min-w-0 flex-1 truncate text-small leading-[1.25] font-semibold">{{ entry.name }}</span>
-        <span v-if="entry.contactName" class="flex-none text-small leading-[1.3] text-muted-foreground">{{ entry.contactName }}</span>
+        <span class="min-w-0 flex-1 truncate text-small  font-semibold">{{ entry.name }}</span>
+        <span v-if="entry.contactName" class="flex-none text-small  text-muted-foreground">{{ entry.contactName }}</span>
         <span class="w-[62px] flex-none text-right text-small" :class="entry.isBooked ? 'text-ink-2' : 'text-ring'">
           {{ entry.isBooked ? $t('create.project') : $t('create.lead') }}
         </span>
@@ -138,9 +138,9 @@ const ROW = 'flex w-full cursor-pointer items-baseline gap-[9px] rounded-none bo
     <template v-else-if="searched">
       <p v-if="projects.length" :class="GROUP">{{ $t('invoicesCreate.groupProjects') }}</p>
       <Button v-for="entry in projects" :key="entry.id" variant="ghost" :class="ROW" type="button" @click="chooseProject(entry)">
-        <span class="min-w-0 flex-1 truncate text-small leading-[1.25] font-semibold">{{ entry.name }}</span>
-        <span v-if="hint(entry)" class="flex-none text-small leading-[1.3] font-semibold text-ring">{{ hint(entry) }}</span>
-        <span v-else-if="entry.contactName" class="flex-none text-small leading-[1.3] text-muted-foreground">{{ entry.contactName }}</span>
+        <span class="min-w-0 flex-1 truncate text-small  font-semibold">{{ entry.name }}</span>
+        <span v-if="hint(entry)" class="flex-none text-small  font-semibold text-ring">{{ hint(entry) }}</span>
+        <span v-else-if="entry.contactName" class="flex-none text-small  text-muted-foreground">{{ entry.contactName }}</span>
         <span class="w-[62px] flex-none text-right text-small" :class="entry.isBooked ? 'text-ink-2' : 'text-ring'">
           {{ entry.isBooked ? $t('create.project') : $t('create.lead') }}
         </span>
@@ -148,12 +148,12 @@ const ROW = 'flex w-full cursor-pointer items-baseline gap-[9px] rounded-none bo
 
       <p :class="GROUP">{{ $t('invoicesCreate.groupContacts') }}</p>
       <Button v-for="entry in contacts" :key="entry.id" variant="ghost" :class="ROW" type="button" @click="chooseContact(entry)">
-        <span class="min-w-0 flex-1 truncate text-small leading-[1.25] font-semibold">{{ entry.name }}</span>
-        <span v-if="entry.email" class="flex-none text-small leading-[1.3] text-muted-foreground">{{ entry.email }}</span>
+        <span class="min-w-0 flex-1 truncate text-small  font-semibold">{{ entry.name }}</span>
+        <span v-if="entry.email" class="flex-none text-small  text-muted-foreground">{{ entry.email }}</span>
       </Button>
 
       <Button variant="ghost" :class="ROW" type="button" @click="emit('createNew', term.trim())">
-        <span class="min-w-0 flex-1 truncate text-small leading-[1.25] font-medium text-ring">
+        <span class="min-w-0 flex-1 truncate text-small  font-semibold text-ring">
           {{ $t('leads.contactCreate', { term: term.trim() }) }}
         </span>
       </Button>

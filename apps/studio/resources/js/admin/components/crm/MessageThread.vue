@@ -77,12 +77,12 @@ function cancelScheduled(messageId: string) {
 <template>
   <div>
     <div v-if="inquiry" class="py-3">
-      <div class="flex items-baseline gap-[9px]">
-        <span class="text-small leading-[1.47] font-semibold tracking-[-0.012em]">{{ inquiry.author }}</span>
-        <span class="text-small leading-[1.47] text-ink-2">{{ $t('project.lead') }}</span>
-        <span class="ml-auto text-small leading-[1.47] tabular-nums text-ink-2">{{ longDateTime(inquiry.at) }}</span>
+      <div class="flex items-baseline gap-2">
+        <span class="text-small  font-semibold ">{{ inquiry.author }}</span>
+        <span class="text-small  text-ink-2">{{ $t('project.lead') }}</span>
+        <span class="ml-auto text-small  tabular-nums text-ink-2">{{ longDateTime(inquiry.at) }}</span>
       </div>
-      <div class="mt-[5px] max-w-[68ch] text-body whitespace-pre-wrap">{{ inquiry.body }}</div>
+      <div class="mt-1 max-w-[68ch] text-body whitespace-pre-wrap">{{ inquiry.body }}</div>
     </div>
 
     <div
@@ -91,14 +91,14 @@ function cancelScheduled(messageId: string) {
       class="py-3"
       :class="message.fromStaff && 'border-l-2 border-l-sunk-2 pl-3'"
     >
-      <div class="flex items-baseline gap-[9px]">
-        <span class="text-small leading-[1.47] font-semibold tracking-[-0.012em]">{{ message.author }}</span>
-        <span class="ml-auto text-small leading-[1.47] tabular-nums text-ink-2">{{ longDateTime(message.sentAt) }}</span>
+      <div class="flex items-baseline gap-2">
+        <span class="text-small  font-semibold ">{{ message.author }}</span>
+        <span class="ml-auto text-small  tabular-nums text-ink-2">{{ longDateTime(message.sentAt) }}</span>
       </div>
-      <div class="mt-[5px] max-w-[68ch] text-body whitespace-pre-wrap">{{ message.body }}</div>
+      <div class="mt-1 max-w-[68ch] text-body whitespace-pre-wrap">{{ message.body }}</div>
       <!-- Pending, not sent: shown where it will appear once it goes,
            with the one control that still applies to it. -->
-      <div v-if="message.scheduledFor" class="mt-1.5 flex items-baseline gap-2 text-small leading-[1.47] text-ink-2">
+      <div v-if="message.scheduledFor" class="mt-2 flex items-baseline gap-2 text-small  text-ink-2">
         {{ $t('project.messagesScheduledFor', { when: longDateTime(message.scheduledFor) }) }}
         <Button type="button" variant="ghost" class="py-0 text-small text-ink-2" @click="cancelScheduled(message.id)">
           {{ $t('project.messagesCancelScheduled') }}
@@ -106,11 +106,11 @@ function cancelScheduled(messageId: string) {
       </div>
     </div>
 
-    <form v-if="canManage" class="mt-[18px]" @submit.prevent="send">
-      <ChoiceGroup v-if="thread" v-model="mode" class="mb-2.5" :options="modes" />
+    <form v-if="canManage" class="mt-4" @submit.prevent="send">
+      <ChoiceGroup v-if="thread" v-model="mode" class="mb-2" :options="modes" />
 
       <template v-if="mode === 'reply'">
-        <div v-if="usableTemplates.length" class="mb-2.5 flex flex-wrap items-center gap-1.5">
+        <div v-if="usableTemplates.length" class="mb-2 flex flex-wrap items-center gap-2">
           <Button
             v-for="template in usableTemplates" :key="template.id"
             type="button" variant="secondary"
@@ -119,10 +119,10 @@ function cancelScheduled(messageId: string) {
             {{ template.name }}
           </Button>
         </div>
-        <p v-for="template in brokenTemplates" :key="template.id" class="m-0 mb-1.5 text-small leading-[1.47] text-destructive">
+        <p v-for="template in brokenTemplates" :key="template.id" class="m-0 mb-2 text-small  text-destructive">
           {{ $t('project.messagesTemplateBroken', { name: template.name, fields: template.unknownFields.join(', ') }) }}
         </p>
-        <p v-if="thread?.recipients.length" class="m-0 mb-1.5 text-small leading-[1.47] text-ink-2">
+        <p v-if="thread?.recipients.length" class="m-0 mb-2 text-small  text-ink-2">
           {{ $t('project.messagesTo', { names: thread.recipients.join(', ') }) }}
         </p>
         <Field v-slot="{ id }" dense :label="$t('project.messagesReplyLabel')" :error="reply.errors.body">
@@ -131,26 +131,26 @@ function cancelScheduled(messageId: string) {
             v-model="reply.body"
             rows="4" />
         </Field>
-        <div class="mt-2.5 flex items-center gap-2.5">
+        <div class="mt-2 flex items-center gap-2">
           <DateTimeField v-model="reply.scheduled_for" :label="$t('project.messagesScheduleLabel')" />
           <Button variant="default" class="ml-auto" type="submit" :disabled="reply.processing" :state="reply.processing ? 'loading' : 'idle'">
             {{ reply.scheduled_for ? $t('project.messagesSchedule') : $t('project.messagesSend') }}
           </Button>
         </div>
-        <p v-if="reply.errors.scheduled_for" class="m-0 mt-1.5 text-small leading-[1.47] text-destructive">{{ reply.errors.scheduled_for }}</p>
+        <p v-if="reply.errors.scheduled_for" class="m-0 mt-2 text-small  text-destructive">{{ reply.errors.scheduled_for }}</p>
       </template>
 
       <template v-else>
         <Field v-slot="{ id }" dense :error="record.errors.body">
           <Textarea :id="id" v-model="record.body" rows="4" required />
         </Field>
-        <div class="mt-2.5 flex items-center gap-2.5">
+        <div class="mt-2 flex items-center gap-2">
           <DateTimeField v-model="record.sent_at" :label="$t('project.messagesSentAt')" />
           <Button variant="default" class="ml-auto" type="submit" :disabled="record.processing">
             {{ $t('project.messagesRecordSave') }}
           </Button>
         </div>
-        <p v-if="record.errors.sent_at" class="m-0 mt-1.5 text-small leading-[1.47] text-destructive">{{ record.errors.sent_at }}</p>
+        <p v-if="record.errors.sent_at" class="m-0 mt-2 text-small  text-destructive">{{ record.errors.sent_at }}</p>
       </template>
     </form>
   </div>

@@ -132,9 +132,9 @@ function errorFor(id: string) {
 
     <!-- The letter measure: this is a page somebody reads and answers, not a
          screen they scan. -->
-    <main class="mx-auto w-full max-w-[668px] grow px-6 pt-[var(--band)] pb-28">
-      <p class="animate-rise motion-reduce:animate-none mb-4 text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">{{ project.name }}</p>
-      <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+    <main class="mx-auto w-full max-w-[668px] grow px-6 pt-[var(--band)] pb-12">
+      <p class="animate-rise motion-reduce:animate-none mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ project.name }}</p>
+      <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
         {{ questionnaire.name }}
       </h1>
       <PortalChip v-if="questionnaire.closed" class="mt-4">{{ $t('formInstances.closed') }}</PortalChip>
@@ -142,12 +142,12 @@ function errorFor(id: string) {
       <dl v-if="questionnaire.closed" class="mt-12 grid gap-6">
         <template v-for="field in questionnaire.fields" :key="field.id">
         <div v-if="field.type === 'section'" class="pt-4">
-          <h2 class="font-serif text-[22px] leading-[1.2]">{{ field.label }}</h2>
-          <p v-if="field.help" class="mt-1 whitespace-pre-line text-[12.5px] leading-[1.45] text-muted-foreground">{{ field.help }}</p>
+          <h2 class="font-serif text-title ">{{ field.label }}</h2>
+          <p v-if="field.help" class="mt-1 whitespace-pre-line text-small  text-muted-foreground">{{ field.help }}</p>
         </div>
         <div v-else>
-          <dt class="text-[14.5px] leading-[1.35] font-medium">{{ field.label }}</dt>
-          <dd v-if="field.type === 'file'" class="mt-1 grid gap-1 text-[14.5px] leading-[1.5]">
+          <dt class="text-body  font-semibold">{{ field.label }}</dt>
+          <dd v-if="field.type === 'file'" class="mt-1 grid gap-1 text-body ">
             <a
               v-for="file in field.files"
               :key="file.id"
@@ -155,7 +155,7 @@ function errorFor(id: string) {
               :href="`${baseUrl}/datei/${file.id}`"
             >{{ file.name }}</a>
           </dd>
-          <dd v-else class="mt-1 whitespace-pre-line text-[14.5px] leading-[1.5]">{{ field.type === 'group_photos' ? shotNames(field) : field.currentAnswer || $t('portal.none') }}</dd>
+          <dd v-else class="mt-1 whitespace-pre-line text-body ">{{ field.type === 'group_photos' ? shotNames(field) : field.currentAnswer || $t('portal.none') }}</dd>
         </div>
         </template>
       </dl>
@@ -165,12 +165,12 @@ function errorFor(id: string) {
         <div :key="step" class="grid gap-8">
         <template v-for="field in pages[step]" :key="field.id">
           <div v-if="field.type === 'section'">
-            <h2 class="font-serif text-[22px] leading-[1.2]">{{ field.label }}</h2>
-            <p v-if="field.help" class="mt-1 whitespace-pre-line text-[12.5px] leading-[1.45] text-muted-foreground">{{ field.help }}</p>
+            <h2 class="font-serif text-title ">{{ field.label }}</h2>
+            <p v-if="field.help" class="mt-1 whitespace-pre-line text-small  text-muted-foreground">{{ field.help }}</p>
           </div>
           <div v-else-if="field.type === 'boolean'">
           <label
-            class="flex cursor-pointer items-start gap-3.5 text-[14.5px] leading-[1.5] [&_[data-slot=checkbox]]:mt-0.5 [&_[data-slot=checkbox]]:size-[17px] [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
+            class="flex cursor-pointer items-start gap-4 text-body  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-[17px] [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
           >
             <Checkbox
               :aria-describedby="field.help ? `${field.id}-help` : undefined"
@@ -179,12 +179,12 @@ function errorFor(id: string) {
             />
             <span>{{ field.label }}</span>
           </label>
-          <p v-if="field.help" :id="`${field.id}-help`" class="mt-1 pl-[31px] whitespace-pre-line text-[12.5px] leading-[1.45] text-muted-foreground">{{ field.help }}</p>
+          <p v-if="field.help" :id="`${field.id}-help`" class="mt-1 pl-8 whitespace-pre-line text-small  text-muted-foreground">{{ field.help }}</p>
           </div>
 
           <PortalField
             v-else
-            class="relative [&_[data-slot=caption]]:text-[14.5px] [&_[data-slot=caption]]:leading-[1.35] [&_[data-slot=caption]]:font-medium [&_[data-slot=caption]]:text-foreground"
+            class="relative [&_[data-slot=caption]]:text-body [&_[data-slot=caption]]: [&_[data-slot=caption]]:font-semibold [&_[data-slot=caption]]:text-foreground"
             :label="field.label"
             :optional="field.required ? undefined : $t('settings.optional')"
             :help="field.help ?? undefined"
@@ -193,16 +193,16 @@ function errorFor(id: string) {
             v-slot="{ controlId, captionId, describedBy }"
           >
             <template v-if="field.type === 'file'">
-              <div v-for="file in field.files" :key="file.id" class="flex items-center gap-3 text-[14.5px] leading-[1.5]">
+              <div v-for="file in field.files" :key="file.id" class="flex items-center gap-2 text-body ">
                 <span>{{ file.name }}</span>
-                <button class="text-[12.5px] underline underline-offset-2" type="button" @click="removeFile(file.id)">
+                <button class="text-small underline underline-offset-2" type="button" @click="removeFile(file.id)">
                   {{ $t('common.remove') }}
                 </button>
               </div>
               <input
                 :id="controlId"
                 :aria-describedby="ids(describedBy, controlId, field)"
-                class="block text-[13.5px] leading-[1.5]"
+                class="block text-small "
                 type="file"
                 :accept="(field.fileFormats ?? []).map((f) => `.${f}`).join(',')"
                 @change="upload(field.id, $event)"
@@ -251,20 +251,20 @@ function errorFor(id: string) {
             />
 
             <Transition name="error">
-              <span v-if="errorFor(field.id)" :id="`${controlId}-error`" role="status" class="absolute top-full left-0 pt-1.5 text-[12.5px] leading-[1.45] text-destructive">{{ errorFor(field.id) }}</span>
+              <span v-if="errorFor(field.id)" :id="`${controlId}-error`" role="status" class="absolute top-full left-0 pt-2 text-small  text-destructive">{{ errorFor(field.id) }}</span>
             </Transition>
           </PortalField>
         </template>
         </div>
         </Transition>
 
-        <div class="mt-2 flex items-center gap-3">
+        <div class="mt-2 flex items-center gap-2">
           <Button v-if="step > 0" variant="portal-ghost" type="button" @click="goTo(step - 1)">{{ $t('common.back') }}</Button>
           <Button v-if="!last" variant="portal" type="submit">{{ $t('portal.next') }}</Button>
           <Button v-else variant="portal" type="submit" :state="form.processing ? 'loading' : 'idle'" :disabled="form.processing">
             {{ $t('common.save') }}
           </Button>
-          <span v-if="pages.length > 1" class="ml-auto text-[12.5px] tabular-nums text-muted-foreground">{{ step + 1 }} / {{ pages.length }}</span>
+          <span v-if="pages.length > 1" class="ml-auto text-small tabular-nums text-muted-foreground">{{ step + 1 }} / {{ pages.length }}</span>
         </div>
       </form>
     </main>

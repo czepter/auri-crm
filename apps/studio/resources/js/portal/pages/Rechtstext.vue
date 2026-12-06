@@ -23,7 +23,7 @@ const html = computed(() => {
   const lines = props.addressee.map(line => line.includes('@')
     ? `<a class="inline-flex min-h-11 items-center underline" href="mailto:${escape(line)}">${escape(line)}</a>`
     : escape(line))
-  const block = `<address class="my-3 not-italic">${lines.map(line => `<span class="block">${line}</span>`).join('')}</address>`
+  const block = `<address class="my-4 not-italic">${lines.map(line => `<span class="block">${line}</span>`).join('')}</address>`
   const at = props.body.search(/zu richten an/i)
   const end = at === -1 ? -1 : props.body.indexOf('</p>', at)
 
@@ -35,16 +35,16 @@ const html = computed(() => {
   <PortalShell>
     <PortalHeader />
 
-    <PortalWrap class="pb-40">
+    <PortalWrap class="pb-12">
       <section class="pt-[var(--band)]">
         <PortalBack />
-        <h1 class="scroll-mt-24 animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <h1 class="scroll-mt-12 animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ title }}
         </h1>
       </section>
 
       <article
-        class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-12 max-w-[62ch] text-[15.5px] leading-[1.6] [&_h2]:scroll-mt-24 [&_h2]:mt-8 [&_h2]:mb-2 [&_h2]:text-[17px] [&_h2]:leading-[1.35] [&_h2]:font-semibold [&_h2:first-child]:mt-0 [&_p+*]:mt-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+        class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-12 max-w-[62ch] text-body  [&_h2]:scroll-mt-12 [&_h2]:mt-8 [&_h2]:mb-2 [&_h2]:text-body [&_h2]: [&_h2]:font-semibold [&_h2:first-child]:mt-0 [&_p+*]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4"
         v-html="html"
       />
     </PortalWrap>

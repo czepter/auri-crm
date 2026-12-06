@@ -95,7 +95,7 @@ const hueColor = computed(() => hsvToHex({ h: hsv.value.h, s: 1, v: 1 }))
         <button
           type="button"
           :aria-label="ariaLabel"
-          class="flex items-center pl-[11px] outline-none"
+          class="flex items-center pl-3 outline-none"
         >
           <span class="size-4 flex-none rounded-[3px] border border-border" :style="{ background: swatch }" />
         </button>
@@ -124,7 +124,7 @@ const hueColor = computed(() => hsvToHex({ h: hsv.value.h, s: 1, v: 1 }))
           aria-valuemin="0"
           aria-valuemax="360"
           :aria-valuenow="Math.round(hsv.h)"
-          class="relative mt-3 h-3 w-full cursor-pointer touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="relative mt-4 h-3 w-full cursor-pointer touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
           style="background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)"
           @pointerdown="onHue"
           @keydown="keyHue"

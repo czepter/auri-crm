@@ -12,21 +12,21 @@ const selectableCount = computed(() => props.items.filter((row) => row.selectabl
 
 <template>
   <div class="overflow-hidden surface-card">
-    <div class="p-[26px]">
-      <div class="text-small leading-none font-semibold text-faint">{{ $t('packages.priceSummary') }}</div>
-      <div class="mt-3.5 text-[42px] leading-[1.1] font-bold tracking-[-0.02em] tabular-nums">{{ formatEuros(total) }}</div>
-      <div class="mt-2 text-ui text-ink-2">
+    <div class="p-6">
+      <div class="text-small  font-semibold text-faint">{{ $t('packages.priceSummary') }}</div>
+      <div class="mt-4 text-display  font-semibold  tabular-nums">{{ formatEuros(total) }}</div>
+      <div class="mt-2 text-body text-ink-2">
         {{ $t('packages.itemCount', items.length) }}<template v-if="selectableCount">
           · {{ $t('packages.selectableCount', selectableCount) }}
         </template>
       </div>
     </div>
 
-    <div v-if="items.length" class="flex flex-col gap-4.5 border-t border-border p-[26px]">
-      <div v-for="(row, index) in items" :key="row.id ?? index" class="flex items-baseline gap-3.5">
-        <span class="min-w-0 flex-1 truncate text-body font-medium">{{ row.title || $t('packages.itemTitle') }}</span>
-        <span class="flex-none text-ui tabular-nums text-faint">{{ row.quantity }} ×</span>
-        <span class="min-w-[72px] flex-none text-right text-body font-medium tabular-nums">{{ formatEuros(lineTotal(row)) }}</span>
+    <div v-if="items.length" class="flex flex-col gap-4 border-t border-border p-6">
+      <div v-for="(row, index) in items" :key="row.id ?? index" class="flex items-baseline gap-4">
+        <span class="min-w-0 flex-1 truncate text-body font-semibold">{{ row.title || $t('packages.itemTitle') }}</span>
+        <span class="flex-none text-body tabular-nums text-faint">{{ row.quantity }} ×</span>
+        <span class="min-w-[72px] flex-none text-right text-body font-semibold tabular-nums">{{ formatEuros(lineTotal(row)) }}</span>
       </div>
     </div>
   </div>

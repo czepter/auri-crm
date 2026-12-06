@@ -27,14 +27,14 @@ defineProps<{ title: string; rows: ChainRow[] }>()
       :key="row.key"
       class="grid min-h-16 grid-cols-[88px_minmax(0,1fr)_auto_auto] items-center gap-4 border-t border-rule first:border-t-0 max-[640px]:grid-cols-[72px_minmax(0,1fr)_auto]"
     >
-      <span class="text-small font-medium text-ink-2">{{ row.label }}</span>
+      <span class="text-small font-semibold text-ink-2">{{ row.label }}</span>
       <div class="min-w-0">
         <b class="block truncate font-semibold">{{ row.title }}</b>
         <span v-if="row.meta" class="block truncate text-small text-ink-2">{{ row.meta }}</span>
       </div>
       <span v-if="row.amount" class="font-semibold tabular-nums max-[640px]:hidden">{{ row.amount }}</span>
       <span v-else class="max-[640px]:hidden" />
-      <Link v-if="row.href && row.action" class="inline-flex min-h-10 items-center text-ui font-medium text-ring no-underline hover:underline" :href="row.href">{{ row.action }}</Link>
+      <Link v-if="row.href && row.action" class="inline-flex min-h-10 items-center text-body font-semibold text-ring no-underline hover:underline" :href="row.href">{{ row.action }}</Link>
       <span v-else />
     </div>
   </Panel>

@@ -23,20 +23,20 @@ function submit() {
          wordmark alone. -->
     <PortalHeader />
 
-    <PortalWrap class="flex items-center py-24">
+    <PortalWrap class="flex items-center py-12">
       <div class="animate-rise motion-reduce:animate-none w-full max-w-[440px]">
-        <h1 class="font-serif text-[clamp(38px,5.4vw,56px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <h1 class="font-serif text-display  font-normal ">
           {{ $t('portal.signInTitle') }}
         </h1>
 
         <!-- The same sentence whatever was typed: known address, unknown
              address or one that has asked too often. -->
-        <p v-if="status" class="mt-10 rounded-md bg-sunk p-6 text-[15px] leading-[1.6]">{{ status }}</p>
+        <p v-if="status" class="mt-8 rounded-md bg-sunk p-6 text-body ">{{ status }}</p>
 
-        <form v-else class="mt-10 grid gap-6" @submit.prevent="submit">
+        <form v-else class="mt-8 grid gap-6" @submit.prevent="submit">
           <PortalField :label="$t('portal.email')">
             <Input v-model="form.email" type="email" autocomplete="email" required />
-            <span v-if="form.errors.email" class="mt-[7px] block text-[12.5px] leading-[1.45] text-destructive">{{ form.errors.email }}</span>
+            <span v-if="form.errors.email" class="mt-2 block text-small  text-destructive">{{ form.errors.email }}</span>
           </PortalField>
 
           <Button class="justify-self-start" variant="portal" type="submit" :state="form.processing ? 'loading' : 'idle'" :disabled="form.processing">

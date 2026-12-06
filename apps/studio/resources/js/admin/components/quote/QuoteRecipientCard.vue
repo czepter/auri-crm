@@ -75,7 +75,7 @@ function saveToContact() {
 
 <template>
   <div class="flex flex-col gap-4">
-    <div v-if="contacts.length" class="flex items-center gap-2.5">
+    <div v-if="contacts.length" class="flex items-center gap-2">
       <ChoiceGroup
         :model-value="contact"
         :options="contacts.map((entry) => ({ value: entry.id, label: entry.name }))"
@@ -90,15 +90,15 @@ function saveToContact() {
     </div>
 
     <div class="grid grid-cols-[120px_1fr] gap-4">
-      <div class="col-span-2 flex min-w-0 flex-col gap-1.5">
+      <div class="col-span-2 flex min-w-0 flex-col gap-2">
         <Label :for="`recipient-street-${props.quoteId}`">{{ $t('contacts.street') }}</Label>
         <Input :id="`recipient-street-${props.quoteId}`" v-model="streetField" type="text" @blur="emit('change')" />
       </div>
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label :for="`recipient-postcode-${props.quoteId}`">{{ $t('contacts.postcode') }}</Label>
         <Input :id="`recipient-postcode-${props.quoteId}`" v-model="postcodeField" type="text" @blur="emit('change')" />
       </div>
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label :for="`recipient-city-${props.quoteId}`">{{ $t('contacts.city') }}</Label>
         <Input :id="`recipient-city-${props.quoteId}`" v-model="cityField" type="text" @blur="emit('change')" />
       </div>

@@ -19,14 +19,14 @@ defineProps<{
   <PortalShell>
     <PortalHeader :switcher="{ label: project.name, toAll: showSwitcher }" />
 
-    <PortalWrap class="pb-10">
+    <PortalWrap class="pb-8">
       <section class="pt-[var(--band)]">
         <PortalBack :href="`/projekte/${project.id}`" />
-        <p class="animate-rise motion-reduce:animate-none mb-4 text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">{{ project.name }}</p>
-        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <p class="animate-rise motion-reduce:animate-none mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ project.name }}</p>
+        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ $t(`portal.missing.${kind}.title`) }}
         </h1>
-        <p class="mt-4 text-[15px] text-muted-foreground">{{ $t(`portal.missing.${kind}.line`) }}</p>
+        <p class="mt-4 text-body text-muted-foreground">{{ $t(`portal.missing.${kind}.line`) }}</p>
         <Button v-if="quote" as-child variant="portal" class="mt-8 min-h-12">
           <Link :href="`/projekte/${project.id}/angebot`">{{ quote.accepted ? $t('portal.quoteView') : $t('portal.quoteAccept') }}</Link>
         </Button>

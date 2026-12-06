@@ -304,12 +304,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="gridEl" class="relative px-6 pt-5 pb-7" @dragover.prevent="dragging = true">
+  <div ref="gridEl" class="relative px-6 pt-4 pb-6" @dragover.prevent="dragging = true">
     <!-- Die ganze Flaeche nimmt Bilder an, nicht nur der Kasten am Ende —
          das Overlay faengt dragleave einmal ab statt bei jeder Kachel. -->
     <div
       v-if="dragging"
-      class="absolute inset-0 z-40 flex items-center justify-center rounded-lg border-2 border-dashed border-action bg-background/90 text-ui font-semibold"
+      class="absolute inset-0 z-40 flex items-center justify-center rounded-lg border-2 border-dashed border-action bg-background/90 text-body font-semibold"
       @dragover.prevent
       @dragleave="dragging = false"
       @drop.prevent="dragging = false; picked(Array.from($event.dataTransfer?.files ?? []))"
@@ -317,16 +317,16 @@ onUnmounted(() => {
       {{ $t('media.dropHere') }}
     </div>
 
-    <div class="mb-3 flex items-center gap-3">
-      <h2 class="m-0 text-title leading-[1.2] font-semibold tracking-[-0.022em]">
+    <div class="mb-4 flex items-center gap-2">
+      <h2 class="m-0 text-title  font-semibold ">
         {{ activeSet === null ? $t('gallery.all') : activeSet.name }}
       </h2>
       <span class="text-small text-ink-2">{{ shown.length }}</span>
-      <Link v-if="favoriteKeys" :href="`/galerien/${gallery.id}/bilder`" class="rounded-full bg-sunk px-2.5 py-0.5 text-small text-ink no-underline">
+      <Link v-if="favoriteKeys" :href="`/galerien/${gallery.id}/bilder`" class="rounded-full bg-sunk px-2 py-1 text-small text-ink no-underline">
         {{ $t('galleryRecord.activity.onlyFavorites') }} ×
       </Link>
       <span v-if="pendingShown.length > 0" class="text-small text-ink-2">{{ $t('media.pendingCount', pendingShown.length) }}</span>
-      <div class="ml-auto flex items-center gap-3 text-small text-ink-2">
+      <div class="ml-auto flex items-center gap-2 text-small text-ink-2">
         <template v-if="activeSet !== null">
           <ChoiceGroup
             :model-value="activeSet.access"
@@ -365,7 +365,7 @@ onUnmounted(() => {
            ever a handful of these at once. -->
       <div
         v-if="pendingShown.length > 0"
-        class="mb-1.5 grid gap-1.5"
+        class="mb-2 grid gap-2"
         :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }"
       >
         <div
@@ -373,12 +373,12 @@ onUnmounted(() => {
           :key="upload.id"
           class="flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-md bg-muted p-1 text-center"
         >
-          <span class="text-[8.5px] text-muted-foreground">{{ $t(`media.${upload.stage}`) }}</span>
-          <span class="line-clamp-2 w-full break-all text-[8.5px] text-faint">{{ upload.filename }}</span>
+          <span class="text-small text-muted-foreground">{{ $t(`media.${upload.stage}`) }}</span>
+          <span class="line-clamp-2 w-full break-all text-small text-faint">{{ upload.filename }}</span>
         </div>
       </div>
 
-      <!-- 137px = Seitenkopf ueber der Flaeche (109) plus pb-7 darunter. Die
+      <!-- 137px = Seitenkopf ueber der Flaeche (109) plus pb-6 darunter. Die
            Zahl hielt frueher zusaetzlich den Kasten am Ende frei; den gibt es
            nicht mehr, also endet das Raster wieder am Fensterrand. -->
       <div v-if="shown.length > 0" v-bind="containerProps" class="h-[calc(100vh-137px)]">
@@ -386,7 +386,7 @@ onUnmounted(() => {
           <div
             v-for="row in list"
             :key="row.index"
-            class="mb-1.5 grid gap-1.5"
+            class="mb-2 grid gap-2"
             :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }"
           >
             <figure
@@ -405,7 +405,7 @@ onUnmounted(() => {
               />
               <span
                 v-if="asset.isCover || activeSetId === null"
-                class="absolute inset-x-0 bottom-0 block truncate rounded-b-md bg-[rgba(25,25,25,0.7)] p-2 text-[12px] leading-none text-paper"
+                class="absolute inset-x-0 bottom-0 block truncate rounded-b-md bg-[rgba(25,25,25,0.7)] p-2 text-small  text-paper"
               >
                 {{ [asset.isCover ? $t('galleryRecord.cover') : null, activeSetId === null ? setNames.get(asset.setId) : null].filter(Boolean).join(' · ') }}
               </span>
@@ -418,12 +418,12 @@ onUnmounted(() => {
     <p v-if="precheckError" class="mt-2 text-small text-destructive">{{ $t('media.precheckFailed') }}</p>
 
     <div v-if="failedAssets.length > 0" class="mt-6">
-      <div class="mb-2 text-small leading-none font-semibold text-faint">
+      <div class="mb-2 text-small  font-semibold text-faint">
         {{ $t('media.needsAttention') }} · {{ $t('media.needsAttentionCount', failedAssets.length) }}
       </div>
       <div class="overflow-hidden surface-card">
-        <div v-for="asset in failedAssets" :key="asset.publicId" class="flex items-center gap-2.5 border-t border-border p-2.5 text-small first:border-t-0">
-          <span class="font-medium text-foreground">{{ asset.filename }}</span>
+        <div v-for="asset in failedAssets" :key="asset.publicId" class="flex items-center gap-2 border-t border-border p-2 text-small first:border-t-0">
+          <span class="font-semibold text-foreground">{{ asset.filename }}</span>
           <span class="text-ink-2">{{ asset.error }}</span>
           <Button class="ml-auto" variant="outline" type="button" @click="retryFailed(asset.publicId)">
             {{ $t('media.retryProcessing') }}
@@ -443,7 +443,7 @@ onUnmounted(() => {
 
     <div
       v-if="selection.selected.size > 0"
-      class="fixed bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-4 rounded-[var(--r)] bg-foreground px-5 py-2.5 text-small text-paper"
+      class="fixed bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-4 rounded-[var(--r)] bg-foreground px-4 py-2 text-small text-paper"
     >
       <b>{{ $t('galleryRecord.selected', selection.selected.size) }}</b>
       <!-- Die Auswahl ist eine Aktion, kein Zustand: der Wert bleibt leer,

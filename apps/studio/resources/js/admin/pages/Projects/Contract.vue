@@ -134,10 +134,10 @@ function day(value: string | null): string {
     <ProjectShell :header="header" active="contract">
       <div v-if="contract" class="@container">
       <div class="grid items-start gap-6 @[1280px]:grid-cols-[560px_minmax(0,1fr)]">
-        <div class="flex min-w-0 flex-col gap-3">
+        <div class="flex min-w-0 flex-col gap-2">
           <section class="surface-card p-6 max-[640px]:p-4">
-            <div class="flex flex-wrap items-center gap-3">
-              <h2 class="m-0 text-[15px] leading-[1.2] font-semibold tracking-[-0.015em]">{{ $t('project.contract') }}</h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="m-0 text-body  font-semibold ">{{ $t('project.contract') }}</h2>
               <Chip :tone="statusChip[status]">{{ $t(`project.contractState.${status}`) }}</Chip>
               <span v-if="contract.sentAt" class="text-small text-faint">{{ $t('project.contractSentOn', { date: day(contract.sentAt) }) }}</span>
 
@@ -162,17 +162,17 @@ function day(value: string | null): string {
               </div>
             </div>
 
-            <p v-if="signed && contract.state === 'draft'" class="mt-3 mb-0 text-small leading-[1.45] text-faint">
+            <p v-if="signed && contract.state === 'draft'" class="mt-4 mb-0 text-small  text-faint">
               {{ $t('project.contractHoldsUntilSent', { version: signed.version }) }}
             </p>
 
-            <h3 id="contract-signers" class="mt-6 mb-0 text-small leading-none font-semibold text-faint">{{ $t('project.contractSigners') }}</h3>
+            <h3 id="contract-signers" class="mt-6 mb-0 text-small  font-semibold text-faint">{{ $t('project.contractSigners') }}</h3>
 
-            <ul class="mt-3 flex list-none flex-col gap-3 p-0">
-              <li v-for="entry in contract.signers" :key="entry.id" class="flex items-center gap-3">
-                <div class="flex min-w-0 flex-col gap-0.5">
+            <ul class="mt-4 flex list-none flex-col gap-2 p-0">
+              <li v-for="entry in contract.signers" :key="entry.id" class="flex items-center gap-2">
+                <div class="flex min-w-0 flex-col gap-1">
                   <div class="flex items-baseline gap-2">
-                    <span class="text-small font-medium">{{ entry.name }}</span>
+                    <span class="text-small font-semibold">{{ entry.name }}</span>
                     <span v-if="entry.role" class="text-small text-faint">{{ entry.role }}</span>
                   </div>
                   <span v-if="entry.signedAt" class="text-small text-ok">
@@ -195,16 +195,16 @@ function day(value: string | null): string {
               </li>
             </ul>
 
-            <ul v-if="header.canManageContracts && contacts.length" class="mt-3 flex list-none flex-col gap-3 p-0">
-              <li v-for="option in contacts" :key="option.value" class="flex items-center gap-3">
-                <span class="min-w-0 text-small font-medium">{{ option.label }}</span>
+            <ul v-if="header.canManageContracts && contacts.length" class="mt-4 flex list-none flex-col gap-2 p-0">
+              <li v-for="option in contacts" :key="option.value" class="flex items-center gap-2">
+                <span class="min-w-0 text-small font-semibold">{{ option.label }}</span>
                 <Button class="ml-auto" variant="outline" type="button" @click="addSigner(option.value)">
                   {{ $t('project.contractSignerAdd') }}
                 </Button>
               </li>
             </ul>
 
-            <h3 class="mt-6 mb-0 text-small leading-none font-semibold text-faint">{{ $t('project.contractDeadline') }}</h3>
+            <h3 class="mt-6 mb-0 text-small  font-semibold text-faint">{{ $t('project.contractDeadline') }}</h3>
 
             <DatePicker
               v-if="header.canManageContracts"
@@ -216,10 +216,10 @@ function day(value: string | null): string {
           </section>
 
           <section class="surface-card p-6 max-[640px]:p-4">
-            <h3 class="m-0 text-small leading-none font-semibold text-faint">{{ $t('project.contractVersions') }}</h3>
+            <h3 class="m-0 text-small  font-semibold text-faint">{{ $t('project.contractVersions') }}</h3>
 
-            <ul class="mt-3 flex list-none flex-col gap-2.5 p-0">
-              <li v-for="version in versions" :key="version.id" class="flex items-baseline gap-3">
+            <ul class="mt-4 flex list-none flex-col gap-2 p-0">
+              <li v-for="version in versions" :key="version.id" class="flex items-baseline gap-2">
                 <span class="text-small">{{ $t('project.contractVersionLabel', { version: version.version }) }}</span>
                 <Chip :tone="chipTone(version.state)">{{ version.stateLabel }}</Chip>
                 <span class="text-small text-faint">{{ day(version.sentAt ?? version.renderedAt) }}</span>
@@ -231,7 +231,7 @@ function day(value: string | null): string {
           </section>
         </div>
 
-        <div class="flex min-w-0 flex-col gap-3">
+        <div class="flex min-w-0 flex-col gap-2">
           <div v-if="header.canManageContracts" class="flex items-center justify-end gap-2">
             <Button v-if="editing" variant="default" type="button" :disabled="saving" @click="save">
               {{ $t('project.contractSave') }}
@@ -242,14 +242,14 @@ function day(value: string | null): string {
           </div>
 
           <section v-if="editing" class="flex min-w-0 flex-col">
-            <div class="flex items-center gap-2.5 border-b border-border pb-2.5">
-              <span class="mb-[5px] text-small leading-none font-semibold text-faint">{{ $t('documentTemplates.body') }}</span>
-              <span class="ml-auto text-small leading-[1.45] text-faint">{{ $t('documentTemplates.bodyHint') }}</span>
+            <div class="flex items-center gap-2 border-b border-border pb-2">
+              <span class="mb-1 text-small  font-semibold text-faint">{{ $t('documentTemplates.body') }}</span>
+              <span class="ml-auto text-small  text-faint">{{ $t('documentTemplates.bodyHint') }}</span>
             </div>
-            <div class="mx-auto mt-6 w-full max-w-[794px] rounded-[2px] border border-border bg-white px-10 pb-10">
-              <div class="-mx-10 mb-6 border-b border-dashed border-line-hover bg-sunk px-3 py-[9px] text-small leading-[1.4] font-medium text-faint">{{ $t('documentTemplates.letterhead') }}</div>
+            <div class="mx-auto mt-6 w-full max-w-[794px] rounded-[2px] border border-border bg-white px-8 pb-8">
+              <div class="-mx-8 mb-6 border-b border-dashed border-line-hover bg-sunk px-3 py-2 text-small  font-semibold text-faint">{{ $t('documentTemplates.letterhead') }}</div>
               <DocumentEditor :key="contract.id" v-model="doc" :palette="palette" :merge-fields="mergeFields" />
-              <div class="-mx-10 -mb-10 mt-6 border-t border-dashed border-line-hover bg-sunk px-3 py-[9px] text-small leading-[1.4] font-medium text-faint">{{ $t('documentTemplates.footer') }}</div>
+              <div class="-mx-8 -mb-8 mt-6 border-t border-dashed border-line-hover bg-sunk px-3 py-2 text-small  font-semibold text-faint">{{ $t('documentTemplates.footer') }}</div>
             </div>
           </section>
 
@@ -272,7 +272,7 @@ function day(value: string | null): string {
       <Section v-else :title="$t('project.contract')">
         <p
           v-if="!header.canManageContracts || !templates.length"
-          class="text-small leading-[1.45] text-faint"
+          class="text-small  text-faint"
         >{{ $t('project.contractNone') }}</p>
 
         <div v-if="header.canManageContracts && templates.length" class="mb-6">
@@ -280,7 +280,7 @@ function day(value: string | null): string {
         </div>
 
         <form v-if="header.canManageContracts && templates.length" @submit.prevent="generate.post(`/auftraege/${header.id}/vertraege`, { preserveScroll: true })">
-          <div class="mb-6 flex min-w-0 max-w-[280px] flex-col gap-1.5">
+          <div class="mb-6 flex min-w-0 max-w-[280px] flex-col gap-2">
             <Label for="template">{{ $t('project.contractTemplate') }}</Label>
             <Select :model-value="generate.template" @update:model-value="(value) => (generate.template = String(value))">
               <SelectTrigger id="template">

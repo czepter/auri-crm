@@ -36,10 +36,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
     @click.self="emit('done')"
   >
     <div class="w-full rounded-t-xl bg-background px-6 pt-6 pb-[calc(24px+env(safe-area-inset-bottom))] min-[761px]:max-w-[400px] min-[761px]:rounded-xl min-[761px]:pb-6">
-      <h2 class="m-0 mb-5 text-[18px] leading-[1.3] font-semibold text-foreground">{{ $t('gallery.introTitle') }}</h2>
+      <h2 class="m-0 mb-4 text-body  font-semibold text-foreground">{{ $t('gallery.introTitle') }}</h2>
 
       <ul class="m-0 mb-6 flex list-none flex-col gap-4 p-0">
-        <li v-for="row in rows" :key="row" class="flex items-center gap-3.5 text-[15px] leading-[1.3] text-foreground">
+        <li v-for="row in rows" :key="row" class="flex items-center gap-4 text-body  text-foreground">
           <svg viewBox="0 0 24 24" class="size-5 flex-none fill-none stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"><path :d="ICONS[row]" /></svg>
           {{ $t(`gallery.intro${row === 'favorite' ? 'Favorite' : row === 'comment' ? 'Comment' : 'Hide'}`) }}
         </li>

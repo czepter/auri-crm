@@ -125,7 +125,7 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
             <div
               v-for="task in shown"
               :key="task.id"
-              class="flex items-center gap-4 border-b border-rule px-5 py-3.5 last:border-b-0"
+              class="flex items-center gap-4 border-b border-rule px-4 py-4 last:border-b-0"
             >
               <Checkbox
                 :model-value="task.isDone"
@@ -134,7 +134,7 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
               />
 
               <span class="min-w-0 flex-1">
-                <button class="block max-w-full cursor-pointer truncate text-left text-ui" type="button" @click="selectedId = task.id">
+                <button class="block max-w-full cursor-pointer truncate text-left text-body" type="button" @click="selectedId = task.id">
                   {{ task.title }}
                 </button>
                 <span class="block truncate text-small text-ink-2">
@@ -186,7 +186,7 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
         </DialogHeader>
 
         <DialogBody>
-          <form id="task-edit-form" class="mb-5 grid grid-cols-2 gap-x-6 gap-y-4" @submit.prevent="save(selected)">
+          <form id="task-edit-form" class="mb-4 grid grid-cols-2 gap-x-6 gap-y-4" @submit.prevent="save(selected)">
             <Field v-slot="{ id }" wide :label="$t('project.taskTitle')" :error="form.errors.title">
               <Input :id="id" v-model="form.title" type="text" required />
             </Field>
@@ -195,7 +195,7 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
             </Field>
           </form>
 
-          <dl class="grid grid-cols-[110px_minmax(0,1fr)] gap-x-6 gap-y-3 text-ui">
+          <dl class="grid grid-cols-[110px_minmax(0,1fr)] gap-x-6 gap-y-2 text-body">
             <template v-if="selected.projectId">
               <dt class="text-ink-2">{{ $t('tasks.project') }}</dt>
               <dd><Link :href="`/auftraege/${selected.projectId}`">{{ selected.projectName }}</Link></dd>

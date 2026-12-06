@@ -28,17 +28,17 @@ const props = defineProps<{
 
 const CONTROL = [
   '[&_input]:w-full [&_input]:rounded-[var(--r-sm)] [&_input]:border [&_input]:border-input',
-  '[&_input]:bg-background [&_input]:px-[13px] [&_input]:py-[11px] [&_input]:font-sans',
-  '[&_input]:text-[14.5px] [&_input]:leading-[1.5] [&_input]:font-normal [&_input]:text-foreground',
+  '[&_input]:bg-background [&_input]:px-3 [&_input]:py-3 [&_input]:font-sans',
+  '[&_input]:text-body [&_input]: [&_input]:font-normal [&_input]:text-foreground',
   '[&_input:focus]:border-muted-foreground',
   '[&_textarea]:w-full [&_textarea]:rounded-[var(--r-sm)] [&_textarea]:border [&_textarea]:border-input',
-  '[&_textarea]:bg-background [&_textarea]:px-[13px] [&_textarea]:py-[11px] [&_textarea]:font-sans',
-  '[&_textarea]:text-[14.5px] [&_textarea]:leading-[1.6] [&_textarea]:text-foreground',
+  '[&_textarea]:bg-background [&_textarea]:px-3 [&_textarea]:py-3 [&_textarea]:font-sans',
+  '[&_textarea]:text-body [&_textarea]: [&_textarea]:text-foreground',
   '[&_textarea:focus]:border-muted-foreground',
   '[&_select]:w-full [&_select]:rounded-[var(--r-sm)] [&_select]:border [&_select]:border-input',
-  '[&_select]:bg-background [&_select]:px-[13px] [&_select]:py-[11px] [&_select]:text-[14.5px]',
+  '[&_select]:bg-background [&_select]:px-3 [&_select]:py-3 [&_select]:text-body',
   // the room the calendar button needs, claimed at the same level as above
-  '[&_[data-slot=date-picker]_input]:pr-9',
+  '[&_[data-slot=date-picker]_input]:pr-8',
 ].join(' ')
 
 const base = useId()
@@ -48,23 +48,23 @@ const helpId = `${base}-help`
 </script>
 
 <template>
-  <!-- leading-none on the wrapper, not only on the caption: a control is
+  <!--  on the wrapper, not only on the caption: a control is
        inline-level, so the label's own strut is part of the line box it sits
        in. At the inherited 15px/1.6 a textarea gains 5px of descender space
        it never had. -->
-  <component :is="help || group ? 'div' : 'label'" :class="cn('block text-small leading-none', CONTROL, props.class)">
+  <component :is="help || group ? 'div' : 'label'" :class="cn('block text-small ', CONTROL, props.class)">
     <component
       :is="group ? 'span' : help ? 'label' : 'span'"
       :id="group ? captionId : undefined"
       :for="help && !group ? controlId : undefined"
       data-slot="caption"
-      class="mb-[7px] block text-small leading-none font-normal text-muted-foreground"
+      class="mb-2 block text-small  font-normal text-muted-foreground"
     >
       {{ label }}
       <em v-if="optional" class="font-normal not-italic whitespace-nowrap text-muted-foreground">· {{ optional }}</em>
     </component>
-    <p v-if="help" :id="helpId" class="-mt-[3px] mb-2.5 whitespace-pre-line text-[12.5px] leading-[1.45] text-muted-foreground">{{ help }}</p>
+    <p v-if="help" :id="helpId" class="-mt-1 mb-2 whitespace-pre-line text-small  text-muted-foreground">{{ help }}</p>
     <slot :control-id="controlId" :caption-id="captionId" :described-by="help ? helpId : undefined" />
-    <em v-if="hint" class="mt-[7px] block text-[12.5px] leading-[1.45] font-normal not-italic text-muted-foreground">{{ hint }}</em>
+    <em v-if="hint" class="mt-2 block text-small  font-normal not-italic text-muted-foreground">{{ hint }}</em>
   </component>
 </template>

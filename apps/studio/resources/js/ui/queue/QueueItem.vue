@@ -37,26 +37,26 @@ function click(event: MouseEvent) {
     >
         <span class="flex items-baseline gap-2">
             <span
-                class="min-w-0 truncate text-small leading-[1.47] font-semibold tracking-[-0.012em]"
+                class="min-w-0 truncate text-small  font-semibold "
             >
                 {{ name }}
             </span>
             <span
                 v-if="meta"
-                class="ml-auto flex-none text-small leading-[1.47] whitespace-nowrap"
+                class="ml-auto flex-none text-small  whitespace-nowrap"
                 :class="alert ? 'text-due' : 'text-ink-2'"
             >
                 {{ meta }}
             </span>
         </span>
 
-        <span v-if="step" class="mt-px block truncate text-small leading-[1.47]">
+        <span v-if="step" class="mt-px block truncate text-small ">
             {{ step }}
         </span>
 
         <span
             v-if="step && (title || snippet)"
-            class="mt-px line-clamp-2 text-small leading-[1.47] text-ink-2"
+            class="mt-px line-clamp-2 text-small  text-ink-2"
         >
             {{ [title, snippet].filter(Boolean).join(" · ") }}
         </span>
@@ -64,14 +64,14 @@ function click(event: MouseEvent) {
         <template v-else>
             <span
                 v-if="title"
-                class="mt-px block text-small leading-[1.47] text-ink-2"
+                class="mt-px block text-small  text-ink-2"
             >
                 {{ title }}
             </span>
 
             <span
                 v-if="snippet"
-                class="mt-0.5 line-clamp-2 text-small leading-[1.47] text-ink-2"
+                class="mt-1 line-clamp-2 text-small  text-ink-2"
             >
                 {{ snippet }}
             </span>

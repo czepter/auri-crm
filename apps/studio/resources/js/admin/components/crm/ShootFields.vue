@@ -25,8 +25,8 @@ defineProps<{ shoot: EditableShoot }>();
 </script>
 
 <template>
-    <div class="pt-3.5 pb-4 border-t border-rule">
-        <div class="flex gap-3 [&+&]:mt-3">
+    <div class="pt-4 pb-4 border-t border-rule">
+        <div class="flex gap-2 [&+&]:mt-4">
             <Field v-slot="{ id }" dense :label="$t('project.shootDate')">
                 <DatePicker :id="id" v-model="shoot.date" class="w-[148px] [&_input]:pr-8" />
             </Field>
@@ -37,7 +37,7 @@ defineProps<{ shoot: EditableShoot }>();
                 <TimePicker :id="id" v-model="shoot.end_time" />
             </Field>
         </div>
-        <div class="flex gap-3 [&+&]:mt-3">
+        <div class="flex gap-2 [&+&]:mt-4">
             <Field v-slot="{ id }" dense class="min-w-[148px] flex-1" :label="$t('project.venueName')">
                 <Input :id="id" v-model="shoot.venue_name" type="text" />
             </Field>

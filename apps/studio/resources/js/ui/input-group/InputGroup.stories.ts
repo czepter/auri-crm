@@ -81,34 +81,34 @@ export const AlleZustaende: Story = {
   render: () => ({
     components: { InputGroup, InputGroupAddon, InputGroupInput },
     template: `
-      <div style="display: flex; flex-direction: column; gap: 18px; width: 320px;">
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+      <div style="display: flex; flex-direction: column; gap: 16px; width: 320px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <InputGroup>
             <InputGroupAddon>https://</InputGroupAddon>
             <InputGroupInput model-value="gut-basthorst.de" />
           </InputGroup>
-          <code style="font-size: 11px; color: var(--muted);">inline-start</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">inline-start</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <InputGroup>
             <InputGroupInput model-value="4.260" />
             <InputGroupAddon align="inline-end">€</InputGroupAddon>
           </InputGroup>
-          <code style="font-size: 11px; color: var(--muted);">inline-end</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">inline-end</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <InputGroup>
             <InputGroupAddon>https://</InputGroupAddon>
             <InputGroupInput model-value="gut-basthorst.de" disabled />
           </InputGroup>
-          <code style="font-size: 11px; color: var(--muted);">disabled</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">disabled</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <InputGroup>
             <InputGroupAddon>https://</InputGroupAddon>
             <InputGroupInput model-value="gut basthorst" aria-invalid="true" />
           </InputGroup>
-          <code style="font-size: 11px; color: var(--muted);">aria-invalid</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">aria-invalid</code>
         </div>
       </div>
     `,

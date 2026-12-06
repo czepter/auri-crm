@@ -105,16 +105,16 @@ usePageCommands(() => {
       </slot>
     </template>
 
-    <div class="min-w-0 flex-1 px-[26px] pt-5 pb-7 max-[640px]:px-4">
-      <div class="text-small font-medium text-ink-2">
+    <div class="min-w-0 flex-1 px-6 pt-4 pb-6 max-[640px]:px-4">
+      <div class="text-small font-semibold text-ink-2">
         <Link v-if="header.isBooked" href="/projekte">{{ $t('projects.title') }}</Link>
         <Link v-else href="/anfragen">{{ $t('board.title') }}</Link>
       </div>
 
-      <div class="sticky top-0 z-[5] -mx-[26px] mt-0.5 bg-background px-[26px] pb-4 max-[640px]:contents">
-        <div class="flex flex-wrap items-center gap-3">
+      <div class="sticky top-0 z-[5] -mx-6 mt-1 bg-background px-6 pb-4 max-[640px]:contents">
+        <div class="flex flex-wrap items-center gap-2">
           <slot name="title">
-            <h1 class="m-0 text-title leading-7 font-semibold tracking-[-0.02em]">
+            <h1 class="m-0 text-title  font-semibold ">
               {{ header.name }}
             </h1>
           </slot>
@@ -189,7 +189,7 @@ usePageCommands(() => {
         <!-- The track scrolls once the tabs outgrow the column; a local
              background paints its whole scroll width, not only what shows. -->
         <div class="mt-4 max-[640px]:sticky max-[640px]:top-0 max-[640px]:z-[5] max-[640px]:-mx-4 max-[640px]:mt-2 max-[640px]:bg-background max-[640px]:px-4 max-[640px]:py-2">
-        <nav ref="tabNav" class="relative flex max-w-full overflow-x-auto text-small font-medium border-b border-rule [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] max-[640px]:after:w-6 max-[640px]:after:flex-none max-[640px]:after:content-['']">
+        <nav ref="tabNav" class="relative flex max-w-full overflow-x-auto text-small font-semibold border-b border-rule [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] max-[640px]:after:w-6 max-[640px]:after:flex-none max-[640px]:after:content-['']">
           <SlidingIndicator
             :rect="tabRect"
             :animate="tabAnimate"
@@ -215,7 +215,7 @@ usePageCommands(() => {
 
       <div
         v-if="header.outcomeLabel"
-        class="mt-2.5 flex items-center gap-3 rounded-[7px] bg-late-bg py-[7px] pr-[9px] pl-[11px] text-small leading-[1.3] font-medium text-destructive"
+        class="mt-2 flex items-center gap-2 rounded-[7px] bg-late-bg py-2 pr-2 pl-3 text-small  font-semibold text-destructive"
       >
         {{ header.outcomeLabel }} — {{ header.lostReason }}
         <Button v-if="header.canClose" class="ml-auto" variant="outline" type="button" @click="reopen">
@@ -225,7 +225,7 @@ usePageCommands(() => {
 
       <div
         v-if="header.isCompleted"
-        class="mt-2.5 flex items-center gap-3 rounded-[7px] bg-sunk-2 py-[7px] pr-[9px] pl-[11px] text-small leading-[1.3] font-medium"
+        class="mt-2 flex items-center gap-2 rounded-[7px] bg-sunk-2 py-2 pr-2 pl-3 text-small  font-semibold"
       >
         {{ $t('project.completed') }}
         <Button v-if="header.canComplete" class="ml-auto" variant="outline" type="button" @click="reopenProject">
@@ -235,7 +235,7 @@ usePageCommands(() => {
 
       <SettlePlanDialog
         v-if="header.paymentPlan && header.canManagePaymentPlan && header.primaryShootCancelled && !header.paymentPlan.settledOn"
-        class="mt-2.5"
+        class="mt-2"
         :plan="header.paymentPlan"
       />
 
@@ -280,7 +280,7 @@ usePageCommands(() => {
         </AlertDialogContent>
       </AlertDialog>
 
-      <div class="mt-5">
+      <div class="mt-4">
         <slot />
       </div>
     </div>

@@ -69,7 +69,7 @@ watch(branding, applyAccent)
   <div :class="[over ? 'absolute inset-x-0 top-0 z-30' : 'sticky top-0 z-30', subhead && 'max-[979px]:hidden']">
     <div
       v-if="preview"
-      class="flex items-center justify-center gap-5 border-b border-border bg-due-bg px-6 py-2.5 text-[12.5px] leading-none font-medium text-due"
+      class="flex items-center justify-center gap-4 border-b border-border bg-due-bg px-6 py-2 text-small  font-semibold text-due"
     >
       <span>{{ $t('portal.previewBanner') }}</span>
       <a class="text-due underline" href="/vorschau-beenden">{{ $t('portal.previewLeave') }}</a>
@@ -85,7 +85,7 @@ watch(branding, applyAccent)
       <div class="mx-auto flex max-w-[var(--page)] items-center gap-6 px-6 py-4">
         <component
           :is="nav ? Link : 'span'"
-          class="flex flex-none items-center gap-2.25 text-[15px] leading-none font-semibold tracking-[-0.012em] text-inherit no-underline"
+          class="flex flex-none items-center gap-2 text-body  font-semibold  text-inherit no-underline"
           :href="nav ? '/' : undefined"
         >
           <img v-if="branding?.logoUrl" :src="branding.logoUrl" alt="" class="h-[18px] w-auto" />
@@ -103,7 +103,7 @@ watch(branding, applyAccent)
           v-if="switcher?.toAll"
           href="/"
           :class="[
-            'inline-flex flex-none items-center gap-2.25 rounded-[var(--r-pill)] border px-4 py-2 text-[13.5px] leading-none font-medium whitespace-nowrap no-underline',
+            'inline-flex flex-none items-center gap-2 rounded-[var(--r-pill)] border px-4 py-2 text-small  font-semibold whitespace-nowrap no-underline',
             over
               ? 'border-white/28 bg-[rgba(12,10,9,.28)] text-white backdrop-blur-[10px] hover:bg-[rgba(12,10,9,.5)]'
               : 'border-line-hover text-foreground hover:bg-sunk',
@@ -114,7 +114,7 @@ watch(branding, applyAccent)
 
         <nav
           v-if="nav"
-          class="ml-auto flex items-center gap-6 text-[13.5px] leading-none max-[760px]:hidden [&_a]:no-underline"
+          class="ml-auto flex items-center gap-6 text-small  max-[760px]:hidden [&_a]:no-underline"
         >
           <Link :class="bookings ? 'font-semibold' : 'opacity-72 hover:opacity-100'" href="/">
             {{ $t(bookingKey(nav.oneBooking ? 'navBooking' : 'navBookings')) }}
@@ -128,7 +128,7 @@ watch(branding, applyAccent)
             {{ $t('portal.messagesTitle') }}
             <span
               v-if="nav.unread"
-              class="min-w-[18px] rounded-[var(--r-pill)] bg-action px-[5px] text-center text-[11px] leading-[18px] font-semibold text-white"
+              class="min-w-[18px] rounded-[var(--r-pill)] bg-action px-1 text-center text-small  font-semibold text-white"
             >{{ nav.unread }}</span>
           </Link>
           <Link :class="path.startsWith('/einstellungen') ? 'font-semibold' : 'opacity-72 hover:opacity-100'" href="/einstellungen">

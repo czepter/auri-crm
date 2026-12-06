@@ -9,11 +9,11 @@ defineProps<{ studio: string; kind: string; number?: string | null; date?: strin
 
 <template>
   <section>
-    <div class="mx-auto flex max-w-[900px] flex-col gap-6 rounded-lg border border-border bg-background p-12 max-[640px]:p-5">
+    <div class="mx-auto flex max-w-[900px] flex-col gap-6 rounded-lg border border-border bg-background p-12 max-[640px]:p-4">
       <header class="flex items-start justify-between gap-6">
-        <div class="text-[18px] font-semibold">{{ studio }}</div>
+        <div class="text-body font-semibold">{{ studio }}</div>
         <div class="text-right">
-          <div class="text-title leading-7 font-semibold tracking-[-0.02em]">{{ number ? `${kind} ${number}` : kind }}</div>
+          <div class="text-title  font-semibold ">{{ number ? `${kind} ${number}` : kind }}</div>
           <div v-if="date" class="text-small text-ink-2">{{ date }}</div>
         </div>
       </header>

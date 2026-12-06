@@ -71,18 +71,18 @@ export const AlleGroessen: Story = {
       ] as const,
     }),
     template: `
-      <div style="display: flex; flex-direction: column; gap: 18px; width: 320px;">
-        <div v-for="g in groessen" :key="g.size" style="display: flex; flex-direction: column; gap: 6px;">
+      <div style="display: flex; flex-direction: column; gap: 16px; width: 320px;">
+        <div v-for="g in groessen" :key="g.size" style="display: flex; flex-direction: column; gap: 8px;">
           <Input :size="g.size" :model-value="g.value" />
-          <code style="font-size: 11px; color: var(--muted);">{{ g.size }}</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">{{ g.size }}</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <Input model-value="Gut Basthorst" disabled />
-          <code style="font-size: 11px; color: var(--muted);">disabled</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">disabled</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <Input model-value="Lena Brandt" aria-invalid="true" />
-          <code style="font-size: 11px; color: var(--muted);">aria-invalid</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">aria-invalid</code>
         </div>
       </div>
     `,

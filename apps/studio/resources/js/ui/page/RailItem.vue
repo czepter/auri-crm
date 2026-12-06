@@ -13,11 +13,11 @@ defineProps<{ title: string; href?: string; meta?: string | null }>()
         <component
             :is="href ? Link : 'div'"
             :href="href"
-            class="text-small leading-[1.47] font-semibold tracking-[-0.012em]"
+            class="text-small  font-semibold "
         >
             {{ title }}
         </component>
-        <div v-if="meta" class="mt-px text-small leading-[1.47] text-ink-2">
+        <div v-if="meta" class="mt-px text-small  text-ink-2">
             {{ meta }}
         </div>
     </div>

@@ -65,14 +65,14 @@ defineExpose({ form, submit })
     <FormSection :title="$t('portalSettings.welcomeSection')">
       <div class="mb-2 overflow-hidden surface-card">
         <div v-for="state in STATES" :key="state" class="px-4 py-3 not-first:border-t not-first:border-border">
-          <div class="mb-2 flex flex-wrap items-center gap-2.5">
+          <div class="mb-2 flex flex-wrap items-center gap-2">
             <Chip>{{ $t(`portalSettings.welcomeState.${state}`) }}</Chip>
             <Label variant="inline" :for="`ta-welcome-${state}`">{{ $t(`portalSettings.welcomeWhen.${state}`) }}</Label>
           </div>
           <Textarea :id="`ta-welcome-${state}`" v-model="form[`portal_welcome_${state}`]" rows="2" />
         </div>
       </div>
-      <span class="text-small leading-[1.45] text-faint">{{ $t('portalSettings.perContactHint') }}</span>
+      <span class="text-small  text-faint">{{ $t('portalSettings.perContactHint') }}</span>
     </FormSection>
 
     <!-- T-08: a temporary closure, worded and switched separately from
@@ -80,7 +80,7 @@ defineExpose({ form, submit })
          catch-all access control. -->
     <FormSection :title="$t('portalSettings.maintenanceSection')">
       <div>
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2">
           <Checkbox id="cb-portal-maintenance-enabled" v-model="form.portal_maintenance_enabled" />
           <Label variant="inline" for="cb-portal-maintenance-enabled">{{ $t('portalSettings.maintenanceEnabledLabel') }}</Label>
         </div>
@@ -101,13 +101,13 @@ defineExpose({ form, submit })
         <div
           v-for="capability in CAPABILITIES"
           :key="capability.field"
-          class="flex items-center gap-2.5 px-4 py-3 not-first:border-t not-first:border-border"
+          class="flex items-center gap-2 px-4 py-3 not-first:border-t not-first:border-border"
         >
           <Label variant="inline" :for="`cb-${capability.field}`">{{ $t(capability.label) }}</Label>
           <Checkbox :id="`cb-${capability.field}`" v-model="form[capability.field]" class="ml-auto" />
         </div>
       </div>
-      <span class="text-small leading-[1.45] text-faint">{{ $t('portalSettings.perContactHint') }}</span>
+      <span class="text-small  text-faint">{{ $t('portalSettings.perContactHint') }}</span>
     </FormSection>
 
     <!-- P-04 (#223) made a thread without a booking possible, which is a
@@ -115,7 +115,7 @@ defineExpose({ form, submit })
     <FormSection :title="$t('portalSettings.messagingLabel')">
       <div>
         <RadioGroup v-model="form.portal_messaging_mode">
-          <div v-for="mode in ['off', 'booking', 'any']" :key="mode" class="flex items-center gap-2.5">
+          <div v-for="mode in ['off', 'booking', 'any']" :key="mode" class="flex items-center gap-2">
             <RadioGroupItem :id="`rb-messaging-${mode}`" :value="mode" />
             <Label variant="inline" :for="`rb-messaging-${mode}`">
               {{ $t(`portalSettings.messagingMode.${mode}`) }}

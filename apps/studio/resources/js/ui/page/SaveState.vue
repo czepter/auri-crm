@@ -9,7 +9,7 @@ const LABEL = { saved: 'common.saved', saving: 'common.saving', error: 'common.s
 
 <template>
   <span
-    class="flex flex-none items-center gap-1.5 text-small leading-none"
+    class="flex flex-none items-center gap-2 text-small "
     :class="state === 'error' ? 'text-destructive' : state === 'dirty' ? 'text-due' : 'text-ink-2'"
     role="status"
     data-save-state

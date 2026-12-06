@@ -121,13 +121,13 @@ const open = computed(() => props.suggestions.filter((name) => !shots.value.some
 </script>
 
 <template>
-  <div role="group" class="flex flex-col gap-7">
+  <div role="group" class="flex flex-col gap-6">
     <div>
-      <div class="mb-2.5 flex items-baseline justify-between gap-4">
-        <span class="text-[12px] leading-none font-semibold tracking-[0.14em] uppercase text-muted-foreground">
+      <div class="mb-2 flex items-baseline justify-between gap-4">
+        <span class="text-small  font-semibold  uppercase text-muted-foreground">
           {{ $t('groupPhotos.people') }}
         </span>
-        <span class="text-[12.5px] leading-none text-faint">{{ people.length }}</span>
+        <span class="text-small  text-faint">{{ people.length }}</span>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
@@ -156,14 +156,14 @@ const open = computed(() => props.suggestions.filter((name) => !shots.value.some
     </div>
 
     <div>
-      <div class="mb-2.5 flex items-baseline justify-between gap-4">
-        <span class="text-[12px] leading-none font-semibold tracking-[0.14em] uppercase text-muted-foreground">
+      <div class="mb-2 flex items-baseline justify-between gap-4">
+        <span class="text-small  font-semibold  uppercase text-muted-foreground">
           {{ $t('groupPhotos.shots') }}
         </span>
-        <span class="text-[12.5px] leading-none text-faint">{{ shots.length }}</span>
+        <span class="text-small  text-faint">{{ shots.length }}</span>
       </div>
 
-      <div class="flex flex-col gap-2.5">
+      <div class="flex flex-col gap-2">
         <div
           v-for="(shot, index) in shots"
           :key="index"
@@ -173,15 +173,15 @@ const open = computed(() => props.suggestions.filter((name) => !shots.value.some
           ]"
           @click="active = index"
         >
-          <div class="flex items-baseline gap-3">
-            <span class="grow text-[15px] leading-snug font-medium">{{ shot.name }}</span>
-            <span class="text-[12.5px] leading-snug whitespace-nowrap text-faint">
+          <div class="flex items-baseline gap-2">
+            <span class="grow text-body  font-semibold">{{ shot.name }}</span>
+            <span class="text-small  whitespace-nowrap text-faint">
               {{ $t('groupPhotos.shotMeta', { count: shot.members.length, minutes: minutesOf(shot) }) }}
             </span>
-            <button type="button" class="text-[15px] leading-tight text-faint" @click.stop="removeShot(index)">&times;</button>
+            <button type="button" class="text-body  text-faint" @click.stop="removeShot(index)">&times;</button>
           </div>
 
-          <div v-if="shot.members.length" class="mt-3 flex flex-wrap gap-1.5">
+          <div v-if="shot.members.length" class="mt-4 flex flex-wrap gap-2">
             <Button
               v-for="member in shot.members"
               :key="member"
@@ -219,10 +219,10 @@ const open = computed(() => props.suggestions.filter((name) => !shots.value.some
     </div>
 
     <div v-if="shots.length" class="border-t border-border pt-4">
-      <div class="text-title leading-tight font-medium">
+      <div class="text-title  font-semibold">
         {{ $t('groupPhotos.total', { minutes: total }) }}
       </div>
-      <div class="mt-1.5 text-[12.5px] leading-[1.45] text-faint">
+      <div class="mt-2 text-small  text-faint">
         {{ $t('groupPhotos.counts', { people: people.length, shots: shots.length }) }}
       </div>
     </div>

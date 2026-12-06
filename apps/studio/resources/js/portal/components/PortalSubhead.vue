@@ -27,7 +27,7 @@ defineProps<{
 
 <template>
   <div
-    class="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-[var(--bg)] py-[9px] pr-4 pl-2 min-[980px]:hidden"
+    class="sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-[var(--bg)] py-2 pr-4 pl-2 min-[980px]:hidden"
   >
     <Link
       class="grid size-11 flex-none place-items-center text-foreground no-underline"
@@ -40,8 +40,8 @@ defineProps<{
     </Link>
 
     <span class="min-w-0 flex-1">
-      <b class="block truncate text-body leading-[1.25] font-semibold tracking-[-0.014em]">{{ title }}</b>
-      <span v-if="note" class="mt-px block truncate text-[11.5px] leading-[1.3] text-muted-foreground">{{ note }}</span>
+      <b class="block truncate text-body  font-semibold ">{{ title }}</b>
+      <span v-if="note" class="mt-px block truncate text-small  text-muted-foreground">{{ note }}</span>
     </span>
   </div>
 </template>

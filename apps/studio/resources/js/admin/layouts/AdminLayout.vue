@@ -109,11 +109,11 @@ const collectorsOpen = ref<Record<string, boolean>>(
          outrank. -->
         <div data-tokens class="flex-none">
             <nav
-                class="flex w-[214px] flex-col px-3 py-4.5 max-[1080px]:w-14 max-[1080px]:px-2 sticky top-0 h-screen overflow-y-auto max-[640px]:hidden"
+                class="flex w-[214px] flex-col px-3 py-4 max-[1080px]:w-14 max-[1080px]:px-2 sticky top-0 h-screen overflow-y-auto max-[640px]:hidden"
             >
-                <div class="mb-px flex items-start gap-1 pb-5.5 max-[1080px]:hidden">
+                <div class="mb-px flex items-start gap-1 pb-6 max-[1080px]:hidden">
                     <Link
-                        class="flex min-w-0 flex-1 items-center rounded-lg px-2.5 text-body leading-none font-semibold tracking-[-0.024em] text-foreground no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk"
+                        class="flex min-w-0 flex-1 items-center rounded-lg px-2 text-body  font-semibold  text-foreground no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk"
                         href="/"
                     >
                         {{ $page.props.brand }}
@@ -132,7 +132,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                 <!-- Above the navigation, not in it: it does not change page, it
              opens a tool. The shortcut stands where a count would. -->
                 <button
-                    class="mb-4 flex w-full cursor-pointer items-center gap-2.25 rounded-lg border-0 bg-sunk px-2.5 py-1.5 text-left text-ui leading-[1.47] tracking-[-0.01em] text-ink-2 transition-colors duration-[120ms] ease-out hover:bg-sunk-2 max-[1080px]:justify-center max-[1080px]:px-0 max-[1080px]:py-2"
+                    class="mb-4 flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-sunk px-2 py-2 text-left text-body   text-ink-2 transition-colors duration-[120ms] ease-out hover:bg-sunk-2 max-[1080px]:justify-center max-[1080px]:px-0 max-[1080px]:py-2"
                     type="button"
                     @click="palette?.open()"
                 >
@@ -147,7 +147,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                     <!-- font-sans against the browser's monospace default for kbd; the
                shorthand in crm.css carried the family along. -->
                     <kbd
-                        class="ml-auto font-sans text-small leading-none font-medium tabular-nums text-ink-2 max-[1080px]:hidden"
+                        class="ml-auto font-sans text-small  font-semibold tabular-nums text-ink-2 max-[1080px]:hidden"
                         >⌘K</kbd
                     >
                 </button>
@@ -160,7 +160,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                    the rows again. -->
                         <button
                             v-if="item.fold"
-                            class="flex w-full cursor-pointer items-center border-0 bg-transparent px-2.5 pb-1.5 text-left text-small font-medium text-ink-2 transition-colors duration-[120ms] ease-out hover:text-foreground max-[1080px]:hidden"
+                            class="flex w-full cursor-pointer items-center border-0 bg-transparent px-2 pb-2 text-left text-small font-semibold text-ink-2 transition-colors duration-[120ms] ease-out hover:text-foreground max-[1080px]:hidden"
                             type="button"
                             :aria-expanded="studioOpen"
                             @click="studioOpen = !studioOpen"
@@ -176,7 +176,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                         </button>
                         <div
                             v-else
-                            class="px-2.5 pb-1.5 text-small font-medium text-ink-2 max-[1080px]:hidden"
+                            class="px-2 pb-2 text-small font-semibold text-ink-2 max-[1080px]:hidden"
                         >
                             {{ item.group }}
                         </div>
@@ -213,7 +213,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                On the narrow rail it is one icon that opens them as a menu. -->
                     <template v-else-if="item.children">
                         <button
-                            class="mb-px flex w-full cursor-pointer items-center gap-2.25 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-ui tracking-[-0.01em] text-foreground transition-colors duration-[120ms] ease-out hover:bg-sunk max-[1080px]:hidden"
+                            class="mb-px flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-2 text-left text-body  text-foreground transition-colors duration-[120ms] ease-out hover:bg-sunk max-[1080px]:hidden"
                             type="button"
                             :aria-expanded="collectorsOpen[item.key!]"
                             @click="collectorsOpen[item.key!] = !collectorsOpen[item.key!]"
@@ -265,13 +265,13 @@ const collectorsOpen = ref<Record<string, boolean>>(
                             </DropdownMenuContent>
                         </DropdownMenu>
                         <div
-                            class="mb-px ml-[19px] pl-1.5 max-[1080px]:hidden"
+                            class="mb-px ml-4 pl-2 max-[1080px]:hidden"
                             :class="!collectorsOpen[item.key!] && 'hidden'"
                         >
                             <Link
                                 v-for="child in item.children"
                                 :key="child.key"
-                                class="mb-px flex items-center gap-2.25 rounded-lg px-2.5 py-1 text-ui tracking-[-0.01em] text-ink-2 no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk hover:text-foreground"
+                                class="mb-px flex items-center gap-2 rounded-lg px-2 py-1 text-body  text-ink-2 no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk hover:text-foreground"
                                 :class="child.key === props.active && 'font-semibold text-foreground'"
                                 :href="child.href!"
                             >
@@ -286,7 +286,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                from one. -->
                     <Link
                         v-else
-                        class="mb-px flex items-center gap-2.25 rounded-lg px-2.5 py-1.5 text-ui tracking-[-0.01em] text-foreground no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk max-[1080px]:justify-center max-[1080px]:px-0 max-[1080px]:py-2"
+                        class="mb-px flex items-center gap-2 rounded-lg px-2 py-2 text-body  text-foreground no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk max-[1080px]:justify-center max-[1080px]:px-0 max-[1080px]:py-2"
                         :class="[
                             item.key === props.active && 'bg-sunk font-semibold',
                             item.studio &&
@@ -325,10 +325,10 @@ const collectorsOpen = ref<Record<string, boolean>>(
              "Benachrichtigungen" und hiess im Deutschen fast dasselbe.
              mt-auto sitzt hier statt am Konto darunter, damit beide zusammen
              am Fuss der Leiste stehen. -->
-                <div class="mt-auto mb-1.5 flex items-center gap-1 max-[1080px]:hidden">
+                <div class="mt-auto mb-2 flex items-center gap-1 max-[1080px]:hidden">
                     <Link
                         v-if="release"
-                        class="flex items-center gap-[7px] rounded-lg px-2.5 py-1.5 text-ui leading-none tabular-nums text-ink-2 no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk hover:text-foreground"
+                        class="flex items-center gap-2 rounded-lg px-2 py-2 text-body  tabular-nums text-ink-2 no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk hover:text-foreground"
                         :class="props.active === 'neuigkeiten' && 'font-semibold text-foreground'"
                         href="/neuigkeiten"
                     >
@@ -346,7 +346,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
              centring inside the avatar. -->
                 <DropdownMenu>
                     <DropdownMenuTrigger
-                        class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-2.5 text-left text-ui leading-none font-medium text-foreground transition-colors duration-[120ms] ease-out hover:bg-sunk data-[state=open]:bg-sunk max-[1080px]:mt-auto max-[1080px]:justify-center max-[1080px]:p-2"
+                        class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-2 text-left text-body  font-semibold text-foreground transition-colors duration-[120ms] ease-out hover:bg-sunk data-[state=open]:bg-sunk max-[1080px]:mt-auto max-[1080px]:justify-center max-[1080px]:p-2"
                         :aria-label="user?.name"
                         :title="user?.name"
                     >
@@ -378,7 +378,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
         </div>
 
         <header class="hidden items-center justify-between pl-6 pr-2 pt-2 max-[640px]:flex">
-            <Link class="text-body leading-none font-semibold tracking-[-0.024em] text-foreground no-underline" href="/">
+            <Link class="text-body  font-semibold  text-foreground no-underline" href="/">
                 {{ $page.props.brand }}
             </Link>
             <Link
@@ -392,11 +392,11 @@ const collectorsOpen = ref<Record<string, boolean>>(
             </Link>
         </header>
 
-        <main id="inhalt" tabindex="-1" class="relative flex min-w-0 flex-1 flex-col outline-none pl-12 max-[640px]:pb-[72px] max-[640px]:pl-0">
+        <main id="inhalt" tabindex="-1" class="relative flex min-w-0 flex-1 flex-col outline-none pl-12 max-[640px]:pb-12 max-[640px]:pl-0">
             <Alert
                 v-if="page.props.studioDeletion"
                 variant="destructive"
-                class="mt-3 mr-8 max-[640px]:mr-4"
+                class="mt-4 mr-8 max-[640px]:mr-4"
             >
                 {{ $t("settings.deletionOn", { date: page.props.studioDeletion }) }}
                 <Button
@@ -420,7 +420,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
             <Link
                 v-for="item in phone.bar"
                 :key="item.key"
-                class="relative flex min-h-12 min-w-16 flex-1 flex-col items-center justify-center gap-1 text-[11px] leading-none text-ink-2 no-underline"
+                class="relative flex min-h-12 min-w-16 flex-1 flex-col items-center justify-center gap-1 text-small  text-ink-2 no-underline"
                 :class="item.key === props.active && 'font-semibold text-foreground'"
                 :href="item.href!"
             >
@@ -432,13 +432,13 @@ const collectorsOpen = ref<Record<string, boolean>>(
                 {{ item.label }}
                 <span
                     v-if="item.count"
-                    class="absolute top-1 left-1/2 ml-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-foreground px-1 text-[10px] leading-none text-background"
+                    class="absolute top-1 left-1/2 ml-2 grid h-4 min-w-4 place-items-center rounded-full bg-foreground px-1 text-small  text-background"
                 >
                     {{ item.count }}
                 </span>
             </Link>
             <button
-                class="flex min-h-12 min-w-16 flex-1 cursor-pointer flex-col items-center justify-center gap-1 border-0 bg-transparent text-[11px] leading-none text-ink-2"
+                class="flex min-h-12 min-w-16 flex-1 cursor-pointer flex-col items-center justify-center gap-1 border-0 bg-transparent text-small  text-ink-2"
                 type="button"
                 @click="moreOpen = true"
             >
@@ -458,7 +458,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                 <Link
                     v-for="item in phone.more"
                     :key="item.key"
-                    class="flex min-h-12 flex-none items-center gap-3 px-6 text-ui text-foreground no-underline"
+                    class="flex min-h-12 flex-none items-center gap-2 px-6 text-body text-foreground no-underline"
                     :href="item.href!"
                     @click="moreOpen = false"
                 >
@@ -472,7 +472,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                 </Link>
                 <div class="my-1 h-px flex-none bg-[var(--rule)]" />
                 <button
-                    class="flex min-h-12 flex-none cursor-pointer items-center gap-3 border-0 bg-transparent px-6 text-left text-ui text-foreground"
+                    class="flex min-h-12 flex-none cursor-pointer items-center gap-2 border-0 bg-transparent px-6 text-left text-body text-foreground"
                     type="button"
                     @click="search"
                 >
@@ -482,19 +482,19 @@ const collectorsOpen = ref<Record<string, boolean>>(
                     </svg>
                     {{ $t("palette.search") }}
                 </button>
-                <Link class="flex min-h-12 flex-none items-center gap-3 px-6 text-ui text-foreground no-underline" href="/hilfe" @click="moreOpen = false">
+                <Link class="flex min-h-12 flex-none items-center gap-2 px-6 text-body text-foreground no-underline" href="/hilfe" @click="moreOpen = false">
                     <svg class="size-4.25 flex-none fill-none stroke-ink-2 stroke-[1.6] [stroke-linecap:round]" viewBox="0 0 24 24">
                         <circle cx="12" cy="12" r="9" />
                         <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01" />
                     </svg>
                     {{ $t("help.open") }}
                 </Link>
-                <Link class="flex min-h-12 flex-none items-center gap-3 px-6 text-ui font-medium text-foreground no-underline" href="/profil" @click="moreOpen = false">
+                <Link class="flex min-h-12 flex-none items-center gap-2 px-6 text-body font-semibold text-foreground no-underline" href="/profil" @click="moreOpen = false">
                     <span class="flex size-6 flex-none items-center justify-center rounded-full bg-sunk text-small font-semibold text-ink-2">{{ initials }}</span>
                     {{ user?.name }}
                 </Link>
                 <button
-                    class="flex min-h-12 flex-none cursor-pointer items-center border-0 bg-transparent px-6 text-left text-ui text-foreground"
+                    class="flex min-h-12 flex-none cursor-pointer items-center border-0 bg-transparent px-6 text-left text-body text-foreground"
                     type="button"
                     @click="router.post('/logout')"
                 >

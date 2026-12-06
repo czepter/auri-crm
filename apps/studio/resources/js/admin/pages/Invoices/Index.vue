@@ -94,24 +94,24 @@ const shown = computed(() =>
         </PageHead>
 
         <template v-if="invoices.length || drafts.length">
-          <dl class="m-0 mx-6 mt-4.5 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
+          <dl class="m-0 mx-6 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('invoicesOverview.kpiOpen') }}</dt>
-              <dd class="m-0 text-[22px] font-semibold tabular-nums">{{ euros(openRows) }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(openRows) }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ $t('invoicesOverview.kpiCount', openRows.length) }}</dd>
             </div>
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('invoicesOverview.kpiOverdue') }}</dt>
-              <dd class="m-0 text-[22px] font-semibold tabular-nums">{{ euros(lateRows) }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(lateRows) }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ $t('invoicesOverview.kpiCount', lateRows.length) }}</dd>
             </div>
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('invoicesOverview.kpiPaid', { year: new Date().getFullYear() }) }}</dt>
-              <dd class="m-0 text-[22px] font-semibold tabular-nums">{{ paidTotal }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ paidTotal }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ $t('invoicesOverview.kpiCount', paidRows.length) }}</dd>
             </div>
           </dl>
-          <div class="flex flex-wrap items-center gap-3 px-6 pt-4.5">
+          <div class="flex flex-wrap items-center gap-2 px-6 pt-4">
             <Input :aria-label="$t('invoicesOverview.searchPlaceholder')" v-model="query" class="h-8 min-w-60 w-64 shrink-0" type="search" :placeholder="$t('invoicesOverview.searchPlaceholder')" />
             <ChoiceGroup v-model="filter" :options="filters" />
           </div>
@@ -140,7 +140,7 @@ const shown = computed(() =>
                 <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(draft.amount) }}</TableCell>
                 <TableCell class="whitespace-nowrap"><Chip>{{ $t('invoicesOverview.draft') }}</Chip></TableCell>
                 <TableCell align="right">
-                  <div class="flex items-center justify-end gap-1.5">
+                  <div class="flex items-center justify-end gap-2">
                     <Button :as="Link" variant="outline" :href="`/rechnungen/entwuerfe/${draft.id}`">{{ $t('common.edit') }}</Button>
                     <DropdownMenu>
                       <DropdownMenuTrigger as-child>
@@ -175,7 +175,7 @@ const shown = computed(() =>
                     <Popover>
                       <PopoverTrigger :disabled="!invoice.views.length" class="block border-0 bg-transparent p-0 text-left enabled:cursor-pointer">
                         <Chip :tone="invoice.status === 'overdue' ? 'danger' : 'neutral'">{{ invoice.statusLabel }}</Chip>
-                        <span v-if="invoiceStatusDetail(invoice, t)" class="block pt-0.5 text-small text-ink-2">{{ invoiceStatusDetail(invoice, t) }}</span>
+                        <span v-if="invoiceStatusDetail(invoice, t)" class="block pt-1 text-small text-ink-2">{{ invoiceStatusDetail(invoice, t) }}</span>
                       </PopoverTrigger>
                       <PopoverContent class="w-[420px]">
                         <p v-if="invoice.sentOn" class="m-0 pb-2 text-small text-ink-2">{{ $t('invoicesOverview.sent') }} {{ monthDate(invoice.sentOn) }}</p>
@@ -184,7 +184,7 @@ const shown = computed(() =>
                     </Popover>
                   </TableCell>
                   <TableCell align="right">
-                    <div class="flex items-center justify-end gap-1.5">
+                    <div class="flex items-center justify-end gap-2">
                       <Button v-if="quick(invoice) === 'send'" :as="Link" variant="outline" :href="`/rechnungen/${invoice.id}/versenden`">{{ $t('invoicesOverview.send') }}</Button>
                       <Button v-else-if="quick(invoice) === 'paid'" variant="outline" type="button" @click="dialog = `paid:${invoice.id}`">{{ $t('payments.markPaid') }}</Button>
                       <Button v-else-if="quick(invoice) === 'credit'" :as="Link" variant="outline" :href="`/rechnungen/${invoice.id}/gutschrift/neu`">{{ $t('payments.creditNote') }}</Button>
@@ -242,7 +242,7 @@ const shown = computed(() =>
                   <TableCell align="right" class="whitespace-nowrap">−{{ formatEuros(creditDraft(invoice)!.amount) }}</TableCell>
                   <TableCell class="whitespace-nowrap"><Chip>{{ $t('invoicesOverview.draft') }}</Chip></TableCell>
                   <TableCell align="right">
-                    <div class="flex items-center justify-end gap-1.5">
+                    <div class="flex items-center justify-end gap-2">
                       <Button :as="Link" variant="outline" :href="`/rechnungen/${invoice.id}/gutschrift/neu`">{{ $t('common.edit') }}</Button>
                       <DropdownMenu>
                         <DropdownMenuTrigger as-child>

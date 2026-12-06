@@ -50,17 +50,17 @@ function clear() {
 }
 
 const ROW = [
-  'flex w-full cursor-pointer items-baseline gap-[9px] border-0 bg-none px-0 py-2 text-left text-inherit no-underline',
+  'flex w-full cursor-pointer items-baseline gap-2 border-0 bg-none px-0 py-2 text-left text-inherit no-underline',
   'border-t border-rule first:border-t-0',
   'not-first:border-t not-first:border-muted',
 ].join(' ')
 </script>
 
 <template>
-  <div v-if="model" class="flex items-center gap-[11px] rounded-md border border-line-hover px-3 py-[9px]">
+  <div v-if="model" class="flex items-center gap-2 rounded-md border border-line-hover px-3 py-2">
     <div class="min-w-0">
-      <div class="truncate text-small leading-[1.25] font-semibold">{{ model.name }}</div>
-      <div v-if="model.contactName" class="mt-px text-small leading-[1.3] font-normal text-muted-foreground">
+      <div class="truncate text-small  font-semibold">{{ model.name }}</div>
+      <div v-if="model.contactName" class="mt-px text-small  font-normal text-muted-foreground">
         {{ model.contactName }}
       </div>
     </div>
@@ -73,7 +73,7 @@ const ROW = [
   <div v-else>
     <Input :aria-label="$t('create.pickPlaceholder')" v-model="term" type="search" :placeholder="$t('create.pickPlaceholder')" />
 
-    <div v-if="rows.length" class="mt-1.5">
+    <div v-if="rows.length" class="mt-2">
       <Button
         v-for="project in rows"
         :key="project.id"
@@ -82,8 +82,8 @@ const ROW = [
         type="button"
         @click="choose(project)"
       >
-        <span class="min-w-0 flex-1 truncate text-small leading-[1.25] font-semibold">{{ project.name }}</span>
-        <span v-if="project.contactName" class="flex-none text-small leading-[1.3] text-muted-foreground">
+        <span class="min-w-0 flex-1 truncate text-small  font-semibold">{{ project.name }}</span>
+        <span v-if="project.contactName" class="flex-none text-small  text-muted-foreground">
           {{ project.contactName }}
         </span>
         <span class="w-[62px] flex-none text-right text-small" :class="project.isBooked ? 'text-ink-2' : 'text-ring'">

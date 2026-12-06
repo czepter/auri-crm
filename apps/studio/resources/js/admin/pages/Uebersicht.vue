@@ -296,10 +296,10 @@ const CHIP = {
                     </DropdownMenu>
                 </PageHead>
 
-                <div v-if="urgent" class="mx-6 mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[var(--r)] bg-foreground px-6 py-4 text-background">
+                <div v-if="urgent" class="mx-6 mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--r)] bg-foreground px-6 py-4 text-background">
                     <span class="text-small opacity-70">{{ $t("create.lead") }}</span>
-                    <span class="min-w-0 flex-1 truncate text-title leading-tight font-semibold tracking-[-0.02em]">{{ urgent.name }}</span>
-                    <span class="rounded-[var(--r-sm)] bg-late-bg px-2.5 py-1 text-small font-medium text-destructive">
+                    <span class="min-w-0 flex-1 truncate text-title  font-semibold ">{{ urgent.name }}</span>
+                    <span class="rounded-[var(--r-sm)] bg-late-bg px-2 py-1 text-small font-semibold text-destructive">
                         {{ $t("dashboard.waited", urgent.waitingDays) }}
                     </span>
                     <Button :as="Link" class="bg-background text-foreground" variant="default" :href="`/anfragen/${urgent.id}`">
@@ -307,15 +307,15 @@ const CHIP = {
                     </Button>
                 </div>
 
-                <div class="grid grid-flow-dense grid-cols-1 items-stretch gap-4 px-6 pt-5 pb-8 min-[900px]:grid-cols-2 xl:grid-cols-3">
+                <div class="grid grid-flow-dense grid-cols-1 items-stretch gap-4 px-6 pt-4 pb-8 min-[900px]:grid-cols-2 xl:grid-cols-3">
                     <Panel v-for="card in cards" :key="card.key" :class="card.span" :title="card.title" :count="card.count">
                         <template #action>
                             <Link class="ml-auto text-small text-ink-2 no-underline" :href="card.href">{{ card.link }}</Link>
                         </template>
 
-                        <div v-for="row in card.rows" :key="row.key" class="flex items-center gap-3 py-2.5" :class="ROW">
+                        <div v-for="row in card.rows" :key="row.key" class="flex items-center gap-2 py-2" :class="ROW">
                             <div class="min-w-0 flex-1">
-                                <Link class="block truncate text-ui font-semibold tracking-[-0.015em] text-foreground no-underline" :href="row.href">
+                                <Link class="block truncate text-body font-semibold  text-foreground no-underline" :href="row.href">
                                     {{ row.who }}
                                 </Link>
                                 <span class="block truncate text-small text-ink-2 [&_em]:text-ring [&_em]:not-italic">
@@ -323,20 +323,20 @@ const CHIP = {
                                     <template v-if="row.whatTail">{{ row.whatTail }}</template>
                                 </span>
                             </div>
-                            <span v-if="row.chip" class="flex-none rounded-full px-2.5 py-1 text-small font-medium tabular-nums" :class="CHIP[row.chip.tone]">
+                            <span v-if="row.chip" class="flex-none rounded-full px-2 py-1 text-small font-semibold tabular-nums" :class="CHIP[row.chip.tone]">
                                 {{ row.chip.text }}
                             </span>
                         </div>
                     </Panel>
 
-                    <section v-if="measured" class="rounded-[var(--r)] bg-[var(--accent-bg)] px-6 py-5">
+                    <section v-if="measured" class="rounded-[var(--r)] bg-[var(--accent-bg)] px-6 py-4">
                         <div class="flex flex-col gap-1">
-                            <div class="text-small font-medium text-ink-2">{{ hero.label }}</div>
-                            <div class="text-[40px] leading-[1.1] font-semibold tracking-[-0.03em] tabular-nums">{{ hero.value }}</div>
+                            <div class="text-small font-semibold text-ink-2">{{ hero.label }}</div>
+                            <div class="text-heading  font-semibold  tabular-nums">{{ hero.value }}</div>
                             <div v-if="hero.note || hero.delta" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-small tabular-nums text-ink-2">
                                 <span
                                     v-if="hero.delta"
-                                    class="rounded-[var(--r-sm)] px-1.5 py-px font-medium"
+                                    class="rounded-[var(--r-sm)] px-2 py-px font-semibold"
                                     :class="hero.trend === 'up' ? 'bg-ok-bg text-ok' : 'bg-late-bg text-destructive'"
                                 >
                                     {{ hero.trend === "up" ? "↑" : "↓" }} {{ hero.delta }}
@@ -346,9 +346,9 @@ const CHIP = {
                         </div>
 
                         <div class="mt-4 flex flex-col gap-1">
-                            <div class="text-small font-medium text-ink-2">{{ acceptance.label }}</div>
-                            <div class="flex items-baseline gap-1 text-heading leading-tight font-semibold tracking-[-0.02em] tabular-nums">
-                                {{ acceptance.value }}<span v-if="acceptance.unit" class="text-small font-medium tracking-normal text-ink-2">{{ acceptance.unit }}</span>
+                            <div class="text-small font-semibold text-ink-2">{{ acceptance.label }}</div>
+                            <div class="flex items-baseline gap-1 text-heading  font-semibold  tabular-nums">
+                                {{ acceptance.value }}<span v-if="acceptance.unit" class="text-small font-semibold  text-ink-2">{{ acceptance.unit }}</span>
                             </div>
                             <div v-if="quotes.sent" class="mt-1 h-2 overflow-hidden rounded-full bg-line-hover" aria-hidden="true">
                                 <div class="h-full rounded-full bg-ring" :style="{ width: `${acceptedShare}%` }" />
@@ -357,8 +357,8 @@ const CHIP = {
 
                         <div class="mt-4 grid grid-cols-2 gap-4">
                             <div v-for="figure in minor" :key="figure.key" class="flex flex-col gap-1">
-                                <div class="text-small font-medium text-ink-2">{{ figure.label }}</div>
-                                <div class="text-heading leading-tight font-semibold tracking-[-0.02em] tabular-nums" :class="figure.warn && 'text-due'">
+                                <div class="text-small font-semibold text-ink-2">{{ figure.label }}</div>
+                                <div class="text-heading  font-semibold  tabular-nums" :class="figure.warn && 'text-due'">
                                     {{ figure.value }}
                                 </div>
                                 <div v-if="figure.note" class="text-small tabular-nums text-ink-2">{{ figure.note }}</div>
@@ -367,9 +367,9 @@ const CHIP = {
                     </section>
 
                     <Panel v-if="dunning.length" :title="$t('dashboard.payments')" :count="dunning.length">
-                        <div v-for="row in dunning" :key="row.key" class="flex items-center gap-3 py-2" :class="ROW">
+                        <div v-for="row in dunning" :key="row.key" class="flex items-center gap-2 py-2" :class="ROW">
                             <div class="min-w-0 flex-1">
-                                <Link class="block truncate text-ui font-semibold tracking-[-0.015em] text-foreground no-underline" :href="row.href">
+                                <Link class="block truncate text-body font-semibold  text-foreground no-underline" :href="row.href">
                                     {{ row.who }}
                                 </Link>
                                 <span class="block truncate text-small text-ink-2 [&_em]:text-ring [&_em]:not-italic">
@@ -391,14 +391,14 @@ const CHIP = {
                             :class="ROW"
                             :href="`/auftraege/${row.projectId}`"
                         >
-                            <span class="block text-ui font-semibold tracking-[-0.015em]">{{ row.who }}</span>
+                            <span class="block text-body font-semibold ">{{ row.who }}</span>
                             <span class="block text-small text-ink-2">{{ row.what }}<template v-if="row.emphasis"> {{ row.emphasis }}</template><template v-if="row.whatTail">{{ row.whatTail }}</template></span>
                         </Link>
                     </Panel>
 
                     <Panel :title="$t('dashboard.upcoming')" :count="entries.length || null">
                         <template #action>
-                            <Link class="ml-auto text-small tracking-[-0.01em] text-ring no-underline hover:underline" href="/kalender">
+                            <Link class="ml-auto text-small  text-ring no-underline hover:underline" href="/kalender">
                                 {{ $t("dashboard.calendar") }}
                             </Link>
                         </template>
@@ -408,15 +408,15 @@ const CHIP = {
                             v-for="entry in upcoming"
                             :key="`${entry.date}${entry.time}${entry.what}`"
                             :href="entry.href"
-                            class="grid grid-cols-[48px_1fr] items-center gap-3 py-2.5 text-foreground no-underline"
+                            class="grid grid-cols-[48px_1fr] items-center gap-2 py-2 text-foreground no-underline"
                             :class="ROW"
                         >
-                            <span class="text-center leading-tight">
-                                <span class="block text-[22px] font-semibold tracking-[-0.03em] tabular-nums">{{ entry.num }}</span>
+                            <span class="text-center ">
+                                <span class="block text-title font-semibold  tabular-nums">{{ entry.num }}</span>
                                 <span class="block text-small text-ink-2">{{ entry.month }}</span>
                             </span>
                             <span class="min-w-0">
-                                <span class="block truncate text-ui font-semibold tracking-[-0.015em]">
+                                <span class="block truncate text-body font-semibold ">
                                     {{ entry.away ? $t("dashboard.away", { name: entry.what }) : entry.what }}
                                 </span>
                                 <span v-if="entry.time || entry.where" class="block truncate text-small text-ink-2">
@@ -427,7 +427,7 @@ const CHIP = {
                         </component>
                         <Link
                             v-if="!upcoming.length"
-                            class="flex h-14 items-center justify-center rounded-[var(--r-sm)] bg-sunk text-[18px] text-ink-2 no-underline hover:bg-sunk-2 hover:text-foreground"
+                            class="flex h-14 items-center justify-center rounded-[var(--r-sm)] bg-sunk text-body text-ink-2 no-underline hover:bg-sunk-2 hover:text-foreground"
                             href="/shootings/neu"
                             :aria-label="$t('create.shoot')"
                         >
@@ -440,7 +440,7 @@ const CHIP = {
                             <Link class="ml-auto text-small text-ink-2 no-underline" href="/aufgaben">{{ $t("dashboard.allTasks") }}</Link>
                         </template>
 
-                        <div v-for="row in todo" :key="row.key" class="flex items-center gap-3 py-2.5" :class="ROW">
+                        <div v-for="row in todo" :key="row.key" class="flex items-center gap-2 py-2" :class="ROW">
                             <Checkbox
                                 v-if="row.task"
                                 :model-value="false"
@@ -448,7 +448,7 @@ const CHIP = {
                                 @update:model-value="complete(row.task)"
                             />
                             <div class="min-w-0 flex-1">
-                                <Link class="block truncate text-ui font-semibold tracking-[-0.015em] text-foreground no-underline" :href="row.href">
+                                <Link class="block truncate text-body font-semibold  text-foreground no-underline" :href="row.href">
                                     {{ row.who }}
                                 </Link>
                                 <span class="block truncate text-small text-ink-2 [&_em]:text-ring [&_em]:not-italic">
@@ -456,7 +456,7 @@ const CHIP = {
                                     <template v-if="row.whatTail">{{ row.whatTail }}</template>
                                 </span>
                             </div>
-                            <span v-if="row.chip" class="flex-none rounded-full px-2.5 py-1 text-small font-medium tabular-nums" :class="CHIP[row.chip.tone]">
+                            <span v-if="row.chip" class="flex-none rounded-full px-2 py-1 text-small font-semibold tabular-nums" :class="CHIP[row.chip.tone]">
                                 {{ row.chip.text }}
                             </span>
                             <Button v-if="row.action" :as="Link" variant="secondary" :href="row.action.target">
@@ -470,11 +470,11 @@ const CHIP = {
                             v-for="entry in activityGroups"
                             :key="`${entry.when}${entry.text}`"
                             :href="entry.href"
-                            class="flex items-baseline justify-between gap-3 py-2.5 text-foreground no-underline hover:text-ring"
+                            class="flex items-baseline justify-between gap-2 py-2 text-foreground no-underline hover:text-ring"
                             :class="ROW"
                         >
-                            <span class="flex min-w-0 gap-2.5 text-small leading-[1.4]">
-                                <i class="mt-[5px] size-[7px] flex-none rounded-full" :class="entry.fresh ? 'bg-ring' : 'bg-mark'" />
+                            <span class="flex min-w-0 gap-2 text-small ">
+                                <i class="mt-1 size-[7px] flex-none rounded-full" :class="entry.fresh ? 'bg-ring' : 'bg-mark'" />
                                 {{ entry.count > 1 ? $t("project.historyCount", { body: entry.text, count: entry.count }) : entry.text }}
                             </span>
                             <span class="flex-none text-small whitespace-nowrap text-faint">{{ entry.when }}</span>

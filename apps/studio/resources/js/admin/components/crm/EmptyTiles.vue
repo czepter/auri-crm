@@ -14,7 +14,7 @@ const ICON = { shoot: Camera, quote: FileText, task: ListChecks, form: Clipboard
                 v-for="tile in tiles"
                 :key="tile.key"
                 :href="tile.href"
-                class="flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-[var(--r)] bg-sunk text-ui font-medium text-foreground no-underline hover:bg-sunk-2 max-[640px]:min-h-20"
+                class="flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-[var(--r)] bg-sunk text-body font-semibold text-foreground no-underline hover:bg-sunk-2 max-[640px]:min-h-20"
             >
                 <component :is="ICON[tile.key]" class="size-5 text-ink-2" />
                 {{ tile.label }}

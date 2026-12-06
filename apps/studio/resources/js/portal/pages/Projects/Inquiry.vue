@@ -69,20 +69,20 @@ const messageHref = computed(() => `/nachrichten?betrifft=${props.project.id}`)
          a kind; there are no pictures, appointments, quote or
          payments. So this is a letter, not a dashboard with five empty boxes —
          a narrower measure than any other screen here, on purpose. -->
-    <PortalWrap class="pt-40 pb-28 max-[700px]:pt-[var(--band)]">
+    <PortalWrap class="pt-12 pb-12 max-[700px]:pt-[var(--band)]">
       <div class="max-w-[668px]">
-        <p class="animate-rise motion-reduce:animate-none mb-6 text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">{{ project.type }}</p>
-        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-[clamp(42px,6vw,62px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <p class="animate-rise motion-reduce:animate-none mb-6 text-small  font-semibold  uppercase text-muted-foreground">{{ project.type }}</p>
+        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ project.name }}
         </h1>
-        <p class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-6 flex flex-wrap items-center gap-2.5 text-[15px] tabular-nums text-muted-foreground">
+        <p class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-6 flex flex-wrap items-center gap-2 text-body tabular-nums text-muted-foreground">
           {{ [project.date ? dayDate(project.date) : $t('portal.dateOpen'), venue].filter(Boolean).join(' · ') }}
         </p>
 
         <div v-if="project.quote" class="-mx-2 mt-8 surface-card p-6">
           <PortalLabel>{{ $t('portal.document.quote') }}</PortalLabel>
-          <p class="mt-4 font-serif text-[34px] leading-[1.1] tracking-[-0.015em] tabular-nums">{{ formatEuros(project.quote.total) }}</p>
-          <p v-if="project.quote.acceptedOn || project.quote.validUntil" class="mt-2 text-[13.5px] text-muted-foreground">
+          <p class="mt-4 font-serif text-heading   tabular-nums">{{ formatEuros(project.quote.total) }}</p>
+          <p v-if="project.quote.acceptedOn || project.quote.validUntil" class="mt-2 text-small text-muted-foreground">
             {{ project.quote.acceptedOn
               ? $t('portal.quoteAccepted', { date: dayDate(project.quote.acceptedOn) })
               : `${$t('quotes.validUntil')} ${dayDate(project.quote.validUntil!)}` }}
@@ -94,18 +94,18 @@ const messageHref = computed(() => `/nachrichten?betrifft=${props.project.id}`)
         <PortalChip v-else class="mt-8">{{ $t('portal.notReserved') }}</PortalChip>
 
         <div class="animate-rise [animation-delay:320ms] motion-reduce:animate-none">
-          <div v-if="!project.quote" class="my-18 h-px bg-border" />
+          <div v-if="!project.quote" class="my-12 h-px bg-border" />
 
           <!-- The only piece of news there is at this point, in a sentence. A
                sent quote is its own news: the card above says it. -->
           <section v-if="!project.quote">
-            <h2 class="font-serif text-[clamp(24px,3vw,32px)] leading-[1.15] font-normal tracking-[-0.015em]">
+            <h2 class="font-serif text-heading  font-normal ">
               {{ $t('portal.inquiryReceivedTitle') }}
             </h2>
-            <p class="mt-4 max-w-[48ch] text-[17px] leading-[1.55] text-muted-foreground">{{ $t('portal.inquiryReceived') }}</p>
+            <p class="mt-4 max-w-[48ch] text-body  text-muted-foreground">{{ $t('portal.inquiryReceived') }}</p>
           </section>
 
-          <section :class="project.quote ? 'mt-12' : 'mt-18'">
+          <section :class="project.quote ? 'mt-12' : 'mt-12'">
             <div class="flex items-baseline gap-4">
               <PortalLabel>{{ $t('portal.notedTitle') }}</PortalLabel>
               <Button
@@ -120,11 +120,11 @@ const messageHref = computed(() => `/nachrichten?betrifft=${props.project.id}`)
             </div>
 
             <template v-if="!editing">
-              <dl class="m-0 mt-4 grid grid-cols-[132px_1fr] gap-x-6 gap-y-3 max-[700px]:grid-cols-1 max-[700px]:gap-y-0">
-                <dt class="text-[13px] text-muted-foreground max-[700px]:mt-3">{{ $t('portal.reachUs') }}</dt>
-                <dd class="m-0 text-[14.5px]">{{ [project.contact.email, project.contact.phone].filter(Boolean).join(' · ') }}</dd>
+              <dl class="m-0 mt-4 grid grid-cols-[132px_1fr] gap-x-6 gap-y-2 max-[700px]:grid-cols-1 max-[700px]:gap-y-0">
+                <dt class="text-small text-muted-foreground max-[700px]:mt-4">{{ $t('portal.reachUs') }}</dt>
+                <dd class="m-0 text-body">{{ [project.contact.email, project.contact.phone].filter(Boolean).join(' · ') }}</dd>
               </dl>
-              <blockquote v-if="project.inquiryText" class="mt-6 border-l-2 border-line-hover pl-4 text-body leading-[1.6] whitespace-pre-wrap text-muted-foreground">{{ project.inquiryText }}</blockquote>
+              <blockquote v-if="project.inquiryText" class="mt-6 border-l-2 border-line-hover pl-4 text-body  whitespace-pre-wrap text-muted-foreground">{{ project.inquiryText }}</blockquote>
             </template>
 
             <!-- Editing is the same block, not a form somewhere else: the rows
@@ -134,7 +134,7 @@ const messageHref = computed(() => `/nachrichten?betrifft=${props.project.id}`)
             <form v-else class="mt-4 grid gap-4" @submit.prevent="save">
               <PortalField :label="$t('portal.preferredDate')">
                 <DatePicker v-model="form.date" />
-                <span v-if="form.errors.date" class="mt-[7px] block text-[12.5px] leading-[1.45] text-destructive">{{ form.errors.date }}</span>
+                <span v-if="form.errors.date" class="mt-2 block text-small  text-destructive">{{ form.errors.date }}</span>
               </PortalField>
 
               <PortalField :label="$t('portal.venueName')">
@@ -152,7 +152,7 @@ const messageHref = computed(() => `/nachrichten?betrifft=${props.project.id}`)
               <div class="mt-2 flex flex-wrap items-center gap-4">
                 <Button variant="portal" type="submit" :state="form.processing ? 'loading' : 'idle'" :disabled="form.processing">{{ $t('common.save') }}</Button>
                 <Button
-                  class="py-0 text-[14px]"
+                  class="py-0 text-body"
                   type="button"
                   variant="ghost"
                   @click="editing = false"
@@ -163,7 +163,7 @@ const messageHref = computed(() => `/nachrichten?betrifft=${props.project.id}`)
             </form>
           </section>
 
-          <section v-if="reachable(studio)" class="mt-18">
+          <section v-if="reachable(studio)" class="mt-12">
             <PortalLabel class="mb-4">{{ $t('portal.contactTitle') }}</PortalLabel>
             <PortalPerson :studio="studio" :message-href="messageHref" />
           </section>
@@ -172,7 +172,7 @@ const messageHref = computed(() => `/nachrichten?betrifft=${props.project.id}`)
                to and nobody could fill in. Absent until the studio shares one.
                Drawn as the row the booked project's paperwork uses, so nothing
                has to be relearned later. -->
-          <section v-if="project.questionnaires.length" class="mt-18 border-t border-border">
+          <section v-if="project.questionnaires.length" class="mt-12 border-t border-border">
             <PortalRow
               v-for="sheet in project.questionnaires"
               :key="sheet.id"

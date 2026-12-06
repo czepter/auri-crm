@@ -43,7 +43,7 @@ function on(active: boolean) {
 }
 
 const LINK
-  = 'flex min-h-[56px] flex-col items-center justify-center gap-[5px] px-1 pt-[9px] pb-2.5 text-[11px] leading-none font-medium no-underline [&_svg]:size-5 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.6]'
+  = 'flex min-h-[56px] flex-col items-center justify-center gap-1 px-1 pt-2 pb-2 text-small  font-semibold no-underline [&_svg]:size-5 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.6]'
 </script>
 
 <template>

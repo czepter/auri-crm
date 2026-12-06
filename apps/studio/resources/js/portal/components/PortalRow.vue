@@ -40,19 +40,19 @@ withDefaults(defineProps<{
   <component
     :is="href === null ? 'div' : inertia ? Link : 'a'"
     :href="href ?? undefined"
-    class="group -mx-4 grid grid-cols-[1fr_auto_auto] items-center gap-x-6 gap-y-1.5 rounded-[var(--r-sm)] border-b border-border px-4 py-6 text-inherit no-underline transition-colors duration-200 hover:bg-sunk max-[820px]:grid-cols-[1fr_auto]"
+    class="group -mx-4 grid grid-cols-[1fr_auto_auto] items-center gap-x-6 gap-y-2 rounded-[var(--r-sm)] border-b border-border px-4 py-6 text-inherit no-underline transition-colors duration-200 hover:bg-sunk max-[820px]:grid-cols-[1fr_auto]"
   >
     <span class="col-start-1 row-start-1 min-w-0">
-      <span class="block font-serif text-[22px] leading-[1.2] tracking-[-0.01em]">{{ title }}</span>
-      <span v-if="note" class="mt-1 flex items-center gap-2 text-[13.5px] text-muted-foreground">
+      <span class="block font-serif text-title  ">{{ title }}</span>
+      <span v-if="note" class="mt-1 flex items-center gap-2 text-small text-muted-foreground">
         <PortalDot :state="state" />{{ note }}
       </span>
-      <span v-if="where" class="mt-[5px] block text-[12.5px] text-muted-foreground">{{ where }}</span>
+      <span v-if="where" class="mt-1 block text-small text-muted-foreground">{{ where }}</span>
     </span>
 
     <span
       v-if="aside"
-      class="col-start-2 row-start-1 text-[15px] leading-none font-semibold tracking-[-0.01em] tabular-nums whitespace-nowrap max-[820px]:col-start-1 max-[820px]:row-start-2 max-[820px]:text-ui"
+      class="col-start-2 row-start-1 text-body  font-semibold  tabular-nums whitespace-nowrap max-[820px]:col-start-1 max-[820px]:row-start-2 max-[820px]:text-body"
       :class="asideOpen ? 'text-foreground' : 'text-muted-foreground'"
     >{{ aside }}</span>
 
