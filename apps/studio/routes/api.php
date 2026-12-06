@@ -478,6 +478,8 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageTasks->value, 'ide
         ->name('api.tasks.assign');
     Route::post('/tasks/{task:public_id}/depend', [TaskController::class, 'depend'])
         ->name('api.tasks.depend');
+    Route::patch('/tasks/{task:public_id}', [TaskController::class, 'update'])
+        ->name('api.tasks.update');
     Route::delete('/tasks/{task:public_id}', [TaskController::class, 'destroy'])
         ->name('api.tasks.destroy');
 });

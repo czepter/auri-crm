@@ -234,3 +234,67 @@ it('depends studio tasks on each other but not on a project task', function () {
         ->postJson("/api/tasks/{$first->public_id}/depend", ['depends_on' => $projectTask->public_id])
         ->assertUnprocessable();
 });
+
+it('changes only the fields sent and keeps assignment, dependency and reminders', function () {
+    $token = ApiToken::factory()->withScopes(Capability::ManageTasks)->create();
+    $user = User::factory()->create();
+    $predecessor = Task::factory()->create(['case_id' => null]);
+    $task = Task::factory()->create([
+        'case_id' => null,
+        'title' => 'Alt',
+        'description' => 'Plan',
+        'due_on' => '2027-01-10',
+        'assignee_id' => $user->id,
+        'depends_on_task_id' => $predecessor->id,
+        'reminders_sent' => 2,
+    ]);
+
+    $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
+        ->withHeader('Idempotency-Key', 'update-due')
+        ->patchJson("/api/tasks/{$task->public_id}", ['due_on' => '2027-04-06'])
+        ->assertOk()
+        ->assertJsonPath('data.dueOn', '2027-04-06');
+
+    expect($task->fresh())
+        ->title->toBe('Alt')
+        ->description->toBe('Plan')
+        ->assignee_id->toBe($user->id)
+        ->depends_on_task_id->toBe($predecessor->id)
+        ->reminders_sent->toBe(2);
+
+    $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
+        ->withHeader('Idempotency-Key', 'update-text')
+        ->patchJson("/api/tasks/{$task->public_id}", ['title' => 'Neu', 'description' => null])
+        ->assertOk();
+
+    expect($task->fresh())->title->toBe('Neu')->description->toBeNull()->due_on->toDateString()->toBe('2027-04-06');
+});
+
+it('replaces an anchor only when the day changes, and clears the date on null', function () {
+    $token = ApiToken::factory()->withScopes(Capability::ManageTasks)->create();
+    $task = Task::factory()->create(['due_on' => '2027-01-10', 'due_anchor' => 'stage:booked', 'due_offset_days' => 3]);
+
+    $patch = fn (string $key, array $body) => $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
+        ->withHeader('Idempotency-Key', $key)
+        ->patchJson("/api/tasks/{$task->public_id}", $body)
+        ->assertOk();
+
+    $patch('anchor-same', ['due_on' => '2027-01-10']);
+    expect($task->fresh())->due_anchor->toBe('stage:booked')->due_offset_days->toBe(3);
+
+    $patch('anchor-new', ['due_on' => '2027-01-20']);
+    expect($task->fresh())->due_anchor->toBeNull()->due_offset_days->toBeNull();
+
+    $patch('anchor-null', ['due_on' => null]);
+    expect($task->fresh()->due_on)->toBeNull();
+});
+
+it('refuses a task update to a token that does not hold ManageTasks', function () {
+    $token = ApiToken::factory()->withScopes(Capability::ViewAllCases)->create();
+    $task = Task::factory()->create();
+
+    $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
+        ->withHeader('Idempotency-Key', 'update-forbidden')
+        ->patchJson("/api/tasks/{$task->public_id}", ['title' => 'X'])
+        ->assertForbidden();
+});

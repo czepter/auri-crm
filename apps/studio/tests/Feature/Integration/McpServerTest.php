@@ -413,3 +413,12 @@ it('creates and lists a studio task through the task tools', function () {
 
     expect(Task::sole()->case_id)->toBeNull();
 });
+
+it('updates a task through the update_task tool', function () {
+    mcpBearer(Capability::ManageTasks);
+    $task = Task::factory()->create(['title' => 'Alt', 'due_on' => '2027-01-10']);
+
+    CrmServer::tool(mcpTool('update_task'), ['task' => $task->public_id, 'due_on' => null])->assertOk();
+
+    expect($task->fresh())->title->toBe('Alt')->due_on->toBeNull();
+});

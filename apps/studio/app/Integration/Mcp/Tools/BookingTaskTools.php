@@ -135,6 +135,22 @@ final class BookingTaskTools
             ),
 
             new ToolDefinition(
+                name: 'update_task',
+                title: 'Update a task',
+                description: 'Change a task\'s title, description or due date. Only the fields sent change. A new due date replaces an anchor; null clears the date.',
+                method: 'PATCH',
+                path: '/tasks/{task}',
+                schema: fn (JsonSchema $schema) => [
+                    'task' => $schema->string()->description('The task public id')->required(),
+                    'title' => $schema->string()->max(255),
+                    'description' => $schema->string()->nullable(),
+                    'due_on' => $schema->string()->nullable()->description('YYYY-MM-DD. Null clears the date.'),
+                ],
+                annotations: ToolDefinition::OVERWRITES,
+                silent: false,
+            ),
+
+            new ToolDefinition(
                 name: 'complete_task',
                 title: 'Complete a task',
                 description: 'Mark a task done. Refused while it depends on a task that is not done itself. `completed_on` states the day the work actually happened, for one entered after the fact; sending it on a task already done corrects the date rather than reopening it.',

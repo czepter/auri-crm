@@ -7,6 +7,7 @@ use App\Crm\Actions\CompleteTask;
 use App\Crm\Actions\CreateTask;
 use App\Crm\Actions\DeleteTask;
 use App\Crm\Actions\SetTaskDependency;
+use App\Crm\Actions\UpdateTask;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Task;
@@ -101,6 +102,19 @@ class TaskController extends Controller
         $task = $createTask->forStudio($validated);
 
         return response()->json(['data' => TaskReadData::fromModel($task)], 201);
+    }
+
+    public function update(Request $request, Task $task, UpdateTask $updateTask): JsonResponse
+    {
+        $validated = $request->validate([
+            'title' => ['sometimes', 'required', 'string', 'max:255'],
+            'description' => ['sometimes', 'nullable', 'string'],
+            'due_on' => ['sometimes', 'nullable', 'date'],
+        ]);
+
+        $updateTask($task, $validated);
+
+        return response()->json(['data' => TaskReadData::fromModel($task->fresh(['case', 'contact', 'shoot', 'dependsOn', 'assignee']))]);
     }
 
     public function depend(Request $request, Task $task, SetTaskDependency $setDependency): JsonResponse

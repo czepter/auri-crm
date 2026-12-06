@@ -7,6 +7,7 @@ use App\Crm\Actions\CompleteTask;
 use App\Crm\Actions\CreateTask;
 use App\Crm\Actions\DeleteTask;
 use App\Crm\Actions\SetTaskDependency;
+use App\Crm\Actions\UpdateTask;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Task;
@@ -74,7 +75,7 @@ class TaskController extends Controller
         return back();
     }
 
-    public function update(Request $request, Task $task): RedirectResponse
+    public function update(Request $request, Task $task, UpdateTask $updateTask): RedirectResponse
     {
         $this->authorize('update', $task);
 
@@ -83,15 +84,7 @@ class TaskController extends Controller
             'due_on' => ['nullable', 'date'],
         ]);
 
-        $task->title = $validated['title'];
-
-        // A resolved anchor date is sent back unchanged; only a different day
-        // replaces the anchor, or saving the title would pin every anchored task.
-        if (($validated['due_on'] ?? null) !== $task->due_on?->format('Y-m-d')) {
-            $task->fill(['due_on' => $validated['due_on'] ?? null, 'due_anchor' => null, 'due_offset_days' => null]);
-        }
-
-        $task->save();
+        $updateTask($task, $validated + ['due_on' => null]);
 
         return back();
     }
