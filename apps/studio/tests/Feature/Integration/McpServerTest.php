@@ -13,6 +13,7 @@ use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\ProjectField;
 use App\Crm\Models\Shoot;
+use App\Crm\Models\Task;
 use App\Crm\Notifications\Studio\InquiryReceived;
 use App\Enums\Capability;
 use App\Gallery\Models\AssetFavorite;
@@ -402,4 +403,22 @@ it('stores a section as never required, seeds it into a form and refuses an answ
 
     CrmServer::tool(mcpTool('answer_form_field'), ['field' => $form['fields'][0]['id'], 'value' => 'x'])->assertHasErrors();
     CrmServer::tool(mcpTool('answer_form_field'), ['field' => $form['fields'][1]['id'], 'value' => 'x'])->assertOk();
+});
+
+it('creates and lists a studio task through the task tools', function () {
+    mcpBearer(Capability::ManageTasks);
+
+    CrmServer::tool(mcpTool('create_studio_task'), ['title' => 'Kooperation anbieten', 'due_on' => '2027-04-06'])->assertOk();
+    CrmServer::tool(mcpTool('list_studio_tasks'), ['done' => false])->assertOk()->assertSee('Kooperation anbieten');
+
+    expect(Task::sole()->case_id)->toBeNull();
+});
+
+it('updates a task through the update_task tool', function () {
+    mcpBearer(Capability::ManageTasks);
+    $task = Task::factory()->create(['title' => 'Alt', 'due_on' => '2027-01-10']);
+
+    CrmServer::tool(mcpTool('update_task'), ['task' => $task->public_id, 'due_on' => null])->assertOk();
+
+    expect($task->fresh())->title->toBe('Alt')->due_on->toBeNull();
 });

@@ -46,6 +46,7 @@ class CreateTask
         return $this([
             'case_id' => $case->id,
             'title' => $validated['title'],
+            'description' => $validated['description'] ?? null,
             'audience' => $validated['audience'],
             'due_on' => $anchor === null
                 ? $validated['due_on'] ?? null
@@ -71,6 +72,7 @@ class CreateTask
     {
         return $this([
             'title' => $validated['title'],
+            'description' => $validated['description'] ?? null,
             'audience' => TaskAudience::Internal,
             'due_on' => $validated['due_on'] ?? null,
             'assignee_id' => AssignTask::userId($validated['assignee'] ?? null),
