@@ -63,6 +63,9 @@ class User extends Authenticatable
         return static::query()->count() === 1;
     }
 
+    // A freshly created model does not carry the column's database default.
+    protected $attributes = ['text_size' => 'normal'];
+
     /**
      * The MFA columns are fillable so factory states and seeders can set them.
      * They are never mass-assigned from request input: every controller that
