@@ -47,22 +47,22 @@ function payNow() {
   <PortalShell>
     <PortalHeader :switcher="{ label: project.name, toAll: showSwitcher }" />
 
-    <PortalWrap class="pb-40">
+    <PortalWrap class="pb-12">
       <section class="pt-[var(--band)]">
         <PortalBack :href="`/projekte/${project.id}/zahlungen`" />
-        <p class="animate-rise motion-reduce:animate-none mb-4 text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">{{ project.name }}</p>
-        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <p class="animate-rise motion-reduce:animate-none mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ project.name }}</p>
+        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ $t('portal.invoiceTitle', { number: invoice.number }) }}
         </h1>
       </section>
 
       <div class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-12 max-w-[680px] border-t border-border pt-8">
         <div class="flex flex-wrap items-baseline justify-between gap-4">
-          <span class="inline-flex items-center gap-2 text-[13px] text-muted-foreground">
+          <span class="inline-flex items-center gap-2 text-small text-muted-foreground">
             <PortalDot :state="invoice.status === 'paid' ? 'done' : invoice.status === 'cancelled' ? 'neutral' : 'open'" />{{ invoice.statusLabel }}
           </span>
         </div>
-        <p v-if="invoice.summaryRows.length" class="mt-4 font-serif text-[clamp(32px,5vw,40px)] leading-[1.1] tabular-nums">
+        <p v-if="invoice.summaryRows.length" class="mt-4 font-serif text-heading  tabular-nums">
           {{ invoice.summaryRows[invoice.summaryRows.length - 1][1] }}
         </p>
 
@@ -72,7 +72,7 @@ function payNow() {
           <p
             v-for="note in invoice.creditNotes"
             :key="note.id"
-            class="flex items-baseline justify-between gap-4 border-b border-border py-3 text-[14px] tabular-nums"
+            class="flex items-baseline justify-between gap-4 border-b border-border py-3 text-body tabular-nums"
           >
             <component
               :is="note.hasDocument ? 'a' : 'span'"
@@ -88,7 +88,7 @@ function payNow() {
         <div class="mt-8 flex flex-wrap items-center gap-4">
           <a
             v-if="invoice.hasDocument"
-            class="text-[13px] whitespace-nowrap text-muted-foreground hover:text-foreground"
+            class="text-small whitespace-nowrap text-muted-foreground hover:text-foreground"
             :href="`/projekte/${project.id}/zahlungen/${invoice.id}/rechnung`"
             target="_blank"
           >{{ $t('portal.invoiceDownload', { number: invoice.number }) }}</a>

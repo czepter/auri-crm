@@ -52,12 +52,12 @@ function create(gallery: string | null) {
       <div class="min-w-0">
         <FormSection title="CSV">
         <div class="flex items-center gap-4 py-3 border-b border-rule">
-          <span class="flex-1 text-ui font-semibold">{{ $t('contacts.title') }}</span>
+          <span class="flex-1 text-body font-semibold">{{ $t('contacts.title') }}</span>
           <span class="text-small tabular-nums text-ink-2">{{ contacts }}</span>
           <Button as="a" variant="outline" href="/einstellungen/export/kontakte">CSV</Button>
         </div>
         <div class="flex items-center gap-4 py-3 border-b border-rule">
-          <span class="flex-1 text-ui font-semibold">{{ $t('projects.title') }}</span>
+          <span class="flex-1 text-body font-semibold">{{ $t('projects.title') }}</span>
           <span class="text-small tabular-nums text-ink-2">{{ projects }}</span>
           <Button as="a" variant="outline" href="/einstellungen/export/projekte">CSV</Button>
         </div>
@@ -71,7 +71,7 @@ function create(gallery: string | null) {
             :key="row.gallery ?? 'daten'"
             class="flex items-center gap-4 py-3 border-b border-rule"
           >
-            <span class="min-w-0 flex-1 truncate text-ui font-semibold">{{ row.title }}</span>
+            <span class="min-w-0 flex-1 truncate text-body font-semibold">{{ row.title }}</span>
             <span v-if="row.size !== null" class="text-small tabular-nums text-ink-2">{{ size(row.size) }}</span>
             <span v-if="row.archive?.status === 'building'" class="text-small text-ink-2">{{ $t('settings.exportBuilding') }}</span>
             <template v-else-if="row.archive?.url">
@@ -88,15 +88,15 @@ function create(gallery: string | null) {
       </div>
 
       <template v-if="archives" #aside>
-        <div class="surface-card px-5 py-4 ">
-        <h2 class="mb-2 text-ui font-semibold">{{ $t('settings.exportRecent') }}</h2>
+        <div class="surface-card px-4 py-4 ">
+        <h2 class="mb-2 text-body font-semibold">{{ $t('settings.exportRecent') }}</h2>
         <div
           v-for="row in recent"
           :key="row.gallery ?? 'daten'"
-          class="flex items-center gap-3 py-2.5 border-t border-rule first:border-t-0"
+          class="flex items-center gap-2 py-2 border-t border-rule first:border-t-0"
         >
           <span class="min-w-0 flex-1">
-            <span class="block truncate text-ui">{{ row.title }}</span>
+            <span class="block truncate text-body">{{ row.title }}</span>
             <span class="block text-small tabular-nums text-ink-2">{{ day(row.archive!.createdAt) }}<template v-if="row.archive!.size !== null"> · {{ size(row.archive!.size) }}</template></span>
           </span>
           <Button as="a" variant="outline" :href="row.archive!.url!">{{ $t('settings.exportDownload') }}</Button>

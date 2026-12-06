@@ -45,7 +45,13 @@
   --accent: #B44E22;
 
   --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px; --s5: 24px;
-  --s6: 32px; --s7: 48px; --s8: 72px; --s9: 112px; --s10: 160px;
+  --s6: 32px; --s7: 48px;
+
+  --text-small: 12px;   --text-small--line-height: 16px;
+  --text-body: 16px;    --text-body--line-height: 24px;
+  --text-title: 24px;   --text-title--line-height: 32px;
+  --text-heading: 32px; --text-heading--line-height: 40px;
+  --text-display: 48px; --text-display--line-height: 56px;
 
   --r: 14px;
   --r-sm: 9px;
@@ -60,26 +66,27 @@ body {
   margin: 0;
   background: var(--void);
   color: var(--void-ink);
-  font: 400 15px/1.6 var(--sans);
+  font:400 var(--text-body)/var(--text-body--line-height) var(--sans);
   -webkit-font-smoothing: antialiased;
 }
 
 .page { max-width: var(--page); margin: 0 auto; padding-inline: var(--s5); }
 
-.display { font: 400 clamp(46px, 7.4vw, 86px)/0.94 var(--serif); letter-spacing: -0.02em; margin: 0; }
-.serif-lg { font: 400 clamp(28px, 3.4vw, 40px)/1.15 var(--serif); letter-spacing: -0.015em; margin: 0; }
+.display { font: 400 var(--text-display)/var(--text-display--line-height) var(--serif); letter-spacing: -0.02em; margin: 0; }
+@media (max-width: 700px) { .display { font-size: var(--text-heading); line-height: var(--text-heading--line-height); } }
+.serif-lg { font: 400 var(--text-title)/var(--text-title--line-height) var(--serif); margin: 0; }
 .amp { font-style: italic; }
 
 .eyebrow {
-  font: 600 11px/1 var(--sans); letter-spacing: .19em; text-transform: uppercase;
+  font:600 var(--text-small)/var(--text-small--line-height) var(--sans); text-transform: uppercase;
   color: var(--void-ink-2); margin: 0;
 }
 
 .btn {
-  display: inline-flex; align-items: center; gap: 9px;
-  padding: 15px 26px; border-radius: var(--r-sm);
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 16px 24px; border-radius: var(--r-sm);
   background: var(--accent); color: #fff; border: 0; cursor: pointer;
-  font: 600 14.5px/1 var(--sans); letter-spacing: -0.005em; text-decoration: none;
+  font:600 var(--text-body)/var(--text-body--line-height) var(--sans); text-decoration: none;
   transition: background .2s var(--ease);
 }
 .btn:hover { background: #C45A2E; }

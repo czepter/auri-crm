@@ -61,8 +61,8 @@ function saveDraft() {
       <InvoicePreviewPane v-if="previewing" class="mx-auto max-w-[900px]" :payload="payload" :url="`/rechnungen/${row.id}/gutschrift/vorschau`" :portal="false" />
 
       <DocumentPaper v-show="!previewing" :studio="studioName ?? ''" :kind="$t('creditNoteBuilder.kind')" :date="dayWithWeekday(form.issued_on || null)">
-        <form id="credit-note" class="grid content-start gap-5" @submit.prevent="submit">
-          <div class="grid grid-cols-[minmax(0,1fr)_260px] items-start gap-8 max-[640px]:grid-cols-1 max-[640px]:gap-5">
+        <form id="credit-note" class="grid content-start gap-4" @submit.prevent="submit">
+          <div class="grid grid-cols-[minmax(0,1fr)_260px] items-start gap-8 max-[640px]:grid-cols-1 max-[640px]:gap-4">
             <div>
               <div class="text-small text-ink-2">{{ $t('invoiceDetail.recipient') }}</div>
               <div class="font-semibold">{{ invoice.recipient }}</div>
@@ -82,20 +82,20 @@ function saveDraft() {
             <thead>
               <tr class="border-b border-foreground text-small text-ink-2">
                 <th class="w-10 pb-2" />
-                <th class="pb-2 font-medium">{{ $t('invoiceDetail.description') }}</th>
-                <th class="pb-2 text-right font-medium">{{ $t('invoiceDetail.quantity') }}</th>
-                <th class="pb-2 text-right font-medium">{{ $t('creditNoteBuilder.gross') }}</th>
+                <th class="pb-2 font-semibold">{{ $t('invoiceDetail.description') }}</th>
+                <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.quantity') }}</th>
+                <th class="pb-2 text-right font-semibold">{{ $t('creditNoteBuilder.gross') }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="(item, index) in invoice.items" :key="index" class="border-b border-border align-top" :class="taken[index] ? '' : 'text-ink-2'">
-                <td class="py-2.5"><Checkbox v-model="taken[index]" :aria-label="item.title" /></td>
-                <td class="py-2.5">
+                <td class="py-2"><Checkbox v-model="taken[index]" :aria-label="item.title" /></td>
+                <td class="py-2">
                   {{ item.title }}
                   <span v-if="item.description" class="block text-small text-ink-2">{{ item.description }}</span>
                 </td>
-                <td class="py-2.5 text-right tabular-nums">{{ item.quantity }}</td>
-                <td class="py-2.5 text-right font-medium tabular-nums">−{{ formatEuros(item.gross) }}</td>
+                <td class="py-2 text-right tabular-nums">{{ item.quantity }}</td>
+                <td class="py-2 text-right font-semibold tabular-nums">−{{ formatEuros(item.gross) }}</td>
               </tr>
             </tbody>
           </table>
@@ -104,7 +104,7 @@ function saveDraft() {
             <Field class="min-w-0 flex-1 max-[640px]:w-full" :label="$t('quotes.outro')">
               <LetterField v-model="form.outro" />
             </Field>
-            <div class="grid w-[320px] max-w-full grid-cols-[1fr_auto] gap-x-6 border-t border-foreground pt-3 text-[20px] font-semibold tabular-nums max-[640px]:w-full">
+            <div class="grid w-[320px] max-w-full grid-cols-[1fr_auto] gap-x-6 border-t border-foreground pt-3 text-title font-semibold tabular-nums max-[640px]:w-full">
               <span>{{ $t('creditNoteBuilder.kind') }}</span>
               <span class="text-right">−{{ formatEuros(amount) }}</span>
             </div>
@@ -115,7 +115,7 @@ function saveDraft() {
             <Textarea v-model="form.reason" rows="3" maxlength="1000" required />
           </Field>
 
-          <label class="flex items-center gap-2.5">
+          <label class="flex items-center gap-2">
             <Checkbox v-model="form.send" />
             {{ $t('creditNoteBuilder.send') }}
           </label>

@@ -380,10 +380,10 @@ function complete(row: App.Crm.Data.TaskRowData) {
 
                     <Alert
                         v-if="stalled"
-                        class="mt-6 flex items-center gap-4 border-0 bg-[var(--due-bg)] px-4 py-3.5"
+                        class="mt-6 flex items-center gap-4 border-0 bg-[var(--due-bg)] px-4 py-4"
                     >
                         <div class="min-w-0">
-                            <AlertTitle class="text-ui font-semibold text-[var(--due)]">
+                            <AlertTitle class="text-body font-semibold text-[var(--due)]">
                                 {{ stalled.label }} {{ $t("projectQueue.days", stalled.days) }}
                             </AlertTitle>
                             <AlertDescription class="text-small text-ink-2">
@@ -398,15 +398,15 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         </div>
                     </Alert>
 
-            <MetricBand v-if="hasBand" class="mt-5" :metrics="metrics" :columns="bandMetrics(metrics).length" />
+            <MetricBand v-if="hasBand" class="mt-4" :metrics="metrics" :columns="bandMetrics(metrics).length" />
 
             <EmptyTiles v-if="bare" class="mt-4" :tiles="tiles" />
             <Panel v-else class="mt-4" :title="$t('lead.dates')" :count="shoots.length > 4 ? shoots.length : null">
                 <template #action>
-                    <div class="ml-auto flex items-center gap-3">
+                    <div class="ml-auto flex items-center gap-2">
                         <Link
                             v-if="shoots.length > 4"
-                            class="inline-flex min-h-10 items-center text-ui font-medium text-ring no-underline hover:underline"
+                            class="inline-flex min-h-10 items-center text-body font-semibold text-ring no-underline hover:underline"
                             :href="`${base}/shootings`"
                         >{{ $t("project.showAll") }}</Link>
                         <Button v-if="header.canManageShoots" variant="secondary" as-child>
@@ -415,7 +415,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                     </div>
                 </template>
 
-                <div v-if="shoots.length" class="mt-3 grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
+                <div v-if="shoots.length" class="mt-4 grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
                     <div v-for="shoot in timeline" :key="shoot.id" class="group relative min-w-0 pt-6">
                         <span class="absolute top-[6px] left-0 -right-4 h-0.5 group-last:hidden" :class="stateOf(shoot).line" />
                         <span class="absolute top-0 left-0 size-3.5 rounded-full" :class="stateOf(shoot).dot" />
@@ -426,7 +426,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         <div v-if="!$page.props.soloStudio && shoot.crew.length" class="text-small text-ink-2">
                             {{ shoot.crew.map((member) => member.name).join(", ") }}
                         </div>
-                        <ShootAdvance v-if="header.canManageShoots" class="mt-3" :shoot="shoot" />
+                        <ShootAdvance v-if="header.canManageShoots" class="mt-4" :shoot="shoot" />
                     </div>
                 </div>
             </Panel>
@@ -463,7 +463,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             :more-href="`${base}/aufgaben`"
                             :total="showDone ? done.length : open.length"
                         >
-                            <div class="flex min-h-11 items-center gap-3 border-t border-rule first:border-t-0">
+                            <div class="flex min-h-11 items-center gap-2 border-t border-rule first:border-t-0">
                                 <span
                                     v-if="row.isDone"
                                     class="grid size-6 flex-none place-items-center rounded-full bg-ok-bg text-ok"
@@ -499,7 +499,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             </Button>
                         </template>
                         <div
-                            class="mb-3 h-2 overflow-hidden rounded-full bg-rule"
+                            class="mb-4 h-2 overflow-hidden rounded-full bg-rule"
                             role="img"
                             :aria-label="`${paidShare} %`"
                         >
@@ -508,7 +508,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         <div
                             v-for="row in installments"
                             :key="row.id"
-                            class="grid min-h-16 grid-cols-[1fr_auto_auto] items-center gap-3 border-t border-rule first:border-t-0"
+                            class="grid min-h-16 grid-cols-[1fr_auto_auto] items-center gap-2 border-t border-rule first:border-t-0"
                         >
                             <div class="min-w-0">
                                 <b class="block truncate font-semibold">{{ row.label }}</b>
@@ -545,14 +545,14 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             <div
                                 v-for="(person, index) in kontakte.people"
                                 :key="person.id"
-                                class="flex items-end gap-3 py-2 border-t border-rule first:border-t-0 max-[640px]:flex-wrap"
+                                class="flex items-end gap-2 py-2 border-t border-rule first:border-t-0 max-[640px]:flex-wrap"
                             >
-                                <span class="min-w-[148px] flex-1 pb-2.5 font-semibold">{{ header.people[index].name }}</span>
+                                <span class="min-w-[148px] flex-1 pb-2 font-semibold">{{ header.people[index].name }}</span>
                                 <Field v-slot="{ id }" dense class="w-[168px] flex-none" :label="$t('leads.role')">
                                     <Input :id="id" v-model="person.role" type="text" list="rollen" />
                                 </Field>
                             </div>
-                            <div class="mt-3 flex gap-2">
+                            <div class="mt-4 flex gap-2">
                                 <Button variant="default" type="button" :disabled="kontakte.processing" @click="saveKontakte">{{ $t("common.save") }}</Button>
                                 <Button variant="outline" type="button" @click="kontakte.reset(); kontakteEditing = false">{{ $t("common.cancel") }}</Button>
                             </div>
@@ -562,12 +562,12 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         <div
                             v-for="person in header.people"
                             :key="person.id"
-                            class="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-2 border-t border-rule first:border-t-0"
+                            class="flex min-h-12 flex-wrap items-center gap-x-2 gap-y-1 py-2 border-t border-rule first:border-t-0"
                         >
                             <Link class="min-w-[200px] flex-1 font-semibold text-foreground no-underline hover:underline" :href="`/kontakte/${person.id}`">
                                 {{ person.name }}
                             </Link>
-                            <span class="rounded-full bg-sunk px-2.5 py-0.5 text-small">{{ roleLabel(person.role) }}</span>
+                            <span class="rounded-full bg-sunk px-2 py-1 text-small">{{ roleLabel(person.role) }}</span>
                             <span v-if="person.email || person.phone" class="basis-full text-small">
                                 <a v-if="person.email" class="text-ring no-underline hover:underline" :href="`mailto:${person.email}`">{{ person.email }}</a>
                                 <template v-if="person.email && person.phone"> · </template>
@@ -579,8 +579,8 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         </div>
                         </template>
 
-                        <div v-if="inquiry" class="mt-3 border-t border-rule pt-3">
-                            <div class="mb-1 flex items-center gap-3">
+                        <div v-if="inquiry" class="mt-4 border-t border-rule pt-3">
+                            <div class="mb-1 flex items-center gap-2">
                                 <b class="font-semibold">{{ $t("project.lead") }}</b>
                                 <Button
                                     v-if="header.canManageShoots && inquiry.text"
@@ -606,7 +606,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                                 :allow-empty="textEditing"
                                 @send="saveAnfrage"
                             />
-                            <p v-if="anfrage.errors.inquiry_text" class="mt-1.5 mb-0 text-small text-destructive">{{ anfrage.errors.inquiry_text }}</p>
+                            <p v-if="anfrage.errors.inquiry_text" class="mt-2 mb-0 text-small text-destructive">{{ anfrage.errors.inquiry_text }}</p>
                         </div>
                     </Panel>
 
@@ -617,7 +617,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             :limit="5"
                             :more-href="`${base}/verlauf`"
                         >
-                            <div class="py-1.5" :class="index === 0 && 'text-foreground'">
+                            <div class="py-2" :class="index === 0 && 'text-foreground'">
                                 <b class="block font-semibold">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</b>
                                 <span class="text-small text-ink-2">
                                     {{ [entry.at ? day(entry.at) : null, byline(entry.author)].filter(Boolean).join(" · ") }}
@@ -628,7 +628,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 </div>
             </div>
 
-            <div class="mt-4 flex flex-col gap-3">
+            <div class="mt-4 flex flex-col gap-2">
                     <Card
                         v-model:editing="detailsEditing"
                         :title="$t('project.details')"
@@ -645,7 +645,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         />
 
                         <template #edit>
-                            <div class="flex flex-wrap gap-3">
+                            <div class="flex flex-wrap gap-2">
                                 <Field v-slot="{ id }" dense class="min-w-[220px] flex-1" :label="$t('leads.name')" :error="details.errors.name">
                                     <Input :id="id" v-model="details.name" type="text" />
                                 </Field>
@@ -681,7 +681,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                                     <Input
                                         v-if="details.source === 'other'"
                                         v-model="details.source_other"
-                                        class="mt-1.5"
+                                        class="mt-2"
                                         type="text"
                                         list="source-presets"
                                     />
@@ -693,7 +693,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
 
                             <ProjectFields
                                 v-model="details.fields"
-                                class="mt-3"
+                                class="mt-4"
                                 editing
                                 :errors="details.errors"
                                 :fields="fields"
@@ -708,31 +708,31 @@ function complete(row: App.Crm.Data.TaskRowData) {
                          work happens anyway. -->
                     <Section v-if="scope.items.length && (!quote || scope.delta || scope.items.some((item) => item.state))" :title="$t('project.scope')">
                         <LineItems
-                            class="[&>div]:py-[9px] [&>div]:border-t-0"
+                            class="[&>div]:py-2 [&>div]:border-t-0"
                             :items="scope.items"
                         >
                             <template #note="{ item }">
-                                <span v-if="item.state" class="ml-[3px] text-small text-ring">{{
+                                <span v-if="item.state" class="ml-1 text-small text-ring">{{
                                     $t(`project.scope_${item.state}`)
                                 }}</span>
                             </template>
                             <template #priceNote="{ item }">
                                 <span
                                     v-if="item.state === 'changed'"
-                                    class="mt-0.5 block text-small font-normal text-ring"
+                                    class="mt-1 block text-small font-normal text-ring"
                                 >{{ euro(item.wasUnitPrice) }}</span>
                             </template>
                         </LineItems>
 
                         <p
                             v-if="scope.delta"
-                            class="mt-[7px] text-small text-ink-2 [&_em]:not-italic [&_em]:text-ring"
+                            class="mt-2 text-small text-ink-2 [&_em]:not-italic [&_em]:text-ring"
                         >
                             <em>{{
                                 $t("project.scopeDelta", { amount: euro(Math.abs(scope.delta)) })
                             }}</em>
                             <Link
-                                class="ml-3 text-small tracking-[-0.01em] whitespace-nowrap text-ring no-underline hover:underline"
+                                class="ml-4 text-small  whitespace-nowrap text-ring no-underline hover:underline"
                                 :href="`/auftraege/${header.id}/angebote`"
                             >
                                 {{ $t("project.sendAddendum") }}

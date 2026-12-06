@@ -199,10 +199,10 @@ function saveDraft() {
       <InvoicePreviewPane v-if="previewing" class="mx-auto max-w-[900px]" :payload="payload" />
 
       <DocumentPaper v-show="!previewing" :studio="studioSettings.displayName ?? ''" :kind="$t('invoicesCreate.paperKind')" :date="dayWithWeekday(issuedOn || null)">
-        <form id="invoice" class="grid content-start gap-5" @submit.prevent="submit">
-          <div class="grid grid-cols-[minmax(0,1fr)_260px] items-start gap-8 max-[640px]:grid-cols-1 max-[640px]:gap-5">
+        <form id="invoice" class="grid content-start gap-4" @submit.prevent="submit">
+          <div class="grid grid-cols-[minmax(0,1fr)_260px] items-start gap-8 max-[640px]:grid-cols-1 max-[640px]:gap-4">
             <Field :label="$t('invoicesCreate.recipient')" :error="errors['contact.name'] ?? errors.contact_id">
-              <div v-if="newContact" class="grid grid-cols-2 gap-3">
+              <div v-if="newContact" class="grid grid-cols-2 gap-2">
                 <Input :aria-label="$t('invoicesCreate.name')" v-model="newContact.name" :placeholder="$t('invoicesCreate.name')" required />
                 <Input :aria-label="$t('invoicesCreate.email')" v-model="newContact.email" type="email" :placeholder="$t('invoicesCreate.email')" />
                 <Input :aria-label="$t('invoicesCreate.street')" v-model="newContact.street" class="col-span-2" :placeholder="$t('invoicesCreate.street')" />
@@ -236,7 +236,7 @@ function saveDraft() {
           </div>
 
           <Field v-if="openRates.length" :label="$t('invoicesCreate.rates')">
-            <div class="flex flex-wrap gap-1.5">
+            <div class="flex flex-wrap gap-2">
               <Button v-for="rate in openRates" :key="rate.id" variant="outline" type="button" @click="pick(rate)">
                 + {{ rate.label }} · {{ formatEuros(rate.amount) }}
               </Button>

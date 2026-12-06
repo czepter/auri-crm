@@ -3,11 +3,11 @@ defineProps<{ title: string; rows: { label: string; value: string | null | undef
 </script>
 
 <template>
-  <section class="surface-card p-5 ">
-    <h2 class="m-0 mb-2 text-ui font-semibold">{{ title }}</h2>
+  <section class="surface-card p-4 ">
+    <h2 class="m-0 mb-2 text-body font-semibold">{{ title }}</h2>
     <dl class="m-0">
       <template v-for="row in rows" :key="row.label">
-        <div class="flex justify-between gap-4 py-2 text-ui border-t border-rule first:border-t-0">
+        <div class="flex justify-between gap-4 py-2 text-body border-t border-rule first:border-t-0">
           <dt class="flex-none text-ink-2">{{ row.label }}</dt>
           <dd class="m-0 min-w-0 truncate text-right font-semibold">{{ row.value || '—' }}</dd>
         </div>

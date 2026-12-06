@@ -117,7 +117,7 @@
                 >
                   
       <div
-         style="font-family:Helvetica, Arial, sans-serif;font-size:15px;font-weight:700;line-height:1.6;text-align:left;color:#1a1a1a;"
+         style="font-family:Helvetica, Arial, sans-serif;font-size:16px;font-weight:600;line-height:24px;text-align:left;color:#1a1a1a;"
       >{{ $brand ?? config('app.name') }}</div>
     
                 </td>
@@ -167,7 +167,7 @@
                 >
                   
       <div
-         style="font-family:Helvetica, Arial, sans-serif;font-size:14px;line-height:1.6;text-align:left;color:#1a1a1a;"
+         style="font-family:Helvetica, Arial, sans-serif;font-size:16px;line-height:24px;text-align:left;color:#1a1a1a;"
       >{!! \Illuminate\Mail\Markdown::parse($slot) !!}</div>
     
                 </td>
@@ -179,7 +179,7 @@
                 >
                   
       <div
-         style="font-family:Helvetica, Arial, sans-serif;font-size:12.5px;line-height:1.6;text-align:left;color:#6b7280;"
+         style="font-family:Helvetica, Arial, sans-serif;font-size:12px;line-height:16px;text-align:left;color:#6b7280;"
       >{{ $subcopy ?? '' }}</div>
     
                 </td>
@@ -250,7 +250,7 @@
                 >
                   
       <div
-         style="font-family:Helvetica, Arial, sans-serif;font-size:12px;line-height:1.6;text-align:left;color:#6b7280;"
+         style="font-family:Helvetica, Arial, sans-serif;font-size:12px;line-height:16px;text-align:left;color:#6b7280;"
       >{!! $mailFooter ?? '' !!}</div>
     
                 </td>

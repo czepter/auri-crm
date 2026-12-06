@@ -46,21 +46,21 @@ const create = () => router.post('/einstellungen/automationen')
 
         <template v-else>
           <section v-for="[group, list] in groups" :key="group" class="mb-6 last:mb-0">
-            <h2 class="m-0 mb-2 text-small leading-none font-semibold text-foreground">{{ group }}</h2>
+            <h2 class="m-0 mb-2 text-small  font-semibold text-foreground">{{ group }}</h2>
             <div class="overflow-hidden surface-card">
               <div
                 v-for="rule in list"
                 :key="rule.id"
-                class="relative flex items-center gap-4 border-b border-rule px-5 py-1 last:border-b-0 hover:bg-sunk"
+                class="relative flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0 hover:bg-sunk"
               >
                 <Link class="min-h-11 min-w-0 flex-1 content-center text-foreground no-underline after:absolute after:inset-0" :href="`/einstellungen/automationen/${rule.id}`">
-                  <span class="block truncate text-ui font-medium">{{ rule.name }}</span>
+                  <span class="block truncate text-body font-semibold">{{ rule.name }}</span>
                   <span class="block truncate text-small text-ink-2">{{ rule.triggerLabel }}</span>
                 </Link>
 
                 <span class="w-24 flex-none text-small text-ink-2">{{ rule.recipientLabel }}</span>
                 <span class="w-44 flex-none text-small text-ink-2">{{ rule.conditionLabel }}</span>
-                <span class="flex w-48 flex-none items-center gap-1.5 text-small" :class="rule.lastRunFailed ? 'text-destructive' : 'text-faint'">
+                <span class="flex w-48 flex-none items-center gap-2 text-small" :class="rule.lastRunFailed ? 'text-destructive' : 'text-faint'">
                   <span v-if="rule.lastRunFailed" class="size-1.5 flex-none rounded-full bg-destructive" />
                   {{ rule.lastRunLabel }}
                 </span>
@@ -76,7 +76,7 @@ const create = () => router.post('/einstellungen/automationen')
             </div>
           </section>
 
-          <div class="mt-3 text-small text-faint">{{ $t('automations.timezone', { zone: timezone }) }}</div>
+          <div class="mt-4 text-small text-faint">{{ $t('automations.timezone', { zone: timezone }) }}</div>
         </template>
       </div>
     </FormShell>

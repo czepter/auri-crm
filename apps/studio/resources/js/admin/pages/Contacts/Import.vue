@@ -101,10 +101,10 @@ function submit() {
 <template>
   <AdminLayout active="kontakte">
     <FormShell :kicker="$t('contacts.title')" kicker-href="/kontakte" :title="$t('contacts.import')" wide>
-      <form class="flex max-w-[720px] flex-col gap-3" @submit.prevent="submit">
+      <form class="flex max-w-[720px] flex-col gap-2" @submit.prevent="submit">
         <Card :title="$t('contacts.importFile')">
           <DropArea accept=".csv,.txt,text/csv" @files="pick">
-            <span class="text-ui">{{ form.file?.name ?? $t('contacts.importChoose') }}</span>
+            <span class="text-body">{{ form.file?.name ?? $t('contacts.importChoose') }}</span>
           </DropArea>
           <p v-if="error ?? form.errors.file" class="mt-2 text-small text-destructive">{{ error ?? form.errors.file }}</p>
         </Card>
@@ -116,7 +116,7 @@ function submit() {
             class="flex items-center gap-4 py-2 border-b border-rule"
           >
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-ui font-semibold">{{ header }}</span>
+              <span class="block truncate text-body font-semibold">{{ header }}</span>
               <span class="block truncate text-small text-ink-2">{{ samples[column] }}</span>
             </span>
             <Select :model-value="form.mapping[column] || IGNORE" @update:model-value="assign(column, String($event))">
@@ -153,9 +153,9 @@ function submit() {
           </Table>
         </Card>
 
-        <div class="mt-2 flex items-center gap-3 pt-4 border-t border-rule [&>button:last-child]:ml-auto">
+        <div class="mt-2 flex items-center gap-2 pt-4 border-t border-rule [&>button:last-child]:ml-auto">
           <Link
-            class="text-small tracking-[-0.01em] whitespace-nowrap text-ring no-underline hover:underline"
+            class="text-small  whitespace-nowrap text-ring no-underline hover:underline"
             href="/kontakte"
           >{{ $t('common.cancel') }}</Link>
           <Button variant="default" type="submit" :disabled="form.processing || created === 0">{{ $t('contacts.importSubmit', created) }}</Button>

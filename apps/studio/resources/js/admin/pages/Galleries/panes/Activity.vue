@@ -70,19 +70,19 @@ function createTask() {
     <div class="min-w-0 flex-1">
       <ChoiceGroup v-model="filter" :options="options" />
 
-      <section v-for="group in days" :key="group.day" class="mt-5">
+      <section v-for="group in days" :key="group.day" class="mt-4">
         <h3 class="m-0 mb-1 text-small font-semibold text-ink-2">{{ day(group.day) }}</h3>
         <ul class="m-0 list-none p-0">
           <li
             v-for="(event, index) in group.events"
             :key="index"
-            class="flex items-start gap-3 py-3 border-t border-rule first:border-t-0"
+            class="flex items-start gap-2 py-3 border-t border-rule first:border-t-0"
           >
             <template v-if="event.type === 'comment'">
               <img :src="event.photo.src" alt="" class="size-12 flex-none rounded-[var(--r-sm)] bg-sunk object-cover" loading="lazy">
               <div class="min-w-0 flex-1">
-                <div class="text-ui font-semibold">{{ $t(event.studio ? 'galleryRecord.activity.replied' : 'galleryRecord.activity.commented', { who: event.who ?? $t('galleryRecord.guest'), n: event.photo.n }) }}</div>
-                <p class="m-0 mt-0.5 text-small break-words text-ink-2">{{ event.text }}</p>
+                <div class="text-body font-semibold">{{ $t(event.studio ? 'galleryRecord.activity.replied' : 'galleryRecord.activity.commented', { who: event.who ?? $t('galleryRecord.guest'), n: event.photo.n }) }}</div>
+                <p class="m-0 mt-1 text-small break-words text-ink-2">{{ event.text }}</p>
                 <form v-if="replying === event.id" class="mt-2 flex gap-2" @submit.prevent="reply(event.id)">
                   <Input v-model="draft" required maxlength="2000" :aria-label="$t('galleryRecord.activity.reply')" />
                   <Button class="ml-auto" type="submit">{{ $t('galleryRecord.activity.send') }}</Button>
@@ -93,7 +93,7 @@ function createTask() {
 
             <template v-else-if="event.type === 'favorites'">
               <div class="min-w-0 flex-1">
-                <div class="text-ui font-semibold">{{ $t('galleryRecord.activity.marked', { who: event.who ?? $t('galleryRecord.guest') }, event.photos.length) }}</div>
+                <div class="text-body font-semibold">{{ $t('galleryRecord.activity.marked', { who: event.who ?? $t('galleryRecord.guest') }, event.photos.length) }}</div>
                 <ul class="m-0 mt-2 flex list-none flex-wrap gap-2 p-0">
                   <li v-for="photo in event.photos" :key="photo.n" class="text-center text-small text-ink-2 tabular-nums">
                     <img :src="photo.src" alt="" class="size-10 rounded-[var(--r-sm)] bg-sunk object-cover" loading="lazy">
@@ -105,51 +105,51 @@ function createTask() {
 
             <template v-else-if="event.type === 'hide'">
               <img :src="event.photo.src" alt="" class="size-12 flex-none rounded-[var(--r-sm)] bg-sunk object-cover" loading="lazy">
-              <div class="min-w-0 flex-1 text-ui font-semibold">{{ $t('galleryRecord.activity.hid', { who: event.who, n: event.photo.n }) }}</div>
+              <div class="min-w-0 flex-1 text-body font-semibold">{{ $t('galleryRecord.activity.hid', { who: event.who, n: event.photo.n }) }}</div>
               <Button type="button" variant="outline" @click="restore(event.id)">{{ $t('galleryRecord.activity.restore') }}</Button>
             </template>
 
             <template v-else-if="event.type === 'download'">
               <div class="min-w-0 flex-1">
-                <div class="text-ui font-semibold">{{ $t('galleryRecord.activity.downloaded') }}</div>
-                <p class="m-0 mt-0.5 text-small text-ink-2">{{ event.what ?? $t('gallery.everything') }} · {{ $t(`gallery.size.${event.size}`) }}</p>
+                <div class="text-body font-semibold">{{ $t('galleryRecord.activity.downloaded') }}</div>
+                <p class="m-0 mt-1 text-small text-ink-2">{{ event.what ?? $t('gallery.everything') }} · {{ $t(`gallery.size.${event.size}`) }}</p>
               </div>
             </template>
 
             <template v-else>
-              <div class="min-w-0 flex-1 text-ui font-semibold">{{ $t('galleryRecord.activity.opened') }}</div>
+              <div class="min-w-0 flex-1 text-body font-semibold">{{ $t('galleryRecord.activity.opened') }}</div>
               <span class="text-small text-ink-2 tabular-nums">{{ $t('galleryRecord.activity.views', event.count) }}</span>
             </template>
           </li>
         </ul>
       </section>
 
-      <h2 class="mt-9">{{ $t('galleryRecord.downloadsHeading') }}</h2>
+      <h2 class="mt-8">{{ $t('galleryRecord.downloadsHeading') }}</h2>
       <table v-if="builds.length" class="w-full border-collapse max-[640px]:block max-[640px]:overflow-x-auto">
         <thead>
           <tr>
-            <th scope="col" class="px-6 pb-2 text-left text-small leading-none font-semibold text-ink-2">{{ $t('gallery.sizeLabel') }}</th>
-            <th scope="col" class="px-6 pb-2 text-left text-small leading-none font-semibold text-ink-2">{{ $t('galleryRecord.parts') }}</th>
-            <th scope="col" class="px-6 pb-2 text-right text-small leading-none font-semibold text-ink-2">{{ $t('galleryRecord.size') }}</th>
-            <th scope="col" class="px-6 pb-2 text-left text-small leading-none font-semibold text-ink-2">{{ $t('galleryRecord.state') }}</th>
+            <th scope="col" class="px-6 pb-2 text-left text-small  font-semibold text-ink-2">{{ $t('gallery.sizeLabel') }}</th>
+            <th scope="col" class="px-6 pb-2 text-left text-small  font-semibold text-ink-2">{{ $t('galleryRecord.parts') }}</th>
+            <th scope="col" class="px-6 pb-2 text-right text-small  font-semibold text-ink-2">{{ $t('galleryRecord.size') }}</th>
+            <th scope="col" class="px-6 pb-2 text-left text-small  font-semibold text-ink-2">{{ $t('galleryRecord.state') }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="build in builds" :key="build.id">
-            <td class="px-6 py-2.5 align-baseline text-ui font-semibold tracking-[-0.014em] border-t border-rule">{{ $t(`gallery.size.${build.size}`) }}</td>
-            <td class="px-6 py-2.5 align-baseline text-small text-ink-2 border-t border-rule">{{ build.parts }}</td>
-            <td class="px-6 py-2.5 text-right align-baseline text-small tabular-nums border-t border-rule">{{ megabytes(build.bytes) }}</td>
-            <td class="px-6 py-2.5 align-baseline text-small text-ink-2 border-t border-rule">{{ build.status }}</td>
+            <td class="px-6 py-2 align-baseline text-body font-semibold  border-t border-rule">{{ $t(`gallery.size.${build.size}`) }}</td>
+            <td class="px-6 py-2 align-baseline text-small text-ink-2 border-t border-rule">{{ build.parts }}</td>
+            <td class="px-6 py-2 text-right align-baseline text-small tabular-nums border-t border-rule">{{ megabytes(build.bytes) }}</td>
+            <td class="px-6 py-2 align-baseline text-small text-ink-2 border-t border-rule">{{ build.status }}</td>
           </tr>
         </tbody>
       </table>
-      <p v-else class="text-small leading-[1.45] text-faint">{{ $t('galleryRecord.noBuilds') }}</p>
+      <p v-else class="text-small  text-faint">{{ $t('galleryRecord.noBuilds') }}</p>
 
       <template v-if="lists.length">
-        <h2 class="mt-9">{{ $t('galleryRecord.settingsNav.listen') }}</h2>
+        <h2 class="mt-8">{{ $t('galleryRecord.settingsNav.listen') }}</h2>
         <div>
-          <div v-for="list in lists" :key="list.id" class="flex items-baseline gap-[9px] py-2 border-t border-rule first:border-t-0">
-            <span class="text-small font-medium tracking-[-0.01em]">{{ list.name ?? $t('gallery.heart') }}</span>
+          <div v-for="list in lists" :key="list.id" class="flex items-baseline gap-2 py-2 border-t border-rule first:border-t-0">
+            <span class="text-small font-semibold ">{{ list.name ?? $t('gallery.heart') }}</span>
             <span class="w-14 flex-none text-small text-ink-2">{{ list.owner ?? $t('galleryRecord.guest') }}</span>
             <span class="ml-auto text-small whitespace-nowrap text-ink-2">{{ $t('contacts.assetCount', list.count) }}</span>
           </div>
@@ -157,10 +157,10 @@ function createTask() {
       </template>
 
       <template v-if="versions.length">
-        <h2 class="mt-9">{{ $t('galleryRecord.versions') }}</h2>
-        <div v-for="version in versions" :key="version.version" class="flex items-baseline gap-[9px] py-2 border-t border-rule first:border-t-0">
-          <span class="w-[62px] flex-none text-small font-semibold tracking-[-0.01em] tabular-nums">{{ $t('galleryRecord.version', { version: version.version }) }}</span>
-          <span class="text-small font-medium tracking-[-0.01em]">{{ $t('contacts.assetCount', version.assetCount) }}</span>
+        <h2 class="mt-8">{{ $t('galleryRecord.versions') }}</h2>
+        <div v-for="version in versions" :key="version.version" class="flex items-baseline gap-2 py-2 border-t border-rule first:border-t-0">
+          <span class="w-[62px] flex-none text-small font-semibold  tabular-nums">{{ $t('galleryRecord.version', { version: version.version }) }}</span>
+          <span class="text-small font-semibold ">{{ $t('contacts.assetCount', version.assetCount) }}</span>
           <span class="ml-auto text-small whitespace-nowrap text-ink-2">{{ version.publishedAt ? day(version.publishedAt) : '—' }}</span>
         </div>
       </template>
@@ -168,14 +168,14 @@ function createTask() {
 
     <aside v-if="activity.favorites.length || activity.hidden.length" class="flex flex-none flex-col gap-6 min-[1280px]:w-[280px]">
       <section v-if="activity.favorites.length">
-        <h3 class="m-0 mb-2 text-ui font-semibold">{{ $t('galleryRecord.activity.favorites') }}</h3>
+        <h3 class="m-0 mb-2 text-body font-semibold">{{ $t('galleryRecord.activity.favorites') }}</h3>
         <ul class="m-0 flex list-none flex-wrap gap-2 p-0">
           <li v-for="photo in activity.favorites" :key="photo.n" class="text-center text-small text-ink-2 tabular-nums">
             <img :src="photo.src" alt="" class="size-12 rounded-[var(--r-sm)] bg-sunk object-cover" loading="lazy">
             {{ photo.n }}
           </li>
         </ul>
-        <div class="mt-3 flex flex-wrap gap-2">
+        <div class="mt-4 flex flex-wrap gap-2">
           <Button v-if="activity.task.url" :as="Link" variant="outline" :href="activity.task.url">{{ $t('galleryRecord.activity.openTask') }}</Button>
           <Button v-else-if="activity.task.available" type="button" variant="outline" @click="createTask">{{ $t('galleryRecord.activity.createTask') }}</Button>
           <Button :as="Link" variant="outline" :href="`/galerien/${galleryId}/bilder?favoriten=1`">{{ $t('galleryRecord.activity.onlyFavorites') }}</Button>
@@ -183,9 +183,9 @@ function createTask() {
       </section>
 
       <section v-if="activity.hidden.length">
-        <h3 class="m-0 mb-2 text-ui font-semibold">{{ $t('galleryRecord.activity.hidden') }}</h3>
+        <h3 class="m-0 mb-2 text-body font-semibold">{{ $t('galleryRecord.activity.hidden') }}</h3>
         <ul class="m-0 list-none p-0">
-          <li v-for="row in activity.hidden" :key="row.id" class="flex items-center gap-3 py-2 border-t border-rule first:border-t-0">
+          <li v-for="row in activity.hidden" :key="row.id" class="flex items-center gap-2 py-2 border-t border-rule first:border-t-0">
             <img :src="row.photo.src" alt="" class="size-10 flex-none rounded-[var(--r-sm)] bg-sunk object-cover" loading="lazy">
             <span class="min-w-0 flex-1 text-small">{{ $t('galleryRecord.activity.photo', { n: row.photo.n }) }}</span>
             <Button type="button" variant="ghost" @click="restore(row.id)">{{ $t('galleryRecord.activity.restore') }}</Button>

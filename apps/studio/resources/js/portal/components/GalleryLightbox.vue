@@ -328,19 +328,19 @@ function time(iso: string) {
     tabindex="-1"
     class="fixed inset-0 z-50 flex flex-col bg-background outline-none"
   >
-    <header class="flex items-center justify-between gap-5 px-8 py-5">
+    <header class="flex items-center justify-between gap-4 px-8 py-4">
       <button
         type="button"
-        class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small leading-none font-medium text-muted-foreground no-underline hover:text-foreground [&_svg]:size-3.5 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+        class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-3.5 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
         @click="open = null"
       >
         <svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
         {{ $t('gallery.backToGrid') }}
       </button>
-      <span class="text-[12.5px] leading-none font-normal tabular-nums text-muted-foreground">{{ $t('gallery.position', { at: at + 1, of: assets.length }) }}</span>
+      <span class="text-small  font-normal tabular-nums text-muted-foreground">{{ $t('gallery.position', { at: at + 1, of: assets.length }) }}</span>
       <button
         type="button"
-        class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small leading-none font-medium text-muted-foreground no-underline hover:text-foreground [&_svg]:size-3.5 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+        class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-3.5 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
         @click="open = null"
       >
         {{ $t('common.close') }}
@@ -351,10 +351,10 @@ function time(iso: string) {
     <div
       class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] grid-rows-[minmax(0,1fr)] gap-8 px-8 max-[860px]:grid-cols-[minmax(0,1fr)] max-[860px]:grid-rows-[minmax(0,1fr)_auto]"
     >
-      <!-- mt-5 is tokens.css .stage's own margin, which this stage never asked
+      <!-- mt-4 is tokens.css .stage's own margin, which this stage never asked
            for and has always had: two files spell the same name. -->
       <div
-        class="relative mt-5 grid min-h-0 touch-pan-y grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center [&>img]:col-start-1 [&>img]:row-start-1 [&>img]:block [&>img]:size-full [&>img]:object-contain"
+        class="relative mt-4 grid min-h-0 touch-pan-y grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center [&>img]:col-start-1 [&>img]:row-start-1 [&>img]:block [&>img]:size-full [&>img]:object-contain"
         @pointerdown="swipeStart"
         @pointerup="swipeEnd"
         @pointercancel="swipeFrom = null"
@@ -393,7 +393,7 @@ function time(iso: string) {
       <!-- At phone width this becomes a drawer under the picture: the
            actions stay in thumb reach without covering the photograph. -->
       <aside
-        class="flex min-h-0 flex-col gap-5 py-3.5 max-[860px]:max-h-[38svh] max-[860px]:border-t max-[860px]:border-border max-[860px]:pt-5"
+        class="flex min-h-0 flex-col gap-4 py-4 max-[860px]:max-h-[38svh] max-[860px]:border-t max-[860px]:border-border max-[860px]:pt-4"
       >
         <div class="flex flex-wrap items-start gap-8">
           <!-- A client sees their lists behind one button; a guest sees the
@@ -401,7 +401,7 @@ function time(iso: string) {
           <div v-if="offers.lists && lists?.length" ref="listsRoot" class="relative">
             <button
               type="button"
-              class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small leading-none font-medium no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+              class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
               :class="onLists.length ? 'text-action [&_svg]:fill-current' : 'text-muted-foreground [&_svg]:fill-none'"
               @click="listsOpen = !listsOpen"
             >
@@ -409,14 +409,14 @@ function time(iso: string) {
               {{ onLists.length ? $t('gallery.onLists', onLists.length) : $t('gallery.addToList') }}
             </button>
 
-            <div v-if="listsOpen" class="absolute top-7 left-0 z-5 w-[216px] rounded-md border border-line-hover bg-muted p-1.5">
-              <label v-for="list in lists" :key="list.id" class="flex cursor-pointer items-center gap-2.5 rounded-[var(--r-sm)] px-2.5 py-[9px] text-small leading-none font-medium text-foreground hover:bg-[rgba(255,255,255,.06)]">
+            <div v-if="listsOpen" class="absolute top-7 left-0 z-5 w-[216px] rounded-md border border-line-hover bg-muted p-2">
+              <label v-for="list in lists" :key="list.id" class="flex cursor-pointer items-center gap-2 rounded-[var(--r-sm)] px-2 py-2 text-small  font-semibold text-foreground hover:bg-[rgba(255,255,255,.06)]">
                 <Checkbox
                   :model-value="list.keys.includes(asset.key)"
                   @update:model-value="toggleList(list)"
                 />
                 {{ list.name ?? $t('gallery.heart') }}
-                <span class="ml-auto text-[11.5px] tabular-nums text-muted-foreground">{{ list.keys.length }}</span>
+                <span class="ml-auto text-small tabular-nums text-muted-foreground">{{ list.keys.length }}</span>
               </label>
             </div>
           </div>
@@ -424,7 +424,7 @@ function time(iso: string) {
           <button
             v-else-if="offers.lists"
             type="button"
-            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small leading-none font-medium no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:transition-transform [&_svg]:duration-200 motion-reduce:[&_svg]:transition-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:transition-transform [&_svg]:duration-200 motion-reduce:[&_svg]:transition-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
             :class="[isFavorite ? 'text-action [&_svg]:fill-current' : 'text-muted-foreground [&_svg]:fill-none', bursting && '[&_svg]:scale-125']"
             @click="toggleFavorite"
           >
@@ -432,7 +432,7 @@ function time(iso: string) {
             {{ isFavorite ? $t('gallery.unfavorite') : $t('gallery.favorite') }}
           </button>
 
-          <a v-if="offers.downloads" class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small leading-none font-medium text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]" :href="`${base}/download`">
+          <a v-if="offers.downloads" class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]" :href="`${base}/download`">
             <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
             {{ $t('gallery.download') }}
           </a>
@@ -440,7 +440,7 @@ function time(iso: string) {
           <button
             v-if="offers.hide"
             type="button"
-            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small leading-none font-medium text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
             @click="hide"
           >
             <svg viewBox="0 0 24 24"><path d="M4 4l16 16M10 6.2A9 9 0 0121 12a9 9 0 01-3 3.5M6.5 7.5A9 9 0 003 12c1.5 3.5 5 6 9 6 1.1 0 2.1-.2 3-.5" /></svg>
@@ -450,7 +450,7 @@ function time(iso: string) {
           <button
             v-if="offers.share"
             type="button"
-            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small leading-none font-medium text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
             @click="share"
           >
             <svg viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 13v7h14v-7" /></svg>
@@ -463,19 +463,19 @@ function time(iso: string) {
           tag="div"
           enter-active-class="transition-opacity duration-300 motion-reduce:transition-none"
           enter-from-class="opacity-0"
-          class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto"
+          class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto"
         >
           <div v-for="(comment, index) in forAsset" :key="`${comment.createdAt}-${index}`">
             <!-- tokens.css .who decides the face here too — gallery.css only lays the row out. -->
             <div
-              class="mb-1 flex items-baseline gap-2 pr-[18px] text-[13.5px] leading-[1.35] font-semibold tracking-[-0.015em] [&_b]:text-[12.5px] [&_b]:leading-none [&_span]:text-[11.5px] [&_span]:leading-none [&_span]:font-normal [&_span]:tabular-nums [&_span]:text-faint"
-              :class="comment.own ? '[&_b]:font-semibold [&_b]:text-foreground' : '[&_b]:font-medium [&_b]:text-muted-foreground!'"
+              class="mb-1 flex items-baseline gap-2 pr-4 text-small  font-semibold  [&_b]:text-small [&_b]: [&_span]:text-small [&_span]: [&_span]:font-normal [&_span]:tabular-nums [&_span]:text-faint"
+              :class="comment.own ? '[&_b]:font-semibold [&_b]:text-foreground' : '[&_b]:font-semibold [&_b]:text-muted-foreground!'"
             >
               <b>{{ comment.author }}</b><span>{{ time(comment.createdAt) }}</span>
             </div>
-            <p class="m-0 text-[13.5px] leading-[1.55] font-normal text-foreground">{{ comment.body }}</p>
+            <p class="m-0 text-small  font-normal text-foreground">{{ comment.body }}</p>
           </div>
-          <p v-if="!forAsset.length" key="empty" class="mt-[9px] text-[12.5px] leading-[1.55] font-normal text-muted-foreground">
+          <p v-if="!forAsset.length" key="empty" class="mt-2 text-small  font-normal text-muted-foreground">
             {{ $t('gallery.noComments') }}
           </p>
         </TransitionGroup>
@@ -496,7 +496,7 @@ function time(iso: string) {
 
     <nav
       ref="strip"
-      class="flex gap-1.5 overflow-x-auto px-8 py-5 [&_button]:size-16 [&_button]:flex-none [&_button]:cursor-pointer [&_button]:overflow-hidden [&_button]:rounded-[var(--r-sm)] [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:opacity-45 [&_img]:block [&_img]:size-full [&_img]:object-cover"
+      class="flex gap-2 overflow-x-auto px-8 py-4 [&_button]:size-16 [&_button]:flex-none [&_button]:cursor-pointer [&_button]:overflow-hidden [&_button]:rounded-[var(--r-sm)] [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:opacity-45 [&_img]:block [&_img]:size-full [&_img]:object-cover"
     >
       <button
         v-for="(thumb, index) in assets"

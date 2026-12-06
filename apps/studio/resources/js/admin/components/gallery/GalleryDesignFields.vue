@@ -32,7 +32,7 @@ function swatch(option: string) {
   return { background: COLOURS[one.colour]?.bg, color: COLOURS[one.colour]?.ink, fontFamily: FONTS[one.type]?.family }
 }
 
-const heading = 'text-small leading-none font-semibold text-ink-2'
+const heading = 'text-small  font-semibold text-ink-2'
 const tile = 'cursor-pointer rounded-md border bg-paper p-2 text-left text-small transition-colors'
 const on = 'border-ink'
 const off = 'border-border hover:border-line-hover'
@@ -62,7 +62,7 @@ const COVER_BOX: Record<string, string> = {
           type="button"
           @click="set('cover', option)"
         >
-          <span :class="['mb-1.5 h-9 w-full overflow-hidden rounded-[3px] bg-sunk-2', COVER_BOX[option]]">
+          <span :class="['mb-2 h-9 w-full overflow-hidden rounded-[3px] bg-sunk-2', COVER_BOX[option]]">
             <span :class="['bg-line-hover', option === 'rahmen' ? 'h-full w-full rounded-[3px]' : 'h-full w-full']" />
             <span v-if="option === 'geteilt'" class="m-auto h-0.5 w-4 bg-ink" />
           </span>
@@ -90,7 +90,7 @@ const COVER_BOX: Record<string, string> = {
           type="button"
           @click="emit('update:modelValue', withStyle(modelValue, option))"
         >
-          <span class="mb-1.5 grid h-9 place-items-center rounded-[3px] text-title leading-none" :style="swatch(option)">Aa</span>
+          <span class="mb-2 grid h-9 place-items-center rounded-[3px] text-title " :style="swatch(option)">Aa</span>
           {{ $t(`galleryDesign.style_${option}`) }}
         </button>
       </div>
@@ -127,7 +127,7 @@ const COVER_BOX: Record<string, string> = {
       </div>
     </section>
 
-    <section class="flex flex-col gap-3">
+    <section class="flex flex-col gap-2">
       <h3 :class="heading">{{ $t('galleryDesign.grid') }}</h3>
       <ChoiceGroup
         :label="$t('galleryDesign.size')"

@@ -571,6 +571,7 @@ email: string,
 role: string,
 mfaConfirmed: boolean,
 lastQuoteAction: string | null,
+textSize: string,
 };
 }
 namespace Documents {

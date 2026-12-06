@@ -46,7 +46,7 @@ const meta = {
     setup: () => ({ args }),
     template: `
       <AdminLayout v-bind="args">
-        <div class="p-10 text-[13px] text-ink-2">Bildschirm</div>
+        <div class="p-8 text-small text-ink-2">Bildschirm</div>
       </AdminLayout>
     `,
   }),

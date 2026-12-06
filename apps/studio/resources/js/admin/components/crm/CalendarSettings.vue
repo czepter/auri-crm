@@ -33,7 +33,7 @@ function saveWorkingDays() {
 <template>
   <form @submit.prevent="saveWorkingDays">
     <FormSection :title="$t('settings.workingDaysLabel')" :note="$t('settings.workingDaysHint')">
-      <div class="flex flex-wrap gap-x-5 gap-y-3">
+      <div class="flex flex-wrap gap-x-4 gap-y-2">
         <div v-for="day in weekdays" :key="day.value" class="flex items-center gap-2">
           <Checkbox
             :id="`wd-${day.value}`"
@@ -43,7 +43,7 @@ function saveWorkingDays() {
           <Label :for="`wd-${day.value}`">{{ $t(day.key) }}</Label>
         </div>
       </div>
-      <p v-if="workingDaysForm.errors.working_days" class="mt-2 text-small leading-[1.45] text-destructive">{{ workingDaysForm.errors.working_days }}</p>
+      <p v-if="workingDaysForm.errors.working_days" class="mt-2 text-small  text-destructive">{{ workingDaysForm.errors.working_days }}</p>
       <Button v-if="workingDaysForm.isDirty" class="mt-4" variant="default" type="submit" :disabled="workingDaysForm.processing">
         {{ $t('settings.numberingSave') }}
       </Button>

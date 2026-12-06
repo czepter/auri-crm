@@ -33,8 +33,8 @@ const profileRef = ref<InstanceType<typeof ProfileForm>>()
   <Dialog :open="open" @update:open="(value) => value || emit('cancel')">
     <DialogContent hide-close class="max-w-[560px]">
       <DialogHeader>
-        <span v-if="first" class="text-small leading-none font-semibold text-muted-foreground">{{ $t('gates.beforeInvoice') }}</span>
-        <DialogTitle :class="first && 'mt-3'">{{ $t('gates.invoiceDataTitle') }}</DialogTitle>
+        <span v-if="first" class="text-small  font-semibold text-muted-foreground">{{ $t('gates.beforeInvoice') }}</span>
+        <DialogTitle :class="first && 'mt-4'">{{ $t('gates.invoiceDataTitle') }}</DialogTitle>
         <DialogDescription>{{ missingLabels }}</DialogDescription>
       </DialogHeader>
 

@@ -63,8 +63,8 @@ watch(
 
 <template>
   <section class="flex min-w-0 flex-col">
-    <div class="flex flex-wrap items-center gap-2.5 border-b border-border pb-2.5 whitespace-nowrap">
-      <span class="mb-[5px] text-small leading-none font-semibold tracking-[0.09em] uppercase text-faint">{{ $t('quotes.preview') }}</span>
+    <div class="flex flex-wrap items-center gap-2 border-b border-border pb-2 whitespace-nowrap">
+      <span class="mb-1 text-small  font-semibold  uppercase text-faint">{{ $t('quotes.preview') }}</span>
 
       <ChoiceGroup
         :model-value="mode"
@@ -73,7 +73,7 @@ watch(
           ...(portal ? [{ value: 'portal', label: $t('quotes.previewPortal') }] : []),
           { value: 'mail', label: $t('invoicesCreate.previewMail') },
         ]"
-        class="ml-2.5"
+        class="ml-2"
         @update:model-value="(value) => (mode = value as Mode)"
       />
 
@@ -84,7 +84,7 @@ watch(
         class="ml-auto"
         @update:model-value="(value) => (fit = value === 'fit')"
       />
-      <span class="text-small leading-none" :class="[stale ? 'text-due' : 'text-faint', mode === 'pdf' ? 'ml-2.5' : 'ml-auto']">{{
+      <span class="text-small " :class="[stale ? 'text-due' : 'text-faint', mode === 'pdf' ? 'ml-2' : 'ml-auto']">{{
         stale ? $t('quotes.previewStale') : $t('quotes.previewFresh')
       }}</span>
     </div>
@@ -92,8 +92,8 @@ watch(
     <PaperSheet v-if="mode === 'pdf'" :html="html" :fit="fit" />
 
     <div v-else-if="mode === 'portal'" class="mt-6 flex-1 overflow-auto rounded-md border border-border bg-sunk p-4">
-      <div v-if="page" data-tokens data-theme="portal" class="rounded-[10px] bg-background text-body leading-[1.6] text-foreground">
-        <PortalWrap class="py-10">
+      <div v-if="page" data-tokens data-theme="portal" class="rounded-[10px] bg-background text-body  text-foreground">
+        <PortalWrap class="py-8">
           <InvoiceSheet :invoice="page" />
         </PortalWrap>
       </div>

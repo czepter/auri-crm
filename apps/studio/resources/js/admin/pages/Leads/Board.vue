@@ -274,7 +274,7 @@ const workflowAllowed = computed(() =>
                 <PageHead :title="$t('board.title')">
                     <ChoiceGroup
                         v-model="view"
-                        class="ml-3"
+                        class="ml-4"
                         :options="[
                             { value: 'liste', label: $t('board.viewList') },
                             { value: 'board', label: $t('board.viewBoard') },
@@ -312,18 +312,18 @@ const workflowAllowed = computed(() =>
                     <section
                         v-for="(column, index) in columns"
                         :key="column.stage"
-                        class="flex min-w-0 shrink-0 grow basis-[200px] snap-start max-[640px]:basis-[85vw] flex-col gap-2.5 rounded-[var(--r)]"
+                        class="flex min-w-0 shrink-0 grow basis-[200px] snap-start max-[640px]:basis-[85vw] flex-col gap-2 rounded-[var(--r)]"
                         :class="target === index && 'bg-[var(--accent-bg)]'"
                         @dragover="onDragOver($event, index, null)"
                         @drop.prevent="onDrop(index)"
                     >
-                        <header class="flex items-baseline gap-1.5 px-1 pt-1 pb-0.5">
+                        <header class="flex items-baseline gap-2 px-1 pt-1 pb-1">
                             <b
-                                class="text-[13.5px] leading-[1.2] font-semibold text-foreground"
+                                class="text-small  font-semibold text-foreground"
                                 >{{ column.label }}</b
                             >
                             <span
-                                class="ml-auto font-mono text-[12.5px] whitespace-nowrap tabular-nums text-ink-2"
+                                class="ml-auto font-mono text-small whitespace-nowrap tabular-nums text-ink-2"
                             >
                                 {{ column.cards.length
                                 }}<template v-if="column.total">
@@ -341,13 +341,13 @@ const workflowAllowed = computed(() =>
                         >
                             <div
                                 v-if="target === index && insertAt === row"
-                                class="-mx-1.5 h-0.5 rounded-[1px] bg-ring"
+                                class="-mx-2 h-0.5 rounded-[1px] bg-ring"
                             />
 
                             <ContextMenu>
                             <ContextMenuTrigger as-child>
                             <Link
-                                class="relative block cursor-grab surface-card p-3.5 text-inherit no-underline transition-[background,border-color] duration-[120ms] ease-out hover:border-line-hover hover:bg-accent"
+                                class="relative block cursor-grab surface-card p-4 text-inherit no-underline transition-[background,border-color] duration-[120ms] ease-out hover:border-line-hover hover:bg-accent"
                                 :class="
                                     moving?.id === card.id && 'cursor-grabbing'
                                 "
@@ -359,18 +359,18 @@ const workflowAllowed = computed(() =>
                                 @keydown="onKey($event, card, index)"
                             >
                                 <span
-                                    class="block text-ui leading-[1.3] tracking-[-0.014em]"
+                                    class="block text-body  "
                                     :class="
                                         DONE_STAGES.includes(column.stage) ||
                                         moving?.id === card.id
-                                            ? 'font-medium text-ink-2'
+                                            ? 'font-semibold text-ink-2'
                                             : 'font-semibold'
                                     "
                                 >
                                     {{ card.names }}
                                 </span>
                                 <span
-                                    class="mt-0.5 block text-small"
+                                    class="mt-1 block text-small"
                                     :class="
                                         moving?.id === card.id
                                             ? 'text-mark'
@@ -394,17 +394,17 @@ const workflowAllowed = computed(() =>
                      Auf beiden betroffenen Zeilen und ohne jemanden zu
                      nennen: wer kollidiert, ist die andere markierte
                      Zeile im selben Bild. -->
-                                <span class="mt-1.5 flex items-center gap-1.5">
+                                <span class="mt-2 flex items-center gap-2">
                                     <span
                                         class="size-1.5 flex-none rounded-full"
                                         :class="TYPE_DOT[card.typeKey] ?? 'bg-faint'"
                                     />
-                                    <span class="text-small leading-none text-muted-foreground">
+                                    <span class="text-small  text-muted-foreground">
                                         {{ card.type }}
                                     </span>
                                     <span
                                         v-if="card.conflicts.length"
-                                        class="ml-auto text-small leading-none text-destructive"
+                                        class="ml-auto text-small  text-destructive"
                                     >
                                         {{ $t("board.dateDoubled") }}
                                     </span>
@@ -415,10 +415,10 @@ const workflowAllowed = computed(() =>
                      liegt, sind die beiden Zahlen, nach denen die
                      naechste Karte ausgesucht wird. -->
                                 <span
-                                    class="mt-2.5 flex items-center gap-2.5"
+                                    class="mt-2 flex items-center gap-2"
                                 >
                                     <span
-                                        class="font-mono text-small leading-none font-medium tabular-nums"
+                                        class="font-mono text-small  font-semibold tabular-nums"
                                     >
                                         {{
                                             card.value === null
@@ -428,10 +428,10 @@ const workflowAllowed = computed(() =>
                                     </span>
                                     <span
                                         v-if="!DONE_STAGES.includes(column.stage)"
-                                        class="ml-auto inline-flex items-center bg-no-repeat bg-[length:11px_11px] text-small leading-none tabular-nums"
+                                        class="ml-auto inline-flex items-center bg-no-repeat bg-[length:11px_11px] text-small  tabular-nums"
                                         :class="
                                             card.stale
-                                                ? 'h-[19px] rounded-md whitespace-nowrap bg-due-bg pr-[7px] pl-[22px] bg-[position:7px_center] bg-icon-clock-due font-medium text-due'
+                                                ? 'h-[19px] rounded-md whitespace-nowrap bg-due-bg pr-2 pl-6 bg-[position:7px_center] bg-icon-clock-due font-semibold text-due'
                                                 : 'pl-4 bg-[position:left_center] bg-icon-clock text-ink-2'
                                         "
                                     >
@@ -465,8 +465,8 @@ const workflowAllowed = computed(() =>
                 <!-- List — grouped by who owes the next move, not by stage. A board
              shows where something stands, a table shows what is next. -->
                 <template v-else>
-                <div class="flex flex-wrap items-center gap-4 px-6 pt-4.5">
-                    <div ref="pillRow" class="flex flex-wrap gap-1.5 max-[640px]:w-full">
+                <div class="flex flex-wrap items-center gap-4 px-6 pt-4">
+                    <div ref="pillRow" class="flex flex-wrap gap-2 max-[640px]:w-full">
                         <ChoiceGroup
                             :model-value="stage ?? ''"
                             :options="[{ value: '', label: `${$t('project.filterAll')} ${total}` }, ...stageOptions]"
@@ -565,7 +565,7 @@ const workflowAllowed = computed(() =>
                                 }}</TableCell>
                                 <TableCell>
                                     <span
-                                        class="inline-flex items-baseline gap-[7px] text-small"
+                                        class="inline-flex items-baseline gap-2 text-small"
                                     >
                                         <s
                                             class="size-1.5 self-center rounded-full no-underline"
@@ -596,7 +596,7 @@ const workflowAllowed = computed(() =>
                                 <TableCell tone="muted" align="right">
                                     <span
                                         v-if="card.stale"
-                                        class="inline-flex items-center h-[19px] rounded-md whitespace-nowrap bg-due-bg bg-no-repeat bg-[length:11px_11px] bg-[position:7px_center] bg-icon-clock-due pr-[7px] pl-[22px] text-small font-medium tabular-nums text-due"
+                                        class="inline-flex items-center h-[19px] rounded-md whitespace-nowrap bg-due-bg bg-no-repeat bg-[length:11px_11px] bg-[position:7px_center] bg-icon-clock-due pr-2 pl-6 text-small font-semibold tabular-nums text-due"
                                     >
                                         {{ daysAgo(card.daysInStage) }}
                                     </span>

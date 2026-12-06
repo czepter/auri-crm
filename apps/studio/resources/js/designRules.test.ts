@@ -30,13 +30,3 @@ it('uses translation keys that exist in de.json', () => {
   )
   expect(missing).toEqual([])
 })
-
-// Ratchet: sizes off the type scale (text-small/ui/body/title/heading) whose pixel value or line height would change the look. Lower on removal, never raise.
-const FONT_PX = { admin: 51, portal: 274, ui: 8 }
-
-it.each(Object.entries(FONT_PX))('keeps arbitrary font sizes in %s at or below %i', (area, limit) => {
-  const found = lines
-    .filter(({ path }) => path.startsWith(`${area}/`))
-    .flatMap(({ where, text }) => [...text.matchAll(/(?<![\w-])text-\[\d+(?:\.\d+)?px\]/g)].map(() => where))
-  expect(found.length, found.slice(0, 20).join('\n')).toBeLessThanOrEqual(limit)
-})

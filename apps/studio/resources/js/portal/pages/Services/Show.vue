@@ -83,7 +83,7 @@ function submit() {
       </div>
 
       <section class="pt-12 max-w-[20ch]">
-        <h1 class="font-serif text-[clamp(38px,20px+2.4vw,56px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <h1 class="font-serif text-display  font-normal ">
           {{ service.name }}
         </h1>
       </section>
@@ -99,17 +99,17 @@ function submit() {
           <div v-if="suggestion?.note" class="mb-8 flex items-start gap-4 border-b border-border pb-8">
             <span
               v-if="suggestion.author"
-              class="grid h-10 w-10 flex-none place-items-center rounded-full bg-sunk font-serif text-[15px] leading-none text-muted-foreground"
+              class="grid h-10 w-10 flex-none place-items-center rounded-full bg-sunk font-serif text-body  text-muted-foreground"
             >
               {{ suggestion.author.slice(0, 1) }}
             </span>
             <div>
-              <p class="m-0 max-w-[48ch] text-body leading-[1.6]">{{ suggestion.note }}</p>
-              <span v-if="suggestion.author" class="mt-2 block text-[13px] text-muted-foreground">{{ suggestion.author }}</span>
+              <p class="m-0 max-w-[48ch] text-body ">{{ suggestion.note }}</p>
+              <span v-if="suggestion.author" class="mt-2 block text-small text-muted-foreground">{{ suggestion.author }}</span>
             </div>
           </div>
 
-          <p v-if="service.description" class="max-w-[54ch] text-[17px] leading-[1.55] text-muted-foreground">
+          <p v-if="service.description" class="max-w-[54ch] text-body  text-muted-foreground">
             {{ service.description }}
           </p>
 
@@ -119,7 +119,7 @@ function submit() {
               <p
                 v-for="(item, index) in included"
                 :key="index"
-                class="border-b border-border py-4 text-[15.5px]"
+                class="border-b border-border py-4 text-body"
               >
                 {{ [item.title, item.description].filter(Boolean).join(' · ') }}
               </p>
@@ -135,7 +135,7 @@ function submit() {
               <p
                 v-for="(item, index) in optional"
                 :key="index"
-                class="flex gap-4 border-b border-border py-4 text-[15.5px]"
+                class="flex gap-4 border-b border-border py-4 text-body"
               >
                 <span class="flex-1">{{ [item.title, item.description].filter(Boolean).join(' · ') }}</span>
                 <span class="flex-none tabular-nums text-muted-foreground">{{ $t('portal.addOnPrice', { price: formatEuros(gross(item.addOnPrice ?? 0)) }) }}</span>
@@ -149,8 +149,8 @@ function submit() {
           @submit.prevent="submit"
         >
           <PortalLabel class="mb-2">{{ $t('portal.totalTitle') }}</PortalLabel>
-          <span class="block text-[28px] leading-none font-semibold tracking-[-0.022em] tabular-nums">{{ price }}</span>
-          <span v-if="vatRate && service.price !== null" class="mt-[7px] block text-[13px] text-muted-foreground">
+          <span class="block text-heading  font-semibold  tabular-nums">{{ price }}</span>
+          <span v-if="vatRate && service.price !== null" class="mt-2 block text-small text-muted-foreground">
             {{ $t('portal.vatNote', { rate: formatPercent(vatRate) }) }}
           </span>
 
@@ -160,7 +160,7 @@ function submit() {
                  Vorgang. -->
             <PortalField v-if="service.requiresDate" :label="$t('portal.preferredDate')">
               <DatePicker v-model="form.date" />
-              <span v-if="form.errors.date" class="mt-[7px] block text-[12.5px] leading-[1.45] text-destructive">{{ form.errors.date }}</span>
+              <span v-if="form.errors.date" class="mt-2 block text-small  text-destructive">{{ form.errors.date }}</span>
             </PortalField>
 
             <PortalField v-if="service.requiresDate" :label="$t('portal.venueName')">

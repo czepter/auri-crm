@@ -96,7 +96,7 @@ function submit() {
       </DialogHeader>
 
       <DialogBody>
-        <div class="flex flex-col gap-1.5">
+        <div class="flex flex-col gap-2">
           <Label for="create-kind">{{ $t('templates.kindLabel') }}</Label>
           <Select :model-value="chosen" @update:model-value="(value) => (chosen = value as Kind)">
             <SelectTrigger id="create-kind"><SelectValue /></SelectTrigger>
@@ -112,13 +112,13 @@ function submit() {
           class="mt-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-6 gap-y-4"
           @submit.prevent="submit"
         >
-          <div class="col-span-full flex min-w-0 flex-col gap-1.5">
+          <div class="col-span-full flex min-w-0 flex-col gap-2">
             <Label for="create-title">{{ $t('taskTemplates.titleField') }}</Label>
             <Input id="create-title" v-model="task.title" type="text" maxlength="255" />
-            <p v-if="task.errors.title" class="text-small leading-[1.45] text-destructive">{{ task.errors.title }}</p>
+            <p v-if="task.errors.title" class="text-small  text-destructive">{{ task.errors.title }}</p>
           </div>
 
-          <div class="flex min-w-0 flex-col gap-1.5">
+          <div class="flex min-w-0 flex-col gap-2">
             <Label for="create-audience">{{ $t('taskTemplates.audienceField') }}</Label>
             <Select :model-value="task.audience" @update:model-value="(value) => (task.audience = String(value))">
               <SelectTrigger id="create-audience"><SelectValue /></SelectTrigger>
@@ -128,7 +128,7 @@ function submit() {
             </Select>
           </div>
 
-          <div class="flex min-w-0 flex-col gap-1.5">
+          <div class="flex min-w-0 flex-col gap-2">
             <Label for="create-kind-shoot">{{ $t('taskTemplates.shootKindField') }}</Label>
             <Input id="create-kind-shoot" v-model="task.shoot_kind" type="text" maxlength="255" list="create-shoot-kinds" :placeholder="$t('taskTemplates.shootKindAll')" />
             <datalist id="create-shoot-kinds">
@@ -136,13 +136,13 @@ function submit() {
             </datalist>
           </div>
 
-          <div class="flex min-w-0 flex-col gap-1.5">
+          <div class="flex min-w-0 flex-col gap-2">
             <Label for="create-offset">{{ $t('taskTemplates.dayOffsetField') }}</Label>
             <InputGroup>
               <InputGroupInput id="create-offset" v-model.number="task.day_offset" class="tabular-nums" type="number" />
               <InputGroupAddon align="inline-end">{{ $t('common.unitDays') }}</InputGroupAddon>
             </InputGroup>
-            <span class="text-small leading-[1.45] text-faint">{{ $t('taskTemplates.dayOffsetHint') }}</span>
+            <span class="text-small  text-faint">{{ $t('taskTemplates.dayOffsetHint') }}</span>
           </div>
         </form>
 
@@ -152,13 +152,13 @@ function submit() {
           class="mt-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-6 gap-y-4"
           @submit.prevent="submit"
         >
-          <div class="col-span-full flex min-w-0 flex-col gap-1.5">
+          <div class="col-span-full flex min-w-0 flex-col gap-2">
             <Label for="create-preset-name">{{ $t('galleryPresets.nameField') }}</Label>
             <Input id="create-preset-name" v-model="preset.name" type="text" />
-            <p v-if="preset.errors.name" class="text-small leading-[1.45] text-destructive">{{ preset.errors.name }}</p>
+            <p v-if="preset.errors.name" class="text-small  text-destructive">{{ preset.errors.name }}</p>
           </div>
 
-          <div class="flex min-w-0 flex-col gap-1.5">
+          <div class="flex min-w-0 flex-col gap-2">
             <Label for="create-preset-mode">{{ $t('galleryPresets.expiryField') }}</Label>
             <Select v-model="preset.expiry_mode">
               <SelectTrigger id="create-preset-mode"><SelectValue /></SelectTrigger>
@@ -168,7 +168,7 @@ function submit() {
             </Select>
           </div>
 
-          <div v-if="preset.expiry_mode === 'days'" class="flex min-w-0 flex-col gap-1.5">
+          <div v-if="preset.expiry_mode === 'days'" class="flex min-w-0 flex-col gap-2">
             <Label for="create-preset-days">{{ $t('gallerySettings.expiryLabel') }}</Label>
             <Input id="create-preset-days" v-model="preset.expiry_days" class="tabular-nums" type="number" min="1" />
           </div>

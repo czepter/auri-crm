@@ -127,7 +127,7 @@ const form = computed(() => (props.openThread === null || composing.value ? star
    once per list row and once over the conversation, and both read
    "Allgemein" when there is no booking to name — a valid state, not a
    missing value. */
-const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border-border bg-sunk px-2.5 py-[3px] text-[11.5px] leading-none font-medium text-muted-foreground'
+const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border-border bg-sunk px-2 py-1 text-small  font-semibold text-muted-foreground'
 </script>
 
 <template>
@@ -147,8 +147,8 @@ const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border
     />
 
     <PortalWrap class="flex min-h-0 flex-col pb-12 min-[980px]:pb-8" :class="subscreen && 'max-[979px]:pb-0'">
-      <section class="flex-none pt-10 pb-8" :class="subscreen && 'max-[979px]:hidden'">
-        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+      <section class="flex-none pt-8 pb-8" :class="subscreen && 'max-[979px]:hidden'">
+        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ $t('portal.messagesTitle') }}
         </h1>
       </section>
@@ -161,32 +161,32 @@ const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border
         :class="subscreen && 'max-[979px]:flex-1 max-[979px]:items-stretch'"
       >
         <aside class="flex min-h-0 flex-col" :class="subscreen && 'max-[979px]:hidden'">
-          <Button class="mb-5 w-full flex-none justify-center" variant="portal-ghost" type="button" @click="composing = true">
+          <Button class="mb-4 w-full flex-none justify-center" variant="portal-ghost" type="button" @click="composing = true">
             <svg class="fill-none stroke-current" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
             {{ $t('portal.messagesNew') }}
           </Button>
 
-          <!-- -mx-3/px-3 gives each row its 12px of hover bleed back inside a
+          <!-- -mx-4/px-3 gives each row its 12px of hover bleed back inside a
                scroller, which would otherwise turn it into sideways overflow. -->
-          <div class="-mx-3 min-h-0 flex-1 overflow-y-auto border-t border-border px-3 max-[979px]:overflow-visible">
+          <div class="-mx-4 min-h-0 flex-1 overflow-y-auto border-t border-border px-3 max-[979px]:overflow-visible">
             <Link
               v-for="row in threads"
               :key="row.id"
-              class="-mx-3 block rounded-[var(--r-sm)] border-b border-border px-3 py-4 text-inherit no-underline transition-colors duration-200 hover:bg-sunk"
+              class="-mx-4 block rounded-[var(--r-sm)] border-b border-border px-3 py-4 text-inherit no-underline transition-colors duration-200 hover:bg-sunk"
               :class="openThread?.id === row.id && !composing && (chosen ? 'bg-sunk' : 'min-[980px]:bg-sunk')"
               :href="`/nachrichten?unterhaltung=${row.id}`"
               preserve-scroll
               @click="composing = false"
             >
-              <span class="flex items-baseline gap-3">
+              <span class="flex items-baseline gap-2">
                 <i v-if="row.waiting" class="size-[7px] flex-none translate-y-[-1px] self-center rounded-full bg-action" />
                 <b
-                  class="flex-1 text-[14.5px] leading-[1.35] tracking-[-0.008em]"
-                  :class="row.waiting ? 'font-semibold' : 'font-medium text-muted-foreground'"
+                  class="flex-1 text-body  "
+                  :class="row.waiting ? 'font-semibold' : 'font-semibold text-muted-foreground'"
                 >{{ row.subject }}</b>
-                <span class="text-[12px] whitespace-nowrap tabular-nums text-muted-foreground">{{ dayDate(row.lastAt) }}</span>
+                <span class="text-small whitespace-nowrap tabular-nums text-muted-foreground">{{ dayDate(row.lastAt) }}</span>
               </span>
-              <span v-if="row.snippet" class="mt-[5px] line-clamp-1 block text-[13px] text-muted-foreground">{{ row.snippet }}</span>
+              <span v-if="row.snippet" class="mt-1 line-clamp-1 block text-small text-muted-foreground">{{ row.snippet }}</span>
               <span :class="[REF, openThread?.id === row.id && !composing && 'bg-background']">
                 {{ row.reference ?? $t('portal.messagesNoBooking') }}
               </span>
@@ -203,8 +203,8 @@ const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border
           :class="!subscreen && 'max-[979px]:hidden'"
         >
           <template v-if="openThread && !composing">
-            <div class="flex-none border-b border-border px-6 py-5 max-[979px]:hidden">
-              <h2 class="m-0 font-serif text-[22px] leading-[1.25] font-normal tracking-[-0.01em]">{{ openThread.subject }}</h2>
+            <div class="flex-none border-b border-border px-6 py-4 max-[979px]:hidden">
+              <h2 class="m-0 font-serif text-title  font-normal ">{{ openThread.subject }}</h2>
               <span :class="REF">{{ openReference ?? $t('portal.messagesNoBooking') }}</span>
             </div>
 
@@ -221,9 +221,9 @@ const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border
                   class="max-w-[78%] max-[979px]:max-w-[85%]"
                   :class="!message.fromStaff && 'justify-self-end text-right'"
                 >
-                  <div class="mb-1.5 text-[12px] tabular-nums text-muted-foreground">{{ message.fromStaff ? (studioName ?? message.author) : message.author }} · {{ longDateTime(message.sentAt) }}</div>
+                  <div class="mb-2 text-small tabular-nums text-muted-foreground">{{ message.fromStaff ? (studioName ?? message.author) : message.author }} · {{ longDateTime(message.sentAt) }}</div>
                   <div
-                    class="rounded-md px-6 py-4 text-left text-[14.5px] leading-[1.6] whitespace-pre-wrap"
+                    class="rounded-md px-6 py-4 text-left text-body  whitespace-pre-wrap"
                     :class="message.fromStaff ? 'rounded-tl-[4px] bg-sunk' : 'rounded-tr-[4px] bg-foreground text-background'"
                   >
                     {{ message.body }}
@@ -250,22 +250,22 @@ const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border
                reads as a step still to come. -->
           <form
             class="mt-auto flex-none border-t border-border bg-background first:border-t-0"
-            :class="[openThread && !composing ? 'px-6 py-5' : 'p-6 max-[979px]:mt-0', 'max-[979px]:px-0']"
+            :class="[openThread && !composing ? 'px-6 py-4' : 'p-6 max-[979px]:mt-0', 'max-[979px]:px-0']"
             @submit.prevent="send"
           >
             <template v-if="!openThread || composing">
               <Input
                 v-model="started.subject"
-                class="mb-3.5 rounded-[var(--r-sm)] border-input px-[13px] py-[11px] text-[14.5px] leading-[1.5]"
+                class="mb-4 rounded-[var(--r-sm)] border-input px-3 py-3 text-body "
                 type="text"
                 :placeholder="$t('portal.messagesSubjectPlaceholder')"
               />
-              <p v-if="started.errors.subject" class="mb-3.5 text-[12.5px] leading-[1.45] text-destructive">{{ started.errors.subject }}</p>
+              <p v-if="started.errors.subject" class="mb-4 text-small  text-destructive">{{ started.errors.subject }}</p>
 
               <!-- Optional, never required. A client writing out of a booking
                    arrives with it preselected; everyone else sends "Allgemein"
                    and the studio files it later. -->
-              <label v-if="bookings.length" class="mb-3.5 flex items-center gap-2.5 text-[13px] text-muted-foreground">
+              <label v-if="bookings.length" class="mb-4 flex items-center gap-2 text-small text-muted-foreground">
                 {{ $t('portal.messagesAbout') }}
                 <Select v-model="projectOption">
                   <SelectTrigger><SelectValue :placeholder="$t('portal.messagesNoBooking')" /></SelectTrigger>
@@ -282,7 +282,7 @@ const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border
             <div class="relative">
               <Textarea
                 v-model="form.body"
-                class="max-h-[40vh] min-h-12 resize-none rounded-[20px] border-input py-[13px] pr-14 pl-4 text-[14.5px] leading-[1.5] field-sizing-content"
+                class="max-h-[40vh] min-h-12 resize-none rounded-[20px] border-input py-3 pr-12 pl-4 text-body  field-sizing-content"
                 :placeholder="$t('portal.messagesBodyPlaceholder')"
               />
               <!-- The mark carries the whole button, so it carries the name
@@ -298,7 +298,7 @@ const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border
                 <svg class="fill-none stroke-current" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
               </Button>
             </div>
-            <p v-if="form.errors.body" class="mt-2 text-[12.5px] leading-[1.45] text-destructive">{{ form.errors.body }}</p>
+            <p v-if="form.errors.body" class="mt-2 text-small  text-destructive">{{ form.errors.body }}</p>
           </form>
         </div>
       </div>
@@ -306,6 +306,6 @@ const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border
 
     <!-- A conversation holds the viewport below 980px; the studio's address
          under a pinned composer would be a second bottom edge. -->
-    <PortalFooter class="min-[980px]:pt-5 min-[980px]:pb-5" :class="subscreen && 'max-[979px]:hidden'" />
+    <PortalFooter class="min-[980px]:pt-4 min-[980px]:pb-4" :class="subscreen && 'max-[979px]:hidden'" />
   </PortalShell>
 </template>

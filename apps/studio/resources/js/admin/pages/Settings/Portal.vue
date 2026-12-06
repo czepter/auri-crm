@@ -105,8 +105,8 @@ const width = computed(() => {
 
       <template #preview>
             <aside class="sticky top-6 w-[420px] flex-none max-[1440px]:hidden">
-              <div class="mb-2.5 flex flex-wrap items-center gap-2">
-                <span class="mr-auto text-small leading-none font-semibold text-faint">{{ $t('settings.previewPortal') }}</span>
+              <div class="mb-2 flex flex-wrap items-center gap-2">
+                <span class="mr-auto text-small  font-semibold text-faint">{{ $t('settings.previewPortal') }}</span>
                 <ChoiceGroup v-model="register" :label="$t('settings.clientRegister')" :options="registerOptions" />
                 <ChoiceGroup v-model="state" :options="stateOptions" />
                 <ChoiceGroup v-model="device" icon :options="deviceOptions">

@@ -83,7 +83,7 @@ function submit() {
         >
           <Field v-slot="{ id }" wide :label="$t('project.taskTitle')" :error="form.errors.title">
             <Input :id="id" v-model="form.title" type="text" required />
-            <Chip v-if="parsedDue" class="mt-1.5">{{ dayWithWeekday(parsedDue) }}</Chip>
+            <Chip v-if="parsedDue" class="mt-2">{{ dayWithWeekday(parsedDue) }}</Chip>
           </Field>
 
           <Field v-slot="{ id }" wide :label="$t('tasks.description')" :error="form.errors.description">

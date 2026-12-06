@@ -104,10 +104,10 @@ function phaseState(phase: Phase) {
 
     <PortalWrap class="pb-[var(--band)]">
       <section class="pt-[var(--band)]">
-        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-[clamp(38px,14.3px+6.08vw,86px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ contact.name }}
         </h1>
-        <p class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-6 max-w-[52ch] text-[17px] leading-[1.55] text-muted-foreground">
+        <p class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-6 max-w-[52ch] text-body  text-muted-foreground">
           {{ welcomeText || $t(`portal.welcome.${welcomeState}`) }}
         </p>
       </section>
@@ -167,7 +167,7 @@ function phaseState(phase: Phase) {
                 variant="portal-filter"
                 @click="filter = 'all'"
               >
-                {{ $t('portal.filterAll') }}<span class="ml-[5px] tabular-nums opacity-55">{{ bookings.length }}</span>
+                {{ $t('portal.filterAll') }}<span class="ml-1 tabular-nums opacity-55">{{ bookings.length }}</span>
               </Button>
               <Button
                 v-for="phase in (['open', 'upcoming', 'delivered'] as Phase[])"
@@ -178,16 +178,16 @@ function phaseState(phase: Phase) {
                 variant="portal-filter"
                 @click="filter = phase"
               >
-                {{ $t(`portal.phase.${phase}`) }}<span class="ml-[5px] tabular-nums opacity-55">{{ phaseCounts[phase] }}</span>
+                {{ $t(`portal.phase.${phase}`) }}<span class="ml-1 tabular-nums opacity-55">{{ phaseCounts[phase] }}</span>
               </Button>
             </div>
 
             <template v-for="[year, rows] in years" :key="year">
-              <div class="flex items-baseline gap-4 pt-8 pb-3 text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">
+              <div class="flex items-baseline gap-4 pt-8 pb-3 text-small  font-semibold  uppercase text-muted-foreground">
                 <span>{{ year === 'offen' ? $t('portal.dateOpen') : year }}</span>
                 <Button
                   v-if="rows.length > ROLLUP_FROM"
-                  class="py-0 text-[11px] font-semibold tracking-[0.17em] uppercase"
+                  class="py-0 text-small font-semibold  uppercase"
                   type="button"
                   variant="ghost"
                   @click="opened[year] = !opened[year]"
@@ -213,18 +213,18 @@ function phaseState(phase: Phase) {
                   />
                   <span
                     v-else
-                    class="grid h-[78px] w-[116px] place-items-center rounded-[10px] border border-border bg-sunk font-serif text-[26px] leading-none tracking-[-0.02em] text-muted-foreground max-[700px]:h-[62px] max-[700px]:w-[86px] max-[700px]:text-[19px]"
+                    class="grid h-[78px] w-[116px] place-items-center rounded-[10px] border border-border bg-sunk font-serif text-title   text-muted-foreground max-[700px]:h-[62px] max-[700px]:w-[86px] max-[700px]:text-title"
                   >{{ booking.date ? dayMonth(booking.date) : '—' }}</span>
 
                   <span class="min-w-0">
-                    <span class="mb-1.5 block text-[10.5px] leading-none font-semibold tracking-[0.15em] uppercase text-muted-foreground">{{ booking.type }}</span>
-                    <span class="block font-serif text-[22px] leading-[1.25] tracking-[-0.01em]">{{ booking.name }}</span>
-                    <span class="mt-[5px] block text-[13.5px] tabular-nums text-muted-foreground">
+                    <span class="mb-2 block text-small  font-semibold  uppercase text-muted-foreground">{{ booking.type }}</span>
+                    <span class="block font-serif text-title  ">{{ booking.name }}</span>
+                    <span class="mt-1 block text-small tabular-nums text-muted-foreground">
                       {{ [booking.date ? dayDate(booking.date) : $t('portal.dateOpen'), booking.venue].filter(Boolean).join(' · ') }}
                     </span>
                   </span>
 
-                  <span class="inline-flex items-center gap-2 text-[12.5px] whitespace-nowrap text-muted-foreground max-[700px]:col-start-2 max-[700px]:mt-1.5">
+                  <span class="inline-flex items-center gap-2 text-small whitespace-nowrap text-muted-foreground max-[700px]:col-start-2 max-[700px]:mt-2">
                     <PortalDot :state="phaseState(booking.phase)" />
                     {{ $t(`portal.phase.${booking.phase}`) }}
                     <PortalChip v-if="booking.openAmount">{{ $t('portal.paymentsOpen', { amount: formatEuros(booking.openAmount) }) }}</PortalChip>
@@ -256,8 +256,8 @@ function phaseState(phase: Phase) {
                   />
                   <span v-else class="block h-[152px]" />
                 </span>
-                <b class="mt-3 block font-serif text-[19px] leading-[1.25] font-normal tracking-[-0.01em]">{{ gallery.title }}</b>
-                <span class="block text-[13px] tabular-nums text-muted-foreground">
+                <b class="mt-4 block font-serif text-title  font-normal ">{{ gallery.title }}</b>
+                <span class="block text-small tabular-nums text-muted-foreground">
                   {{ $t('portal.imageCount', gallery.count) }}
                   <template v-if="gallery.expiresAt">
                     · {{ $t('gallery.onlineUntil', { date: dayDate(gallery.expiresAt) }) }}

@@ -190,7 +190,7 @@ function day(iso: string | null) {
        Zustand, rechts der eine, an dem gerade gearbeitet wird. Unter 900px
        legt sich die linke hin — drei Spalten nebeneinander gibt es dort
        nicht mehr. -->
-  <div class="flex min-w-0 flex-1 gap-5 max-[900px]:flex-col">
+  <div class="flex min-w-0 flex-1 gap-4 max-[900px]:flex-col">
     <nav class="flex w-[184px] flex-none flex-col gap-px max-[900px]:w-full max-[900px]:flex-row max-[900px]:overflow-x-auto">
       <Link
         v-for="name in SECTIONS"
@@ -202,7 +202,7 @@ function day(iso: string | null) {
         {{ $t(`galleryRecord.settingsNav.${name}`) }}
         <span
           v-if="pill[name] !== null"
-          class="ml-auto rounded-[var(--r-sm)] px-1.5 py-[2px] text-[9.5px] leading-[1.5] font-semibold"
+          class="ml-auto rounded-[var(--r-sm)] px-2 py-1 text-small  font-semibold"
           :class="pill[name] ? 'bg-ok-bg text-ok' : 'bg-sunk-2 text-faint'"
         >{{ pill[name] ? $t('galleryPresets.on') : $t('galleryPresets.off') }}</span>
       </Link>
@@ -212,26 +212,26 @@ function day(iso: string | null) {
   <template v-if="settingsSection === 'zugang'">
     <GalleryAccess :gallery="gallery" :siblings="siblings" />
 
-    <div v-if="gallery.isExternal" class="mt-5 flex max-w-[440px] flex-col gap-4">
-      <div class="flex flex-col gap-1.5">
+    <div v-if="gallery.isExternal" class="mt-4 flex max-w-[440px] flex-col gap-4">
+      <div class="flex flex-col gap-2">
         <Label for="gallery-url">{{ $t('galleries.urlField') }}</Label>
         <Input id="gallery-url" v-model="external.external_url" type="url" @blur="saveExternal" />
-        <p v-if="external.errors.external_url" class="text-[11.5px] leading-[1.45] text-destructive">{{ external.errors.external_url }}</p>
+        <p v-if="external.errors.external_url" class="text-small  text-destructive">{{ external.errors.external_url }}</p>
       </div>
-      <div class="flex flex-col gap-1.5">
+      <div class="flex flex-col gap-2">
         <Label for="gallery-password">{{ $t('galleries.passwordField') }}</Label>
         <Input id="gallery-password" v-model="external.external_password" type="text" @blur="saveExternal" />
       </div>
-      <div class="flex flex-col gap-1.5">
+      <div class="flex flex-col gap-2">
         <Label for="gallery-info">{{ $t('galleries.infoField') }}</Label>
         <Textarea id="gallery-info" v-model="external.info" rows="3" @blur="saveExternal" />
       </div>
     </div>
 
-    <div class="my-5 flex items-start gap-[26px]">
+    <div class="my-4 flex items-start gap-6">
       <div v-if="gallery.eventDate" class="flex min-w-0 flex-col gap-2">
         <div class="text-small text-ink-2">{{ $t('galleryRecord.eventDate') }}</div>
-        <div class="mt-[5px] text-body leading-[1.2] font-medium tracking-[-0.02em] tabular-nums">{{ day(gallery.eventDate) }}</div>
+        <div class="mt-1 text-body  font-semibold  tabular-nums">{{ day(gallery.eventDate) }}</div>
       </div>
 
       <div class="flex min-w-0 flex-col gap-2">
@@ -245,8 +245,8 @@ function day(iso: string | null) {
         <DatePicker :model-value="general.expires_at" class="w-[150px]" @blur="saveExpiryOnBlur" />
       </div>
 
-      <div class="flex min-w-0 flex-col gap-2 self-end pb-1.5">
-        <div class="flex items-center gap-2.5">
+      <div class="flex min-w-0 flex-col gap-2 self-end pb-2">
+        <div class="flex items-center gap-2">
           <Switch id="sw-reminder" :model-value="reminder.expiry_reminder" @update:model-value="setReminder" />
           <Label variant="inline" for="sw-reminder">{{ $t('galleryRecord.expiryReminder') }}</Label>
         </div>
@@ -262,10 +262,10 @@ function day(iso: string | null) {
           <InputGroupInput :id="SLUG_FIELD" v-model="general.slug" type="text" maxlength="60" :aria-label="$t('galleryRecord.slugLabel')" @blur="saveGeneral" />
           <CopyButton :value="addressPrefixText + general.slug" variant="ghost" class="flex-none px-3" />
         </InputGroup>
-        <p v-if="general.errors.slug" class="mt-2 text-small leading-[1.45] text-destructive">{{ general.errors.slug }}</p>
+        <p v-if="general.errors.slug" class="mt-2 text-small  text-destructive">{{ general.errors.slug }}</p>
         <!-- The one fact nobody could derive from a text field: there is no
              slug history, so a link already in an inbox stops resolving. -->
-        <p class="mt-2 text-small leading-[1.45] text-faint">{{ $t('galleryRecord.slugHint') }}</p>
+        <p class="mt-2 text-small  text-faint">{{ $t('galleryRecord.slugHint') }}</p>
       </GalleryFold>
 
       <GalleryFold v-if="!gallery.isExternal" :label="$t('galleryRecord.category')" :value="categoryName" :error="!!category.errors.project_type_id">
@@ -276,12 +276,12 @@ function day(iso: string | null) {
             <SelectItem v-for="type in gallery.categories" :key="type.id" :value="type.id">{{ type.name }}</SelectItem>
           </SelectContent>
         </Select>
-        <p v-if="category.errors.project_type_id" class="mt-2 text-small leading-[1.45] text-destructive">{{ category.errors.project_type_id }}</p>
+        <p v-if="category.errors.project_type_id" class="mt-2 text-small  text-destructive">{{ category.errors.project_type_id }}</p>
       </GalleryFold>
 
       <template v-if="!gallery.isExternal">
         <GalleryFold :label="$t('galleryRecord.home')" :value="onOff(home.listed_on_home)" :error="!!home.errors.listed_on_home">
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2">
             <Checkbox id="cb-home-listed" v-model="home.listed_on_home" @update:model-value="saveHome" />
             <Label variant="inline" for="cb-home-listed">{{ $t('galleryRecord.listedOnHome') }}</Label>
             <template v-if="home.listed_on_home">
@@ -296,15 +296,15 @@ function day(iso: string | null) {
               <Chip v-else tone="success">{{ $t('galleryRecord.homeListed') }}</Chip>
             </template>
           </div>
-          <p v-if="home.errors.listed_on_home" class="mt-2 text-small leading-[1.45] text-destructive">{{ home.errors.listed_on_home }}</p>
+          <p v-if="home.errors.listed_on_home" class="mt-2 text-small  text-destructive">{{ home.errors.listed_on_home }}</p>
         </GalleryFold>
 
         <GalleryFold :label="$t('galleryRecord.homePinned')" :value="onOff(home.home_pinned)" :error="!!home.errors.home_pinned">
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2">
             <Checkbox id="cb-home-pinned" v-model="home.home_pinned" :disabled="!home.listed_on_home" @update:model-value="saveHome" />
             <Label variant="inline" for="cb-home-pinned">{{ $t('galleryRecord.homePinned') }}</Label>
           </div>
-          <p v-if="home.errors.home_pinned" class="mt-2 text-small leading-[1.45] text-destructive">{{ home.errors.home_pinned }}</p>
+          <p v-if="home.errors.home_pinned" class="mt-2 text-small  text-destructive">{{ home.errors.home_pinned }}</p>
         </GalleryFold>
       </template>
 

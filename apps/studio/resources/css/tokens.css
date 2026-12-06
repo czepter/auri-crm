@@ -32,7 +32,7 @@
   --late:#B3261E;       --late-bg:#FCF0EF;
 
   /* one spacing scale, used everywhere */
-  --s1:4px; --s2:6px; --s3:10px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
 
   --r:8px;          /* cards, buttons, nav items */
   --r-sm:5px;       /* count chips */
@@ -51,8 +51,6 @@
      the body face at display size, tight enough not to look like the same
      text merely enlarged. */
   --font-display:'Hanken Grotesk', system-ui, sans-serif;
-  --display-tracking:-.03em;
-  --display-leading:.98;
 }
 
 /* portal — same bones, more air. The theme is a spacing scale and a radius,
@@ -68,8 +66,6 @@
    white — set, of all things, on the smallest text in the product. Size
    carries the hierarchy here: 11px caps against 86px serif.
 
-   --s8 has no counterpart in the admin. A tool is read at a desk and wants
-   density; this surface is read once a year and wants a page.
 
    --page is the measure every screen picks. Nothing on this surface sets a
    width of its own. */
@@ -87,22 +83,19 @@
   --accent:#1C6870;
   --accent-bg:#E7F1F2;
 
-  --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
-  --s8:72px;
-
   --r:14px;
   --r-sm:9px;
   --r-pill:999px;
 
   --page:1180px;
-  --band:72px;
+  --band:48px;
 }
 
 /* The step between one section of a portal screen and the next. 72px is the
    measure a page read at arm's length wants; on a 390px screen it puts two
    rows on the first viewport and the third below the fold. */
 @media (max-width:700px) {
-  [data-theme="portal"] { --band:40px; }
+  [data-theme="portal"] { --band:32px; }
 }
 
 /* gallery — chrome recedes, photographs carry the page. Ported from
@@ -130,7 +123,6 @@
      inherited. It is nested inside [data-theme="portal"] — the portal serves
      the client's own gallery — and would otherwise follow the portal's scale
      wherever that goes next. */
-  --s3:14px; --s4:20px; --s5:32px; --s6:44px; --s7:64px;
   --r:10px;
 }
 
@@ -140,7 +132,7 @@ body {
   margin:0;
   background:var(--bg);
   color:var(--ink);
-  font:400 var(--text-ui)/1.45 var(--font);
+  font:400 var(--text-body)/var(--text-body--line-height) var(--font);
   -webkit-font-smoothing:antialiased;
 }
 
@@ -157,9 +149,9 @@ svg:not(:where([data-tokens] svg)) { flex:none; stroke:currentColor; stroke-widt
 
 /* ---------- shell ---------- */
 
-.brand { font:700 var(--text-title)/1 var(--font); letter-spacing:-.035em; padding:0 var(--s3) var(--s5); color:var(--ink); text-decoration:none; }
-.nav { display:flex; align-items:center; gap:var(--s3); padding:9px var(--s3); border-radius:7px;
-       font:400 var(--text-ui)/1 var(--font); color:var(--muted); text-decoration:none; transition:background .12s ease-out; }
+.brand { font:600 var(--text-title)/var(--text-title--line-height) var(--font); padding:0 var(--s3) var(--s5); color:var(--ink); text-decoration:none; }
+.nav { display:flex; align-items:center; gap:var(--s3); padding:8px var(--s3); border-radius:7px;
+       font:400 var(--text-body)/var(--text-body--line-height) var(--font); color:var(--muted); text-decoration:none; transition:background .12s ease-out; }
 .nav:hover { background:var(--hover); }
 .nav.on { color:var(--ink); font-weight:600; }
 .nav svg { width:17px; height:17px; opacity:.75; }
@@ -167,7 +159,7 @@ svg:not(:where([data-tokens] svg)) { flex:none; stroke:currentColor; stroke-widt
 .nav .ct { margin-left:auto; font-size:var(--text-small); color:var(--faint); }
 
 .hrow { display:flex; align-items:center; gap:var(--s4); }
-h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); letter-spacing:-.04em; margin:0; }
+h1:not(:where([data-tokens] h1)) { font:600 var(--text-heading)/var(--text-heading--line-height) var(--font); margin:0; }
 
 /* ---------- controls ---------- */
 
@@ -178,7 +170,7 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
    .formfoot) select on [data-slot="button"] instead. */
 
 .tabs { display:flex; gap:var(--s5); margin:var(--s4) 0 var(--s5); }
-.tabs a { font:400 var(--text-small)/1 var(--font); color:var(--muted); text-decoration:none; }
+.tabs a { font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); text-decoration:none; }
 .tabs a.on { color:var(--ink); font-weight:600; }
 
 /* ---------- board ---------- */
@@ -195,10 +187,10 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
 
 /* column header: three pieces separated by alignment, not punctuation */
 .ch { display:flex; align-items:center; padding:0 var(--s3); margin-bottom:var(--s3); }
-.ch b { font:600 var(--text-small)/1 var(--font); letter-spacing:.02em; text-transform:uppercase; }
-.ch .n { margin-left:var(--s2); min-width:17px; padding:3px 0; border-radius:var(--r-sm); background:var(--hover);
-         font:500 var(--text-small)/1 var(--font); color:var(--muted); text-align:center; }
-.ch .sum { margin-left:auto; font:500 var(--text-small)/1 var(--font); color:var(--faint); font-variant-numeric:tabular-nums; }
+.ch b { font:600 var(--text-small)/var(--text-small--line-height) var(--font); text-transform:uppercase; }
+.ch .n { margin-left:var(--s2); min-width:17px; padding:4px 0; border-radius:var(--r-sm); background:var(--hover);
+         font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); text-align:center; }
+.ch .sum { margin-left:auto; font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--faint); font-variant-numeric:tabular-nums; }
 
 /* ---------- lead card ---------- */
 
@@ -207,36 +199,36 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
         transition:background .12s ease-out, border-color .12s ease-out; }
 .card:hover { background:var(--hover); border-color:var(--line-hover); }
 
-.kick { font:600 var(--text-small)/1 var(--font); letter-spacing:.09em; text-transform:uppercase; color:var(--faint); margin-bottom:5px; }
+.kick { font:600 var(--text-small)/var(--text-small--line-height) var(--font); text-transform:uppercase; color:var(--faint); margin-bottom:4px; }
 /* margin:0 is the app's own addition: the mockup's .who is a div, but a card's
    name is the heading of that card, and an h3 arrives with UA margins. */
-.who { font:600 var(--text-ui)/1.35 var(--font); letter-spacing:-.015em; padding-right:18px; margin:0; }
+.who { font:600 var(--text-body)/var(--text-body--line-height) var(--font); padding-right:16px; margin:0; }
 
-.meta { display:flex; flex-direction:column; gap:3px; margin-top:var(--s2); }
-.meta span { display:inline-flex; align-items:center; font:400 var(--text-small)/1.35 var(--font); color:var(--muted);
-             background-repeat:no-repeat; background-position:0 center; background-size:13px 13px; padding-left:19px; }
+.meta { display:flex; flex-direction:column; gap:4px; margin-top:var(--s2); }
+.meta span { display:inline-flex; align-items:center; font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted);
+             background-repeat:no-repeat; background-position:0 center; background-size:13px 13px; padding-left:16px; }
 .meta .d { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A39B96' stroke-width='2' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M8 3v4M16 3v4M3 10h18'/%3E%3C/svg%3E"); }
 .meta .v { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A39B96' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 1116 0z'/%3E%3Ccircle cx='12' cy='10' r='3'/%3E%3C/svg%3E"); }
 .meta .q { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A39B96' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11V4h7l10 10-7 7L3 11z'/%3E%3Ccircle cx='7.5' cy='7.5' r='1.3'/%3E%3C/svg%3E"); }
 
 .foot { display:flex; align-items:center; gap:var(--s3); margin-top:var(--s3); }
-.val { font:600 var(--text-small)/1 var(--font); letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
-.age { display:inline-flex; align-items:center; font:400 var(--text-small)/1 var(--font); color:var(--faint);
+.val { font:600 var(--text-small)/var(--text-small--line-height) var(--font); letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.age { display:inline-flex; align-items:center; font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--faint);
        background-repeat:no-repeat; background-position:0 center; background-size:12px 12px; padding-left:16px;
        background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ABA49F' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E"); }
-.age.warn { color:var(--late); font-weight:500;
+.age.warn { color:var(--late); font-weight: 600;
        background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B3261E' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E"); }
 
 /* the only border in the system: it keeps overlapping faces legible */
 .stack { margin-left:auto; display:flex; }
 .stack img, .stack .av { width:22px; height:22px; border-radius:50%; border:2px solid var(--bg); margin-left:-8px;
              object-fit:cover; background:var(--hover); }
-.stack .av { display:flex; align-items:center; justify-content:center; font:600 9px/1 var(--font); color:var(--muted); }
+.stack .av { display:flex; align-items:center; justify-content:center; font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); }
 .stack img:first-child, .stack .av:first-child { margin-left:0; }
 .card:hover .stack img, .card:hover .stack .av { border-color:var(--hover); }
 
-.flag { display:flex; align-items:center; margin-top:var(--s2); padding:7px 9px 7px 28px; border-radius:7px;
-        background:var(--late-bg); font:500 var(--text-small)/1.3 var(--font); color:var(--late);
+.flag { display:flex; align-items:center; margin-top:var(--s2); padding:8px 8px 8px 24px; border-radius:7px;
+        background:var(--late-bg); font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--late);
         background-repeat:no-repeat; background-position:9px center; background-size:13px 13px;
         background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B3261E' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z'/%3E%3C/svg%3E"); }
 
@@ -249,8 +241,8 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
 
 /* ---------- dashboard (screen 1) ---------- */
 
-.dsub { font:400 var(--text-small)/1 var(--font); color:var(--muted); margin-top:var(--s1); }
-.dlab { font:600 var(--text-small)/1 var(--font); letter-spacing:.02em; text-transform:uppercase; color:var(--faint); margin-bottom:var(--s3); }
+.dsub { font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); margin-top:var(--s1); }
+.dlab { font:600 var(--text-small)/var(--text-small--line-height) var(--font); text-transform:uppercase; color:var(--faint); margin-bottom:var(--s3); }
 .dsec { margin-top:var(--s6); }
 .dsec:first-of-type { margin-top:var(--s5); }
 
@@ -258,10 +250,10 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
 .card.hero { padding:var(--s4); max-width:560px; }
 .card.hero .kick { font-size:var(--text-small); }
 .card.hero .who { font-size:var(--text-title); }
-.card.hero .meta span { font-size:var(--text-ui); }
+.card.hero .meta span { font-size:var(--text-body); }
 
 .qrow { display:flex; align-items:baseline; gap:var(--s3); margin-top:var(--s3); padding:0 var(--s3);
-        font:400 var(--text-small)/1.4 var(--font); color:var(--muted); }
+        font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); }
 .qrow b { color:var(--ink); font-weight:600; }
 
 .dgrid { display:grid; grid-template-columns:3fr 2fr; gap:var(--s6); margin-top:var(--s6); }
@@ -273,10 +265,10 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
         border-top:1px solid var(--line); transition:background .12s ease-out; }
 .trow:first-child { border-top:none; }
 .trow:hover { background:var(--hover); }
-.trow .tfile { font:500 var(--text-small)/1.3 var(--font); color:var(--ink); }
-.trow .treason { font:400 var(--text-small)/1.3 var(--font); color:var(--muted); }
-.trow .tretry { margin-left:auto; font:500 var(--text-small)/1 var(--font); color:var(--faint); }
-.trow .tclient { font:600 var(--text-small)/1.3 var(--font); flex:1; min-width:0; }
+.trow .tfile { font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--ink); }
+.trow .treason { font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); }
+.trow .tretry { margin-left:auto; font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--faint); }
+.trow .tclient { font:600 var(--text-small)/var(--text-small--line-height) var(--font); flex:1; min-width:0; }
 
 /* ---------- project detail (screen 4) ---------- */
 
@@ -287,13 +279,13 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
 /* The pipeline is forward-only. This states the current position and offers
    the transitions that advance it — nothing else. */
 .stage { display:flex; align-items:center; gap:var(--s3); margin:var(--s4) 0 0; }
-.stage .now { display:inline-flex; align-items:center; gap:7px; padding:6px 11px; border-radius:var(--r-sm);
-              background:var(--ok-bg); color:var(--ok); font:600 var(--text-small)/1 var(--font); }
+.stage .now { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:var(--r-sm);
+              background:var(--ok-bg); color:var(--ok); font:600 var(--text-small)/var(--text-small--line-height) var(--font); }
 .stage .now .dot { width:7px; height:7px; border-radius:50%; background:var(--ok); flex:none; }
 .stage .now.late { background:var(--late-bg); color:var(--late); }
 .stage .now.late .dot { background:var(--late); }
-.stage .next { font:400 var(--text-small)/1 var(--font); color:var(--faint); }
-.stage .adv { font:500 var(--text-small)/1 var(--font); color:var(--muted); text-decoration:none; }
+.stage .next { font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--faint); }
+.stage .adv { font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); text-decoration:none; }
 .stage .adv:hover { color:var(--ink); }
 
 /* overview is self-sufficient: narrative left, facts right. Tabs hold depth only. */
@@ -301,13 +293,13 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
 .stackcol { display:flex; flex-direction:column; gap:var(--s5); }
 
 /* a block's footer link into its tab — the drill-down affordance */
-.blkfoot { margin-top:var(--s4); font:500 var(--text-small)/1 var(--font); color:var(--muted); text-decoration:none; display:inline-block; }
+.blkfoot { margin-top:var(--s4); font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); text-decoration:none; display:inline-block; }
 .blkfoot:hover { color:var(--ink); }
 .card.static .blkfoot { display:block; }
 
 /* ---------- shoot list: one row per shooting occasion ---------- */
-.chip { font:500 var(--text-small)/1.5 var(--font);
-        padding:3px 8px; border-radius:var(--r-sm); flex:none; }
+.chip { font:600 var(--text-small)/var(--text-small--line-height) var(--font);
+        padding:4px 8px; border-radius:var(--r-sm); flex:none; }
 .chip.done { background:var(--ok-bg); color:var(--ok); }
 .chip.now  { background:var(--due-bg); color:var(--due); }
 .chip.next { background:var(--hover); color:var(--muted); }
@@ -318,12 +310,12 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
 .srow.open { border-color:#E0D6CF; background:#FDFAF8; }
 .srow.cancelled .sname, .srow.cancelled .sdate { color:var(--faint); }
 .stop { display:flex; align-items:center; gap:var(--s3); }
-.sdate { font:600 var(--text-small)/1.2 var(--font); font-variant-numeric:tabular-nums; width:54px; flex:none; }
-.sdate em { display:block; font:400 var(--text-small)/1.3 var(--font); color:var(--faint); font-style:normal; margin-top:2px; }
-.sname { flex:1; min-width:0; font:600 var(--text-small)/1.3 var(--font); letter-spacing:-.01em; }
-.sname span { display:block; font:400 var(--text-small)/1.35 var(--font); color:var(--muted); font-weight:400;
-              letter-spacing:0; margin-top:2px; }
-.sname .prim { display:inline-block; margin-left:6px; font:600 9px/1.5 var(--font); letter-spacing:.08em;
+.sdate { font:600 var(--text-small)/var(--text-small--line-height) var(--font); font-variant-numeric:tabular-nums; width:54px; flex:none; }
+.sdate em { display:block; font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--faint); font-style:normal; margin-top:4px; }
+.sname { flex:1; min-width:0; font:600 var(--text-small)/var(--text-small--line-height) var(--font); }
+.sname span { display:block; font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); font-weight:400;
+              letter-spacing:0; margin-top:4px; }
+.sname .prim { display:inline-block; margin-left:8px; font:600 var(--text-small)/var(--text-small--line-height) var(--font);
                text-transform:uppercase; color:var(--ink); vertical-align:1px; }
 .srow .stack { margin-left:0; }
 .srow.open .stack img, .srow.open .stack .av { border-color:#FDFAF8; }
@@ -338,11 +330,11 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
    admin-extra.css because the portal's own Impressum uses it too, and
    tokens.css is the layer both bundles import. */
 .tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s3); }
-.fact { background:var(--hover); border-radius:var(--r); padding:14px var(--s4) var(--s4); }
-.fact .l { font:600 9.5px/1 var(--font); letter-spacing:.11em; text-transform:uppercase; color:var(--faint); }
-.fact .v { font:500 var(--text-body)/1.2 var(--font); letter-spacing:-.02em; margin-top:9px;
+.fact { background:var(--hover); border-radius:var(--r); padding:16px var(--s4) var(--s4); }
+.fact .l { font:600 var(--text-small)/var(--text-small--line-height) var(--font); text-transform:uppercase; color:var(--faint); }
+.fact .v { font:600 var(--text-body)/var(--text-body--line-height) var(--font); letter-spacing:-.02em; margin-top:8px;
            font-variant-numeric:tabular-nums; }
-.fact .s { font:400 var(--text-small)/1.3 var(--font); color:var(--muted); margin-top:var(--s1);
+.fact .s { font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); margin-top:var(--s1);
            font-variant-numeric:tabular-nums; }
 /* a delta or a count inside a value is a good number, not an action — --ok, not the accent */
 .fact i { font-style:normal; color:var(--ok); font-weight:600; }
@@ -359,7 +351,7 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
 
 /* the Aufgaben list. */
 .tlist { display:flex; flex-direction:column; gap:var(--s4); }
-.taskrow { display:flex; align-items:center; gap:var(--s3); font:400 var(--text-small)/1.3 var(--font); }
+.taskrow { display:flex; align-items:center; gap:var(--s3); font:400 var(--text-small)/var(--text-small--line-height) var(--font); }
 .ttext { flex:1; min-width:0; color:var(--ink); }
 .tdate { color:var(--faint); font-size:var(--text-small); flex:none; font-variant-numeric:tabular-nums; }
 
@@ -367,11 +359,10 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
    now that M-03 gives it a data source. Both previews stay compressed into the
    Übersicht tab rather than built as full tab panels — see the mockup's own comment. */
 .paylist { display:flex; flex-direction:column; gap:var(--s4); }
-.payrow { display:flex; align-items:center; gap:var(--s3); font:400 var(--text-small)/1.3 var(--font); }
-.payname { flex:1; min-width:0; color:var(--ink); font-weight:500; }
+.payrow { display:flex; align-items:center; gap:var(--s3); font:400 var(--text-small)/var(--text-small--line-height) var(--font); }
+.payname { flex:1; min-width:0; color:var(--ink); font-weight: 600; }
 .payrow .val { flex:none; min-width:58px; text-align:right; }
-.paystatus { flex:none; padding:3px 8px; border-radius:var(--r-sm); font:600 var(--text-small)/1.5 var(--font);
-             letter-spacing:.04em; text-transform:uppercase; }
+.paystatus { flex:none; padding:4px 8px; border-radius:var(--r-sm); font:600 var(--text-small)/var(--text-small--line-height) var(--font); text-transform:uppercase; }
 .paystatus.paid { background:var(--ok-bg); color:var(--ok); }
 .paystatus.due  { background:var(--due-bg); color:var(--due); }
 .paystatus.late { background:var(--late-bg); color:var(--late); }
@@ -380,8 +371,7 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
 /* Task.audience is a real field (vision §3.3) — this badge renders it. It never
    stands in for InternalNote, which stays a separate model with no
    portal-facing route at all. */
-.taudience { flex:none; padding:3px 8px; border-radius:var(--r-sm); font:600 var(--text-small)/1.5 var(--font);
-             letter-spacing:.04em; text-transform:uppercase; }
+.taudience { flex:none; padding:4px 8px; border-radius:var(--r-sm); font:600 var(--text-small)/var(--text-small--line-height) var(--font); text-transform:uppercase; }
 .taudience.client   { background:transparent; border:1px solid var(--line-hover); color:var(--muted); }
 .taudience.internal { background:var(--hover); color:var(--muted); }
 
@@ -389,15 +379,15 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
 .plist { display:flex; flex-direction:column; gap:var(--s4); }
 .prow { display:flex; align-items:center; gap:var(--s3); }
 .pavatar { width:32px; height:32px; border-radius:50%; object-fit:cover; background:var(--hover); flex:none;
-           display:flex; align-items:center; justify-content:center; font:600 var(--text-small)/1 var(--font); color:var(--muted); }
+           display:flex; align-items:center; justify-content:center; font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); }
 .pinfo { flex:1; min-width:0; }
 /* display:block is the app's own addition: the mockup writes these as divs,
    and the rows that use spans would otherwise run the name into the address. */
-.pname { display:block; font:600 var(--text-small)/1.3 var(--font); }
-.psub { display:block; font:400 var(--text-small)/1.3 var(--font); color:var(--muted); margin-top:1px; }
+.pname { display:block; font:600 var(--text-small)/var(--text-small--line-height) var(--font); }
+.psub { display:block; font:400 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); margin-top:4px; }
 .proles { display:flex; gap:4px; flex:none; }
-.role { display:inline-flex; align-items:center; padding:3px 8px; border-radius:var(--r-sm); background:var(--hover);
-        font:500 var(--text-small)/1.4 var(--font); color:var(--muted); white-space:nowrap; }
+.role { display:inline-flex; align-items:center; padding:4px 8px; border-radius:var(--r-sm); background:var(--hover);
+        font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--muted); white-space:nowrap; }
 
 /* .galcover only — the gallery feature itself (.gal, .galrow, .galname, ...)
    has no built screen yet, so the rest of the mockup's gallery-rail block
@@ -406,7 +396,7 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
    mockup itself borrows it for. */
 .galcover { width:40px; height:40px; flex:none; border-radius:6px; object-fit:cover; background:var(--hover); }
 .galcover.empty { display:flex; align-items:center; justify-content:center; text-align:center;
-                  font:600 8.5px/1.2 var(--font); color:var(--faint); letter-spacing:.02em; padding:4px; }
+                  font:600 var(--text-small)/var(--text-small--line-height) var(--font); color:var(--faint); padding:4px; }
 
 /* ------------------------------------------------------------------
    #234: four pairs, chosen per studio and set on the surface root.
@@ -426,8 +416,6 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
   --font-display:'Fraunces', Georgia, serif;
   /* Fraunces sets wide and tall: less tracking to take back, and a leading
      that does not let the ascenders touch. */
-  --display-tracking:-.014em;
-  --display-leading:1.02;
 }
 
 [data-font="cormorant"] {
@@ -435,14 +423,10 @@ h1:not(:where([data-tokens] h1)) { font:700 var(--text-heading)/1 var(--font); l
   --font-display:'Cormorant Garamond', Georgia, serif;
   /* A fine old-style at display size needs tightening, and it carries its
      own generous leading already. */
-  --display-tracking:-.028em;
-  --display-leading:1;
 }
 
 [data-font="grotesk"] {
   --font:'IBM Plex Sans', system-ui, sans-serif;
   --font-display:'Space Grotesk', system-ui, sans-serif;
   /* A technical grotesque has no ascender problem and reads tight. */
-  --display-tracking:-.03em;
-  --display-leading:.98;
 }

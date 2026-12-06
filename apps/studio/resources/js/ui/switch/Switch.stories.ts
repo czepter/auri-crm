@@ -51,11 +51,11 @@ export const AlleZustaende: Story = {
       ] as const,
     }),
     template: `
-      <div style="display: flex; flex-direction: column; gap: 12px;">
+      <div style="display: flex; flex-direction: column; gap: 8px;">
         <div v-for="z in zeilen" :key="z.key" class="cbrow">
           <Switch :model-value="z.value" :disabled="z.disabled" />
           <Label variant="inline">{{ $t('contacts.portalKey.' + z.key) }}</Label>
-          <code style="font-size: 11px; color: var(--muted);">{{ z.name }}</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">{{ z.name }}</code>
         </div>
       </div>
     `,

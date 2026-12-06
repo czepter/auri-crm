@@ -29,7 +29,7 @@ const groups = computed(() =>
     <ProjectShell :header="header" active="overview">
       <template #rail><div /></template>
       <section v-for="group in groups" :key="group.key" class="mb-2">
-        <h2 class="m-0 border-b border-rule pt-6 pb-2 text-[16px] font-semibold">{{ group.key }}</h2>
+        <h2 class="m-0 border-b border-rule pt-6 pb-2 text-body font-semibold">{{ group.key }}</h2>
         <div v-for="entry in group.items" :key="entry.key" class="border-b border-rule py-2">
           <b class="block font-semibold">{{ entry.count > 1 ? $t('project.historyCount', { body: entry.body, count: entry.count }) : entry.body }}</b>
           <span v-if="byline(entry.author)" class="text-small text-ink-2">{{ byline(entry.author) }}</span>

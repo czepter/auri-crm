@@ -46,17 +46,17 @@ export const AlleZustaende: Story = {
     }),
     template: `
       <div style="display: flex; flex-wrap: wrap; gap: 16px;">
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 260px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 260px;">
           <DatePicker v-model="leer" />
-          <code style="font-size: 11px; color: var(--muted);">leer</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">leer</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 260px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 260px;">
           <DatePicker v-model="gefuellt" />
-          <code style="font-size: 11px; color: var(--muted);">default</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">default</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 260px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 260px;">
           <DatePicker v-model="deaktiviert" disabled />
-          <code style="font-size: 11px; color: var(--muted);">disabled</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">disabled</code>
         </div>
       </div>
     `,

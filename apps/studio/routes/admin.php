@@ -343,6 +343,7 @@ Route::middleware('audience:staff')->group(function () {
             ->can('viewAny', Contact::class)
             ->name('carddav.regenerate');
         Route::patch('/profil', [ProfileController::class, 'update'])->name('profile.update');
+        Route::patch('/profil/textgroesse', [ProfileController::class, 'updateTextSize'])->name('profile.text-size');
         Route::post('/profil/passkeys/optionen', [PasskeyController::class, 'options']);
         Route::post('/profil/passkeys', [PasskeyController::class, 'store']);
         Route::delete('/profil/passkeys/{passkey}', [PasskeyController::class, 'destroy']);

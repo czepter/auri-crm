@@ -97,31 +97,31 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
   <PortalShell>
     <PortalHeader :switcher="{ label: project.name, toAll: showSwitcher }" />
 
-    <PortalWrap class="pb-40">
+    <PortalWrap class="pb-12">
       <section class="pt-[var(--band)]">
         <PortalBack :href="`/projekte/${project.id}`" />
-        <p class="animate-rise motion-reduce:animate-none mb-4 text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">{{ project.name }}</p>
-        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <p class="animate-rise motion-reduce:animate-none mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ project.name }}</p>
+        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ $t('portal.paymentsTitle') }}
         </h1>
         <PortalChip v-if="plan.openTotal <= 0" tone="success" class="mt-4">{{ $t('portal.paymentsPaid') }}</PortalChip>
         <dl class="animate-rise [animation-delay:230ms] motion-reduce:animate-none m-0 mt-6 grid max-w-[480px] grid-cols-3 gap-x-6 tabular-nums">
           <div>
-            <dt class="text-[13px] text-muted-foreground">{{ $t('portal.paymentsTotal') }}</dt>
-            <dd class="m-0 text-[17px]">{{ formatEuros(plan.total) }}</dd>
+            <dt class="text-small text-muted-foreground">{{ $t('portal.paymentsTotal') }}</dt>
+            <dd class="m-0 text-body">{{ formatEuros(plan.total) }}</dd>
           </div>
           <div>
-            <dt class="text-[13px] text-muted-foreground">{{ $t('portal.paymentsPaid') }}</dt>
-            <dd class="m-0 text-[17px]">{{ formatEuros(plan.total - plan.openTotal) }}</dd>
+            <dt class="text-small text-muted-foreground">{{ $t('portal.paymentsPaid') }}</dt>
+            <dd class="m-0 text-body">{{ formatEuros(plan.total - plan.openTotal) }}</dd>
           </div>
           <div>
-            <dt class="text-[13px] text-muted-foreground">{{ $t('portal.paymentsOpenLabel') }}</dt>
-            <dd class="m-0 text-[17px]">{{ formatEuros(plan.openTotal) }}</dd>
+            <dt class="text-small text-muted-foreground">{{ $t('portal.paymentsOpenLabel') }}</dt>
+            <dd class="m-0 text-body">{{ formatEuros(plan.openTotal) }}</dd>
           </div>
         </dl>
       </section>
 
-        <p v-if="paymentStatus" class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-8 max-w-[880px] rounded-md bg-sunk p-6 text-[15px]">
+        <p v-if="paymentStatus" class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-8 max-w-[880px] rounded-md bg-sunk p-6 text-body">
           {{ paymentStatus === 'success' ? $t('portal.payNowSuccess') : $t('portal.payNowCancelled') }}
         </p>
 
@@ -133,16 +133,16 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
             <div
               v-for="installment in plan.installments"
               :key="installment.id"
-              class="border-b border-border py-5"
+              class="border-b border-border py-4"
             >
               <div class="flex items-baseline justify-between gap-4">
-                <span class="font-serif text-[22px] leading-[1.25] tracking-[-0.01em]">{{ installment.label }}</span>
+                <span class="font-serif text-title  ">{{ installment.label }}</span>
                 <span
-                  class="text-[15px] leading-none font-semibold tabular-nums whitespace-nowrap"
+                  class="text-body  font-semibold tabular-nums whitespace-nowrap"
                   :class="['paid', 'cancelled'].includes(installment.status) && 'text-muted-foreground'"
                 >{{ formatEuros(installment.amount) }}</span>
               </div>
-              <p class="mt-1.5 flex items-center gap-2 text-[13.5px] text-muted-foreground">
+              <p class="mt-2 flex items-center gap-2 text-small text-muted-foreground">
                 <PortalDot :state="['paid', 'cancelled'].includes(installment.status) ? 'done' : installment.isLate ? 'late' : soon(installment) ? 'due' : 'open'" />
                 {{ ['paid', 'cancelled'].includes(installment.status)
                   ? [installment.statusLabel, installment.cancelledOn && dayDate(installment.cancelledOn)].filter(Boolean).join(' · ')
@@ -152,7 +152,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
               <p
                 v-for="note in installment.creditNotes"
                 :key="note.id"
-                class="mt-1.5 flex items-baseline justify-between gap-4 text-[13.5px] text-muted-foreground tabular-nums"
+                class="mt-2 flex items-baseline justify-between gap-4 text-small text-muted-foreground tabular-nums"
               >
                 <span>{{ $t('portal.creditNote', { number: note.number }) }} · {{ dayDate(note.issuedOn) }}</span>
                 <span>−{{ formatEuros(note.amount) }}</span>
@@ -180,12 +180,12 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                   </Button>
                   <dl class="m-0 grid gap-y-4 rounded-md bg-sunk p-4" :class="soon(installment) && 'mt-4'">
                     <div v-if="bankDetails.accountHolder">
-                      <dt class="text-[13px] text-muted-foreground">{{ $t('portal.transferAccountHolder') }}</dt>
-                      <dd class="m-0 text-[15px]">{{ bankDetails.accountHolder }}</dd>
+                      <dt class="text-small text-muted-foreground">{{ $t('portal.transferAccountHolder') }}</dt>
+                      <dd class="m-0 text-body">{{ bankDetails.accountHolder }}</dd>
                     </div>
                     <div>
-                      <dt class="text-[13px] text-muted-foreground">{{ $t('portal.transferIban') }}</dt>
-                      <dd class="m-0 flex items-center justify-between gap-3 text-[15px] tabular-nums">
+                      <dt class="text-small text-muted-foreground">{{ $t('portal.transferIban') }}</dt>
+                      <dd class="m-0 flex items-center justify-between gap-2 text-body tabular-nums">
                         {{ iban }}
                         <Button type="button" variant="portal-chip" @click="copy(`iban-${installment.id}`, iban)">
                           {{ copied === `iban-${installment.id}` ? $t('gallery.copied') : $t('gallery.copy') }}
@@ -193,8 +193,8 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                       </dd>
                     </div>
                     <div v-if="bankDetails.bic">
-                      <dt class="text-[13px] text-muted-foreground">{{ $t('portal.transferBic') }}</dt>
-                      <dd class="m-0 flex items-center justify-between gap-3 text-[15px] tabular-nums">
+                      <dt class="text-small text-muted-foreground">{{ $t('portal.transferBic') }}</dt>
+                      <dd class="m-0 flex items-center justify-between gap-2 text-body tabular-nums">
                         {{ bankDetails.bic }}
                         <Button type="button" variant="portal-chip" @click="copy('bic', bankDetails.bic)">
                           {{ copied === 'bic' ? $t('gallery.copied') : $t('gallery.copy') }}
@@ -202,8 +202,8 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                       </dd>
                     </div>
                     <div>
-                      <dt class="text-[13px] text-muted-foreground">{{ $t('portal.transferReference') }}</dt>
-                      <dd class="m-0 flex items-center justify-between gap-3 text-[15px] tabular-nums">
+                      <dt class="text-small text-muted-foreground">{{ $t('portal.transferReference') }}</dt>
+                      <dd class="m-0 flex items-center justify-between gap-2 text-body tabular-nums">
                         {{ referenceFor(installment) }}
                         <Button
                           type="button"
@@ -222,7 +222,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                    Nummer — vorher gibt es keine Rechnung zu zeigen. -->
               <Link
                 v-if="installment.invoiceNumber !== null"
-                class="mt-2 inline-flex min-h-11 items-center text-[13.5px] whitespace-nowrap text-foreground underline underline-offset-4 decoration-border hover:decoration-foreground"
+                class="mt-2 inline-flex min-h-11 items-center text-small whitespace-nowrap text-foreground underline underline-offset-4 decoration-border hover:decoration-foreground"
                 :href="`/projekte/${project.id}/zahlungen/${installment.invoiceId}`"
               >{{ installment.invoiceNumber }}</Link>
             </div>
@@ -234,17 +234,17 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
              to which account and under which reference). Bank details are
              optional in settings, and half a transfer block — labels with
              nothing behind them — is worse than none. -->
-        <section v-if="bankDetails.iban && stripeEnabled" id="ueberweisen" class="scroll-mt-24 animate-rise [animation-delay:320ms] motion-reduce:animate-none mt-12">
+        <section v-if="bankDetails.iban && stripeEnabled" id="ueberweisen" class="scroll-mt-12 animate-rise [animation-delay:320ms] motion-reduce:animate-none mt-12">
           <div :class="BAND">
             <PortalLabel class="mb-6">{{ $t('portal.transferTitle') }}</PortalLabel>
-            <dl class="m-0 grid max-w-[560px] gap-y-5">
+            <dl class="m-0 grid max-w-[560px] gap-y-4">
               <div v-if="bankDetails.accountHolder">
-                <dt class="text-[13px] text-muted-foreground">{{ $t('portal.transferAccountHolder') }}</dt>
-                <dd class="m-0 text-[15px]">{{ bankDetails.accountHolder }}</dd>
+                <dt class="text-small text-muted-foreground">{{ $t('portal.transferAccountHolder') }}</dt>
+                <dd class="m-0 text-body">{{ bankDetails.accountHolder }}</dd>
               </div>
               <div>
-                <dt class="text-[13px] text-muted-foreground">{{ $t('portal.transferIban') }}</dt>
-                <dd class="m-0 flex items-center justify-between gap-4 text-[15px] tabular-nums">
+                <dt class="text-small text-muted-foreground">{{ $t('portal.transferIban') }}</dt>
+                <dd class="m-0 flex items-center justify-between gap-4 text-body tabular-nums">
                   {{ iban }}
                   <Button type="button" variant="portal-chip" @click="copy('iban', iban)">
                     {{ copied === 'iban' ? $t('gallery.copied') : $t('gallery.copy') }}
@@ -252,8 +252,8 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                 </dd>
               </div>
               <div v-if="bankDetails.bic">
-                <dt class="text-[13px] text-muted-foreground">{{ $t('portal.transferBic') }}</dt>
-                <dd class="m-0 flex items-center justify-between gap-4 text-[15px] tabular-nums">
+                <dt class="text-small text-muted-foreground">{{ $t('portal.transferBic') }}</dt>
+                <dd class="m-0 flex items-center justify-between gap-4 text-body tabular-nums">
                   {{ bankDetails.bic }}
                   <Button type="button" variant="portal-chip" @click="copy('bic', bankDetails.bic)">
                     {{ copied === 'bic' ? $t('gallery.copied') : $t('gallery.copy') }}
@@ -262,8 +262,8 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
               </div>
 
               <div v-for="installment in openInstallments" :key="installment.id">
-                <dt class="text-[13px] text-muted-foreground">{{ $t('portal.transferReference') }}</dt>
-                <dd class="m-0 flex items-center justify-between gap-4 text-[15px] tabular-nums">
+                <dt class="text-small text-muted-foreground">{{ $t('portal.transferReference') }}</dt>
+                <dd class="m-0 flex items-center justify-between gap-4 text-body tabular-nums">
                   {{ referenceFor(installment) }}
                   <Button type="button" variant="portal-chip" @click="copy(installment.id, referenceFor(installment))">
                     {{ copied === installment.id ? $t('gallery.copied') : $t('gallery.copy') }}

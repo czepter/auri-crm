@@ -60,23 +60,23 @@ export const AlleVarianten: Story = {
       portal: ['portal', 'portal-ghost', 'portal-chip', 'portal-nav', 'portal-filter'] as const,
     }),
     template: `
-      <div style="display: flex; flex-direction: column; gap: 28px;">
-        <section style="display: flex; flex-direction: column; gap: 12px;">
-          <h3 style="margin: 0; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--faint);">Admin</h3>
+      <div style="display: flex; flex-direction: column; gap: 24px;">
+        <section style="display: flex; flex-direction: column; gap: 8px;">
+          <h3 style="margin: 0; font-size: var(--text-small); font-weight: 600; text-transform: uppercase; color: var(--faint);">Admin</h3>
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px;">
-            <div v-for="name in admin" :key="name" style="display: flex; flex-direction: column; gap: 6px;">
+            <div v-for="name in admin" :key="name" style="display: flex; flex-direction: column; gap: 8px;">
               <Button :variant="name">Angebot schreiben</Button>
-              <code style="font-size: 11px; color: var(--muted);">{{ name }}</code>
+              <code style="font-size: var(--text-small); color: var(--muted);">{{ name }}</code>
             </div>
           </div>
         </section>
 
-        <section style="display: flex; flex-direction: column; gap: 12px;">
-          <h3 style="margin: 0; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--faint);">Portal</h3>
+        <section style="display: flex; flex-direction: column; gap: 8px;">
+          <h3 style="margin: 0; font-size: var(--text-small); font-weight: 600; text-transform: uppercase; color: var(--faint);">Portal</h3>
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px;">
-            <div v-for="name in portal" :key="name" style="display: flex; flex-direction: column; gap: 6px;">
+            <div v-for="name in portal" :key="name" style="display: flex; flex-direction: column; gap: 8px;">
               <Button :variant="name">Galerie öffnen</Button>
-              <code style="font-size: 11px; color: var(--muted);">{{ name }}</code>
+              <code style="font-size: var(--text-small); color: var(--muted);">{{ name }}</code>
             </div>
           </div>
         </section>

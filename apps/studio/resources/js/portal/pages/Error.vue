@@ -37,14 +37,14 @@ const title = computed(() => {
   <PortalShell>
     <PortalHeader />
 
-    <PortalWrap class="flex items-center py-24">
+    <PortalWrap class="flex items-center py-12">
       <div class="animate-rise motion-reduce:animate-none w-full max-w-[620px]">
-        <p class="mb-4 font-serif text-[26px] leading-none text-muted-foreground tabular-nums">{{ status }}</p>
-        <h1 class="font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <p class="mb-4 font-serif text-title  text-muted-foreground tabular-nums">{{ status }}</p>
+        <h1 class="font-serif text-display  font-normal ">
           {{ $t(title) }}
         </h1>
 
-        <Button class="mt-10" as="a" variant="portal" href="/">
+        <Button class="mt-8" as="a" variant="portal" href="/">
           {{ $t(bookingKey('toBooking')) }}
           <svg class="fill-none stroke-current" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
         </Button>

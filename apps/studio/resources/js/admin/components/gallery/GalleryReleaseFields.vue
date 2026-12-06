@@ -60,7 +60,7 @@ function setPermission(audience: Audience, action: Action, on: boolean | 'indete
 </script>
 
 <template>
-  <div v-if="parts.includes('view')" class="mb-6 flex max-w-[440px] flex-col gap-2.5">
+  <div v-if="parts.includes('view')" class="mb-6 flex max-w-[440px] flex-col gap-2">
     <ChoiceGroup
       :model-value="modelValue.view_mode"
       :label="$t('galleryRecord.view')"
@@ -78,14 +78,14 @@ function setPermission(audience: Audience, action: Action, on: boolean | 'indete
     />
   </div>
 
-  <div v-if="parts.includes('download')" class="mb-6 flex max-w-[440px] flex-col gap-3">
+  <div v-if="parts.includes('download')" class="mb-6 flex max-w-[440px] flex-col gap-2">
     <ChoiceGroup
       :model-value="modelValue.download_rule"
       :label="$t('galleryRecord.downloadsHeading')"
       :options="RULES.map((rule) => ({ value: rule, label: $t(`galleries.download.${rule}`) }))"
       @update:model-value="(rule) => emit('change', { download_rule: rule as ReleaseValues['download_rule'] })"
     />
-    <div v-if="invoices && modelValue.download_rule === 'after_payment'" class="flex flex-col gap-1.5">
+    <div v-if="invoices && modelValue.download_rule === 'after_payment'" class="flex flex-col gap-2">
       <Label for="download-invoice">{{ $t('galleryRecord.invoice') }}</Label>
       <Select
         :model-value="invoiceId ?? ALL_INVOICES"
@@ -100,8 +100,8 @@ function setPermission(audience: Audience, action: Action, on: boolean | 'indete
         </SelectContent>
       </Select>
     </div>
-    <div class="flex items-center gap-5">
-      <div v-for="size in SIZES" :key="size" class="flex items-center gap-2.5">
+    <div class="flex items-center gap-4">
+      <div v-for="size in SIZES" :key="size" class="flex items-center gap-2">
         <Checkbox
           :id="`cb-size-${size}`"
           :model-value="modelValue.download_sizes.includes(size)"
@@ -121,8 +121,8 @@ function setPermission(audience: Audience, action: Action, on: boolean | 'indete
     </thead>
     <tbody>
       <tr v-for="action in ACTIONS" :key="action" class="border-t border-rule">
-        <td class="py-2.5 font-medium">{{ $t(`galleryRecord.permission.${action}`) }}</td>
-        <td v-for="audience in AUDIENCES" :key="audience" class="py-2.5">
+        <td class="py-2 font-semibold">{{ $t(`galleryRecord.permission.${action}`) }}</td>
+        <td v-for="audience in AUDIENCES" :key="audience" class="py-2">
           <Checkbox
             v-if="offered(audience, action)"
             :id="`cb-perm-${audience}-${action}`"
@@ -136,7 +136,7 @@ function setPermission(audience: Audience, action: Action, on: boolean | 'indete
     </tbody>
   </table>
 
-  <div v-if="parts.includes('intro')" class="flex items-center gap-2.5">
+  <div v-if="parts.includes('intro')" class="flex items-center gap-2">
     <Switch id="sw-intro" :model-value="modelValue.intro_enabled" @update:model-value="(on) => emit('change', { intro_enabled: on })" />
     <Label variant="inline" for="sw-intro">{{ $t('galleryRecord.intro') }}</Label>
   </div>

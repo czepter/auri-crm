@@ -84,10 +84,10 @@ function submit() {
           </Button>
         </PageHead>
 
-        <div class="px-6 pt-7 pb-8">
-          <div class="mt-2.5 flex flex-row gap-6">
-            <span class="inline-flex items-center bg-left bg-no-repeat bg-[length:13px_13px] pl-[19px] text-small leading-[1.35] font-normal text-muted-foreground bg-icon-kind">{{ projectTypeLabel }}</span>
-            <span class="inline-flex items-center bg-left bg-no-repeat bg-[length:13px_13px] pl-[19px] text-small leading-[1.35] font-normal text-muted-foreground bg-icon-date">{{ $t('formTemplates.updatedAt', { date: shortDate(template.updatedAt) }) }}</span>
+        <div class="px-6 pt-6 pb-8">
+          <div class="mt-2 flex flex-row gap-6">
+            <span class="inline-flex items-center bg-left bg-no-repeat bg-[length:13px_13px] pl-4 text-small  font-normal text-muted-foreground bg-icon-kind">{{ projectTypeLabel }}</span>
+            <span class="inline-flex items-center bg-left bg-no-repeat bg-[length:13px_13px] pl-4 text-small  font-normal text-muted-foreground bg-icon-date">{{ $t('formTemplates.updatedAt', { date: shortDate(template.updatedAt) }) }}</span>
           </div>
 
           <form id="form-template-form" style="margin-top: var(--s5)" @submit.prevent="submit">
@@ -97,10 +97,10 @@ function submit() {
               </div>
 
               <div class="flex flex-col gap-6">
-                <div class="relative block cursor-default rounded-lg border border-border p-2.5">
+                <div class="relative block cursor-default rounded-lg border border-border p-2">
                   <div class="mb-4 flex items-center justify-between">
-                    <span class="mb-[5px] text-small leading-none font-semibold text-faint">{{ $t('formTemplates.fieldsKick') }}</span>
-                    <span class="flex-none rounded-[5px] px-2 py-[3px] text-small leading-[1.5] font-semibold" :class="form.is_active ? 'bg-ok-bg text-ok' : 'bg-muted text-faint'">
+                    <span class="mb-1 text-small  font-semibold text-faint">{{ $t('formTemplates.fieldsKick') }}</span>
+                    <span class="flex-none rounded-[5px] px-2 py-1 text-small  font-semibold" :class="form.is_active ? 'bg-ok-bg text-ok' : 'bg-muted text-faint'">
                       {{ form.is_active ? $t('formTemplates.active') : $t('formTemplates.paused') }}
                     </span>
                   </div>
@@ -124,7 +124,7 @@ function submit() {
                         </SelectContent>
                       </Select>
                     </Field>
-                    <div class="col-span-full flex items-center gap-2.5">
+                    <div class="col-span-full flex items-center gap-2">
                       <Checkbox id="ft-active" v-model="form.is_active" />
                       <Label variant="inline" for="ft-active">{{ $t('formTemplates.activeField') }}</Label>
                     </div>

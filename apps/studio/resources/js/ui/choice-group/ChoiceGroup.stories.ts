@@ -44,20 +44,20 @@ export const AlleVarianten: Story = {
     components: { ChoiceGroup },
     setup: () => ({ typen: TYPEN, quellen: QUELLEN }),
     template: `
-      <div style="display: flex; flex-direction: column; gap: 28px;">
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+      <div style="display: flex; flex-direction: column; gap: 24px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <ChoiceGroup :options="typen" model-value="portrait" label="Typ" />
-          <code style="font-size: 11px; color: var(--muted);">drei Werte</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">drei Werte</code>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <ChoiceGroup :options="quellen" model-value="empfehlung" label="Quelle" />
-          <code style="font-size: 11px; color: var(--muted);">vier Werte</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">vier Werte</code>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
           <ChoiceGroup :options="quellen" model-value="instagram" />
-          <code style="font-size: 11px; color: var(--muted);">ohne Beschriftung</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">ohne Beschriftung</code>
         </div>
       </div>
     `,

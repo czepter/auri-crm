@@ -20,15 +20,15 @@ export const inputVariants = cva(
     "focus:border-ring focus:outline-none",
     "disabled:cursor-not-allowed disabled:opacity-50",
     "aria-invalid:border-destructive user-invalid:border-destructive user-invalid:focus:border-destructive",
-    "file:border-0 file:bg-transparent file:font-medium file:text-foreground",
+    "file:border-0 file:bg-transparent file:font-semibold file:text-foreground",
   ],
   {
     variants: {
       size: {
         /* forms.css .inp */
-        default: "px-[11px] py-[9px] text-ui leading-[1.35]",
+        default: "px-3 py-2 text-body ",
         /* forms.css select.inp.sm — the control that sits inside a row rather than a form */
-        sm: "h-8 px-2.5 py-0 text-small leading-[1.35]",
+        sm: "h-8 px-2 py-0 text-small ",
       },
     },
     defaultVariants: {

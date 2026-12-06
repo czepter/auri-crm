@@ -47,13 +47,13 @@ function submit() {
 <template>
   <AdminLayout active="kontakte">
     <FormShell :kicker="$t('contacts.title')" kicker-href="/kontakte" :title="$t('contacts.create')" wide>
-      <form class="flex max-w-[720px] flex-col gap-3" @submit.prevent="submit">
+      <form class="flex max-w-[720px] flex-col gap-2" @submit.prevent="submit">
         <Card :title="$t('contacts.reach')">
           <Field v-slot="{ id }" :label="$t('contacts.name')" :error="form.errors.name">
             <Input :id="id" v-model="form.name" type="text" autofocus />
           </Field>
 
-          <div class="mt-3 flex flex-wrap gap-3 [&>*]:min-w-[148px] [&>*]:flex-1">
+          <div class="mt-4 flex flex-wrap gap-2 [&>*]:min-w-[148px] [&>*]:flex-1">
             <Field v-slot="{ id }" :label="$t('contacts.email')" :error="form.errors.email">
               <Input :id="id" v-model="form.email" type="email" autocomplete="email" />
             </Field>
@@ -68,7 +68,7 @@ function submit() {
             <Input :id="id" v-model="form.street" type="text" autocomplete="street-address" />
           </Field>
 
-          <div class="mt-3 flex gap-3">
+          <div class="mt-4 flex gap-2">
             <Field v-slot="{ id }" class="w-[148px] flex-none" :label="$t('contacts.postcode')" :error="form.errors.postcode">
               <Input :id="id" v-model="form.postcode" type="text" autocomplete="postal-code" />
             </Field>
@@ -79,7 +79,7 @@ function submit() {
         </Card>
 
         <Card :title="$t('contacts.profiles')">
-          <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-2">
             <ContactSocialProfiles :profiles="form.social_profiles" :platforms="socialPlatforms" :errors="form.errors" />
           </div>
         </Card>
@@ -88,9 +88,9 @@ function submit() {
           <ContactPortalFields :portal="form.portal" :defaults="portalDefaults" choice />
         </Card>
 
-        <div class="mt-2 flex items-center gap-3 pt-4 border-t border-rule [&>button:last-child]:ml-auto">
+        <div class="mt-2 flex items-center gap-2 pt-4 border-t border-rule [&>button:last-child]:ml-auto">
           <Link
-            class="text-small tracking-[-0.01em] whitespace-nowrap text-ring no-underline hover:underline"
+            class="text-small  whitespace-nowrap text-ring no-underline hover:underline"
             href="/kontakte"
           >{{ $t('common.cancel') }}</Link>
           <Button variant="default" type="submit" :disabled="form.processing">{{ $t('contacts.submit') }}</Button>

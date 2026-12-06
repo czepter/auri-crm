@@ -8,9 +8,9 @@ defineProps<{ title: string }>()
 </script>
 
 <template>
-    <section class="[&+&]:mt-5">
+    <section class="[&+&]:mt-4">
         <h2
-            class="m-0 mb-[9px] text-small leading-none font-medium text-ink-2"
+            class="m-0 mb-2 text-small  font-semibold text-ink-2"
         >
             {{ title }}
         </h2>

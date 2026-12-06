@@ -33,7 +33,7 @@ function submit() {
 <template>
   <AuthLayout :title="$t('auth.mfaTitle')">
     <form @submit.prevent="submit">
-      <p v-if="form.errors.code" class="mb-4 mt-1.5 flex items-center rounded-[7px] bg-late-bg bg-icon-alert bg-[length:13px_13px] bg-[position:9px_center] bg-no-repeat py-[7px] pr-[9px] pl-7 text-small leading-[1.3] font-medium text-destructive">
+      <p v-if="form.errors.code" class="mb-4 mt-2 flex items-center rounded-[7px] bg-late-bg bg-icon-alert bg-[length:13px_13px] bg-[position:9px_center] bg-no-repeat py-2 pr-2 pl-6 text-small  font-semibold text-destructive">
         {{ form.errors.code }}
       </p>
 
@@ -55,7 +55,7 @@ function submit() {
         {{ $t('auth.mfaConfirm') }}
       </Button>
 
-      <Button variant="ghost" type="button" class="mt-2.5 w-full justify-center" @click="usingRecovery = !usingRecovery">
+      <Button variant="ghost" type="button" class="mt-2 w-full justify-center" @click="usingRecovery = !usingRecovery">
         {{ usingRecovery ? $t('auth.mfaUseApp') : $t('auth.mfaUseRecovery') }}
       </Button>
     </form>

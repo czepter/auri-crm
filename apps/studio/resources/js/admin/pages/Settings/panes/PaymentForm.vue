@@ -53,11 +53,11 @@ defineExpose({ form, submit })
          wird eine Rate aber nach der Frist daneben. -->
     <FormSection :title="$t('paymentSettings.remindersSection')">
       <div>
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2">
           <Checkbox id="cb-payments-reminders-enabled" v-model="form.payments_reminders_enabled" />
           <Label variant="inline" for="cb-payments-reminders-enabled">{{ $t('paymentSettings.remindersEnabled') }}</Label>
         </div>
-        <span class="text-small leading-[1.45] text-faint">{{ $t('paymentSettings.remindersCadence') }}</span>
+        <span class="text-small  text-faint">{{ $t('paymentSettings.remindersCadence') }}</span>
       </div>
     </FormSection>
   </form>

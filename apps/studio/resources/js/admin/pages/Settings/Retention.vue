@@ -143,17 +143,17 @@ function submit() {
 
       <form class="min-w-0" @submit.prevent="submit">
         <FormSection :title="$t('settings.retentionOn')">
-          <div class="flex flex-wrap items-center gap-3">
+          <div class="flex flex-wrap items-center gap-2">
             <Switch id="retention-on" v-model="enabled" />
             <Label for="retention-on">{{ $t('settings.retentionOn') }}</Label>
             <ChoiceGroup v-model="months" :options="monthOptions" :class="enabled ? '' : 'pointer-events-none'" />
             <span class="text-small text-ink-2">{{ $t('settings.retentionMonths') }}</span>
           </div>
 
-          <div class="mt-6 grid grid-cols-2 gap-3" :class="enabled ? '' : 'pointer-events-none'" :inert="!enabled">
-            <div v-for="tile in tiles" :key="tile.key" class="surface-card px-5 py-4">
+          <div class="mt-6 grid grid-cols-2 gap-2" :class="enabled ? '' : 'pointer-events-none'" :inert="!enabled">
+            <div v-for="tile in tiles" :key="tile.key" class="surface-card px-4 py-4">
               <div class="text-small font-semibold text-ink-2">{{ $t(`settings.retention${tile.key}`) }}</div>
-              <div class="mt-1 text-heading leading-[1.1] font-semibold tabular-nums" :class="tile.hot && 'text-destructive'">{{ tile.value }}</div>
+              <div class="mt-1 text-heading  font-semibold tabular-nums" :class="tile.hot && 'text-destructive'">{{ tile.value }}</div>
               <div class="mt-1 text-small text-ink-2">
                 <template v-if="tile.sub === 'due'">{{ $t('settings.retentionDueSub', { lost: lostCount, declined: due.length - lostCount }) }}</template>
                 <template v-else-if="tile.sub === 'exempt'">{{ $t('settings.retentionExemptSub') }}</template>
@@ -186,10 +186,10 @@ function submit() {
                 :inert="chosen.order && part !== 'order'"
               >
                 <div class="min-w-0 flex-1">
-                  <div class="text-ui font-semibold">{{ $t(`settings.retentionPart${part[0].toUpperCase()}${part.slice(1)}`) }}</div>
+                  <div class="text-body font-semibold">{{ $t(`settings.retentionPart${part[0].toUpperCase()}${part.slice(1)}`) }}</div>
                   <div class="text-small text-ink-2">{{ $t(`settings.retentionPart${part[0].toUpperCase()}${part.slice(1)}Sub`) }}</div>
                 </div>
-                <span class="w-8 text-right text-ui tabular-nums">{{ counts[part] }}</span>
+                <span class="w-8 text-right text-body tabular-nums">{{ counts[part] }}</span>
                 <ChoiceGroup
                   :model-value="effective[part] ? 'off' : 'keep'"
                   :options="[
@@ -206,7 +206,7 @@ function submit() {
         <FormSection v-if="due.length" :title="$t('settings.retentionDue')" :class="enabled ? '' : 'pointer-events-none'" :inert="!enabled">
           <div class="min-w-0">
             <div>
-              <div class="grid grid-cols-[150px_minmax(0,1fr)_100px_76px] gap-3 py-2 text-small font-semibold text-ink-2 border-b border-rule">
+              <div class="grid grid-cols-[150px_minmax(0,1fr)_100px_76px] gap-2 py-2 text-small font-semibold text-ink-2 border-b border-rule">
                 <span>{{ $t('settings.retentionColContact') }}</span>
                 <span>{{ $t('settings.retentionColRequest') }}</span>
                 <span>{{ $t('settings.retentionColOutcome') }}</span>
@@ -216,10 +216,10 @@ function submit() {
                 <div
                   v-for="candidate in due"
                   :key="candidate.id"
-                  class="grid grid-cols-[150px_minmax(0,1fr)_100px_76px] items-center gap-3 py-2 border-b border-rule"
+                  class="grid grid-cols-[150px_minmax(0,1fr)_100px_76px] items-center gap-2 py-2 border-b border-rule"
                 >
                   <div class="min-w-0">
-                    <div class="truncate text-ui font-semibold" :class="effective.name && 'font-normal text-ink-2 italic'">
+                    <div class="truncate text-body font-semibold" :class="effective.name && 'font-normal text-ink-2 italic'">
                       {{ effective.name ? '[gelöscht]' : candidate.name }}
                     </div>
                     <div class="truncate text-small text-ink-2">{{ candidate.type }}</div>
@@ -230,7 +230,7 @@ function submit() {
                     <div class="text-small text-ink-2">{{ $t('settings.retentionIdle', { n: candidate.idleMonths }) }}</div>
                   </div>
                   <span
-                    class="w-fit rounded-[var(--r-sm)] px-2.5 py-0.5 text-small font-semibold"
+                    class="w-fit rounded-[var(--r-sm)] px-2 py-1 text-small font-semibold"
                     :class="effective.order ? 'bg-late-bg text-destructive' : 'bg-sunk text-ink-2'"
                   >
                     {{ effective.order ? $t('settings.retentionRemoved') : $t('settings.retentionStays') }}
@@ -256,19 +256,19 @@ function submit() {
             </AlertDialogHeader>
             <AlertDialogBody>
               <div>
-                <div v-for="part in removedParts" :key="part" class="flex justify-between gap-4 py-2 text-ui border-b border-rule">
-                  <span class="font-medium">{{ $t(`settings.retentionPart${part[0].toUpperCase()}${part.slice(1)}`) }}</span>
+                <div v-for="part in removedParts" :key="part" class="flex justify-between gap-4 py-2 text-body border-b border-rule">
+                  <span class="font-semibold">{{ $t(`settings.retentionPart${part[0].toUpperCase()}${part.slice(1)}`) }}</span>
                   <span class="tabular-nums text-ink-2">
                     {{ $t(part === 'name' ? 'settings.retentionDoneAnonymized' : 'settings.retentionDoneDeleted', { count: counts[part] }) }}
                   </span>
                 </div>
-                <div v-if="removedLeads" class="flex justify-between gap-4 py-2 text-ui font-semibold text-destructive border-b border-rule">
+                <div v-if="removedLeads" class="flex justify-between gap-4 py-2 text-body font-semibold text-destructive border-b border-rule">
                   <span>{{ $t('settings.retentionRate') }}</span>
                   <span class="tabular-nums">{{ rateBefore }} % → {{ rateAfter }} %</span>
                 </div>
               </div>
 
-              <p class="m-0 rounded-md bg-late-bg px-3.5 py-3 text-small leading-[1.45] text-destructive">
+              <p class="m-0 rounded-md bg-late-bg px-4 py-3 text-small  text-destructive">
                 <strong>{{ $t('settings.retentionFinal') }}</strong> {{ $t(`settings.retentionWarn${warning}`) }}
               </p>
 
@@ -287,7 +287,7 @@ function submit() {
       </AlertDialog>
 
       <template #preview>
-        <aside v-if="expiring.length" class="sticky top-6 w-[352px] flex-none surface-card px-5 py-4 max-[1100px]:hidden">
+        <aside v-if="expiring.length" class="sticky top-6 w-[352px] flex-none surface-card px-4 py-4 max-[1100px]:hidden">
           <div class="flex justify-between pb-1 text-small font-semibold text-ink-2">
             <span>{{ $t('settings.retentionExpiring') }}</span>
             <span>{{ expiring.length }}</span>
@@ -297,7 +297,7 @@ function submit() {
             :key="row.candidate.id"
             class="flex items-center gap-4 py-2 border-b border-rule"
           >
-            <span class="min-w-0 flex-1 truncate text-ui font-semibold">{{ row.candidate.name }}</span>
+            <span class="min-w-0 flex-1 truncate text-body font-semibold">{{ row.candidate.name }}</span>
             <span class="text-small text-ink-2">{{ row.candidate.type }}</span>
             <span class="w-24 text-right text-small tabular-nums">{{ shortDate(row.on) }}</span>
           </div>

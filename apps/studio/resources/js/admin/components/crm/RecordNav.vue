@@ -73,7 +73,7 @@ function drop(targetKey: string) {
 <template>
   <nav
     ref="nav"
-    class="sticky top-0 flex h-screen w-[var(--record-nav-width)] flex-none flex-col gap-0.5 overflow-y-auto border-r border-border px-2.5 py-4 max-[640px]:static max-[640px]:h-auto max-[640px]:w-full max-[640px]:overflow-visible max-[640px]:flex-row max-[640px]:flex-wrap max-[640px]:self-start max-[640px]:border-r-0 max-[640px]:border-b max-[640px]:px-5 max-[640px]:py-2.5"
+    class="sticky top-0 flex h-screen w-[var(--record-nav-width)] flex-none flex-col gap-1 overflow-y-auto border-r border-border px-2 py-4 max-[640px]:static max-[640px]:h-auto max-[640px]:w-full max-[640px]:overflow-visible max-[640px]:flex-row max-[640px]:flex-wrap max-[640px]:self-start max-[640px]:border-r-0 max-[640px]:border-b max-[640px]:px-4 max-[640px]:py-2"
     :style="{ '--record-nav-width': `${width}px` }"
   >
     <slot name="above" />
@@ -82,7 +82,7 @@ function drop(targetKey: string) {
 
     <template v-for="tab in tabs" :key="tab.key">
       <Link
-        class="relative flex items-center gap-2.5 rounded-[7px] px-2.5 py-[7px] text-small leading-none whitespace-nowrap no-underline transition-[background-color] duration-[.12s] ease-out hover:bg-muted"
+        class="relative flex items-center gap-2 rounded-[7px] px-2 py-2 text-small  whitespace-nowrap no-underline transition-[background-color] duration-[.12s] ease-out hover:bg-muted"
         :class="
           tab.key === active
             ? ['font-semibold text-foreground', !rect && 'bg-muted']
@@ -101,7 +101,7 @@ function drop(targetKey: string) {
            Merken, und keine Frage bei jedem neuen Bereich. -->
       <div
         v-if="tab.children.length && tab.key === active"
-        class="ml-[19px] flex flex-col gap-px border-l border-border pl-2.5 max-[640px]:order-1 max-[640px]:ml-0 max-[640px]:w-full max-[640px]:flex-row max-[640px]:overflow-x-auto max-[640px]:border-l-0 max-[640px]:pl-0"
+        class="ml-4 flex flex-col gap-px border-l border-border pl-2 max-[640px]:order-1 max-[640px]:ml-0 max-[640px]:w-full max-[640px]:flex-row max-[640px]:overflow-x-auto max-[640px]:border-l-0 max-[640px]:pl-0"
       >
         <div
           v-for="child in tab.children"
@@ -114,7 +114,7 @@ function drop(targetKey: string) {
           @drop="drop(child.key)"
         >
           <Link
-            class="flex min-w-0 flex-1 items-center gap-2 px-2 py-[5px] text-small leading-none whitespace-nowrap text-foreground no-underline"
+            class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-small  whitespace-nowrap text-foreground no-underline"
             :class="child.reorderable && 'cursor-grab'"
             :href="child.href"
           >

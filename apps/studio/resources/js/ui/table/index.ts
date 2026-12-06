@@ -16,13 +16,13 @@ export { default as TableRow } from "./TableRow.vue"
  * aligned here is a number or a date, and a column of them has to line up.
  */
 export const tableCellVariants = cva(
-  "px-6 first:pl-6 last:pr-6 max-[640px]:px-2.5 max-[640px]:first:pl-4 max-[640px]:last:pr-4 py-3 align-baseline text-ui leading-[1.47] border-t border-rule",
+  "px-6 first:pl-6 last:pr-6 max-[640px]:px-2 max-[640px]:first:pl-4 max-[640px]:last:pr-4 py-3 align-baseline text-body  border-t border-rule",
   {
     variants: {
       tone: {
         default: "",
         /* the row's own name — the cell one reads first and clicks */
-        name: "text-ui font-semibold tracking-[-0.014em]",
+        name: "text-body font-semibold ",
         muted: "text-ink-2",
       },
       align: {

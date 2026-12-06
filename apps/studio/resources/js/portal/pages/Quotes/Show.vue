@@ -138,23 +138,23 @@ const railNote = computed(() => {
   return undefined
 })
 
-const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-[14.5px] [&>td]:leading-[1.5] [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:whitespace-nowrap'
+const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:whitespace-nowrap'
 </script>
 
 <template>
   <PortalShell>
     <PortalHeader :switcher="{ label: project.name, toAll: showSwitcher }" />
 
-    <PortalWrap class="pb-24">
+    <PortalWrap class="pb-12">
       <section class="pt-[var(--band)]">
         <PortalBack v-if="project.href" :href="project.href" />
-        <p class="animate-rise motion-reduce:animate-none mb-4 text-[11px] leading-snug font-semibold tracking-[0.17em] uppercase break-words text-muted-foreground">
+        <p class="animate-rise motion-reduce:animate-none mb-4 text-small  font-semibold  uppercase break-words text-muted-foreground">
           {{ project.name }}
         </p>
-        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ $t('portal.quoteTitle') }}
         </h1>
-        <p v-if="quote?.number" class="mt-2 text-[13px] tabular-nums text-muted-foreground">{{ quote.number }}</p>
+        <p v-if="quote?.number" class="mt-2 text-small tabular-nums text-muted-foreground">{{ quote.number }}</p>
         <PortalChip v-if="expiring !== null || railNote" :tone="quote?.acceptedAt ? 'success' : quote?.expired ? 'danger' : expiring !== null ? 'warn' : 'neutral'" class="mt-4">{{ quote?.acceptedAt ? $t('portal.accepted') : expiring !== null ? $t('portal.validDays', expiring) : railNote }}</PortalChip>
       </section>
 
@@ -162,7 +162,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-[14.5px] [&>td]:leading-[1
         <!-- #480: Editor.js-HTML, beim Speichern bereinigt, Felder escaped (QuoteController). -->
         <div
           v-if="quote?.intro"
-          class="animate-rise [animation-delay:190ms] motion-reduce:animate-none mt-6 max-w-[62ch] text-[15.5px] leading-[1.6] [&_p+*]:mt-3 [&_*+p]:mt-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+          class="animate-rise [animation-delay:190ms] motion-reduce:animate-none mt-6 max-w-[62ch] text-body  [&_p+*]:mt-4 [&_*+p]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4"
           v-html="quote.intro"
         />
 
@@ -183,7 +183,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-[14.5px] [&>td]:leading-[1
             <tr v-for="item in quote.items" :key="item.id" :class="[ROW, (item.isIncluded || (item.selectable && !item.selected)) && '[&>td]:text-muted-foreground']">
               <td>
                 <template v-if="item.selectable && !item.selected">{{ $t('quotes.optional') }}: </template>{{ item.title }}
-                <div v-if="item.description" class="text-small leading-[1.45] text-muted-foreground">
+                <div v-if="item.description" class="text-small  text-muted-foreground">
                   {{ item.description }}
                 </div>
               </td>
@@ -199,13 +199,13 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-[14.5px] [&>td]:leading-[1
                 <td>{{ $t('quotes.discount') }}</td>
                 <td>−{{ formatEuros(quote.discountAmount) }}</td>
               </tr>
-              <tr :class="[ROW, '[&>td]:pt-2! [&>td]:font-serif [&>td]:text-[22px]!']">
+              <tr :class="[ROW, '[&>td]:pt-2! [&>td]:font-serif [&>td]:text-title!']">
                 <td>{{ $t('quotes.net') }}</td>
                 <td>{{ formatEuros(quote.net) }}</td>
               </tr>
             </template>
 
-            <tr v-if="quote.vatMode === 'small_business'" :class="[ROW, '[&>td]:py-1! [&>td]:text-[13px]! [&>td]:text-muted-foreground']">
+            <tr v-if="quote.vatMode === 'small_business'" :class="[ROW, '[&>td]:py-1! [&>td]:text-small! [&>td]:text-muted-foreground']">
               <td colspan="2">{{ quote.vatNote }}</td>
             </tr>
             <template v-else-if="quote.vatMode === 'standard'">
@@ -214,14 +214,14 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-[14.5px] [&>td]:leading-[1
                 <td>{{ $t('quotes.vat', { rate: formatPercent(line.rate) }) }}</td>
                 <td>{{ formatEuros(line.vat) }}</td>
               </tr>
-              <tr :class="[ROW, '[&>td]:pt-2! [&>td]:font-serif [&>td]:text-[22px]!']">
+              <tr :class="[ROW, '[&>td]:pt-2! [&>td]:font-serif [&>td]:text-title!']">
                 <td>{{ $t('quotes.total') }}</td>
                 <td>{{ formatEuros(quote.net + (quote.vatAmount ?? 0)) }}</td>
               </tr>
             </template>
           </table>
 
-          <dl v-if="project.date || project.venue" class="m-0 mt-8 grid max-w-[420px] grid-cols-[88px_1fr] gap-x-4 gap-y-2 text-[14.5px] leading-[1.5]">
+          <dl v-if="project.date || project.venue" class="m-0 mt-8 grid max-w-[420px] grid-cols-[88px_1fr] gap-x-4 gap-y-2 text-body ">
             <template v-if="project.date">
               <dt class="text-muted-foreground">{{ $t('portal.appointment') }}</dt>
               <dd class="m-0 tabular-nums">{{ dayDate(project.date) }}</dd>
@@ -233,25 +233,25 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-[14.5px] [&>td]:leading-[1
           </dl>
 
           <table v-if="stages.length" class="mt-8 w-full max-w-[420px] border-collapse">
-            <caption class="pb-2 text-left text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">
+            <caption class="pb-2 text-left text-small  font-semibold  uppercase text-muted-foreground">
               {{ $t('quotes.payment') }}
             </caption>
             <tr v-for="(stage, index) in stages" :key="stage.label" :class="[ROW, '[&>td]:text-muted-foreground']">
               <td>
                 {{ stage.label }}
-                <span v-if="stagePaid(index)" class="ml-2 inline-flex items-center gap-1.5 text-foreground"><PortalDot state="done" />{{ $t('portal.paymentsPaid') }}</span>
+                <span v-if="stagePaid(index)" class="ml-2 inline-flex items-center gap-2 text-foreground"><PortalDot state="done" />{{ $t('portal.paymentsPaid') }}</span>
               </td>
               <td>{{ formatEuros(stage.amount) }}</td>
             </tr>
           </table>
 
           <div v-if="quote.hourlyRate === null" class="mt-6 grid gap-4">
-            <p v-if="rejection" class="text-[14.5px] text-destructive">{{ rejection }}</p>
+            <p v-if="rejection" class="text-body text-destructive">{{ rejection }}</p>
 
             <div v-if="quote.status === 'sent' && !quote.expired && canAccept" class="flex flex-wrap items-center gap-x-6 gap-y-4">
               <div
                 v-if="agbUrl || widerrufUrl"
-                class="flex min-w-0 flex-1 basis-60 items-start gap-3.5 text-[13.5px] leading-[1.5] [&_[data-slot=checkbox]]:mt-0.5 [&_[data-slot=checkbox]]:size-[17px] [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
+                class="flex min-w-0 flex-1 basis-60 items-start gap-4 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-[17px] [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
               >
                 <Checkbox id="quote-terms" v-model="form.terms" required />
                 <Label variant="inline" for="quote-terms">
@@ -279,7 +279,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-[14.5px] [&>td]:leading-[1
             </Button>
           </div>
 
-          <div v-if="quote.outro" class="mt-8 max-w-[62ch] text-[15.5px] leading-[1.6] [&_p+*]:mt-3 [&_*+p]:mt-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5" v-html="quote.outro" />
+          <div v-if="quote.outro" class="mt-8 max-w-[62ch] text-body  [&_p+*]:mt-4 [&_*+p]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4" v-html="quote.outro" />
         </div>
 
       </PortalRail>

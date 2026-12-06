@@ -34,7 +34,7 @@ function submit() {
 <template>
   <form class="mb-8 rounded-md bg-muted p-4" @submit.prevent="submit">
     <Field :label="$t('onboarding.emailCode')" id="ob-code" :error="form.errors.code">
-      <div class="flex items-center gap-2.5">
+      <div class="flex items-center gap-2">
         <PinInput v-model="digits" @complete="submit">
           <PinInputGroup>
             <!-- Die Beschriftung zeigt auf das erste Feld: der Wurzelknoten ist kein Eingabefeld. -->

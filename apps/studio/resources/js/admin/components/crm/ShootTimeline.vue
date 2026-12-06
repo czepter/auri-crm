@@ -75,16 +75,16 @@ function removeTimelineEntry(entry: App.Crm.Data.TimelineEntryData) {
 
 <template>
               <div v-if="shoot.date || shoot.timeline.length" class="mt-4 pt-3 border-t border-rule">
-                <div class="text-small leading-none font-semibold text-faint">{{ $t('project.timeline') }}</div>
+                <div class="text-small  font-semibold text-faint">{{ $t('project.timeline') }}</div>
 
                 <!-- Der Ablauf als Zeitstrahl: eine Linie verbindet die
                      Punkte, ein Fahrt/Übergang-Eintrag steht gedimmt und
                      kursiv dazwischen statt wie ein echter Programmpunkt. -->
-                <div class="mt-1.5 ml-[3px] flex flex-col border-l border-rule pl-3.5">
-                  <div v-for="entry in shoot.timeline.filter((e) => !isHidden(`/ablauf/${e.id}`))" :key="entry.id" class="py-1.5">
+                <div class="mt-2 ml-1 flex flex-col border-l border-rule pl-4">
+                  <div v-for="entry in shoot.timeline.filter((e) => !isHidden(`/ablauf/${e.id}`))" :key="entry.id" class="py-2">
                     <form
                       v-if="editingTimelineEntry === entry.id"
-                      class="flex flex-col gap-2 rounded-md bg-sunk p-2.5"
+                      class="flex flex-col gap-2 rounded-md bg-sunk p-2"
                       @submit.prevent="saveTimelineEntry(entry)"
                     >
                       <div class="flex gap-2">
@@ -99,24 +99,24 @@ function removeTimelineEntry(entry: App.Crm.Data.TimelineEntryData) {
                         <Label :for="`tl-edit-note-${entry.id}`" class="sr-only">{{ $t('project.timelineNote') }}</Label>
                         <Input :id="`tl-edit-note-${entry.id}`" v-model="editTimelineForm.note" class="min-w-0 flex-1" type="text" :placeholder="$t('project.timelineNote')" />
                       </div>
-                      <div class="flex items-center gap-1.5">
+                      <div class="flex items-center gap-2">
                         <Checkbox id="tl-edit-transit" v-model="editTimelineForm.is_transit" />
                         <Label variant="inline" for="tl-edit-transit">{{ $t('project.timelineTransit') }}</Label>
                       </div>
-                      <div class="flex items-center gap-3 [&_[data-slot=button][data-variant=default]]:ml-0">
+                      <div class="flex items-center gap-2 [&_[data-slot=button][data-variant=default]]:ml-0">
                         <Button class="ml-auto" type="submit" :disabled="editTimelineForm.processing">{{ $t('common.save') }}</Button>
                         <Button type="button" variant="ghost" @click="editingTimelineEntry = null">{{ $t('common.cancel') }}</Button>
                       </div>
                     </form>
 
-                    <div v-else class="group flex items-center gap-3 text-small leading-[1.35]" :class="entry.isTransit && 'text-ink-2 italic'">
+                    <div v-else class="group flex items-center gap-2 text-small " :class="entry.isTransit && 'text-ink-2 italic'">
                       <span class="w-[44px] flex-none tabular-nums">{{ entry.time }}</span>
                       <span class="min-w-0 flex-1">
                         {{ entry.title }}
-                        <span v-if="entry.location" class="ml-1.5 text-ink-2">{{ entry.location }}</span>
-                        <span v-if="entry.note" class="ml-1.5 text-faint">{{ entry.note }}</span>
+                        <span v-if="entry.location" class="ml-2 text-ink-2">{{ entry.location }}</span>
+                        <span v-if="entry.note" class="ml-2 text-faint">{{ entry.note }}</span>
                       </span>
-                      <span v-if="manageable" class="hidden flex-none items-center gap-2.5 group-hover:flex">
+                      <span v-if="manageable" class="hidden flex-none items-center gap-2 group-hover:flex">
                         <button type="button" class="cursor-pointer text-small text-ring" @click="startEditTimelineEntry(entry)">{{ $t('common.edit') }}</button>
                         <button type="button" class="cursor-pointer text-small text-ink-2" @click="removeTimelineEntry(entry)">{{ $t('project.timelineRemove') }}</button>
                       </span>
@@ -129,7 +129,7 @@ function removeTimelineEntry(entry: App.Crm.Data.TimelineEntryData) {
                      damit ein ganzer Ablauf nicht ein Formular pro Zeile ist. -->
                 <form
                   v-if="shoot.date && addingTimelineFor === shoot.id"
-                  class="mt-2.5 flex flex-col gap-2 rounded-md bg-sunk p-2.5"
+                  class="mt-2 flex flex-col gap-2 rounded-md bg-sunk p-2"
                   @submit.prevent="addTimelineEntry(shoot)"
                 >
                   <div class="flex gap-2">
@@ -147,7 +147,7 @@ function removeTimelineEntry(entry: App.Crm.Data.TimelineEntryData) {
                     <Label :for="`tl-note-${shoot.id}`" class="sr-only">{{ $t('project.timelineNote') }}</Label>
                     <Input :id="`tl-note-${shoot.id}`" v-model="timelineForm.note" class="min-w-0 flex-1" type="text" :placeholder="$t('project.timelineNote')" />
                   </div>
-                  <div v-if="timelineDetails" class="flex items-center gap-1.5">
+                  <div v-if="timelineDetails" class="flex items-center gap-2">
                     <Checkbox id="tl-transit" v-model="timelineForm.is_transit" />
                     <Label variant="inline" for="tl-transit">{{ $t('project.timelineTransit') }}</Label>
                   </div>
@@ -156,7 +156,7 @@ function removeTimelineEntry(entry: App.Crm.Data.TimelineEntryData) {
                   </button>
                 </form>
 
-                <div class="mt-2.5 flex items-center gap-2">
+                <div class="mt-2 flex items-center gap-2">
                   <Button v-if="shoot.date && manageable" type="button" variant="outline" @click="addingTimelineFor === shoot.id ? (addingTimelineFor = null) : startTimelineEntry(shoot)">
                     {{ $t(addingTimelineFor === shoot.id ? 'project.timelineDone' : 'project.timelineEdit') }}
                   </Button>

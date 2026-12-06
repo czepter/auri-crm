@@ -67,7 +67,7 @@ function at(iso: string) {
       <template #nav><SettingsNav active="audit" /></template>
 
       <div class="min-w-0 max-w-[1280px]">
-        <div class="sticky top-0 z-10 mb-2 grid grid-cols-4 gap-3 bg-background py-3 max-[640px]:grid-cols-2">
+        <div class="sticky top-0 z-10 mb-2 grid grid-cols-4 gap-2 bg-background py-3 max-[640px]:grid-cols-2">
           <Field :label="$t('audit.event')" id="log-ereignis">
             <Select :model-value="toOption(query.ereignis)" @update:model-value="(value) => { query.ereignis = fromOption(value); apply() }">
               <SelectTrigger id="log-ereignis"><SelectValue /></SelectTrigger>
@@ -105,13 +105,13 @@ function at(iso: string) {
         <div
           v-for="entry in rows"
           :key="entry.id"
-          class="flex items-start gap-4 py-2.5 border-b border-rule"
+          class="flex items-start gap-4 py-2 border-b border-rule"
         >
           <span class="w-36 flex-none text-small tabular-nums text-ink-2">{{ at(entry.at) }}</span>
           <span class="w-36 flex-none truncate text-small">{{ entry.actor ?? '—' }}</span>
           <div class="min-w-0 flex-1">
-            <div class="truncate text-ui font-semibold">{{ entry.count > 1 ? $t('audit.portalViews', { n: entry.count }) : entry.label }}</div>
-            <div v-for="line in entry.detail" :key="line" class="mt-0.5 text-small break-words text-ink-2">{{ line }}</div>
+            <div class="truncate text-body font-semibold">{{ entry.count > 1 ? $t('audit.portalViews', { n: entry.count }) : entry.label }}</div>
+            <div v-for="line in entry.detail" :key="line" class="mt-1 text-small break-words text-ink-2">{{ line }}</div>
           </div>
           <Link v-if="entry.target" class="max-w-48 flex-none truncate text-small text-inherit" :href="entry.target.href">{{ entry.target.name }}</Link>
         </div>

@@ -93,6 +93,19 @@ These get the change rejected outright:
 - **Reinventing what exists.** Before writing a helper, grep for it. Laravel,
   Vue, Tailwind, shadcn-vue, the domain `Actions/`, `Data/` DTOs and existing
   components come first. New dependency for what ten lines do = rejected.
+- **Off-scale spacing or type.** One scale, no exceptions, enforced by
+  `apps/studio/resources/js/scaleRules.test.ts` (a failing test is a rejected
+  change). Spacing (margin, padding, gap): 4, 8, 16, 24, 32, 48 px; 12 only
+  as control padding. Groups: label to field 8, section to section 32; the
+  space inside a group is smaller than the space between groups. Type: the
+  five tokens `text-small` 12/16, `text-body` 16/24, `text-title` 24/32,
+  `text-heading` 32/40, `text-display` 48/56 (size/line-height), at most
+  three per screen; heading and display carry -0.02em, everything else 0.
+  Weights: 400 and 600 only. No `text-[13px]`, `py-[9px]`, `leading-*`,
+  `tracking-*`, `font-medium`, `font-bold`, no `p-2.5`/`p-5`/`gap-1.5`. Mail,
+  PDF and the gallery app cannot read the CSS variables and write the same
+  values as literal px. A value that cannot be on the scale (hairline,
+  safe-area inset) takes a `scale-ok: <reason>` comment on or above its line.
 - **Cosmetic churn.** No reformatting, renaming, reordering or "cleanup" of
   lines the task did not touch. Diff shows the change and nothing else.
 - **Fake completion.** Never claim tests pass, a page renders or a command

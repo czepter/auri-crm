@@ -59,22 +59,22 @@ function remove() {
 
 <template>
   <form :id="`task-template-${template.id}`" @submit.prevent="submit">
-    <div class="mb-6 flex items-center gap-3">
-      <h2 class="m-0 min-w-0 flex-1 truncate text-title leading-[1.2] font-semibold tracking-[-0.02em]">{{ template.title }}</h2>
-      <div class="flex flex-none items-center gap-2.5">
+    <div class="mb-6 flex items-center gap-2">
+      <h2 class="m-0 min-w-0 flex-1 truncate text-title  font-semibold ">{{ template.title }}</h2>
+      <div class="flex flex-none items-center gap-2">
         <Label variant="inline" :for="`active-${template.id}`">{{ $t('taskTemplates.activeField') }}</Label>
         <Checkbox :id="`active-${template.id}`" v-model="form.is_active" />
       </div>
     </div>
 
     <div class="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-6 gap-y-4">
-      <div class="col-span-full flex min-w-0 flex-col gap-1.5">
+      <div class="col-span-full flex min-w-0 flex-col gap-2">
         <Label :for="`title-${template.id}`">{{ $t('taskTemplates.titleField') }}</Label>
         <Input :id="`title-${template.id}`" v-model="form.title" type="text" maxlength="255" />
-        <p v-if="form.errors.title" class="text-small leading-[1.45] text-destructive">{{ form.errors.title }}</p>
+        <p v-if="form.errors.title" class="text-small  text-destructive">{{ form.errors.title }}</p>
       </div>
 
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label :for="`audience-${template.id}`">{{ $t('taskTemplates.audienceField') }}</Label>
         <Select :model-value="form.audience" @update:model-value="(value) => (form.audience = String(value))">
           <SelectTrigger :id="`audience-${template.id}`"><SelectValue /></SelectTrigger>
@@ -84,7 +84,7 @@ function remove() {
         </Select>
       </div>
 
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label :for="`kind-${template.id}`">{{ $t('taskTemplates.shootKindField') }}</Label>
         <Input :id="`kind-${template.id}`" v-model="form.shoot_kind" type="text" maxlength="255" :list="`shoot-kinds-${template.id}`" :placeholder="$t('taskTemplates.shootKindAll')" />
         <datalist :id="`shoot-kinds-${template.id}`">
@@ -92,20 +92,20 @@ function remove() {
         </datalist>
       </div>
 
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label :for="`offset-${template.id}`">{{ $t('taskTemplates.dayOffsetField') }}</Label>
         <InputGroup>
           <InputGroupInput :id="`offset-${template.id}`" v-model.number="form.day_offset" class="tabular-nums" type="number" />
           <InputGroupAddon align="inline-end">{{ $t('common.unitDays') }}</InputGroupAddon>
         </InputGroup>
-        <span class="text-small leading-[1.45] text-faint">{{ $t('taskTemplates.dayOffsetHint') }}</span>
-        <p v-if="form.errors.day_offset" class="text-small leading-[1.45] text-destructive">{{ form.errors.day_offset }}</p>
+        <span class="text-small  text-faint">{{ $t('taskTemplates.dayOffsetHint') }}</span>
+        <p v-if="form.errors.day_offset" class="text-small  text-destructive">{{ form.errors.day_offset }}</p>
       </div>
 
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label :for="`sort-${template.id}`">{{ $t('taskTemplates.sortOrderField') }}</Label>
         <Input :id="`sort-${template.id}`" v-model.number="form.sort_order" class="tabular-nums" type="number" min="0" />
-        <p v-if="form.errors.sort_order" class="text-small leading-[1.45] text-destructive">{{ form.errors.sort_order }}</p>
+        <p v-if="form.errors.sort_order" class="text-small  text-destructive">{{ form.errors.sort_order }}</p>
       </div>
     </div>
 

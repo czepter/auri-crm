@@ -38,9 +38,9 @@ const model = useVModel(props, "modelValue", emits, { passive: true })
  */
 const name = useId()
 
-const CONTAINER = "relative flex h-8 max-w-full overflow-x-auto whitespace-nowrap rounded-[var(--r-sm)] bg-sunk p-[3px] [scrollbar-width:none]"
+const CONTAINER = "relative flex h-8 max-w-full overflow-x-auto whitespace-nowrap rounded-[var(--r-sm)] bg-sunk p-1 [scrollbar-width:none]"
 
-const ITEM = "flex h-full cursor-pointer items-center rounded-[calc(var(--r-sm)-2px)] px-3 text-small font-medium text-ink-2 transition-colors duration-[120ms] ease-out peer-checked:text-foreground"
+const ITEM = "flex h-full cursor-pointer items-center rounded-[calc(var(--r-sm)-2px)] px-3 text-small font-semibold text-ink-2 transition-colors duration-[120ms] ease-out peer-checked:text-foreground"
 
 /* Ein Zeichen füllt keine Textzeile: es steht mittig in einem Feld, das so
    hoch ist wie breit, sonst liegt es in einer flachen Pille. */
@@ -65,7 +65,7 @@ const ICON_ITEM
     <!-- Der Abstand hängt am Rand statt am `gap` des fieldset: ein legend ist
          kein Flex-Item, das gap greift an ihm also nicht, und ein Browser, der
          es doch als eines führte, zählte beide zusammen. -->
-    <legend v-if="label" :class="cn('mb-1.5', labelVariants())">{{ label }}</legend>
+    <legend v-if="label" :class="cn('mb-2', labelVariants())">{{ label }}</legend>
     <!-- Mit Beschriftung trägt diese Zeile den Container, ohne sie tut es das
          fieldset selbst und die Optionen fallen per `contents` hindurch. Der
          Rail stand vorher nie, wenn eine Beschriftung dabei

@@ -27,7 +27,7 @@ watchEffect(async () => {
       <DialogBody class="flex flex-col gap-4">
         <img v-if="png" :src="png" :alt="$t('galleryRecord.qr')" class="mx-auto block size-[220px] rounded-md border border-border">
 
-        <div class="flex flex-col gap-1.5">
+        <div class="flex flex-col gap-2">
           <Label for="qr-link">{{ $t('galleryRecord.link') }}</Label>
           <InputGroup class="bg-sunk">
             <InputGroupInput id="qr-link" :model-value="gallery.url" readonly @focus="($event.target as HTMLInputElement).select()" />
@@ -35,7 +35,7 @@ watchEffect(async () => {
           </InputGroup>
         </div>
 
-        <div v-if="gallery.viewPassword" class="flex flex-col gap-1.5">
+        <div v-if="gallery.viewPassword" class="flex flex-col gap-2">
           <Label for="qr-password">{{ $t('galleries.passwordField') }}</Label>
           <InputGroup class="bg-sunk">
             <InputGroupInput id="qr-password" :model-value="gallery.viewPassword" readonly @focus="($event.target as HTMLInputElement).select()" />

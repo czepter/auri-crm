@@ -107,9 +107,9 @@ function reopen(row: App.Crm.Data.TaskRowData) {
 <template>
   <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="tasks">
-      <div class="flex flex-col gap-3">
+      <div class="flex flex-col gap-2">
         <Card :title="$t('project.tasks')" :summary="openSummary">
-          <div class="mb-3 flex flex-wrap items-center gap-2.5">
+          <div class="mb-4 flex flex-wrap items-center gap-2">
             <Select v-model="shoot">
               <SelectTrigger class="w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -141,7 +141,7 @@ function reopen(row: App.Crm.Data.TaskRowData) {
             </Select>
           </div>
 
-          <form v-if="header.canManageTasks" class="flex flex-wrap items-center gap-2.5" @submit.prevent="add">
+          <form v-if="header.canManageTasks" class="flex flex-wrap items-center gap-2" @submit.prevent="add">
             <Input
               v-model="form.title"
               size="sm"
@@ -168,18 +168,18 @@ function reopen(row: App.Crm.Data.TaskRowData) {
           </form>
 
           <template v-for="group in groups" :key="group.key">
-            <div class="mt-[18px] mb-1 text-small font-semibold text-ink-2">
+            <div class="mt-4 mb-1 text-small font-semibold text-ink-2">
               {{ taskGroupLabel(group.key, $t) }}
             </div>
 
-            <div v-for="row in group.rows" :key="row.id" class="flex items-center gap-3.5 py-[9px] max-[640px]:flex-wrap max-[640px]:gap-x-2.5 max-[640px]:gap-y-1">
+            <div v-for="row in group.rows" :key="row.id" class="flex items-center gap-4 py-2 max-[640px]:flex-wrap max-[640px]:gap-x-2 max-[640px]:gap-y-1">
               <Checkbox
                 :model-value="false"
                 :aria-label="$t('project.taskComplete')"
                 @update:model-value="complete(row)"
               />
               <span class="min-w-0">
-                <span class="block text-ui leading-[1.47]">{{ row.title }}</span>
+                <span class="block text-body">{{ row.title }}</span>
                 <span v-if="row.description" class="block text-small whitespace-pre-line text-ink-2">{{ row.description }}</span>
               </span>
               <Link v-if="row.threadId" class="text-small" :href="`/posteingang?unterhaltung=${row.threadId}`">{{ $t('tasks.thread') }}</Link>
@@ -216,7 +216,7 @@ function reopen(row: App.Crm.Data.TaskRowData) {
           :summary="doneSummary"
           :default-open="false"
         >
-          <div v-for="row in done" :key="row.id" class="flex items-center gap-3.5 py-[9px]">
+          <div v-for="row in done" :key="row.id" class="flex items-center gap-4 py-2">
             <span class="flex size-[15px] flex-none items-center justify-center rounded-[5px] bg-ok-bg text-ok">
               <svg
                 class="size-[9px] fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:3]"
@@ -225,7 +225,7 @@ function reopen(row: App.Crm.Data.TaskRowData) {
                 <path d="M4 12l5 5L20 6" />
               </svg>
             </span>
-            <span class="text-ui leading-[1.47] text-ink-2">{{ row.title }}</span>
+            <span class="text-body  text-ink-2">{{ row.title }}</span>
             <span v-if="row.shootLabel" class="text-small text-faint">{{ row.shootLabel }}</span>
             <Label class="sr-only" :for="`done-${row.id}`">{{ $t('project.taskCompletedOn') }}</Label>
             <DatePicker

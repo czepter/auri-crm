@@ -59,24 +59,24 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
         </PageHead>
 
         <template v-if="quotes.length">
-          <dl class="m-0 mx-6 mt-4.5 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
+          <dl class="m-0 mx-6 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('quotesOverview.kpiSent') }}</dt>
-              <dd class="m-0 text-[22px] font-semibold tabular-nums">{{ euros(sentRows) }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(sentRows) }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ $t('quotesOverview.kpiCount', sentRows.length) }}</dd>
             </div>
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('quotesOverview.kpiAccepted', { year: new Date().getFullYear() }) }}</dt>
-              <dd class="m-0 text-[22px] font-semibold tabular-nums">{{ euros(acceptedRows) }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(acceptedRows) }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ $t('quotesOverview.kpiCount', acceptedRows.length) }}</dd>
             </div>
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('quotesOverview.kpiDrafts') }}</dt>
-              <dd class="m-0 text-[22px] font-semibold tabular-nums">{{ euros(draftRows) }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(draftRows) }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ $t('quotesOverview.kpiCount', draftRows.length) }}</dd>
             </div>
           </dl>
-          <div class="flex flex-wrap items-center gap-3 px-6 pt-4.5">
+          <div class="flex flex-wrap items-center gap-2 px-6 pt-4">
             <Input :aria-label="$t('quotesOverview.searchPlaceholder')" v-model="query" class="h-8 min-w-60 w-64 shrink-0" type="search" :placeholder="$t('quotesOverview.searchPlaceholder')" />
             <ChoiceGroup v-model="filter" :options="filters" />
           </div>
@@ -107,7 +107,7 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
                 <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(quote.total) }}</TableCell>
                 <TableCell class="whitespace-nowrap"><Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip></TableCell>
                 <TableCell align="right">
-                  <div class="flex items-center justify-end gap-1.5">
+                  <div class="flex items-center justify-end gap-2">
                     <Button v-if="quote.status === 'draft'" :as="Link" variant="outline" :href="`/angebote/${quote.id}`">{{ $t('common.edit') }}</Button>
                     <Button v-else :as="Link" variant="outline" :href="`/angebote/${quote.id}`">{{ $t('project.view') }}</Button>
                     <DropdownMenu>

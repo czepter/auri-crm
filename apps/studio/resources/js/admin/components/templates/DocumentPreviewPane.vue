@@ -133,8 +133,8 @@ watch(
 
 <template>
   <section class="flex min-w-0 flex-col">
-    <div class="flex flex-nowrap items-center gap-2.5 border-b border-border pb-2.5">
-      <span class="mb-[5px] shrink-0 text-small leading-none font-semibold tracking-[0.09em] whitespace-nowrap uppercase text-faint">{{ $t(project ? 'documentTemplates.previewLabelProject' : 'documentTemplates.previewLabel') }}</span>
+    <div class="flex flex-nowrap items-center gap-2 border-b border-border pb-2">
+      <span class="mb-1 shrink-0 text-small  font-semibold  whitespace-nowrap uppercase text-faint">{{ $t(project ? 'documentTemplates.previewLabelProject' : 'documentTemplates.previewLabel') }}</span>
       <div class="w-[200px] min-w-[200px] shrink-0 empty:hidden"><slot /></div>
       <ChoiceGroup
         v-if="paper"
@@ -143,7 +143,7 @@ watch(
         class="ml-auto"
         @update:model-value="(value) => (fit = value === 'fit')"
       />
-      <span class="shrink-0 text-right text-small leading-none whitespace-nowrap" :class="[stale ? 'text-due' : 'text-faint', paper ? 'ml-2.5' : 'ml-auto']">{{
+      <span class="shrink-0 text-right text-small  whitespace-nowrap" :class="[stale ? 'text-due' : 'text-faint', paper ? 'ml-2' : 'ml-auto']">{{
         stale ? $t('documentTemplates.previewStale') : $t('documentTemplates.previewFresh')
       }}</span>
     </div>

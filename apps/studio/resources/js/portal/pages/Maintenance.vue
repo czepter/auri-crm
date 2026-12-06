@@ -17,12 +17,12 @@ defineProps<{ message: string | null }>()
   <PortalShell>
     <PortalHeader />
 
-    <PortalWrap class="flex items-center py-24">
+    <PortalWrap class="flex items-center py-12">
       <div class="animate-rise motion-reduce:animate-none w-full max-w-[620px]">
-        <h1 class="font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <h1 class="font-serif text-display  font-normal ">
           {{ $t('portal.maintenanceTitle') }}
         </h1>
-        <p class="mt-6 max-w-[52ch] text-[17px] leading-[1.55] text-muted-foreground">{{ message ?? $t('portal.maintenanceDefaultMessage') }}</p>
+        <p class="mt-6 max-w-[52ch] text-body  text-muted-foreground">{{ message ?? $t('portal.maintenanceDefaultMessage') }}</p>
       </div>
     </PortalWrap>
 

@@ -29,7 +29,6 @@
   --font: 'Geist', ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font);
   --font-mono: 'Geist Mono', ui-monospace, monospace;
-  --display-tracking: -.02em;
 
   --bg: #FFFFFF;
   --paper: #FFFFFF;
@@ -60,7 +59,7 @@
   --late: #C0262D;  --late-bg: #FDEDED;
 
   --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px;
-  --s5: 20px; --s6: 28px; --s7: 32px;
+  --s5: 24px; --s6: 32px; --s7: 48px;
 
   --r: 12px;
   --r-sm: 6px;
@@ -73,6 +72,5 @@
    body, and a declaration there beats one inherited from html whatever the
    order of the sheets. */
 body {
-  font: 400 var(--text-small)/1.47 var(--font);
-  letter-spacing: -.006em;
+  font:400 var(--text-body)/var(--text-body--line-height) var(--font);
 }

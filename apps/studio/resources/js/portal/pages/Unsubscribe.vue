@@ -26,18 +26,18 @@ function submit() {
   <PortalShell>
     <PortalHeader />
 
-    <PortalWrap class="flex items-center py-24">
+    <PortalWrap class="flex items-center py-12">
       <div class="animate-rise motion-reduce:animate-none w-full max-w-[620px]">
-        <p class="mb-4 text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">{{ $t('portal.unsubscribeKicker') }}</p>
-        <h1 class="font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <p class="mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ $t('portal.unsubscribeKicker') }}</p>
+        <h1 class="font-serif text-display  font-normal ">
           {{ $t('portal.unsubscribeTitle') }}
         </h1>
 
-        <p class="mt-6 max-w-[52ch] text-[17px] leading-[1.55] text-muted-foreground">
+        <p class="mt-6 max-w-[52ch] text-body  text-muted-foreground">
           {{ unsubscribed ? $t('portal.unsubscribeDone') : $t('portal.unsubscribeHint') }}
         </p>
 
-        <form v-if="!unsubscribed" class="mt-10" @submit.prevent="submit">
+        <form v-if="!unsubscribed" class="mt-8" @submit.prevent="submit">
           <Button variant="portal" type="submit" :state="form.processing ? 'loading' : 'idle'" :disabled="form.processing">
             {{ $t('portal.unsubscribeConfirm') }}
           </Button>

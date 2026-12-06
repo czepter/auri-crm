@@ -108,9 +108,9 @@ function upload(row: PackageItemRow, file: File) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
+  <div class="flex flex-col gap-2">
     <!-- Die ganze Liste nimmt den Drop an, auch die Lücken zwischen den Karten. -->
-    <div class="flex flex-col gap-3" @dragover="onDragOver($event)" @drop.prevent="onDrop">
+    <div class="flex flex-col gap-2" @dragover="onDragOver($event)" @drop.prevent="onDrop">
       <div
         v-for="row in displayed"
         :key="row.id ?? `row-${items.indexOf(row)}`"

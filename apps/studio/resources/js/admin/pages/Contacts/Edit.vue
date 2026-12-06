@@ -346,7 +346,7 @@ function eraseDsgvoData() {
         />
 
         <!-- Dieselbe Reiterspur wie im Auftrag (ProjectShell). -->
-        <div class="mx-6 mt-4 flex max-w-full overflow-x-auto text-small font-medium border-b border-rule [scrollbar-width:none]">
+        <div class="mx-6 mt-4 flex max-w-full overflow-x-auto text-small font-semibold border-b border-rule [scrollbar-width:none]">
           <button
             v-for="key in TABS"
             :key="key"
@@ -365,31 +365,31 @@ function eraseDsgvoData() {
                volle Maß der Fallseite; die übrigen bleiben auf Lesebreite. -->
           <div :class="tab === 'portal' ? 'max-w-[1100px]' : 'max-w-[760px]'">
             <div v-if="tab === 'overview'">
-              <div class="mb-7 flex gap-2">
+              <div class="mb-6 flex gap-2">
                 <a
                   v-if="contact.phone"
-                  class="inline-flex items-center gap-[7px] rounded-[var(--r-sm)] bg-action px-[15px] py-2 text-small text-action-foreground no-underline"
+                  class="inline-flex items-center gap-2 rounded-[var(--r-sm)] bg-action px-4 py-2 text-small text-action-foreground no-underline"
                   :href="`tel:${contact.phone}`"
                 >
                   {{ $t('contacts.call') }}
                 </a>
                 <a
                   v-if="contact.email"
-                  class="inline-flex items-center gap-[7px] rounded-[var(--r-sm)] bg-sunk px-[15px] py-2 text-small text-foreground no-underline hover:bg-sunk-2"
+                  class="inline-flex items-center gap-2 rounded-[var(--r-sm)] bg-sunk px-4 py-2 text-small text-foreground no-underline hover:bg-sunk-2"
                   :href="`mailto:${contact.email}`"
                 >
                   {{ $t('contacts.email') }}
                 </a>
               </div>
 
-              <section v-if="openInvoices.length" class="mb-7">
-                <h2 class="mt-0 mb-3 text-small leading-none font-semibold text-ink-2">
+              <section v-if="openInvoices.length" class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
                   {{ $t('contacts.openInvoices') }}
                 </h2>
                 <div
                   v-for="invoice in openInvoices"
                   :key="invoice.id"
-                  class="flex items-center gap-4 py-2.5 border-t border-rule first-of-type:border-t-0"
+                  class="flex items-center gap-4 py-2 border-t border-rule first-of-type:border-t-0"
                 >
                   <Link class="text-body font-semibold no-underline hover:underline" :href="`/rechnungen/${invoice.id}`">{{ invoice.number }}</Link>
                   <span class="text-small tabular-nums" :class="invoice.status === 'overdue' ? 'text-destructive' : 'text-ink-2'">{{ day(invoice.dueOn) }}</span>
@@ -397,14 +397,14 @@ function eraseDsgvoData() {
                 </div>
               </section>
 
-              <section v-if="openTasks.length" class="mb-7">
-                <h2 class="mt-0 mb-3 text-small leading-none font-semibold text-ink-2">
+              <section v-if="openTasks.length" class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
                   {{ $t('contacts.openTasks') }}
                 </h2>
                 <div
                   v-for="task in openTasks"
                   :key="task.id"
-                  class="flex items-center gap-3.5 py-2 border-t border-rule first-of-type:border-t-0"
+                  class="flex items-center gap-4 py-2 border-t border-rule first-of-type:border-t-0"
                 >
                   <Checkbox :model-value="false" :aria-label="$t('project.taskComplete')" @update:model-value="completeTask(task, { done: $t('common.done'), undo: $t('common.undo') })" />
                   <span class="min-w-0 flex-1 truncate text-body">{{ task.title }}</span>
@@ -412,8 +412,8 @@ function eraseDsgvoData() {
                 </div>
               </section>
 
-              <section v-if="nextShoot" class="mb-7">
-                <h2 class="mt-0 mb-3 text-small leading-none font-semibold text-ink-2">
+              <section v-if="nextShoot" class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
                   {{ $t('contacts.nextShoot') }}
                 </h2>
                 <div class="flex items-center gap-4">
@@ -423,7 +423,7 @@ function eraseDsgvoData() {
                 </div>
               </section>
 
-              <form class="mb-7 flex flex-col gap-4" @focusin="focusIn" @focusout="focusOut" @submit.prevent="save(true)">
+              <form class="mb-6 flex flex-col gap-4" @focusin="focusIn" @focusout="focusOut" @submit.prevent="save(true)">
                 <Field id="c-name" :label="$t('contacts.name')" :error="form.errors.name">
                   <Input id="c-name" v-model="form.name" type="text" />
                 </Field>
@@ -451,17 +451,17 @@ function eraseDsgvoData() {
                 <ContactSocialProfiles :profiles="form.social_profiles" :platforms="socialPlatforms" :errors="form.errors" />
               </form>
 
-              <section v-if="openInquiries.length" class="mb-7">
-                <h2 class="mt-0 mb-3 text-small leading-none font-semibold text-ink-2">
+              <section v-if="openInquiries.length" class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
                   {{ $t('contacts.openInquiries') }}
                 </h2>
                 <div
                   v-for="project in openInquiries"
                   :key="project.id"
-                  class="flex items-center gap-4 py-2.5 border-t border-rule first-of-type:border-t-0"
+                  class="flex items-center gap-4 py-2 border-t border-rule first-of-type:border-t-0"
                 >
                   <div>
-                    <div class="text-body leading-none font-semibold tracking-[-0.012em] tabular-nums">
+                    <div class="text-body  font-semibold  tabular-nums">
                       <Link class="no-underline hover:underline" :href="`/anfragen/${project.id}`">{{ project.name }}</Link>
                     </div>
                     <div v-if="project.quote" class="mt-px text-small text-ink-2">
@@ -471,8 +471,8 @@ function eraseDsgvoData() {
                 </div>
               </section>
 
-              <section v-if="connected.length" class="mb-7">
-                <h2 class="mt-0 mb-3 text-small leading-none font-semibold text-ink-2">
+              <section v-if="connected.length" class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
                   {{ $t('contacts.connected') }}
                 </h2>
 
@@ -481,7 +481,7 @@ function eraseDsgvoData() {
                 :key="person.id"
                 class="py-2 border-t border-rule first:border-t-0"
               >
-                <Link class="text-small font-semibold tracking-[-0.012em]" :href="`/kontakte/${person.id}`">
+                <Link class="text-small font-semibold " :href="`/kontakte/${person.id}`">
                   {{ person.name }}
                 </Link>
                 <div v-if="person.role" class="mt-px text-small text-ink-2">
@@ -489,8 +489,8 @@ function eraseDsgvoData() {
                 </div>
               </div>
               </section>
-              <section v-if="canManageDsgvo" class="mb-7">
-                <h2 class="mt-0 mb-3 text-small leading-none font-semibold text-ink-2">
+              <section v-if="canManageDsgvo" class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
                   {{ $t('contacts.dsgvo') }}
                 </h2>
 
@@ -549,17 +549,17 @@ function eraseDsgvoData() {
             <div v-else-if="tab === 'bookings'">
               <!-- Two sections, never one list: a project is an order with money
                    and dates, a gallery a delivery with an expiry. -->
-              <section v-if="projects.length" class="mb-7">
-                <h2 class="mt-0 mb-3 text-small leading-none font-semibold text-ink-2">
+              <section v-if="projects.length" class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
                   {{ $t('contacts.projects') }}
                 </h2>
                 <div
                   v-for="project in projects"
                   :key="project.id"
-                  class="flex items-center gap-4 py-2.5 border-t border-rule first-of-type:border-t-0"
+                  class="flex items-center gap-4 py-2 border-t border-rule first-of-type:border-t-0"
                 >
                   <div>
-                    <div class="text-body leading-none font-semibold tracking-[-0.012em] tabular-nums">
+                    <div class="text-body  font-semibold  tabular-nums">
                       <Link class="no-underline hover:underline" :href="`/auftraege/${project.id}`">{{ project.name }}</Link>
                     </div>
                     <div class="mt-px text-small text-ink-2">
@@ -573,17 +573,17 @@ function eraseDsgvoData() {
                 </div>
               </section>
 
-              <section v-if="galleries.length" class="mb-7">
-                <h2 class="mt-0 mb-3 text-small leading-none font-semibold text-ink-2">
+              <section v-if="galleries.length" class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
                   {{ $t('contacts.galleries') }}
                 </h2>
                 <div
                   v-for="gallery in galleries"
                   :key="gallery.id"
-                  class="flex items-center gap-4 py-2.5 border-t border-rule first-of-type:border-t-0"
+                  class="flex items-center gap-4 py-2 border-t border-rule first-of-type:border-t-0"
                 >
                   <div>
-                    <div class="text-body leading-none font-semibold tracking-[-0.012em] tabular-nums">
+                    <div class="text-body  font-semibold  tabular-nums">
                       <Link class="no-underline hover:underline" :href="`/galerien/${gallery.id}`">{{ gallery.title ?? '—' }}</Link>
                     </div>
                     <div class="mt-px text-small text-ink-2">
@@ -604,8 +604,8 @@ function eraseDsgvoData() {
               <!-- E-11: what the studio has actually said to this person, across
                    every project. A thread only ever knows its own project, so this
                    is the one screen that can answer the question at all. -->
-              <section v-if="correspondence.length" class="mb-7">
-                <h2 class="mt-0 mb-3 text-small leading-none font-semibold text-ink-2">
+              <section v-if="correspondence.length" class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
                   {{ $t('contacts.correspondence') }}
                 </h2>
                 <div
@@ -613,8 +613,8 @@ function eraseDsgvoData() {
                   :key="message.id"
                   class="py-3 border-t border-rule first-of-type:border-t-0"
                 >
-                  <div class="flex items-baseline gap-2.25">
-                    <span class="text-small font-semibold tracking-[-0.012em]">{{ message.author }}</span>
+                  <div class="flex items-baseline gap-2">
+                    <span class="text-small font-semibold ">{{ message.author }}</span>
                     <span class="ml-auto text-small tabular-nums text-ink-2">
                       {{ day(message.sentAt) }}
                       <template v-if="message.projectName">
@@ -624,13 +624,13 @@ function eraseDsgvoData() {
                       <template v-if="message.deliveryState === 'failed'"> · {{ $t('contacts.deliveryFailed') }}</template>
                     </span>
                   </div>
-                  <div class="mt-[5px] max-w-[68ch] text-body">{{ message.body }}</div>
+                  <div class="mt-1 max-w-[68ch] text-body">{{ message.body }}</div>
                 </div>
               </section>
             </div>
 
             <div v-else-if="tab === 'portal'" class="flex items-start gap-6 max-[1180px]:flex-col">
-              <div class="min-w-0 flex-1 space-y-7">
+              <div class="min-w-0 flex-1 space-y-6">
                 <Panel :title="$t('portalSettings.welcomeSection')">
                   <ContactPortalFields group="welcome" :portal="portal" :defaults="portalDefaults" @change="savePortal" />
                 </Panel>
@@ -656,9 +656,9 @@ function eraseDsgvoData() {
                   <ContactPortalFields group="offers" :portal="portal" :defaults="portalDefaults" @change="savePortal" />
 
                   <template v-for="row in offerRows" :key="row.id">
-                    <div class="flex items-center gap-4 py-2.5 border-t border-rule">
+                    <div class="flex items-center gap-4 py-2 border-t border-rule">
                       <div class="min-w-0">
-                        <div class="text-body leading-none font-semibold tracking-[-0.012em]">{{ row.name }}</div>
+                        <div class="text-body  font-semibold ">{{ row.name }}</div>
                         <div class="mt-px text-small text-ink-2">{{ row.terms }}</div>
                       </div>
                       <span class="ml-auto flex-none text-small" :class="row.suggestion ? 'text-ring' : 'text-ink-2'">
@@ -666,8 +666,8 @@ function eraseDsgvoData() {
                       </span>
                     </div>
 
-                    <div v-if="row.suggestion" class="flex items-start gap-4 pb-2.5">
-                      <p class="m-0 max-w-[62ch] flex-1 text-ui leading-[1.55]">
+                    <div v-if="row.suggestion" class="flex items-start gap-4 pb-2">
+                      <p class="m-0 max-w-[62ch] flex-1 text-body ">
                         {{ row.suggestion.note }}
                         <span class="text-small text-ink-2">
                           <template v-if="row.suggestion.author">{{ row.suggestion.author }}</template>
@@ -682,7 +682,7 @@ function eraseDsgvoData() {
                     </div>
                   </template>
 
-                  <form v-if="offerablePackages.length" class="mt-4 flex flex-col gap-3" @submit.prevent="saveSuggestion">
+                  <form v-if="offerablePackages.length" class="mt-4 flex flex-col gap-2" @submit.prevent="saveSuggestion">
                     <Field id="s-package" :label="$t('contacts.suggestionPackage')" :error="suggestion.errors.package">
                       <Select
                         required
@@ -711,7 +711,7 @@ function eraseDsgvoData() {
                    bedienen. Deshalb rechts und in Karten wie die Übersicht,
                    nicht in einer grauen Randspalte. -->
               <aside class="w-[280px] flex-none max-[1180px]:w-full">
-                <h2 class="mt-0 mb-2.5 text-small leading-none font-semibold text-ink-2">
+                <h2 class="mt-0 mb-2 text-small  font-semibold text-ink-2">
                   {{ $t('contacts.portalAccess') }}
                 </h2>
 

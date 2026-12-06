@@ -26,11 +26,11 @@ const NAV = computed(() =>
 </script>
 
 <template>
-  <nav class="flex w-[196px] flex-none flex-col gap-0.5">
+  <nav class="flex w-[196px] flex-none flex-col gap-1">
     <Link
       v-for="item in NAV"
       :key="item.key"
-      class="flex items-center gap-2.5 rounded-[7px] px-2.5 py-[9px] text-ui leading-none no-underline transition-[background-color] duration-[.12s] ease-out hover:bg-muted [&_svg]:size-[17px]"
+      class="flex items-center gap-2 rounded-[7px] px-2 py-2 text-body  no-underline transition-[background-color] duration-[.12s] ease-out hover:bg-muted [&_svg]:size-[17px]"
       :class="item.key === active ? 'font-semibold text-foreground [&_svg]:opacity-100' : 'font-normal text-muted-foreground [&_svg]:opacity-75'"
       :href="item.href"
     >{{ $t(item.label) }}</Link>

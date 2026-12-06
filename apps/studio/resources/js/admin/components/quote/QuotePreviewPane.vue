@@ -91,14 +91,14 @@ if (props.draft) {
 
 <template>
   <section class="flex min-w-0 flex-col">
-    <div class="flex items-center gap-2.5 border-b border-border pb-2.5">
-      <span class="mb-[5px] text-small leading-none font-semibold text-faint">{{ $t('quotes.preview') }}</span>
+    <div class="flex items-center gap-2 border-b border-border pb-2">
+      <span class="mb-1 text-small  font-semibold text-faint">{{ $t('quotes.preview') }}</span>
 
       <ChoiceGroup
         v-if="draft"
         :model-value="mode"
         :options="[{ value: 'pdf', label: $t('quotes.previewPdf') }, { value: 'portal', label: $t('quotes.previewPortal') }]"
-        class="ml-2.5"
+        class="ml-2"
         @update:model-value="(value) => (mode = value as 'pdf' | 'portal')"
       />
 
@@ -109,7 +109,7 @@ if (props.draft) {
         class="ml-auto"
         @update:model-value="(value) => (fit = value === 'fit')"
       />
-      <span v-if="mode === 'pdf' && draft" class="ml-2.5 text-small leading-none" :class="stale ? 'text-due' : 'text-faint'">{{
+      <span v-if="mode === 'pdf' && draft" class="ml-2 text-small " :class="stale ? 'text-due' : 'text-faint'">{{
         stale ? $t('quotes.previewStale') : $t('quotes.previewFresh')
       }}</span>
     </div>

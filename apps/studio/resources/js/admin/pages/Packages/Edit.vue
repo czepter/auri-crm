@@ -192,14 +192,14 @@ watch(() => form.data(), autosave, { deep: true })
         </Field>
 
         <div class="mt-8 first-of-type:mt-6">
-          <div class="mb-2.5 text-small leading-none font-semibold text-faint">{{ $t('packages.items') }}</div>
+          <div class="mb-2 text-small  font-semibold text-faint">{{ $t('packages.items') }}</div>
           <PackageItemsEditor v-model="form.items" :package-id="package.id" :catalog-items="catalogItems" />
         </div>
 
         <div class="mt-8">
-          <div class="mb-2.5 text-small leading-none font-semibold text-faint">{{ $t('packages.showcase') }}</div>
+          <div class="mb-2 text-small  font-semibold text-faint">{{ $t('packages.showcase') }}</div>
           <ShowcaseImages :base="`/pakete/${package.id}/schaufenster`" :count="package.showcaseCount" />
-          <span class="text-small leading-[1.45] font-normal text-faint">{{ $t('packages.showcaseHint') }}</span>
+          <span class="text-small  font-normal text-faint">{{ $t('packages.showcaseHint') }}</span>
         </div>
 
         <!-- Ein Paket ist eine Angebotsvorlage. Diese Felder machen daraus
@@ -211,9 +211,9 @@ watch(() => form.data(), autosave, { deep: true })
              ließe sich eine Leistung nicht einem einzelnen Kunden
              vorschlagen, ohne sie gleich allen hinzustellen. -->
         <div class="mt-8">
-          <div class="mb-2.5 text-small leading-none font-semibold text-faint">{{ $t('packages.portalSection') }}</div>
+          <div class="mb-2 text-small  font-semibold text-faint">{{ $t('packages.portalSection') }}</div>
 
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2">
             <Switch id="portal-offered" v-model="form.portal_offered" />
             <Label for="portal-offered">{{ $t('packages.portalOffered') }}</Label>
           </div>
@@ -256,7 +256,7 @@ watch(() => form.data(), autosave, { deep: true })
         </div>
 
         <div class="mt-8">
-          <div class="mb-2.5 text-small leading-none font-semibold text-faint">{{ $t('packages.gallerySection') }}</div>
+          <div class="mb-2 text-small  font-semibold text-faint">{{ $t('packages.gallerySection') }}</div>
 
           <Field id="gallery-preset" :label="$t('packages.galleryPreset')" :error="form.errors.gallery_preset_id">
             <Select v-model="form.gallery_preset_id">
@@ -278,7 +278,7 @@ watch(() => form.data(), autosave, { deep: true })
 
           <PreviewOverlay :min="1280" :label="$t('common.preview')" wrapper-class="mt-6">
             <div class="overflow-hidden surface-card">
-              <div class="border-b border-border px-[26px] py-4 text-small leading-none font-semibold text-faint">
+              <div class="border-b border-border px-6 py-4 text-small  font-semibold text-faint">
                 {{ $t('packages.preview') }}
               </div>
               <PackagePortalPreview
@@ -298,14 +298,14 @@ watch(() => form.data(), autosave, { deep: true })
       <!-- Steht am Paket, nicht in der Übersicht: es beantwortet eine Frage
            über dieses Paket, keine über alle. -->
       <section v-if="requests.length" class="max-w-[640px] pt-6 pb-8">
-        <div class="mb-2.5 flex items-baseline gap-2.5">
-          <span class="text-small leading-none font-semibold text-faint">{{ $t('packages.requestsSection') }}</span>
+        <div class="mb-2 flex items-baseline gap-2">
+          <span class="text-small  font-semibold text-faint">{{ $t('packages.requestsSection') }}</span>
           <span class="text-small text-ink-2">{{ package.requestedCount }} · {{ $t('packages.bookedCount', { count: package.bookedCount }) }}</span>
         </div>
         <div
           v-for="request in requests"
           :key="request.id"
-          class="flex items-baseline gap-4 py-2.5 border-t border-rule first-of-type:border-t-0"
+          class="flex items-baseline gap-4 py-2 border-t border-rule first-of-type:border-t-0"
         >
           <span class="w-[64px] flex-none text-small tabular-nums text-ink-2">{{ request.requestedOn ? day(request.requestedOn) : '—' }}</span>
           <span class="min-w-0 flex-1 text-small">

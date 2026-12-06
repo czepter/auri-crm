@@ -18,21 +18,21 @@ function advance(status: string) {
 
 <template>
     <div
-        class="relative flex items-center gap-3.5 py-[11px] border-t border-rule first:border-t-0 max-[640px]:grid max-[640px]:grid-cols-[auto_1fr_auto] max-[640px]:gap-x-3 max-[640px]:gap-y-0 max-[640px]:pr-11"
+        class="relative flex items-center gap-4 py-3 border-t border-rule first:border-t-0 max-[640px]:grid max-[640px]:grid-cols-[auto_1fr_auto] max-[640px]:gap-x-2 max-[640px]:gap-y-0 max-[640px]:pr-12"
     >
         <span
-            class="w-[150px] flex-none text-small leading-[1.47] font-semibold tracking-[-0.012em] tabular-nums max-[640px]:contents"
+            class="w-[150px] flex-none text-small  font-semibold  tabular-nums max-[640px]:contents"
         >
             <span class="max-[640px]:whitespace-nowrap">{{ dayWithWeekday(shoot.date) }}</span>
-            <span class="block text-small leading-[1.47] font-normal text-ink-2 max-[640px]:col-start-3 max-[640px]:row-start-2 max-[640px]:text-right max-[640px]:whitespace-nowrap">{{
+            <span class="block text-small  font-normal text-ink-2 max-[640px]:col-start-3 max-[640px]:row-start-2 max-[640px]:text-right max-[640px]:whitespace-nowrap">{{
                 shoot.statusLabel
             }}</span>
         </span>
-        <span class="min-w-0 flex-1 text-ui leading-[1.47] max-[640px]:contents">
+        <span class="min-w-0 flex-1 text-body  max-[640px]:contents">
             <span class="max-[640px]:col-span-2 max-[640px]:truncate">{{ shoot.label ?? shoot.kind }}</span>
-            <span v-if="shoot.venue" class="block text-small leading-[1.47] text-ink-2 max-[640px]:col-span-2 max-[640px]:col-start-1 max-[640px]:row-start-2 max-[640px]:truncate">{{ shoot.venue }}</span>
+            <span v-if="shoot.venue" class="block text-small  text-ink-2 max-[640px]:col-span-2 max-[640px]:col-start-1 max-[640px]:row-start-2 max-[640px]:truncate">{{ shoot.venue }}</span>
         </span>
-        <span v-if="!$page.props.soloStudio" class="w-[118px] flex-none text-right text-small leading-[1.47] text-ink-2 max-[640px]:hidden">{{
+        <span v-if="!$page.props.soloStudio" class="w-[118px] flex-none text-right text-small  text-ink-2 max-[640px]:hidden">{{
             shoot.crew.map((member) => member.name).join(", ") || "—"
         }}</span>
         <DropdownMenu v-if="manageable && shoot.forwardStatuses.length">

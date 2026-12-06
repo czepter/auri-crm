@@ -16,7 +16,7 @@ function click(id: string, event: MouseEvent) {
 </script>
 
 <template>
-  <ul class="grid max-h-72 grid-cols-4 gap-1.5 overflow-y-auto sm:grid-cols-6">
+  <ul class="grid max-h-72 grid-cols-4 gap-2 overflow-y-auto sm:grid-cols-6">
     <li v-for="asset in assets" :key="asset.id">
       <button
         type="button"

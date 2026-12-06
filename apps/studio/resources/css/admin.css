@@ -12,23 +12,23 @@
 
 /* Der einzige Ort in dieser Anwendung, an dem längerer Fließtext steht.
    Werte aus tokens.css; eigene Farben gibt es hier keine. */
-.help-prose { font-size:var(--text-ui); line-height: 1.6; }
-.help-prose h2 { margin: 1.5em 0 .4em; font-size:var(--text-ui); font-weight: 600; }
+.help-prose { font-size:var(--text-body); line-height: var(--text-body--line-height); }
+.help-prose h2 { margin: 32px 0 8px; font-size:var(--text-body); font-weight: 600; }
 .help-prose h2:first-child { margin-top: 0; }
-.help-prose h3 { margin: 1.2em 0 .3em; font-size:var(--text-ui); font-weight: 600; }
-.help-prose p { margin: 0 0 .8em; }
-.help-prose ul, .help-prose ol { margin: 0 0 .8em; padding-left: 1.2em; }
-.help-prose li { margin-bottom: .25em; }
+.help-prose h3 { margin: 24px 0 8px; font-size:var(--text-body); font-weight: 600; }
+.help-prose p { margin: 0 0 16px; }
+.help-prose ul, .help-prose ol { margin: 0 0 16px; padding-left: 24px; }
+.help-prose li { margin-bottom: 4px; }
 .help-prose a { text-decoration: underline; }
 .help-prose code {
-  padding: .1em .3em;
+  padding: 4px 4px;
   border-radius: var(--r-sm);
   background: var(--sunk);
   font-size:var(--text-small);
 }
 .help-prose pre {
-  margin: 0 0 .8em;
-  padding: .7em .8em;
+  margin: 0 0 16px;
+  padding: 8px 16px;
   overflow-x: auto;
   border-radius: var(--r-sm);
   background: var(--sunk);
@@ -45,8 +45,8 @@
 
 .skip-link {
   position: absolute; left: var(--s4); top: var(--s4); z-index: 100;
-  padding: 10px 14px; border-radius: var(--r-sm);
-  background: var(--ink); color: var(--bg); font: 600 var(--text-ui)/1 var(--font); text-decoration: none;
+  padding: 8px 16px; border-radius: var(--r-sm);
+  background: var(--ink); color: var(--bg); font:600 var(--text-body)/var(--text-body--line-height) var(--font); text-decoration: none;
   transform: translateY(-200%);
 }
 .skip-link:focus { transform: none; }

@@ -48,7 +48,7 @@ const toggle = (version: string) => {
                     <Button class="ml-auto" variant="outline" type="button" @click="router.reload()">{{ $t('releases.reload') }}</Button>
                 </PageHead>
 
-                <div class="flex items-start gap-12 px-6 pt-6 pb-11 max-[900px]:flex-col max-[900px]:gap-6 max-[640px]:px-5">
+                <div class="flex items-start gap-12 px-6 pt-6 pb-12 max-[900px]:flex-col max-[900px]:gap-6 max-[640px]:px-4">
                     <div class="w-full min-w-0 max-w-[720px] flex-1">
                         <Empty v-if="!releases.length" :text="$t('releases.empty')">
                             <span v-if="source || checked" class="text-small text-ink-2">
@@ -59,16 +59,16 @@ const toggle = (version: string) => {
                         <article
                             v-for="release in releases"
                             :key="release.version"
-                            class="mb-3 surface-card px-5 py-4"
+                            class="mb-4 surface-card px-4 py-4"
                         >
-                            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                                <h2 class="text-body leading-[1.3] font-semibold tracking-[-0.02em]">
+                            <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                                <h2 class="text-body  font-semibold ">
                                     {{ release.headline ?? release.version }}
                                 </h2>
                                 <span class="text-small tabular-nums text-ink-2">{{ release.version }} · {{ monthDate(release.date) }}</span>
                                 <span
                                     v-if="releaseMark(release.version, installed)"
-                                    class="rounded-[12px] px-2 py-[3px] text-small leading-[1.5] font-semibold"
+                                    class="rounded-[12px] px-2 py-1 text-small  font-semibold"
                                     :class="releaseMark(release.version, installed)!.class"
                                 >
                                     {{ $t(releaseMark(release.version, installed)!.key) }}
@@ -79,7 +79,7 @@ const toggle = (version: string) => {
                                 <span
                                     v-for="part in sectionCounts(release.sections)"
                                     :key="part.key"
-                                    class="rounded-[12px] bg-sunk px-2 py-[3px] text-small leading-[1.5] font-semibold text-ink-2"
+                                    class="rounded-[12px] bg-sunk px-2 py-1 text-small  font-semibold text-ink-2"
                                 >
                                     {{ part.count }} {{ $t(part.label, part.count) }}
                                 </span>
@@ -87,7 +87,7 @@ const toggle = (version: string) => {
 
                             <img
                                 v-if="open.has(release.version) && mediaUrl(mediaBase, release.image?.src)"
-                                class="mt-3 block max-h-60 w-full rounded-[12px] border border-rule object-cover object-top"
+                                class="mt-4 block max-h-60 w-full rounded-[12px] border border-rule object-cover object-top"
                                 :src="mediaUrl(mediaBase, release.image?.src)!"
                                 :alt="release.image?.alt ?? ''"
                             />
@@ -95,20 +95,20 @@ const toggle = (version: string) => {
                             <template v-if="release.body?.length">
                                 <p
                                     v-if="!open.has(release.version)"
-                                    class="mt-2 line-clamp-2 text-small leading-[1.6] text-ink-2"
+                                    class="mt-2 line-clamp-2 text-small  text-ink-2"
                                 >
                                     {{ release.body.join(' ') }}
                                 </p>
                                 <p
                                     v-for="(paragraph, index) in open.has(release.version) ? release.body : []"
                                     :key="index"
-                                    class="mt-2 text-small leading-[1.6] text-ink-2"
+                                    class="mt-2 text-small  text-ink-2"
                                 >
                                     {{ paragraph }}
                                 </p>
                             </template>
 
-                            <div class="mt-3 flex gap-4 text-small">
+                            <div class="mt-4 flex gap-4 text-small">
                                 <button
                                     v-if="release.body?.length"
                                     class="font-semibold text-foreground hover:underline"
@@ -124,20 +124,20 @@ const toggle = (version: string) => {
                     </div>
 
                     <aside class="sticky top-6 w-[320px] flex-none max-[900px]:static max-[900px]:w-full">
-                        <div class="surface-card px-5 py-4">
+                        <div class="surface-card px-4 py-4">
                             <div class="text-small font-semibold text-faint">{{ $t('releases.current') }}</div>
-                            <div class="mt-1 text-[22px] leading-[1.2] font-semibold tabular-nums">{{ installed }}</div>
+                            <div class="mt-1 text-title  font-semibold tabular-nums">{{ installed }}</div>
                             <div v-if="current && current.version === installed" class="mt-1 text-small tabular-nums text-ink-2">
                                 {{ $t('releases.released', { date: monthDate(current.date) }) }}
                             </div>
                             <Link
                                 v-if="current && current.version === installed"
-                                class="mt-3 inline-block text-small font-semibold text-foreground hover:underline"
+                                class="mt-4 inline-block text-small font-semibold text-foreground hover:underline"
                                 :href="`/neuigkeiten/${current.version}`"
                             >
                                 {{ $t('releases.log') }}
                             </Link>
-                            <div v-if="source || checked" class="mt-3 border-t border-border pt-3 text-small text-ink-2">
+                            <div v-if="source || checked" class="mt-4 border-t border-border pt-3 text-small text-ink-2">
                                 {{ [source, checked && $t('releases.checked', { time: checked })].filter(Boolean).join(' · ') }}
                             </div>
                         </div>

@@ -34,7 +34,7 @@ defineExpose({ form, submit })
       <div>
         <RadioGroup
           name="documentlayout"
-          class="grid grid-cols-2 gap-2.5"
+          class="grid grid-cols-2 gap-2"
           :model-value="form.document_layout"
           @update:model-value="(value) => (form.document_layout = String(value))"
         >
@@ -48,8 +48,8 @@ defineExpose({ form, submit })
             class="block cursor-pointer rounded-md bg-muted px-4 pt-4 pb-6 border-2 border-transparent has-[[data-state=checked]]:border-accent"
           >
             <RadioGroupItem :value="option.value" class="sr-only" />
-            <b class="block text-title leading-tight font-semibold text-foreground">{{ $t(option.labelKey) }}</b>
-            <em class="mt-2 block text-small leading-[1.5] font-normal not-italic text-muted-foreground">{{ $t(option.descKey) }}</em>
+            <b class="block text-title  font-semibold text-foreground">{{ $t(option.labelKey) }}</b>
+            <em class="mt-2 block text-small  font-normal not-italic text-muted-foreground">{{ $t(option.descKey) }}</em>
           </label>
         </RadioGroup>
       </div>
