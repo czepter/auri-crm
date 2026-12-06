@@ -72,5 +72,5 @@
    body, and a declaration there beats one inherited from html whatever the
    order of the sheets. */
 body {
-  font:400 var(--text-small)/var(--text-small--line-height) var(--font);
+  font:400 var(--text-body)/var(--text-body--line-height) var(--font);
 }

@@ -19,7 +19,7 @@ import ProfileNav from '@/admin/components/settings/ProfileNav.vue'
 
 const props = defineProps<{
   pane: 'konto' | 'sicherheit' | 'benachrichtigungen' | 'kalender' | 'adressbuch'
-  user: { name: string; email: string; phone: string | null; role: string }
+  user: { name: string; email: string; phone: string | null; role: string; textSize: 'small' | 'normal' }
   pendingEmail: string | null
   mfaConfirmed: boolean
   sessions: { id: string; ids: string[]; count: number; device: string; ip: string | null; lastActiveAt: string; current: boolean }[]
@@ -173,6 +173,17 @@ function regenerateCarddavSecret() {
         <div class="mb-6">
           <Field :label="$t('profile.phone')" id="pr-telefon" class="max-w-[300px]" :error="accountForm.errors.phone">
             <Input id="pr-telefon" v-model="accountForm.phone" type="tel" />
+          </Field>
+        </div>
+        <div class="mb-6">
+          <Field :label="$t('profile.textSize')" id="pr-textgroesse" class="max-w-[300px]">
+            <Select :model-value="user.textSize" @update:model-value="(value) => router.patch('/profil/textgroesse', { text_size: String(value) }, { preserveScroll: true })">
+              <SelectTrigger id="pr-textgroesse"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="normal">{{ $t('profile.textSizeNormal') }}</SelectItem>
+                <SelectItem value="small">{{ $t('profile.textSizeSmall') }}</SelectItem>
+              </SelectContent>
+            </Select>
           </Field>
         </div>
         <div v-if="emailMoved" class="mb-6">

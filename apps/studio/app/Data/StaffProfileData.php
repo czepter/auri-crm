@@ -24,6 +24,7 @@ class StaffProfileData extends Data
         // send_by_mail this person reached for last, so it defaults there
         // again next time — see the `last_quote_action` migration.
         public ?string $lastQuoteAction,
+        public string $textSize,
     ) {}
 
     public static function fromModel(User $user): self
@@ -35,6 +36,7 @@ class StaffProfileData extends Data
             role: $user->role->value,
             mfaConfirmed: $user->hasConfirmedMfa(),
             lastQuoteAction: $user->last_quote_action,
+            textSize: $user->text_size,
         );
     }
 }

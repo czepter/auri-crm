@@ -127,6 +127,19 @@
   --tracking-*: initial;
 }
 
+/* Klein: the whole ramp one step down, so hierarchy survives. Set per user on
+   the admin's <html>; the portal and the gallery never carry the attribute. */
+html[data-text-size="small"] {
+  --text-body: 12px;
+  --text-body--line-height: 16px;
+  --text-title: 16px;
+  --text-title--line-height: 24px;
+  --text-heading: 24px;
+  --text-heading--line-height: 32px;
+  --text-display: 32px;
+  --text-display--line-height: 40px;
+}
+
 @layer base {
   body {
     @apply bg-background text-foreground;

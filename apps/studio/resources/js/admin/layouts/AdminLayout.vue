@@ -51,6 +51,13 @@ watch(
 );
 
 const user = computed(() => page.props.auth.user);
+
+watch(
+    () => user.value?.textSize,
+    (size) => {
+        if (size) document.documentElement.dataset.textSize = size;
+    },
+);
 const nav = computed(() => page.props.nav);
 const release = computed(() => page.props.release);
 

@@ -80,6 +80,7 @@ class User extends Authenticatable
         'lead_view',
         'digest_frequency',
         'last_quote_action',
+        'text_size',
     ];
 
     // calendar_token is a live credential — anyone holding it can read this

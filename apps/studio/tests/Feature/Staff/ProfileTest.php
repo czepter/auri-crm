@@ -30,6 +30,20 @@ it('renames without asking for the password', function () {
     expect($user->fresh()->name)->toBe('Nina Kowalski');
 });
 
+it('stores the text size on the user', function () {
+    $user = staffMember();
+
+    $this->actingAs($user, 'staff')
+        ->patch('/profil/textgroesse', ['text_size' => 'small'])
+        ->assertRedirect();
+
+    expect($user->fresh()->text_size)->toBe('small');
+
+    $this->actingAs($user, 'staff')
+        ->patch('/profil/textgroesse', ['text_size' => 'huge'])
+        ->assertSessionHasErrors('text_size');
+});
+
 // The address is the login, and a studio account has nobody above it to fix a
 // typo — /team invites, it never edits an address.
 it('never writes a new e-mail before the new address confirms it', function () {
