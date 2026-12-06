@@ -25,6 +25,7 @@ class TaskController extends Controller
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
             'audience' => ['required', Rule::enum(TaskAudience::class)],
             // A fixed day or an anchor, never both — two answers to "when" is
             // one of them going stale.
@@ -58,6 +59,7 @@ class TaskController extends Controller
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
             'audience' => ['prohibited'],
             'due_on' => ['nullable', 'date'],
             'assignee' => ['nullable', 'string', Rule::exists('users', 'public_id')],
@@ -81,10 +83,11 @@ class TaskController extends Controller
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
             'due_on' => ['nullable', 'date'],
         ]);
 
-        $updateTask($task, $validated + ['due_on' => null]);
+        $updateTask($task, $validated + ['description' => null, 'due_on' => null]);
 
         return back();
     }
