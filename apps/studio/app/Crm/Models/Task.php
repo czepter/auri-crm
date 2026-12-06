@@ -30,6 +30,7 @@ class Task extends Model
         'contact_id',
         'shoot_id',
         'title',
+        'description',
         'audience',
         'due_on',
         'due_anchor',

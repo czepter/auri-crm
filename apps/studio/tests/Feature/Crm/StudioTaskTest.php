@@ -47,6 +47,14 @@ it('creates a studio task without a project and shows it on the board', function
         );
 });
 
+it('shows a task description on the board', function () {
+    Task::factory()->create(['case_id' => null, 'description' => 'Belege bis Monatsende']);
+
+    $this->actingAs(staffMember(), 'staff')
+        ->get('/aufgaben')
+        ->assertInertia(fn ($page) => $page->where('tasks.0.description', 'Belege bis Monatsende'));
+});
+
 it('refuses a client task without a project', function () {
     $this->actingAs(staffMember(), 'staff')
         ->post('/aufgaben', ['title' => 'Fragebogen ausfüllen', 'audience' => 'client'])

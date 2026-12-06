@@ -19,6 +19,7 @@ class TaskRowData extends Data
         public ?string $projectId,
         public ?string $projectName,
         public string $title,
+        public ?string $description,
         public ?string $dueOn,
         public bool $isOverdue,
         public bool $isDone,
@@ -55,6 +56,7 @@ class TaskRowData extends Data
             projectId: $task->case?->public_id,
             projectName: $task->case?->name,
             title: $task->title,
+            description: $task->description,
             dueOn: $task->due_on?->format('Y-m-d'),
             // Today is not late. A task due today is the day's work, and
             // colouring it as overdue is how a worklist stops being read.

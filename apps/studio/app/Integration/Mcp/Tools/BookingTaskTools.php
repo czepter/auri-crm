@@ -86,12 +86,13 @@ final class BookingTaskTools
             new ToolDefinition(
                 name: 'create_task',
                 title: 'Create a task',
-                description: 'Add a task to a project, due on a fixed date or hanging off an anchor (a shoot’s date, a shoot reaching a status, a lead reaching a stage) with an offset in days. Never both `due_on` and `anchor`.',
+                description: 'Add a task to a project, due on a fixed date or hanging off an anchor (a shoot’s date, a shoot reaching a status, a lead reaching a stage) with an offset in days. Never both `due_on` and `anchor`. For a task that belongs to no project, use create_studio_task instead of creating a placeholder project.',
                 method: 'POST',
                 path: '/cases/{case}/tasks',
                 schema: fn (JsonSchema $schema) => [
                     'case' => $schema->string()->description('The case public id')->required(),
                     'title' => $schema->string()->max(255)->required(),
+                    'description' => $schema->string()->nullable()->description('Free text: what exactly is to be done.'),
                     'audience' => $schema->string()->enum(['internal', 'client'])->required(),
                     'due_on' => $schema->string()->nullable()->description('YYYY-MM-DD. Mutually exclusive with anchor.'),
                     'anchor' => $schema->string()->nullable()->description('What the due date hangs off, e.g. \'shoot:<id>\' or \'shoot:<id>:<status>\' or \'stage:<key>\'.'),
@@ -99,6 +100,36 @@ final class BookingTaskTools
                     'shoot' => $schema->string()->nullable()->description('Shoot public id this task belongs to'),
                     'depends_on' => $schema->string()->nullable()->description('Public id of a task on the same project this one waits on'),
                     'assignee' => $schema->string()->nullable()->description('User public id. Left out: crew, then the whole studio.'),
+                ],
+                silent: false,
+            ),
+
+            new ToolDefinition(
+                name: 'list_studio_tasks',
+                title: 'List studio tasks',
+                description: 'Tasks that belong to no project, open first and by due date. `done` narrows to completed or open ones; `contact` to one person\'s.',
+                method: 'GET',
+                path: '/tasks',
+                schema: fn (JsonSchema $schema) => [
+                    'done' => $schema->boolean()->description('true for completed tasks only, false for open ones'),
+                    'contact' => $schema->string()->description('Contact public id'),
+                ],
+                annotations: ['readOnlyHint' => true, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
+                structure: fn (array $body) => ['tasks' => $body['data']],
+            ),
+
+            new ToolDefinition(
+                name: 'create_studio_task',
+                title: 'Create a studio task',
+                description: 'Add a task that belongs to no project: a reminder, follow-up or studio chore. Always internal. Link a contact when the task is about a person. When due, the assignee is reminded; without one, every staff member.',
+                method: 'POST',
+                path: '/tasks',
+                schema: fn (JsonSchema $schema) => [
+                    'title' => $schema->string()->max(255)->required(),
+                    'description' => $schema->string()->nullable()->description('Free text: what exactly is to be done.'),
+                    'due_on' => $schema->string()->nullable()->description('YYYY-MM-DD'),
+                    'assignee' => $schema->string()->nullable()->description('User public id. Left out: every staff member.'),
+                    'contact' => $schema->string()->nullable()->description('Contact public id the task is about'),
                 ],
                 silent: false,
             ),
@@ -147,12 +178,12 @@ final class BookingTaskTools
             new ToolDefinition(
                 name: 'set_task_dependency',
                 title: 'Set what a task waits on',
-                description: 'Change what a task depends on, or clear it by leaving depends_on out. Refused if the chosen task would wait on itself, directly or through a chain.',
+                description: 'Change what a task depends on, or clear it by leaving depends_on out. The predecessor is a task on the same project, or another studio task for one without a project. Refused if the chosen task would wait on itself, directly or through a chain.',
                 method: 'POST',
                 path: '/tasks/{task}/depend',
                 schema: fn (JsonSchema $schema) => [
                     'task' => $schema->string()->description('The task public id')->required(),
-                    'depends_on' => $schema->string()->nullable()->description('Public id of a task on the same project. Null clears the dependency.'),
+                    'depends_on' => $schema->string()->nullable()->description('Public id of a task on the same project, or of a studio task for one without a project. Null clears the dependency.'),
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,

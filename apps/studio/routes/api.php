@@ -461,8 +461,13 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageShoots->value, 'id
 Route::middleware(['audience:api', 'scope:'.Capability::ManageTasks->value])
     ->get('/cases/{case:public_id}/tasks', [TaskController::class, 'index'])
     ->name('api.cases.tasks.index');
+Route::middleware(['audience:api', 'scope:'.Capability::ManageTasks->value])
+    ->get('/tasks', [TaskController::class, 'indexStudio'])
+    ->name('api.tasks.index');
 
 Route::middleware(['audience:api', 'scope:'.Capability::ManageTasks->value, 'idempotent'])->group(function () {
+    Route::post('/tasks', [TaskController::class, 'storeStudio'])
+        ->name('api.tasks.store');
     Route::post('/cases/{case:public_id}/tasks', [TaskController::class, 'store'])
         ->name('api.cases.tasks.store');
     Route::post('/tasks/{task:public_id}/complete', [TaskController::class, 'complete'])

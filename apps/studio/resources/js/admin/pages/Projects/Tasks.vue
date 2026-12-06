@@ -178,7 +178,10 @@ function reopen(row: App.Crm.Data.TaskRowData) {
                 :aria-label="$t('project.taskComplete')"
                 @update:model-value="complete(row)"
               />
-              <span class="text-ui leading-[1.47]">{{ row.title }}</span>
+              <span class="min-w-0">
+                <span class="block text-ui leading-[1.47]">{{ row.title }}</span>
+                <span v-if="row.description" class="block text-small whitespace-pre-line text-ink-2">{{ row.description }}</span>
+              </span>
               <Link v-if="row.threadId" class="text-small" :href="`/posteingang?unterhaltung=${row.threadId}`">{{ $t('tasks.thread') }}</Link>
               <span class="text-small text-ink-2">{{ row.audienceLabel }}</span>
               <span v-if="row.shootLabel" class="text-small text-faint">{{ row.shootLabel }}</span>
