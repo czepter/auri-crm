@@ -73,11 +73,11 @@ function chooseSource(text: LegalText, source: Source) {
 
 <template>
   <div>
-    <div class="mt-0 mb-6 flex flex-col gap-3">
-      <div v-for="text in LEGAL_TEXTS" :key="text" class="flex flex-wrap items-center gap-x-5 gap-y-3 surface-card p-5" :class="missingBeforeSend.includes(text) && 'bg-due-bg'">
+    <div class="mt-0 mb-6 flex flex-col gap-2">
+      <div v-for="text in LEGAL_TEXTS" :key="text" class="flex flex-wrap items-center gap-x-4 gap-y-2 surface-card p-4" :class="missingBeforeSend.includes(text) && 'bg-due-bg'">
         <div class="w-[200px] flex-none">
-          <span class="block text-ui leading-none font-semibold tracking-[-0.01em] text-foreground">{{ $t(`portalSettings.legal_${text}`) }}</span>
-          <span v-if="text === 'widerruf'" class="mt-1.5 block text-small text-muted-foreground">{{ $t('portalSettings.legalNote_widerruf') }}</span>
+          <span class="block text-body  font-semibold  text-foreground">{{ $t(`portalSettings.legal_${text}`) }}</span>
+          <span v-if="text === 'widerruf'" class="mt-2 block text-small text-muted-foreground">{{ $t('portalSettings.legalNote_widerruf') }}</span>
         </div>
 
         <ChoiceGroup
@@ -110,7 +110,7 @@ function chooseSource(text: LegalText, source: Source) {
 
           <a
             v-else
-            class="text-small font-medium text-ring no-underline"
+            class="text-small font-semibold text-ring no-underline"
             href="/impressum"
             target="_blank"
             rel="noopener"
@@ -121,13 +121,13 @@ function chooseSource(text: LegalText, source: Source) {
              wiederholte, was hier schon steht. -->
         <span v-if="missingBeforeSend.includes(text)" class="flex-none text-small font-semibold text-due">{{ $t('portalSettings.legalMissing') }}</span>
 
-        <div v-if="text === 'agb' || text === 'widerruf'" class="flex basis-full items-center gap-2.5">
+        <div v-if="text === 'agb' || text === 'widerruf'" class="flex basis-full items-center gap-2">
           <Checkbox :id="`legal-attach-${text}`" v-model="form[`portal_legal_${text}_attach`]" />
           <Label variant="inline" :for="`legal-attach-${text}`">{{ $t('portalSettings.legalAttach') }}</Label>
         </div>
       </div>
 
-      <a class="text-small font-medium text-ring no-underline" href="/dokumentvorlagen/neu">
+      <a class="text-small font-semibold text-ring no-underline" href="/dokumentvorlagen/neu">
         {{ $t('portalSettings.legalNewTemplate') }}
       </a>
     </div>

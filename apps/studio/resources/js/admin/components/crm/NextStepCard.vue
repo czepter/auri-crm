@@ -7,10 +7,10 @@ defineEmits<{ done: [] }>()
 </script>
 
 <template>
-    <div class="flex flex-col justify-center gap-4 rounded-[var(--r)] bg-[var(--accent-bg)] px-6 py-5">
+    <div class="flex flex-col justify-center gap-4 rounded-[var(--r)] bg-[var(--accent-bg)] px-6 py-4">
         <div>
             <span class="text-small text-ink-2">{{ $t('project.nextStep') }}</span>
-            <b class="block text-body leading-[1.3] font-semibold">{{ title }}</b>
+            <b class="block text-body  font-semibold">{{ title }}</b>
             <span class="text-small text-ink-2">
                 {{ meta }}<template v-if="late"> · <span class="text-destructive">{{ late }}</span></template>
             </span>

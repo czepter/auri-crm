@@ -58,14 +58,14 @@ defineExpose({ form, submit })
 <template>
   <form id="mail-form" @submit.prevent="submit">
     <FormSection :title="$t('settings.mailSenderFromEnv')">
-      <div class="flex flex-col gap-1.5">
-        <div class="flex items-center gap-3 rounded-[var(--r-sm)] bg-sunk px-3 py-2.5">
+      <div class="flex flex-col gap-2">
+        <div class="flex items-center gap-2 rounded-[var(--r-sm)] bg-sunk px-3 py-2">
           <span class="text-small text-ink-2">{{ $t('settings.mailFromNameLabel') }}</span>
-          <span class="ml-auto text-small font-medium">{{ settings.mailFromName }}</span>
+          <span class="ml-auto text-small font-semibold">{{ settings.mailFromName }}</span>
         </div>
-        <div class="flex items-center gap-3 rounded-[var(--r-sm)] bg-sunk px-3 py-2.5">
+        <div class="flex items-center gap-2 rounded-[var(--r-sm)] bg-sunk px-3 py-2">
           <span class="text-small text-ink-2">{{ $t('settings.mailFromAddressLabel') }}</span>
-          <span class="ml-auto text-small font-medium">{{ settings.mailFromAddress }}</span>
+          <span class="ml-auto text-small font-semibold">{{ settings.mailFromAddress }}</span>
         </div>
         <Button
           v-if="!senderFromEnv.name || !senderFromEnv.address"
@@ -95,12 +95,12 @@ defineExpose({ form, submit })
     </FormSection>
 
     <FormSection :title="$t('settings.mailFrameLabel')">
-      <div class="flex flex-col gap-5">
-        <div class="flex items-center gap-3 rounded-[var(--r-sm)] bg-sunk px-3 py-2.5">
+      <div class="flex flex-col gap-4">
+        <div class="flex items-center gap-2 rounded-[var(--r-sm)] bg-sunk px-3 py-2">
           <span class="text-small text-ink-2">{{ $t('settings.mailFrameBrand') }}</span>
-          <Link class="ml-auto text-small font-medium" href="/einstellungen/allgemein">{{ $t('settings.mailFrameBrandEdit') }}</Link>
+          <Link class="ml-auto text-small font-semibold" href="/einstellungen/allgemein">{{ $t('settings.mailFrameBrandEdit') }}</Link>
         </div>
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2">
           <Checkbox id="cb-mail-header-name" v-model="form.mail_header_name" />
           <Label variant="inline" for="cb-mail-header-name">{{ $t('settings.mailHeaderNameLabel') }}</Label>
         </div>
@@ -108,7 +108,7 @@ defineExpose({ form, submit })
           <Label :for="id">{{ $t('settings.mailSignatureFieldLabel') }} <em>{{ $t('settings.optional') }}</em></Label>
           <Textarea :id v-model="form.mail_signature" rows="4" />
         </Field>
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2">
           <Checkbox id="cb-mail-footer-legal" v-model="form.mail_footer_legal" />
           <Label variant="inline" for="cb-mail-footer-legal">{{ $t('settings.mailFooterLegalLabel') }}</Label>
         </div>
@@ -121,8 +121,8 @@ defineExpose({ form, submit })
 
     <FormSection :title="$t('settings.mailOccasionsLabel')">
       <div class="flex flex-col">
-        <div v-for="occasion in OCCASIONS" :key="occasion" class="flex items-center gap-3 border-t border-border py-2.5 first:border-t-0">
-          <span class="min-w-0 flex-1 text-small font-medium">{{ $t(`settings.mailOccasion.${occasion}`) }}</span>
+        <div v-for="occasion in OCCASIONS" :key="occasion" class="flex items-center gap-2 border-t border-border py-2 first:border-t-0">
+          <span class="min-w-0 flex-1 text-small font-semibold">{{ $t(`settings.mailOccasion.${occasion}`) }}</span>
           <Select v-model="form.mail_defaults[occasion]">
             <SelectTrigger class="w-[240px]"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -135,7 +135,7 @@ defineExpose({ form, submit })
     </FormSection>
 
     <FormSection :title="$t('settings.mailDeliveryLabel')">
-      <div class="flex items-center gap-2.5">
+      <div class="flex items-center gap-2">
         <Checkbox id="cb-mail-clients-enabled" v-model="form.mail_clients_enabled" />
         <Label variant="inline" for="cb-mail-clients-enabled">{{ $t('settings.mailClientsEnabledLabel') }}</Label>
       </div>

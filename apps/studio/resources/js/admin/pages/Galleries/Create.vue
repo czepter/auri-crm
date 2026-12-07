@@ -73,27 +73,27 @@ function submit() {
         />
 
         <div class="mt-6 flex flex-col gap-4">
-          <div class="flex flex-col gap-1.5">
+          <div class="flex flex-col gap-2">
             <Label for="gallery-project">{{ $t('projects.title') }}</Label>
             <ProjectTypeahead id="gallery-project" v-model="project" />
           </div>
 
-          <div class="flex flex-col gap-1.5">
+          <div class="flex flex-col gap-2">
             <Label for="gallery-title">{{ $t('galleries.titleField') }}</Label>
             <Input id="gallery-title" v-model="form.title" type="text" required />
           </div>
 
-          <div v-if="mode === 'external'" class="flex flex-col gap-1.5">
+          <div v-if="mode === 'external'" class="flex flex-col gap-2">
             <Label for="gallery-url">{{ $t('galleries.urlField') }}</Label>
             <Input id="gallery-url" v-model="form.external_url" type="url" />
           </div>
 
-          <div v-if="mode === 'external'" class="flex flex-col gap-1.5">
+          <div v-if="mode === 'external'" class="flex flex-col gap-2">
             <Label for="gallery-password">{{ $t('galleries.passwordField') }}</Label>
             <Input id="gallery-password" v-model="form.external_password" type="text" />
           </div>
 
-          <div v-if="mode === 'external'" class="flex flex-col gap-1.5">
+          <div v-if="mode === 'external'" class="flex flex-col gap-2">
             <Label for="gallery-info">{{ $t('galleries.infoField') }}</Label>
             <Textarea id="gallery-info" v-model="form.info" rows="3" />
           </div>
@@ -116,13 +116,13 @@ function submit() {
           ]"
         />
 
-        <section v-if="siblings.length" class="mt-4 surface-card p-5 ">
-          <h2 class="m-0 mb-2 text-ui font-semibold">{{ $t('galleries.title') }}</h2>
+        <section v-if="siblings.length" class="mt-4 surface-card p-4 ">
+          <h2 class="m-0 mb-2 text-body font-semibold">{{ $t('galleries.title') }}</h2>
           <Link
             v-for="row in siblings"
             :key="row.id"
             :href="`/galerien/${row.id}`"
-            class="flex justify-between gap-4 py-2 text-ui text-foreground no-underline border-t border-rule first:border-t-0"
+            class="flex justify-between gap-4 py-2 text-body text-foreground no-underline border-t border-rule first:border-t-0"
           >
             <span class="min-w-0 truncate">{{ row.title }}</span>
             <span class="flex-none text-ink-2">{{ row.assetCount }}</span>

@@ -29,7 +29,7 @@ const nav = computed(() => usePage().props.portalNav as { unread: number } | nul
 const named = computed(() => (props.studio.name ?? '').trim() !== '')
 
 const CHIP
-  = 'inline-flex items-center gap-2 rounded-[var(--r-pill)] border border-line-hover px-[15px] py-2.5 text-small leading-none font-medium text-foreground no-underline transition-colors duration-200 hover:border-foreground hover:bg-foreground hover:text-background [&_svg]:size-3.5 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.5]'
+  = 'inline-flex items-center gap-2 rounded-[var(--r-pill)] border border-line-hover px-4 py-2 text-small  font-semibold text-foreground no-underline transition-colors duration-200 hover:border-foreground hover:bg-foreground hover:text-background [&_svg]:size-3.5 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.5]'
 </script>
 
 <template>
@@ -42,27 +42,27 @@ const CHIP
     />
     <span
       v-else-if="named"
-      class="grid size-[54px] flex-none place-items-center rounded-full bg-sunk font-serif text-[19px] leading-none text-muted-foreground"
+      class="grid size-[54px] flex-none place-items-center rounded-full bg-sunk font-serif text-title  text-muted-foreground"
     >
       {{ initials(studio.name) }}
     </span>
 
     <span v-if="named || studio.responseTime || studio.absence">
-      <b v-if="named" class="block text-[15px] leading-[1.3] font-semibold tracking-[-0.01em]">{{ studio.name }}</b>
-      <span v-if="studio.responseTime" class="text-[13.5px] text-muted-foreground">{{ studio.responseTime }}</span>
-      <span v-if="studio.absence" class="mt-1 flex items-start gap-2 text-[13.5px] text-muted-foreground">
-        <PortalDot state="due" class="mt-[7px]" />
+      <b v-if="named" class="block text-body  font-semibold ">{{ studio.name }}</b>
+      <span v-if="studio.responseTime" class="text-small text-muted-foreground">{{ studio.responseTime }}</span>
+      <span v-if="studio.absence" class="mt-1 flex items-start gap-2 text-small text-muted-foreground">
+        <PortalDot state="due" class="mt-2" />
         <span><span class="tabular-nums">{{ studio.absence.range }}</span> · {{ studio.absence.message }}</span>
       </span>
     </span>
 
-    <span class="ml-auto flex flex-wrap gap-3 max-[700px]:ml-0 max-[700px]:w-full">
+    <span class="ml-auto flex flex-wrap gap-2 max-[700px]:ml-0 max-[700px]:w-full">
       <Link v-if="studio.messagingEnabled" :class="CHIP" :href="messageHref">
         <svg viewBox="0 0 24 24"><path d="M4 6h16v12H4zM4 7l8 6 8-6" /></svg>
         {{ $t('portal.personWrite') }}
         <span
           v-if="nav?.unread"
-          class="min-w-[18px] rounded-[var(--r-pill)] bg-action px-[5px] text-center text-[11px] leading-[18px] font-semibold text-white"
+          class="min-w-[18px] rounded-[var(--r-pill)] bg-action px-1 text-center text-small  font-semibold text-white"
         >{{ nav.unread }}</span>
       </Link>
       <a v-if="studio.phone" :class="CHIP" :href="`tel:${studio.phone.replace(/\s/g, '')}`">

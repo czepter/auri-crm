@@ -285,7 +285,7 @@ function chipTone(status: string): ChipTone {
           <template #title>
             <input
               v-model="form.name"
-              class="field-sizing-content min-w-40 rounded-[var(--r-sm)] border border-transparent bg-transparent px-1.5 py-0 -mx-1.5 text-inherit [font:inherit] tracking-[inherit] outline-none hover:border-line-hover focus:border-ring focus:bg-background"
+              class="field-sizing-content min-w-40 rounded-[var(--r-sm)] border border-transparent bg-transparent px-2 py-0 -mx-2 text-inherit [font:inherit]  outline-none hover:border-line-hover focus:border-ring focus:bg-background"
               type="text"
               :size="Math.max(form.name.length, 12)"
               :aria-label="$t('automations.ruleName')"
@@ -293,10 +293,10 @@ function chipTone(status: string): ChipTone {
             >
           </template>
           <span v-if="form.errors.name" class="text-small text-destructive" role="alert">{{ form.errors.name }}</span>
-          <div class="ml-auto flex flex-wrap items-center gap-3 max-[640px]:ml-0">
+          <div class="ml-auto flex flex-wrap items-center gap-2 max-[640px]:ml-0">
             <span
               v-if="form.isDirty"
-              class="flex-none rounded-[var(--r-sm)] bg-due-bg px-2 py-[3px] text-small leading-[1.5] font-semibold text-due"
+              class="flex-none rounded-[var(--r-sm)] bg-due-bg px-2 py-1 text-small  font-semibold text-due"
             >{{ $t('settings.unsaved') }}</span>
             <Link v-if="rule.drafts > 0" class="text-small text-foreground underline underline-offset-2" href="/posteingang">{{ $t('automations.draftsOpen', rule.drafts) }}</Link>
             <Switch id="sw-rule-active" v-model="form.is_active" />
@@ -310,9 +310,9 @@ function chipTone(status: string): ChipTone {
           </div>
         </PageHead>
 
-        <div class="flex items-start gap-10 px-6 pt-7 pb-8 max-[900px]:flex-col">
+        <div class="flex items-start gap-8 px-6 pt-6 pb-8 max-[900px]:flex-col">
           <form class="max-w-[900px] min-w-0 flex-1" @submit.prevent="save">
-            <div class="flex flex-wrap items-center gap-x-1.5 gap-y-2.5 text-ui">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-2 text-body">
               <template v-if="dated">
                 <template v-if="mode !== 'on'">
                   <Input v-model="form.offset_days" class="w-16 flex-none" type="number" min="1" :aria-label="$t('automations.days', 2)" :aria-invalid="Boolean(form.errors.offset_days)" />
@@ -402,10 +402,10 @@ function chipTone(status: string): ChipTone {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            <p v-if="form.errors.offset_days" class="mt-1.5 text-small text-destructive" role="alert">{{ form.errors.offset_days }}</p>
+            <p v-if="form.errors.offset_days" class="mt-2 text-small text-destructive" role="alert">{{ form.errors.offset_days }}</p>
 
-            <div class="mt-8 mb-2.5 flex max-w-[700px] items-center justify-between">
-              <span class="text-small leading-none font-semibold text-foreground">{{ $t('automations.messageSection') }}</span>
+            <div class="mt-8 mb-2 flex max-w-[700px] items-center justify-between">
+              <span class="text-small  font-semibold text-foreground">{{ $t('automations.messageSection') }}</span>
               <Popover v-model:open="fieldOpen">
                 <PopoverTrigger as-child>
                   <Button variant="outline" type="button">{{ $t('automations.field') }}</Button>
@@ -418,12 +418,12 @@ function chipTone(status: string): ChipTone {
                       <button
                         v-for="field in fields"
                         :key="field.path"
-                        class="block w-full cursor-pointer rounded-[var(--r-sm)] px-2 py-1.5 text-left hover:bg-sunk"
+                        class="block w-full cursor-pointer rounded-[var(--r-sm)] px-2 py-2 text-left hover:bg-sunk"
                         type="button"
                         @click="insert(field.path)"
                       >
-                        <span class="flex items-baseline justify-between gap-3 text-small">
-                          <span class="font-medium">{{ field.label }}</span>
+                        <span class="flex items-baseline justify-between gap-2 text-small">
+                          <span class="font-semibold">{{ field.label }}</span>
                           <span class="min-w-0 truncate text-ink-2">{{ sampleOf(field) }}</span>
                         </span>
                       </button>
@@ -443,7 +443,7 @@ function chipTone(status: string): ChipTone {
               </Field>
             </div>
 
-            <div class="mt-10">
+            <div class="mt-8">
               <Button class="border-destructive text-destructive" variant="outline" type="button" @click="remove">
                 {{ $t('common.remove') }}
               </Button>
@@ -452,7 +452,7 @@ function chipTone(status: string): ChipTone {
 
           <aside class="w-[664px] min-w-0 shrink self-start min-[900px]:sticky min-[900px]:top-6 max-[900px]:w-full">
             <div class="flex items-center justify-between">
-              <span class="text-small leading-none font-semibold text-foreground">{{ $t('automations.preview') }}</span>
+              <span class="text-small  font-semibold text-foreground">{{ $t('automations.preview') }}</span>
               <ChoiceGroup
                 v-model="device"
                 :options="[
@@ -463,7 +463,7 @@ function chipTone(status: string): ChipTone {
             </div>
 
             <div class="mt-2 rounded-[10px] bg-sunk-2 p-3">
-              <Field v-if="projects.length > 1 || search" v-slot="{ id }" class="mb-3" :label="$t('automations.previewWith')">
+              <Field v-if="projects.length > 1 || search" v-slot="{ id }" class="mb-4" :label="$t('automations.previewWith')">
                 <Combobox ignore-filter open-on-focus :model-value="project || EXAMPLE" @update:model-value="pick">
                   <ComboboxAnchor>
                     <ComboboxInput
@@ -480,17 +480,17 @@ function chipTone(status: string): ChipTone {
                   </ComboboxContent>
                 </Combobox>
               </Field>
-              <div v-if="previewError || testSampleError" class="mb-3 flex items-center justify-between gap-3">
+              <div v-if="previewError || testSampleError" class="mb-4 flex items-center justify-between gap-2">
                 <p class="text-small text-destructive" role="alert">{{ previewError || testSampleError }}</p>
                 <Button v-if="!previewHtml" variant="outline" type="button" @click="refreshPreview">{{ $t('automations.reload') }}</Button>
               </div>
-              <dl v-if="previewHtml" class="mb-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-small" :class="{ 'opacity-40': stale }">
+              <dl v-if="previewHtml" class="mb-4 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-small" :class="{ 'opacity-40': stale }">
                 <dt class="text-faint">{{ $t('automations.from') }}</dt>
                 <dd class="m-0 truncate">{{ brand }}</dd>
                 <dt class="text-faint">{{ $t('automations.toLabel') }}</dt>
                 <dd class="m-0 flex min-w-0 items-center gap-2"><span v-if="previewTo" class="truncate">{{ previewTo }}</span><span v-else class="text-destructive">{{ $t('automations.noRecipient') }}</span><span v-if="previewDraft && previewTo" class="chip now flex-none">{{ $t('automations.draft') }}</span></dd>
                 <dt class="text-faint">{{ $t('automations.subject') }}</dt>
-                <dd class="m-0 truncate font-medium" v-html="markedSubject" />
+                <dd class="m-0 truncate font-semibold" v-html="markedSubject" />
               </dl>
               <div v-if="previewHtml" ref="stage" class="overflow-hidden" :class="{ 'opacity-40': stale }" :style="{ height: `${contentHeight * scale}px` }">
                 <iframe
@@ -507,7 +507,7 @@ function chipTone(status: string): ChipTone {
             </div>
 
             <template v-if="runs.length">
-            <div class="mt-7 text-small leading-none font-semibold text-foreground">
+            <div class="mt-6 text-small  font-semibold text-foreground">
               {{ $t('automations.runs') }}
             </div>
 
@@ -515,7 +515,7 @@ function chipTone(status: string): ChipTone {
               <div
                 v-for="run in runs"
                 :key="run.id"
-                class="flex items-center gap-3 border-b border-rule px-3 py-2.5 text-small last:border-b-0"
+                class="flex items-center gap-2 border-b border-rule px-3 py-2 text-small last:border-b-0"
               >
                 <span class="w-24 flex-none text-ink-2 tabular-nums">{{ run.firedAt }}</span>
                 <span class="min-w-0 flex-1 truncate">{{ run.anchorLabel }}</span>

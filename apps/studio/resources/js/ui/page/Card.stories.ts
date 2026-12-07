@@ -25,7 +25,7 @@ const meta = {
     template: `
       <div style="width: 680px; max-width: 100%;">
         <Card v-bind="args">
-          <div style="display: flex; flex-direction: column; gap: 2px;">
+          <div style="display: flex; flex-direction: column; gap: 4px;">
             <div>11.06.2027 · Standesamt Hamburg · 11:00</div>
             <div>13.09.2026 · Gut Basthorst · 14:30</div>
           </div>
@@ -54,7 +54,7 @@ export const Bearbeiten: Story = {
       <div style="width: 680px; max-width: 100%;">
         <Card v-bind="args">
           <template #edit>
-            <div style="display: flex; gap: 14px;">
+            <div style="display: flex; gap: 16px;">
               <Field dense label="Trauung" v-slot="{ id }">
                 <Input :id="id" type="date" default-value="2027-06-11" />
               </Field>
@@ -78,7 +78,7 @@ export const MitAktion: Story = {
       <div style="width: 680px; max-width: 100%;">
         <Card v-bind="args">
           <template #action>
-            <span style="border-radius: var(--r-sm); background: var(--sunk-2); padding: 3px 8px; font-size: 10px; line-height: 1.5; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;">Gebucht</span>
+            <span style="border-radius: var(--r-sm); background: var(--sunk-2); padding: 4px 8px; font-size: var(--text-small); line-height: 1.5; font-weight: 600; text-transform: uppercase;">Gebucht</span>
           </template>
           <div>13.09.2026 · Gut Basthorst · 14:30</div>
         </Card>
@@ -100,33 +100,33 @@ export const AlleZustaende: Story = {
       ],
     }),
     template: `
-      <div style="display: flex; flex-direction: column; gap: 18px; width: 680px; max-width: 100%;">
-        <div style="display: flex; flex-direction: column; gap: 6px;">
-          <code style="font-size: 11px; color: var(--muted);">offen</code>
+      <div style="display: flex; flex-direction: column; gap: 16px; width: 680px; max-width: 100%;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <code style="font-size: var(--text-small); color: var(--muted);">offen</code>
           <Card title="Termine" summary="2 Termine · ab 11.06.2027">
             <div v-for="zeile in zeilen" :key="zeile">{{ zeile }}</div>
           </Card>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 6px;">
-          <code style="font-size: 11px; color: var(--muted);">zugeklappt</code>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <code style="font-size: var(--text-small); color: var(--muted);">zugeklappt</code>
           <Card title="Termine" summary="2 Termine · ab 11.06.2027" :default-open="false">
             <div v-for="zeile in zeilen" :key="zeile">{{ zeile }}</div>
           </Card>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 6px;">
-          <code style="font-size: 11px; color: var(--muted);">editable</code>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <code style="font-size: var(--text-small); color: var(--muted);">editable</code>
           <Card title="Termine" summary="2 Termine · ab 11.06.2027" editable>
             <div v-for="zeile in zeilen" :key="zeile">{{ zeile }}</div>
           </Card>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 6px;">
-          <code style="font-size: 11px; color: var(--muted);">editing</code>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <code style="font-size: var(--text-small); color: var(--muted);">editing</code>
           <Card title="Termine" summary="2 Termine · ab 11.06.2027" editable :editing="true">
             <template #edit>
-              <div style="display: flex; gap: 14px;">
+              <div style="display: flex; gap: 16px;">
                 <Field dense label="Trauung" v-slot="{ id }">
                   <Input :id="id" type="date" default-value="2027-06-11" />
                 </Field>

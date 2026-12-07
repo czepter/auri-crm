@@ -113,31 +113,31 @@ function meta(template: App.Crm.Data.TaskTemplateData) {
 <template>
   <!-- C-25: der Workflow-Tab eines Projekttyps. Kein eigener Rahmen mehr — den
        stellt ProjectSettings, das auch den Typ waehlt. -->
-  <div v-if="workflow" class="mt-7">
-        <section v-for="column in workflow.columns" :key="column.stage" class="mb-11">
-          <h2 class="text-body leading-[1.3] font-semibold tracking-[-0.015em]">{{ column.label }}</h2>
+  <div v-if="workflow" class="mt-6">
+        <section v-for="column in workflow.columns" :key="column.stage" class="mb-12">
+          <h2 class="text-body  font-semibold ">{{ column.label }}</h2>
 
-          <div v-if="column.templates.length" class="mt-3.5 flex flex-col gap-2 rounded-xl bg-sunk p-3">
+          <div v-if="column.templates.length" class="mt-4 flex flex-col gap-2 rounded-xl bg-sunk p-3">
             <button
               v-for="template in column.templates"
               :key="template.id"
-              class="cursor-pointer rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:border-line-hover"
+              class="cursor-pointer rounded-lg border border-border bg-background px-3 py-2 text-left transition-colors hover:border-line-hover"
               :class="!template.isActive && 'opacity-50'"
               type="button"
               @click="open(column, template)"
             >
-              <span class="flex items-baseline gap-2.5">
-                <span class="min-w-0 flex-1 text-ui leading-[1.3] font-semibold tracking-[-0.014em]">{{ template.title }}</span>
+              <span class="flex items-baseline gap-2">
+                <span class="min-w-0 flex-1 text-body  font-semibold ">{{ template.title }}</span>
                 <span class="flex-none text-small tabular-nums text-ink-2">{{ meta(template) }}</span>
               </span>
-              <span class="mt-1.5 flex items-center gap-1.5">
+              <span class="mt-2 flex items-center gap-2">
                 <span class="size-1.5 flex-none rounded-full" :class="template.audience === 'client' ? 'bg-action' : 'bg-faint'" />
-                <span class="text-small leading-none text-muted-foreground">{{ template.audienceLabel }}</span>
+                <span class="text-small  text-muted-foreground">{{ template.audienceLabel }}</span>
               </span>
             </button>
           </div>
 
-          <Button class="mt-3.5 ml-0" type="button" variant="ghost" @click="open(column, null)">
+          <Button class="mt-4 ml-0" type="button" variant="ghost" @click="open(column, null)">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></svg>
             {{ $t('workflow.addTask') }}
           </Button>
@@ -151,13 +151,13 @@ function meta(template: App.Crm.Data.TaskTemplateData) {
 
         <DialogBody>
           <form id="workflow-task-form" class="grid gap-4" @submit.prevent="submit">
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="workflow-title">{{ $t('taskTemplates.titleField') }}</Label>
               <Input id="workflow-title" v-model="form.title" maxlength="255" type="text" />
-              <p v-if="form.errors.title" class="text-small leading-[1.45] text-destructive">{{ form.errors.title }}</p>
+              <p v-if="form.errors.title" class="text-small  text-destructive">{{ form.errors.title }}</p>
             </div>
 
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="workflow-audience">{{ $t('taskTemplates.audienceField') }}</Label>
               <Select :model-value="form.audience" @update:model-value="(value) => (form.audience = String(value))">
                 <SelectTrigger id="workflow-audience"><SelectValue /></SelectTrigger>
@@ -167,7 +167,7 @@ function meta(template: App.Crm.Data.TaskTemplateData) {
               </Select>
             </div>
 
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="workflow-kind">{{ $t('taskTemplates.shootKindField') }}</Label>
               <Input id="workflow-kind" v-model="form.shoot_kind" type="text" maxlength="255" list="workflow-shoot-kinds" :placeholder="$t('taskTemplates.shootKindAll')" />
               <datalist id="workflow-shoot-kinds">
@@ -175,7 +175,7 @@ function meta(template: App.Crm.Data.TaskTemplateData) {
               </datalist>
             </div>
 
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="workflow-anchor">{{ $t('workflow.anchorField') }}</Label>
               <Select :model-value="form.anchor" @update:model-value="(value) => (form.anchor = String(value))">
                 <SelectTrigger id="workflow-anchor"><SelectValue /></SelectTrigger>
@@ -185,16 +185,16 @@ function meta(template: App.Crm.Data.TaskTemplateData) {
               </Select>
             </div>
 
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="workflow-offset">{{ $t('taskTemplates.dayOffsetField') }}</Label>
               <InputGroup>
                 <InputGroupInput id="workflow-offset" v-model.number="form.day_offset" class="tabular-nums" type="number" />
                 <InputGroupAddon align="inline-end">{{ $t('common.unitDays') }}</InputGroupAddon>
               </InputGroup>
-              <p v-if="form.errors.day_offset" class="text-small leading-[1.45] text-destructive">{{ form.errors.day_offset }}</p>
+              <p v-if="form.errors.day_offset" class="text-small  text-destructive">{{ form.errors.day_offset }}</p>
             </div>
 
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2">
               <Checkbox id="workflow-active" v-model="form.is_active" />
               <Label for="workflow-active" variant="inline">{{ $t('taskTemplates.activeField') }}</Label>
             </div>

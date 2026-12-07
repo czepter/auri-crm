@@ -139,6 +139,7 @@ export const leadShoots: App.Crm.Data.ShootData[] = [
 
 function task(row: Partial<App.Crm.Data.TaskRowData> & Pick<App.Crm.Data.TaskRowData, 'id' | 'title'>): App.Crm.Data.TaskRowData {
     return {
+        description: null,
         projectId: RAHN,
         projectName: 'Hochzeit Rahn',
         dueOn: null,

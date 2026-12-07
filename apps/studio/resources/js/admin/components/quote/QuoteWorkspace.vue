@@ -224,9 +224,9 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
          being the half that still holds even if this condition were ever
          wrong or bypassed. Ein Entwurf ist das Werkzeug selbst und steht
          offen da; erst ab Versendet wird er zur zuklappbaren Karte. -->
-    <section v-if="canManageQuotes && quote.status === 'draft' && drafts[quote.id]" class="mt-3 first:mt-0">
-      <header v-if="showHeader" class="mb-3 flex flex-wrap items-center gap-3">
-        <h2 class="m-0 text-body leading-[1.2] font-semibold tracking-[-0.015em]">{{ quoteTitle(quote, t) }}</h2>
+    <section v-if="canManageQuotes && quote.status === 'draft' && drafts[quote.id]" class="mt-4 first:mt-0">
+      <header v-if="showHeader" class="mb-4 flex flex-wrap items-center gap-2">
+        <h2 class="m-0 text-body  font-semibold ">{{ quoteTitle(quote, t) }}</h2>
         <Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip>
         <QuoteActions :project-id="projectId" :quote="quote" :can-manage-quotes="canManageQuotes" />
       </header>
@@ -249,7 +249,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       <p v-if="saveErrors[quote.id]" class="mt-2 text-small text-destructive">{{ saveErrors[quote.id] }}</p>
     </section>
 
-  <div v-else class="mt-3 flex items-start gap-6 first:mt-0">
+  <div v-else class="mt-4 flex items-start gap-6 first:mt-0">
     <Card
       class="w-[640px] max-w-full flex-none"
       :default-open="quote.status !== 'superseded'"
@@ -265,12 +265,12 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
         <QuoteActions :project-id="projectId" :quote="quote" :can-manage-quotes="canManageQuotes" />
       </template>
 
-        <p v-if="quote.intro" class="mb-3 text-small leading-[1.55] whitespace-pre-line">{{ quote.intro }}</p>
+        <p v-if="quote.intro" class="mb-4 text-small  whitespace-pre-line">{{ quote.intro }}</p>
 
         <div
           v-for="item in quote.items"
           :key="item.id"
-          class="flex gap-3 py-[9px] text-small"
+          class="flex gap-2 py-2 text-small"
           :class="item.isIncluded ? 'text-ink-2' : 'text-foreground'"
         >
           <span class="flex-1">
@@ -287,22 +287,22 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
         <div
           v-for="(row, index) in summaryRows(quote)"
           :key="`${row.label}-${index}`"
-          class="flex gap-3 py-1.5"
-          :class="row.last ? 'mt-1.5 pt-2.5 font-semibold border-t border-border' : 'text-small'"
+          class="flex gap-2 py-2"
+          :class="row.last ? 'mt-2 pt-2 font-semibold border-t border-border' : 'text-small'"
         >
-          <span class="flex-1" :class="{ 'text-ui': row.last }">
+          <span class="flex-1" :class="{ 'text-body': row.last }">
             {{ row.rate === undefined ? $t(row.label) : $t('quotes.vat', { rate: formatPercent(row.rate) }) }}
           </span>
-          <span class="w-[110px] flex-none text-right tabular-nums" :class="{ 'text-ui': row.last }">{{ row.value }}</span>
+          <span class="w-[110px] flex-none text-right tabular-nums" :class="{ 'text-body': row.last }">{{ row.value }}</span>
         </div>
 
         <!-- Q-04: nur ein bereits versendetes Angebot trägt den §19-Satz —
              ein Entwurf hat kein vatMode. -->
-        <p v-if="quote.vatMode === 'small_business'" class="mt-1.5 text-small leading-[1.45] text-ink-2">
+        <p v-if="quote.vatMode === 'small_business'" class="mt-2 text-small  text-ink-2">
           {{ quote.vatNote }}
         </p>
 
-        <p v-if="quote.outro" class="mt-3 text-small leading-[1.55] whitespace-pre-line">{{ quote.outro }}</p>
+        <p v-if="quote.outro" class="mt-4 text-small  whitespace-pre-line">{{ quote.outro }}</p>
     </Card>
 
     <!-- Same 1180px column threshold QuoteEditor uses for its own preview
@@ -312,7 +312,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       v-if="quote.status !== 'draft'"
       :min="1180"
       :label="$t('common.preview')"
-      wrapper-class="sticky top-6 h-fit min-w-[420px] flex-1 self-start surface-card px-6 py-5"
+      wrapper-class="sticky top-6 h-fit min-w-[420px] flex-1 self-start surface-card px-6 py-4"
     >
       <QuotePreviewPane :quote-id="quote.id" />
     </PreviewOverlay>
@@ -321,7 +321,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
 
   <Card
     v-if="paymentPlan || canManagePaymentPlan"
-    class="mt-3"
+    class="mt-4"
     :title="$t('payments.title')"
     :summary="paymentPlan ? $t('payments.open', { amount: formatEuros(paymentPlan.openTotal) }) : null"
   >
@@ -332,7 +332,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
     <div
       v-for="installment in paymentPlan?.installments ?? []"
       :key="installment.id"
-      class="flex items-center gap-3 py-[9px] text-small"
+      class="flex items-center gap-2 py-2 text-small"
     >
       <span class="w-[110px] flex-none text-ink-2">{{ dayWithWeekday(installment.dueOn) }}</span>
       <span class="flex-1">{{ installment.label }}</span>
@@ -356,7 +356,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
     <div
       v-for="note in creditNotes"
       :key="note.note.id"
-      class="flex items-center gap-3 py-[9px] text-small text-ink-2"
+      class="flex items-center gap-2 py-2 text-small text-ink-2"
     >
       <span class="w-[110px] flex-none">{{ dayWithWeekday(note.note.issuedOn) }}</span>
       <a
@@ -369,18 +369,18 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       <span class="w-[110px] flex-none text-right tabular-nums">−{{ formatEuros(note.note.amount) }}</span>
     </div>
 
-    <form v-if="!paymentPlan && canManagePaymentPlan" class="mt-2 grid grid-cols-2 gap-x-5 gap-y-4" @submit.prevent="createPlan">
-      <div class="flex min-w-0 flex-col gap-1.5">
+    <form v-if="!paymentPlan && canManagePaymentPlan" class="mt-2 grid grid-cols-2 gap-x-4 gap-y-4" @submit.prevent="createPlan">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label for="plan-total">{{ $t('payments.total') }}</Label>
         <Input id="plan-total" v-model="planForm.total" class="tabular-nums" type="text" inputmode="decimal" required />
       </div>
 
-      <div v-for="(installment, index) in planForm.installments" :key="index" class="flex min-w-0 flex-col gap-1.5">
+      <div v-for="(installment, index) in planForm.installments" :key="index" class="flex min-w-0 flex-col gap-2">
         <Label :for="`plan-due-${index}`">{{ $t('payments.dueOn') }}</Label>
         <DatePicker :id="`plan-due-${index}`" v-model="installment.due_on" required />
       </div>
 
-      <div class="col-span-2 flex items-center gap-1.5">
+      <div class="col-span-2 flex items-center gap-2">
         <Button type="button" variant="outline" @click="planForm.installments.push({ due_on: '' })">
           {{ $t('payments.addInstallment') }}
         </Button>

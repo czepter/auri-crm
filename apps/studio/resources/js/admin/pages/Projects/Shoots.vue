@@ -160,7 +160,7 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
                 <!-- the submit lives in the footer and reaches back in by form id,
                      the same way the settings screens already submit from a header -->
                 <form id="shoot-create-form" class="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-6 gap-y-4" @submit.prevent="create">
-                  <div class="flex min-w-0 flex-col gap-1.5">
+                  <div class="flex min-w-0 flex-col gap-2">
                     <Label for="kind">{{ $t('project.shootKind') }}</Label>
                     <Input id="kind" v-model="form.kind" type="text" maxlength="255" list="shoot-kinds" />
                     <datalist id="shoot-kinds">
@@ -168,12 +168,12 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
                     </datalist>
                   </div>
 
-                  <div class="flex min-w-0 flex-col gap-1.5">
+                  <div class="flex min-w-0 flex-col gap-2">
                     <Label for="label">{{ $t('project.shootLabel') }}</Label>
                     <Input id="label" v-model="form.label" type="text" />
                   </div>
 
-                  <div class="flex min-w-0 flex-col gap-1.5">
+                  <div class="flex min-w-0 flex-col gap-2">
                     <Label for="date">
                       {{ $t('project.shootDate') }}<em>{{ $t('project.optional') }}</em>
                     </Label>
@@ -181,33 +181,33 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
                   </div>
 
                   <div class="grid grid-cols-2 gap-4">
-                    <div class="flex min-w-0 flex-col gap-1.5">
+                    <div class="flex min-w-0 flex-col gap-2">
                       <Label for="call_time">{{ $t('project.callTime') }}</Label>
                       <TimePicker id="call_time" v-model="form.call_time" />
                     </div>
-                    <div class="flex min-w-0 flex-col gap-1.5">
+                    <div class="flex min-w-0 flex-col gap-2">
                       <Label for="end_time">{{ $t('project.endTime') }}</Label>
                       <TimePicker id="end_time" v-model="form.end_time" />
-                      <p v-if="form.errors.end_time" class="text-small leading-[1.45] text-destructive">{{ form.errors.end_time }}</p>
+                      <p v-if="form.errors.end_time" class="text-small  text-destructive">{{ form.errors.end_time }}</p>
                     </div>
                   </div>
 
-                  <div class="flex min-w-0 flex-col gap-1.5">
+                  <div class="flex min-w-0 flex-col gap-2">
                     <Label for="venue_name">{{ $t('project.venueName') }}</Label>
                     <Input id="venue_name" v-model="form.venue_name" type="text" />
                   </div>
 
-                  <div class="flex min-w-0 flex-col gap-1.5">
+                  <div class="flex min-w-0 flex-col gap-2">
                     <Label for="venue_city">{{ $t('project.venueCity') }}</Label>
                     <Input id="venue_city" v-model="form.venue_city" type="text" />
                   </div>
 
                   <details class="col-span-2">
                     <summary class="w-fit cursor-pointer text-small text-ink-2 marker:text-ink-2">{{ $t('project.advanced') }}</summary>
-                    <div class="mt-1.5 flex min-w-0 flex-col gap-1.5">
+                    <div class="mt-2 flex min-w-0 flex-col gap-2">
                       <Label for="entered_at">{{ $t('project.shootEnteredAt') }}</Label>
                       <DatePicker id="entered_at" v-model="form.entered_at" />
-                      <p v-if="form.errors.entered_at" class="text-small leading-[1.45] text-destructive">{{ form.errors.entered_at }}</p>
+                      <p v-if="form.errors.entered_at" class="text-small  text-destructive">{{ form.errors.entered_at }}</p>
                     </div>
                   </details>
 
@@ -228,21 +228,21 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
 
         <ChoiceGroup
           v-model="filter"
-          class="mb-3 w-fit"
+          class="mb-4 w-fit"
           :options="filters.map((tab) => ({ value: tab.key, label: `${$t(tab.label)} ${tab.count}` }))"
         />
 
-        <div class="flex flex-col gap-3">
+        <div class="flex flex-col gap-2">
           <section v-for="day in days" :key="day.key" class="surface-card">
-            <header class="flex items-baseline gap-3 px-6 pt-4 pb-2 max-[640px]:px-4">
-              <h2 class="m-0 text-[15px] leading-[1.2] font-semibold tracking-[-0.015em]">
+            <header class="flex items-baseline gap-2 px-6 pt-4 pb-2 max-[640px]:px-4">
+              <h2 class="m-0 text-body  font-semibold ">
                 {{ dayWithWeekday(day.key || null, null) ?? $t('board.openDate') }}
               </h2>
               <span v-if="day.items.length > 1" class="text-small text-ink-2">{{ $t('project.dayCount', day.items.length) }}</span>
             </header>
 
             <div v-for="shoot in day.items" :key="shoot.id" class="border-t border-rule">
-              <div class="flex items-center gap-3.5 px-6 py-1.5 max-[640px]:flex-wrap max-[640px]:px-4">
+              <div class="flex items-center gap-4 px-6 py-2 max-[640px]:flex-wrap max-[640px]:px-4">
                 <button
                   type="button"
                   class="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
@@ -250,17 +250,17 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
                   @click="toggle(shoot)"
                 >
                   <ChevronDown class="size-[15px] flex-none text-ink-2 transition-transform duration-[150ms] ease-out" :class="opened.has(shoot.id) && 'rotate-180'" />
-                  <span class="min-w-0 flex-1 text-ui leading-[1.47]">
+                  <span class="min-w-0 flex-1 text-body ">
                     {{ shoot.label ?? shoot.kind }}
-                    <span v-if="shoot.venue" class="block truncate text-small leading-[1.47] text-ink-2">{{ shoot.venue }}</span>
+                    <span v-if="shoot.venue" class="block truncate text-small  text-ink-2">{{ shoot.venue }}</span>
                   </span>
                 </button>
 
-                <span v-if="!soloStudio" class="w-[140px] flex-none truncate text-small leading-[1.47] text-ink-2 max-[640px]:w-auto">
+                <span v-if="!soloStudio" class="w-[140px] flex-none truncate text-small  text-ink-2 max-[640px]:w-auto">
                   {{ shoot.crew.map((member) => member.name).join(', ') || '—' }}
                 </span>
 
-                <span v-if="shoot.isPrimary" class="text-small leading-[1.5] font-semibold text-foreground">
+                <span v-if="shoot.isPrimary" class="text-small  font-semibold text-foreground">
                   {{ $t('project.primary') }}
                 </span>
                 <Chip :tone="STATIC_TONE[chipClass(shoot, header.position.value)]">
@@ -288,7 +288,7 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
                 </template>
               </div>
 
-              <div v-if="opened.has(shoot.id)" class="px-6 pt-1 pb-5 max-[640px]:px-4">
+              <div v-if="opened.has(shoot.id)" class="px-6 pt-1 pb-4 max-[640px]:px-4">
             <Alert v-if="shoot.isCancelled" variant="destructive">
               {{ $t('project.cancelled', { reason: shoot.cancelledReason }) }}
               <Button v-if="header.canManageShoots" class="ml-auto" variant="outline" type="button" @click="uncancel(shoot)">
@@ -297,19 +297,19 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
             </Alert>
 
             <template v-else>
-              <div class="grid grid-cols-4 gap-[18px] max-[640px]:grid-cols-2">
+              <div class="grid grid-cols-4 gap-4 max-[640px]:grid-cols-2">
                 <div v-for="metric in metrics(shoot)" :key="metric.label">
-                  <div class="text-small leading-none font-semibold text-faint">{{ $t(metric.label) }}</div>
-                  <div class="mt-1.5 text-ui leading-[1.35]">{{ metric.value }}</div>
+                  <div class="text-small  font-semibold text-faint">{{ $t(metric.label) }}</div>
+                  <div class="mt-2 text-body ">{{ metric.value }}</div>
                 </div>
               </div>
 
               <div v-if="!soloStudio" class="mt-4 pt-3 border-t border-rule">
-                <div class="text-small leading-none font-semibold text-faint">{{ $t('project.crew') }}</div>
+                <div class="text-small  font-semibold text-faint">{{ $t('project.crew') }}</div>
 
-                <div v-for="member in shoot.crew" :key="member.id" class="mt-1.5 flex items-center gap-2.5">
-                  <span class="flex size-[22px] flex-none items-center justify-center rounded-full bg-sunk-2 text-[9.5px] leading-none font-semibold text-ink-2">{{ member.initials }}</span>
-                  <span class="min-w-0 flex-1 text-small leading-[1.35]">{{ member.name }}</span>
+                <div v-for="member in shoot.crew" :key="member.id" class="mt-2 flex items-center gap-2">
+                  <span class="flex size-[22px] flex-none items-center justify-center rounded-full bg-sunk-2 text-small  font-semibold text-ink-2">{{ member.initials }}</span>
+                  <span class="min-w-0 flex-1 text-small ">{{ member.name }}</span>
                   <Button v-if="header.canManageCrew" type="button" variant="ghost" @click="unassign(member)">
                     {{ $t('project.unassign') }}
                   </Button>
@@ -323,12 +323,12 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
                 <div
                   v-for="conflict in shoot.crewConflicts"
                   :key="conflict.personId ?? undefined"
-                  class="mt-2 text-small leading-[1.35] font-medium text-due"
+                  class="mt-2 text-small  font-semibold text-due"
                 >
                   {{ $t('project.crewAbsence', { label: conflict.label }) }}
                 </div>
 
-                <Button v-if="header.canManageCrew" class="mt-2.5" type="button" variant="outline" @click="openAssign(shoot)">
+                <Button v-if="header.canManageCrew" class="mt-2" type="button" variant="outline" @click="openAssign(shoot)">
                   <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
                   {{ $t('project.assignCrew') }}
                 </Button>
@@ -357,7 +357,7 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
             </DialogHeader>
 
             <DialogBody>
-              <form id="shoot-cancel-form" class="flex min-w-0 flex-col gap-1.5" @submit.prevent="confirmCancel">
+              <form id="shoot-cancel-form" class="flex min-w-0 flex-col gap-2" @submit.prevent="confirmCancel">
                 <Label for="cancel-reason">{{ $t('project.cancelReason') }}</Label>
                 <Textarea id="cancel-reason" v-model="cancelReason" rows="3" required />
               </form>
@@ -391,15 +391,15 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
             </DialogHeader>
 
             <DialogBody>
-              <div class="flex flex-col gap-0.5">
+              <div class="flex flex-col gap-1">
                 <div
                   v-for="member in candidates"
                   :key="member.id"
-                  class="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-small leading-[1.35]"
+                  class="flex items-center gap-2 rounded-md px-2 py-2 text-small "
                   :class="(assignedIds.has(member.id) || member.status !== 'free') && 'opacity-55'"
                 >
                   <span class="min-w-0 flex-1">{{ member.name }}</span>
-                  <span v-if="assignedIds.has(member.id)" class="flex items-center gap-1.5 text-small font-medium text-ok">
+                  <span v-if="assignedIds.has(member.id)" class="flex items-center gap-2 text-small font-semibold text-ok">
                     <svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6" /></svg>
                     {{ $t('project.crewAssigned') }}
                   </span>

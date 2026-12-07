@@ -71,12 +71,12 @@ function aufLink(event: MouseEvent) {
 
 <template>
   <div v-if="sichtbar" class="fixed inset-0 z-40 bg-foreground/20" @click.self="helpPanel.schliessen()">
-    <aside class="absolute inset-y-0 right-0 w-[420px] max-w-full overflow-y-auto border-l border-line-hover bg-background px-5 py-4">
-      <div class="mb-3 flex items-center gap-2">
+    <aside class="absolute inset-y-0 right-0 w-[420px] max-w-full overflow-y-auto border-l border-line-hover bg-background px-4 py-4">
+      <div class="mb-4 flex items-center gap-2">
         <button
           v-for="eintrag in eintraege"
           :key="eintrag.slug"
-          class="cursor-pointer rounded-[7px] border-0 bg-transparent px-2 py-1 text-small leading-none"
+          class="cursor-pointer rounded-[7px] border-0 bg-transparent px-2 py-1 text-small "
           :class="eintrag.slug === slug ? 'bg-paper font-semibold text-foreground' : 'text-ink-2'"
           type="button"
           @click="gewaehlt = eintrag.slug; helpPanel.ueberschrieben.value = null"

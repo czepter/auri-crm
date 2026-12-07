@@ -70,18 +70,18 @@ const shown = computed(() =>
        Zeile ordnen sie nichts, sie stehen nur im Weg. -->
   <nav
     ref="bar"
-    class="flex w-[196px] flex-none flex-col gap-0.5 max-[640px]:w-full max-[640px]:flex-row max-[640px]:overflow-x-auto max-[640px]:pb-1"
+    class="flex w-[196px] flex-none flex-col gap-1 max-[640px]:w-full max-[640px]:flex-row max-[640px]:overflow-x-auto max-[640px]:pb-1"
   >
     <template v-for="item in shown" :key="item.key ?? item.group">
       <div
         v-if="item.group"
-        class="mt-4 px-2.5 pb-1 text-small text-ink-2 first:mt-0 max-[640px]:hidden"
+        class="mt-4 px-2 pb-1 text-small text-ink-2 first:mt-0 max-[640px]:hidden"
       >
         {{ $t(item.group) }}
       </div>
       <Link
         v-else
-        class="flex items-center gap-2.5 rounded-[7px] px-2.5 py-[9px] text-ui leading-none whitespace-nowrap no-underline transition-[background-color] duration-[.12s] ease-out hover:bg-muted [&_svg]:size-[17px]" :class="[
+        class="flex items-center gap-2 rounded-[7px] px-2 py-2 text-body  whitespace-nowrap no-underline transition-[background-color] duration-[.12s] ease-out hover:bg-muted [&_svg]:size-[17px]" :class="[
           item.key === active && !item.external
             ? 'font-semibold text-foreground [&_svg]:opacity-100'
             : 'font-normal text-muted-foreground [&_svg]:opacity-75',

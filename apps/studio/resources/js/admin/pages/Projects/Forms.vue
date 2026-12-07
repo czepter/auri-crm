@@ -158,7 +158,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
         </Button>
       </template>
 
-      <div class="flex flex-col gap-3">
+      <div class="flex flex-col gap-2">
         <Card
           v-for="instance in formInstances"
           :key="instance.id"
@@ -179,11 +179,11 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
           <!-- E-03 gilt auch am Telefon: ein unbeantwortetes Feld steht hier
                als sein Eingabefeld, damit das Studio nachträgt, was im
                Gespräch kam. -->
-          <div class="grid grid-cols-2 gap-x-[18px] gap-y-4 max-[640px]:grid-cols-1">
+          <div class="grid grid-cols-2 gap-x-4 gap-y-4 max-[640px]:grid-cols-1">
             <template v-for="field in instance.fields" :key="field.id">
-            <div v-if="field.type === 'section'" class="col-span-full mt-2 border-b border-border pb-1.5">
-              <h3 class="text-ui leading-[1.35] font-semibold">{{ field.label }}</h3>
-              <p v-if="field.help" class="mt-0.5 text-small leading-[1.45] text-faint">{{ field.help }}</p>
+            <div v-if="field.type === 'section'" class="col-span-full mt-2 border-b border-border pb-2">
+              <h3 class="text-body  font-semibold">{{ field.label }}</h3>
+              <p v-if="field.help" class="mt-1 text-small  text-faint">{{ field.help }}</p>
             </div>
             <Field
               v-else
@@ -192,7 +192,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
               :wide="field.type === 'group_photos'"
             >
               <template v-if="field.type === 'file'">
-                <div v-for="file in field.files" :key="file.id" class="flex items-center gap-2.5 text-ui leading-[1.35]">
+                <div v-for="file in field.files" :key="file.id" class="flex items-center gap-2 text-body ">
                   <a class="underline underline-offset-2" :href="`/fragebogen-dateien/${file.id}`">{{ file.name }}</a>
                   <Button v-if="header.canManageForms" variant="ghost" class="text-small" type="button" @click="removeFile(file.id)">
                     {{ $t('common.remove') }}
@@ -201,15 +201,15 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                 <input
                   v-if="header.canManageForms"
                   :id="id"
-                  class="block text-small leading-[1.45]"
+                  class="block text-small "
                   type="file"
                   :accept="accept(field)"
                   @change="uploadTo(field.id, $event)"
                 />
               </template>
 
-              <ol v-else-if="field.type === 'group_photos' && field.answeredAt" class="flex flex-col gap-0.5">
-                <li v-for="(shot, index) in shotPlan(field)" :key="index" class="flex items-baseline gap-2.5 text-ui leading-[1.47]">
+              <ol v-else-if="field.type === 'group_photos' && field.answeredAt" class="flex flex-col gap-1">
+                <li v-for="(shot, index) in shotPlan(field)" :key="index" class="flex items-baseline gap-2 text-body ">
                   <span class="w-4 flex-none text-faint">{{ index + 1 }}</span>
                   <span class="grow">{{ shot.name }}</span>
                   <span class="flex-none text-small text-ink-2">{{ shot.members.join(', ') }}</span>
@@ -218,7 +218,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
 
               <div
                 v-else-if="field.answeredAt && !header.canManageForms"
-                class="text-ui leading-[1.47] whitespace-pre-line"
+                class="text-body  whitespace-pre-line"
               >
                 {{ field.currentAnswer }}
               </div>
@@ -243,7 +243,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                 <Textarea v-else :id="id" v-model="answerForms[field.id].value" rows="2" @change="answer(field.id)" />
               </template>
 
-              <span v-else class="text-ui leading-[1.47]">—</span>
+              <span v-else class="text-body ">—</span>
             </Field>
             </template>
           </div>
@@ -260,7 +260,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
             <!-- P-03 (#222): sharing is what makes this fillable in the
                  portal. Un-sharing hides the screen and deletes nothing —
                  form_answers is append-only and stays that way. -->
-            <div class="mt-4 flex items-center gap-2.5 pt-3.5 border-t border-rule">
+            <div class="mt-4 flex items-center gap-2 pt-4 border-t border-rule">
               <Switch
                 :id="`share-${instance.id}`"
                 :model-value="Boolean(instance.sharedAt)"
@@ -271,7 +271,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                 {{ $t('quotes.copyLink') }}
               </Button>
             </div>
-            <div class="mt-3 flex items-center gap-2.5">
+            <div class="mt-4 flex items-center gap-2">
               <Switch
                 :id="`close-${instance.id}`"
                 :model-value="Boolean(instance.closedAt)"
@@ -284,7 +284,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                  sah das Speichern aus, als täte es nichts. -->
             <p
               v-if="Object.keys(editForms[instance.id].errors).length"
-              class="mt-2 text-small leading-[1.45] text-destructive"
+              class="mt-2 text-small  text-destructive"
             >{{ Object.values(editForms[instance.id].errors)[0] }}</p>
           </template>
         </Card>

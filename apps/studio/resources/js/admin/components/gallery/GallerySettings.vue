@@ -52,7 +52,7 @@ const MODES = ['inherit', 'days', 'never']
 
 const SET_ACCESS = ['internal', 'guests'] as const
 
-const HEADING = 'mt-6 mb-1 text-small leading-none font-semibold text-faint'
+const HEADING = 'mt-6 mb-1 text-small  font-semibold text-faint'
 
 const STUDIO_GATES = [
   { field: 'gallery_default_lists_enabled', label: 'gallerySettings.listsLabel' },
@@ -210,8 +210,8 @@ const studioOffers = computed(() => ({
   <!-- Über der Liste, die er einstellt, nicht ein Raum für sich: fixed, damit
        die Liste darunter ihre Scrollposition behält. -->
   <div data-tokens class="fixed inset-0 z-40 overflow-y-auto bg-background">
-    <div class="mx-auto w-full max-w-case px-6 pb-16">
-      <div class="sticky top-0 z-10 flex items-center gap-4 bg-background py-[18px]">
+    <div class="mx-auto w-full max-w-case px-6 pb-12">
+      <div class="sticky top-0 z-10 flex items-center gap-4 bg-background py-4">
         <button
           :aria-label="$t('common.close')"
           class="inline-flex cursor-pointer border-0 bg-transparent p-1 text-ink-2"
@@ -222,7 +222,7 @@ const studioOffers = computed(() => ({
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
         </button>
-        <span class="text-body leading-[1.3] font-semibold tracking-[-0.015em]">{{ $t('gallerySettings.roomTitle') }}</span>
+        <span class="text-body  font-semibold ">{{ $t('gallerySettings.roomTitle') }}</span>
         <Chip v-if="form.isDirty" tone="warn">
           {{ $t('settings.unsaved') }}
         </Chip>
@@ -231,15 +231,15 @@ const studioOffers = computed(() => ({
         </Button>
       </div>
 
-      <div class="flex gap-10 pt-6 max-[720px]:flex-col max-[720px]:gap-6">
+      <div class="flex gap-8 pt-6 max-[720px]:flex-col max-[720px]:gap-6">
         <nav class="w-[168px] flex-none">
-          <h3 class="m-0 mb-[7px] text-small leading-none font-semibold text-ink-2">
+          <h3 class="m-0 mb-2 text-small  font-semibold text-ink-2">
             {{ $t('galleries.title') }}
           </h3>
           <button
             v-for="one in SECTIONS"
             :key="one"
-            class="block w-full cursor-pointer rounded-lg border-0 bg-transparent px-2.5 py-[7px] text-left text-small leading-[1.3]"
+            class="block w-full cursor-pointer rounded-lg border-0 bg-transparent px-2 py-2 text-left text-small "
             :class="open === one ? 'bg-sunk-2 font-semibold' : 'text-ink-2'"
             type="button"
             @click="open = one"
@@ -250,7 +250,7 @@ const studioOffers = computed(() => ({
 
         <section v-if="open === 'standardwerte'" class="flex min-w-0 flex-1 gap-8 max-[1120px]:flex-col">
           <div class="w-[300px] flex-none max-[1120px]:w-full">
-            <h2 class="m-0 mb-6 text-title leading-[1.2] font-semibold tracking-[-0.02em]">
+            <h2 class="m-0 mb-6 text-title  font-semibold ">
               {{ $t('gallerySettings.nav_standardwerte') }}
             </h2>
 
@@ -272,14 +272,14 @@ const studioOffers = computed(() => ({
               @update:model-value="save"
             />
 
-            <div v-for="gate in STUDIO_GATES" :key="gate.field" class="flex items-center gap-4 border-b border-border py-2.5">
+            <div v-for="gate in STUDIO_GATES" :key="gate.field" class="flex items-center gap-4 border-b border-border py-2">
               <Label class="flex-1" :for="gate.field" variant="inline">{{ $t(gate.label) }}</Label>
               <Switch :id="gate.field" v-model="form[gate.field]" @update:model-value="save" />
             </div>
           </div>
 
           <PreviewOverlay :min="1121" :label="$t('common.preview')" wrapper-class="min-w-0 flex-1">
-            <div class="mb-2.5 text-small leading-none font-semibold text-faint">
+            <div class="mb-2 text-small  font-semibold text-faint">
               {{ $t('galleryRecord.preview') }}
             </div>
             <GalleryPreview
@@ -293,7 +293,7 @@ const studioOffers = computed(() => ({
 
         <section v-else-if="open === 'gestaltung'" class="flex min-w-0 flex-1 gap-8 max-[1120px]:flex-col">
           <div class="w-[360px] flex-none max-[1120px]:w-full">
-            <h2 class="m-0 mb-6 text-title leading-[1.2] font-semibold tracking-[-0.02em]">
+            <h2 class="m-0 mb-6 text-title  font-semibold ">
               {{ $t('gallerySettings.nav_gestaltung') }}
             </h2>
 
@@ -301,7 +301,7 @@ const studioOffers = computed(() => ({
           </div>
 
           <PreviewOverlay :min="1121" :label="$t('common.preview')" wrapper-class="min-w-0 flex-1">
-            <div class="mb-2.5 text-small leading-none font-semibold text-faint">
+            <div class="mb-2 text-small  font-semibold text-faint">
               {{ $t('galleryRecord.preview') }}
             </div>
             <GalleryPreview
@@ -314,7 +314,7 @@ const studioOffers = computed(() => ({
         </section>
 
         <section v-else-if="open === 'startseite'" class="min-w-0 flex-1">
-          <h2 class="m-0 mb-6 text-title leading-[1.2] font-semibold tracking-[-0.02em]">
+          <h2 class="m-0 mb-6 text-title  font-semibold ">
             {{ $t('gallerySettings.nav_startseite') }}
             <a v-if="form.gallery_home_mode !== 'none'" class="ml-2 text-small font-normal text-ring no-underline hover:underline" :href="`https://${galleryHost}`">{{ galleryHost }}</a>
           </h2>
@@ -333,7 +333,7 @@ const studioOffers = computed(() => ({
               <Input :id v-model="form.gallery_home_redirect_url" type="url" @blur="save" />
             </Field>
 
-            <div v-if="form.gallery_home_mode === 'overview'" class="flex items-center gap-4 border-b border-border py-2.5">
+            <div v-if="form.gallery_home_mode === 'overview'" class="flex items-center gap-4 border-b border-border py-2">
               <Label class="flex-1" for="home-noindex" variant="inline">{{ $t('gallerySettings.homeNoindex') }}</Label>
               <Switch id="home-noindex" v-model="form.gallery_home_noindex" @update:model-value="save" />
             </div>
@@ -341,7 +341,7 @@ const studioOffers = computed(() => ({
         </section>
 
         <section v-else class="min-w-0 flex-1">
-          <h2 class="m-0 mb-6 text-title leading-[1.2] font-semibold tracking-[-0.02em]">
+          <h2 class="m-0 mb-6 text-title  font-semibold ">
             {{ $t('gallerySettings.nav_vorlagen') }}
           </h2>
 
@@ -350,7 +350,7 @@ const studioOffers = computed(() => ({
               <button
                 v-for="row in presets"
                 :key="row.id"
-                class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-[7px] text-left text-small leading-[1.3]"
+                class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-2 text-left text-small "
                 :class="chosen === row.id ? 'bg-sunk-2 font-semibold' : 'text-ink-2'"
                 type="button"
                 @click="chosen = row.id"
@@ -361,19 +361,19 @@ const studioOffers = computed(() => ({
                 </Chip>
               </button>
 
-              <Button class="mt-1.5 ml-0" type="button" variant="ghost" @click="addPreset">
+              <Button class="mt-2 ml-0" type="button" variant="ghost" @click="addPreset">
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></svg>
                 {{ $t('galleryPresets.add') }}
               </Button>
             </div>
 
             <div v-if="preset" class="w-[340px] flex-none max-[1120px]:w-full">
-              <div class="flex items-center gap-4 border-b border-border py-2.5">
+              <div class="flex items-center gap-4 border-b border-border py-2">
                 <Label class="flex-1" for="preset-name" variant="inline">{{ $t('galleryPresets.nameField') }}</Label>
                 <Input id="preset-name" v-model="presetForm.name" class="max-w-[160px]" maxlength="120" type="text" @change="savePreset" />
               </div>
 
-              <div class="flex items-center gap-4 border-b border-border py-2.5">
+              <div class="flex items-center gap-4 border-b border-border py-2">
                 <Label class="flex-1" for="preset-default" variant="inline">{{ $t('gallerySettings.defaultLabel') }}</Label>
                 <Switch id="preset-default" :model-value="preset.isDefault" :disabled="preset.isDefault" @update:model-value="markDefault" />
               </div>
@@ -408,27 +408,27 @@ const studioOffers = computed(() => ({
               </form>
 
               <h3 :class="HEADING">{{ $t('galleryPresets.design') }}</h3>
-              <div class="flex items-center gap-4 border-b border-border py-2.5">
+              <div class="flex items-center gap-4 border-b border-border py-2">
                 <Label class="flex-1" for="preset-design" variant="inline">{{ $t('galleryPresets.designLabel') }}</Label>
                 <Switch id="preset-design" :model-value="presetForm.design !== null" @update:model-value="toggleDesign" />
               </div>
 
-              <div v-if="presetForm.design" class="pt-3.5">
+              <div v-if="presetForm.design" class="pt-4">
                 <GalleryDesignFields v-model="presetForm.design" @update:model-value="savePreset" />
               </div>
 
               <h3 :class="HEADING">{{ $t('galleryPresets.release') }}</h3>
-              <div class="flex items-center gap-4 border-b border-border py-2.5">
+              <div class="flex items-center gap-4 border-b border-border py-2">
                 <Label class="flex-1" for="preset-release" variant="inline">{{ $t('galleryPresets.releaseLabel') }}</Label>
                 <Switch id="preset-release" :model-value="presetForm.release !== null" @update:model-value="toggleRelease" />
               </div>
 
-              <div v-if="presetForm.release" class="pt-3.5">
+              <div v-if="presetForm.release" class="pt-4">
                 <GalleryReleaseFields :model-value="presetForm.release" :watermark-field="false" @change="changeRelease" />
               </div>
 
               <h3 :class="HEADING">{{ $t('galleryPresets.expiryField') }}</h3>
-              <div class="flex items-center gap-4 border-b border-border py-2.5">
+              <div class="flex items-center gap-4 border-b border-border py-2">
                 <ChoiceGroup
                   v-model="presetForm.expiry_mode"
                   :options="MODES.map((option) => ({ value: option, label: $t(`galleryPresets.mode_${option}`) }))"
@@ -436,7 +436,7 @@ const studioOffers = computed(() => ({
                 />
               </div>
 
-              <div v-if="presetForm.expiry_mode === 'days'" class="flex items-center gap-4 border-b border-border py-2.5">
+              <div v-if="presetForm.expiry_mode === 'days'" class="flex items-center gap-4 border-b border-border py-2">
                 <Label class="flex-1" for="preset-days" variant="inline">{{ $t('gallerySettings.expiryLabel') }}</Label>
                 <InputGroup class="max-w-[140px]">
                   <InputGroupInput id="preset-days" v-model="presetForm.expiry_days" class="tabular-nums" min="1" type="number" @change="savePreset" />
@@ -444,13 +444,13 @@ const studioOffers = computed(() => ({
                 </InputGroup>
               </div>
 
-              <div v-if="presetForm.expiry_mode !== 'never'" class="flex items-center gap-4 border-b border-border py-2.5">
+              <div v-if="presetForm.expiry_mode !== 'never'" class="flex items-center gap-4 border-b border-border py-2">
                 <Label class="flex-1" for="preset-reminder" variant="inline">{{ $t('galleryRecord.expiryReminder') }}</Label>
                 <Switch id="preset-reminder" v-model="presetForm.expiry_reminder" @update:model-value="savePreset" />
               </div>
 
               <h3 :class="HEADING">{{ $t('galleryPresets.send') }}</h3>
-              <div class="flex items-center gap-4 border-b border-border py-2.5">
+              <div class="flex items-center gap-4 border-b border-border py-2">
                 <Label class="flex-1" for="preset-mail" variant="inline">{{ $t('galleryPresets.mailTemplate') }}</Label>
                 <Select v-model="presetForm.mail_template_family_id" @update:model-value="savePreset">
                   <SelectTrigger id="preset-mail" class="max-w-[180px]"><SelectValue /></SelectTrigger>
@@ -467,11 +467,11 @@ const studioOffers = computed(() => ({
             </div>
 
             <PreviewOverlay v-if="preset" :min="1121" :label="$t('common.preview')" wrapper-class="min-w-0 flex-1">
-              <div class="mb-2.5 flex items-baseline gap-2">
-                <span class="text-small leading-none font-semibold text-faint">
+              <div class="mb-2 flex items-baseline gap-2">
+                <span class="text-small  font-semibold text-faint">
                   {{ $t('galleryRecord.preview') }}
                 </span>
-                <span v-if="presetForm.design === null" class="text-small leading-none text-faint">
+                <span v-if="presetForm.design === null" class="text-small  text-faint">
                   {{ $t('gallerySettings.previewInherited') }}
                 </span>
               </div>

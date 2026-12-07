@@ -107,11 +107,11 @@ function remove() {
     <div
       v-for="passkey in passkeys"
       :key="passkey.id"
-      class="flex items-center gap-3 py-2.5 border-t border-rule first-of-type:border-t-0"
+      class="flex items-center gap-2 py-2 border-t border-rule first-of-type:border-t-0"
     >
       <span class="min-w-0 flex-1">
-        <span class="block truncate text-ui leading-[1.35] font-semibold tracking-[-0.015em]">{{ passkey.name }}</span>
-        <span class="mt-px block text-small leading-[1.35] text-ink-2">{{ [
+        <span class="block truncate text-body  font-semibold ">{{ passkey.name }}</span>
+        <span class="mt-px block text-small  text-ink-2">{{ [
           $t('profile.passkeyCreated', { date: date(passkey.createdAt) }),
           passkey.lastUsedAt ? $t('profile.passkeyLastUsed', { date: date(passkey.lastUsedAt) }) : null,
         ].filter(Boolean).join(' · ') }}</span>

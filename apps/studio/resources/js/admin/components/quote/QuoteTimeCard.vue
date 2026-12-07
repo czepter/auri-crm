@@ -51,18 +51,18 @@ const imagesPerHourInvalid = computed(() => slider.value.imagesPerHour !== null 
 
 <template>
   <div class="flex flex-col gap-4">
-    <div class="flex min-w-0 flex-col gap-1.5">
+    <div class="flex min-w-0 flex-col gap-2">
       <Label :for="`time-title-${uid}`">{{ $t('quotes.timeTitle') }}</Label>
       <Input :id="`time-title-${uid}`" v-model="titleField" type="text" @blur="emit('change')" />
     </div>
 
-    <div class="flex min-w-0 flex-col gap-1.5">
+    <div class="flex min-w-0 flex-col gap-2">
       <Label :for="`time-description-${uid}`">{{ $t('quotes.timeDescription') }}</Label>
       <Textarea :id="`time-description-${uid}`" v-model="descriptionField" rows="2" @blur="emit('change')" />
     </div>
 
     <div class="grid grid-cols-5 gap-4">
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('quotes.hourlyRate') }}</Label>
         <InputGroup>
           <InputGroupInput v-model="slider.hourlyRate" class="tabular-nums" type="text" inputmode="decimal" @blur="emit('change')" />
@@ -70,7 +70,7 @@ const imagesPerHourInvalid = computed(() => slider.value.imagesPerHour !== null 
         </InputGroup>
         <p v-if="rateInvalid" class="text-small text-destructive">{{ $t('quotes.rateInvalid') }}</p>
       </div>
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('quotes.minHours') }}</Label>
         <InputGroup>
           <InputGroupInput v-model="minHours" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
@@ -78,7 +78,7 @@ const imagesPerHourInvalid = computed(() => slider.value.imagesPerHour !== null 
         </InputGroup>
         <p v-if="minHoursInvalid" class="text-small text-destructive">{{ $t('quotes.minHoursInvalid') }}</p>
       </div>
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('quotes.maxHours') }}</Label>
         <InputGroup>
           <InputGroupInput v-model="maxHours" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
@@ -86,7 +86,7 @@ const imagesPerHourInvalid = computed(() => slider.value.imagesPerHour !== null 
         </InputGroup>
         <p v-if="maxBelowMin" class="text-small text-destructive">{{ $t('quotes.maxBelowMin') }}</p>
       </div>
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('quotes.spanPreselected') }}</Label>
         <InputGroup>
           <InputGroupInput v-model="hours" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
@@ -94,7 +94,7 @@ const imagesPerHourInvalid = computed(() => slider.value.imagesPerHour !== null 
         </InputGroup>
         <p v-if="hoursOutOfRange" class="text-small text-destructive">{{ $t('quotes.hoursOutOfRange') }}</p>
       </div>
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('quotes.imagesPerHour') }}</Label>
         <InputGroup>
           <InputGroupInput v-model="imagesPerHour" class="tabular-nums" type="number" min="0" @blur="emit('change')" />

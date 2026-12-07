@@ -34,20 +34,20 @@ function saveEmailGate() {
 <template>
   <h2 class="mt-0">{{ $t('galleryRecord.access') }}</h2>
 
-  <div class="mb-5 flex items-start gap-[26px] pb-5 border-b border-rule">
+  <div class="mb-4 flex items-start gap-6 pb-4 border-b border-rule">
     <div class="flex min-w-0 flex-1 flex-col gap-2">
       <div class="text-small text-ink-2">{{ $t('galleryRecord.link') }}</div>
-      <div class="mt-1.5 flex items-center gap-2.5">
-        <a class="text-title tracking-[-0.01em] whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ gallery.url }}</a>
+      <div class="mt-2 flex items-center gap-2">
+        <a class="text-title  whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ gallery.url }}</a>
         <CopyButton :value="gallery.url" />
       </div>
 
-      <div v-if="siblings.length" class="mt-2 flex gap-1.5">
+      <div v-if="siblings.length" class="mt-2 flex gap-2">
         <Link
           v-for="sibling in siblings"
           :key="sibling.id"
-          class="inline-flex items-baseline gap-1.5 rounded-[var(--r-sm)] border border-transparent px-3 py-1.5 text-small no-underline"
-          :class="sibling.open ? 'bg-paper font-medium text-foreground border-faint' : 'bg-sunk text-foreground'"
+          class="inline-flex items-baseline gap-2 rounded-[var(--r-sm)] border border-transparent px-3 py-2 text-small no-underline"
+          :class="sibling.open ? 'bg-paper font-semibold text-foreground border-faint' : 'bg-sunk text-foreground'"
           :href="`/galerien/${sibling.id}`"
         >
           {{ sibling.title ?? '—' }}<span
@@ -64,7 +64,7 @@ function saveEmailGate() {
     </div>
   </div>
 
-  <div class="flex items-center gap-2.5">
+  <div class="flex items-center gap-2">
     <Checkbox id="cb-email-gate" v-model="emailGate.requires_verified_email" @update:model-value="saveEmailGate" />
     <Label variant="inline" for="cb-email-gate">{{ $t('galleryRecord.emailGate') }}</Label>
   </div>

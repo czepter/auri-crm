@@ -82,7 +82,7 @@ function submit() {
 
       <DialogBody>
         <form id="contract-wizard" class="grid gap-6" @submit.prevent="submit">
-          <div class="flex min-w-0 max-w-[280px] flex-col gap-1.5">
+          <div class="flex min-w-0 max-w-[280px] flex-col gap-2">
             <Label for="wizard-template">{{ $t('project.contractTemplate') }}</Label>
             <Select :model-value="form.template" @update:model-value="(value) => (form.template = String(value))">
               <SelectTrigger id="wizard-template">
@@ -96,14 +96,14 @@ function submit() {
             </Select>
           </div>
 
-          <section v-for="section in grouped" :key="section.group" class="grid gap-3">
+          <section v-for="section in grouped" :key="section.group" class="grid gap-2">
             <div class="flex items-baseline gap-2">
-              <h3 class="text-small font-medium">{{ $t(`contractWizard.group.${section.group}`) }}</h3>
+              <h3 class="text-small font-semibold">{{ $t(`contractWizard.group.${section.group}`) }}</h3>
               <span class="text-small text-ink-2">{{ countOf(section.group) }}</span>
             </div>
 
-            <div v-for="clause in section.clauses" :key="clause.key" class="grid gap-1.5">
-              <div class="flex items-center gap-2.5">
+            <div v-for="clause in section.clauses" :key="clause.key" class="grid gap-2">
+              <div class="flex items-center gap-2">
                 <Switch :id="`clause-${clause.key}`" v-model="state(clause.key).on" />
                 <Label :for="`clause-${clause.key}`">{{ clause.title }}</Label>
               </div>

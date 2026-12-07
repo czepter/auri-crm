@@ -24,10 +24,10 @@ const relative = computed(() => relativeDate(model.value, locale.value))
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-1.5">
+  <div class="flex min-w-0 flex-col gap-2">
     <Label :for="id">{{ $t('quotes.validUntil') }}</Label>
     <DatePicker :id="id" v-model="model" />
-    <div class="flex flex-wrap items-center gap-[6px]">
+    <div class="flex flex-wrap items-center gap-2">
       <Button
         v-for="preset in PRESETS"
         :key="`${preset.key}-${preset.count}`"
@@ -37,7 +37,7 @@ const relative = computed(() => relativeDate(model.value, locale.value))
       >
         {{ $t(preset.key, { count: preset.count }) }}
       </Button>
-      <span v-if="relative" class="text-small leading-[1.45] font-normal text-faint">{{ relative }}</span>
+      <span v-if="relative" class="text-small  font-normal text-faint">{{ relative }}</span>
     </div>
   </div>
 </template>

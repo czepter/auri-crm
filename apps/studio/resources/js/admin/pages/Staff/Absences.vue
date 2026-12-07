@@ -50,7 +50,7 @@ function add() {
       <template #nav><ProfileNav active="abwesenheiten" /></template>
 
         <div v-if="absences.length">
-          <div class="flex items-center gap-3 pb-2 text-small text-ink-2">
+          <div class="flex items-center gap-2 pb-2 text-small text-ink-2">
             <span v-if="!$page.props.soloStudio" class="w-44 flex-none">{{ $t('absences.person') }}</span>
             <span class="w-36">{{ $t('absences.startsOn') }}</span>
             <span class="w-36">{{ $t('absences.endsOn') }}</span>
@@ -58,14 +58,14 @@ function add() {
           <div
             v-for="absence in absences"
             :key="absence.id"
-            class="flex items-center gap-3 py-2.5 border-t border-rule first:border-t-0"
+            class="flex items-center gap-2 py-2 border-t border-rule first:border-t-0"
           >
-            <span v-if="!$page.props.soloStudio" class="w-44 flex-none text-ui leading-[1.35] font-semibold tracking-[-0.015em]">{{ absence.userName }}</span>
+            <span v-if="!$page.props.soloStudio" class="w-44 flex-none text-body  font-semibold ">{{ absence.userName }}</span>
 
             <!-- Whose absence it is decides whether the row is a reading or a
                  control: the dates are editable where the account may manage
                  them, and a sentence where it may not. -->
-            <span v-if="!absence.canManage" class="text-small leading-[1.47] text-ink-2">
+            <span v-if="!absence.canManage" class="text-small  text-ink-2">
               {{ absence.startsOn }} – {{ absence.endsOn }}
             </span>
 
@@ -98,7 +98,7 @@ function add() {
               <p
                 v-for="message in [rowForms[absence.id].errors.starts_on, rowForms[absence.id].errors.ends_on].filter(Boolean)"
                 :key="message"
-                class="text-small leading-[1.45] text-destructive"
+                class="text-small  text-destructive"
               >
                 {{ message }}
               </p>
@@ -108,8 +108,8 @@ function add() {
 
         <template #aside>
           <form class="grid gap-4" @submit.prevent="add">
-            <h2 class="text-ui font-semibold">{{ $t('absences.add') }}</h2>
-            <div v-if="canManageCrew && staff.length > 1" class="flex min-w-0 flex-col gap-1.5">
+            <h2 class="text-body font-semibold">{{ $t('absences.add') }}</h2>
+            <div v-if="canManageCrew && staff.length > 1" class="flex min-w-0 flex-col gap-2">
               <Label for="new-user">{{ $t('absences.person') }}</Label>
               <Select :model-value="newForm.user" @update:model-value="(value) => (newForm.user = String(value))">
                 <SelectTrigger id="new-user">
@@ -120,15 +120,15 @@ function add() {
                 </SelectContent>
               </Select>
             </div>
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="new-starts">{{ $t('absences.startsOn') }}</Label>
               <DatePicker id="new-starts" v-model="newForm.starts_on" />
-              <p v-if="newForm.errors.starts_on" class="text-small leading-[1.45] text-destructive">{{ newForm.errors.starts_on }}</p>
+              <p v-if="newForm.errors.starts_on" class="text-small  text-destructive">{{ newForm.errors.starts_on }}</p>
             </div>
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="new-ends">{{ $t('absences.endsOn') }}</Label>
               <DatePicker id="new-ends" v-model="newForm.ends_on" />
-              <p v-if="newForm.errors.ends_on" class="text-small leading-[1.45] text-destructive">{{ newForm.errors.ends_on }}</p>
+              <p v-if="newForm.errors.ends_on" class="text-small  text-destructive">{{ newForm.errors.ends_on }}</p>
             </div>
             <div>
               <Button class="ml-auto" type="submit" :disabled="newForm.processing">{{ $t('absences.add') }}</Button>

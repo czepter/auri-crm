@@ -103,31 +103,31 @@ export const AlleZustaende: Story = {
     components: parts,
     template: `
       <div style="display: flex; flex-wrap: wrap; gap: 24px;">
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 240px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 240px;">
           <Combobox>
             <ComboboxAnchor>
               <ComboboxInput placeholder="Projekttyp" />
             </ComboboxAnchor>
           </Combobox>
-          <code style="font-size: 11px; color: var(--muted);">leer</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">leer</code>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 240px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 240px;">
           <Combobox default-value="Portrait">
             <ComboboxAnchor>
               <ComboboxInput />
             </ComboboxAnchor>
           </Combobox>
-          <code style="font-size: 11px; color: var(--muted);">gewählt</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">gewählt</code>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 240px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 240px;">
           <Combobox disabled default-value="Hochzeit">
             <ComboboxAnchor>
               <ComboboxInput />
             </ComboboxAnchor>
           </Combobox>
-          <code style="font-size: 11px; color: var(--muted);">disabled</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">disabled</code>
         </div>
       </div>
     `,

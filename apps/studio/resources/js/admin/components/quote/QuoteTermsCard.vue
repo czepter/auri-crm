@@ -47,10 +47,10 @@ function removeStage(index: number) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-2.5">
+  <div class="flex flex-col gap-2">
     <datalist id="stage-names"><option v-for="name in nameSuggestions" :key="name" :value="name" /></datalist>
 
-    <div v-for="(stage, index) in stages" :key="index" class="flex flex-wrap items-center gap-3">
+    <div v-for="(stage, index) in stages" :key="index" class="flex flex-wrap items-center gap-2">
       <ChoiceGroup :model-value="stage.fixed ? '€' : '%'" :options="UNITS" :aria-label="$t('quotes.stageUnit')" @update:model-value="(unit) => setUnit(stage, unit)" />
       <InputGroup v-if="!stage.fixed" class="w-24">
         <InputGroupInput
@@ -81,7 +81,7 @@ function removeStage(index: number) {
       <DatePicker :aria-label="$t('quotes.stageDue')" v-model="stage.dueOn" class="w-40" @blur="emit('change')" />
     </div>
 
-    <div class="mt-1 flex items-center gap-3">
+    <div class="mt-1 flex items-center gap-2">
       <Button variant="outline" type="button" @click="addStage">{{ $t('quotes.addStage') }}</Button>
       <span v-if="!anyFixed" class="text-small tabular-nums" :class="percentSum !== 100 ? 'font-semibold text-destructive' : 'text-ink-2'">
         {{ percentSum === 100 ? '100 %' : $t('quotes.stagePercentOff', { percent: percentSum }) }}

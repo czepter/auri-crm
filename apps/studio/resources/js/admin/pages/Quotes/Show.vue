@@ -111,7 +111,7 @@ const facts = computed(() => {
     <Page v-else data-tokens wide>
       <div class="min-w-0 flex-1">
         <PageHead :title="quoteTitle(quote, t)" :kicker="recipientName ?? projectName">
-          <div class="ml-auto flex items-center gap-3.5 max-[640px]:ml-0 max-[640px]:w-full max-[640px]:flex-wrap max-[640px]:gap-y-2">
+          <div class="ml-auto flex items-center gap-4 max-[640px]:ml-0 max-[640px]:w-full max-[640px]:flex-wrap max-[640px]:gap-y-2">
             <Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip>
             <span v-if="quote.sentChannel" class="text-small text-ink-2">
               {{ quote.sentChannel === 'mail' ? $t('quotes.sentByMail') : $t('quotes.sentBySelf') }}
@@ -124,13 +124,13 @@ const facts = computed(() => {
         </PageHead>
 
         <dl v-if="facts.length" class="mx-8 mt-1 flex flex-wrap gap-x-6 gap-y-1">
-          <div v-for="fact in facts" :key="fact.label" class="flex gap-1.5 text-small">
+          <div v-for="fact in facts" :key="fact.label" class="flex gap-2 text-small">
             <dt class="text-ink-2">{{ fact.label }}</dt>
-            <dd class="m-0 font-medium">{{ fact.value }}</dd>
+            <dd class="m-0 font-semibold">{{ fact.value }}</dd>
           </div>
         </dl>
 
-        <div class="mx-8 mt-5">
+        <div class="mx-8 mt-4">
           <QuoteWorkspace
             v-model:previewing="previewing"
             :show-header="false"

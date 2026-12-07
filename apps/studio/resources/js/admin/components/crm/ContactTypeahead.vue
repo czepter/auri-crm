@@ -53,37 +53,37 @@ function choose(contact: App.Crm.Data.ContactSuggestionData) {
 }
 
 const ROW = [
-  'flex w-full cursor-pointer items-center gap-[9px] border-0 bg-none px-[11px] py-2 text-left text-inherit no-underline',
+  'flex w-full cursor-pointer items-center gap-2 border-0 bg-none px-3 py-2 text-left text-inherit no-underline',
   'border-t border-rule first:border-t-0',
   'not-first:border-t not-first:border-muted',
 ].join(' ')
 </script>
 
 <template>
-  <div v-if="model" class="flex items-center gap-[11px] rounded-[6px] border border-line-hover px-3 py-[9px]">
+  <div v-if="model" class="flex items-center gap-2 rounded-[6px] border border-line-hover px-3 py-2">
     <span
-      class="flex size-[30px] flex-none items-center justify-center rounded-full bg-sunk-2 text-small leading-none font-semibold text-foreground"
+      class="flex size-[30px] flex-none items-center justify-center rounded-full bg-sunk-2 text-small  font-semibold text-foreground"
     >
       {{ initials }}
     </span>
     <div>
-      <div class="text-small leading-[1.25] font-semibold">
+      <div class="text-small  font-semibold">
         {{ model.name }}
         <span
           v-if="model.projectCount"
-          class="ml-2 inline rounded-[var(--r-sm)] bg-muted px-[7px] py-0.5 text-small leading-[1.5] font-medium text-muted-foreground"
+          class="ml-2 inline rounded-[var(--r-sm)] bg-muted px-2 py-1 text-small  font-semibold text-muted-foreground"
         >
           {{ $t('leads.contactProjects', { count: model.projectCount + 1 }) }}
         </span>
       </div>
-      <div class="mt-px text-small leading-[1.3] font-normal text-muted-foreground">{{ [model.email, model.phone].filter(Boolean).join(' · ') }}</div>
+      <div class="mt-px text-small  font-normal text-muted-foreground">{{ [model.email, model.phone].filter(Boolean).join(' · ') }}</div>
     </div>
-    <!-- leading-none again after the size: tailwind-merge treats a new
+    <!--  again after the size: tailwind-merge treats a new
          text-[…] as clearing the variant's line-height, because Tailwind lets
          one class carry both. -->
     <Button
       variant="ghost"
-      class="ml-auto text-small leading-none text-muted-foreground hover:text-foreground"
+      class="ml-auto text-small  text-muted-foreground hover:text-foreground"
       type="button"
       @click="model = null"
     >
@@ -108,16 +108,16 @@ const ROW = [
           type="button"
           @click="choose(contact)"
         >
-          <span class="flex size-[26px] flex-none items-center justify-center rounded-full bg-sunk-2 text-small leading-none font-semibold text-foreground">{{ contact.name.slice(0, 1).toUpperCase() }}</span>
+          <span class="flex size-[26px] flex-none items-center justify-center rounded-full bg-sunk-2 text-small  font-semibold text-foreground">{{ contact.name.slice(0, 1).toUpperCase() }}</span>
           <span class="flex flex-col">
-            <span class="text-small leading-[1.25] font-semibold">{{ contact.name }}</span>
-            <span class="mt-px text-small leading-[1.3] font-normal text-muted-foreground">{{ contact.email }}</span>
+            <span class="text-small  font-semibold">{{ contact.name }}</span>
+            <span class="mt-px text-small  font-normal text-muted-foreground">{{ contact.email }}</span>
           </span>
         </Button>
 
         <Button v-if="creatable" variant="ghost" :class="[ROW, 'bg-muted']" type="button" @click="emit('createNew', term)">
-          <span class="flex size-[26px] flex-none items-center justify-center rounded-full bg-foreground text-ui leading-none font-semibold text-background">+</span>
-          <span class="text-small leading-[1.25] font-semibold">{{ $t('leads.contactCreate', { term }) }}</span>
+          <span class="flex size-[26px] flex-none items-center justify-center rounded-full bg-foreground text-body  font-semibold text-background">+</span>
+          <span class="text-small  font-semibold">{{ $t('leads.contactCreate', { term }) }}</span>
         </Button>
       </div>
     </div>

@@ -79,32 +79,32 @@ function sign() {
   <PortalShell>
     <PortalHeader :switcher="{ label: project.name, toAll: showSwitcher }" />
 
-    <PortalWrap class="pb-28">
+    <PortalWrap class="pb-12">
       <section class="pt-[var(--band)]">
         <PortalBack :href="`/projekte/${project.id}`" />
-        <p class="animate-rise motion-reduce:animate-none mb-4 text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">{{ project.name }}</p>
-        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <p class="animate-rise motion-reduce:animate-none mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ project.name }}</p>
+        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ $t('portal.contractTitle') }}
         </h1>
       </section>
 
       <div class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-8 max-w-[720px]">
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-3 border-y border-border py-4">
-          <span class="inline-flex items-center gap-2 text-[14.5px]">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-border py-4">
+          <span class="inline-flex items-center gap-2 text-body">
             <PortalDot :state="contract.signature ? 'done' : 'open'" />
             {{ contract.signature
               ? $t('portal.signedOn', { date: dayDate(contract.signature.consentedAt) })
               : $t('portal.notSignedYet') }}
           </span>
-          <a v-if="contract.downloadUrl" class="ml-auto inline-flex min-h-11 items-center text-[13.5px] text-muted-foreground underline underline-offset-4 hover:text-foreground" :href="contract.downloadUrl" download>
+          <a v-if="contract.downloadUrl" class="ml-auto inline-flex min-h-11 items-center text-small text-muted-foreground underline underline-offset-4 hover:text-foreground" :href="contract.downloadUrl" download>
             {{ $t('portal.contractDownload') }}
           </a>
         </div>
-        <Button v-if="canSign && !contract.signature" as="a" variant="portal" href="#unterschreiben" class="mt-5 min-h-12 w-full justify-center">{{ $t('portal.signButton') }}</Button>
+        <Button v-if="canSign && !contract.signature" as="a" variant="portal" href="#unterschreiben" class="mt-4 min-h-12 w-full justify-center">{{ $t('portal.signButton') }}</Button>
 
         <article
           v-if="contract.html"
-          class="py-8 text-[15.5px] leading-[1.6] [&_h2]:scroll-mt-24 [&_h2]:mt-8 [&_h2]:mb-2 [&_h2]:text-[17px] [&_h2]:leading-[1.35] [&_h2]:font-semibold [&_h2:first-child]:mt-0 [&_p+*]:mt-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5"
+          class="py-8 text-body  [&_h2]:scroll-mt-12 [&_h2]:mt-8 [&_h2]:mb-2 [&_h2]:text-body [&_h2]: [&_h2]:font-semibold [&_h2:first-child]:mt-0 [&_p+*]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4"
           v-html="contract.html"
         />
         <div v-else-if="contract.downloadUrl" class="h-[74vh] min-h-[520px] bg-sunk">
@@ -114,7 +114,7 @@ function sign() {
         <!-- T-08: signing is offered only while the switch is on and nothing
              is recorded yet; a recorded signature is a fact and shows above
              regardless of the switch. -->
-        <form v-if="canSign && !contract.signature" id="unterschreiben" class="grid scroll-mt-24 gap-5 border-t border-border py-8" @submit.prevent="sign">
+        <form v-if="canSign && !contract.signature" id="unterschreiben" class="grid scroll-mt-12 gap-4 border-t border-border py-8" @submit.prevent="sign">
           <PortalLabel>{{ $t('portal.signTitle') }}</PortalLabel>
           <PortalField :label="$t('portal.signName')" :hint="$t('portal.signNameHint')">
             <Input v-model="form.typedName" type="text" required maxlength="255" />
@@ -122,7 +122,7 @@ function sign() {
 
           <!-- not a <Label> wrapper any more: Checkbox renders a button,
                and a button inside a label is not clickable through it -->
-          <div class="flex cursor-pointer items-start gap-3.5 text-[13.5px] leading-[1.5] [&_[data-slot=checkbox]]:size-6 [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action">
+          <div class="flex cursor-pointer items-start gap-4 text-small  [&_[data-slot=checkbox]]:size-6 [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action">
             <Checkbox id="sign-consent" v-model="form.consent" class="relative after:absolute after:-inset-2.5 after:content-['']" required />
             <Label variant="inline" for="sign-consent">{{ $t('portal.signConsent') }}</Label>
           </div>

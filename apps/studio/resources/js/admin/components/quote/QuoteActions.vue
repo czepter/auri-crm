@@ -118,7 +118,7 @@ function run(key: ActionKey) {
 
 <template>
   <!-- .stop: in einer Card liegen die Knöpfe in der Kopfzeile, die selbst umschaltet. -->
-  <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5 max-[640px]:flex-nowrap">
+  <div class="ml-auto flex flex-wrap items-center justify-end gap-2 max-[640px]:flex-nowrap">
     <Button v-if="canManageQuotes && quote.status === 'accepted'" type="button" variant="outline" class="max-[640px]:hidden" @click.stop="addendum">
       {{ $t('quotes.addendum') }}
     </Button>
@@ -133,7 +133,7 @@ function run(key: ActionKey) {
         </DialogHeader>
 
         <DialogBody>
-          <form :id="`as-package-${quote.id}`" class="flex flex-col gap-1.5" @submit.prevent="saveAsPackage">
+          <form :id="`as-package-${quote.id}`" class="flex flex-col gap-2" @submit.prevent="saveAsPackage">
             <Label :for="`package-name-${quote.id}`">{{ $t('quotes.packageName') }}</Label>
             <Input :id="`package-name-${quote.id}`" v-model="packageForm.name" type="text" required />
             <p v-if="packageForm.errors.name" class="text-small text-destructive">{{ packageForm.errors.name }}</p>

@@ -16,6 +16,7 @@ import {
 } from '@/ui/dialog'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
+import { Textarea } from '@/ui/textarea'
 import { parseQuickAdd } from '@/admin/lib/quickAdd'
 import { dayWithWeekday } from '@/admin/lib/dates'
 import Chip from '@/ui/page/Chip.vue'
@@ -33,7 +34,7 @@ const props = defineProps<{
 const open = ref(false)
 const contact = ref<App.Crm.Data.ContactSuggestionData | null>(null)
 
-const form = useForm({ title: props.title ?? '', due_on: '', assignee: 'none' })
+const form = useForm({ title: props.title ?? '', description: '', due_on: '', assignee: 'none' })
 
 const quick = computed(() => parseQuickAdd(form.title))
 const parsedDue = computed(() => (form.due_on === '' ? quick.value.dueOn : null))
@@ -82,7 +83,11 @@ function submit() {
         >
           <Field v-slot="{ id }" wide :label="$t('project.taskTitle')" :error="form.errors.title">
             <Input :id="id" v-model="form.title" type="text" required />
-            <Chip v-if="parsedDue" class="mt-1.5">{{ dayWithWeekday(parsedDue) }}</Chip>
+            <Chip v-if="parsedDue" class="mt-2">{{ dayWithWeekday(parsedDue) }}</Chip>
+          </Field>
+
+          <Field v-slot="{ id }" wide :label="$t('tasks.description')" :error="form.errors.description">
+            <Textarea :id="id" v-model="form.description" rows="3" />
           </Field>
 
           <Field wide :label="$t('project.taskDue')" :error="form.errors.due_on">

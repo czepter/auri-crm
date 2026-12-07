@@ -149,10 +149,10 @@ function accept() {
 <template>
   <div class="mt-12 flex items-start gap-12 max-lg:flex-col max-lg:gap-0">
     <div class="min-w-0 flex-1 max-lg:w-full" :class="accepted ? 'pointer-events-none opacity-45' : ''">
-      <div class="flex items-baseline gap-3 lg:hidden">
-        <span class="text-[46px] leading-[0.94] tracking-[-0.035em] tabular-nums">{{ hours }}</span>
-        <span class="text-body leading-[1.2] text-muted-foreground">{{ $t('quotes.hours') }}</span>
-        <span class="ml-auto text-body leading-[1.2] font-semibold text-[var(--accent)] tabular-nums">
+      <div class="flex items-baseline gap-2 lg:hidden">
+        <span class="text-display   tabular-nums">{{ hours }}</span>
+        <span class="text-body  text-muted-foreground">{{ $t('quotes.hours') }}</span>
+        <span class="ml-auto text-body  font-semibold text-[var(--accent)] tabular-nums">
           <ValueFlash :value="images">{{ $t('quotes.imageCount', { count: images }) }}</ValueFlash>
         </span>
       </div>
@@ -168,7 +168,7 @@ function accept() {
         :aria-label="$t('quotes.hours')"
       />
 
-      <div class="flex justify-between text-[12.5px] leading-none text-muted-foreground tabular-nums">
+      <div class="flex justify-between text-small  text-muted-foreground tabular-nums">
         <span>{{ $t('quotes.hoursShort', { count: quote.minHours ?? 0 }) }}</span>
         <span>{{ $t('quotes.hoursShort', { count: quote.maxHours ?? 0 }) }}</span>
       </div>
@@ -177,7 +177,7 @@ function accept() {
            Blende, kein Umbau. Ohne Schaufensterbilder entfällt das Raster. -->
       <div
         v-if="showcaseCount > 0"
-        class="mt-[18px] grid grid-cols-8 content-start gap-1 lg:grid-cols-12"
+        class="mt-4 grid grid-cols-8 content-start gap-1 lg:grid-cols-12"
       >
         <img
           v-for="index in TILES"
@@ -190,11 +190,11 @@ function accept() {
         />
       </div>
 
-      <div class="mt-2.5 flex items-baseline justify-between gap-4">
-        <span class="text-[13.5px] leading-[1.45] text-muted-foreground">
+      <div class="mt-2 flex items-baseline justify-between gap-4">
+        <span class="text-small  text-muted-foreground">
           {{ $t('quotes.perHour', { amount: formatEuros(price(quote.hourlyRate ?? 0)) }) }}
         </span>
-        <span class="hidden text-body leading-[1.2] font-semibold text-[var(--accent)] tabular-nums lg:inline">
+        <span class="hidden text-body  font-semibold text-[var(--accent)] tabular-nums lg:inline">
           <ValueFlash :value="images">{{ $t('quotes.imageCount', { count: images }) }}</ValueFlash>
         </span>
       </div>
@@ -205,14 +205,14 @@ function accept() {
         <span
           v-for="item in included"
           :key="item.id"
-          class="inline-flex items-center gap-1.5 rounded-[var(--r-pill)] bg-muted px-3 py-[7px] text-[12.5px] leading-[1.3] font-medium"
+          class="inline-flex items-center gap-2 rounded-[var(--r-pill)] bg-muted px-3 py-2 text-small  font-semibold"
         >
           <svg class="size-3 text-[var(--accent)]" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" /></svg>
           {{ item.outcome ?? item.title }}
         </span>
       </div>
 
-      <div v-if="blocks.length" class="mt-10 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div v-if="blocks.length" class="mt-8 grid grid-cols-2 gap-2 lg:grid-cols-4">
         <button
           v-for="item in blocks"
           :key="item.id"
@@ -247,11 +247,11 @@ function accept() {
             </span>
           </span>
 
-          <span class="block px-3.5 pt-3 pb-3.5">
-            <span class="block text-[14.5px] leading-[1.25] font-semibold tracking-[-0.015em]">{{ item.title }}</span>
-            <span v-if="item.outcome" class="mt-[3px] block text-[12.5px] leading-[1.4] text-muted-foreground">{{ item.outcome }}</span>
+          <span class="block px-4 pt-3 pb-4">
+            <span class="block text-body  font-semibold ">{{ item.title }}</span>
+            <span v-if="item.outcome" class="mt-1 block text-small  text-muted-foreground">{{ item.outcome }}</span>
             <span
-              class="mt-2.5 block text-small leading-none font-semibold tabular-nums"
+              class="mt-2 block text-small  font-semibold tabular-nums"
               :class="chosen.has(item.id) ? 'text-[var(--accent)]' : 'text-muted-foreground'"
             >+ <ValueFlash :value="price(item.netTotal)">{{ formatEuros(price(item.netTotal)) }}</ValueFlash></span>
           </span>
@@ -263,18 +263,18 @@ function accept() {
     <aside
       class="w-[340px] flex-none lg:sticky lg:top-8 lg:rounded-[24px] lg:border lg:border-border lg:p-8 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[calc(56px+env(safe-area-inset-bottom))] min-[761px]:max-lg:bottom-0 max-lg:z-10 max-lg:w-full max-lg:border-t max-lg:border-border max-lg:bg-background max-lg:px-6 max-lg:py-4"
     >
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div class="text-[34px] leading-none tracking-[-0.03em] tabular-nums lg:text-[46px] lg:leading-[0.94]">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
+        <div class="text-heading   tabular-nums lg:text-display lg:">
           <ValueFlash :value="total">{{ formatEuros(total) }}</ValueFlash>
         </div>
         <PortalChip v-if="expiring !== null" tone="warn">{{ $t('portal.validDays', expiring) }}</PortalChip>
       </div>
 
-      <div v-if="!accepted" class="mt-6 border-t border-border pt-5 max-lg:hidden">
+      <div v-if="!accepted" class="mt-6 border-t border-border pt-4 max-lg:hidden">
         <div
           v-for="row in breakdown"
           :key="row.lead ? 'lead' : row.label"
-          class="flex justify-between gap-4 py-1 text-[13px]"
+          class="flex justify-between gap-4 py-1 text-small"
           :class="row.lead ? 'font-semibold' : 'text-muted-foreground'"
         >
           <span class="min-w-0 truncate">{{ row.label }}</span>
@@ -287,14 +287,14 @@ function accept() {
 
       <!-- Die erste Stufe trägt Farbe: sie ist die einzige, die mit der
            Zusage fällig wird. -->
-      <div v-if="stages.length" class="mt-3 flex gap-4 lg:mt-6 lg:border-t lg:border-border lg:pt-5">
+      <div v-if="stages.length" class="mt-4 flex gap-4 lg:mt-6 lg:border-t lg:border-border lg:pt-4">
         <div v-for="(stage, index) in stages" :key="stage.label" class="min-w-0 flex-1">
           <div
-            class="truncate text-[10px] leading-none font-semibold tracking-[0.11em] uppercase"
+            class="truncate text-small  font-semibold  uppercase"
             :class="index === 0 ? 'text-[var(--accent)]' : 'text-muted-foreground'"
           >{{ stage.label }}</div>
           <div
-            class="mt-1.5 text-[15px] leading-[1.2] font-semibold tabular-nums lg:text-[22px] lg:tracking-[-0.02em]"
+            class="mt-2 text-body  font-semibold tabular-nums lg:text-title lg:"
             :class="index === 0 ? 'text-[var(--accent)]' : ''"
           ><ValueFlash :value="stage.amount">{{ formatEuros(stage.amount) }}</ValueFlash></div>
         </div>
@@ -302,19 +302,19 @@ function accept() {
 
       <div
         v-if="accepted"
-        class="mt-3.5 flex w-full items-center gap-2.5 rounded-[14px] bg-ok-bg px-[18px] py-4 text-[14.5px] leading-[1.3] font-semibold text-ok"
+        class="mt-4 flex w-full items-center gap-2 rounded-[14px] bg-ok-bg px-4 py-4 text-body  font-semibold text-ok"
       >
         <svg class="size-4" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" /></svg>
         {{ $t('portal.quoteAccepted', { date: acceptedAt }) }}
       </div>
       <template v-else>
-        <p v-if="expired" class="mt-3.5 text-[13.5px] text-destructive">{{ $t('portal.quoteExpired') }}</p>
-        <p v-if="rejection" class="mt-3.5 text-[13.5px] text-destructive">{{ rejection }}</p>
+        <p v-if="expired" class="mt-4 text-small text-destructive">{{ $t('portal.quoteExpired') }}</p>
+        <p v-if="rejection" class="mt-4 text-small text-destructive">{{ rejection }}</p>
 
         <template v-if="canAccept">
           <div
             v-if="agbUrl || widerrufUrl"
-            class="mt-3.5 flex items-start gap-3 text-[13.5px] leading-[1.5] [&_[data-slot=checkbox]]:mt-0.5 [&_[data-slot=checkbox]]:size-6 [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
+            class="mt-4 flex items-start gap-2 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-6 [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
           >
             <Checkbox id="slider-terms" v-model="form.terms" required />
             <Label variant="inline" for="slider-terms">
@@ -326,7 +326,7 @@ function accept() {
           </div>
 
           <Button
-            class="mt-3.5 w-full rounded-[var(--r-pill)] py-[17px] text-[15px] font-semibold"
+            class="mt-4 w-full rounded-[var(--r-pill)] py-4 text-body font-semibold"
             variant="portal"
             type="button"
             :state="form.processing ? 'loading' : 'idle'"
@@ -337,7 +337,7 @@ function accept() {
           </Button>
         </template>
 
-        <p v-if="quote.validUntil" class="mt-4 text-[13px] text-muted-foreground max-lg:hidden">
+        <p v-if="quote.validUntil" class="mt-4 text-small text-muted-foreground max-lg:hidden">
           {{ $t('quotes.validUntil') }} {{ dayDate(quote.validUntil) }}
         </p>
       </template>

@@ -55,6 +55,7 @@ class ProfileController extends Controller
                 'email' => $user->email,
                 'phone' => $user->phone,
                 'role' => $user->role->label(),
+                'textSize' => $user->text_size,
             ]),
             'pendingEmail' => LiveUpdate::live(UserEmailChange::query()->live()
                 ->where('user_id', $user->id)
@@ -125,6 +126,15 @@ class ProfileController extends Controller
 
             $this->requestEmailChange($user, $newEmail);
         }
+
+        return back();
+    }
+
+    public function updateTextSize(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['text_size' => ['required', 'in:small,normal']]);
+
+        $request->user('staff')->update($data);
 
         return back();
     }

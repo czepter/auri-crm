@@ -4,12 +4,12 @@ defineProps<{ title: string; count: number }>()
 </script>
 
 <template>
-    <h2 v-if="count" class="m-0 flex items-baseline px-3 pb-2 [a+&]:pt-5">
-        <b class="text-small leading-none font-semibold tracking-[-0.012em]">
+    <h2 v-if="count" class="m-0 flex items-baseline px-3 pb-2 [a+&]:pt-4">
+        <b class="text-small  font-semibold ">
             {{ title }}
         </b>
         <span
-            class="ml-auto text-small leading-[1.47] tabular-nums text-ink-2"
+            class="ml-auto text-small  tabular-nums text-ink-2"
         >
             {{ count }}
         </span>

@@ -55,7 +55,7 @@ const recipientName = computed(() => props.contacts.find((entry) => entry.id ===
         @update:model-value="setMode"
       />
 
-      <div class="grid grid-cols-[minmax(0,1fr)_260px] items-start gap-8 max-[640px]:grid-cols-1 max-[640px]:gap-5">
+      <div class="grid grid-cols-[minmax(0,1fr)_260px] items-start gap-8 max-[640px]:grid-cols-1 max-[640px]:gap-4">
         <Field :label="$t('quotes.recipient')">
           <QuoteRecipientCard
             :quote-id="quoteId"
@@ -87,9 +87,9 @@ const recipientName = computed(() => props.contacts.find((entry) => entry.id ===
         />
 
         <div class="mt-2">
-          <div class="mb-2.5 text-small leading-none font-semibold text-faint">{{ $t('quotes.showcase') }}</div>
+          <div class="mb-2 text-small  font-semibold text-faint">{{ $t('quotes.showcase') }}</div>
           <ShowcaseImages :base="`/angebote/${quoteId}/schaufenster`" :count="quote.showcaseCount" />
-          <span class="text-small leading-[1.45] font-normal text-faint">{{ $t('quotes.showcaseHint') }}</span>
+          <span class="text-small  font-normal text-faint">{{ $t('quotes.showcaseHint') }}</span>
         </div>
       </Field>
 

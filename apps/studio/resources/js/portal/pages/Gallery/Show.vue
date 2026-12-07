@@ -417,15 +417,15 @@ async function heart(key: string) {
    shared with the portal's own .field / .hint / .err of the same name. */
 const INPUT = [
   '[&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:border-input',
-  '[&_input]:bg-muted [&_input]:px-3.5 [&_input]:py-[13px]',
-  '[&_input]:text-[15px] [&_input]:leading-[1.2] [&_input]:font-normal [&_input]:text-foreground',
+  '[&_input]:bg-muted [&_input]:px-4 [&_input]:py-3',
+  '[&_input]:text-body [&_input]: [&_input]:font-normal [&_input]:text-foreground',
   '[&_input::placeholder]:text-faint',
 ].join(' ')
 /* On a photograph a box is a foreign object, so the gate's own field is a line. */
 const COVER_INPUT = [
   '[&_input]:rounded-none [&_input]:border-0 [&_input]:border-b',
-  '[&_input]:border-[rgba(242,237,233,.65)] [&_input]:bg-transparent [&_input]:px-0.5 [&_input]:py-2.5',
-  '[&_input]:text-center [&_input]:text-[20px] [&_input]:tracking-[0.22em] [&_input]:text-white',
+  '[&_input]:border-[rgba(242,237,233,.65)] [&_input]:bg-transparent [&_input]:px-1 [&_input]:py-2',
+  '[&_input]:text-center [&_input]:text-title [&_input]: [&_input]:text-white',
   '[&_input:focus]:border-action [&_input:focus]:outline-none',
 ].join(' ')
 </script>
@@ -463,48 +463,48 @@ const COVER_INPUT = [
 
       <!-- data-tokens: the gate's title is a bare h1, and tokens.css sets one
            unlayered — 24px in the app's own sans, which beats any utility. -->
-      <div data-tokens class="relative z-3 w-[min(560px,100%)] px-8 py-11 text-center">
-        <span v-if="!project" class="mb-5 inline-block text-small leading-none font-bold tracking-[0.18em] whitespace-nowrap uppercase text-inherit no-underline" :class="overlaid && 'rounded-full bg-[rgba(12,10,9,.72)] px-3.5 py-2'">
+      <div data-tokens class="relative z-3 w-[min(560px,100%)] px-8 py-12 text-center">
+        <span v-if="!project" class="mb-4 inline-block text-small  font-semibold  whitespace-nowrap uppercase text-inherit no-underline" :class="overlaid && 'rounded-full bg-[rgba(12,10,9,.72)] px-4 py-2'">
           {{ studioName }}
         </span>
         <h1
-          class="font-[family-name:var(--font-display)] text-[clamp(34px,6vw,56px)] leading-[1.2] font-semibold tracking-[var(--display-tracking)] text-inherit"
+          class="font-[family-name:var(--font-display)] text-display  font-semibold  text-inherit"
         >
           {{ gallery.title }}
         </h1>
-        <p v-if="subtitle" class="mt-5 text-ui leading-[1.6] font-normal text-inherit" :class="overlaid ? 'inline-block rounded-full bg-[rgba(12,10,9,.72)] px-3.5 py-1.5' : 'opacity-80'">
+        <p v-if="subtitle" class="mt-4 text-body  font-normal text-inherit" :class="overlaid ? 'inline-block rounded-full bg-[rgba(12,10,9,.72)] px-4 py-2' : 'opacity-80'">
           {{ subtitle }}
         </p>
         <br v-if="subtitle && gallery.expiresAt && overlaid" />
-        <p v-if="gallery.expiresAt" class="mt-2 text-ui leading-[1.6] font-normal" :class="[overlaid || expiring ? 'inline-block rounded-full px-3.5 py-1.5' : '', expiring ? 'bg-due-bg font-semibold text-due' : overlaid ? 'bg-[rgba(12,10,9,.72)] text-inherit' : 'text-inherit opacity-80']">
+        <p v-if="gallery.expiresAt" class="mt-2 text-body  font-normal" :class="[overlaid || expiring ? 'inline-block rounded-full px-4 py-2' : '', expiring ? 'bg-due-bg font-semibold text-due' : overlaid ? 'bg-[rgba(12,10,9,.72)] text-inherit' : 'text-inherit opacity-80']">
           {{ $t('gallery.onlineUntil', { date: dayDate(gallery.expiresAt) }) }}
         </p>
-        <p v-if="downloadAfterPayment" class="mt-2 text-ui leading-[1.6] font-normal text-inherit opacity-80">
+        <p v-if="downloadAfterPayment" class="mt-2 text-body  font-normal text-inherit opacity-80">
           {{ unbilled ? `${$t('gallery.downloadAfterPayment')} · ${formatEuros(unbilled.amount)} · ${$t('portal.dueOn', { date: dayDate(unbilled.dueOn) })}` : $t('gallery.downloadAfterPayment') }}
         </p>
 
         <template v-if="!unlocked">
-          <div class="mx-auto mt-11 mb-8 h-px w-12 bg-[rgba(242,237,233,.45)]" />
+          <div class="mx-auto mt-12 mb-8 h-px w-12 bg-[rgba(242,237,233,.45)]" />
 
           <form @submit.prevent="submit">
             <Label
               class="mt-8 block text-left"
               :class="['mx-auto w-[min(340px,100%)] text-center', COVER_INPUT]"
             >
-              <span class="mb-2 block text-[10px] leading-none font-semibold tracking-[0.09em] uppercase text-faint">{{ $t('gallery.passwordLabel') }}</span>
+              <span class="mb-2 block text-small  font-semibold  uppercase text-faint">{{ $t('gallery.passwordLabel') }}</span>
               <Input v-model="form.password" type="password" autocomplete="off" required />
             </Label>
 
-            <Button class="mt-5 ml-0 w-full justify-center px-3.5 py-[13px] text-[14px]" type="submit" :disabled="form.processing">
+            <Button class="mt-4 ml-0 w-full justify-center px-4 py-3 text-body" type="submit" :disabled="form.processing">
               {{ $t('gallery.passwordOpen') }}
             </Button>
           </form>
 
-          <p class="text-[12.5px] leading-[1.55] font-normal text-muted-foreground mt-[9px]">{{ $t('gallery.passwordWhere') }}</p>
+          <p class="text-small  font-normal text-muted-foreground mt-2">{{ $t('gallery.passwordWhere') }}</p>
 
           <div
             v-if="form.errors.password"
-            class="mt-5 rounded-md border border-[#40251A] bg-late-bg px-3.5 py-3 text-left text-small leading-[1.55] font-normal text-[#E7B190]"
+            class="mt-4 rounded-md border border-[#40251A] bg-late-bg px-4 py-3 text-left text-small  font-normal text-[#E7B190]"
           >
             <b>{{ form.errors.password }}</b>
           </div>
@@ -513,7 +513,7 @@ const COVER_INPUT = [
 
       <a
         v-if="assets?.length && !unlocked"
-        class="absolute bottom-8 left-1/2 z-2 flex -translate-x-1/2 flex-col items-center gap-2.5 rounded-full bg-[rgba(12,10,9,.72)] px-4 py-3 text-ui leading-none font-semibold tracking-[0.12em] uppercase text-white [text-shadow:0_1px_12px_rgba(0,0,0,.7)] no-underline [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.4]"
+        class="absolute bottom-8 left-1/2 z-2 flex -translate-x-1/2 flex-col items-center gap-2 rounded-full bg-[rgba(12,10,9,.72)] px-4 py-3 text-body  font-semibold  uppercase text-white [text-shadow:0_1px_12px_rgba(0,0,0,.7)] no-underline [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.4]"
         href="#raster"
       >
         {{ $t('gallery.scrollCue') }}
@@ -523,13 +523,13 @@ const COVER_INPUT = [
 
     <template v-if="unlocked">
       <div
-        class="sticky top-0 z-10 mx-auto flex max-w-[1240px] items-center justify-between gap-8 border-b border-border bg-[var(--bg)] px-8 py-5 max-[760px]:flex-wrap max-[760px]:gap-4 max-[760px]:px-4 transition-transform duration-300 ease-[cubic-bezier(.23,1,.32,1)] motion-reduce:transition-none"
+        class="sticky top-0 z-10 mx-auto flex max-w-[1240px] items-center justify-between gap-8 border-b border-border bg-[var(--bg)] px-8 py-4 max-[760px]:flex-wrap max-[760px]:gap-4 max-[760px]:px-4 transition-transform duration-300 ease-[cubic-bezier(.23,1,.32,1)] motion-reduce:transition-none"
         :class="barHidden && 'max-[760px]:-translate-y-full'"
       >
         <PortalBack v-if="project" class="min-[761px]:hidden" :href="`/projekte/${project.id}`" />
         <!-- tokens.css .who decides everything but the size and the colour -->
         <span
-          class="m-0 pr-[18px] text-ui leading-[1.35] font-semibold tracking-[-0.015em] text-muted-foreground max-[760px]:hidden [&_b]:font-semibold [&_b]:text-foreground"
+          class="m-0 pr-4 text-body  font-semibold  text-muted-foreground max-[760px]:hidden [&_b]:font-semibold [&_b]:text-foreground"
         >
           <b>{{ gallery.title }}</b>
           <template v-if="gallery.expiresAt"> · {{ $t('gallery.onlineUntil', { date: dayDate(gallery.expiresAt) }) }}</template>
@@ -537,7 +537,7 @@ const COVER_INPUT = [
         <span
           v-if="bar.length > 1"
           ref="tabs"
-          class="relative mx-auto flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] max-[760px]:order-last max-[760px]:mx-0 max-[760px]:w-full [&::-webkit-scrollbar]:hidden"
+          class="relative mx-auto flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] max-[760px]:order-last max-[760px]:mx-0 max-[760px]:w-full [&::-webkit-scrollbar]:hidden"
         >
           <span
             v-if="indicator"
@@ -583,7 +583,7 @@ const COVER_INPUT = [
         data-tokens
         tag="main"
         name="tile"
-        class="mx-auto max-w-[1240px] px-8 pt-11 pb-16 max-[760px]:px-4 max-[760px]:pt-4 max-[760px]:pb-8"
+        class="mx-auto max-w-[1240px] px-8 pt-12 pb-12 max-[760px]:px-4 max-[760px]:pt-4 max-[760px]:pb-8"
         :class="rows ? 'flex flex-wrap justify-center max-[760px]:grid max-[760px]:grid-cols-2' : 'block'"
       >
         <span
@@ -628,14 +628,14 @@ const COVER_INPUT = [
             <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
           </button>
 
-          <span v-if="menu === asset.key" data-list-menu class="absolute top-12 right-2.5 z-5 w-[216px] rounded-md border border-line-hover bg-muted p-1.5" @click.stop="menuClick">
-            <label v-for="list in lists" :key="list.id" class="flex cursor-pointer items-center gap-2.5 rounded-[var(--r-sm)] px-2.5 py-[9px] text-small leading-none font-medium text-foreground hover:bg-[rgba(255,255,255,.06)]">
+          <span v-if="menu === asset.key" data-list-menu class="absolute top-12 right-2.5 z-5 w-[216px] rounded-md border border-line-hover bg-muted p-2" @click.stop="menuClick">
+            <label v-for="list in lists" :key="list.id" class="flex cursor-pointer items-center gap-2 rounded-[var(--r-sm)] px-2 py-2 text-small  font-semibold text-foreground hover:bg-[rgba(255,255,255,.06)]">
               <Checkbox
                 :model-value="onList(list, asset.key)"
                 @update:model-value="toggle(list, asset.key)"
               />
               {{ list.name ?? $t('gallery.heart') }}
-              <span class="ml-auto text-[11.5px] tabular-nums text-muted-foreground">{{ list.keys.length }}</span>
+              <span class="ml-auto text-small tabular-nums text-muted-foreground">{{ list.keys.length }}</span>
             </label>
           </span>
 
@@ -661,7 +661,7 @@ const COVER_INPUT = [
 
       <!-- Unlocked over a gallery nobody has published yet: a real state,
            and the studio's link is already out there, so it says so. -->
-      <p v-if="!shown.length" class="text-[12.5px] leading-[1.55] font-normal text-muted-foreground mt-[9px] px-8 py-16">
+      <p v-if="!shown.length" class="text-small  font-normal text-muted-foreground mt-2 px-8 py-12">
         {{ locked ? $t('gallery.locked') : assets?.length ? $t('gallery.listEmpty') : $t('gallery.notPublished') }}
       </p>
 
@@ -682,17 +682,17 @@ const COVER_INPUT = [
            guest never receives any of it. -->
       <section
         v-if="offers.lists && lists"
-        class="mx-auto grid max-w-[1240px] grid-cols-[minmax(0,1fr)] gap-16 border-t border-border px-8 py-16 max-[760px]:px-4 min-[1100px]:grid-cols-[minmax(0,1fr)_320px] [&>div:not(:first-child)]:mt-11"
+        class="mx-auto grid max-w-[1240px] grid-cols-[minmax(0,1fr)] gap-12 border-t border-border px-8 py-12 max-[760px]:px-4 min-[1100px]:grid-cols-[minmax(0,1fr)_320px] [&>div:not(:first-child)]:mt-12"
       >
         <div v-if="hasFavourites">
-          <p class="mb-5 text-[11px] leading-none font-semibold tracking-[0.1em] uppercase text-faint">{{ $t('gallery.listsTitle') }}</p>
+          <p class="mb-4 text-small  font-semibold  uppercase text-faint">{{ $t('gallery.listsTitle') }}</p>
 
           <div v-for="(list, index) in lists" :key="list.listId" :class="index > 0 && 'mt-8'">
             <div
-              class="mb-3.5 flex flex-wrap items-baseline gap-5 [&_b]:text-ui [&_b]:leading-[1.3] [&_b]:font-semibold [&_b]:text-foreground [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:text-[12.5px] [&_button]:leading-none [&_button]:font-normal [&_button]:text-muted-foreground [&_button:hover]:text-foreground"
+              class="mb-4 flex flex-wrap items-baseline gap-4 [&_b]:text-body [&_b]: [&_b]:font-semibold [&_b]:text-foreground [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:text-small [&_button]: [&_button]:font-normal [&_button]:text-muted-foreground [&_button:hover]:text-foreground"
             >
               <b>{{ list.name ?? $t('gallery.heart') }}</b>
-              <span class="text-[12.5px] leading-[1.55] font-normal text-muted-foreground flex-1">
+              <span class="text-small  font-normal text-muted-foreground flex-1">
                 {{ $t('gallery.ofCount', { picked: list.keys.length, total: assets?.length ?? 0 }) }}
               </span>
               <template v-if="list.name !== null">
@@ -705,7 +705,7 @@ const COVER_INPUT = [
 
             <div
               v-if="list.covers.length"
-              class="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-1.5 [&_button]:aspect-square [&_button]:cursor-zoom-in [&_button]:overflow-hidden [&_button]:rounded-[var(--r-sm)] [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_img]:block [&_img]:size-full [&_img]:object-cover"
+              class="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-2 [&_button]:aspect-square [&_button]:cursor-zoom-in [&_button]:overflow-hidden [&_button]:rounded-[var(--r-sm)] [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_img]:block [&_img]:size-full [&_img]:object-cover"
             >
               <button
                 v-for="(src, index) in list.covers"
@@ -716,12 +716,12 @@ const COVER_INPUT = [
                 <img :src="`${src}?w=400&fmt=jpeg`" alt="" loading="lazy" />
               </button>
             </div>
-            <p v-else class="text-[12.5px] leading-[1.55] font-normal text-muted-foreground mt-[9px]">{{ $t('gallery.listEmpty') }}</p>
+            <p v-else class="text-small  font-normal text-muted-foreground mt-2">{{ $t('gallery.listEmpty') }}</p>
           </div>
 
-          <form class="mt-8 grid gap-3.5 min-[761px]:flex min-[761px]:items-end" @submit.prevent="addList">
+          <form class="mt-8 grid gap-4 min-[761px]:flex min-[761px]:items-end" @submit.prevent="addList">
             <Label class="block flex-1">
-              <span class="mb-2 block text-small leading-none text-foreground">{{ $t('gallery.newListName') }}</span>
+              <span class="mb-2 block text-small  text-foreground">{{ $t('gallery.newListName') }}</span>
               <Input v-model="listForm.name" type="text" />
             </Label>
             <Button class="min-h-11 w-full justify-center disabled:opacity-60 min-[761px]:w-auto" type="submit" variant="portal-ghost" :disabled="!listForm.name">{{ $t('gallery.newList') }}</Button>
@@ -729,9 +729,9 @@ const COVER_INPUT = [
         </div>
 
         <div>
-          <p class="mb-5 text-[11px] leading-none font-semibold tracking-[0.1em] uppercase text-faint">{{ $t('gallery.shareTitle') }}</p>
+          <p class="mb-4 text-small  font-semibold  uppercase text-faint">{{ $t('gallery.shareTitle') }}</p>
           <div
-            class="flex items-center gap-3.5 rounded-md border border-border p-3.5 [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:text-[12.5px] [&_button]:leading-none [&_button]:font-medium [&_button]:text-action [&_code]:min-w-0 [&_code]:flex-1 [&_code]:overflow-hidden [&_code]:text-[12.5px] [&_code]:text-ellipsis [&_code]:whitespace-nowrap [&_code]:text-muted-foreground"
+            class="flex items-center gap-4 rounded-md border border-border p-4 [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:text-small [&_button]: [&_button]:font-semibold [&_button]:text-action [&_code]:min-w-0 [&_code]:flex-1 [&_code]:overflow-hidden [&_code]:text-small [&_code]:text-ellipsis [&_code]:whitespace-nowrap [&_code]:text-muted-foreground"
           >
             <code>{{ gallery.url }}</code>
             <CopyButton :value="gallery.url" variant="ghost" />
@@ -744,11 +744,11 @@ const COVER_INPUT = [
           <div
             v-for="gate in GATES"
             :key="gate.key"
-            class="flex items-center gap-3.5 border-b border-border py-5 [&_b]:text-[13.5px] [&_b]:leading-[1.3] [&_b]:font-semibold [&_b]:text-foreground [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:text-[12.5px] [&_button]:leading-none [&_button]:font-normal [&_button]:whitespace-nowrap [&_button]:text-muted-foreground [&_button:hover]:text-foreground"
+            class="flex items-center gap-4 border-b border-border py-4 [&_b]:text-small [&_b]: [&_b]:font-semibold [&_b]:text-foreground [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:text-small [&_button]: [&_button]:font-normal [&_button]:whitespace-nowrap [&_button]:text-muted-foreground [&_button:hover]:text-foreground"
           >
             <div class="flex-1">
               <b>{{ $t(gate.label) }}</b>
-              <div class="text-[12.5px] leading-[1.55] font-normal text-muted-foreground mt-0.5">
+              <div class="text-small  font-normal text-muted-foreground mt-1">
                 {{ gates?.[gate.on] ? $t('gallery.gateOn') : $t('gallery.gateOff') }}
               </div>
             </div>
@@ -767,12 +767,12 @@ const COVER_INPUT = [
 
           <form v-if="openGate" @submit.prevent="rotate(openGate)">
             <Label class="mt-8 block text-left" :class="INPUT">
-              <span class="mb-2 block text-[10px] leading-none font-semibold tracking-[0.09em] uppercase text-faint">{{ $t('gallery.gateNewValue') }}</span>
+              <span class="mb-2 block text-small  font-semibold  uppercase text-faint">{{ $t('gallery.gateNewValue') }}</span>
               <Input v-model="gateForm.secret" type="text" autocomplete="off" />
             </Label>
             <p
               v-if="gateForm.errors.secret"
-              class="mt-5 rounded-md border border-[#40251A] bg-late-bg px-3.5 py-3 text-left text-small leading-[1.55] font-normal text-[#E7B190]"
+              class="mt-4 rounded-md border border-[#40251A] bg-late-bg px-4 py-3 text-left text-small  font-normal text-[#E7B190]"
             >
               {{ gateForm.errors.secret }}
             </p>
@@ -781,16 +781,16 @@ const COVER_INPUT = [
             </Button>
           </form>
 
-          <p v-if="freshSecret" class="text-[12.5px] leading-[1.55] font-normal text-muted-foreground mt-[9px]"><b>{{ freshSecret }}</b> — {{ $t('gallery.secretOnce') }}</p>
+          <p v-if="freshSecret" class="text-small  font-normal text-muted-foreground mt-2"><b>{{ freshSecret }}</b> — {{ $t('gallery.secretOnce') }}</p>
 
-          <p v-if="guests" class="mt-5 text-[13.5px] leading-none tabular-nums text-muted-foreground">
+          <p v-if="guests" class="mt-4 text-small  tabular-nums text-muted-foreground">
             {{ $t('gallery.guestsLine', { views: $t('gallery.views', guests.views), marks: $t('gallery.marks', guests.marks), comments: $t('gallery.comments', guests.comments) }) }}
           </p>
         </div>
       </section>
 
       <footer
-        class="mx-auto flex max-w-[1240px] flex-wrap justify-between gap-8 border-t border-border px-8 pt-11 pb-16 max-[760px]:px-4 text-[12.5px] text-muted-foreground"
+        class="mx-auto flex max-w-[1240px] flex-wrap justify-between gap-8 border-t border-border px-8 pt-12 pb-12 max-[760px]:px-4 text-small text-muted-foreground"
       >
         <span>{{ studioName }}</span>
         <a href="/impressum">{{ $t('portal.footerImpressum') }}</a>

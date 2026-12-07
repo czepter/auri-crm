@@ -177,12 +177,12 @@ function receivedAt(iso: string) {
         </Queue>
       </template>
 
-      <main data-tokens class="min-w-0 flex-1 overflow-y-auto px-[26px] pt-4 pb-5">
+      <main data-tokens class="min-w-0 flex-1 overflow-y-auto px-6 pt-4 pb-4">
         <template v-if="open">
-          <div class="mt-[5px] flex items-start gap-3.5">
+          <div class="mt-1 flex items-start gap-4">
             <div>
-              <div class="text-small leading-[1.47] text-ink-2">{{ $t(`inbox.origin.${open.origin}`) }}</div>
-              <h1 class="m-0 mt-0.5 text-title leading-7 font-semibold tracking-[-0.02em]">{{ open.subject }}</h1>
+              <div class="text-small  text-ink-2">{{ $t(`inbox.origin.${open.origin}`) }}</div>
+              <h1 class="m-0 mt-1 text-title  font-semibold ">{{ open.subject }}</h1>
             </div>
             <div class="ml-auto flex items-center gap-2">
               <Chip v-if="open.task">{{ [$t('inbox.task'), open.task.dueOn && dayWithWeekday(open.task.dueOn)].filter(Boolean).join(' · ') }}</Chip>
@@ -205,18 +205,18 @@ function receivedAt(iso: string) {
               message.own &&
                 'border-l-2 border-l-sunk-2 pl-3'
             ">
-            <div class="flex items-baseline gap-[9px]">
-              <span class="text-small leading-[1.47] font-semibold tracking-[-0.012em]">{{ message.who }}</span>
-              <span class="ml-auto text-small leading-[1.47] tabular-nums text-ink-2">{{ receivedAt(message.at) }}</span>
+            <div class="flex items-baseline gap-2">
+              <span class="text-small  font-semibold ">{{ message.who }}</span>
+              <span class="ml-auto text-small  tabular-nums text-ink-2">{{ receivedAt(message.at) }}</span>
             </div>
-            <div class="mt-[5px] max-w-[68ch] text-body">{{ message.body }}</div>
+            <div class="mt-1 max-w-[68ch] text-body">{{ message.body }}</div>
           </div>
 
-          <form class="mt-4 pt-1 pb-0.5" @submit.prevent="send">
+          <form class="mt-4 pt-1 pb-1" @submit.prevent="send">
             <Field v-slot="{ id }" dense :label="$t('inbox.reply')">
-              <Textarea :id="id" v-model="reply.body" rows="3" class="mb-3" required />
+              <Textarea :id="id" v-model="reply.body" rows="3" class="mb-4" required />
             </Field>
-            <div class="mt-2.5 flex items-center gap-3">
+            <div class="mt-2 flex items-center gap-2">
               <Button variant="default" class="ml-auto" type="submit" :disabled="reply.processing" :state="reply.processing ? 'loading' : 'idle'">
                 {{ $t('inbox.send') }}
               </Button>
@@ -225,11 +225,11 @@ function receivedAt(iso: string) {
         </template>
 
         <section :class="open && 'mt-8'">
-          <h2 class="m-0 mb-[9px] text-small leading-none font-semibold text-ink-2">{{ $t('inbox.addressTitle') }}</h2>
+          <h2 class="m-0 mb-2 text-small  font-semibold text-ink-2">{{ $t('inbox.addressTitle') }}</h2>
 
-          <p v-if="!configured" class="m-0 text-small leading-[1.47] text-ink-2">{{ $t('inbox.notConfigured') }}</p>
+          <p v-if="!configured" class="m-0 text-small  text-ink-2">{{ $t('inbox.notConfigured') }}</p>
           <template v-else>
-            <p v-if="catchAll" class="m-0 text-ui leading-[1.47] tabular-nums"><code>{{ catchAll }}</code></p>
+            <p v-if="catchAll" class="m-0 text-body  tabular-nums"><code>{{ catchAll }}</code></p>
             <Button v-else-if="canRotate" type="button" variant="secondary" @click="rotate">{{ $t('inbox.generate') }}</Button>
 
             <!-- Rotation is the Inhaber's alone, and the dialog says what it
@@ -237,7 +237,7 @@ function receivedAt(iso: string) {
                  the Reply-To on mail sitting in clients' inboxes. -->
             <AlertDialog v-if="canRotate && catchAll">
               <AlertDialogTrigger as-child>
-                <Button class="mt-2.5" type="button" variant="secondary">{{ $t('inbox.rotate') }}</Button>
+                <Button class="mt-2" type="button" variant="secondary">{{ $t('inbox.rotate') }}</Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
@@ -256,16 +256,16 @@ function receivedAt(iso: string) {
         </section>
 
         <section v-if="drafts.length" class="mt-8">
-          <h2 class="m-0 mb-[9px] text-small leading-none font-semibold text-ink-2">{{ $t('inbox.draftsTitle') }}</h2>
+          <h2 class="m-0 mb-2 text-small  font-semibold text-ink-2">{{ $t('inbox.draftsTitle') }}</h2>
 
           <div v-for="draft in drafts" :key="draft.id" class="py-3 border-t border-rule first-of-type:border-t-0">
-            <div class="flex items-baseline gap-[9px]">
-              <span class="text-small leading-[1.47] font-semibold tracking-[-0.012em]">{{ draft.subject }}</span>
-              <span class="ml-auto text-small leading-[1.47] text-ink-2">{{ [draft.projectName, draft.to].filter(Boolean).join(' · ') }}</span>
+            <div class="flex items-baseline gap-2">
+              <span class="text-small  font-semibold ">{{ draft.subject }}</span>
+              <span class="ml-auto text-small  text-ink-2">{{ [draft.projectName, draft.to].filter(Boolean).join(' · ') }}</span>
             </div>
-            <div class="mt-[5px] line-clamp-3 max-w-[68ch] text-body whitespace-pre-line text-ink-2">{{ draft.body }}</div>
+            <div class="mt-1 line-clamp-3 max-w-[68ch] text-body whitespace-pre-line text-ink-2">{{ draft.body }}</div>
 
-            <div class="mt-2.5 flex items-center gap-2">
+            <div class="mt-2 flex items-center gap-2">
               <Button :as="Link" variant="secondary" :href="`/posteingang/entwuerfe/${draft.id}/senden`">{{ $t('inbox.send') }}</Button>
               <Button variant="ghost" type="button" @click="discard(draft.id)">{{ $t('inbox.discard') }}</Button>
             </div>
@@ -276,16 +276,16 @@ function receivedAt(iso: string) {
              booking. Nothing else in the admin lists it — every other thread is
              reachable through its project screen. -->
         <section v-if="unfiled.length" class="mt-8">
-          <h2 class="m-0 mb-[9px] text-small leading-none font-semibold text-ink-2">{{ $t('inbox.unfiledTitle') }}</h2>
+          <h2 class="m-0 mb-2 text-small  font-semibold text-ink-2">{{ $t('inbox.unfiledTitle') }}</h2>
 
           <div v-for="row in unfiled" :key="row.id" class="py-3 border-t border-rule first-of-type:border-t-0">
-            <div class="flex items-baseline gap-[9px]">
-              <span class="text-small leading-[1.47] font-semibold tracking-[-0.012em]">{{ row.subject }}</span>
-              <span class="ml-auto text-small leading-[1.47] tabular-nums text-ink-2">{{ receivedAt(row.startedAt) }}</span>
+            <div class="flex items-baseline gap-2">
+              <span class="text-small  font-semibold ">{{ row.subject }}</span>
+              <span class="ml-auto text-small  tabular-nums text-ink-2">{{ receivedAt(row.startedAt) }}</span>
             </div>
-            <div v-if="row.snippet" class="mt-[5px] max-w-[68ch] text-body">{{ row.snippet }}</div>
+            <div v-if="row.snippet" class="mt-1 max-w-[68ch] text-body">{{ row.snippet }}</div>
 
-            <div class="mt-2.5 flex items-center gap-2">
+            <div class="mt-2 flex items-center gap-2">
               <template v-if="filing === row.id">
                 <Field v-slot="{ id }" dense :error="unchosen === row.id && !chosenProject ? $t('common.invalid.valueMissing') : undefined">
                   <Select v-model="chosenProject">
@@ -310,24 +310,24 @@ function receivedAt(iso: string) {
         </section>
 
         <section v-if="pending.length" class="mt-8">
-          <h2 class="m-0 mb-[9px] text-small leading-none font-semibold text-ink-2">{{ $t('inbox.triageTitle') }}</h2>
+          <h2 class="m-0 mb-2 text-small  font-semibold text-ink-2">{{ $t('inbox.triageTitle') }}</h2>
 
           <div v-for="row in pending" :key="row.id" class="py-3 border-t border-rule first-of-type:border-t-0">
-            <div class="flex items-baseline gap-[9px]">
-              <span class="text-small leading-[1.47] font-semibold tracking-[-0.012em]">{{ row.from }}</span>
-              <span class="text-small leading-[1.47] text-ink-2">
+            <div class="flex items-baseline gap-2">
+              <span class="text-small  font-semibold ">{{ row.from }}</span>
+              <span class="text-small  text-ink-2">
                 {{ row.stateLabel }}<template v-if="row.reason"> · {{ $t(`inbox.reason.${row.reason}`) }}</template>
               </span>
-              <span class="ml-auto text-small leading-[1.47] tabular-nums text-ink-2">{{ receivedAt(row.receivedAt) }}</span>
+              <span class="ml-auto text-small  tabular-nums text-ink-2">{{ receivedAt(row.receivedAt) }}</span>
             </div>
-            <div v-if="row.subject" class="mt-[5px] text-small leading-[1.47]">{{ row.subject }}</div>
-            <div class="mt-[5px] max-w-[68ch] text-body text-ink-2">{{ row.body }}</div>
+            <div v-if="row.subject" class="mt-1 text-small ">{{ row.subject }}</div>
+            <div class="mt-1 max-w-[68ch] text-body text-ink-2">{{ row.body }}</div>
 
             <!-- Quarantined mail is shown and never attachable: it failed
                  DMARC, so the sender is not established, and attaching it
                  would put an unverified stranger into a client conversation
                  by hand instead of automatically. -->
-            <div v-if="row.state !== 'quarantined'" class="mt-2.5 flex items-center gap-2">
+            <div v-if="row.state !== 'quarantined'" class="mt-2 flex items-center gap-2">
               <template v-if="attaching === row.id">
                 <Field v-slot="{ id }" dense :error="unchosen === row.id && !chosenThread ? $t('common.invalid.valueMissing') : undefined">
                   <Select v-model="chosenThread">
@@ -358,7 +358,7 @@ function receivedAt(iso: string) {
             <div
               v-for="person in open.people"
               :key="person"
-              class="flex items-center gap-2 py-[5px] text-small leading-[1.47]"
+              class="flex items-center gap-2 py-1 text-small "
             >{{ person }}</div>
           </RailSection>
 

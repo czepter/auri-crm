@@ -118,8 +118,8 @@ function revoke() {
 
       <div class="min-w-0">
         <FormSection v-if="secret" :title="$t('apiTokens.secret')">
-          <code class="block break-all text-ui tabular-nums">{{ secret }}</code>
-          <span class="text-small leading-[1.45] font-normal text-faint">{{ $t('apiTokens.secretHint') }}</span>
+          <code class="block break-all text-body tabular-nums">{{ secret }}</code>
+          <span class="text-small  font-normal text-faint">{{ $t('apiTokens.secretHint') }}</span>
           <div class="mt-2">
             <CopyButton :value="secret" />
           </div>
@@ -132,12 +132,12 @@ function revoke() {
             class="flex items-start gap-4 py-3 border-b border-rule"
           >
             <div class="min-w-0 flex-1">
-              <div class="text-ui font-semibold">{{ client.name }}</div>
-              <pre class="m-0 mt-1 text-small leading-[1.5] break-all whitespace-pre-wrap text-ink-2"><code>{{ client.setup }}</code></pre>
+              <div class="text-body font-semibold">{{ client.name }}</div>
+              <pre class="m-0 mt-1 text-small  break-all whitespace-pre-wrap text-ink-2"><code>{{ client.setup }}</code></pre>
             </div>
             <CopyButton :value="client.setup" />
           </div>
-          <Link class="mt-2.5 inline-block text-small" href="/hilfe/mcp-claude-verbinden">{{ $t('apiTokens.mcpHelp') }}</Link>
+          <Link class="mt-2 inline-block text-small" href="/hilfe/mcp-claude-verbinden">{{ $t('apiTokens.mcpHelp') }}</Link>
         </FormSection>
 
         <FormSection :title="$t('apiTokens.connections')">
@@ -147,13 +147,13 @@ function revoke() {
             class="flex items-start gap-4 py-3 border-b border-rule"
           >
             <div class="min-w-0 flex-1">
-              <div class="truncate text-ui font-semibold">{{ connection.name ?? connection.clientId }}</div>
-              <div class="mt-1 flex items-center gap-2 text-small leading-[1.45] text-ink-2">
+              <div class="truncate text-body font-semibold">{{ connection.name ?? connection.clientId }}</div>
+              <div class="mt-1 flex items-center gap-2 text-small  text-ink-2">
                 <code class="break-all">{{ connection.clientId }}</code>
                 <CopyButton :value="connection.clientId" />
               </div>
-              <div class="text-small leading-[1.45] break-all text-faint">{{ connection.redirectUris.join(', ') }}</div>
-              <div class="text-small leading-[1.45] text-ink-2">
+              <div class="text-small  break-all text-faint">{{ connection.redirectUris.join(', ') }}</div>
+              <div class="text-small  text-ink-2">
                 {{ $t('apiTokens.lastUsed') }}: {{ connection.lastUsedAt ? $d(new Date(connection.lastUsedAt)) : $t('apiTokens.never') }}
               </div>
             </div>
@@ -163,18 +163,18 @@ function revoke() {
             </Button>
           </div>
           <form class="mt-4" @submit.prevent="saveConnection">
-            <div class="mb-6 flex min-w-0 flex-col gap-1.5">
+            <div class="mb-6 flex min-w-0 flex-col gap-2">
               <Label for="connection-name">{{ $t('apiTokens.name') }}</Label>
               <Input id="connection-name" v-model="connectionForm.client_name" type="text" maxlength="255" />
-              <p v-if="connectionForm.errors.client_name" class="text-small leading-[1.45] text-destructive">{{ connectionForm.errors.client_name }}</p>
+              <p v-if="connectionForm.errors.client_name" class="text-small  text-destructive">{{ connectionForm.errors.client_name }}</p>
             </div>
-            <div class="mb-6 flex min-w-0 flex-col gap-1.5">
+            <div class="mb-6 flex min-w-0 flex-col gap-2">
               <Label for="connection-uris">{{ $t('apiTokens.redirectUris') }}</Label>
               <Textarea id="connection-uris" v-model="connectionForm.redirect_uris" rows="3" />
               <p
                 v-for="(message, key) in connectionForm.errors"
                 :key="key"
-                class="text-small leading-[1.45] text-destructive"
+                class="text-small  text-destructive"
               >{{ message }}</p>
             </div>
             <div class="flex justify-end gap-2">
@@ -188,15 +188,15 @@ function revoke() {
 
         <FormSection :title="editingToken ? $t('apiTokens.edit') : $t('apiTokens.new')">
         <form id="api-token-form" @submit.prevent="create">
-          <div class="mb-6 flex min-w-0 flex-col gap-1.5">
+          <div class="mb-6 flex min-w-0 flex-col gap-2">
             <Label for="api-token-name">{{ $t('apiTokens.name') }}</Label>
             <Input id="api-token-name" v-model="form.name" type="text" maxlength="255" />
-            <p v-if="form.errors.name" class="text-small leading-[1.45] text-destructive">{{ form.errors.name }}</p>
+            <p v-if="form.errors.name" class="text-small  text-destructive">{{ form.errors.name }}</p>
           </div>
           <div class="mb-6">
             <Label>{{ $t('apiTokens.scopes') }}</Label>
-            <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-2.5 max-[640px]:grid-cols-1">
-              <div v-for="capability in capabilities" :key="capability.value" class="flex items-center gap-2.5">
+            <div class="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 max-[640px]:grid-cols-1">
+              <div v-for="capability in capabilities" :key="capability.value" class="flex items-center gap-2">
                 <Checkbox
                   :id="`scope-${capability.value}`"
                   :model-value="form.scopes.includes(capability.value)"
@@ -205,7 +205,7 @@ function revoke() {
                 <Label variant="inline" :for="`scope-${capability.value}`">{{ capability.label }}</Label>
               </div>
             </div>
-            <p v-if="form.errors.scopes" class="text-small leading-[1.45] text-destructive">{{ form.errors.scopes }}</p>
+            <p v-if="form.errors.scopes" class="text-small  text-destructive">{{ form.errors.scopes }}</p>
           </div>
           <div class="flex justify-end gap-2">
             <Button v-if="editingToken" type="button" variant="outline" @click="resetToken">{{ $t('common.cancel') }}</Button>
@@ -216,22 +216,22 @@ function revoke() {
       </div>
 
       <template #aside>
-        <div class="surface-card px-5 py-4 ">
+        <div class="surface-card px-4 py-4 ">
         <Button v-if="!tokens.length" variant="outline" as-child>
           <Link href="/hilfe/mcp-claude-verbinden">{{ $t('apiTokens.mcpHelp') }}</Link>
         </Button>
-        <h2 v-else class="mb-2 text-ui font-semibold">{{ $t('apiTokens.clients') }}</h2>
+        <h2 v-else class="mb-2 text-body font-semibold">{{ $t('apiTokens.clients') }}</h2>
         <div
           v-for="token in tokens"
           :key="token.id"
-          class="flex items-center gap-3 py-2.5 border-t border-rule first:border-t-0"
+          class="flex items-center gap-2 py-2 border-t border-rule first:border-t-0"
         >
           <div class="min-w-0 flex-1">
-            <div class="truncate text-ui font-semibold">{{ token.name }}</div>
-            <div class="text-small leading-[1.45] text-ink-2">
+            <div class="truncate text-body font-semibold">{{ token.name }}</div>
+            <div class="text-small  text-ink-2">
               {{ $t('apiTokens.lastUsed') }}: {{ token.lastUsedAt ? $d(new Date(token.lastUsedAt)) : $t('apiTokens.never') }}
             </div>
-            <div class="text-small leading-[1.45] text-faint">{{ token.scopes.map((s) => labels[s] ?? s).join(', ') }}</div>
+            <div class="text-small  text-faint">{{ token.scopes.map((s) => labels[s] ?? s).join(', ') }}</div>
           </div>
           <Button type="button" variant="outline" @click="editToken(token)">{{ $t('common.edit') }}</Button>
           <Button type="button" variant="outline" @click="revoking = token.id; confirmingRevoke = true">

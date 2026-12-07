@@ -313,13 +313,13 @@ function release(row: Stage | Field) {
 
     <template #nav>
         <nav class="w-[196px] flex-none max-[640px]:w-full">
-          <h3 class="m-0 mb-[7px] text-small leading-none font-semibold text-ink-2">
+          <h3 class="m-0 mb-2 text-small  font-semibold text-ink-2">
             {{ $t('stages.stagesNav') }}
           </h3>
           <button
             v-for="one in pipelines"
             :key="one.value"
-            class="block w-full cursor-pointer rounded-[7px] border-0 bg-transparent px-2.5 py-[9px] text-left text-ui leading-none"
+            class="block w-full cursor-pointer rounded-[7px] border-0 bg-transparent px-2 py-2 text-left text-body "
             :class="selected.kind === 'pipeline' && selected.key === one.value ? 'bg-sunk-2 font-semibold' : 'text-ink-2'"
             type="button"
             @click="choose({ kind: 'pipeline', key: one.value })"
@@ -327,13 +327,13 @@ function release(row: Stage | Field) {
             {{ one.label }}
           </button>
 
-          <h3 class="m-0 mt-6 mb-[7px] text-small leading-none font-semibold text-ink-2">
+          <h3 class="m-0 mt-6 mb-2 text-small  font-semibold text-ink-2">
             {{ $t('stages.typesSection') }}
           </h3>
           <button
             v-for="one in types"
             :key="one.id"
-            class="block w-full cursor-pointer rounded-[7px] border-0 bg-transparent px-2.5 py-[9px] text-left text-ui leading-none"
+            class="block w-full cursor-pointer rounded-[7px] border-0 bg-transparent px-2 py-2 text-left text-body "
             :class="[
               selected.kind === 'type' && selected.key === one.key ? 'bg-sunk-2 font-semibold' : 'text-ink-2',
               one.isActive ? '' : 'text-ink-2',
@@ -344,7 +344,7 @@ function release(row: Stage | Field) {
             {{ one.name }}
           </button>
 
-          <Button class="mt-1.5 ml-0" type="button" variant="ghost" @click="((newTypeForm.name = ''), (open = 'newType'))">
+          <Button class="mt-2 ml-0" type="button" variant="ghost" @click="((newTypeForm.name = ''), (open = 'newType'))">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></svg>
             {{ $t('stages.typeShort') }}
           </Button>
@@ -368,7 +368,7 @@ function release(row: Stage | Field) {
     </template>
 
         <section v-if="pipeline" class="min-w-0 flex-1">
-          <h2 class="m-0 text-title leading-[1.2] font-semibold tracking-[-0.02em]">
+          <h2 class="m-0 text-title  font-semibold ">
             {{ $t('stages.stagesSection', { pipeline: pipeline.label }) }}
           </h2>
 
@@ -376,7 +376,7 @@ function release(row: Stage | Field) {
             <button
               v-for="stage in stageRows"
               :key="stage.id"
-              class="flex touch-none cursor-grab items-center gap-3 rounded-[var(--r-sm)] border border-border bg-background px-3 py-2 text-left text-small leading-[1.4] font-semibold transition-[border-color,opacity] select-none hover:border-line-hover active:cursor-grabbing"
+              class="flex touch-none cursor-grab items-center gap-2 rounded-[var(--r-sm)] border border-border bg-background px-3 py-2 text-left text-small  font-semibold transition-[border-color,opacity] select-none hover:border-line-hover active:cursor-grabbing"
               :class="[
                 stage.isActive ? 'text-foreground' : 'text-ink-2',
                 held?.id === stage.id && held?.moved ? 'opacity-40' : '',
@@ -397,17 +397,17 @@ function release(row: Stage | Field) {
             </button>
           </div>
 
-          <Button class="mt-3.5 ml-0" type="button" variant="ghost" @click="addStage">
+          <Button class="mt-4 ml-0" type="button" variant="ghost" @click="addStage">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></svg>
             {{ $t('stages.addStage') }}
           </Button>
         </section>
 
         <section v-else-if="type" class="min-w-0 flex-1">
-          <div class="flex items-baseline gap-5">
-            <h2 class="m-0 text-title leading-[1.2] font-semibold tracking-[-0.02em]">{{ type.name }}</h2>
+          <div class="flex items-baseline gap-4">
+            <h2 class="m-0 text-title  font-semibold ">{{ type.name }}</h2>
             <button
-              class="cursor-pointer border-0 bg-transparent p-0 text-small leading-[1.3]"
+              class="cursor-pointer border-0 bg-transparent p-0 text-small "
               :class="tab === 'general' ? 'font-semibold text-foreground' : 'text-ink-2'"
               type="button"
               @click="tab = 'general'"
@@ -416,7 +416,7 @@ function release(row: Stage | Field) {
             </button>
             <button
               v-if="canManageTasks"
-              class="cursor-pointer border-0 bg-transparent p-0 text-small leading-[1.3]"
+              class="cursor-pointer border-0 bg-transparent p-0 text-small "
               :class="tab === 'workflow' ? 'font-semibold text-foreground' : 'text-ink-2'"
               type="button"
               @click="openWorkflow"
@@ -426,7 +426,7 @@ function release(row: Stage | Field) {
           </div>
 
           <template v-if="tab === 'general'">
-            <div class="mt-7">
+            <div class="mt-6">
               <div class="flex items-center gap-4 border-b border-border py-3">
                 <Label class="flex-1" for="type-name" variant="inline">{{ $t('stages.nameField') }}</Label>
                 <Input
@@ -471,7 +471,7 @@ function release(row: Stage | Field) {
               </div>
             </div>
 
-            <h3 class="mt-9 mb-3.5 text-body leading-[1.3] font-semibold tracking-[-0.015em]">
+            <h3 class="mt-8 mb-4 text-body  font-semibold ">
               {{ $t('stages.fieldsSection') }}
             </h3>
 
@@ -479,7 +479,7 @@ function release(row: Stage | Field) {
               <button
                 v-for="field in fieldRows"
                 :key="field.id"
-                class="cursor-grab touch-none rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-[border-color,opacity] select-none hover:border-line-hover active:cursor-grabbing"
+                class="cursor-grab touch-none rounded-lg border border-border bg-background px-3 py-2 text-left transition-[border-color,opacity] select-none hover:border-line-hover active:cursor-grabbing"
                 :class="[
                   field.isActive ? '' : 'opacity-50',
                   held?.id === field.id && held?.moved ? 'opacity-40' : '',
@@ -491,20 +491,20 @@ function release(row: Stage | Field) {
                 @pointermove="move"
                 @pointerup="release(field)"
               >
-                <span class="flex items-baseline gap-2.5">
-                  <span class="min-w-0 flex-1 text-ui leading-[1.3] font-semibold tracking-[-0.014em]">{{ field.label }}</span>
+                <span class="flex items-baseline gap-2">
+                  <span class="min-w-0 flex-1 text-body  font-semibold ">{{ field.label }}</span>
                   <span class="flex-none text-small text-ink-2">{{ fieldMeta(field) }}</span>
                 </span>
-                <span v-if="field.required || field.allowNewOptions" class="mt-1.5 flex items-center gap-1.5">
+                <span v-if="field.required || field.allowNewOptions" class="mt-2 flex items-center gap-2">
                   <span class="size-1.5 flex-none rounded-full" :class="field.required ? 'bg-action' : 'bg-faint'" />
-                  <span class="text-small leading-none text-muted-foreground">
+                  <span class="text-small  text-muted-foreground">
                     {{ field.required ? $t('stages.fieldRequired') : $t(`stages.fieldOpenList_${field.type}`) }}
                   </span>
                 </span>
               </button>
             </div>
 
-            <Button class="mt-3.5 ml-0" type="button" variant="ghost" @click="editField(null)">
+            <Button class="mt-4 ml-0" type="button" variant="ghost" @click="editField(null)">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></svg>
               {{ $t('stages.fieldShort') }}
             </Button>
@@ -522,12 +522,12 @@ function release(row: Stage | Field) {
 
         <DialogBody>
           <form id="stage-form" class="grid gap-4" @submit.prevent="saveStage">
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="stage-name">{{ $t('stages.nameField') }}</Label>
               <Input id="stage-name" v-model="stageForm.name" maxlength="120" type="text" />
             </div>
 
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label>{{ $t('stages.colorField') }}</Label>
               <div class="flex gap-2">
                 <button
@@ -543,17 +543,17 @@ function release(row: Stage | Field) {
               </div>
             </div>
 
-            <div v-if="editing?.anchorLabel" class="flex min-w-0 flex-col gap-1.5">
+            <div v-if="editing?.anchorLabel" class="flex min-w-0 flex-col gap-2">
               <Label>{{ $t('stages.anchorField') }}</Label>
-              <span class="text-small leading-[1.4] text-ink-2">{{ editing.anchorLabel }}</span>
+              <span class="text-small  text-ink-2">{{ editing.anchorLabel }}</span>
             </div>
 
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="stage-key">{{ $t('stages.keyField') }}</Label>
               <Input id="stage-key" class="font-mono text-faint" disabled :model-value="editing?.key" type="text" />
             </div>
 
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2">
               <Checkbox id="stage-active" v-model="stageForm.is_active" />
               <Label for="stage-active" variant="inline">{{ $t('stages.activeField') }}</Label>
             </div>
@@ -577,13 +577,13 @@ function release(row: Stage | Field) {
 
         <DialogBody>
           <form id="new-stage-form" class="grid gap-4" @submit.prevent="createStage">
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="new-stage-name">{{ $t('stages.nameField') }}</Label>
               <Input id="new-stage-name" v-model="newStageForm.name" maxlength="120" type="text" />
-              <p v-if="newStageForm.errors.name" class="text-small leading-[1.45] text-destructive">{{ newStageForm.errors.name }}</p>
+              <p v-if="newStageForm.errors.name" class="text-small  text-destructive">{{ newStageForm.errors.name }}</p>
             </div>
 
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label>{{ $t('stages.colorField') }}</Label>
               <div class="flex gap-2">
                 <button
@@ -599,7 +599,7 @@ function release(row: Stage | Field) {
               </div>
             </div>
 
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="new-stage-after">{{ $t('stages.positionField') }}</Label>
               <Select
                 :model-value="newStageForm.after ?? ''"
@@ -631,7 +631,7 @@ function release(row: Stage | Field) {
         </DialogHeader>
 
         <DialogBody>
-          <form id="delete-stage-form" class="flex min-w-0 flex-col gap-1.5" @submit.prevent="destroyStage">
+          <form id="delete-stage-form" class="flex min-w-0 flex-col gap-2" @submit.prevent="destroyStage">
             <Label for="move-to">{{ $t('stages.moveToField') }}</Label>
             <Select
               :model-value="deleteForm.move_to ?? ''"
@@ -650,7 +650,7 @@ function release(row: Stage | Field) {
                 </SelectItem>
               </SelectContent>
             </Select>
-            <p v-if="deleteForm.errors.move_to" class="text-small leading-[1.45] text-destructive">{{ deleteForm.errors.move_to }}</p>
+            <p v-if="deleteForm.errors.move_to" class="text-small  text-destructive">{{ deleteForm.errors.move_to }}</p>
           </form>
         </DialogBody>
 
@@ -669,10 +669,10 @@ function release(row: Stage | Field) {
         </DialogHeader>
 
         <DialogBody>
-          <form id="new-type-form" class="flex min-w-0 flex-col gap-1.5" @submit.prevent="createType">
+          <form id="new-type-form" class="flex min-w-0 flex-col gap-2" @submit.prevent="createType">
             <Label for="new-type-name">{{ $t('stages.nameField') }}</Label>
             <Input id="new-type-name" v-model="newTypeForm.name" maxlength="120" type="text" />
-            <p v-if="newTypeForm.errors.name" class="text-small leading-[1.45] text-destructive">{{ newTypeForm.errors.name }}</p>
+            <p v-if="newTypeForm.errors.name" class="text-small  text-destructive">{{ newTypeForm.errors.name }}</p>
           </form>
         </DialogBody>
 
@@ -690,13 +690,13 @@ function release(row: Stage | Field) {
 
         <DialogBody>
           <form id="field-form" class="grid gap-4" @submit.prevent="saveField">
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="field-label">{{ $t('stages.fieldLabel') }}</Label>
               <Input id="field-label" v-model="fieldForm.label" maxlength="120" type="text" />
-              <p v-if="fieldForm.errors.label" class="text-small leading-[1.45] text-destructive">{{ fieldForm.errors.label }}</p>
+              <p v-if="fieldForm.errors.label" class="text-small  text-destructive">{{ fieldForm.errors.label }}</p>
             </div>
 
-            <div class="flex min-w-0 flex-col gap-1.5">
+            <div class="flex min-w-0 flex-col gap-2">
               <Label for="field-type">{{ $t('stages.fieldType') }}</Label>
               <Select :model-value="fieldForm.type" @update:model-value="(value) => (fieldForm.type = String(value))">
                 <SelectTrigger id="field-type"><SelectValue /></SelectTrigger>
@@ -704,36 +704,36 @@ function release(row: Stage | Field) {
                   <SelectItem v-for="one in fieldTypes" :key="one.value" :value="one.value">{{ one.label }}</SelectItem>
                 </SelectContent>
               </Select>
-              <p v-if="fieldForm.errors.type" class="text-small leading-[1.45] text-destructive">{{ fieldForm.errors.type }}</p>
+              <p v-if="fieldForm.errors.type" class="text-small  text-destructive">{{ fieldForm.errors.type }}</p>
             </div>
 
-            <div v-if="fieldHasOptions" class="flex min-w-0 flex-col gap-1.5">
+            <div v-if="fieldHasOptions" class="flex min-w-0 flex-col gap-2">
               <Label for="field-options">{{ $t('stages.fieldOptions') }}</Label>
               <Textarea id="field-options" v-model="fieldForm.options" />
-              <p class="text-small leading-[1.45] text-ink-2">{{ $t('stages.fieldOptionsHint') }}</p>
+              <p class="text-small  text-ink-2">{{ $t('stages.fieldOptionsHint') }}</p>
             </div>
 
-            <div v-if="fieldForm.type === 'number'" class="flex min-w-0 flex-col gap-1.5">
+            <div v-if="fieldForm.type === 'number'" class="flex min-w-0 flex-col gap-2">
               <Label for="field-unit">{{ $t('stages.fieldUnit') }}</Label>
               <Input id="field-unit" v-model="fieldForm.unit" maxlength="40" type="text" />
             </div>
 
-            <div v-if="fieldHasOptions" class="flex items-center gap-2.5">
+            <div v-if="fieldHasOptions" class="flex items-center gap-2">
               <Checkbox id="field-open" v-model="fieldForm.allow_new_options" />
               <Label for="field-open" variant="inline">{{ $t(`stages.fieldOpenList_${fieldForm.type}`) }}</Label>
             </div>
 
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2">
               <Checkbox id="field-required" v-model="fieldForm.required" />
               <Label for="field-required" variant="inline">{{ $t('stages.fieldRequiredField') }}</Label>
             </div>
 
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2">
               <Checkbox id="field-active" v-model="fieldForm.is_active" />
               <Label for="field-active" variant="inline">{{ $t('stages.activeField') }}</Label>
             </div>
 
-            <p v-if="$page.props.errors.field" class="text-small leading-[1.45] text-destructive">{{ $page.props.errors.field }}</p>
+            <p v-if="$page.props.errors.field" class="text-small  text-destructive">{{ $page.props.errors.field }}</p>
           </form>
         </DialogBody>
 

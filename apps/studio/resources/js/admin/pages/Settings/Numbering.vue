@@ -39,24 +39,24 @@ function save(rangeId: string) {
       <template #nav><SettingsNav active="numbering" /></template>
 
       <div class="min-w-0">
-        <p class="text-small leading-[1.45] text-faint">{{ $t('settings.numberingChangeWarning') }}</p>
+        <p class="text-small  text-faint">{{ $t('settings.numberingChangeWarning') }}</p>
 
         <div v-for="range in ranges" :key="range.id" class="mt-8">
-          <div class="mb-2.5 text-small leading-none font-semibold text-faint">{{ range.documentTypeLabel }}</div>
+          <div class="mb-2 text-small  font-semibold text-faint">{{ range.documentTypeLabel }}</div>
 
           <form :id="`number-range-form-${range.id}`" @submit.prevent="save(range.id)">
             <div class="mb-6 grid grid-cols-[repeat(3,minmax(0,1fr))] gap-x-6 gap-y-4 max-[640px]:grid-cols-1">
-              <div class="flex min-w-0 flex-col gap-1.5">
+              <div class="flex min-w-0 flex-col gap-2">
                 <Label :for="`prefix-${range.id}`">{{ $t('settings.numberingPrefix') }}</Label>
                 <Input
                   :id="`prefix-${range.id}`"
                   v-model="forms[range.id].prefix"
                   type="text"
                   maxlength="8" />
-                <p v-if="forms[range.id].errors.prefix" class="text-small leading-[1.45] text-destructive">{{ forms[range.id].errors.prefix }}</p>
+                <p v-if="forms[range.id].errors.prefix" class="text-small  text-destructive">{{ forms[range.id].errors.prefix }}</p>
               </div>
 
-              <div class="flex min-w-0 flex-col gap-1.5">
+              <div class="flex min-w-0 flex-col gap-2">
                 <Label :for="`reset-rule-${range.id}`">{{ $t('settings.numberingResetRule') }}</Label>
                 <Select
                   :model-value="forms[range.id].reset_rule"
@@ -70,10 +70,10 @@ function save(rangeId: string) {
                     <SelectItem value="continuous">{{ $t('settings.numberingResetRuleContinuous') }}</SelectItem>
                   </SelectContent>
                 </Select>
-                <p v-if="forms[range.id].errors.reset_rule" class="text-small leading-[1.45] text-destructive">{{ forms[range.id].errors.reset_rule }}</p>
+                <p v-if="forms[range.id].errors.reset_rule" class="text-small  text-destructive">{{ forms[range.id].errors.reset_rule }}</p>
               </div>
 
-              <div class="flex min-w-0 flex-col gap-1.5">
+              <div class="flex min-w-0 flex-col gap-2">
                 <Label :for="`starting-counter-${range.id}`">{{ $t('settings.numberingStartingCounter') }}</Label>
                 <Input
                   :id="`starting-counter-${range.id}`"
@@ -81,8 +81,8 @@ function save(rangeId: string) {
                   type="number"
                   min="1"
                   :disabled="!range.canSetStartingCounter" />
-                <p v-if="!range.canSetStartingCounter" class="text-small leading-[1.45] font-normal text-faint">{{ $t('settings.numberingLockedHint') }}</p>
-                <p v-if="forms[range.id].errors.starting_counter" class="text-small leading-[1.45] text-destructive">
+                <p v-if="!range.canSetStartingCounter" class="text-small  font-normal text-faint">{{ $t('settings.numberingLockedHint') }}</p>
+                <p v-if="forms[range.id].errors.starting_counter" class="text-small  text-destructive">
                   {{ forms[range.id].errors.starting_counter }}
                 </p>
               </div>
@@ -103,14 +103,14 @@ function save(rangeId: string) {
       </div>
 
       <template #aside>
-        <h2 class="mb-2 text-ui font-semibold">{{ $t('settings.numberingNext') }}</h2>
+        <h2 class="mb-2 text-body font-semibold">{{ $t('settings.numberingNext') }}</h2>
         <div
           v-for="range in ranges"
           :key="range.id"
-          class="flex items-baseline justify-between gap-4 py-2.5 border-t border-rule first:border-t-0"
+          class="flex items-baseline justify-between gap-4 py-2 border-t border-rule first:border-t-0"
         >
           <span class="text-small text-ink-2">{{ range.documentTypeLabel }}</span>
-          <span class="text-ui font-semibold tabular-nums">{{ range.nextNumberPreview }}</span>
+          <span class="text-body font-semibold tabular-nums">{{ range.nextNumberPreview }}</span>
         </div>
       </template>
     </FormShell>

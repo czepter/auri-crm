@@ -11,17 +11,17 @@ defineProps<{ title: string; kicker?: string; kickerHref?: string }>()
 </script>
 
 <template>
-    <div class="px-6 pt-5 max-[640px]:px-5 max-[640px]:pt-4">
+    <div class="px-6 pt-4 max-[640px]:px-4 max-[640px]:pt-4">
         <div
             v-if="kicker"
-            class="mb-1 text-small leading-none font-medium text-ink-2"
+            class="mb-1 text-small  font-semibold text-ink-2"
         >
             <Link v-if="kickerHref" class="text-inherit no-underline hover:text-foreground" :href="kickerHref">{{ kicker }}</Link>
             <template v-else>{{ kicker }}</template>
         </div>
-        <div class="flex items-center gap-3 max-[640px]:flex-wrap">
+        <div class="flex items-center gap-2 max-[640px]:flex-wrap">
             <h1
-                class="m-0 text-title leading-7 font-semibold tracking-[-0.02em] max-[640px]:w-full"
+                class="m-0 text-title  font-semibold  max-[640px]:w-full"
             >
                 <slot name="title">{{ title }}</slot>
             </h1>

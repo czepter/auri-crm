@@ -414,7 +414,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                 :allow-empty="textEditing"
                                 @send="saveAnfrage"
                             />
-                            <p v-if="anfrage.errors.inquiry_text" class="mt-1.5 mb-0 text-small text-destructive">{{ anfrage.errors.inquiry_text }}</p>
+                            <p v-if="anfrage.errors.inquiry_text" class="mt-2 mb-0 text-small text-destructive">{{ anfrage.errors.inquiry_text }}</p>
 
                             <div class="mt-4 grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
                                 <Field v-slot="{ id }" dense :label="$t('leads.type')" :error="details.errors.type">
@@ -478,18 +478,18 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
 
                             <form
                                 v-if="addingTask"
-                                class="mb-3 flex flex-col rounded-md border border-rule focus-within:border-ring"
+                                class="mb-4 flex flex-col rounded-md border border-rule focus-within:border-ring"
                                 @submit.prevent="addTask"
                             >
                                 <Input
                                     v-model="task.title"
-                                    class="min-h-10 border-0 bg-transparent px-3.5 text-small"
+                                    class="min-h-10 border-0 bg-transparent px-4 text-small"
                                     type="text"
                                     :placeholder="$t('lead.taskTitle')"
                                     :aria-label="$t('lead.taskTitle')"
                                     required
                                 />
-                                <div class="flex items-center gap-4 px-3 pb-2.5">
+                                <div class="flex items-center gap-4 px-3 pb-2">
                                     <DatePicker v-model="task.due_on" class="w-[150px] [&_input]:h-10 [&_input]:border-0 [&_input]:bg-transparent [&_input]:px-0" />
                                     <Select v-model="task.audience">
                                         <SelectTrigger class="h-10 w-[110px] border-0 bg-transparent px-0 text-ink-2"><SelectValue /></SelectTrigger>
@@ -515,7 +515,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                             />
 
                             <CappedList v-slot="{ item: row }" :items="taskRows" :limit="3" :more-href="`${base}/aufgaben`">
-                                <div class="flex min-h-11 items-center gap-3 border-t border-rule first:border-t-0">
+                                <div class="flex min-h-11 items-center gap-2 border-t border-rule first:border-t-0">
                                     <span
                                         v-if="row.isDone"
                                         class="grid size-6 flex-none place-items-center rounded-full bg-ok-bg text-ok"
@@ -559,15 +559,15 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                             </template>
 
                             <template v-if="termineEditing">
-                                <div v-for="(shoot, index) in termine.shoots" :key="shoot.id" class="flex items-start gap-3">
+                                <div v-for="(shoot, index) in termine.shoots" :key="shoot.id" class="flex items-start gap-2">
                                     <div class="min-w-0 flex-1">
                                         <ShootFields :shoot="shoot" />
                                     </div>
-                                    <Button v-if="index > 0" variant="ghost" class="mt-5 text-small" type="button" @click="removeShoot(shoot.id)">
+                                    <Button v-if="index > 0" variant="ghost" class="mt-4 text-small" type="button" @click="removeShoot(shoot.id)">
                                         {{ $t("common.remove") }}
                                     </Button>
                                 </div>
-                                <div class="mt-3 flex gap-2">
+                                <div class="mt-4 flex gap-2">
                                     <Button variant="default" type="button" :disabled="termine.processing" @click="saveTermine">{{ $t("common.save") }}</Button>
                                     <Button variant="outline" type="button" @click="termine.reset(); termineEditing = false">{{ $t("common.cancel") }}</Button>
                                 </div>
@@ -610,7 +610,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                 <div
                                     v-for="(person, index) in kontakte.people"
                                     :key="person.id"
-                                    class="flex items-end gap-3 py-2 border-t border-rule first:border-t-0 max-[640px]:flex-wrap"
+                                    class="flex items-end gap-2 py-2 border-t border-rule first:border-t-0 max-[640px]:flex-wrap"
                                 >
                                     <Field v-slot="{ id }" dense class="min-w-[148px] flex-1" :label="$t('leads.name')">
                                         <Input :id="id" v-model="person.name" type="text" />
@@ -629,10 +629,10 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                     </Button>
                                 </div>
 
-                                <div v-if="adding" class="mt-3 flex flex-col gap-3 pt-3 border-t border-rule">
+                                <div v-if="adding" class="mt-4 flex flex-col gap-2 pt-3 border-t border-rule">
                                     <ContactTypeahead :model-value="picked" @update:model-value="pick" @create-new="(term) => { pick(null); newContact.name = term }" />
 
-                                    <div v-if="newContact.name && !picked" class="flex gap-3 max-[640px]:flex-wrap">
+                                    <div v-if="newContact.name && !picked" class="flex gap-2 max-[640px]:flex-wrap">
                                         <Field v-slot="{ id }" dense class="min-w-[148px] flex-1" :label="$t('leads.name')">
                                             <Input :id="id" v-model="newContact.name" type="text" />
                                         </Field>
@@ -644,7 +644,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                         </Field>
                                     </div>
 
-                                    <div class="flex items-end gap-3">
+                                    <div class="flex items-end gap-2">
                                         <Field v-slot="{ id }" dense class="w-[148px] flex-none" :label="$t('leads.role')">
                                             <Input :id="id" v-model="newContact.role" type="text" list="rollen" />
                                         </Field>
@@ -659,11 +659,11 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                     </div>
                                 </div>
 
-                                <Button v-else class="mt-3" variant="outline" type="button" @click="adding = true">
+                                <Button v-else class="mt-4" variant="outline" type="button" @click="adding = true">
                                     {{ $t("lead.contactAdd") }}
                                 </Button>
 
-                                <div class="mt-3 flex gap-2">
+                                <div class="mt-4 flex gap-2">
                                     <Button variant="default" type="button" :disabled="kontakte.processing" @click="saveKontakte">{{ $t("common.save") }}</Button>
                                     <Button variant="outline" type="button" @click="kontakte.reset(); kontakteEditing = false">{{ $t("common.cancel") }}</Button>
                                 </div>
@@ -673,12 +673,12 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                 <div
                                     v-for="person in people"
                                     :key="person.id"
-                                    class="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-2 border-t border-rule first:border-t-0"
+                                    class="flex min-h-12 flex-wrap items-center gap-x-2 gap-y-1 py-2 border-t border-rule first:border-t-0"
                                 >
                                     <Link class="min-w-[200px] flex-1 font-semibold text-foreground no-underline hover:underline" :href="`/kontakte/${person.id}`">
                                         {{ person.name }}
                                     </Link>
-                                    <span class="rounded-full bg-sunk px-2.5 py-0.5 text-small">{{ roleLabel(person.role) }}</span>
+                                    <span class="rounded-full bg-sunk px-2 py-1 text-small">{{ roleLabel(person.role) }}</span>
                                     <span v-if="person.email || person.phone" class="basis-full text-small">
                                         <a v-if="person.email" class="text-ring no-underline hover:underline" :href="`mailto:${person.email}`">{{ person.email }}</a>
                                         <template v-if="person.email && person.phone"> · </template>
@@ -704,7 +704,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
 
                         <Panel v-if="events.length" :title="$t('project.history')" :count="events.length > 5 ? events.length : null">
                             <CappedList v-slot="{ item: entry, index }" :items="events" :limit="5" :more-href="`${base}/verlauf`">
-                                <div class="py-1.5" :class="index === 0 && 'text-foreground'">
+                                <div class="py-2" :class="index === 0 && 'text-foreground'">
                                     <b class="block font-semibold">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</b>
                                     <span class="text-small text-ink-2">
                                         {{ [entry.at ? day(entry.at) : null, byline(entry.author)].filter(Boolean).join(" · ") }}

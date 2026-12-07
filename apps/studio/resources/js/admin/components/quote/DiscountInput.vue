@@ -35,7 +35,7 @@ function setUnit(value: unknown) {
       @blur="emit('change')"
     />
     <Select :model-value="unit" :disabled="disabled" @update:model-value="setUnit">
-      <SelectTrigger size="sm" class="w-auto gap-1 border-0 bg-transparent pr-[11px]">
+      <SelectTrigger size="sm" class="w-auto gap-1 border-0 bg-transparent pr-3">
         <SelectValue />
       </SelectTrigger>
       <SelectContent align="end" class="w-auto min-w-16">

@@ -9,13 +9,13 @@ defineProps<{ title: string }>()
 </script>
 
 <template>
-    <section class="mt-3 surface-card px-6 pb-5 ">
-        <h2 class="m-0 flex h-[52px] items-center text-[15px] leading-[1.2] font-semibold tracking-[-0.015em]">
+    <section class="mt-4 surface-card px-6 pb-4 ">
+        <h2 class="m-0 flex h-[52px] items-center text-body  font-semibold ">
             {{ title }}
         </h2>
 
         <div class="min-w-0">
-            <div v-if="$slots.actions" class="mb-1.5 flex items-center gap-2.5">
+            <div v-if="$slots.actions" class="mb-2 flex items-center gap-2">
                 <slot name="actions" />
             </div>
 

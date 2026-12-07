@@ -42,10 +42,10 @@ export const Stillstand: Story = {
     components: parts,
     setup: () => ({ args }),
     template: `
-      <Alert v-bind="args" class="flex max-w-[640px] items-center gap-4 border-0 bg-[var(--due-bg)] px-4 py-3.5">
+      <Alert v-bind="args" class="flex max-w-[640px] items-center gap-4 border-0 bg-[var(--due-bg)] px-4 py-4">
         <div class="min-w-0">
-          <AlertTitle class="text-[14px] font-semibold text-[var(--due)]">Trauung vor 12 Tagen</AlertTitle>
-          <AlertDescription class="text-[12.5px] text-ink-2">
+          <AlertTitle class="text-body font-semibold text-[var(--due)]">Trauung vor 12 Tagen</AlertTitle>
+          <AlertDescription class="text-small text-ink-2">
             14.06.2026 · Status Gebucht seit 02.06.2026
           </AlertDescription>
         </div>
@@ -64,8 +64,8 @@ export const Absage: Story = {
     components: parts,
     setup: () => ({ args }),
     template: `
-      <Alert v-bind="args" class="flex max-w-[640px] items-center gap-3 border-0 bg-late-bg py-[7px] pl-3 pr-[9px]">
-        <AlertTitle class="text-[12.5px] font-medium">Abgesagt — Termin vom Paar verschoben</AlertTitle>
+      <Alert v-bind="args" class="flex max-w-[640px] items-center gap-2 border-0 bg-late-bg py-2 pl-3 pr-2">
+        <AlertTitle class="text-small font-semibold">Abgesagt — Termin vom Paar verschoben</AlertTitle>
         <Button class="ml-auto" variant="outline" type="button">Absage zurücknehmen</Button>
       </Alert>
     `,

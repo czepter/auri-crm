@@ -8,6 +8,7 @@ use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRule;
 use App\Crm\Actions\RemindDueTasks;
+use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Task;
 use App\Crm\Notifications\Studio\TasksDue;
@@ -45,6 +46,44 @@ it('creates a studio task without a project and shows it on the board', function
             ->where('tasks.0.projectId', null)
             ->where('tasks.0.contactName', 'Tom Brandt')
         );
+});
+
+it('saves, shows and edits a task description', function () {
+    $staff = staffMember();
+
+    $this->actingAs($staff, 'staff')
+        ->post('/aufgaben', ['title' => 'Buchhaltung', 'description' => 'Belege bis Monatsende'])
+        ->assertRedirect();
+
+    $task = Task::sole();
+
+    expect($task->description)->toBe('Belege bis Monatsende');
+
+    $this->actingAs($staff, 'staff')
+        ->get('/aufgaben')
+        ->assertInertia(fn ($page) => $page->where('tasks.0.description', 'Belege bis Monatsende'));
+
+    $this->actingAs($staff, 'staff')
+        ->patch("/aufgaben/{$task->public_id}", ['title' => 'Buchhaltung', 'description' => 'Neu'])
+        ->assertRedirect();
+
+    expect($task->fresh()->description)->toBe('Neu');
+
+    $this->actingAs($staff, 'staff')
+        ->patch("/aufgaben/{$task->public_id}", ['title' => 'Buchhaltung', 'description' => ''])
+        ->assertRedirect();
+
+    expect($task->fresh()->description)->toBeNull();
+});
+
+it('saves a description on a project task', function () {
+    $project = ClientCase::factory()->create();
+
+    $this->actingAs(staffMember(), 'staff')
+        ->post("/auftraege/{$project->public_id}/aufgaben", ['title' => 'Briefing', 'audience' => 'internal', 'description' => 'Ablauf klären'])
+        ->assertRedirect();
+
+    expect(Task::sole()->description)->toBe('Ablauf klären');
 });
 
 it('refuses a client task without a project', function () {

@@ -52,7 +52,7 @@ const value = computed({
       <TimeFieldInput
         v-else
         :part="segment.part"
-        class="rounded-[3px] px-[3px] outline-none focus:bg-accent focus:text-accent-foreground data-[placeholder]:text-faint"
+        class="rounded-[3px] px-1 outline-none focus:bg-accent focus:text-accent-foreground data-[placeholder]:text-faint"
       >
         {{ segment.value }}
       </TimeFieldInput>

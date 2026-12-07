@@ -99,11 +99,11 @@ const STATUS_KEY: Record<Exclude<TrayRow['status'], 'uploading'>, string> = {
     class="fixed right-5 bottom-5 flex max-h-[calc(100vh-2.5rem)] flex-col overflow-hidden rounded-lg border border-line-hover bg-paper"
     :class="expanded ? 'w-[min(560px,calc(100vw-2.5rem))]' : 'w-[260px]'"
   >
-    <div class="flex items-start gap-2 border-b border-border px-3 py-2.5">
+    <div class="flex items-start gap-2 border-b border-border px-3 py-2">
       <div class="min-w-0 flex-1">
         <b class="text-small font-semibold">{{ $t('media.filesLabel') }}</b>
-        <span class="mt-0.5 block text-small tabular-nums text-ink-2">{{ done }} / {{ rows.length }} · {{ percent }} %</span>
-        <span class="mt-0.5 block text-small tabular-nums text-ink-2">
+        <span class="mt-1 block text-small tabular-nums text-ink-2">{{ done }} / {{ rows.length }} · {{ percent }} %</span>
+        <span class="mt-1 block text-small tabular-nums text-ink-2">
           {{ bytes(uploaded) }} / {{ bytes(total) }}<template v-if="transferring && speed > 0"> · {{ bytes(speed) }}/s</template>
         </span>
       </div>
@@ -123,7 +123,7 @@ const STATUS_KEY: Record<Exclude<TrayRow['status'], 'uploading'>, string> = {
         v-for="row in visible"
         :key="row.key"
         class="flex items-center gap-2 border-t border-border px-3 text-small"
-        :class="row.status === 'done' ? 'py-1 text-ink-2' : 'py-1.5'"
+        :class="row.status === 'done' ? 'py-1 text-ink-2' : 'py-2'"
       >
         <span class="shrink-0 overflow-hidden rounded-sm bg-muted" :class="row.status === 'done' ? 'size-5' : expanded ? 'size-12' : 'size-8'">
           <img

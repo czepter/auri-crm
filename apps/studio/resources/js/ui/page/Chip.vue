@@ -13,5 +13,5 @@ const TONE: Record<ChipTone, string> = {
 </script>
 
 <template>
-  <span :class="['inline-flex flex-none items-center gap-1.5 rounded-[var(--r-sm)] px-2 py-[3px] text-small leading-[1.5] font-medium', TONE[tone]]"><slot /></span>
+  <span :class="['inline-flex flex-none items-center gap-2 rounded-[var(--r-sm)] px-2 py-1 text-small  font-semibold', TONE[tone]]"><slot /></span>
 </template>

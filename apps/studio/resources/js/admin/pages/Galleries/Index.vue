@@ -77,8 +77,8 @@ function day(iso: string | null) {
           <Button :as="Link" variant="secondary" href="/galerien/neu">{{ $t('galleries.create') }}</Button>
         </Empty>
 
-        <div v-else class="px-6 pt-7 pb-8 max-[640px]:px-5">
-          <div class="flex flex-wrap items-center gap-3 pb-5">
+        <div v-else class="px-6 pt-6 pb-8 max-[640px]:px-4">
+          <div class="flex flex-wrap items-center gap-2 pb-4">
             <ChoiceGroup v-model="filter" :options="filters" />
             <Select v-if="projectTypes.length > 1" v-model="projectType">
               <SelectTrigger class="w-auto min-w-40" :aria-label="$t('galleries.projectTypeField')"><SelectValue /></SelectTrigger>
@@ -91,7 +91,7 @@ function day(iso: string | null) {
           </div>
 
           <div v-if="view === 'list'">
-            <div class="flex gap-3.5 pb-2 text-small font-semibold text-ink-2 max-[640px]:hidden">
+            <div class="flex gap-4 pb-2 text-small font-semibold text-ink-2 max-[640px]:hidden">
               <span class="w-16 flex-none" />
               <span class="min-w-0 flex-1">{{ $t('galleries.titleField') }}</span>
               <span class="w-14 flex-none text-right">{{ $t('galleries.imagesField') }}</span>
@@ -103,14 +103,14 @@ function day(iso: string | null) {
             <div
               v-for="gallery in shown"
               :key="gallery.id"
-              class="flex items-center gap-3.5 py-3 border-t border-rule first-of-type:border-t-0 max-[640px]:flex-wrap max-[640px]:gap-x-3 max-[640px]:gap-y-1"
+              class="flex items-center gap-4 py-3 border-t border-rule first-of-type:border-t-0 max-[640px]:flex-wrap max-[640px]:gap-x-2 max-[640px]:gap-y-1"
             >
               <img v-if="gallery.cover" :src="gallery.cover" alt="" class="h-12 w-16 flex-none rounded-[var(--r-sm)] bg-sunk object-cover max-[640px]:hidden" loading="lazy" @error="(event: Event) => (event.target as HTMLElement).classList.add('invisible')">
               <span v-else class="h-12 w-16 flex-none rounded-[var(--r-sm)] bg-sunk max-[640px]:hidden" />
               <!-- Unter 640px bleiben vom Titel sonst 110px: feste Spalten und
                    der Rand nehmen den Rest. Der Name bekommt die Zeile, die
                    Angaben rücken darunter nach links. -->
-              <span class="min-w-0 flex-1 text-ui leading-[1.47] max-[640px]:w-full max-[640px]:flex-none">
+              <span class="min-w-0 flex-1 text-body  max-[640px]:w-full max-[640px]:flex-none">
                 <Link :href="`/galerien/${gallery.id}`">{{ gallery.title ?? '—' }}</Link>
                 <span v-if="gallery.projectName" class="text-small text-ink-2"> · {{ gallery.projectName }}</span>
               </span>
@@ -124,13 +124,13 @@ function day(iso: string | null) {
             </div>
           </div>
 
-          <div v-else class="grid grid-cols-4 gap-5 max-[1100px]:grid-cols-3 max-[800px]:grid-cols-2 max-[480px]:grid-cols-1">
+          <div v-else class="grid grid-cols-4 gap-4 max-[1100px]:grid-cols-3 max-[800px]:grid-cols-2 max-[480px]:grid-cols-1">
             <Link v-for="gallery in shown" :key="gallery.id" :href="`/galerien/${gallery.id}`" class="group block">
               <span class="relative block aspect-[4/3] overflow-hidden rounded-[var(--r-sm)] bg-sunk">
                 <img v-if="gallery.cover" :src="gallery.cover" alt="" class="size-full object-cover" loading="lazy" @error="(event: Event) => (event.target as HTMLElement).classList.add('invisible')">
                 <Chip class="absolute top-2.5 left-2.5 bg-paper" :tone="TONE[gallery.status] ?? 'neutral'">{{ $t(`project.galleryState.${gallery.status}`) }}</Chip>
               </span>
-              <span class="mt-2 block text-ui font-medium">{{ gallery.title ?? '—' }}</span>
+              <span class="mt-2 block text-body font-semibold">{{ gallery.title ?? '—' }}</span>
               <span class="block text-small text-ink-2">{{ gallery.assetCount }} · {{ gallery.projectName ?? '—' }}</span>
             </Link>
           </div>

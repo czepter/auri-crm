@@ -33,7 +33,7 @@ function reach(contact: App.Crm.Data.ContactRowData) {
 
 <template>
     <Queue>
-        <div class="px-3.5 pb-3">
+        <div class="px-4 pb-3">
             <Input :aria-label="$t('common.search')"
                 v-model="term"
                 size="sm"

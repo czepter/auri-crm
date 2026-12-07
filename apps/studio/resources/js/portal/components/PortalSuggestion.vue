@@ -39,24 +39,24 @@ function priceLabel(service: Service) {
     <PortalLabel class="mb-6">{{ $t('portal.suggestionTitle') }}</PortalLabel>
 
     <div class="surface-card p-4">
-      <div v-if="props.suggestion.note" class="flex items-start gap-3">
+      <div v-if="props.suggestion.note" class="flex items-start gap-2">
         <span
           v-if="props.suggestion.author"
-          class="grid h-8 w-8 flex-none place-items-center rounded-full bg-sunk font-serif text-small leading-none text-muted-foreground"
+          class="grid h-8 w-8 flex-none place-items-center rounded-full bg-sunk font-serif text-small  text-muted-foreground"
         >
           {{ props.suggestion.author.slice(0, 1) }}
         </span>
-        <p class="m-0 line-clamp-3 text-ui leading-[1.55]">{{ props.suggestion.note }}</p>
+        <p class="m-0 line-clamp-3 text-body ">{{ props.suggestion.note }}</p>
       </div>
       <span
         v-if="props.suggestion.note && props.suggestion.author"
-        class="mt-2 ml-11 block text-[12.5px] text-muted-foreground"
+        class="mt-2 ml-12 block text-small text-muted-foreground"
       >
         {{ props.suggestion.author }}
       </span>
 
       <Link
-        class="mt-4 grid grid-cols-[72px_1fr] items-center gap-3 border-t border-border pt-4 text-inherit no-underline"
+        class="mt-4 grid grid-cols-[72px_1fr] items-center gap-2 border-t border-border pt-4 text-inherit no-underline"
         :href="`/leistungen/${props.suggestion.service.id}`"
       >
         <span class="grid h-[50px] w-[72px] place-items-center overflow-hidden rounded-[10px] border border-border bg-sunk">
@@ -69,13 +69,13 @@ function priceLabel(service: Service) {
           />
         </span>
         <span>
-          <b class="block font-serif text-[18px] leading-[1.2] font-normal tracking-[-0.01em]">
+          <b class="block font-serif text-body  font-normal ">
             {{ props.suggestion.service.name }}
           </b>
-          <span v-if="props.suggestion.service.description" class="block text-[13px] text-muted-foreground">
+          <span v-if="props.suggestion.service.description" class="block text-small text-muted-foreground">
             {{ props.suggestion.service.description }}
           </span>
-          <span class="mt-[7px] block text-[14.5px] font-semibold tracking-[-0.01em] tabular-nums">
+          <span class="mt-2 block text-body font-semibold  tabular-nums">
             {{ priceLabel(props.suggestion.service) }}
           </span>
         </span>

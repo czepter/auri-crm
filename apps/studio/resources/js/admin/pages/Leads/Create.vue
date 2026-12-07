@@ -160,14 +160,14 @@ function submit() {
 <template>
   <AdminLayout active="anfragen">
     <FormShell :kicker="$t('board.title')" kicker-href="/anfragen" :title="$t('leads.createTitle')" wide>
-      <form class="flex flex-col gap-3" @submit.prevent="submit">
+      <form class="flex flex-col gap-2" @submit.prevent="submit">
         <Card :title="$t('leads.contact')">
           <Field :error="form.errors.contact_name">
             <ContactTypeahead v-model="contact" @create-new="startCreating" />
           </Field>
 
-          <div v-if="creating" class="mt-3">
-            <div class="flex flex-wrap gap-3 [&+&]:mt-3 [&>*]:min-w-[148px] [&>*]:flex-1">
+          <div v-if="creating" class="mt-4">
+            <div class="flex flex-wrap gap-2 [&+&]:mt-4 [&>*]:min-w-[148px] [&>*]:flex-1">
               <Field v-slot="{ id }" :label="$t('leads.name')">
                 <Input
                   :id="id"
@@ -184,7 +184,7 @@ function submit() {
               </Field>
             </div>
 
-            <div v-for="(person, index) in form.people" :key="index" class="flex flex-wrap gap-3 [&+&]:mt-3 [&>*]:min-w-[148px] [&>*]:flex-1">
+            <div v-for="(person, index) in form.people" :key="index" class="flex flex-wrap gap-2 [&+&]:mt-4 [&>*]:min-w-[148px] [&>*]:flex-1">
               <Field v-slot="{ id }" :label="$t('leads.name')">
                 <Input :id="id" v-model="person.name" type="text" />
               </Field>
@@ -245,13 +245,13 @@ function submit() {
           </Field>
 
           <div v-else class="mt-4">
-            <div class="text-small leading-none font-semibold text-faint">
+            <div class="text-small  font-semibold text-faint">
               {{ $t('leads.capturedAt') }}
             </div>
-            <div class="mt-1.5 flex items-center gap-2.5 text-ui leading-[1.35]">
+            <div class="mt-2 flex items-center gap-2 text-body ">
               {{ capturedAtLabel }}
               <a
-                class="text-small tracking-[-0.01em] text-ring no-underline hover:underline"
+                class="text-small  text-ring no-underline hover:underline"
                 href="#"
                 @click.prevent="backdating = true"
               >{{ $t('common.edit') }}</a>
@@ -269,7 +269,7 @@ function submit() {
             :fields="typeFields"
           />
 
-          <div class="mt-4 flex items-end gap-3 max-[640px]:flex-wrap">
+          <div class="mt-4 flex items-end gap-2 max-[640px]:flex-wrap">
             <Field v-slot="{ id }" class="w-[280px] flex-none max-[640px]:w-full" :label="$t('leads.mainDate')">
               <DatePicker :id="id" v-model="form.date" />
             </Field>
@@ -278,7 +278,7 @@ function submit() {
             </div>
           </div>
 
-          <div class="mt-3 flex gap-3">
+          <div class="mt-4 flex gap-2">
             <Field v-slot="{ id }" :label="$t('project.callTime')" :error="form.errors.call_time">
               <TimePicker :id="id" v-model="form.call_time" />
             </Field>
@@ -287,7 +287,7 @@ function submit() {
             </Field>
           </div>
 
-          <div class="mt-3 flex flex-wrap gap-3 [&>*]:min-w-[148px] [&>*]:flex-1">
+          <div class="mt-4 flex flex-wrap gap-2 [&>*]:min-w-[148px] [&>*]:flex-1">
             <Field v-slot="{ id }" :label="$t('project.venueName')" :error="form.errors.venue_name">
               <Input :id="id" v-model="form.venue_name" type="text" />
             </Field>
@@ -342,9 +342,9 @@ function submit() {
           </Field>
         </Card>
 
-        <div class="mt-2 flex flex-wrap items-center gap-3 pt-4 border-t border-rule [&>button:last-child]:ml-auto">
+        <div class="mt-2 flex flex-wrap items-center gap-2 pt-4 border-t border-rule [&>button:last-child]:ml-auto">
           <a
-            class="text-small tracking-[-0.01em] whitespace-nowrap text-ring no-underline hover:underline"
+            class="text-small  whitespace-nowrap text-ring no-underline hover:underline"
             href="/anfragen"
           >{{ $t('common.cancel') }}</a>
           <Button variant="secondary" type="submit" :disabled="form.processing" @click="again = true">

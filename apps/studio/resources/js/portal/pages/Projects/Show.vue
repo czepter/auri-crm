@@ -120,7 +120,7 @@ const sheets = computed(() => props.project.questionnaires.filter(sheet => sheet
 
 const messageHref = computed(() => `/nachrichten?betrifft=${props.project.id}`)
 
-const BAND = 'mt-10 border-t border-border pt-8'
+const BAND = 'mt-8 border-t border-border pt-8'
 
 function paymentState(row: App.Payments.Data.PaymentInstallmentData) {
   if (row.status === 'cancelled') return 'neutral'
@@ -156,36 +156,36 @@ function documentNote(document: Document) {
 
     <PortalWrap class="pb-[calc(80px+env(safe-area-inset-bottom))]">
       <section class="pt-6">
-        <p class="animate-rise motion-reduce:animate-none mb-3 text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">{{ project.type }}</p>
-        <h1 class="animate-rise motion-reduce:animate-none font-serif text-[clamp(36px,5vw,52px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <p class="animate-rise motion-reduce:animate-none mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ project.type }}</p>
+        <h1 class="animate-rise motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ project.name }}
         </h1>
-        <p class="mt-1.5 text-ui leading-[1.5] tabular-nums text-muted-foreground">
+        <p class="mt-2 text-body  tabular-nums text-muted-foreground">
           {{ [project.date ? dayDate(project.date) : $t('portal.dateOpen'), project.venue].filter(Boolean).join(' · ') }}
         </p>
       </section>
 
       <section v-if="step" class="-mx-2 mt-6 rounded-md border border-line-hover p-6">
         <PortalLabel>{{ $t('portal.nextStep') }}</PortalLabel>
-        <div class="mt-3 flex items-baseline justify-between gap-4">
-          <h2 class="font-serif text-[22px] leading-[1.25] font-normal tracking-[-0.01em]">{{ step.title }}</h2>
-          <span v-if="step.amount" class="text-[17px] leading-none font-semibold tabular-nums">{{ formatEuros(step.amount) }}</span>
+        <div class="mt-4 flex items-baseline justify-between gap-4">
+          <h2 class="font-serif text-title  font-normal ">{{ step.title }}</h2>
+          <span v-if="step.amount" class="text-body  font-semibold tabular-nums">{{ formatEuros(step.amount) }}</span>
         </div>
-        <p v-if="step.note || step.detail" class="mt-1.5 flex items-center gap-2 text-[13.5px] text-muted-foreground">
+        <p v-if="step.note || step.detail" class="mt-2 flex items-center gap-2 text-small text-muted-foreground">
           <PortalDot :state="step.state" />
           {{ step.detail ?? $t(step.note!.key, { date: step.note?.date ? dayDate(step.note.date) : '' }) }}
         </p>
-        <Button as-child variant="portal" class="mt-5 min-h-12 w-full justify-center text-[15px]">
+        <Button as-child variant="portal" class="mt-4 min-h-12 w-full justify-center text-body">
           <Link :href="step.href">{{ $t(step.label) }}</Link>
         </Button>
       </section>
 
       <section v-else-if="project.appointment" class="-mx-2 mt-6 rounded-md border border-line-hover p-6">
         <PortalLabel>{{ $t('portal.appointment') }}</PortalLabel>
-        <h2 class="mt-3 font-serif text-[22px] leading-[1.25] font-normal tracking-[-0.01em] tabular-nums">
+        <h2 class="mt-4 font-serif text-title  font-normal  tabular-nums">
           {{ [dayDate(project.appointment.date), project.appointment.callTime].filter(Boolean).join(' · ') }}
         </h2>
-        <p class="mt-1.5 text-[13.5px] text-muted-foreground">
+        <p class="mt-2 text-small text-muted-foreground">
           {{ [project.appointment.title, project.appointment.venue].filter(Boolean).join(' · ') }}
         </p>
       </section>
@@ -207,9 +207,9 @@ function documentNote(document: Document) {
       <section v-if="project.gallery" :class="BAND">
         <div class="mb-6 flex items-baseline justify-between gap-4">
           <PortalLabel>{{ $t('portal.imagesTitle') }}</PortalLabel>
-          <a class="text-[13.5px] text-action" :href="`/galerien/${project.gallery.id}`">{{ $t('portal.viewAll') }}</a>
+          <a class="text-small text-action" :href="`/galerien/${project.gallery.id}`">{{ $t('portal.viewAll') }}</a>
         </div>
-        <div class="mb-6 grid grid-cols-[1.5fr_1fr_1fr_1.3fr] gap-0.5 max-[820px]:grid-cols-2">
+        <div class="mb-6 grid grid-cols-[1.5fr_1fr_1fr_1.3fr] gap-1 max-[820px]:grid-cols-2">
           <a
             v-for="src in project.gallery.strip"
             :key="src"
@@ -227,14 +227,14 @@ function documentNote(document: Document) {
 
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 class="font-serif text-[22px] leading-[1.25] font-normal tracking-[-0.01em]">{{ project.gallery.title }}</h2>
-            <p class="mt-1.5 text-[13.5px] tabular-nums text-muted-foreground">
+            <h2 class="font-serif text-title  font-normal ">{{ project.gallery.title }}</h2>
+            <p class="mt-2 text-small tabular-nums text-muted-foreground">
               {{ $t('portal.imageCount', project.gallery.count) }}
               <template v-if="project.gallery.expiresAt && galleryExpiring === null">
                 · {{ $t('gallery.onlineUntil', { date: dayDate(project.gallery.expiresAt) }) }}
               </template>
             </p>
-            <p v-if="galleryExpiring !== null" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13.5px] tabular-nums text-muted-foreground">
+            <p v-if="galleryExpiring !== null" class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-2 text-small tabular-nums text-muted-foreground">
               {{ $t('gallery.onlineUntil', { date: dayDate(project.gallery.expiresAt!) }) }}
               <PortalChip :tone="galleryExpiring <= 3 ? 'danger' : 'warn'">{{ $t('gallery.onlineDays', galleryExpiring) }}</PortalChip>
             </p>
@@ -274,19 +274,19 @@ function documentNote(document: Document) {
           v-for="shoot in shoots"
           :key="shoot.id"
           :href="delivered(shoot) ? `/galerien/${project.gallery!.id}` : undefined"
-          class="group grid grid-cols-[132px_1fr_auto] items-baseline gap-6 border-b border-border py-5 text-inherit no-underline last:border-b-0 max-[820px]:grid-cols-1 max-[820px]:gap-1.5"
+          class="group grid grid-cols-[132px_1fr_auto] items-baseline gap-6 border-b border-border py-4 text-inherit no-underline last:border-b-0 max-[820px]:grid-cols-1 max-[820px]:gap-2"
         >
-          <b class="text-[15px] leading-[1.45] font-semibold tabular-nums">
+          <b class="text-body  font-semibold tabular-nums">
             {{ shoot.date ? [dayDate(shoot.date), shoot.callTime].filter(Boolean).join(' · ') : $t('portal.dateOpen') }}
           </b>
           <div>
-            <div class="font-serif text-[19px] leading-[1.4]">{{ shoot.title }}</div>
-            <div v-if="shoot.venue" class="mt-[3px] text-[13.5px] text-muted-foreground">{{ shoot.venue }}</div>
+            <div class="font-serif text-title ">{{ shoot.title }}</div>
+            <div v-if="shoot.venue" class="mt-1 text-small text-muted-foreground">{{ shoot.venue }}</div>
           </div>
-          <div class="inline-flex items-center gap-2 text-[12.5px] whitespace-nowrap text-muted-foreground">
+          <div class="inline-flex items-center gap-2 text-small whitespace-nowrap text-muted-foreground">
             <PortalDot :state="SHOOT_DOT[shoot.phase]" />{{ $t(`portal.shootPhase.${shoot.phase}`) }}
           </div>
-          <span v-if="delivered(shoot)" class="col-span-full inline-flex min-h-11 items-center gap-1 text-[13.5px] text-foreground max-[820px]:justify-between">
+          <span v-if="delivered(shoot)" class="col-span-full inline-flex min-h-11 items-center gap-1 text-small text-foreground max-[820px]:justify-between">
             {{ $t('portal.viewImages') }}
             <svg class="size-[18px] fill-none stroke-current stroke-[1.4] text-mark" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
           </span>
@@ -304,13 +304,13 @@ function documentNote(document: Document) {
             :aside="formatEuros(row.status === 'paid' || row.status === 'cancelled' ? row.amount : row.remaining)"
             :aside-open="row.status !== 'paid' && row.status !== 'cancelled'"
           />
-          <p v-if="row.cancelledOn" class="flex items-baseline justify-between gap-4 border-b border-border py-3 pl-4 text-[13.5px] text-muted-foreground tabular-nums">
+          <p v-if="row.cancelledOn" class="flex items-baseline justify-between gap-4 border-b border-border py-3 pl-4 text-small text-muted-foreground tabular-nums">
             {{ $t('portal.cancelledOn', { date: dayDate(row.cancelledOn) }) }}
           </p>
           <p
             v-for="note in row.creditNotes"
             :key="note.id"
-            class="flex items-baseline justify-between gap-4 border-b border-border py-3 pl-4 text-[13.5px] text-muted-foreground tabular-nums"
+            class="flex items-baseline justify-between gap-4 border-b border-border py-3 pl-4 text-small text-muted-foreground tabular-nums"
           >
             <span>{{ $t('portal.creditNote', { number: note.number }) }} · {{ dayDate(note.issuedOn) }}</span>
             <span>−{{ formatEuros(note.amount) }}</span>
@@ -334,25 +334,25 @@ function documentNote(document: Document) {
       <!-- Date and place already stand in the header and the shoot list. -->
       <section :class="BAND">
         <PortalLabel class="mb-4">{{ $t('portal.notedTitle') }}</PortalLabel>
-        <dl class="m-0 grid grid-cols-[148px_1fr] gap-x-6 gap-y-3 max-[700px]:grid-cols-1 max-[700px]:gap-y-0">
-          <dt class="text-[13px] text-muted-foreground max-[700px]:mt-3">{{ $t('portal.reachUs') }}</dt>
-          <dd class="m-0 text-[14.5px]">
+        <dl class="m-0 grid grid-cols-[148px_1fr] gap-x-6 gap-y-2 max-[700px]:grid-cols-1 max-[700px]:gap-y-0">
+          <dt class="text-small text-muted-foreground max-[700px]:mt-4">{{ $t('portal.reachUs') }}</dt>
+          <dd class="m-0 text-body">
             {{ [project.details.email, project.details.phone].filter(Boolean).join(' · ') }}
-            <Link class="ml-2 text-[13px] text-muted-foreground hover:text-foreground max-[700px]:inline-flex max-[700px]:min-h-11 max-[700px]:items-center" href="/einstellungen">
+            <Link class="ml-2 text-small text-muted-foreground hover:text-foreground max-[700px]:inline-flex max-[700px]:min-h-11 max-[700px]:items-center" href="/einstellungen">
               {{ $t('common.edit').toLowerCase() }}
             </Link>
           </dd>
         </dl>
 
-        <p v-if="studio.messagingEnabled" class="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+        <p v-if="studio.messagingEnabled" class="mt-4 flex flex-wrap items-center gap-2 text-small text-muted-foreground">
           <svg class="size-3.5 flex-none fill-none stroke-current stroke-[1.5]" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z" /></svg>
           <a class="inline-flex min-h-11 items-center text-foreground" :href="messageHref">{{ $t('portal.requestChange') }}</a>
         </p>
       </section>
 
-      <PortalSuggestion v-if="offers.suggestion" :suggestion="offers.suggestion" class="mt-10" />
+      <PortalSuggestion v-if="offers.suggestion" :suggestion="offers.suggestion" class="mt-8" />
 
-      <PortalOffers :shelf="offers.shelf" class="mt-10" />
+      <PortalOffers :shelf="offers.shelf" class="mt-8" />
 
       <section v-if="reachable(studio)" :class="BAND">
         <PortalLabel class="mb-4">{{ $t('portal.contactTitle') }}</PortalLabel>

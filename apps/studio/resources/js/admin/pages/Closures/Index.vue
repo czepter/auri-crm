@@ -40,7 +40,7 @@ function add() {
 <template>
   <AdminLayout active="schliesszeiten">
     <FormShell :title="$t('settings.closuresLabel')" wide>
-      <div class="flex items-start gap-10 max-[900px]:flex-col">
+      <div class="flex items-start gap-8 max-[900px]:flex-col">
       <div v-if="closures.length" class="min-w-0 max-w-[780px] flex-1">
         <div class="flex items-center gap-2 pb-2 text-small text-ink-2">
           <span class="min-w-0 flex-1">{{ $t('settings.closureLabelField') }}</span>
@@ -84,7 +84,7 @@ function add() {
           <p
             v-for="message in Object.values(rowForms[closure.id].errors).filter(Boolean)"
             :key="message"
-            class="text-small leading-[1.45] text-destructive"
+            class="text-small  text-destructive"
           >
             {{ message }}
           </p>
@@ -92,26 +92,26 @@ function add() {
       </div>
 
         <form class="sticky top-6 grid w-[320px] flex-none gap-4 max-[900px]:w-full" @submit.prevent="add">
-          <h2 class="text-ui font-semibold">{{ $t('settings.closureAdd') }}</h2>
-          <div class="flex min-w-0 flex-col gap-1.5">
+          <h2 class="text-body font-semibold">{{ $t('settings.closureAdd') }}</h2>
+          <div class="flex min-w-0 flex-col gap-2">
             <Label for="new-label">{{ $t('settings.closureLabelField') }}</Label>
             <Input id="new-label" v-model="newForm.label" type="text" maxlength="255" />
-            <p v-if="newForm.errors.label" class="text-small leading-[1.45] text-destructive">{{ newForm.errors.label }}</p>
+            <p v-if="newForm.errors.label" class="text-small  text-destructive">{{ newForm.errors.label }}</p>
           </div>
-          <div class="flex min-w-0 flex-col gap-1.5">
+          <div class="flex min-w-0 flex-col gap-2">
             <Label for="new-starts">{{ $t('settings.closureStartsOn') }}</Label>
             <DatePicker id="new-starts" v-model="newForm.starts_on" />
-            <p v-if="newForm.errors.starts_on" class="text-small leading-[1.45] text-destructive">{{ newForm.errors.starts_on }}</p>
+            <p v-if="newForm.errors.starts_on" class="text-small  text-destructive">{{ newForm.errors.starts_on }}</p>
           </div>
-          <div class="flex min-w-0 flex-col gap-1.5">
+          <div class="flex min-w-0 flex-col gap-2">
             <Label for="new-ends">{{ $t('settings.closureEndsOn') }}</Label>
             <DatePicker id="new-ends" v-model="newForm.ends_on" />
-            <p v-if="newForm.errors.ends_on" class="text-small leading-[1.45] text-destructive">{{ newForm.errors.ends_on }}</p>
+            <p v-if="newForm.errors.ends_on" class="text-small  text-destructive">{{ newForm.errors.ends_on }}</p>
           </div>
-          <div class="flex min-w-0 flex-col gap-1.5">
+          <div class="flex min-w-0 flex-col gap-2">
             <Label for="new-message">{{ $t('settings.closureMessageField') }} <em>{{ $t('settings.optional') }}</em></Label>
             <Textarea id="new-message" v-model="newForm.message" rows="2" maxlength="2000" />
-            <p v-if="newForm.errors.message" class="text-small leading-[1.45] text-destructive">{{ newForm.errors.message }}</p>
+            <p v-if="newForm.errors.message" class="text-small  text-destructive">{{ newForm.errors.message }}</p>
           </div>
           <div>
             <Button class="ml-auto" type="submit" :disabled="newForm.processing">{{ $t('settings.closureAdd') }}</Button>

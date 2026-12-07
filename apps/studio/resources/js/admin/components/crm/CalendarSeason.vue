@@ -98,15 +98,15 @@ function classes(entry: ReturnType<typeof cell>, height: string) {
 </script>
 
 <template>
-  <div class="px-6 pt-6.5 pb-8">
+  <div class="px-6 pt-6 pb-8">
     <Button class="mb-6" type="button" variant="secondary" :disabled="from <= bounds.first" @click="from--">
       <svg class="size-3.5 fill-none stroke-current stroke-[1.75] [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" /></svg>
       {{ $t('calendar.earlier') }}
     </Button>
 
-    <section v-for="row in years" :key="row.year" class="mb-9">
-      <div class="mb-2.5 flex items-baseline gap-2.5">
-        <b class="text-title font-semibold tracking-[-0.02em] tabular-nums">{{ row.year }}</b>
+    <section v-for="row in years" :key="row.year" class="mb-8">
+      <div class="mb-2 flex items-baseline gap-2">
+        <b class="text-title font-semibold  tabular-nums">{{ row.year }}</b>
         <span class="text-small text-ink-2">{{ $t('calendar.booked', { count: row.booked }) }}</span>
         <button
           class="ml-auto flex cursor-pointer items-center gap-1 text-small text-ink-2 hover:text-foreground"
@@ -122,20 +122,20 @@ function classes(entry: ReturnType<typeof cell>, height: string) {
       </div>
 
       <div
-        class="grid items-end gap-x-[3px]"
-        :class="open.has(row.year) ? 'gap-y-[3px]' : 'gap-y-1.5'"
+        class="grid items-end gap-x-1"
+        :class="open.has(row.year) ? 'gap-y-1' : 'gap-y-2'"
         :style="{ gridTemplateColumns: `24px repeat(${row.columns}, minmax(0, 1fr))` }"
       >
         <span
           v-for="month in row.months"
           :key="month.label"
-          class="text-small leading-none font-semibold whitespace-nowrap text-ink-2"
+          class="text-small  font-semibold whitespace-nowrap text-ink-2"
           :style="{ gridRow: 1, gridColumn: month.column }"
         >{{ month.label }}</span>
 
         <template v-if="open.has(row.year)">
           <template v-for="(weekday, offset) in WEEKDAYS" :key="weekday">
-            <span class="text-small leading-[14px] text-ink-2" :style="{ gridRow: offset + 2, gridColumn: 1 }">{{ weekday }}</span>
+            <span class="text-small  text-ink-2" :style="{ gridRow: offset + 2, gridColumn: 1 }">{{ weekday }}</span>
             <component
               :is="week.days[offset].shoots.length === 1 ? Link : 'span'"
               v-for="(week, column) in row.weeks"
@@ -158,7 +158,7 @@ function classes(entry: ReturnType<typeof cell>, height: string) {
             :href="week.week.shoots.length === 1 ? `/auftraege/${week.week.shoots[0].projectId}` : undefined"
             :title="week.week.title || undefined"
           >
-            <b v-if="week.week.shoots.length > 1" class="text-small leading-[18px] font-semibold text-paper">{{ week.week.shoots.length }}</b>
+            <b v-if="week.week.shoots.length > 1" class="text-small  font-semibold text-paper">{{ week.week.shoots.length }}</b>
           </component>
         </template>
       </div>
@@ -169,12 +169,12 @@ function classes(entry: ReturnType<typeof cell>, height: string) {
       {{ $t('calendar.later') }}
     </Button>
 
-    <div class="flex flex-wrap gap-4.5 text-small text-ink-2">
-      <span v-for="(tone, phase) in TONE" :key="phase" class="flex items-center gap-1.5"><i class="size-3 rounded-[3px]" :class="tone" />{{ $t(`projects.phase.${phase}`) }}</span>
-      <span class="flex items-center gap-1.5"><i class="size-3 rounded-[3px] border border-rule" />{{ $t('calendar.free') }}</span>
-      <span class="flex items-center gap-1.5"><i class="size-3 rounded-[3px]" :style="{ background: HATCH }" />{{ $t('calendar.away') }}</span>
-      <span class="flex items-center gap-1.5"><i class="size-3 rounded-[3px] bg-foreground outline outline-[1.5px] outline-offset-2 outline-late" />{{ $t('calendar.double') }}</span>
-      <span class="flex items-center gap-1.5"><i class="size-3 rounded-[3px] border border-rule outline outline-[1.5px] outline-offset-1 outline-foreground" />{{ $t('calendar.thisWeek') }}</span>
+    <div class="flex flex-wrap gap-4 text-small text-ink-2">
+      <span v-for="(tone, phase) in TONE" :key="phase" class="flex items-center gap-2"><i class="size-3 rounded-[3px]" :class="tone" />{{ $t(`projects.phase.${phase}`) }}</span>
+      <span class="flex items-center gap-2"><i class="size-3 rounded-[3px] border border-rule" />{{ $t('calendar.free') }}</span>
+      <span class="flex items-center gap-2"><i class="size-3 rounded-[3px]" :style="{ background: HATCH }" />{{ $t('calendar.away') }}</span>
+      <span class="flex items-center gap-2"><i class="size-3 rounded-[3px] bg-foreground outline outline-[1.5px] outline-offset-2 outline-late" />{{ $t('calendar.double') }}</span>
+      <span class="flex items-center gap-2"><i class="size-3 rounded-[3px] border border-rule outline outline-[1.5px] outline-offset-1 outline-foreground" />{{ $t('calendar.thisWeek') }}</span>
     </div>
   </div>
 </template>

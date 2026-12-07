@@ -11,7 +11,7 @@ const props = defineProps<{ class?: HTMLAttributes["class"] }>()
 </script>
 
 <template>
-  <p :class="cn('m-0 text-[11px] leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground', props.class)">
+  <p :class="cn('m-0 text-small  font-semibold  uppercase text-muted-foreground', props.class)">
     <slot />
   </p>
 </template>

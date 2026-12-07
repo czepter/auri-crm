@@ -36,8 +36,8 @@ function toggle(ids: string[], counts: boolean) {
 
 <template>
   <ul class="m-0 list-none p-0">
-    <li v-for="group in groups" :key="group.key" class="flex items-center gap-3 border-b border-border py-2 text-small last:border-b-0">
-      <span class="whitespace-nowrap font-medium">{{ when(group.last) }}</span>
+    <li v-for="group in groups" :key="group.key" class="flex items-center gap-2 border-b border-border py-2 text-small last:border-b-0">
+      <span class="whitespace-nowrap font-semibold">{{ when(group.last) }}</span>
       <span v-if="group.ids.length > 1" class="tabular-nums">{{ group.ids.length }}×</span>
       <span class="text-ink-2">{{ $t(`documentViews.${group.via}`) }}</span>
       <span v-if="group.device">{{ group.device }}</span>

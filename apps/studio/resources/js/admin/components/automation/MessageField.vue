@@ -31,7 +31,7 @@ function chip(path: string): HTMLElement {
   const node = document.createElement('span')
   node.dataset.mf = path
   node.contentEditable = 'false'
-  node.className = 'mx-px inline-block rounded-[var(--r-sm)] bg-sunk px-1.5 align-baseline text-small font-medium whitespace-nowrap border border-border'
+  node.className = 'mx-px inline-block rounded-[var(--r-sm)] bg-sunk px-2 align-baseline text-small font-semibold whitespace-nowrap border border-border'
   node.textContent = chipText(path)
 
   return node
@@ -217,7 +217,7 @@ defineExpose({ insert, focus })
   <div
     :id="id"
     ref="el"
-    :class="cn(inputVariants(), singleLine ? 'overflow-hidden whitespace-nowrap leading-[1.35]' : 'min-h-[104px] whitespace-pre-wrap leading-[1.7]', 'empty:before:text-faint empty:before:content-[attr(data-placeholder)]')"
+    :class="cn(inputVariants(), singleLine ? 'overflow-hidden whitespace-nowrap ' : 'min-h-[104px] whitespace-pre-wrap ', 'empty:before:text-faint empty:before:content-[attr(data-placeholder)]')"
     :data-placeholder="placeholder"
     :aria-invalid="invalid"
     :aria-describedby="invalid && id ? `${id}-error` : undefined"

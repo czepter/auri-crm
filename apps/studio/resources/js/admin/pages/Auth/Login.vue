@@ -67,7 +67,7 @@ function submit() {
   <!-- No sidebar: there is no navigation available to someone not signed in. -->
   <AuthLayout :title="$t('auth.signInTitle')">
     <form @submit.prevent="submit">
-      <p v-if="form.errors.email || passkeyForm.errors.credential" class="mb-4 mt-1.5 flex items-center rounded-[7px] bg-late-bg bg-icon-alert bg-[length:13px_13px] bg-[position:9px_center] bg-no-repeat py-[7px] pr-[9px] pl-7 text-small leading-[1.3] font-medium text-destructive">
+      <p v-if="form.errors.email || passkeyForm.errors.credential" class="mb-4 mt-2 flex items-center rounded-[7px] bg-late-bg bg-icon-alert bg-[length:13px_13px] bg-[position:9px_center] bg-no-repeat py-2 pr-2 pl-6 text-small  font-semibold text-destructive">
         {{ form.errors.email || passkeyForm.errors.credential }}
       </p>
 
@@ -91,7 +91,7 @@ function submit() {
             autocomplete="current-password"
             required />
           <button
-            class="flex cursor-pointer items-center border-0 bg-transparent px-[11px] py-[9px] text-faint hover:text-muted-foreground"
+            class="flex cursor-pointer items-center border-0 bg-transparent px-3 py-2 text-faint hover:text-muted-foreground"
             type="button"
             :aria-label="revealed ? $t('auth.hidePassword') : $t('auth.showPassword')"
             :aria-pressed="revealed"
@@ -103,7 +103,7 @@ function submit() {
         </InputGroup>
       </Field>
 
-      <div class="mb-6 flex items-center gap-2.5">
+      <div class="mb-6 flex items-center gap-2">
         <Checkbox id="remember" v-model="form.remember" />
         <Label for="remember" variant="inline">{{ $t('auth.remember') }}</Label>
       </div>
@@ -113,7 +113,7 @@ function submit() {
       </Button>
     </form>
 
-    <Button v-if="passkeys" type="button" variant="outline" class="mt-3 w-full justify-center" :disabled="busy || passkeyForm.processing" @click="signInWithPasskey">
+    <Button v-if="passkeys" type="button" variant="outline" class="mt-4 w-full justify-center" :disabled="busy || passkeyForm.processing" @click="signInWithPasskey">
       {{ $t('auth.passkeySignIn') }}
     </Button>
 
@@ -124,12 +124,12 @@ function submit() {
     <div v-if="devLogin" class="mt-6 border-t border-border pt-4">
       <Button variant="outline"
         type="button"
-        class="w-full p-[9px]"
+        class="w-full p-2"
         @click="router.post('/dev-login')"
       >
         {{ $t('auth.devLogin') }}
       </Button>
-      <p class="mt-1.5 text-center text-small leading-[1.45] text-faint">
+      <p class="mt-2 text-center text-small  text-faint">
         {{ $t('auth.devLoginHint') }}
       </p>
     </div>

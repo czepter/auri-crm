@@ -156,14 +156,14 @@ function when(at: string) {
     <!-- upper third: the list grows downward, the eye stays -->
     <Input :aria-label="$t('palette.placeholder')"
       v-model="frage"
-      class="rounded-none border-0 bg-transparent px-5.5 py-4.5 text-title leading-[1.3] tracking-[-0.022em] border-b border-rule placeholder:text-faint"
+      class="rounded-none border-0 bg-transparent px-6 py-4 text-title   border-b border-rule placeholder:text-faint"
       type="search"
       :placeholder="$t('palette.placeholder')"
       autofocus
       @keydown="step"
     />
 
-    <div class="max-h-[52vh] overflow-auto pt-1.5 pb-2">
+    <div class="max-h-[52vh] overflow-auto pt-2 pb-2">
       <TransitionGroup tag="div" role="listbox" move-class="transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none">
         <a
           v-for="entry in rows"
@@ -171,7 +171,7 @@ function when(at: string) {
           :key="entry.id"
           role="option"
           :aria-selected="entry.id === highlighted"
-          class="flex items-baseline gap-3 px-5.5 py-2 text-foreground no-underline hover:bg-sunk focus-visible:bg-sunk focus-visible:outline-0"
+          class="flex items-baseline gap-2 px-6 py-2 text-foreground no-underline hover:bg-sunk focus-visible:bg-sunk focus-visible:outline-0"
           :class="entry.id === highlighted && 'bg-sunk'"
           :href="entry.href"
           @click.prevent="activate(entry)"
@@ -180,28 +180,28 @@ function when(at: string) {
           <span class="w-[62px] flex-none text-small text-ink-2">
             {{ $t(`palette.kind.${entry.kind}`) }}
           </span>
-          <span class="text-ui font-medium tracking-[-0.014em]">{{ entry.title }}</span>
+          <span class="text-body font-semibold ">{{ entry.title }}</span>
           <span v-if="entry.at" class="ml-auto text-small whitespace-nowrap text-ink-2">{{ when(entry.at) }}</span>
-          <kbd v-else-if="entry.shortcut" class="ml-auto font-sans text-small leading-none font-medium text-ink-2">{{ entry.shortcut }}</kbd>
+          <kbd v-else-if="entry.shortcut" class="ml-auto font-sans text-small  font-semibold text-ink-2">{{ entry.shortcut }}</kbd>
         </a>
       </TransitionGroup>
 
       <template v-if="frage">
-        <div class="px-5.5 pt-3 pb-1 text-small text-ink-2">
+        <div class="px-6 pt-3 pb-1 text-small text-ink-2">
           {{ $t('help.title') }}
         </div>
 
         <button
           v-for="eintrag in treffer(index, frage)"
           :key="eintrag.slug"
-          class="flex w-full cursor-pointer items-baseline gap-3 border-0 bg-transparent px-5.5 py-2 text-left text-foreground hover:bg-sunk"
+          class="flex w-full cursor-pointer items-baseline gap-2 border-0 bg-transparent px-6 py-2 text-left text-foreground hover:bg-sunk"
           type="button"
           @click="waehlen(eintrag.slug)"
         >
           <span class="w-[62px] flex-none text-small text-ink-2">
             {{ $t(`help.art.${eintrag.art}`) }}
           </span>
-          <span class="text-ui font-medium tracking-[-0.014em]">{{ eintrag.titel }}</span>
+          <span class="text-body font-semibold ">{{ eintrag.titel }}</span>
         </button>
       </template>
     </div>

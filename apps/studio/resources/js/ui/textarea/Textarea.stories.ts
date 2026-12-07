@@ -62,22 +62,22 @@ export const AlleZustaende: Story = {
     components: { Textarea },
     setup: () => ({ text: 'Trauung um 14 Uhr in der Kapelle, Empfang auf der Wiese hinter dem Gutshaus.' }),
     template: `
-      <div style="display: flex; flex-wrap: wrap; gap: 20px;">
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 280px;">
+      <div style="display: flex; flex-wrap: wrap; gap: 16px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 280px;">
           <Textarea :model-value="text" />
-          <code style="font-size: 11px; color: var(--muted);">gefüllt</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">gefüllt</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 280px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 280px;">
           <Textarea model-value="" :placeholder="$t('project.notePlaceholder')" />
-          <code style="font-size: 11px; color: var(--muted);">leer</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">leer</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 280px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 280px;">
           <Textarea :model-value="text" disabled />
-          <code style="font-size: 11px; color: var(--muted);">disabled</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">disabled</code>
         </div>
-        <div style="display: flex; flex-direction: column; gap: 6px; width: 280px;">
+        <div style="display: flex; flex-direction: column; gap: 8px; width: 280px;">
           <Textarea :model-value="text" aria-invalid="true" />
-          <code style="font-size: 11px; color: var(--muted);">aria-invalid</code>
+          <code style="font-size: var(--text-small); color: var(--muted);">aria-invalid</code>
         </div>
       </div>
     `,

@@ -30,11 +30,11 @@ const totals = computed(() => {
 
 <template>
   <div>
-    <div v-if="superseded.length" class="mb-2.5 flex flex-wrap items-baseline gap-2">
+    <div v-if="superseded.length" class="mb-2 flex flex-wrap items-baseline gap-2">
       <span
         v-for="old in superseded"
         :key="old.id"
-        class="rounded-[var(--r-sm)] bg-sunk px-[11px] py-[5px] text-small leading-[1.4] text-ink-2 line-through"
+        class="rounded-[var(--r-sm)] bg-sunk px-3 py-1 text-small  text-ink-2 line-through"
       >
         {{ old.number ?? $t('quotes.draft') }} {{ formatEurosRounded(old.net) }}
       </span>
@@ -42,26 +42,26 @@ const totals = computed(() => {
 
     <div>
       <LineItems :items="top.shown" />
-      <div v-if="top.rest" class="py-2 text-small leading-[1.47] text-ink-2 border-t border-rule">
+      <div v-if="top.rest" class="py-2 text-small  text-ink-2 border-t border-rule">
         {{ $t('quotes.more', { count: top.rest }) }}
       </div>
     </div>
 
-    <div class="border-t border-line-hover pt-2.5">
+    <div class="border-t border-line-hover pt-2">
       <div
         v-for="row in totals"
         :key="row.label"
-        class="flex items-baseline gap-3.5 py-0.5"
+        class="flex items-baseline gap-4 py-1"
         :class="row.bold ? 'font-semibold' : 'text-ink-2'"
       >
-        <span class="min-w-0 flex-1 text-small leading-[1.47]">{{ row.label }}</span>
+        <span class="min-w-0 flex-1 text-small ">{{ row.label }}</span>
         <span
-          class="w-28 flex-none text-right leading-[1.47] tabular-nums"
-          :class="row.bold ? 'text-body tracking-[-0.018em]' : 'text-small'"
+          class="w-28 flex-none text-right  tabular-nums"
+          :class="row.bold ? 'text-body ' : 'text-small'"
         >{{ formatEuros(row.value) }}</span>
       </div>
     </div>
 
-    <p v-if="validUntilLabel" class="mt-[7px] text-small leading-[1.47] text-ink-2">{{ validUntilLabel }}</p>
+    <p v-if="validUntilLabel" class="mt-2 text-small  text-ink-2">{{ validUntilLabel }}</p>
   </div>
 </template>

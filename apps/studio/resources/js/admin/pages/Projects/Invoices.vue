@@ -48,7 +48,7 @@ const CHIP: Record<string, ChipTone> = { open: 'warn', partial: 'warn', overdue:
               </TableCell>
             </TableRow>
             <TableRow v-for="note in invoice.creditNotes" :key="note.id">
-              <TableCell class="whitespace-nowrap first:pl-10">
+              <TableCell class="whitespace-nowrap first:pl-8">
                 <a v-if="note.hasDocument" :href="`/rechnungen/${invoice.id}/gutschrift/${note.id}`">{{ $t('payments.creditNoteRow', { number: note.number }) }}</a>
                 <template v-else>{{ $t('payments.creditNoteRow', { number: note.number }) }}</template>
               </TableCell>

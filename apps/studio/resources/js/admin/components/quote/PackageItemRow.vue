@@ -48,29 +48,29 @@ function upload(event: Event) {
 
     <template #summary>
       <span
-        class="rounded-[10px] px-2 py-0.5 text-small leading-none font-semibold"
+        class="rounded-[10px] px-2 py-1 text-small  font-semibold"
         :class="portalStatus === 'included' ? 'bg-sunk-2 text-ink-2' : 'bg-[var(--accent-bg)] text-[var(--accent)]'"
       >{{ $t(portalLabels[portalStatus]) }}</span>
       <span class="tabular-nums">{{ formatEuros(amount) }}</span>
     </template>
 
     <div class="flex flex-col gap-4">
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('packages.itemTitle') }}</Label>
         <Input v-model="row.title" type="text" @blur="emit('change')" />
       </div>
 
-      <div class="flex min-w-0 flex-col gap-1.5">
+      <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('packages.itemDescription') }}</Label>
         <Input v-model="row.description" type="text" @blur="emit('change')" />
       </div>
 
       <div class="grid grid-cols-2 gap-4">
-        <div class="flex min-w-0 flex-col gap-1.5">
+        <div class="flex min-w-0 flex-col gap-2">
           <Label>{{ $t('packages.itemQuantity') }}</Label>
           <Input v-model.number="row.quantity" class="tabular-nums" type="number" min="1" @blur="emit('change')" />
         </div>
-        <div class="flex min-w-0 flex-col gap-1.5">
+        <div class="flex min-w-0 flex-col gap-2">
           <Label>{{ $t('packages.itemPrice') }}</Label>
           <InputGroup>
             <InputGroupInput
@@ -86,7 +86,7 @@ function upload(event: Event) {
         </div>
       </div>
 
-      <div class="flex min-w-0 max-w-[200px] flex-col gap-1.5">
+      <div class="flex min-w-0 max-w-[200px] flex-col gap-2">
         <Label>{{ $t('packages.itemVatRate') }}</Label>
         <VatRateSelect
           v-model="row.vatRate"
@@ -106,7 +106,7 @@ function upload(event: Event) {
       <!-- Q-10: das Bild liegt am Katalogeintrag, nicht am Paket. Erst nach dem
            ersten Speichern, weil ein Upload auf einer Zeile landet, die es in
            der Datenbank schon gibt. -->
-      <label v-if="row.id && packageId" class="flex w-fit cursor-pointer items-center gap-2.5">
+      <label v-if="row.id && packageId" class="flex w-fit cursor-pointer items-center gap-2">
         <img
           v-if="row.hasImage"
           class="size-10 rounded-[6px] object-cover"

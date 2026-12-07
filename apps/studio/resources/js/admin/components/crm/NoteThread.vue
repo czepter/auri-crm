@@ -92,11 +92,11 @@ function destroy(note: string) {
                 :busy="note.processing"
                 @send="send"
             />
-            <details class="mt-1.5">
+            <details class="mt-2">
                 <summary
                     class="w-fit cursor-pointer text-small text-ink-2 marker:text-ink-2"
                 >{{ $t('project.advanced') }}</summary>
-                <label class="mt-1.5 flex items-center gap-2 text-small text-ink-2">
+                <label class="mt-2 flex items-center gap-2 text-small text-ink-2">
                     {{ $t('project.noteOccurredAt') }}
                     <DatePicker v-model="note.occurred_at" size="sm" />
                 </label>
@@ -104,13 +104,13 @@ function destroy(note: string) {
 
             <p
                 v-if="note.errors.body"
-                class="mt-1.5 text-small leading-[1.45] text-destructive"
+                class="mt-2 text-small  text-destructive"
             >
                 {{ note.errors.body }}
             </p>
         </template>
 
-        <div class="mt-4 flex flex-col gap-1.5">
+        <div class="mt-4 flex flex-col gap-2">
             <CappedList
                 v-slot="{ item: entry, index }"
                 :items="visible"
@@ -119,18 +119,18 @@ function destroy(note: string) {
             >
                 <div
                     v-if="!compact && dayWithWeekday(entry.at, '') !== dayWithWeekday(visible[index - 1]?.at, '')"
-                    class="mt-4 mb-1.5 flex items-center gap-3 first:mt-0"
+                    class="mt-4 mb-2 flex items-center gap-2 first:mt-0"
                 >
                     <span class="h-px flex-1 bg-[var(--rule)]" />
                     <span
-                        class="text-small leading-none text-ink-2"
+                        class="text-small  text-ink-2"
                     >{{ dayWithWeekday(entry.at, '') }}</span>
                     <span class="h-px flex-1 bg-[var(--rule)]" />
                 </div>
 
                 <p
                     v-if="entry.system"
-                    class="px-4 py-0.5 text-center text-small leading-[1.45] text-ink-2"
+                    class="px-4 py-1 text-center text-small  text-ink-2"
                 >
                     {{ entry.body
                     }}<span v-if="entry.author && !($page.props.soloStudio && entry.author === me)"> — {{ entry.author }}</span>
@@ -138,13 +138,13 @@ function destroy(note: string) {
 
                 <div v-else-if="editing !== null && editing === entry.note">
                     <div
-                        class="flex items-end gap-2 rounded-[16px] bg-sunk-2 py-1.5 pr-1.5 pl-3.5 border-2 border-accent"
+                        class="flex items-end gap-2 rounded-[16px] bg-sunk-2 py-2 pr-2 pl-4 border-2 border-accent"
                     >
                         <Textarea
                             v-model="edit.body"
                             rows="1"
                             autofocus
-                            class="field-sizing-content max-h-40 min-h-0 resize-none rounded-none border-0 bg-transparent p-0 py-[5px] text-ui leading-[1.45] tracking-[-0.01em] hover:border-transparent focus:border-transparent"
+                            class="field-sizing-content max-h-40 min-h-0 resize-none rounded-none border-0 bg-transparent p-0 py-1 text-body   hover:border-transparent focus:border-transparent"
                             @keydown.enter.exact.prevent="save"
                             @keydown.esc="editing = null"
                         />
@@ -170,7 +170,7 @@ function destroy(note: string) {
                     </div>
                     <p
                         v-if="edit.errors.body"
-                        class="mt-1.5 text-small leading-[1.45] text-destructive"
+                        class="mt-2 text-small  text-destructive"
                     >
                         {{ edit.errors.body }}
                     </p>
@@ -178,17 +178,17 @@ function destroy(note: string) {
 
                 <div v-else-if="compact" class="py-2 border-t border-rule first:border-t-0">
                     <p class="m-0 max-w-[68ch] whitespace-pre-line">{{ entry.body }}</p>
-                    <span class="flex flex-wrap items-center gap-x-3 text-small text-ink-2">
+                    <span class="flex flex-wrap items-center gap-x-2 text-small text-ink-2">
                         {{ [entry.at ? dayWithWeekday(entry.at, '') : null, entry.author && !($page.props.soloStudio && entry.author === me) ? entry.author : null].filter(Boolean).join(" · ") }}
                         <template v-if="entry.note">
                             <button
                                 type="button"
-                                class="min-h-10 cursor-pointer border-0 bg-transparent p-0 font-medium text-ink-2 hover:text-foreground"
+                                class="min-h-10 cursor-pointer border-0 bg-transparent p-0 font-semibold text-ink-2 hover:text-foreground"
                                 @click="startEdit(entry)"
                             >{{ $t('project.noteEdit') }}</button>
                             <button
                                 type="button"
-                                class="min-h-10 cursor-pointer border-0 bg-transparent p-0 font-medium text-ink-2 hover:text-foreground"
+                                class="min-h-10 cursor-pointer border-0 bg-transparent p-0 font-semibold text-ink-2 hover:text-foreground"
                                 @click="destroy(entry.note)"
                             >{{ $t('project.noteDelete') }}</button>
                         </template>
@@ -210,28 +210,28 @@ function destroy(note: string) {
                     >
                         <span
                             v-if="entry.author !== me"
-                            class="mb-[3px] block text-small leading-none font-semibold text-ink-2"
+                            class="mb-1 block text-small  font-semibold text-ink-2"
                         >{{ entry.author }}</span>
                         <span
-                            class="block text-body leading-[1.55] whitespace-pre-wrap"
+                            class="block text-body  whitespace-pre-wrap"
                         >{{ entry.body }}</span>
                         <span
-                            class="mt-1 block text-small leading-none tabular-nums"
+                            class="mt-1 block text-small  tabular-nums"
                             :class="entry.author === me ? 'text-white/65' : 'text-ink-2'"
                         >{{ timeOf(entry.at) }}</span>
                     </div>
                     <div
                         v-if="entry.note"
-                        class="flex gap-3 px-1 opacity-0 transition-opacity duration-[120ms] group-hover:opacity-100 focus-within:opacity-100"
+                        class="flex gap-2 px-1 opacity-0 transition-opacity duration-[120ms] group-hover:opacity-100 focus-within:opacity-100"
                     >
                         <button
                             type="button"
-                            class="cursor-pointer border-0 bg-transparent p-0 text-small leading-none font-medium text-ink-2 hover:text-foreground"
+                            class="cursor-pointer border-0 bg-transparent p-0 text-small  font-semibold text-ink-2 hover:text-foreground"
                             @click="startEdit(entry)"
                         >{{ $t('project.noteEdit') }}</button>
                         <button
                             type="button"
-                            class="cursor-pointer border-0 bg-transparent p-0 text-small leading-none font-medium text-ink-2 hover:text-foreground"
+                            class="cursor-pointer border-0 bg-transparent p-0 text-small  font-semibold text-ink-2 hover:text-foreground"
                             @click="destroy(entry.note)"
                         >{{ $t('project.noteDelete') }}</button>
                     </div>

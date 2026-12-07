@@ -189,7 +189,7 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
+  <div class="flex flex-col gap-2">
     <!-- Die ganze Liste nimmt den Drop an, auch die Lücken zwischen den Zeilen. -->
     <div class="flex flex-col divide-y divide-rule" @dragover="onDragOver($event)" @drop.prevent="onDrop">
     <div
@@ -213,15 +213,15 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
           @move-up="move(at(entry), at(entry) - 1)"
           @move-down="move(at(entry), at(entry) + 1)"
         />
-        <div class="flex min-w-0 flex-1 items-center gap-3 py-4 pr-1 pl-5">
+        <div class="flex min-w-0 flex-1 items-center gap-2 py-4 pr-1 pl-4">
           <div class="min-w-0 flex-1">
-            <div class="truncate text-ui font-semibold tracking-[-0.02em]">{{ draft.timeTitle || $t('quotes.hoursCount', hours) }}</div>
-            <div class="mt-0.5 truncate text-small text-ink-2">
+            <div class="truncate text-body font-semibold ">{{ draft.timeTitle || $t('quotes.hoursCount', hours) }}</div>
+            <div class="mt-1 truncate text-small text-ink-2">
               {{ [draft.timeDescription, $t('quotes.hoursCount', hours), includedImages !== null ? $t('quotes.approxImages', { count: includedImages }) : null].filter(Boolean).join(' · ') }}
             </div>
           </div>
           <span class="flex items-center gap-2 text-small text-ink-2">
-            <span class="rounded-[10px] bg-sunk-2 px-2 py-0.5 text-small leading-none font-semibold">{{ $t('quotes.automatic') }}</span>
+            <span class="rounded-[10px] bg-sunk-2 px-2 py-1 text-small  font-semibold">{{ $t('quotes.automatic') }}</span>
             <span class="tabular-nums">{{ formatEuros(timeTotal) }}</span>
           </span>
         </div>
@@ -246,16 +246,16 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
     </div>
     </div>
 
-    <div class="flex items-baseline gap-3 pl-1">
+    <div class="flex items-baseline gap-2 pl-1">
       <div class="flex-1">
         <QuoteInsertRow :packages="packages" :catalog-items="catalogItems" @insert="insert" />
       </div>
     </div>
 
     <!-- Was neben der Summe steht, gibt der Aufrufer: die Rechnung ihren Schluss. -->
-    <div class="flex items-start gap-8 max-[640px]:flex-col max-[640px]:gap-5">
+    <div class="flex items-start gap-8 max-[640px]:flex-col max-[640px]:gap-4">
       <div v-if="$slots.default" class="min-w-0 flex-1 max-[640px]:w-full"><slot /></div>
-      <div class="ml-auto flex w-[220px] flex-none flex-col gap-1.5 pt-2">
+      <div class="ml-auto flex w-[220px] flex-none flex-col gap-2 pt-2">
         <div class="flex justify-between text-small text-ink-2">
           <span>{{ $t('quotes.subtotal') }}</span>
           <span class="tabular-nums">{{ formatEuros(quoteSubtotal) }}</span>
@@ -272,7 +272,7 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
             @update:model-value="((draft.discountHidden = $event), emit('change'))"
           />
         </div>
-        <div class="flex justify-between border-t border-rule pt-1.5 text-body font-semibold">
+        <div class="flex justify-between border-t border-rule pt-2 text-body font-semibold">
           <span>{{ $t(vatSettings.mode === 'standard' ? 'quotes.net' : 'quotes.total') }}</span>
           <span class="tabular-nums">{{ formatEuros(total) }}</span>
         </div>
@@ -282,27 +282,27 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
             <span>{{ $t('quotes.vat', { rate: formatPercent(line.rate) }) }}</span>
             <span class="tabular-nums">{{ formatEuros(line.vat) }}</span>
           </div>
-          <div class="flex justify-between border-t border-rule pt-1.5 text-body font-semibold">
+          <div class="flex justify-between border-t border-rule pt-2 text-body font-semibold">
             <span>{{ $t('quotes.total') }}</span>
             <span class="tabular-nums">{{ formatEuros(total + vat) }}</span>
           </div>
         </template>
-        <p v-else-if="vatSettings.note" class="text-small leading-[1.45] text-ink-2">{{ vatSettings.note }}</p>
+        <p v-else-if="vatSettings.note" class="text-small  text-ink-2">{{ vatSettings.note }}</p>
       </div>
     </div>
 
-    <div v-if="mode === 'choice'" class="grid grid-cols-3 gap-3 pt-2">
+    <div v-if="mode === 'choice'" class="grid grid-cols-3 gap-2 pt-2">
       <div class="rounded-[16px] bg-sunk p-4">
-        <div class="text-small leading-none font-medium text-ink-2">{{ $t('quotes.spanMin') }}</div>
-        <div class="mt-2 text-title leading-none font-semibold tracking-[-0.02em] tabular-nums">{{ formatEuros(tiles.min) }}</div>
+        <div class="text-small  font-semibold text-ink-2">{{ $t('quotes.spanMin') }}</div>
+        <div class="mt-2 text-title  font-semibold  tabular-nums">{{ formatEuros(tiles.min) }}</div>
       </div>
       <div class="rounded-[16px] bg-[var(--accent-bg)] p-4 text-[var(--accent)]">
-        <div class="text-small leading-none font-medium">{{ $t('quotes.spanPreselected') }}</div>
-        <div class="mt-2 text-title leading-none font-semibold tracking-[-0.02em] tabular-nums">{{ formatEuros(tiles.preselected) }}</div>
+        <div class="text-small  font-semibold">{{ $t('quotes.spanPreselected') }}</div>
+        <div class="mt-2 text-title  font-semibold  tabular-nums">{{ formatEuros(tiles.preselected) }}</div>
       </div>
       <div class="rounded-[16px] bg-sunk p-4">
-        <div class="text-small leading-none font-medium text-ink-2">{{ $t('quotes.spanMax') }}</div>
-        <div class="mt-2 text-title leading-none font-semibold tracking-[-0.02em] tabular-nums">{{ formatEuros(tiles.max) }}</div>
+        <div class="text-small  font-semibold text-ink-2">{{ $t('quotes.spanMax') }}</div>
+        <div class="mt-2 text-title  font-semibold  tabular-nums">{{ formatEuros(tiles.max) }}</div>
       </div>
     </div>
   </div>

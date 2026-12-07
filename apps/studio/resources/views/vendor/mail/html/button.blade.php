@@ -32,7 +32,7 @@ border="0" cellpadding="0" cellspacing="0" role="presentation" style="border-col
 align="center" bgcolor="{{ $accent ?? '#111111' }}" role="presentation" style="border:none;border-radius:6px;cursor:auto;mso-padding-alt:12px 24px;background:{{ $accent ?? '#111111' }};" valign="middle"
 >
 <a
-href="{{ $url }}" style="display:inline-block;background:{{ $accent ?? '#111111' }};color:#ffffff;font-family:Ubuntu, Helvetica, Arial, sans-serif;font-size:13px;font-weight:600;line-height:120%;margin:0;text-decoration:none;text-transform:none;padding:12px 24px;mso-padding-alt:0px;border-radius:6px;" target="_blank"
+href="{{ $url }}" style="display:inline-block;background:{{ $accent ?? '#111111' }};color:#ffffff;font-family:Ubuntu, Helvetica, Arial, sans-serif;font-size:16px;font-weight:600;line-height:24px;margin:0;text-decoration:none;text-transform:none;padding:12px 24px;mso-padding-alt:0px;border-radius:6px;" target="_blank"
 >
 {{ $slot }}
 </a>

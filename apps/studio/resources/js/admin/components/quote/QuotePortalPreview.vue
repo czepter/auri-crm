@@ -24,24 +24,24 @@ const stages = computed(() => {
   return splitStages(gross, quote.value.paymentStages)
 })
 
-const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-ui [&>td]:leading-[1.5] [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:whitespace-nowrap'
+const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:whitespace-nowrap'
 </script>
 
 <template>
-  <div data-tokens data-theme="portal" class="bg-background text-body leading-[1.6] text-foreground">
-    <PortalWrap class="py-10">
+  <div data-tokens data-theme="portal" class="bg-background text-body  text-foreground">
+    <PortalWrap class="py-8">
       <section>
-        <p class="mb-4 text-small leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">{{ projectName }}</p>
-        <h1 class="font-serif text-[clamp(32px,20px+1.6vw,44px)] leading-[var(--display-leading)] font-normal tracking-[var(--display-tracking)]">
+        <p class="mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ projectName }}</p>
+        <h1 class="font-serif text-display  font-normal ">
           {{ $t('portal.quoteTitle') }}
         </h1>
       </section>
 
-      <div v-if="quote.intro" class="mt-8 max-w-[62ch] text-body leading-[1.6] [&_p+*]:mt-3 [&_*+p]:mt-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5" v-html="quote.intro" />
+      <div v-if="quote.intro" class="mt-8 max-w-[62ch] text-body  [&_p+*]:mt-4 [&_*+p]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4" v-html="quote.intro" />
 
       <QuoteSlider
         v-if="quote.hourlyRate !== null"
-        class="mt-10"
+        class="mt-8"
         :project="{ id: 'preview', name: projectName }"
         :quote="quote"
         :can-accept="false"
@@ -50,12 +50,12 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-ui [&>td]:leading-[1.5] [&
         :showcase-count="0"
       />
 
-      <div v-else class="mt-10 max-w-[680px] border-t border-border pt-8">
+      <div v-else class="mt-8 max-w-[680px] border-t border-border pt-8">
         <table class="w-full border-collapse">
           <tr v-for="item in quote.items" :key="item.id" :class="[ROW, (item.isIncluded || (item.selectable && !item.selected)) && '[&>td]:text-muted-foreground']">
             <td>
               <template v-if="item.selectable && !item.selected">{{ $t('quotes.optional') }}: </template>{{ item.title }}
-              <div v-if="item.description" class="text-small leading-[1.45] text-muted-foreground">
+              <div v-if="item.description" class="text-small  text-muted-foreground">
                 {{ item.description }}
               </div>
             </td>
@@ -93,7 +93,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-ui [&>td]:leading-[1.5] [&
         </table>
 
         <table v-if="stages.length" class="mt-8 w-full max-w-[420px] border-collapse">
-          <caption class="pb-2 text-left text-small leading-none font-semibold tracking-[0.17em] uppercase text-muted-foreground">
+          <caption class="pb-2 text-left text-small  font-semibold  uppercase text-muted-foreground">
             {{ $t('quotes.payment') }}
           </caption>
           <tr v-for="stage in stages" :key="stage.label" :class="[ROW, '[&>td]:text-muted-foreground']">
@@ -102,7 +102,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-ui [&>td]:leading-[1.5] [&
           </tr>
         </table>
 
-        <div v-if="quote.outro" class="mt-8 max-w-[62ch] text-body leading-[1.6] [&_p+*]:mt-3 [&_*+p]:mt-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5" v-html="quote.outro" />
+        <div v-if="quote.outro" class="mt-8 max-w-[62ch] text-body  [&_p+*]:mt-4 [&_*+p]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4" v-html="quote.outro" />
 
         <p v-if="quote.validUntil" class="mt-8 text-small text-muted-foreground">
           {{ $t('quotes.validUntil') }} {{ shortDate(quote.validUntil) }}

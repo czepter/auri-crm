@@ -1212,6 +1212,7 @@
     "blocked": "Wartet auf",
     "thread": "Unterhaltung",
     "anchor": "Frist",
+    "description": "Beschreibung",
     "empty": "Nichts offen."
   },
   "payments": {
@@ -1583,6 +1584,9 @@
     "name": "Name",
     "email": "E-Mail",
     "phone": "Telefon",
+    "textSize": "Textgröße",
+    "textSizeSmall": "Klein",
+    "textSizeNormal": "Normal",
     "role": "Rolle",
     "pendingEmail": "Bestätigung offen für {email}",
     "currentPassword": "Aktuelles Passwort",

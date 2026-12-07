@@ -20,6 +20,7 @@ import { ChoiceGroup } from '@/ui/choice-group'
 import { DatePicker } from '@/ui/date-picker'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
+import { Textarea } from '@/ui/textarea'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import Page from '@/ui/page/Page.vue'
 import Empty from '@/ui/page/Empty.vue'
@@ -57,10 +58,10 @@ function count(key: 'mine' | 'all' | 'done') {
 const selectedId = ref<string | null>(null)
 const selected = computed(() => listed.value.find((task) => task.id === selectedId.value) ?? null)
 
-const form = useForm({ title: '', due_on: '' })
+const form = useForm({ title: '', description: '', due_on: '' })
 
 watch(selected, (task, previous) => {
-  if (task?.id !== previous?.id) form.defaults({ title: task?.title ?? '', due_on: task?.dueOn ?? '' }).reset()
+  if (task?.id !== previous?.id) form.defaults({ title: task?.title ?? '', description: task?.description ?? '', due_on: task?.dueOn ?? '' }).reset()
 })
 
 function save(task: App.Crm.Data.TaskRowData) {
@@ -125,7 +126,7 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
             <div
               v-for="task in shown"
               :key="task.id"
-              class="flex items-center gap-4 border-b border-rule px-5 py-3.5 last:border-b-0"
+              class="flex items-center gap-4 border-b border-rule px-4 py-4 last:border-b-0"
             >
               <Checkbox
                 :model-value="task.isDone"
@@ -134,7 +135,7 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
               />
 
               <span class="min-w-0 flex-1">
-                <button class="block max-w-full cursor-pointer truncate text-left text-ui" type="button" @click="selectedId = task.id">
+                <button class="block max-w-full cursor-pointer truncate text-left text-body" type="button" @click="selectedId = task.id">
                   {{ task.title }}
                 </button>
                 <span class="block truncate text-small text-ink-2">
@@ -186,16 +187,19 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
         </DialogHeader>
 
         <DialogBody>
-          <form id="task-edit-form" class="mb-5 grid grid-cols-2 gap-x-6 gap-y-4" @submit.prevent="save(selected)">
+          <form id="task-edit-form" class="mb-4 grid grid-cols-2 gap-x-6 gap-y-4" @submit.prevent="save(selected)">
             <Field v-slot="{ id }" wide :label="$t('project.taskTitle')" :error="form.errors.title">
               <Input :id="id" v-model="form.title" type="text" required />
+            </Field>
+            <Field v-slot="{ id }" wide :label="$t('tasks.description')" :error="form.errors.description">
+              <Textarea :id="id" v-model="form.description" rows="3" />
             </Field>
             <Field wide :label="$t('project.taskDue')" :error="form.errors.due_on">
               <DatePicker v-model="form.due_on" />
             </Field>
           </form>
 
-          <dl class="grid grid-cols-[110px_minmax(0,1fr)] gap-x-6 gap-y-3 text-ui">
+          <dl class="grid grid-cols-[110px_minmax(0,1fr)] gap-x-6 gap-y-2 text-body">
             <template v-if="selected.projectId">
               <dt class="text-ink-2">{{ $t('tasks.project') }}</dt>
               <dd><Link :href="`/auftraege/${selected.projectId}`">{{ selected.projectName }}</Link></dd>

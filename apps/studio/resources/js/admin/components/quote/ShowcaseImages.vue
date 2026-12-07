@@ -23,7 +23,7 @@ function add(files: File[]) {
     <div v-for="index in count" :key="index" class="relative">
       <img class="size-14 rounded-[6px] object-cover" :src="`${base}/${index - 1}`" alt="" />
       <button
-        class="absolute -top-1.5 -right-1.5 flex size-5 cursor-pointer items-center justify-center rounded-full bg-sunk-2 text-small leading-none"
+        class="absolute -top-1.5 -right-1.5 flex size-5 cursor-pointer items-center justify-center rounded-full bg-sunk-2 text-small "
         type="button"
         :aria-label="$t('common.remove')"
         @click="router.delete(`${base}/${index - 1}`, { preserveScroll: true })"

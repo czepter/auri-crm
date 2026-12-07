@@ -13,7 +13,7 @@ const widths = [100, 93, 97, 88, 95, 91, 97, 90]
        flow and nothing below can move when it goes. -->
   <div
     aria-hidden="true"
-    class="pointer-events-none absolute inset-y-0 right-0 left-12 z-10 max-[640px]:left-0 overflow-hidden bg-background px-6 pt-5 transition-opacity duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+    class="pointer-events-none absolute inset-y-0 right-0 left-12 z-10 max-[640px]:left-0 overflow-hidden bg-background px-6 pt-4 transition-opacity duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
     :class="visible ? 'opacity-100' : 'opacity-0'"
   >
     <div class="h-6 w-48 rounded-md bg-sunk" />

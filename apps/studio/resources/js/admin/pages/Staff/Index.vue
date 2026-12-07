@@ -120,18 +120,18 @@ function initials(name: string) {
           </Dialog>
         </PageHead>
 
-        <div class="max-w-[900px] px-6 pt-7 pb-8">
-          <section v-if="invitations.length" class="mb-7">
-            <h2 class="m-0 mb-[9px] text-small leading-none font-semibold text-ink-2">{{ $t('team.pending') }}</h2>
+        <div class="max-w-[900px] px-6 pt-6 pb-8">
+          <section v-if="invitations.length" class="mb-6">
+            <h2 class="m-0 mb-2 text-small  font-semibold text-ink-2">{{ $t('team.pending') }}</h2>
             <div
               v-for="invitation in invitations"
               :key="invitation.id"
-              class="flex items-center gap-3 py-2.5 border-t border-rule first-of-type:border-t-0"
+              class="flex items-center gap-2 py-2 border-t border-rule first-of-type:border-t-0"
             >
-              <span class="flex size-8 flex-none items-center justify-center rounded-full bg-sunk-2 text-small leading-none font-semibold text-ink-2">{{ initials(invitation.name) }}</span>
+              <span class="flex size-8 flex-none items-center justify-center rounded-full bg-sunk-2 text-small  font-semibold text-ink-2">{{ initials(invitation.name) }}</span>
               <span class="min-w-0 flex-1">
-                <span class="block text-ui leading-[1.35] font-semibold tracking-[-0.015em]">{{ invitation.name }}</span>
-                <span class="mt-px block text-small leading-[1.35] text-ink-2">{{ invitation.email }} · {{ invitation.roleLabel }}</span>
+                <span class="block text-body  font-semibold ">{{ invitation.name }}</span>
+                <span class="mt-px block text-small  text-ink-2">{{ invitation.email }} · {{ invitation.roleLabel }}</span>
               </span>
               <span class="flex-none text-small tabular-nums text-ink-2">{{ $t('team.expires', { date: invitation.expiresOn }) }}</span>
               <AlertDialog>
@@ -152,22 +152,22 @@ function initials(name: string) {
           </section>
 
           <section>
-            <h2 class="m-0 mb-[9px] text-small leading-none font-semibold text-ink-2">{{ $t('team.members') }}</h2>
+            <h2 class="m-0 mb-2 text-small  font-semibold text-ink-2">{{ $t('team.members') }}</h2>
             <div
               v-for="member in staff"
               :key="member.id"
-              class="flex items-center gap-3 py-2.5 border-t border-rule first-of-type:border-t-0"
+              class="flex items-center gap-2 py-2 border-t border-rule first-of-type:border-t-0"
             >
-              <span class="flex size-8 flex-none items-center justify-center rounded-full bg-sunk-2 text-small leading-none font-semibold text-ink-2">{{ initials(member.name) }}</span>
+              <span class="flex size-8 flex-none items-center justify-center rounded-full bg-sunk-2 text-small  font-semibold text-ink-2">{{ initials(member.name) }}</span>
               <span class="min-w-0 flex-1">
-                <span class="block text-ui leading-[1.35] font-semibold tracking-[-0.015em]">{{ member.name }}</span>
-                <span class="mt-px block text-small leading-[1.35] text-ink-2">{{ member.email }}</span>
+                <span class="block text-body  font-semibold ">{{ member.name }}</span>
+                <span class="mt-px block text-small  text-ink-2">{{ member.email }}</span>
               </span>
-              <span class="inline-flex items-center rounded-[var(--r-sm)] bg-sunk-2 px-2.5 py-1 text-small leading-none font-medium whitespace-nowrap text-ink-2">{{ member.roleLabel }}</span>
+              <span class="inline-flex items-center rounded-[var(--r-sm)] bg-sunk-2 px-2 py-1 text-small  font-semibold whitespace-nowrap text-ink-2">{{ member.roleLabel }}</span>
               <!-- An account without the second factor cannot reach anything, so
                    the list says so rather than looking complete. -->
               <span
-                class="flex-none rounded-[var(--r-sm)] px-2 py-[3px] text-small leading-[1.5] font-semibold"
+                class="flex-none rounded-[var(--r-sm)] px-2 py-1 text-small  font-semibold"
                 :class="member.mfaConfirmed ? 'bg-ok-bg text-ok' : 'bg-sunk-2 text-faint'"
               >
                 {{ member.mfaConfirmed ? $t('team.mfaOn') : $t('team.mfaPending') }}
@@ -199,9 +199,9 @@ function initials(name: string) {
             </DialogContent>
           </Dialog>
 
-          <section class="mt-7">
-            <h2 class="m-0 text-small leading-none font-semibold text-ink-2">{{ $t('team.permissions') }}</h2>
-            <Table class="mt-3 [&_td]:px-3 [&_td:first-child]:pl-0 [&_th]:px-3 [&_th:first-child]:pl-0">
+          <section class="mt-6">
+            <h2 class="m-0 text-small  font-semibold text-ink-2">{{ $t('team.permissions') }}</h2>
+            <Table class="mt-4 [&_td]:px-3 [&_td:first-child]:pl-0 [&_th]:px-3 [&_th:first-child]:pl-0">
               <thead>
                 <tr>
                   <TableHead />

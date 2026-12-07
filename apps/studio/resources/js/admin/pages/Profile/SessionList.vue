@@ -36,17 +36,17 @@ function endOthers() {
     <div
       v-for="session in sessions"
       :key="session.id"
-      class="flex items-center gap-3 py-2.5 border-t border-rule first-of-type:border-t-0"
+      class="flex items-center gap-2 py-2 border-t border-rule first-of-type:border-t-0"
     >
       <span class="min-w-0 flex-1">
-        <span class="block truncate text-ui leading-[1.35] font-semibold tracking-[-0.015em]">{{ session.count > 1 ? `${session.device} (${session.count}×)` : session.device }}</span>
-        <span class="mt-px block text-small leading-[1.35] text-ink-2">{{ [session.ip, lastActive(session.lastActiveAt)].filter(Boolean).join(' · ') }}</span>
+        <span class="block truncate text-body  font-semibold ">{{ session.count > 1 ? `${session.device} (${session.count}×)` : session.device }}</span>
+        <span class="mt-px block text-small  text-ink-2">{{ [session.ip, lastActive(session.lastActiveAt)].filter(Boolean).join(' · ') }}</span>
       </span>
       <Chip v-if="session.current" tone="success">{{ $t('profile.sessionCurrent') }}</Chip>
       <Button v-else type="button" variant="outline" tone="accent" @click="end(session)">{{ $t('profile.sessionEnd') }}</Button>
     </div>
 
-    <form v-if="hasOthers" class="mt-4 flex items-end gap-3" @submit.prevent="endOthers">
+    <form v-if="hasOthers" class="mt-4 flex items-end gap-2" @submit.prevent="endOthers">
       <Field :label="$t('profile.currentPassword')" id="sess-passwort" class="max-w-[300px]" :error="form.errors.current_password">
         <Input id="sess-passwort" v-model="form.current_password" type="password" autocomplete="current-password" />
       </Field>

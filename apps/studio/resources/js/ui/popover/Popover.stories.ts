@@ -30,7 +30,7 @@ export const Kalender: Story = {
     }),
     template: `
       <div class="relative w-[220px]" style="height: 380px;">
-        <input :class="[field, 'pr-9']" value="14.06.2026" inputmode="numeric" readonly>
+        <input :class="[field, 'pr-8']" value="14.06.2026" inputmode="numeric" readonly>
 
         <Popover v-bind="args">
           <PopoverTrigger
