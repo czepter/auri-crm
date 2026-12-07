@@ -351,22 +351,6 @@ function release(row: Stage | Field) {
         </nav>
     </template>
 
-    <template v-if="pipeline" #preview>
-      <aside class="sticky top-6 w-[352px] flex-none max-[1100px]:hidden">
-          <div class="flex flex-col gap-2 rounded-xl bg-sunk p-3">
-            <div
-              v-for="stage in stageRows.filter((one) => one.isActive)"
-              :key="stage.id"
-              class="flex min-w-[140px] flex-1 items-center gap-2 border-b-2 bg-background px-3 py-2 text-small font-semibold"
-              :style="{ borderBottomColor: stage.css }"
-            >
-              <span class="flex-1">{{ stage.name }}</span>
-              <span class="flex-none font-normal tabular-nums text-ink-2">{{ stage.count ?? 0 }}</span>
-            </div>
-          </div>
-      </aside>
-    </template>
-
         <section v-if="pipeline" class="min-w-0 flex-1">
           <h2 class="m-0 text-title  font-semibold ">
             {{ $t('stages.stagesSection', { pipeline: pipeline.label }) }}
