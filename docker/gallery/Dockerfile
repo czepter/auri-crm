@@ -18,7 +18,7 @@ WORKDIR /build
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/gallery/package.json apps/gallery/package.json
-RUN corepack enable && pnpm install --frozen-lockfile --filter @studio/gallery...
+RUN npm install -g corepack && corepack enable && pnpm install --frozen-lockfile --filter @studio/gallery...
 
 COPY apps/gallery apps/gallery
 RUN pnpm --filter @studio/gallery build
@@ -35,7 +35,7 @@ WORKDIR /app
 # against the same lockfile, without the dev dependencies.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/gallery/package.json apps/gallery/package.json
-RUN corepack enable && pnpm install --frozen-lockfile --prod --filter @studio/gallery...
+RUN npm install -g corepack && corepack enable && pnpm install --frozen-lockfile --prod --filter @studio/gallery...
 
 COPY --from=build /build/apps/gallery/dist apps/gallery/dist
 
