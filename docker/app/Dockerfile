@@ -78,7 +78,8 @@ WORKDIR /build
 # package's package.json and fails on the ones that are not in the context.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/studio/package.json apps/studio/package.json
-RUN corepack enable && pnpm install --frozen-lockfile --filter @studio/app...
+# Node 25 dropped the bundled corepack.
+RUN npm install -g corepack && corepack enable && pnpm install --frozen-lockfile --filter @studio/app...
 
 COPY apps/studio apps/studio
 # Both surface entrypoints (resources/js/{admin,portal}/main.ts) build into one
