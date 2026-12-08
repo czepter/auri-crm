@@ -602,6 +602,16 @@ subject: string | null,
 body: string,
 unknownFields: string[],
 };
+export type TimelineEntryData = {
+kind: string,
+on: string | null,
+detail: string | null,
+amount: number | null,
+count: number | null,
+href: string | null,
+next: boolean,
+id: string | null,
+};
 }
 namespace Enums {
 export type DocumentTemplateType = 'contract' | 'quote' | 'invoice' | 'credit_note' | 'mail' | 'legal';
@@ -951,11 +961,8 @@ net: number,
 vat: number,
 gross: number,
 vatRate: string,
-events: {
-kind: string,
-on: string,
-amount: number | null,
-}[],
+timeline: App.Documents.Data.TimelineEntryData[],
+undoablePaymentId: string | null,
 portalUrl: string | null,
 };
 export type InvoiceRowData = {

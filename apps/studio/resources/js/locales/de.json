@@ -504,7 +504,6 @@
     "contractRemind": "Erinnern",
     "contractReminded": "Erinnert · {date}",
     "contractDeadline": "Frist",
-    "contractVersions": "Fassungen",
     "contractState": {
       "draft": "Entwurf",
       "sent": "Gesendet",
@@ -603,16 +602,22 @@
     "vat": "USt. {rate}",
     "gross": "Gesamt",
     "quote": "Angebot",
-    "quoteOpen": "Ansehen",
-    "history": "Verlauf",
-    "event": {
-      "created": "Erstellt",
-      "sent": "Gesendet",
-      "viewed": "Geöffnet",
-      "paid": "Bezahlt",
-      "credited": "Gutschrift",
-      "cancelled": "Storniert"
-    }
+    "quoteOpen": "Ansehen"
+  },
+  "timeline": {
+    "created": "Erstellt",
+    "sent": "Gesendet",
+    "viewed": "Geöffnet | {count}× geöffnet",
+    "paid": "Bezahlt",
+    "credited": "Gutschrift",
+    "cancelled": "Storniert",
+    "reminded": "Erinnert",
+    "followedUp": "Nachgefasst",
+    "accepted": "Angenommen",
+    "signed": "Unterschrieben",
+    "version": "Fassung {count}",
+    "reminderDraft": "Zahlungserinnerung bereit",
+    "followUp": "Nachfassen"
   },
   "documentViews": {
     "title": "Öffnungen",
@@ -620,6 +625,29 @@
     "portal": "Portal",
     "network": "Netz {network}",
     "counts": "Zählt"
+  },
+  "documentLayout": {
+    "status": "Stand",
+    "history": "Verlauf"
+  },
+  "documentState": {
+    "quoteWaiting": "Wartet auf Annahme",
+    "validUntil": "gültig bis {date}",
+    "daysLeft": "heute | noch {count} Tag | noch {count} Tage",
+    "daysIn": "heute | in {count} Tag | in {count} Tagen",
+    "accepted": "Angenommen am {date}",
+    "expired": "Abgelaufen",
+    "expiredSince": "Abgelaufen seit {date}",
+    "superseded": "Ersetzt",
+    "contractDraft": "Entwurf | Entwurf · 1 Unterzeichner | Entwurf · {count} Unterzeichner",
+    "awaitingSignatures": "Wartet auf die Unterschrift | Wartet auf {open} von {total} Unterschriften",
+    "until": "bis {date}",
+    "signedOn": "Unterschrieben am {date}",
+    "dueOn": "Fällig {date}",
+    "paidOn": "Bezahlt am {date}",
+    "paidOnTime": "Pünktlich bezahlt am {date}",
+    "paidLate": "Bezahlt am {date} · 1 Tag nach Fälligkeit | Bezahlt am {date} · {count} Tage nach Fälligkeit",
+    "cancelledOn": "Storniert am {date}"
   },
   "contractWizard": {
     "open": "Schnellbau",

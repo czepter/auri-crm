@@ -20,6 +20,11 @@ const meta = {
     paymentPlan: null,
     recipientName: 'Katrin Brandt',
     views: [],
+    timeline: [
+      { kind: 'followUp', on: null, detail: null, amount: null, count: null, href: '/angebote/q-brandt/nachfassen', next: true, id: null },
+      { kind: 'sent', on: '2026-11-16T10:00:00+01:00', detail: 'per E-Mail', amount: null, count: null, href: null, next: false, id: null },
+      { kind: 'created', on: '2026-11-15T10:00:00+01:00', detail: null, amount: null, count: null, href: null, next: false, id: null },
+    ],
     vatSettings: { mode: 'exempt', rate: 0, note: null },
   },
 } satisfies Meta<typeof Show>

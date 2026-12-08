@@ -11,6 +11,7 @@ return [
     'cancelNotInvoiced' => 'Nur eine gestellte Rechnung lässt sich stornieren',
     'cancelledNotIssuable' => 'Stornierte Rate',
     'alreadyInvoiced' => 'Rate bereits gestellt',
+    'undoRefused' => 'Zahlung lässt sich nicht zurücknehmen',
     'invoiceOnePlan' => 'Raten eines Zahlungsplans wählen',
     'finalTakesNoPositions' => 'Endrechnung ohne weitere Positionen',
     'issuedBeforeLatest' => 'Frühestens :date',

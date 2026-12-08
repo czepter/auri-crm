@@ -979,6 +979,8 @@ Route::middleware('audience:staff')->group(function () {
         // never a status flipped on its own. See MarkInstallmentPaid.
         Route::post('/raten/{installment}/bezahlt', [PaymentInstallmentController::class, 'markPaid'])
             ->name('payment-installments.mark-paid');
+        Route::delete('/raten/{installment}/bezahlt', [PaymentInstallmentController::class, 'undoPaid'])
+            ->name('payment-installments.undo-paid');
 
         // M-06's "Fällig stellen" for one rate on its own invoice.
         Route::post('/raten/{installment}/rechnung', [PaymentInstallmentController::class, 'issueInvoice'])
