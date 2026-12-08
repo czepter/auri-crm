@@ -5,11 +5,14 @@ namespace App\Payments\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
+use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * T-07's staff action: mark one installment paid, with the date, method and
@@ -39,6 +42,19 @@ class PaymentInstallmentController extends Controller
             auth('staff')->user(),
             $validated['amount'] ?? null,
         );
+
+        return back();
+    }
+
+    public function undoPaid(PaymentInstallment $installment, UndoInstallmentPayment $undo): RedirectResponse
+    {
+        InvoiceController::authorizeProject($installment->case());
+
+        try {
+            $undo($installment, auth('staff')->user());
+        } catch (DomainException) {
+            throw ValidationException::withMessages(['installment' => __('payments.undoRefused')]);
+        }
 
         return back();
     }

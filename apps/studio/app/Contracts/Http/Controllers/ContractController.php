@@ -9,6 +9,7 @@ use App\Contracts\Jobs\RenderContractJob;
 use App\Contracts\Models\Contract;
 use App\Contracts\Notifications\ContractSent;
 use App\Contracts\Support\ClauseCatalog;
+use App\Contracts\Support\ContractTimeline;
 use App\Crm\Actions\DeriveCasePosition;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
@@ -79,6 +80,7 @@ class ContractController extends Controller
                 ->values()),
             'contract' => LiveUpdate::live($current === null ? null : $this->contractData($current, $case)),
             'versions' => LiveUpdate::live($versions->map(fn (Contract $c) => $this->contractData($c, $case))->values()),
+            'timeline' => LiveUpdate::live((new ContractTimeline)($versions)),
             // Only contacts who are not already on the current Fassung — the
             // add-signer select offers what can still be added, nothing else.
             'contacts' => LiveUpdate::live($case->contacts

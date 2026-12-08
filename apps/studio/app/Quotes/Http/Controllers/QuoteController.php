@@ -39,6 +39,7 @@ use App\Quotes\Models\QuotePaymentStage;
 use App\Quotes\Notifications\QuoteFollowUp;
 use App\Quotes\Notifications\QuoteSent;
 use App\Quotes\Screens\ReadQuoteWorkspace;
+use App\Quotes\Support\QuoteTimeline;
 use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
@@ -105,6 +106,7 @@ class QuoteController extends Controller
             // name itself.
             'recipientName' => LiveUpdate::live($quote->recipientContact?->name),
             'views' => LiveUpdate::live($quote->views()->latest('viewed_at')->get()->map(DocumentViewData::fromModel(...))),
+            'timeline' => LiveUpdate::live((new QuoteTimeline)($quote)),
         ]);
     }
 

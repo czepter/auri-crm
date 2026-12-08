@@ -176,3 +176,19 @@ it('numbers a second contract for the same project as the next Fassung', functio
         ->and(Contract::orderByDesc('version')->first()->state)->toBe(ContractState::Draft)
         ->and(Contract::orderByDesc('version')->first()->status)->toBe(ContractStatus::Pending);
 });
+
+it('lists Fassungen, Unterschriften and Erinnerungen as one Verlauf, neueste zuerst', function () {
+    Queue::fake();
+
+    $project = bookedContactProject();
+    $contract = draftContract($project);
+    $contract->signers()->create(['contact_id' => $project->contacts()->sole()->id, 'signed_at' => now()->subDay(), 'reminded_at' => now()->subHours(2)]);
+    $contract->markSent();
+
+    $timeline = collect($this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/auftraege/{$project->public_id}/vertrag")
+        ->assertOk()->viewData('page')['props']['timeline']);
+
+    expect($timeline->pluck('kind')->all())->toBe(['version', 'reminded', 'signed'])
+        ->and($timeline->first())->toMatchArray(['count' => 1, 'id' => $contract->public_id])
+        ->and($timeline->last()['detail'])->toBe($project->contacts()->sole()->name);
+});

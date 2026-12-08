@@ -46,3 +46,24 @@ it('fasst nur versendete Angebote nach', function () {
 
     $this->actingAs($user, 'staff')->get("/angebote/{$quote->public_id}/nachfassen")->assertNotFound();
 });
+
+it('zeigt das Nachfassen als nächsten Schritt und danach den Verlauf, neueste zuerst', function () {
+    Notification::fake();
+
+    [$user, $project] = studioWithProject();
+    $project->attachContact(Contact::factory()->create(['email' => 'kunde@example.test']), CaseContactRole::Primary);
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'created_at' => now()->subDays(6), 'sent_at' => now()->subDays(5), 'sent_channel' => 'mail']);
+
+    $kinds = fn () => collect($this->actingAs($user, 'staff')->get("/angebote/{$quote->public_id}")
+        ->assertOk()->viewData('page')['props']['timeline']);
+
+    expect($kinds()->pluck('kind')->all())->toBe(['followUp', 'sent', 'created'])
+        ->and($kinds()->first())->toMatchArray(['next' => true, 'href' => "/angebote/{$quote->public_id}/nachfassen"])
+        ->and($kinds()->firstWhere('kind', 'sent')['detail'])->toBe('per E-Mail');
+
+    $this->actingAs($user, 'staff')
+        ->post("/angebote/{$quote->public_id}/nachfassen", ['subject' => 'Ihr Angebot', 'message' => 'Hallo'])
+        ->assertRedirect();
+
+    expect($kinds()->pluck('kind')->all())->toBe(['followUp', 'followedUp', 'sent', 'created']);
+});

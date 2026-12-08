@@ -13,11 +13,13 @@ import { HoldToConfirm } from '@/ui/hold-to-confirm'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   projectId: string
   quote: App.Quotes.Data.QuoteData
   canManageQuotes: boolean
-}>()
+  primary?: boolean
+  duplicateFirst?: boolean
+}>(), { primary: true, duplicateFirst: false })
 
 const { t } = useI18n()
 const page = usePage()
@@ -151,13 +153,15 @@ function run(key: ActionKey) {
       </DialogContent>
     </Dialog>
 
+    <Button v-if="canManageQuotes && duplicateFirst" type="button" @click.stop="duplicate">{{ $t('quotes.duplicate') }}</Button>
+
     <!-- Der Splitbutton: die zuletzt genutzte der drei Aktionen vorn, die
          übrigen — plus "Versendet" im Entwurf — im Menü dahinter. -->
     <div class="flex">
       <Button
         v-if="primaryKey === 'download'"
         as="a"
-        variant="default"
+        :variant="primary ? 'default' : 'outline'"
         class="rounded-r-none"
         :href="`/angebote/${quote.id}/pdf`"
         target="_blank"
@@ -166,14 +170,15 @@ function run(key: ActionKey) {
       <Button
         v-else
         type="button"
-        variant="default"
+        :variant="primary ? 'default' : 'outline'"
         class="rounded-r-none"
         @click.stop="run(primaryKey)"
       >{{ labels[primaryKey] }}</Button>
 
       <DropdownMenu>
         <DropdownMenuTrigger
-          class="flex items-center rounded-r-[var(--r-sm)] border-l border-white/20 bg-action px-2 text-action-foreground"
+          class="flex items-center rounded-r-[var(--r-sm)] px-2"
+          :class="primary ? 'border-l border-white/20 bg-action text-action-foreground' : 'border border-line-hover bg-background text-foreground'"
           :aria-label="$t('quotes.moreActions')"
           :title="$t('quotes.moreActions')"
           @click.stop
@@ -207,7 +212,7 @@ function run(key: ActionKey) {
         <DropdownMenuItem v-if="quote.status === 'accepted'" class="min-[641px]:hidden" @select="addendum">{{ $t('quotes.addendum') }}</DropdownMenuItem>
         <DropdownMenuItem class="min-[641px]:hidden" @select="packaging = true">{{ $t('quotes.saveAsPackage') }}</DropdownMenuItem>
         <DropdownMenuItem v-if="quote.status === 'sent'" @select="markAccepted">{{ $t('quotes.markAccepted') }}</DropdownMenuItem>
-        <DropdownMenuItem @select="duplicate">{{ $t('quotes.duplicate') }}</DropdownMenuItem>
+        <DropdownMenuItem v-if="!duplicateFirst" @select="duplicate">{{ $t('quotes.duplicate') }}</DropdownMenuItem>
         <DropdownMenuItem v-if="quote.status === 'draft'" class="text-destructive" @select="deleting = true">
           {{ $t('quotes.deleteMenu') }}
         </DropdownMenuItem>

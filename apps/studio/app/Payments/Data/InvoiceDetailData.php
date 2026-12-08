@@ -2,8 +2,11 @@
 
 namespace App\Payments\Data;
 
+use App\Documents\Data\TimelineEntryData;
+use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceItem;
+use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -16,7 +19,7 @@ class InvoiceDetailData extends Data
 {
     /**
      * @param  list<array{title: string, description: ?string, quantity: int, unitPrice: int, total: int, gross: int}>  $items
-     * @param  list<array{kind: string, on: string, amount: ?int}>  $events  newest first
+     * @param  list<TimelineEntryData>  $timeline  next steps first, then newest first
      */
     public function __construct(
         public InvoiceRowData $row,
@@ -28,15 +31,17 @@ class InvoiceDetailData extends Data
         public int $vat,
         public int $gross,
         public string $vatRate,
-        public array $events,
+        public array $timeline,
+        public ?string $undoablePaymentId,
         // Wie in InvoiceSent: config('portal.url') statt route(), die
         // Portal-Route existiert im Admin-Prozess nicht.
         public ?string $portalUrl,
     ) {}
 
-    public static function fromModel(Invoice $invoice): self
+    /** @param  list<TimelineEntryData>  $reminders  what Automation knows about this invoice, which Payments may not read itself */
+    public static function fromModel(Invoice $invoice, array $reminders = []): self
     {
-        $invoice->loadMissing(['items.installment', 'installments', 'creditNotes', 'contact', 'case', 'views']);
+        $invoice->loadMissing(['items.installment', 'installments.plan', 'creditNotes', 'contact', 'case', 'views']);
 
         $figures = InvoiceFigures::forInvoice($invoice);
         $quote = $invoice->case === null ? null : Quote::query()
@@ -65,45 +70,53 @@ class InvoiceDetailData extends Data
             vat: $figures->vat,
             gross: $figures->gross,
             vatRate: $figures->ratePercentage(),
-            events: self::events($invoice),
+            timeline: self::timeline($invoice, $reminders),
+            undoablePaymentId: self::undoable($invoice),
             portalUrl: $invoice->case?->portal_visible
                 ? config('portal.url')."/projekte/{$invoice->case->public_id}/zahlungen/{$invoice->public_id}"
                 : null,
         );
     }
 
-    /** @return list<array{kind: string, on: string, amount: ?int}> */
-    private static function events(Invoice $invoice): array
+    /**
+     * @param  list<TimelineEntryData>  $reminders
+     * @return list<TimelineEntryData>
+     */
+    private static function timeline(Invoice $invoice, array $reminders): array
     {
-        $events = collect([['kind' => 'created', 'on' => $invoice->issued_at, 'amount' => null]]);
+        $entries = [TimelineEntryData::at('created', $invoice->issued_at)];
 
         if ($invoice->sent_at !== null) {
-            $events->push(['kind' => 'sent', 'on' => $invoice->sent_at, 'amount' => null]);
+            $entries[] = TimelineEntryData::at('sent', $invoice->sent_at);
         }
 
         $opened = $invoice->views->where('counts', true)->min('viewed_at');
 
         if ($opened !== null) {
-            $events->push(['kind' => 'viewed', 'on' => $opened, 'amount' => null]);
+            $entries[] = TimelineEntryData::at('viewed', $opened);
         }
 
         foreach ($invoice->installments->whereNotNull('paid_on') as $row) {
-            $events->push(['kind' => 'paid', 'on' => $row->paid_on, 'amount' => (int) $row->paid_amount]);
+            $entries[] = TimelineEntryData::at('paid', $row->paid_on, amount: (int) $row->paid_amount);
         }
 
         foreach ($invoice->creditNotes as $note) {
-            $events->push(['kind' => 'credited', 'on' => $note->issued_at, 'amount' => (int) $note->amount]);
+            $entries[] = TimelineEntryData::at('credited', $note->issued_at, amount: (int) $note->amount);
         }
 
         if ($invoice->cancelled_at !== null) {
-            $events->push(['kind' => 'cancelled', 'on' => $invoice->cancelled_at, 'amount' => null]);
+            $entries[] = TimelineEntryData::at('cancelled', $invoice->cancelled_at);
         }
 
-        return $events
-            ->sortBy('on')
-            ->reverse()
-            ->map(fn (array $event) => [...$event, 'on' => $event['on']->format('Y-m-d')])
-            ->values()
-            ->all();
+        return TimelineEntryData::newestFirst([...$entries, ...$reminders]);
+    }
+
+    /** The rate "Rückgängig" applies to: the latest payment that may still be taken back. */
+    private static function undoable(Invoice $invoice): ?string
+    {
+        return $invoice->installments
+            ->filter(fn (PaymentInstallment $row) => UndoInstallmentPayment::allowed($row))
+            ->sortByDesc('paid_on')
+            ->first()?->public_id;
     }
 }
