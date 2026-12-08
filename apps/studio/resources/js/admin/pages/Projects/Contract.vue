@@ -17,13 +17,16 @@ import { dayWithWeekday } from '@/admin/lib/dates'
 import { htmlToBlocks } from '@/admin/documents/blocks/importHtml'
 import { serialize } from '@/admin/documents/blocks/serialize'
 import type { EditorDocument, PaletteEntry } from '@/admin/documents/blocks/types'
-import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
+import DocumentLayout from '@/admin/components/document/DocumentLayout.vue'
+import DocumentTimeline from '@/admin/components/document/DocumentTimeline.vue'
+import { contractStand } from '@/admin/lib/documentState'
 
 const props = defineProps<{
   header: App.Crm.Screens.CaseHeaderData
   templates: { value: string; label: string }[]
   contract: App.Contracts.Data.ContractData | null
   versions: App.Contracts.Data.ContractData[]
+  timeline: App.Documents.Data.TimelineEntryData[]
   contacts: { value: string; label: string }[]
   palette: PaletteEntry[]
   mergeFields: { path: string; sample: string }[]
@@ -65,7 +68,7 @@ const status = computed<'draft' | 'sent' | 'signed'>(() => {
   return props.contract?.signers.length && !unsigned.value.length ? 'signed' : 'sent'
 })
 
-const statusChip = { draft: 'neutral', sent: 'warn', signed: 'success' } as const
+const stand = computed(() => contractStand({ status: status.value, signers: props.contract?.signers ?? [], signDeadlineOn: props.contract?.signDeadlineOn ?? null }, t))
 
 const editing = ref(false)
 // The editor's save is the one dark button while it is open.
@@ -120,117 +123,17 @@ function remindAll(ids = unsigned.value.map((entry) => entry.id)) {
   router.post(`/unterzeichner/${id}/erinnerung`, {}, { preserveScroll: true, onSuccess: () => rest.length && remindAll(rest) })
 }
 
-function chipTone(state: string): ChipTone {
-  return ({ valid: 'success', superseded: 'neutral' } as Record<string, ChipTone>)[state] ?? 'warn'
-}
-
 function day(value: string | null): string {
   return dayWithWeekday(value, '') ?? ''
 }
+
+const versionLinks = computed(() => new Map(props.versions.map((version) => [version.id, version.downloadUrl])))
 </script>
 
 <template>
   <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="contract">
-      <div v-if="contract" class="@container">
-      <div class="grid items-start gap-6 @[1280px]:grid-cols-[560px_minmax(0,1fr)]">
-        <div class="flex min-w-0 flex-col gap-2">
-          <section class="surface-card p-6 max-[640px]:p-4">
-            <div class="flex flex-wrap items-center gap-2">
-              <h2 class="m-0 text-body  font-semibold ">{{ $t('project.contract') }}</h2>
-              <Chip :tone="statusChip[status]">{{ $t(`project.contractState.${status}`) }}</Chip>
-              <span v-if="contract.sentAt" class="text-small text-faint">{{ $t('project.contractSentOn', { date: day(contract.sentAt) }) }}</span>
-
-              <div v-if="header.canManageContracts" class="ml-auto flex items-center gap-2">
-                <template v-if="status === 'draft'">
-                  <Button v-if="!contract.signers.length" :variant="lead" type="button" @click="pickSigners">
-                    {{ $t('project.contractSignersPick') }}
-                  </Button>
-                  <Button :variant="contract.signers.length ? lead : 'outline'" type="button" :disabled="!contract.signers.length" @click="send">
-                    {{ $t('project.contractSend') }}
-                  </Button>
-                </template>
-                <Button v-else-if="status === 'sent' && !contract.signers.length" :variant="lead" type="button" @click="pickSigners">
-                  {{ $t('project.contractSignersPick') }}
-                </Button>
-                <Button v-else-if="status === 'sent' && unsigned.length" :variant="lead" type="button" @click="remindAll()">
-                  {{ $t('project.contractRemind') }}
-                </Button>
-                <Button v-else-if="contract.downloadUrl" as="a" :variant="lead" :href="contract.downloadUrl" download>
-                  {{ $t('project.contractDownload') }}
-                </Button>
-              </div>
-            </div>
-
-            <p v-if="signed && contract.state === 'draft'" class="mt-4 mb-0 text-small  text-faint">
-              {{ $t('project.contractHoldsUntilSent', { version: signed.version }) }}
-            </p>
-
-            <h3 id="contract-signers" class="mt-6 mb-0 text-small  font-semibold text-faint">{{ $t('project.contractSigners') }}</h3>
-
-            <ul class="mt-4 flex list-none flex-col gap-2 p-0">
-              <li v-for="entry in contract.signers" :key="entry.id" class="flex items-center gap-2">
-                <div class="flex min-w-0 flex-col gap-1">
-                  <div class="flex items-baseline gap-2">
-                    <span class="text-small font-semibold">{{ entry.name }}</span>
-                    <span v-if="entry.role" class="text-small text-faint">{{ entry.role }}</span>
-                  </div>
-                  <span v-if="entry.signedAt" class="text-small text-ok">
-                    {{ $t('project.contractSigned', { date: day(entry.signedAt) }) }}
-                  </span>
-                  <span v-else-if="entry.remindedAt" class="text-small text-ink-2">
-                    {{ $t('project.contractReminded', { date: day(entry.remindedAt) }) }}
-                  </span>
-                  <span v-else class="text-small text-faint">{{ $t('project.contractSignerPending') }}</span>
-                </div>
-
-                <div v-if="header.canManageContracts && !entry.signedAt" class="ml-auto flex gap-2">
-                  <Button variant="outline" type="button" @click="remind(entry.id)">
-                    {{ $t('project.contractRemind') }}
-                  </Button>
-                  <Button variant="outline" type="button" @click="removeSigner(entry.id)">
-                    {{ $t('common.remove') }}
-                  </Button>
-                </div>
-              </li>
-            </ul>
-
-            <ul v-if="header.canManageContracts && contacts.length" class="mt-4 flex list-none flex-col gap-2 p-0">
-              <li v-for="option in contacts" :key="option.value" class="flex items-center gap-2">
-                <span class="min-w-0 text-small font-semibold">{{ option.label }}</span>
-                <Button class="ml-auto" variant="outline" type="button" @click="addSigner(option.value)">
-                  {{ $t('project.contractSignerAdd') }}
-                </Button>
-              </li>
-            </ul>
-
-            <h3 class="mt-6 mb-0 text-small  font-semibold text-faint">{{ $t('project.contractDeadline') }}</h3>
-
-            <DatePicker
-              v-if="header.canManageContracts"
-              class="mt-2"
-              :model-value="contract.signDeadlineOn ?? ''"
-              @update:model-value="setDeadline"
-            />
-            <p v-else class="mt-2 mb-0 text-small">{{ day(contract.signDeadlineOn) }}</p>
-          </section>
-
-          <section class="surface-card p-6 max-[640px]:p-4">
-            <h3 class="m-0 text-small  font-semibold text-faint">{{ $t('project.contractVersions') }}</h3>
-
-            <ul class="mt-4 flex list-none flex-col gap-2 p-0">
-              <li v-for="version in versions" :key="version.id" class="flex items-baseline gap-2">
-                <span class="text-small">{{ $t('project.contractVersionLabel', { version: version.version }) }}</span>
-                <Chip :tone="chipTone(version.state)">{{ version.stateLabel }}</Chip>
-                <span class="text-small text-faint">{{ day(version.sentAt ?? version.renderedAt) }}</span>
-                <a v-if="version.downloadUrl" class="ml-auto text-small text-ink-2 underline" :href="version.downloadUrl" download>
-                  {{ $t('project.contractDownload') }}
-                </a>
-              </li>
-            </ul>
-          </section>
-        </div>
-
+      <DocumentLayout v-if="contract" :stand="stand" :subject-title="$t('project.contractSigners')">
         <div class="flex min-w-0 flex-col gap-2">
           <div v-if="header.canManageContracts" class="flex items-center justify-end gap-2">
             <Button v-if="editing" variant="default" type="button" :disabled="saving" @click="save">
@@ -266,8 +169,93 @@ function day(value: string | null): string {
             </Select>
           </DocumentPreviewPane>
         </div>
-      </div>
-      </div>
+
+        <template #status>
+          <p v-if="signed && contract.state === 'draft'" class="m-0 mb-4 text-small  text-faint">
+            {{ $t('project.contractHoldsUntilSent', { version: signed.version }) }}
+          </p>
+
+          <div v-if="header.canManageContracts" class="flex flex-wrap items-center gap-2">
+            <template v-if="status === 'draft'">
+              <Button v-if="!contract.signers.length" :variant="lead" type="button" @click="pickSigners">
+                {{ $t('project.contractSignersPick') }}
+              </Button>
+              <Button :variant="contract.signers.length ? lead : 'outline'" type="button" :disabled="!contract.signers.length" @click="send">
+                {{ $t('project.contractSend') }}
+              </Button>
+            </template>
+            <Button v-else-if="status === 'sent' && !contract.signers.length" :variant="lead" type="button" @click="pickSigners">
+              {{ $t('project.contractSignersPick') }}
+            </Button>
+            <Button v-else-if="status === 'sent' && unsigned.length > 1" variant="outline" type="button" @click="remindAll()">
+              {{ $t('project.contractRemind') }}
+            </Button>
+            <Button v-else-if="status === 'signed' && contract.downloadUrl" as="a" :variant="lead" :href="contract.downloadUrl" download>
+              {{ $t('project.contractDownload') }}
+            </Button>
+          </div>
+        </template>
+
+        <template #subject>
+          <div id="contract-signers">
+            <ul class="m-0 flex list-none flex-col gap-2 p-0">
+              <li v-for="entry in contract.signers" :key="entry.id" class="flex items-center gap-2">
+                <div class="flex min-w-0 flex-col gap-1">
+                  <div class="flex items-baseline gap-2">
+                    <span class="text-small font-semibold">{{ entry.name }}</span>
+                    <span v-if="entry.role" class="text-small text-faint">{{ entry.role }}</span>
+                  </div>
+                  <span v-if="entry.signedAt" class="text-small text-ok">
+                    {{ $t('project.contractSigned', { date: day(entry.signedAt) }) }}
+                  </span>
+                  <span v-else-if="entry.remindedAt" class="text-small text-ink-2">
+                    {{ $t('project.contractReminded', { date: day(entry.remindedAt) }) }}
+                  </span>
+                  <span v-else class="text-small text-faint">{{ $t('project.contractSignerPending') }}</span>
+                </div>
+
+                <div v-if="header.canManageContracts && !entry.signedAt" class="ml-auto flex gap-2">
+                  <Button variant="outline" type="button" @click="remind(entry.id)">
+                    {{ $t('project.contractRemind') }}
+                  </Button>
+                  <Button variant="outline" type="button" @click="removeSigner(entry.id)">
+                    {{ $t('common.remove') }}
+                  </Button>
+                </div>
+              </li>
+            </ul>
+
+            <ul v-if="header.canManageContracts && contacts.length" class="mt-4 flex list-none flex-col gap-2 p-0">
+              <li v-for="option in contacts" :key="option.value" class="flex items-center gap-2">
+                <span class="min-w-0 text-small font-semibold">{{ option.label }}</span>
+                <Button class="ml-auto" variant="outline" type="button" @click="addSigner(option.value)">
+                  {{ $t('project.contractSignerAdd') }}
+                </Button>
+              </li>
+            </ul>
+          </div>
+
+          <h3 class="mt-6 mb-0 text-small  font-semibold text-faint">{{ $t('project.contractDeadline') }}</h3>
+
+          <DatePicker
+            v-if="header.canManageContracts"
+            class="mt-2"
+            :model-value="contract.signDeadlineOn ?? ''"
+            @update:model-value="setDeadline"
+          />
+          <p v-else class="mt-2 mb-0 text-small">{{ day(contract.signDeadlineOn) }}</p>
+        </template>
+
+        <template #history>
+          <DocumentTimeline :entries="timeline">
+            <template #default="{ entry }">
+              <a v-if="entry.id && versionLinks.get(entry.id)" class="text-small text-ink-2 underline" :href="versionLinks.get(entry.id)!" download>
+                {{ $t('project.contractDownload') }}
+              </a>
+            </template>
+          </DocumentTimeline>
+        </template>
+      </DocumentLayout>
 
       <Section v-else :title="$t('project.contract')">
         <p

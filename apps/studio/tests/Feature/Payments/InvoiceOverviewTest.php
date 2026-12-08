@@ -1,5 +1,7 @@
 <?php
 
+use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Models\AutomationRun;
 use App\Crm\Models\Contact;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
@@ -229,5 +231,32 @@ it('counts the days an invoice is overdue and opens one as a page of its own', f
         ->and($page['props']['invoice']['row']['number'])->toBe($invoice->number)
         ->and($page['props']['invoice']['items'])->toHaveCount(1)
         ->and($page['props']['invoice']['quoteId'])->not->toBeNull()
-        ->and(collect($page['props']['invoice']['events'])->pluck('kind')->all())->toBe(['sent', 'created']);
+        ->and(collect($page['props']['invoice']['timeline'])->pluck('kind')->all())->toBe(['sent', 'created']);
+});
+
+it('shows a drafted payment reminder as the next step above the sent ones', function () {
+    $installment = invoiceablePlan();
+    $invoice = app(IssueInvoice::class)($installment);
+    $invoice->forceFill(['sent_at' => now()->addHour()])->save();
+
+    $run = fn (AutomationRunStatus $status) => AutomationRun::query()->create([
+        'anchorable_type' => $installment->getMorphClass(),
+        'anchorable_id' => $installment->getKey(),
+        'idempotency_key' => fake()->uuid(),
+        'fired_at' => now(),
+        'status' => $status,
+        'subject' => 'Zahlungserinnerung',
+        'body' => 'Text',
+        'contact_ids' => [],
+    ]);
+
+    $this->travel(2)->hours();
+    $run(AutomationRunStatus::Sent);
+    $draft = $run(AutomationRunStatus::AwaitingApproval);
+
+    $timeline = collect($this->actingAs(staffMember(), 'staff')->get("/rechnungen/{$invoice->public_id}")
+        ->assertOk()->viewData('page')['props']['invoice']['timeline']);
+
+    expect($timeline->pluck('kind')->all())->toBe(['reminderDraft', 'reminded', 'sent', 'created'])
+        ->and($timeline->first())->toMatchArray(['next' => true, 'href' => "/posteingang/entwuerfe/{$draft->public_id}/senden"]);
 });

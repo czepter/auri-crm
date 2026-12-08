@@ -87,6 +87,12 @@ const meta = {
         ],
         contract: fassung,
         versions: [fassung, vorgaenger],
+        timeline: [
+            { kind: 'reminded', on: '2026-03-08T09:00:00+01:00', detail: 'Michael Rahn', amount: null, count: null, href: null, next: false, id: null },
+            { kind: 'signed', on: '2026-03-01T18:12:00+01:00', detail: 'Jana Rahn', amount: null, count: null, href: null, next: false, id: null },
+            { kind: 'version', on: '2026-02-27T09:45:00+01:00', detail: 'Gültig', amount: null, count: 2, href: null, next: false, id: 'ct-rahn-v2' },
+            { kind: 'version', on: '2026-02-20T16:00:00+01:00', detail: 'Ersetzt', amount: null, count: 1, href: null, next: false, id: 'ct-rahn-v1' },
+        ],
         contacts: [],
         palette,
         mergeFields,
@@ -109,6 +115,7 @@ export const OhneVertrag: Story = {
     args: {
         contract: null,
         versions: [],
+        timeline: [],
         contacts: people.map((person) => ({ value: person.id, label: person.name })),
     },
 }

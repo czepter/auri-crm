@@ -73,6 +73,7 @@ return [
     'package.deleted' => 'Paket gelöscht',
     'package.updated' => 'Paket geändert',
     'payment_installment.paid' => 'Rate bezahlt',
+    'payment_installment.payment_undone' => 'Zahlung zurückgenommen',
     'payment_plan.created' => 'Zahlungsplan angelegt',
     'payment_plan.settled' => 'Zahlungsplan abgeglichen',
     'payment_plan.updated' => 'Zahlungsplan geändert',

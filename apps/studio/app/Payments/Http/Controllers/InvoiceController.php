@@ -41,6 +41,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Notifications\CreditNoteSent;
 use App\Payments\Notifications\InvoiceSent;
+use App\Payments\Screens\ReadInvoiceReminders;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
@@ -120,12 +121,12 @@ class InvoiceController extends Controller
         ]);
     }
 
-    public function show(Invoice $invoice): Response
+    public function show(Invoice $invoice, ReadInvoiceReminders $reminders): Response
     {
         self::authorizeProject($invoice->case);
 
         return Inertia::render('Invoices/Show', [
-            'invoice' => LiveUpdate::live(InvoiceDetailData::fromModel($invoice)),
+            'invoice' => LiveUpdate::live(InvoiceDetailData::fromModel($invoice, $reminders($invoice))),
             'hasCreditNoteDraft' => $invoice->creditNoteDraft()->exists(),
         ]);
     }

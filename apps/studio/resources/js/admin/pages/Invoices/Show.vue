@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Link } from '@inertiajs/vue3'
+import { Link, router } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
@@ -10,7 +10,10 @@ import { Button } from '@/ui/button'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
 import InstallmentStornoDialog from '@/admin/components/payments/InstallmentStornoDialog.vue'
 import { formatEuros } from '@/lib/money'
+import DocumentLayout from '@/admin/components/document/DocumentLayout.vue'
+import DocumentTimeline from '@/admin/components/document/DocumentTimeline.vue'
 import { dayWithWeekday } from '@/admin/lib/dates'
+import { invoiceStand } from '@/admin/lib/documentState'
 
 const props = defineProps<{ invoice: App.Payments.Data.InvoiceDetailData; hasCreditNoteDraft: boolean }>()
 
@@ -26,6 +29,10 @@ const chipLabel = computed(() => row.value.status === 'overdue'
   ? t(row.value.paidAmount > 0 ? 'invoicesOverview.partial' : 'invoicesOverview.open')
   : row.value.statusLabel)
 const sendFirst = computed(() => live.value && unpaid.value && !row.value.sentOn)
+const remaining = computed(() => row.value.openInstallments.reduce((sum, installment) => sum + installment.remaining, 0))
+const stand = computed(() => invoiceStand(row.value, t))
+
+const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/bezahlt`, { preserveScroll: true })
 </script>
 
 <template>
@@ -34,9 +41,8 @@ const sendFirst = computed(() => live.value && unpaid.value && !row.value.sentOn
       <div class="min-w-0 flex-1">
         <PageHead :title="$t('invoiceDetail.title', { number: row.number })" :kicker="$t('invoicesOverview.title')" kicker-href="/rechnungen">
           <Chip :tone="CHIP[row.status]">{{ chipLabel }}</Chip>
-          <span v-if="row.overdueDays" class="text-small text-destructive">{{ $t('invoicesOverview.overdueDays', row.overdueDays) }}</span>
           <div class="ml-auto flex flex-wrap items-center gap-2">
-            <Button v-if="row.hasDocument" as="a" variant="outline" :href="`/rechnungen/${row.id}/pdf`" target="_blank">{{ $t('invoiceDetail.download') }}</Button>
+            <Button v-if="row.hasDocument" as="a" :variant="row.status === 'paid' ? 'default' : 'outline'" :href="`/rechnungen/${row.id}/pdf`" target="_blank">{{ $t('invoiceDetail.download') }}</Button>
             <Button v-if="live && unpaid" :as="Link" :variant="sendFirst ? 'default' : 'outline'" :href="`/rechnungen/${row.id}/versenden`">
               {{ $t(row.sentOn ? 'invoiceDetail.sendAgain' : 'invoicesOverview.send') }}
             </Button>
@@ -51,77 +57,91 @@ const sendFirst = computed(() => live.value && unpaid.value && !row.value.sentOn
           </div>
         </PageHead>
 
-        <div class="grid grid-cols-[minmax(0,1fr)_320px] items-start gap-8 px-6 pt-6 max-[900px]:grid-cols-1">
-          <section class="surface-card p-8 max-[640px]:p-4">
-            <div class="flex items-start justify-between gap-6">
-              <div>
-                <div class="text-small text-ink-2">{{ $t('invoiceDetail.recipient') }}</div>
-                <div class="font-semibold">{{ invoice.recipient }}</div>
-                <Link v-if="row.projectId" class="text-small text-ink-2" :href="`/auftraege/${row.projectId}`">{{ row.projectName }}</Link>
+        <div class="px-6 pt-6">
+          <DocumentLayout :stand="stand" :subject-title="$t('quotes.payment')">
+            <section class="surface-card p-8 max-[640px]:p-4">
+              <div class="flex items-start justify-between gap-6">
+                <div>
+                  <div class="text-small text-ink-2">{{ $t('invoiceDetail.recipient') }}</div>
+                  <div class="font-semibold">{{ invoice.recipient }}</div>
+                  <Link v-if="row.projectId" class="text-small text-ink-2" :href="`/auftraege/${row.projectId}`">{{ row.projectName }}</Link>
+                </div>
+                <div class="text-right text-small text-ink-2">
+                  <div class="text-title font-semibold text-foreground">{{ row.number }}</div>
+                  <div>{{ dayWithWeekday(row.issuedOn) }}</div>
+                  <div v-if="row.dueOn">{{ $t('invoicesOverview.dueOn') }} {{ dayWithWeekday(row.dueOn) }}</div>
+                </div>
               </div>
-              <div class="text-right text-small text-ink-2">
-                <div class="text-title font-semibold text-foreground">{{ row.number }}</div>
-                <div>{{ dayWithWeekday(row.issuedOn) }}</div>
-                <div v-if="row.dueOn">{{ $t('invoicesOverview.dueOn') }} {{ dayWithWeekday(row.dueOn) }}</div>
+
+              <table class="mt-8 w-full border-collapse text-left">
+                <thead>
+                  <tr class="border-b border-foreground text-small text-ink-2">
+                    <th class="pb-2 font-semibold">{{ $t('invoiceDetail.description') }}</th>
+                    <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.quantity') }}</th>
+                    <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.unitPrice') }}</th>
+                    <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.net') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(item, index) in invoice.items" :key="index" class="border-b border-border align-top">
+                    <td class="py-2">
+                      {{ item.title }}
+                      <span v-if="item.description" class="block text-small text-ink-2">{{ item.description }}</span>
+                    </td>
+                    <td class="py-2 text-right tabular-nums">{{ item.quantity }}</td>
+                    <td class="py-2 text-right tabular-nums">{{ formatEuros(item.unitPrice) }}</td>
+                    <td class="py-2 text-right font-semibold tabular-nums">{{ formatEuros(item.total) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <dl class="mt-6 ml-auto grid w-[320px] max-w-full grid-cols-[1fr_auto] gap-x-6 gap-y-2 tabular-nums max-[640px]:w-full">
+                <dt class="text-ink-2">{{ $t('invoiceDetail.net') }}</dt>
+                <dd class="m-0 text-right text-ink-2">{{ formatEuros(invoice.net) }}</dd>
+                <dt class="text-ink-2">{{ $t('invoiceDetail.vat', { rate: invoice.vatRate }) }}</dt>
+                <dd class="m-0 text-right text-ink-2">{{ formatEuros(invoice.vat) }}</dd>
+                <dt class="mt-2 border-t border-foreground pt-3 text-title font-semibold">{{ $t('invoiceDetail.gross') }}</dt>
+                <dd class="m-0 mt-2 border-t border-foreground pt-3 text-right text-title font-semibold">{{ formatEuros(invoice.gross) }}</dd>
+              </dl>
+            </section>
+
+            <template v-if="invoice.undoablePaymentId" #status>
+              <Button variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
+            </template>
+
+            <template #subject>
+              <dl class="m-0 grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 tabular-nums">
+                <dt class="text-ink-2">{{ $t('invoiceDetail.gross') }}</dt>
+                <dd class="m-0 text-right font-semibold">{{ formatEuros(invoice.gross) }}</dd>
+                <template v-if="row.paidAmount > 0">
+                  <dt class="text-ink-2">{{ $t('invoicesOverview.paid') }}</dt>
+                  <dd class="m-0 text-right">{{ formatEuros(row.paidAmount) }}</dd>
+                </template>
+                <template v-if="row.credited > 0">
+                  <dt class="text-ink-2">{{ $t('invoicesOverview.credits') }}</dt>
+                  <dd class="m-0 text-right">−{{ formatEuros(row.credited) }}</dd>
+                </template>
+                <template v-if="live && remaining > 0">
+                  <dt class="text-ink-2">{{ $t('invoicesOverview.open') }}</dt>
+                  <dd class="m-0 text-right font-semibold">{{ formatEuros(remaining) }}</dd>
+                </template>
+              </dl>
+
+              <div v-if="invoice.quoteId" class="mt-4 flex items-baseline justify-between gap-4">
+                <span class="text-ink-2">{{ $t('invoiceDetail.quote') }}</span>
+                <Link class="font-semibold" :href="`/angebote/${invoice.quoteId}`">{{ invoice.quoteNumber ?? $t('invoiceDetail.quoteOpen') }}</Link>
               </div>
-            </div>
 
-            <table class="mt-8 w-full border-collapse text-left">
-              <thead>
-                <tr class="border-b border-foreground text-small text-ink-2">
-                  <th class="pb-2 font-semibold">{{ $t('invoiceDetail.description') }}</th>
-                  <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.quantity') }}</th>
-                  <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.unitPrice') }}</th>
-                  <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.net') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(item, index) in invoice.items" :key="index" class="border-b border-border align-top">
-                  <td class="py-2">
-                    {{ item.title }}
-                    <span v-if="item.description" class="block text-small text-ink-2">{{ item.description }}</span>
-                  </td>
-                  <td class="py-2 text-right tabular-nums">{{ item.quantity }}</td>
-                  <td class="py-2 text-right tabular-nums">{{ formatEuros(item.unitPrice) }}</td>
-                  <td class="py-2 text-right font-semibold tabular-nums">{{ formatEuros(item.total) }}</td>
-                </tr>
-              </tbody>
-            </table>
+              <div v-if="live && (row.paidAmount === 0 || row.paidAmount > row.credited)" class="mt-4 flex flex-wrap gap-2">
+                <InstallmentStornoDialog v-if="row.paidAmount === 0" :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
+                <Button v-if="row.paidAmount > row.credited" :as="Link" variant="outline" :href="`/rechnungen/${row.id}/gutschrift/neu`">{{ $t(hasCreditNoteDraft ? 'payments.creditNoteDraft' : 'payments.creditNote') }}</Button>
+              </div>
+            </template>
 
-            <dl class="mt-6 ml-auto grid w-[320px] max-w-full grid-cols-[1fr_auto] gap-x-6 gap-y-2 tabular-nums max-[640px]:w-full">
-              <dt class="text-ink-2">{{ $t('invoiceDetail.net') }}</dt>
-              <dd class="m-0 text-right text-ink-2">{{ formatEuros(invoice.net) }}</dd>
-              <dt class="text-ink-2">{{ $t('invoiceDetail.vat', { rate: invoice.vatRate }) }}</dt>
-              <dd class="m-0 text-right text-ink-2">{{ formatEuros(invoice.vat) }}</dd>
-              <dt class="mt-2 border-t border-foreground pt-3 text-title font-semibold">{{ $t('invoiceDetail.gross') }}</dt>
-              <dd class="m-0 mt-2 border-t border-foreground pt-3 text-right text-title font-semibold">{{ formatEuros(invoice.gross) }}</dd>
-            </dl>
-          </section>
-
-          <aside class="flex flex-col gap-6">
-            <section v-if="invoice.quoteId">
-              <h2 class="m-0 mb-2 text-small font-semibold text-ink-2">{{ $t('invoiceDetail.quote') }}</h2>
-              <Link class="font-semibold" :href="`/angebote/${invoice.quoteId}`">{{ invoice.quoteNumber ?? $t('invoiceDetail.quoteOpen') }}</Link>
-            </section>
-
-            <section>
-              <h2 class="m-0 mb-2 text-small font-semibold text-ink-2">{{ $t('invoiceDetail.history') }}</h2>
-              <ol class="m-0 flex list-none flex-col gap-4 p-0">
-                <li v-for="(event, index) in invoice.events" :key="index">
-                  <div class="font-semibold">
-                    {{ $t(`invoiceDetail.event.${event.kind}`) }}
-                    <span v-if="event.amount" class="tabular-nums">{{ formatEuros(event.amount) }}</span>
-                  </div>
-                  <div class="text-small text-ink-2">{{ dayWithWeekday(event.on) }}</div>
-                </li>
-              </ol>
-            </section>
-
-            <section v-if="live && (row.paidAmount === 0 || row.paidAmount > row.credited)" class="flex flex-wrap gap-2">
-              <InstallmentStornoDialog v-if="row.paidAmount === 0" :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
-              <Button v-if="row.paidAmount > row.credited" :as="Link" variant="outline" :href="`/rechnungen/${row.id}/gutschrift/neu`">{{ $t(hasCreditNoteDraft ? 'payments.creditNoteDraft' : 'payments.creditNote') }}</Button>
-            </section>
-          </aside>
+            <template #history>
+              <DocumentTimeline :entries="invoice.timeline" />
+            </template>
+          </DocumentLayout>
         </div>
       </div>
     </Page>
