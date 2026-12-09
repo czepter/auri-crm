@@ -8395,8 +8395,7 @@
                                                             "type": [
                                                                 "integer",
                                                                 "null"
-                                                            ],
-                                                            "minimum": 0
+                                                            ]
                                                         },
                                                         "discount_type": {
                                                             "type": [
@@ -8723,8 +8722,7 @@
                                                             "type": [
                                                                 "integer",
                                                                 "null"
-                                                            ],
-                                                            "minimum": 0
+                                                            ]
                                                         },
                                                         "discount_type": {
                                                             "type": [
@@ -11904,8 +11902,7 @@
                                     "type": [
                                         "integer",
                                         "null"
-                                    ],
-                                    "minimum": 0
+                                    ]
                                 },
                                 "discount_type": {
                                     "type": [
