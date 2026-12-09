@@ -296,8 +296,10 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
  * Sätzen kann eine Zeile hier um einen Cent vom PDF abweichen.
  */
 function hideDiscount(items: App.Quotes.Data.QuoteItemData[], net: number) {
-  const charged = items.filter((item) => item.netTotal > 0 && (!item.selectable || item.selected))
-  const amounts = spread(charged.map((item) => item.netTotal), net)
+  const isCharged = (item: App.Quotes.Data.QuoteItemData) => !item.selectable || item.selected
+  const charged = items.filter((item) => item.netTotal > 0 && isCharged(item))
+  const deductions = items.filter((item) => item.netTotal < 0 && isCharged(item)).reduce((sum, item) => sum + item.netTotal, 0)
+  const amounts = spread(charged.map((item) => item.netTotal), net - deductions)
 
   charged.forEach((item, index) => {
     Object.assign(item, { discountType: null, discountValue: null, discountAmount: 0, lineTotal: amounts[index], netTotal: amounts[index] })

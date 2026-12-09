@@ -272,9 +272,13 @@ class Quote extends Model
         $rate = (int) $this->vat_rate;
         $nets = collect(VatLines::fromItems($this->items, $rate, (int) $this->net))->pluck('net', 'rate');
         $items = $this->items->map(fn (QuoteItem $item) => clone $item);
+        // Eine Verrechnung bleibt, wie sie ist; der Rabatt verteilt sich nur auf die Zeilen darueber.
+        $deductions = $items->filter(fn (QuoteItem $item) => $item->isCharged() && $item->discountedLineTotal() < 0)
+            ->groupBy(fn (QuoteItem $item) => $item->vat_rate ?? $rate)
+            ->map(fn ($group) => $group->sum(fn (QuoteItem $item) => $item->discountedLineTotal()));
 
         foreach ($items->filter(fn (QuoteItem $item) => $item->isCharged() && $item->discountedLineTotal() > 0)->groupBy(fn (QuoteItem $item) => $item->vat_rate ?? $rate) as $key => $group) {
-            $amounts = DiscountCalculator::spread($group->map(fn (QuoteItem $item) => $item->discountedLineTotal())->all(), $nets[$key] ?? 0);
+            $amounts = DiscountCalculator::spread($group->map(fn (QuoteItem $item) => $item->discountedLineTotal())->all(), ($nets[$key] ?? 0) - ($deductions[$key] ?? 0));
 
             foreach ($group as $index => $item) {
                 $item->unit_price = intdiv($amounts[$index], $item->quantity);

@@ -12,6 +12,11 @@ export type QuoteSpanRow = QuoteLineInput & { selectable: boolean }
  * server-side — this module is pure and stays independent of that encoding.
  */
 export function applyDiscount(amount: number, discount: { type: 'percentage' | 'amount' | null; value: number | null }): number {
+  // Eine Verrechnung ist eine negative Zeile; Rabatt greift nur auf Positives, wie DiscountCalculator::resolve().
+  if (amount <= 0) {
+    return amount
+  }
+
   if (discount.type === 'percentage' && discount.value !== null) {
     return Math.max(0, amount - Math.round((amount * discount.value) / 100))
   }
@@ -20,7 +25,7 @@ export function applyDiscount(amount: number, discount: { type: 'percentage' | '
     return Math.max(0, amount - discount.value)
   }
 
-  return Math.max(0, amount)
+  return amount
 }
 
 /** Server-side encoding (basis points / cents) into applyDiscount's plain percent. */
