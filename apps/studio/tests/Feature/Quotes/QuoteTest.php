@@ -300,6 +300,27 @@ it('replaces a draft quote\'s items wholesale on update, recalculates the total,
     expect(AuditLog::where('event', 'quote.updated')->where('subject', $quote->public_id)->exists())->toBeTrue();
 });
 
+it('nets a deduction line against the quote and refuses a negative total', function () {
+    $user = quoteOwner();
+    $quote = Quote::factory()->create();
+    $items = [
+        ['title' => 'Begleitung Standesamt', 'quantity' => 1, 'unit_price' => 59000],
+        ['title' => 'Verrechnung Anzahlung', 'quantity' => 1, 'unit_price' => -29500],
+    ];
+
+    $this->actingAs($user, 'staff')->patch("/angebote/{$quote->public_id}", ['pricing_mode' => 'classic', 'items' => $items])
+        ->assertSessionHasNoErrors();
+
+    expect($quote->fresh()->net)->toBe(29500);
+
+    $items[1]['unit_price'] = -60000;
+
+    $this->patch("/angebote/{$quote->public_id}", ['pricing_mode' => 'classic', 'items' => $items])
+        ->assertSessionHasErrors('items');
+
+    expect($quote->fresh()->net)->toBe(29500);
+});
+
 // --- The screen: included lines render without a price, and stay out of the total ---
 
 it('renders a project\'s quotes with included lines carrying no price, and excludes them from the total', function () {

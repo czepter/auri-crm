@@ -5,7 +5,10 @@ namespace App\Quotes\Actions;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Quotes\Enums\PricingMode;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteItem;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The draft editor's save, shared by the board (App\Quotes\Http\Controllers\
@@ -39,7 +42,7 @@ class UpdateQuote
             'items.*.title' => ['required', 'string', 'max:255'],
             'items.*.description' => ['nullable', 'string', 'max:2000'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
-            'items.*.unit_price' => ['nullable', 'integer', 'min:0'],
+            'items.*.unit_price' => ['nullable', 'integer'],
             'items.*.discount_type' => ['nullable', 'in:percentage,amount', 'required_with:items.*.discount_value'],
             'items.*.discount_value' => ['nullable', 'integer', 'min:1', 'required_with:items.*.discount_type'],
             // #412: Basispunkte, leer = der Satz des Angebots. 0 waere ein
@@ -117,6 +120,20 @@ class UpdateQuote
                 'images_per_hour' => $validated['images_per_hour'] ?? null,
                 'hours' => $validated['hours'] ?? null,
             ];
+
+        // Verrechnungen sind negative Zeilen; quotes_net_check wuerde einen negativen Endbetrag als 500 ablehnen.
+        $items = collect($validated['items'] ?? [])->map(function (array $item) {
+            $line = new QuoteItem(Arr::only($item, ['quantity', 'unit_price', 'discount_type', 'discount_value', 'selectable', 'selected']));
+            $line->discount_amount = $line->resolveDiscountAmount();
+
+            return $line;
+        });
+
+        $time = ($slider['hours'] ?? $slider['min_hours'] ?? 0) * ($slider['hourly_rate'] ?? 0);
+
+        if (Quote::computeTotals($items, null, null)['net'] + $time < 0) {
+            throw ValidationException::withMessages(['items' => __('quotes.negativeNet')]);
+        }
 
         $quote->update([
             'valid_until' => $validated['valid_until'] ?? null,

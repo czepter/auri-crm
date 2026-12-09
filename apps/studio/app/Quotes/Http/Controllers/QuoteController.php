@@ -586,7 +586,7 @@ class QuoteController extends Controller
             'items.*.title' => ['nullable', 'string', 'max:255'],
             'items.*.description' => ['nullable', 'string', 'max:2000'],
             'items.*.quantity' => ['nullable', 'integer', 'min:1'],
-            'items.*.unit_price' => ['nullable', 'integer', 'min:0'],
+            'items.*.unit_price' => ['nullable', 'integer'],
             'items.*.discount_type' => ['nullable', 'in:percentage,amount'],
             'items.*.discount_value' => ['nullable', 'integer', 'min:1'],
             'items.*.vat_rate' => ['nullable', 'integer', 'min:1', 'max:10000'],
