@@ -306,7 +306,7 @@ services:
   # (docker/app/mercure.caddy). Locally the surfaces run `artisan serve`,
   # which carries none, so it stands alone.
   mercure:
-    image: dunglas/mercure:v1.1.6
+    image: dunglas/mercure:v1.1.8
     environment:
       SERVER_NAME: ":80"
       MERCURE_TRUSTED_ISSUERS: https://auri-crm.de
@@ -323,7 +323,7 @@ services:
       - "127.0.0.1:${MERCURE_PORT:-3001}:80"
 
   mercure-portal:
-    image: dunglas/mercure:v1.1.6
+    image: dunglas/mercure:v1.1.8
     environment:
       SERVER_NAME: ":80"
       MERCURE_TRUSTED_ISSUERS: https://auri-crm.de
@@ -434,7 +434,7 @@ services:
   # has no "create this bucket on boot" env var of its own. aws-cli rather than
   # mc: MinIO pulled its images from Docker Hub and quay.io.
   rustfs-init:
-    image: amazon/aws-cli:2.42.3
+    image: amazon/aws-cli:2.43.4
     environment:
       AWS_ACCESS_KEY_ID: studio
       AWS_SECRET_ACCESS_KEY: studio-media-secret
