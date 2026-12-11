@@ -10,9 +10,9 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@astrojs/node": "^11.1.14",
+    "@astrojs/node": "^11.1.15",
     "@sentry/node": "^10.69.0",
-    "astro": "^7.4.13"
+    "astro": "^7.4.14"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
