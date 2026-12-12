@@ -92,9 +92,7 @@ class PaymentPlanData extends Data
             settledOn: $case->paymentPlan?->settled_at?->format('Y-m-d'),
             installments: $rows->map(fn (PaymentInstallment $row) => PaymentInstallmentData::fromModel(
                 $row,
-                $row->title ?? ($row->payment_plan_id !== null
-                    ? self::labelForInstallment($row)
-                    : ($row->invoice?->items->first()?->title ?? (string) $row->invoice?->number)),
+                self::labelForInstallment($row),
             ))->all(),
         );
     }
@@ -108,6 +106,10 @@ class PaymentPlanData extends Data
     {
         if ($installment->title !== null) {
             return $installment->title;
+        }
+
+        if ($installment->payment_plan_id === null) {
+            return $installment->invoice?->items->first()?->title ?? (string) $installment->invoice?->number;
         }
 
         $siblings = $installment->plan->installments()

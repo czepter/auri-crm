@@ -508,6 +508,18 @@ it('answers 404 on every import route for an own invoice', function () {
     expect(Invoice::count())->toBe(1);
 });
 
+it('marks the rate of an import paid and does not invoice it', function () {
+    Storage::fake('s3');
+    $invoice = importInvoice();
+    $rate = $invoice->installments()->sole();
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+
+    $this->post("/raten/{$rate->public_id}/bezahlt", ['paid_on' => '2019-07-02', 'method' => 'transfer'])->assertRedirect();
+    $this->post("/raten/{$rate->public_id}/rechnung")->assertNotFound();
+
+    expect($rate->fresh()->paid_amount)->toBe($invoice->amount());
+});
+
 it('refuses a contributor and treats another tenant as absent', function () {
     Storage::fake('s3');
     $invoice = importInvoice();

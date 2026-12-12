@@ -182,3 +182,14 @@ it('keeps a staff token to the projects it may manage and hides the id of an inv
     expect($conflict->json())->not->toHaveKey('id');
     $this->withHeader('Idempotency-Key', 'ii-28')->postJson('/api/invoices/import', importJson($contact))->assertStatus(409)->assertJsonMissingPath('id');
 });
+
+it('marks the rate of an import paid and refuses to invoice it', function () {
+    $contact = Contact::factory()->create();
+    $this->withHeader('Idempotency-Key', 'ii-30')->postJson('/api/invoices/import', importJson($contact, ['due_on' => '2019-07-05']))->assertCreated();
+    $rate = Invoice::sole()->installments()->sole();
+
+    $this->withHeader('Idempotency-Key', 'ii-31')->postJson("/api/payment-installments/{$rate->public_id}/paid", ['paid_on' => '2019-07-02', 'method' => 'transfer'])
+        ->assertOk()->assertJsonPath('data.status', 'paid')->assertJsonPath('data.paidAmount', 119_000);
+
+    $this->withHeader('Idempotency-Key', 'ii-32')->postJson("/api/payment-installments/{$rate->public_id}/invoice")->assertUnprocessable();
+});
