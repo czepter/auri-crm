@@ -64,7 +64,7 @@ final class GalleryDownloadGate
     {
         $invoice = self::invoiceToPay($gallery);
 
-        return $invoice === null
+        return $invoice === null || $invoice->isImported()
             ? null
             : rtrim((string) config('portal.url'), '/')."/projekte/{$gallery->case->public_id}/zahlungen/{$invoice->public_id}";
     }

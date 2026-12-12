@@ -389,7 +389,8 @@ it('keeps an import out of the gallery gate unless the gallery names it', functi
     $gallery->update(['download_invoice_id' => $import->id]);
 
     expect(GalleryDownloadGate::allows($gallery->fresh()))->toBeFalse()
-        ->and(GalleryDownloadGate::invoiceToPay($gallery->fresh())->is($import))->toBeTrue();
+        ->and(GalleryDownloadGate::invoiceToPay($gallery->fresh())->is($import))->toBeTrue()
+        ->and(GalleryDownloadGate::payUrl($gallery->fresh()))->toBeNull();
 });
 
 it('books an own credit note on an import with an own number and the import VAT', function () {
