@@ -95,7 +95,9 @@ class PackStudioExport
         $rows = [];
         foreach (Invoice::query()->with(['installments', 'items', 'contact'])->orderBy('number')->get() as $invoice) {
             $rows[] = $this->row($invoice->number, $invoice->issued_at, InvoiceFigures::forInvoice($invoice)->gross, $invoice->contact?->name);
-            $this->pdf($zip, 'rechnungen', 'rechnung', $invoice->number, $invoice->issued_at, $this->stored($invoice->pdf_path));
+            $invoice->isImported()
+                ? $this->original($zip, $invoice)
+                : $this->pdf($zip, 'rechnungen', 'rechnung', $invoice->number, $invoice->issued_at, $this->stored($invoice->pdf_path));
         }
         $zip->addFile('rechnungen/rechnungen.csv', StudioRecords::csv(self::DOCUMENT_COLUMNS, $rows));
 
@@ -121,10 +123,10 @@ class PackStudioExport
 
             foreach (LegacyDocument::query()->where('type', $type)->with('contact')->orderBy('issued_on')->orderBy('id')->get() as $document) {
                 $rows[] = [
-                    $document->number,
+                    StudioRecords::cell($document->number),
                     $document->issued_on->format('d.m.Y'),
                     $document->amount === null ? null : StudioRecords::euro($document->amount),
-                    $document->contact?->name,
+                    StudioRecords::cell($document->contact?->name),
                     $document->file_name,
                 ];
 
@@ -143,7 +145,17 @@ class PackStudioExport
     /** @return list<string|null> */
     private function row(string $number, CarbonInterface $date, int $minorUnits, ?string $contact): array
     {
-        return [$number, $date->format('d.m.Y'), StudioRecords::euro($minorUnits), $contact];
+        return [StudioRecords::cell($number), $date->format('d.m.Y'), StudioRecords::euro($minorUnits), StudioRecords::cell($contact)];
+    }
+
+    private function original(ZipStream $zip, Invoice $invoice): void
+    {
+        $bytes = $this->stored($invoice->file_path);
+
+        if ($bytes !== null) {
+            $name = preg_replace('/[^\w.-]+/u', '-', $invoice->number).'-'.$invoice->public_id.'.'.pathinfo($invoice->file_path, PATHINFO_EXTENSION);
+            $zip->addFile("rechnungen/{$invoice->issued_at->year}/rechnung-{$name}", $bytes);
+        }
     }
 
     private function pdf(ZipStream $zip, string $folder, string $prefix, string $number, CarbonInterface $date, ?string $bytes): void

@@ -1,8 +1,10 @@
 <?php
 
+use App\Crm\Models\Contact;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Enums\StaffRole;
+use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\RenderInvoicePdf;
@@ -36,11 +38,11 @@ it('exports one line per issued invoice of the year, with a BOM and the header r
         ->and($lines)->toHaveCount(2)
         ->and(str_getcsv(ltrim($lines[0], "\u{FEFF}"), ';'))->toBe([
             'Nummer', 'Datum', 'Kunde', 'Projekt', 'Netto', 'Steuersatz', 'Steuer',
-            'Brutto', 'bezahlt am', 'Status', 'Gutschriften',
+            'Brutto', 'bezahlt am', 'Status', 'Gutschriften', 'Importiert',
         ])
         ->and(str_getcsv($lines[1], ';'))->toBe([
             $issued->number, '04.05.2026', 'Lena Meier', 'Hochzeit Meier & Kowalski',
-            '630,25', '19 %', '119,75', '750,00', '', 'Offen', '',
+            '630,25', '19 %', '119,75', '750,00', '', 'Offen', '', '',
         ]);
 });
 
@@ -174,4 +176,14 @@ it('renders an invoice stored before the merge data was split unchanged', functi
 
     expect($html)->toContain('RE-2024-0042', 'Frieda Alt', 'Altweg 7', '07743 Jena', 'Altes Paket', 'RE-2024-0041', '1.190,00 €', 'DE02120300000000202051', 'BYLADEM1001', '99/888/77777')
         ->and($html)->not->toContain($invoice->number);
+});
+
+it('marks an import and defuses a number that Excel would read as a formula', function () {
+    $contact = Contact::factory()->create(['name' => '@SUM(A1)']);
+    app(ImportInvoice::class)(['number' => '=1+1', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900], $contact, null, null);
+
+    $csv = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/einstellungen/rechnungen/export?jahr=2019')->assertOk()->streamedContent();
+    $row = str_getcsv(explode("\n", trim($csv))[1], ';');
+
+    expect($row[0])->toBe("'=1+1")->and($row[2])->toBe("'@SUM(A1)")->and($row[4])->toBe('1000,00')->and($row[11])->toBe('ja');
 });

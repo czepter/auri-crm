@@ -5,6 +5,7 @@ namespace App\Reporting\Support;
 use App\Crm\Enums\ProjectType;
 use App\Crm\Models\ClientCase;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Enums\QuoteStatus;
@@ -45,7 +46,7 @@ class CashFlowForecast
         return [
             'overdue' => self::overdue($start, $type),
             'projects' => self::projectsBehind($type, fn ($query) => $query
-                ->where('payment_installments.status', '!=', PaymentInstallmentStatus::Paid)
+                ->whereIn('payment_installments.status', PaymentInstallmentStatus::open())
                 ->where('payment_installments.due_on', '<=', $end)),
             'quotes' => self::openQuotes($type)
                 ->where('status', QuoteStatus::Sent)
@@ -82,7 +83,7 @@ class CashFlowForecast
     private static function overdue(CarbonInterface $start, ?ProjectType $type): int
     {
         return (int) self::installments($type)
-            ->where('status', '!=', PaymentInstallmentStatus::Paid)
+            ->whereIn('status', PaymentInstallmentStatus::open())
             ->where('due_on', '<', $start)
             ->sum('amount');
     }
@@ -96,12 +97,11 @@ class CashFlowForecast
         $query = PaymentInstallment::query();
 
         if ($type !== null) {
-            $query->whereIn(
-                'payment_plan_id',
-                PaymentPlan::query()
-                    ->select('payment_plans.id')
-                    ->whereIn('payment_plans.case_id', ClientCase::query()->select('id')->where('type', $type->value)),
-            );
+            $projects = ClientCase::query()->select('id')->where('type', $type->value);
+
+            $query->where(fn (Builder $rate) => $rate
+                ->whereIn('payment_plan_id', PaymentPlan::query()->select('payment_plans.id')->whereIn('payment_plans.case_id', $projects))
+                ->orWhereIn('invoice_id', Invoice::query()->select('invoices.id')->whereIn('invoices.case_id', $projects)));
         }
 
         return $query;
@@ -123,7 +123,7 @@ class CashFlowForecast
 
                 // Expected: unpaid installments falling due in the month.
                 'due' => (int) self::installments($type)
-                    ->where('status', '!=', PaymentInstallmentStatus::Paid)
+                    ->whereIn('status', PaymentInstallmentStatus::open())
                     ->whereBetween('due_on', [$monthStart, $monthEnd])
                     ->sum('amount'),
 

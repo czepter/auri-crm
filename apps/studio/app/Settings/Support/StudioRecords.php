@@ -40,7 +40,7 @@ class StudioRecords
     public function contactRows(): Collection
     {
         return $this->contactQuery()->get()
-            ->map(fn (Contact $contact) => [$contact->name, $contact->email, $contact->phone, $contact->street, $contact->postcode, $contact->city]);
+            ->map(fn (Contact $contact) => [self::cell($contact->name), $contact->email, $contact->phone, $contact->street, $contact->postcode, $contact->city]);
     }
 
     /** @return Collection<int, array<int, string|null>> */
@@ -50,7 +50,7 @@ class StudioRecords
             ->with(['primaryShoot', 'lead', 'shoots', 'contacts', 'latestQuote'])
             ->get()
             ->map(fn (ClientCase $project) => CaseRowData::fromCase($project, $this->position))
-            ->map(fn (CaseRowData $row) => [$row->name, $row->date, $row->venue, $row->position, $row->contact]);
+            ->map(fn (CaseRowData $row) => [self::cell($row->name), $row->date, $row->venue, $row->position, self::cell($row->contact)]);
     }
 
     /**
@@ -73,6 +73,12 @@ class StudioRecords
         fclose($out);
 
         return $csv;
+    }
+
+    /** A cell Excel would read as a formula gets a leading apostrophe; imported numbers and names are foreign text. */
+    public static function cell(?string $text): ?string
+    {
+        return $text !== null && preg_match('/^[=+\-@\t\r]/', $text) === 1 ? "'{$text}" : $text;
     }
 
     /** No thousands separator: a grouped number is a second thing for Excel to parse. */

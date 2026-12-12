@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Models\Contact;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
@@ -10,6 +11,7 @@ use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\Asset;
 use App\Models\AuditLog;
 use App\Notifications\Models\InAppNotification;
+use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueCreditNote;
 use App\Privacy\Actions\PackStudioExport;
 use App\Privacy\Actions\RequestStudioExport;
@@ -131,6 +133,22 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
         ->and($export->path)->toBe("exports/{$export->tenant_id}/{$export->public_id}.zip")
         ->and($export->expires_at->isFuture())->toBeTrue()
         ->and(InAppNotification::query()->where('type', StudioExportReady::class)->where('notifiable_id', $owner->id)->sole()->data['url'])->toBe('/einstellungen/export');
+});
+
+it('packs the original of an imported invoice beside an own number and defuses formula cells', function () {
+    $owner = staffMember(StaffRole::Admin);
+    $import = app(ImportInvoice::class)(
+        ['number' => '=1+1', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        Contact::factory()->create(),
+        null,
+        legacyPdf(),
+    );
+
+    $export = app(RequestStudioExport::class)(StudioExportKind::Daten, null, $owner);
+    $zip = openedExport(packedExport($export));
+
+    expect($zip->getFromName("rechnungen/2019/rechnung--1-1-{$import->public_id}.pdf"))->not->toBeFalse()
+        ->and($zip->getFromName('rechnungen/rechnungen.csv'))->toContain("'=1+1;21.06.2019;1190,00");
 });
 
 it('packs the originals of one gallery with their numbers', function () {

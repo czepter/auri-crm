@@ -25,7 +25,7 @@ class InvoiceExportController extends Controller
 
     private const COLUMNS = [
         'Nummer', 'Datum', 'Kunde', 'Projekt', 'Netto', 'Steuersatz', 'Steuer',
-        'Brutto', 'bezahlt am', 'Status', 'Gutschriften',
+        'Brutto', 'bezahlt am', 'Status', 'Gutschriften', 'Importiert',
     ];
 
     public function __invoke(Request $request): StreamedResponse
@@ -63,10 +63,10 @@ class InvoiceExportController extends Controller
         $credited = $invoice->creditedAmount();
 
         return [
-            $invoice->number,
+            StudioRecords::cell($invoice->number),
             $invoice->issued_at->format('d.m.Y'),
-            $invoice->contact?->name ?? '',
-            $invoice->case?->name ?? '',
+            StudioRecords::cell($invoice->contact?->name) ?? '',
+            StudioRecords::cell($invoice->case?->name) ?? '',
             StudioRecords::euro($figures->net),
             $figures->ratePercentage(),
             StudioRecords::euro($figures->vat),
@@ -74,6 +74,7 @@ class InvoiceExportController extends Controller
             $invoice->isPaid() ? $invoice->installments->max('paid_on')->format('d.m.Y') : '',
             __("payments.invoiceStatus.{$invoice->status()}"),
             $credited === 0 ? '' : StudioRecords::euro($credited),
+            $invoice->isImported() ? 'ja' : '',
         ];
     }
 }
