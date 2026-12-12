@@ -6,12 +6,14 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Documents\Concerns\HasOriginalFile;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Models\DocumentView;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Quotes\Enums\DiscountType;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,10 +27,16 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  *
  * The status is derived from those installments rather than stored, so a
  * payment booked on a rate can never leave the invoice saying otherwise.
+ *
+ * An invoice a previous system issued has imported_at set: its VAT is frozen
+ * in tax_lines, its original file in the file columns, and nothing about it
+ * is drawn from the number range or sent to anyone. None of those columns is
+ * fillable; ImportInvoice and AttachOriginalFile write them.
  */
 class Invoice extends Model
 {
     use BelongsToTenant;
+    use HasOriginalFile;
     use HasPublicId;
 
     protected $fillable = [
@@ -43,6 +51,8 @@ class Invoice extends Model
             'issued_at' => 'immutable_datetime',
             'sent_at' => 'immutable_datetime',
             'cancelled_at' => 'immutable_datetime',
+            'imported_at' => 'immutable_datetime',
+            'tax_lines' => 'array',
             'cancellation_kind' => CancellationKind::class,
             'discount_type' => DiscountType::class,
         ];
@@ -87,6 +97,21 @@ class Invoice extends Model
     public function template(): BelongsTo
     {
         return $this->belongsTo(DocumentTemplate::class, 'template_id');
+    }
+
+    public function isImported(): bool
+    {
+        return $this->imported_at !== null;
+    }
+
+    public function scopeOwn(Builder $query): void
+    {
+        $query->whereNull('imported_at');
+    }
+
+    public function scopeImported(Builder $query): void
+    {
+        $query->whereNotNull('imported_at');
     }
 
     public function isCancelled(): bool

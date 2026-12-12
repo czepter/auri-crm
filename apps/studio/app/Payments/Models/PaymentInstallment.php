@@ -123,6 +123,13 @@ class PaymentInstallment extends Model
             ->onLivePlan();
     }
 
+    /** Not a rate of an imported invoice: nothing outward-facing reads those. */
+    public function scopeOwn(Builder $query): void
+    {
+        $query->where(fn (Builder $rate) => $rate->whereNull('invoice_id')
+            ->orWhereDoesntHave('invoice', fn (Builder $invoice) => $invoice->whereNotNull('imported_at')));
+    }
+
     /**
      * #418: not on a plan that has been settled. Here rather than in each
      * caller, so the overdue scan and both reminder ladders inherit it from
