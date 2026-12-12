@@ -9,6 +9,7 @@ use App\Documents\Actions\DeleteLegacyDocument;
 use App\Documents\Actions\StoreLegacyDocument;
 use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Models\LegacyDocument;
+use App\Documents\Support\OriginalDownload;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Payments\Http\Controllers\InvoiceController;
@@ -17,7 +18,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -130,14 +130,7 @@ class LegacyDocumentController extends Controller
     {
         self::authorizeDocument($legacyDocument, $section);
 
-        abort_unless($legacyDocument->hasFile(), 404);
-
-        return Storage::disk('s3')->download($legacyDocument->file_path, $legacyDocument->file_name, [
-            'Content-Type' => $legacyDocument->file_mime,
-            'X-Content-Type-Options' => 'nosniff',
-            'Content-Security-Policy' => "default-src 'none'; sandbox",
-            'Cache-Control' => 'private, no-store',
-        ]);
+        return OriginalDownload::response($legacyDocument);
     }
 
     public function destroy(Request $request, string $section, LegacyDocument $legacyDocument, DeleteLegacyDocument $delete): RedirectResponse

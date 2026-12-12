@@ -66,6 +66,7 @@ use App\Media\Http\Controllers\MultipartUploadController;
 use App\Media\Http\Controllers\UploadPrecheckController;
 use App\Payments\Http\Controllers\InvoiceController;
 use App\Payments\Http\Controllers\InvoiceExportController;
+use App\Payments\Http\Controllers\InvoiceImportController;
 use App\Payments\Http\Controllers\PaymentInstallmentController;
 use App\Payments\Http\Controllers\PaymentPlanController;
 use App\Privacy\Http\Controllers\ContactDsgvoController;
@@ -1006,6 +1007,12 @@ Route::middleware('audience:staff')->group(function () {
         Route::get('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'showDraft'])->name('invoice-drafts.show');
         Route::put('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'updateDraft'])->name('invoice-drafts.update');
         Route::delete('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'destroyDraft'])->name('invoice-drafts.destroy');
+        Route::get('/rechnungen/hochladen', [InvoiceImportController::class, 'create'])->name('invoices.import.create');
+        Route::post('/rechnungen/hochladen', [InvoiceImportController::class, 'store'])->name('invoices.import.store');
+        Route::get('/rechnungen/{invoice}/bearbeiten', [InvoiceImportController::class, 'edit'])->name('invoices.import.edit');
+        Route::put('/rechnungen/{invoice}/hochgeladen', [InvoiceImportController::class, 'update'])->name('invoices.import.update');
+        Route::delete('/rechnungen/{invoice}/hochgeladen', [InvoiceImportController::class, 'destroy'])->name('invoices.import.destroy');
+        Route::post('/rechnungen/{invoice}/datei', [InvoiceImportController::class, 'file'])->name('invoices.import.file');
         Route::get('/rechnungen/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
         Route::get('/rechnungen/{invoice}/pdf', [InvoiceController::class, 'download'])->name('invoices.download');
 

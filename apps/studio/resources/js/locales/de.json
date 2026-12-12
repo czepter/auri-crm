@@ -566,6 +566,22 @@
     "upload": "Datei hochladen",
     "download": "Datei laden"
   },
+  "invoiceImport": {
+    "title": "Rechnung hochladen",
+    "editTitle": "Rechnung {number}",
+    "number": "Rechnungsnummer",
+    "total": "Gesamtbetrag",
+    "items": "Positionen",
+    "gross": "Betrag brutto",
+    "rate": "Steuersatz",
+    "noVat": "Ohne USt.",
+    "vat": "USt.",
+    "totalOnInvoice": "Gesamtbetrag laut Rechnung",
+    "paid": "Bezahlt",
+    "partial": "Teilweise bezahlt",
+    "open": "Offen",
+    "addPayment": "Zahlung"
+  },
   "invoicesOverview": {
     "title": "Rechnungen",
     "create": "Neue Rechnung",

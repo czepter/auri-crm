@@ -7,7 +7,9 @@ use App\Automation\Enums\AutomationOffsetDirection;
 use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
+use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryDownloadGate;
 use App\Models\AuditLog;
@@ -37,8 +39,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
@@ -400,4 +404,136 @@ it('books an own credit note on an import with an own number and the import VAT'
         ->and(InvoiceFigures::forInvoice($invoice->fresh())->share(10_700)->vat)->toBe(700)
         ->and(InvoiceDetailData::fromModel($invoice->fresh())->taxLines)->toEqual([['rate' => 700, 'net' => 100_000, 'vat' => 7_000]])
         ->and(InvoiceDetailData::fromModel($invoice->fresh())->portalUrl)->toBeNull();
+});
+
+/** @return array<string, mixed> */
+function importBody(Contact $contact, array $override = []): array
+{
+    return ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900, 'contact_id' => $contact->public_id, 'file' => legacyPdf('Müller "Juni".pdf'), ...$override];
+}
+
+it('imports through the form, shows the detail page and gives the original back byte for byte', function () {
+    Storage::fake('s3');
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create();
+    $file = legacyPdf('Müller "Juni".pdf');
+
+    $this->actingAs($admin, 'staff')->post('/rechnungen/hochladen', importBody($contact, ['file' => $file, 'paid_on' => '2019-07-02']))->assertRedirect();
+
+    $invoice = Invoice::sole();
+    expect($invoice->isImported())->toBeTrue()
+        ->and($invoice->status())->toBe('paid')
+        ->and($invoice->issued_at->utc()->format('Y-m-d H:i'))->toBe('2019-06-21 12:00');
+
+    $this->get("/rechnungen/{$invoice->public_id}")->assertOk();
+
+    $download = $this->get("/rechnungen/{$invoice->public_id}/pdf")->assertOk();
+    expect($download->streamedContent())->toBe(file_get_contents($file->getRealPath()))
+        ->and($download->headers->get('Content-Disposition'))->toStartWith('attachment')->toContain('M')
+        ->and($download->headers->get('Content-Type'))->toBe('application/pdf')
+        ->and($download->headers->get('X-Content-Type-Options'))->toBe('nosniff')
+        ->and($download->headers->get('Content-Security-Policy'))->toBe("default-src 'none'; sandbox")
+        ->and($download->headers->get('Cache-Control'))->toContain('no-store');
+});
+
+it('requires a file, turns the number clash into a field error and ignores keys it did not ask for', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $contact = Contact::factory()->create();
+
+    $this->post('/rechnungen/hochladen', importBody($contact, ['file' => null]))->assertSessionHasErrors('file');
+
+    $this->post('/rechnungen/hochladen', importBody($contact, ['imported_at' => null, 'tenant_id' => 'x', 'pdf_path' => 'x', 'template_id' => 1, 'file_path' => 'x']))->assertRedirect();
+    $invoice = Invoice::sole();
+    expect($invoice->isImported())->toBeTrue()->and($invoice->pdf_path)->toBeNull()->and($invoice->template_id)->toBeNull()->and($invoice->file_path)->not->toBe('x');
+
+    $this->post('/rechnungen/hochladen', importBody($contact, ['total' => 50_000, 'file' => legacyPdf('b.pdf', 'b')]))->assertSessionHasErrors('number');
+    expect(Invoice::count())->toBe(1);
+});
+
+it('edits an import, replaces the file and removes the old object', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $contact = Contact::factory()->create();
+    $invoice = importInvoice(['paid_on' => '2019-07-02'], $contact, legacyPdf());
+    $old = $invoice->file_path;
+
+    $this->get("/rechnungen/{$invoice->public_id}/bearbeiten")->assertOk();
+
+    $this->post("/rechnungen/{$invoice->public_id}/hochgeladen", importBody($contact, ['_method' => 'put', 'number' => '2019-0115', 'file' => legacyPdf('neu.pdf', 'b')]))->assertRedirect("/rechnungen/{$invoice->public_id}");
+
+    $invoice->refresh();
+    expect($invoice->number)->toBe('2019-0115')->and($invoice->file_name)->toBe('neu.pdf')->and($invoice->file_path)->not->toBe($old);
+    Storage::disk('s3')->assertMissing($old);
+    Storage::disk('s3')->assertExists($invoice->file_path);
+});
+
+it('needs the authority over the old and the new project of an edit', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $contact = Contact::factory()->create();
+    $old = ClientCase::factory()->create();
+    $new = ClientCase::factory()->create();
+    $invoice = app(ImportInvoice::class)(importData(), $contact, $old, null);
+    $move = [...importBody($contact, ['case_id' => $new->public_id]), 'file' => null];
+
+    $deny = fn (ClientCase $project) => Gate::before(fn ($user, $ability, $arguments) => $ability === 'managePaymentPlan' && ($arguments[0] ?? null)?->is($project) ? false : null);
+
+    $deny($new);
+    $this->put("/rechnungen/{$invoice->public_id}/hochgeladen", $move)->assertForbidden();
+    expect($invoice->fresh()->case_id)->toBe($old->id);
+});
+
+it('needs the authority over the old project to touch an import at all', function () {
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $old = ClientCase::factory()->create();
+    $invoice = app(ImportInvoice::class)(importData(), Contact::factory()->create(), $old, null);
+
+    Gate::before(fn ($user, $ability, $arguments) => $ability === 'managePaymentPlan' && ($arguments[0] ?? null)?->is($old) ? false : null);
+
+    $this->delete("/rechnungen/{$invoice->public_id}/hochgeladen")->assertForbidden();
+    $this->get("/rechnungen/{$invoice->public_id}/pdf")->assertForbidden();
+    expect(Invoice::count())->toBe(1);
+});
+
+it('answers 404 on every import route for an own invoice', function () {
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $own = bareInvoice(['number' => 'R-1', 'imported_at' => null, 'tax_lines' => null]);
+    $id = $own->public_id;
+
+    $this->get("/rechnungen/{$id}/bearbeiten")->assertNotFound();
+    $this->put("/rechnungen/{$id}/hochgeladen", importBody(Contact::factory()->create()))->assertNotFound();
+    $this->delete("/rechnungen/{$id}/hochgeladen")->assertNotFound();
+    $this->post("/rechnungen/{$id}/datei", ['file' => legacyPdf()])->assertNotFound();
+    expect(Invoice::count())->toBe(1);
+});
+
+it('refuses a contributor and treats another tenant as absent', function () {
+    Storage::fake('s3');
+    $invoice = importInvoice();
+
+    $this->actingAs(staffMember(StaffRole::Contributor), 'staff');
+    $this->get('/rechnungen/hochladen')->assertForbidden();
+    $this->post('/rechnungen/hochladen', importBody($invoice->contact))->assertForbidden();
+    $this->delete("/rechnungen/{$invoice->public_id}/hochgeladen")->assertForbidden();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    DB::table('invoices')->update(['tenant_id' => (string) Str::uuid()]);
+    $this->get("/rechnungen/{$invoice->public_id}/bearbeiten")->assertNotFound();
+    $this->get("/rechnungen/{$invoice->public_id}/pdf")->assertNotFound();
+    $this->delete("/rechnungen/{$invoice->public_id}/hochgeladen")->assertNotFound();
+});
+
+it('deletes through the form and refuses while a credit note exists', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $invoice = importInvoice(['paid_on' => '2019-07-02'], null, legacyPdf());
+
+    app(IssueCreditNote::class)($invoice, 1_000, 'Nachlass');
+    $this->delete("/rechnungen/{$invoice->public_id}/hochgeladen")->assertSessionHasErrors('invoice');
+    expect(Invoice::count())->toBe(1);
+
+    DB::table('credit_notes')->delete();
+    $this->delete("/rechnungen/{$invoice->public_id}/hochgeladen")->assertRedirect('/rechnungen');
+    expect(Invoice::count())->toBe(0);
 });

@@ -153,13 +153,33 @@ class ContactController extends Controller
                 ->with(['installments', 'creditNotes', 'contact', 'case', 'views'])
                 ->orderBy('issued_at')
                 ->get()
-                ->filter(fn (Invoice $invoice) => in_array($invoice->status(), ['open', 'partial', 'overdue'], true)
-                    && ($invoice->case === null
-                        ? $viewer->can(Capability::ManageContracts->value)
-                        : $viewer->can('managePaymentPlan', $invoice->case)))
+                ->filter(fn (Invoice $invoice) => in_array($invoice->status(), ['open', 'partial', 'overdue'], true) && $this->mayBill($invoice, $viewer))
                 ->map(InvoiceRowData::fromModel(...))
                 ->values()
         );
+    }
+
+    /** What this person was invoiced by the previous system, for the staff who may see payments on that invoice's project. */
+    private function importedInvoices(Contact $contact, User $viewer)
+    {
+        return InvoiceRowData::collect(
+            Invoice::query()
+                ->imported()
+                ->where('contact_id', $contact->id)
+                ->with(['installments', 'creditNotes', 'contact', 'case', 'views'])
+                ->orderByDesc('issued_at')
+                ->get()
+                ->filter(fn (Invoice $invoice) => $this->mayBill($invoice, $viewer))
+                ->map(InvoiceRowData::fromModel(...))
+                ->values()
+        );
+    }
+
+    private function mayBill(Invoice $invoice, User $viewer): bool
+    {
+        return $invoice->case === null
+            ? $viewer->can(Capability::ManageContracts->value)
+            : $viewer->can('managePaymentPlan', $invoice->case);
     }
 
     /** Open work on this person's projects, or on the person directly. */
@@ -252,6 +272,7 @@ class ContactController extends Controller
             'uploads' => LiveUpdate::live($user->can(Capability::ManageContracts->value)
                 ? LegacyDocumentData::visibleTo(LegacyDocument::query()->where('contact_id', $contact->id), $user)
                 : null),
+            'imports' => LiveUpdate::live($user->can(Capability::ManageContracts->value) ? $this->importedInvoices($contact, $user) : null),
             'openInvoices' => LiveUpdate::live($this->openInvoices($contact, $user)),
             'openTasks' => LiveUpdate::live($this->openTasks($contact, $user)),
             'nextShoot' => LiveUpdate::live($this->nextShoot($contact, $user)),

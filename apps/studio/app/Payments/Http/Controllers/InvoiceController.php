@@ -17,6 +17,7 @@ use App\Documents\Data\MailTemplateData;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldVocabulary;
+use App\Documents\Support\OriginalDownload;
 use App\Documents\Support\StarterTemplateCatalog;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
@@ -531,6 +532,10 @@ class InvoiceController extends Controller
     public function download(Invoice $invoice): StreamedResponse
     {
         self::authorizeProject($invoice->case);
+
+        if ($invoice->isImported()) {
+            return OriginalDownload::response($invoice);
+        }
 
         abort_if($invoice->pdf_path === null, 404);
 
