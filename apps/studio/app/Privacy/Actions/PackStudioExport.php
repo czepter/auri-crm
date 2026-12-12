@@ -2,6 +2,7 @@
 
 namespace App\Privacy\Actions;
 
+use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
@@ -115,25 +116,32 @@ class PackStudioExport
         }
         $zip->addFile('angebote/angebote.csv', StudioRecords::csv(self::DOCUMENT_COLUMNS, $rows));
 
-        $rows = [];
-        foreach (LegacyDocument::query()->with('contact')->orderBy('issued_on')->orderBy('id')->get() as $document) {
-            $rows[] = [
-                $document->type->label(),
-                $document->number,
-                $document->issued_on->format('d.m.Y'),
-                $document->amount === null ? null : StudioRecords::euro($document->amount),
-                $document->contact?->name,
-                $document->file_name,
-            ];
+        $archived = LegacyDocument::query()->with('contact')->orderBy('issued_on')->orderBy('id')->get()
+            ->groupBy(fn (LegacyDocument $document) => $document->type === LegacyDocumentType::CreditNote ? 'gutschriften' : $document->type->section());
 
-            $bytes = $this->stored($document->file_path);
+        foreach ($archived as $folder => $documents) {
+            $rows = [];
 
-            if ($bytes !== null) {
-                $name = $document->type->value.'-'.preg_replace('/[^\w.-]+/u', '-', $document->number ?? 'ohne-nummer').'-'.$document->public_id.'.'.pathinfo($document->file_path, PATHINFO_EXTENSION);
-                $zip->addFile("altdokumente/{$document->issued_on->year}/{$name}", $bytes);
+            foreach ($documents as $document) {
+                $rows[] = [
+                    $document->type->label(),
+                    $document->number,
+                    $document->issued_on->format('d.m.Y'),
+                    $document->amount === null ? null : StudioRecords::euro($document->amount),
+                    $document->contact?->name,
+                    $document->file_name,
+                ];
+
+                $bytes = $this->stored($document->file_path);
+
+                if ($bytes !== null) {
+                    $name = Str::lower($document->type->label()).'-'.preg_replace('/[^\w.-]+/u', '-', $document->number ?? 'ohne-nummer').'-'.$document->public_id.'.'.pathinfo($document->file_path, PATHINFO_EXTENSION);
+                    $zip->addFile("{$folder}/archiv/{$document->issued_on->year}/{$name}", $bytes);
+                }
             }
+
+            $zip->addFile("{$folder}/archiv/archiv.csv", StudioRecords::csv(['Typ', 'Nummer', 'Datum', 'Betrag', 'Kontakt', 'Datei'], $rows));
         }
-        $zip->addFile('altdokumente/altdokumente.csv', StudioRecords::csv(['Typ', 'Nummer', 'Datum', 'Betrag', 'Kontakt', 'Datei'], $rows));
     }
 
     /** @return list<string|null> */

@@ -95,9 +95,6 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     $year = $invoice->issued_at->year;
 
     expect($names)->toBe([
-        "altdokumente/2019/invoice-2019-0114-{$archived[0]->public_id}.pdf",
-        "altdokumente/2019/invoice-2019-0114-{$archived[1]->public_id}.pdf",
-        'altdokumente/altdokumente.csv',
         'angebote/'.now()->year.'/angebot-AN-2026-7.pdf',
         'angebote/angebote.csv',
         'gutschriften/'.$note->issued_at->year.'/gutschrift-'.$note->number.'.pdf',
@@ -106,11 +103,13 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
         'nachrichten.json',
         'projekte.csv',
         "rechnungen/{$year}/rechnung-{$invoice->number}.pdf",
+        ...collect($archived)->map(fn ($document) => "rechnungen/archiv/2019/rechnung-2019-0114-{$document->public_id}.pdf")->sort()->values()->all(),
+        'rechnungen/archiv/archiv.csv',
         'rechnungen/rechnungen.csv',
     ])
         ->and($zip->getFromName("rechnungen/{$year}/rechnung-{$invoice->number}.pdf"))->toBe('%PDF-invoice')
-        ->and($zip->getFromName("altdokumente/2019/invoice-2019-0114-{$archived[1]->public_id}.pdf"))->toBe('%PDF-b')
-        ->and($zip->getFromName('altdokumente/altdokumente.csv'))->toContain('Rechnung;2019-0114;21.06.2019;1850,00')
+        ->and($zip->getFromName("rechnungen/archiv/2019/rechnung-2019-0114-{$archived[1]->public_id}.pdf"))->toBe('%PDF-b')
+        ->and($zip->getFromName('rechnungen/archiv/archiv.csv'))->toContain('Rechnung;2019-0114;21.06.2019;1850,00')
         ->and($zip->getFromName('kontakte.csv'))->toContain($project->contacts()->first()->name)
         ->and($zip->getFromName('projekte.csv'))->toContain($project->name)
         ->and($zip->getFromName('angebote/angebote.csv'))->toContain('AN-2026-7;')->toContain('1190,00');

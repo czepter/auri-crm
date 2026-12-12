@@ -523,20 +523,20 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 
 // upload link and the signed upload take no `idempotent`: a replay would hand
 // back an expired URL, and the upload is single-use by its own lock.
 Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value])->group(function () {
-    Route::get('/legacy-documents', [LegacyDocumentController::class, 'index'])->name('api.legacy-documents.index');
-    Route::get('/legacy-documents/{legacyDocument:public_id}', [LegacyDocumentController::class, 'show'])->name('api.legacy-documents.show');
-    Route::post('/legacy-documents/{legacyDocument:public_id}/upload-link', [LegacyDocumentController::class, 'uploadLink'])->name('api.legacy-documents.upload-link');
+    Route::get('/documents/archive', [LegacyDocumentController::class, 'index'])->name('api.legacy-documents.index');
+    Route::get('/documents/archive/{legacyDocument:public_id}', [LegacyDocumentController::class, 'show'])->name('api.legacy-documents.show');
+    Route::post('/documents/archive/{legacyDocument:public_id}/upload-link', [LegacyDocumentController::class, 'uploadLink'])->name('api.legacy-documents.upload-link');
 });
 
 Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 'idempotent'])->group(function () {
-    Route::post('/legacy-documents', [LegacyDocumentController::class, 'store'])->name('api.legacy-documents.store');
-    Route::post('/legacy-documents/{legacyDocument:public_id}/file', [LegacyDocumentController::class, 'storeFile'])->name('api.legacy-documents.file.store');
-    Route::delete('/legacy-documents/{legacyDocument:public_id}', [LegacyDocumentController::class, 'destroy'])->name('api.legacy-documents.destroy');
+    Route::post('/documents/archive', [LegacyDocumentController::class, 'store'])->name('api.legacy-documents.store');
+    Route::post('/documents/archive/{legacyDocument:public_id}/file', [LegacyDocumentController::class, 'storeFile'])->name('api.legacy-documents.file.store');
+    Route::delete('/documents/archive/{legacyDocument:public_id}', [LegacyDocumentController::class, 'destroy'])->name('api.legacy-documents.destroy');
 });
 
 // The signature is the credential, and it opens one document's upload only.
 Route::middleware(['signed:relative', 'throttle:legacy-document-uploads'])
-    ->post('/legacy-document-uploads/{legacyDocument:public_id}', [LegacyDocumentController::class, 'storeFile'])
+    ->post('/documents/archive/{legacyDocument:public_id}/upload', [LegacyDocumentController::class, 'storeFile'])
     ->name('api.legacy-document-uploads.store');
 
 // #405: the token surface over what GalleryIndexController, GalleryRecord

@@ -19,7 +19,7 @@ final class StudioExportTables
         'gallery_sets' => 'Galerie-Archiv',
         'invoice_items' => 'rechnungen/',
         'invoices' => 'rechnungen/',
-        'legacy_documents' => 'altdokumente/',
+        'legacy_documents' => '*/archiv/',
         'leads' => 'projekte.csv',
         'messages' => 'nachrichten.json',
         'payment_installments' => 'rechnungen/',

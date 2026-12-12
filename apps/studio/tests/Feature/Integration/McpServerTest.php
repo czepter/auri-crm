@@ -424,27 +424,27 @@ it('updates a task through the update_task tool', function () {
     expect($task->fresh())->title->toBe('Alt')->due_on->toBeNull();
 });
 
-it('files a legacy document over MCP, takes its file at the signed url and lists it', function () {
+it('files an archived document over MCP, takes its file at the signed url and lists it', function () {
     Storage::fake('s3');
     mcpBearer(Capability::ManageContracts);
     $contact = Contact::factory()->create();
 
-    CrmServer::tool(mcpTool('create_legacy_document'), [
+    CrmServer::tool(mcpTool('create_archived_document'), [
         'type' => 'invoice', 'number' => '2019-0114', 'issued_on' => '2019-06-21', 'amount' => 185000, 'contact_id' => $contact->public_id,
-    ])->assertOk()->assertSee(config('services.api.url').'/api/legacy-document-uploads/');
+    ])->assertOk()->assertSee(config('services.api.url').'/api/documents/archive/');
 
     $document = LegacyDocument::sole();
 
-    CrmServer::tool(mcpTool('create_legacy_document_upload_link'), ['document' => $document->public_id])
-        ->assertOk()->assertSee(config('services.api.url').'/api/legacy-document-uploads/'.$document->public_id);
-    CrmServer::tool(mcpTool('list_legacy_documents'), ['type' => 'invoice'])->assertOk()->assertSee('2019-0114');
-    CrmServer::tool(mcpTool('delete_legacy_document'), ['document' => $document->public_id])->assertOk()->assertSee('Deleted legacy document');
+    CrmServer::tool(mcpTool('create_archived_document_upload_link'), ['document' => $document->public_id])
+        ->assertOk()->assertSee(config('services.api.url').'/api/documents/archive/'.$document->public_id.'/upload');
+    CrmServer::tool(mcpTool('list_archived_documents'), ['type' => 'invoice'])->assertOk()->assertSee('2019-0114');
+    CrmServer::tool(mcpTool('delete_archived_document'), ['document' => $document->public_id])->assertOk()->assertSee('Deleted archived document');
 
     expect(LegacyDocument::count())->toBe(0);
 });
 
-it('refuses the legacy document tools to a token without the contracts scope', function () {
+it('refuses the archived document tools to a token without the contracts scope', function () {
     mcpBearer(Capability::ManageQuotes);
 
-    CrmServer::tool(mcpTool('list_legacy_documents'))->assertSee('403');
+    CrmServer::tool(mcpTool('list_archived_documents'))->assertSee('403');
 });
