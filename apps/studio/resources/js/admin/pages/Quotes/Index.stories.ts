@@ -20,6 +20,7 @@ const meta = {
   component: Index,
   parameters: { layout: 'fullscreen', url: '/angebote' },
   args: {
+    archive: [],
     quotes: [
       row({ id: 'q-1', projectName: 'Brandt, Familie', contact: 'Katrin Brandt', total: 255_850, createdAt: '2026-11-14' }),
       row({ id: 'q-2', projectName: 'Hochzeit Marie & Adrian', contact: 'Marie Fuhrmann', number: 'AN-2026-3', status: 'sent', statusLabel: 'Versendet', total: 295_000, sentAt: '2026-11-02', createdAt: '2026-10-30', validUntil: '2026-12-02' }),
@@ -34,4 +35,4 @@ type Story = StoryObj<typeof meta>
 
 export const Liste: Story = {}
 
-export const Leer: Story = { args: { quotes: [] } }
+export const Leer: Story = { args: { quotes: [], archive: [] } }

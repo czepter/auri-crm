@@ -76,11 +76,18 @@ class LegacyDocumentController extends Controller
         ];
     }
 
-    public function store(Request $request, StoreLegacyDocument $store): RedirectResponse
+    private static function authorizeDocument(LegacyDocument $document, string $section): void
+    {
+        abort_unless($document->type->section() === $section, 404);
+        InvoiceController::authorizeProject($document->case);
+    }
+
+    public function store(Request $request, string $section, StoreLegacyDocument $store): RedirectResponse
     {
         InvoiceController::authorizeProject(null);
 
         $validated = $request->validate(self::rules());
+        abort_unless(LegacyDocumentType::from($validated['type'])->section() === $section, 404);
         ['contact' => $contact, 'project' => $project] = self::resolve($validated);
         InvoiceController::authorizeProject($project);
 
@@ -89,9 +96,9 @@ class LegacyDocumentController extends Controller
         return back();
     }
 
-    public function storeFile(Request $request, LegacyDocument $legacyDocument, AttachLegacyDocumentFile $attach): RedirectResponse
+    public function storeFile(Request $request, string $section, LegacyDocument $legacyDocument, AttachLegacyDocumentFile $attach): RedirectResponse
     {
-        InvoiceController::authorizeProject($legacyDocument->case);
+        self::authorizeDocument($legacyDocument, $section);
 
         $request->validate(['file' => ['required', ...self::fileRules()]]);
 
@@ -100,9 +107,9 @@ class LegacyDocumentController extends Controller
         return back();
     }
 
-    public function file(LegacyDocument $legacyDocument): StreamedResponse
+    public function file(string $section, LegacyDocument $legacyDocument): StreamedResponse
     {
-        InvoiceController::authorizeProject($legacyDocument->case);
+        self::authorizeDocument($legacyDocument, $section);
 
         abort_unless($legacyDocument->hasFile(), 404);
 
@@ -114,9 +121,9 @@ class LegacyDocumentController extends Controller
         ]);
     }
 
-    public function destroy(Request $request, LegacyDocument $legacyDocument, DeleteLegacyDocument $delete): RedirectResponse
+    public function destroy(Request $request, string $section, LegacyDocument $legacyDocument, DeleteLegacyDocument $delete): RedirectResponse
     {
-        InvoiceController::authorizeProject($legacyDocument->case);
+        self::authorizeDocument($legacyDocument, $section);
 
         $delete($legacyDocument, $request->user('staff'));
 

@@ -18,6 +18,7 @@ const meta = {
   component: Index,
   parameters: { layout: 'fullscreen', url: '/rechnungen', page },
   args: {
+    archive: [],
     exportYears: [2026, 2025],
     creditNoteDrafts: [{ invoiceId: 'in-14', updatedOn: '2026-11-15', amount: 5_000 }],
     drafts: [
@@ -114,5 +115,5 @@ type Story = StoryObj<typeof meta>
 export const Liste: Story = {}
 
 export const Leer: Story = {
-  args: { invoices: [], drafts: [], exportYears: [] },
+  args: { invoices: [], drafts: [], archive: [], exportYears: [] },
 }

@@ -38,7 +38,7 @@ it('files a document with its file under a contact', function () {
     $contact = Contact::factory()->create();
     $file = legacyPdf('Rechnung 2019.pdf');
 
-    $this->post('/altdokumente', legacyBody($contact, ['file' => $file]))->assertRedirect();
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['file' => $file]))->assertRedirect();
 
     $document = LegacyDocument::sole();
 
@@ -59,7 +59,7 @@ it('files a document with its file under a contact', function () {
 it('files on a project under its primary contact', function () {
     $project = bookedContactProject();
 
-    $this->post('/altdokumente', ['type' => 'quote', 'number' => 'A-1', 'issued_on' => '2018-01-02', 'case_id' => $project->public_id])->assertRedirect();
+    $this->post('/angebote/archiv', ['type' => 'quote', 'number' => 'A-1', 'issued_on' => '2018-01-02', 'case_id' => $project->public_id])->assertRedirect();
 
     expect(LegacyDocument::sole())
         ->case_id->toBe($project->id)
@@ -68,43 +68,43 @@ it('files on a project under its primary contact', function () {
 
 it('stores without a file, attaches one later and refuses a second', function () {
     $contact = Contact::factory()->create();
-    $this->post('/altdokumente', legacyBody($contact))->assertRedirect();
+    $this->post('/rechnungen/archiv', legacyBody($contact))->assertRedirect();
     $document = LegacyDocument::sole();
 
     expect($document->hasFile())->toBeFalse();
 
-    $this->post("/altdokumente/{$document->public_id}/datei", ['file' => legacyPng()])->assertRedirect();
+    $this->post("/rechnungen/archiv/{$document->public_id}/datei", ['file' => legacyPng()])->assertRedirect();
 
     expect($document->fresh())->file_mime->toBe('image/png')->file_name->toBe('scan.png');
     expect(AuditLog::where('event', 'legacy_document.file_attached')->count())->toBe(1);
 
-    $this->post("/altdokumente/{$document->public_id}/datei", ['file' => legacyPdf()])->assertStatus(409);
+    $this->post("/rechnungen/archiv/{$document->public_id}/datei", ['file' => legacyPdf()])->assertStatus(409);
     expect($document->fresh()->file_mime)->toBe('image/png');
 });
 
 it('validates number, date, owner and file', function () {
     $contact = Contact::factory()->create();
 
-    $this->post('/altdokumente', legacyBody($contact, ['number' => null]))->assertSessionHasErrors('number');
-    $this->post('/altdokumente', legacyBody($contact, ['number' => null, 'type' => 'other']))->assertSessionHasNoErrors();
-    $this->post('/altdokumente', legacyBody($contact, ['issued_on' => now()->addDay()->format('Y-m-d')]))->assertSessionHasErrors('issued_on');
-    $this->post('/altdokumente', legacyBody($contact, ['contact_id' => null]))->assertSessionHasErrors('contact_id');
-    $this->post('/altdokumente', legacyBody($contact, ['file' => legacyUpload('<html><script>alert(1)</script></html>', 'x.pdf')]))->assertSessionHasErrors('file');
-    $this->post('/altdokumente', legacyBody($contact, ['file' => UploadedFile::fake()->create('big.pdf', 10241, 'application/pdf')]))->assertSessionHasErrors('file');
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['number' => null]))->assertSessionHasErrors('number');
+    $this->post('/dokumente/archiv', legacyBody($contact, ['number' => null, 'type' => 'other']))->assertSessionHasNoErrors();
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['issued_on' => now()->addDay()->format('Y-m-d')]))->assertSessionHasErrors('issued_on');
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['contact_id' => null]))->assertSessionHasErrors('contact_id');
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['file' => legacyUpload('<html><script>alert(1)</script></html>', 'x.pdf')]))->assertSessionHasErrors('file');
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['file' => UploadedFile::fake()->create('big.pdf', 10241, 'application/pdf')]))->assertSessionHasErrors('file');
 
     expect(LegacyDocument::count())->toBe(1);
 });
 
 it('refuses the same file twice and leaves no row or object behind', function () {
     $contact = Contact::factory()->create();
-    $this->post('/altdokumente', legacyBody($contact, ['file' => legacyPdf()]))->assertRedirect();
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['file' => legacyPdf()]))->assertRedirect();
 
-    $this->post('/altdokumente', legacyBody($contact, ['number' => 'X', 'file' => legacyPdf('copy.pdf')]))
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['number' => 'X', 'file' => legacyPdf('copy.pdf')]))
         ->assertSessionHasErrors(['file' => 'Diese Datei liegt schon im Archiv.']);
 
     expect(LegacyDocument::count())->toBe(1)
         ->and(Storage::disk('s3')->allFiles('legacy-documents'))->toHaveCount(1);
-    $this->post('/altdokumente', legacyBody($contact, ['number' => 'Y', 'file' => legacyPdf('other.pdf', 'b')]))->assertSessionHasNoErrors();
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['number' => 'Y', 'file' => legacyPdf('other.pdf', 'b')]))->assertSessionHasNoErrors();
 });
 
 it('leaves no row when the disk fails', function () {
@@ -119,14 +119,14 @@ it('leaves no row when the disk fails', function () {
 
     $this->withoutExceptionHandling();
 
-    expect(fn () => $this->post('/altdokumente', legacyBody($contact, ['file' => legacyPdf()])))->toThrow(RuntimeException::class);
+    expect(fn () => $this->post('/rechnungen/archiv', legacyBody($contact, ['file' => legacyPdf()])))->toThrow(RuntimeException::class);
     expect(LegacyDocument::count())->toBe(0);
 });
 
 it('names the stored file by detected type and strips path parts and quotes', function () {
     $contact = Contact::factory()->create();
 
-    $this->post('/altdokumente', legacyBody($contact, ['file' => legacyPdf('..\\..\\evil/"Größe".exe')]))->assertRedirect();
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['file' => legacyPdf('..\\..\\evil/"Größe".exe')]))->assertRedirect();
 
     expect(LegacyDocument::sole())->file_name->toBe('Größe.pdf')->file_mime->toBe('application/pdf');
 });
@@ -134,10 +134,10 @@ it('names the stored file by detected type and strips path parts and quotes', fu
 it('downloads the bytes under the original name with hardened headers', function () {
     $contact = Contact::factory()->create();
     $file = legacyPdf('Rechnung Müller "final".pdf');
-    $this->post('/altdokumente', legacyBody($contact, ['file' => $file]))->assertRedirect();
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['file' => $file]))->assertRedirect();
     $document = LegacyDocument::sole();
 
-    $response = $this->get("/altdokumente/{$document->public_id}/datei")->assertOk();
+    $response = $this->get("/rechnungen/archiv/{$document->public_id}/datei")->assertOk();
 
     expect($response->streamedContent())->toBe(file_get_contents($file->getRealPath()))
         ->and($response->headers->get('Content-Disposition'))->toStartWith('attachment')
@@ -151,15 +151,15 @@ it('downloads the bytes under the original name with hardened headers', function
 it('answers 404 for a download without a file', function () {
     $document = LegacyDocument::factory()->create();
 
-    $this->get("/altdokumente/{$document->public_id}/datei")->assertNotFound();
+    $this->get("/rechnungen/archiv/{$document->public_id}/datei")->assertNotFound();
 });
 
 it('deletes the row and its object', function () {
     $contact = Contact::factory()->create();
-    $this->post('/altdokumente', legacyBody($contact, ['file' => legacyPdf()]))->assertRedirect();
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['file' => legacyPdf()]))->assertRedirect();
     $document = LegacyDocument::sole();
 
-    $this->delete("/altdokumente/{$document->public_id}")->assertRedirect();
+    $this->delete("/rechnungen/archiv/{$document->public_id}")->assertRedirect();
 
     expect(LegacyDocument::count())->toBe(0)->and(Storage::disk('s3')->allFiles())->toBe([]);
     expect(AuditLog::where('event', 'legacy_document.deleted')->count())->toBe(1);
@@ -169,10 +169,10 @@ it('refuses every route to a contributor', function () {
     $document = LegacyDocument::factory()->create();
     $this->actingAs(staffMember(StaffRole::Contributor), 'staff');
 
-    $this->post('/altdokumente', legacyBody(Contact::factory()->create()))->assertForbidden();
-    $this->post("/altdokumente/{$document->public_id}/datei", ['file' => legacyPdf()])->assertForbidden();
-    $this->get("/altdokumente/{$document->public_id}/datei")->assertForbidden();
-    $this->delete("/altdokumente/{$document->public_id}")->assertForbidden();
+    $this->post('/rechnungen/archiv', legacyBody(Contact::factory()->create()))->assertForbidden();
+    $this->post("/rechnungen/archiv/{$document->public_id}/datei", ['file' => legacyPdf()])->assertForbidden();
+    $this->get("/rechnungen/archiv/{$document->public_id}/datei")->assertForbidden();
+    $this->delete("/rechnungen/archiv/{$document->public_id}")->assertForbidden();
 });
 
 it('hides archived quotes from a contributor on /angebote', function () {
@@ -191,13 +191,13 @@ it('treats another tenant as absent', function () {
     $foreign = LegacyDocument::factory()->create();
     DB::table('legacy_documents')->update(['tenant_id' => (string) Str::uuid()]);
 
-    $this->get("/altdokumente/{$foreign->public_id}/datei")->assertNotFound();
-    $this->post("/altdokumente/{$foreign->public_id}/datei", ['file' => legacyPdf()])->assertNotFound();
-    $this->delete("/altdokumente/{$foreign->public_id}")->assertNotFound();
+    $this->get("/rechnungen/archiv/{$foreign->public_id}/datei")->assertNotFound();
+    $this->post("/rechnungen/archiv/{$foreign->public_id}/datei", ['file' => legacyPdf()])->assertNotFound();
+    $this->delete("/rechnungen/archiv/{$foreign->public_id}")->assertNotFound();
 
     $contact = Contact::factory()->create();
     DB::table('contacts')->update(['tenant_id' => (string) Str::uuid()]);
-    $this->post('/altdokumente', legacyBody($contact))->assertNotFound();
+    $this->post('/rechnungen/archiv', legacyBody($contact))->assertNotFound();
 });
 
 it('lists archived rows on /rechnungen and /angebote by type, without ids and without touching numbering', function () {
@@ -223,4 +223,21 @@ it('shows a project its own archive', function () {
     LegacyDocument::factory()->create();
 
     $this->get("/auftraege/{$project->public_id}/rechnungen")->assertInertia(fn ($page) => $page->has('archive', 1));
+});
+
+it('files each type under the path of its section and refuses a mismatch', function () {
+    $contact = Contact::factory()->create();
+
+    $this->post('/angebote/archiv', legacyBody($contact, ['type' => 'quote']))->assertRedirect();
+    $this->post('/vertraege/archiv', legacyBody($contact, ['type' => 'contract']))->assertRedirect();
+    $this->post('/dokumente/archiv', legacyBody($contact, ['type' => 'other']))->assertRedirect();
+    $this->post('/rechnungen/archiv', legacyBody($contact, ['type' => 'credit_note']))->assertRedirect();
+    $this->post('/angebote/archiv', legacyBody($contact, ['type' => 'invoice']))->assertNotFound();
+    $this->post('/unbekannt/archiv', legacyBody($contact))->assertNotFound();
+
+    $quote = LegacyDocument::where('type', 'quote')->sole();
+    $this->get("/rechnungen/archiv/{$quote->public_id}/datei")->assertNotFound();
+    $this->delete("/rechnungen/archiv/{$quote->public_id}")->assertNotFound();
+    $this->delete("/angebote/archiv/{$quote->public_id}")->assertRedirect();
+    expect(LegacyDocument::count())->toBe(3);
 });

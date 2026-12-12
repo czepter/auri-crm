@@ -8,10 +8,12 @@ import { Button } from '@/ui/button'
 import { Table, TableCell, TableHead, TableRow } from '@/ui/table'
 import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
 import Empty from '@/ui/page/Empty.vue'
+import LegacyDocumentSection from '@/admin/components/document/LegacyDocumentSection.vue'
 
 defineProps<{
   header: App.Crm.Screens.CaseHeaderData
   invoices: App.Payments.Data.InvoiceRowData[]
+  archive: App.Documents.Data.LegacyDocumentData[]
 }>()
 
 const CHIP: Record<string, ChipTone> = { open: 'warn', partial: 'warn', overdue: 'danger', paid: 'success', cancelled: 'neutral' }
@@ -63,6 +65,8 @@ const CHIP: Record<string, ChipTone> = { open: 'warn', partial: 'warn', overdue:
       <Empty v-else>
         <Button :as="Link" variant="default" :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t('invoicesOverview.create') }}</Button>
       </Empty>
+
+      <LegacyDocumentSection :archive="archive" :project-id="header.id" />
     </ProjectShell>
   </AdminLayout>
 </template>

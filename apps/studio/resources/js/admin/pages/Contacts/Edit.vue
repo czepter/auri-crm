@@ -26,6 +26,7 @@ import { MAX_DOTS, type Tone } from '@/admin/lib/metricDots'
 import { filledProfiles, withOpenRow } from '@/admin/lib/socialProfile'
 import { Mail, Phone } from 'lucide-vue-next'
 import { shortDate } from '@/admin/lib/dates'
+import LegacyDocumentSection from '@/admin/components/document/LegacyDocumentSection.vue'
 
 const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? ''
 
@@ -70,6 +71,7 @@ const props = defineProps<{
   socialProfiles: { platform: string; value: string }[]
   socialPlatforms: { value: string; label: string }[]
   correspondence: App.Engagement.Data.MessageData[]
+  archive: App.Documents.Data.LegacyDocumentData[] | null
   openInvoices: App.Payments.Data.InvoiceRowData[]
   openTasks: App.Crm.Data.TaskRowData[]
   nextShoot: { date: string; title: string; projectId: string; projectName: string } | null
@@ -598,6 +600,7 @@ function eraseDsgvoData() {
                 </div>
               </section>
 
+              <LegacyDocumentSection v-if="archive" :archive="archive" :contact-id="contact.id" :projects="projects" />
             </div>
 
             <div v-else-if="tab === 'correspondence'">

@@ -544,6 +544,28 @@
     "kpiDrafts": "Entwürfe",
     "kpiCount": "1 Angebot | {count} Angebote"
   },
+  "legacyDocuments": {
+    "title": "Archiv",
+    "create": "Altdokument anlegen",
+    "type": "Typ",
+    "types": {
+      "invoice": "Rechnung",
+      "quote": "Angebot",
+      "credit_note": "Gutschrift",
+      "contract": "Vertrag",
+      "other": "Sonstiges"
+    },
+    "number": "Belegnummer",
+    "issuedOn": "Belegdatum",
+    "amount": "Betrag",
+    "project": "Projekt",
+    "noProject": "Ohne Projekt",
+    "note": "Notiz",
+    "file": "Datei",
+    "tooLarge": "Höchstens 10 MB",
+    "upload": "Datei hochladen",
+    "download": "Datei laden"
+  },
   "invoicesOverview": {
     "title": "Rechnungen",
     "create": "Neue Rechnung",
