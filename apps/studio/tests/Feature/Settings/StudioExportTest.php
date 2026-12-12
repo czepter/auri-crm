@@ -79,8 +79,8 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->once()->andReturn('%PDF-quote');
 
     $archived = [
-        LegacyDocument::factory()->create(['number' => '2019-0114', 'file_path' => 'legacy-documents/x/a.pdf']),
-        LegacyDocument::factory()->create(['number' => '2019-0114', 'file_path' => 'legacy-documents/x/b.pdf']),
+        LegacyDocument::factory()->create(['number' => 'V-2019-1', 'file_path' => 'legacy-documents/x/a.pdf']),
+        LegacyDocument::factory()->create(['number' => 'V-2019-1', 'file_path' => 'legacy-documents/x/b.pdf']),
     ];
     Storage::disk('s3')->put('legacy-documents/x/a.pdf', '%PDF-a');
     Storage::disk('s3')->put('legacy-documents/x/b.pdf', '%PDF-b');
@@ -97,19 +97,20 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     expect($names)->toBe([
         'angebote/'.now()->year.'/angebot-AN-2026-7.pdf',
         'angebote/angebote.csv',
+        'dokumente/dokumente.csv',
         'gutschriften/'.$note->issued_at->year.'/gutschrift-'.$note->number.'.pdf',
         'gutschriften/gutschriften.csv',
         'kontakte.csv',
         'nachrichten.json',
         'projekte.csv',
         "rechnungen/{$year}/rechnung-{$invoice->number}.pdf",
-        ...collect($archived)->map(fn ($document) => "rechnungen/archiv/2019/rechnung-2019-0114-{$document->public_id}.pdf")->sort()->values()->all(),
-        'rechnungen/archiv/archiv.csv',
         'rechnungen/rechnungen.csv',
+        ...collect($archived)->map(fn ($document) => "vertraege/2019/vertrag-V-2019-1-{$document->public_id}.pdf")->sort()->values()->all(),
+        'vertraege/vertraege.csv',
     ])
         ->and($zip->getFromName("rechnungen/{$year}/rechnung-{$invoice->number}.pdf"))->toBe('%PDF-invoice')
-        ->and($zip->getFromName("rechnungen/archiv/2019/rechnung-2019-0114-{$archived[1]->public_id}.pdf"))->toBe('%PDF-b')
-        ->and($zip->getFromName('rechnungen/archiv/archiv.csv'))->toContain('Rechnung;2019-0114;21.06.2019;1850,00')
+        ->and($zip->getFromName("vertraege/2019/vertrag-V-2019-1-{$archived[1]->public_id}.pdf"))->toBe('%PDF-b')
+        ->and($zip->getFromName('vertraege/vertraege.csv'))->toContain('V-2019-1;21.06.2019;1850,00')
         ->and($zip->getFromName('kontakte.csv'))->toContain($project->contacts()->first()->name)
         ->and($zip->getFromName('projekte.csv'))->toContain($project->name)
         ->and($zip->getFromName('angebote/angebote.csv'))->toContain('AN-2026-7;')->toContain('1190,00');

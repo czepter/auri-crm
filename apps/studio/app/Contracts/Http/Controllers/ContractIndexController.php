@@ -4,6 +4,9 @@ namespace App\Contracts\Http\Controllers;
 
 use App\Contracts\Data\ContractRowData;
 use App\Contracts\Models\Contract;
+use App\Documents\Data\LegacyDocumentData;
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Models\LegacyDocument;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Support\LiveUpdate;
@@ -30,6 +33,7 @@ class ContractIndexController extends Controller
 
         return Inertia::render('Contracts/Index', [
             'contracts' => LiveUpdate::live(ContractRowData::collect($contracts->map(ContractRowData::fromModel(...)))),
+            'uploads' => LiveUpdate::live(LegacyDocumentData::visibleTo(LegacyDocument::query()->ofTypes([LegacyDocumentType::Contract]), $viewer)),
         ]);
     }
 }

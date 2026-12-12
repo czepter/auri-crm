@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Button } from '@/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { formatEuros } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
 import { isHidden } from '@/admin/lib/deferredDelete'
@@ -9,23 +10,35 @@ import LegacyDocumentDialog from '@/admin/components/document/LegacyDocumentDial
 import LegacyDocumentMenu from '@/admin/components/document/LegacyDocumentMenu.vue'
 
 const props = defineProps<{
-  archive: App.Documents.Data.LegacyDocumentData[]
-  contactId?: string
-  projectId?: string
+  uploads: App.Documents.Data.LegacyDocumentData[]
+  contactId: string
   projects?: { id: string; name: string }[]
 }>()
 
 const open = ref(false)
-const rows = computed(() => props.archive.filter((row) => !isHidden(legacyDocumentUrl(row.type, row.id))))
+const type = ref<'contract' | 'other'>('contract')
+const rows = computed(() => props.uploads.filter((row) => !isHidden(legacyDocumentUrl(row.type, row.id))))
 const title = (row: App.Documents.Data.LegacyDocumentData) => [row.typeLabel, row.number].filter(Boolean).join(' ')
-const amount = (row: App.Documents.Data.LegacyDocumentData) => (row.amount === null ? null : formatEuros(row.type === 'credit_note' ? -row.amount : row.amount))
+
+function choose(value: 'contract' | 'other') {
+  type.value = value
+  open.value = true
+}
 </script>
 
 <template>
-  <section class="mb-6" :class="{ 'mt-8': projectId }">
+  <section class="mb-6">
     <div class="mb-4 flex items-center gap-4">
-      <h2 class="m-0 text-small font-semibold text-ink-2">{{ $t('legacyDocuments.title') }}</h2>
-      <Button class="ml-auto" variant="outline" type="button" @click="open = true">{{ $t('legacyDocuments.create') }}</Button>
+      <h2 class="m-0 text-small font-semibold text-ink-2">{{ $t('uploads.title') }}</h2>
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button class="ml-auto" variant="outline" type="button">{{ $t('uploads.submit') }}</Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem @select="choose('contract')">{{ $t('uploads.types.contract') }}</DropdownMenuItem>
+          <DropdownMenuItem @select="choose('other')">{{ $t('uploads.types.other') }}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
 
     <div v-for="row in rows" :key="row.id" class="flex items-center gap-4 border-t border-rule py-2 first-of-type:border-t-0">
@@ -36,14 +49,14 @@ const amount = (row: App.Documents.Data.LegacyDocumentData) => (row.amount === n
         </div>
         <div class="mt-px break-words text-small text-ink-2">
           {{ dayWithWeekday(row.issuedOn) }}
-          <template v-if="!projectId && row.projectName"> · {{ row.projectName }}</template>
+          <template v-if="row.projectName"> · {{ row.projectName }}</template>
         </div>
         <div v-if="row.note" class="mt-px whitespace-pre-wrap break-words text-small text-ink-2">{{ row.note }}</div>
       </div>
-      <span v-if="amount(row)" class="ml-auto whitespace-nowrap text-small text-ink-2 tabular-nums">{{ amount(row) }}</span>
-      <div :class="amount(row) ? '' : 'ml-auto'"><LegacyDocumentMenu :document="row" /></div>
+      <span v-if="row.amount !== null" class="ml-auto whitespace-nowrap text-small text-ink-2 tabular-nums">{{ formatEuros(row.amount) }}</span>
+      <div :class="row.amount !== null ? '' : 'ml-auto'"><LegacyDocumentMenu :document="row" /></div>
     </div>
 
-    <LegacyDocumentDialog v-model:open="open" :contact-id="contactId" :project-id="projectId" :projects="projects" />
+    <LegacyDocumentDialog v-model:open="open" :type="type" :contact-id="contactId" :projects="projects" />
   </section>
 </template>

@@ -6,6 +6,7 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Documents\Concerns\HasOriginalFile;
 use App\Documents\Enums\LegacyDocumentType;
 use App\Models\User;
 use Database\Factories\Documents\LegacyDocumentFactory;
@@ -16,14 +17,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A document the studio's previous system issued, filed for lookup only.
- * Never an Invoice or Quote: it draws no number and feeds no plan, reminder
- * or report. Bytes and file columns are written by AttachLegacyDocumentFile.
+ * A contract or other file the studio holds outside the app, filed for lookup
+ * only. Invoices have their own rows, see Invoice::isImported().
  */
 class LegacyDocument extends Model
 {
     use BelongsToTenant;
     use HasFactory;
+    use HasOriginalFile;
     use HasPublicId;
 
     protected $fillable = ['type', 'number', 'issued_on', 'amount', 'contact_id', 'case_id', 'note', 'created_by'];
@@ -34,7 +35,6 @@ class LegacyDocument extends Model
             'type' => LegacyDocumentType::class,
             'issued_on' => 'immutable_date',
             'amount' => 'integer',
-            'file_size' => 'integer',
         ];
     }
 
@@ -46,11 +46,6 @@ class LegacyDocument extends Model
     public function case(): BelongsTo
     {
         return $this->belongsTo(ClientCase::class, 'case_id');
-    }
-
-    public function hasFile(): bool
-    {
-        return $this->file_path !== null;
     }
 
     /** No project, or one the viewer may see: the rule the invoice list applies. */

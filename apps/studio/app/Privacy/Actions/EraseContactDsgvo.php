@@ -12,7 +12,6 @@ use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
-use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
@@ -188,26 +187,13 @@ class EraseContactDsgvo
         $project->delete();
     }
 
-    /** Invoices and credit notes stay under § 147 AO, as real ones do; the rest goes with its file. */
+    /** Contracts and other files go with their objects. */
     private function purgeLegacyDocuments(Contact $contact): void
     {
-        $kept = [LegacyDocumentType::Invoice, LegacyDocumentType::CreditNote];
         $documents = LegacyDocument::where('contact_id', $contact->id)->lockForUpdate()->get();
+        $paths = $documents->pluck('file_path')->filter()->all();
+        $documents->each->delete();
 
-        foreach ($documents as $document) {
-            if (in_array($document->type, $kept, true)) {
-                $document->forceFill([
-                    'note' => null,
-                    'file_name' => $document->hasFile() ? 'altdokument.'.pathinfo($document->file_path, PATHINFO_EXTENSION) : null,
-                ])->save();
-
-                continue;
-            }
-
-            $document->delete();
-        }
-
-        $paths = $documents->reject(fn (LegacyDocument $document) => in_array($document->type, $kept, true))->pluck('file_path')->filter()->all();
         DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
     }
 

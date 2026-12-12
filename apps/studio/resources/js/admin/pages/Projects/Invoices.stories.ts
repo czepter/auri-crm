@@ -50,7 +50,7 @@ const meta = {
     title: 'Bildschirme/Auftrag Rechnungen',
     component: Invoices,
     parameters: { layout: 'fullscreen', url: `/auftraege/${header.id}/rechnungen` },
-    args: { header, invoices: [anzahlung, rest], archive: [] },
+    args: { header, invoices: [anzahlung, rest] },
 } satisfies Meta<typeof Invoices>
 
 export default meta
@@ -61,5 +61,5 @@ export const MitGutschrift: Story = {}
 
 /** Nichts gestellt: nur die Schaltfläche. */
 export const Leer: Story = {
-    args: { invoices: [], archive: [] },
+    args: { invoices: [] },
 }

@@ -631,7 +631,7 @@ id: string | null,
 }
 namespace Enums {
 export type DocumentTemplateType = 'contract' | 'quote' | 'invoice' | 'credit_note' | 'mail' | 'legal';
-export type LegacyDocumentType = 'invoice' | 'quote' | 'credit_note' | 'contract' | 'other';
+export type LegacyDocumentType = 'contract' | 'other';
 }
 }
 namespace Engagement {

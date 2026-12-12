@@ -17,12 +17,10 @@ import { dayWithWeekday } from '@/admin/lib/dates'
 import { quoteTone } from '@/admin/lib/quoteDisplay'
 import Chip from '@/ui/page/Chip.vue'
 import { deleteWithUndo, isHidden } from '@/admin/lib/deferredDelete'
-import { legacyDocumentUrl } from '@/admin/lib/legacyDocument'
-import LegacyDocumentTableRow from '@/admin/components/document/LegacyDocumentTableRow.vue'
 
 type Row = App.Quotes.Data.QuoteRowData
 
-const props = defineProps<{ quotes: Row[]; archive: App.Documents.Data.LegacyDocumentData[] }>()
+const props = defineProps<{ quotes: Row[] }>()
 
 const { t } = useI18n()
 const remove = (url: string) => deleteWithUndo(url, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') })
@@ -31,8 +29,7 @@ const query = ref('')
 const filter = ref('all')
 
 const GROUPS: Record<string, string[]> = { drafts: ['draft'], sent: ['sent'], accepted: ['accepted'], closed: ['superseded', 'expired'] }
-const filters = computed(() => ['all', ...Object.keys(GROUPS), ...(props.archive.length ? ['archive'] : [])]
-  .map((value) => ({ value, label: value === 'archive' ? t('legacyDocuments.title') : t(`quotesOverview.${value}`) })))
+const filters = computed(() => ['all', ...Object.keys(GROUPS)].map((value) => ({ value, label: t(`quotesOverview.${value}`) })))
 
 const dateOf = (quote: Row) => quote.sentAt ?? quote.createdAt ?? ''
 const euros = (rows: Row[]) => formatEuros(rows.reduce((sum, row) => sum + row.total, 0))
@@ -41,19 +38,12 @@ const draftRows = computed(() => props.quotes.filter((quote) => quote.status ===
 const sentRows = computed(() => props.quotes.filter((quote) => quote.status === 'sent'))
 const acceptedRows = computed(() => props.quotes.filter((quote) => quote.status === 'accepted' && (quote.acceptedAt ?? dateOf(quote)).startsWith(String(new Date().getFullYear()))))
 
-const needle = computed(() => query.value.trim().toLocaleLowerCase('de'))
-
-const shownArchive = computed(() => ['all', 'archive'].includes(filter.value)
-  ? props.archive.filter((row) => !isHidden(legacyDocumentUrl(row.type, row.id))
-    && (!needle.value || `${row.number ?? ''} ${row.projectName ?? ''} ${row.contact ?? ''}`.toLocaleLowerCase('de').includes(needle.value)))
-  : [])
-
 const shown = computed(() => {
-  if (filter.value === 'archive') return []
+  const needle = query.value.trim().toLocaleLowerCase('de')
 
   return props.quotes
     .filter((quote) => !isHidden(`/angebote/${quote.id}?back=list`) && (filter.value === 'all' || GROUPS[filter.value].includes(quote.status))
-      && (!needle.value || `${quote.projectName} ${quote.contact ?? ''} ${quote.number ?? ''}`.toLocaleLowerCase('de').includes(needle.value)))
+      && (!needle || `${quote.projectName} ${quote.contact ?? ''} ${quote.number ?? ''}`.toLocaleLowerCase('de').includes(needle)))
     .sort((a, b) => Number(b.status === 'draft') - Number(a.status === 'draft') || dateOf(b).localeCompare(dateOf(a)))
 })
 
@@ -65,10 +55,10 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
         <PageHead :title="$t('quotesOverview.title')">
-          <Button v-if="quotes.length || archive.length" :as="Link" variant="default" class="ml-auto" href="/angebote/neu">{{ $t('quotesOverview.create') }}</Button>
+          <Button v-if="quotes.length" :as="Link" variant="default" class="ml-auto" href="/angebote/neu">{{ $t('quotesOverview.create') }}</Button>
         </PageHead>
 
-        <template v-if="quotes.length || archive.length">
+        <template v-if="quotes.length">
           <dl class="m-0 mx-6 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('quotesOverview.kpiSent') }}</dt>
@@ -145,7 +135,6 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
                   </div>
                 </TableCell>
               </TableRow>
-              <LegacyDocumentTableRow v-for="row in shownArchive" :key="row.id" :document="row" />
             </tbody>
           </Table>
         </template>

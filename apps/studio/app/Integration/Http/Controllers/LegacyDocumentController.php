@@ -4,7 +4,6 @@ namespace App\Integration\Http\Controllers;
 
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
-use App\Documents\Actions\AttachLegacyDocumentFile;
 use App\Documents\Actions\DeleteLegacyDocument;
 use App\Documents\Actions\StoreLegacyDocument;
 use App\Documents\Data\LegacyDocumentData;
@@ -75,19 +74,19 @@ class LegacyDocumentController extends Controller
         ], 201);
     }
 
-    public function storeFile(Request $request, LegacyDocument $legacyDocument, AttachLegacyDocumentFile $attach): JsonResponse
+    public function storeFile(Request $request, LegacyDocument $legacyDocument): JsonResponse
     {
         $request->validate(['file' => ['required', ...AdminLegacyDocumentController::fileRules()]]);
 
         $user = $request->user('api');
-        $document = $attach($legacyDocument, $request->file('file'), $user instanceof User ? $user : null);
+        $document = AdminLegacyDocumentController::attach($legacyDocument, $request->file('file'), $user instanceof User ? $user : null);
 
         return response()->json(['data' => LegacyDocumentData::fromModel($document)]);
     }
 
     public function uploadLink(LegacyDocument $legacyDocument): JsonResponse
     {
-        abort_if($legacyDocument->hasFile(), 409, 'Dieses Altdokument hat bereits eine Datei.');
+        abort_if($legacyDocument->hasFile(), 409, __('payments.fileExists'));
 
         return response()->json(['upload' => self::upload($legacyDocument)]);
     }

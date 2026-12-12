@@ -71,7 +71,7 @@ const props = defineProps<{
   socialProfiles: { platform: string; value: string }[]
   socialPlatforms: { value: string; label: string }[]
   correspondence: App.Engagement.Data.MessageData[]
-  archive: App.Documents.Data.LegacyDocumentData[] | null
+  uploads: App.Documents.Data.LegacyDocumentData[] | null
   openInvoices: App.Payments.Data.InvoiceRowData[]
   openTasks: App.Crm.Data.TaskRowData[]
   nextShoot: { date: string; title: string; projectId: string; projectName: string } | null
@@ -600,7 +600,7 @@ function eraseDsgvoData() {
                 </div>
               </section>
 
-              <LegacyDocumentSection v-if="archive" :archive="archive" :contact-id="contact.id" :projects="projects" />
+              <LegacyDocumentSection v-if="uploads" :uploads="uploads" :contact-id="contact.id" :projects="projects" />
             </div>
 
             <div v-else-if="tab === 'correspondence'">

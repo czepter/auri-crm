@@ -544,17 +544,17 @@
     "kpiDrafts": "Entwürfe",
     "kpiCount": "1 Angebot | {count} Angebote"
   },
-  "legacyDocuments": {
-    "title": "Archiv",
-    "create": "Altdokument anlegen",
-    "type": "Typ",
+  "uploads": {
+    "title": "Dokumente",
+    "invoice": "Rechnung hochladen",
+    "contract": "Vertrag hochladen",
+    "other": "Dokument hochladen",
     "types": {
       "invoice": "Rechnung",
-      "quote": "Angebot",
-      "credit_note": "Gutschrift",
       "contract": "Vertrag",
       "other": "Sonstiges"
     },
+    "submit": "Hochladen",
     "number": "Belegnummer",
     "issuedOn": "Belegdatum",
     "amount": "Betrag",

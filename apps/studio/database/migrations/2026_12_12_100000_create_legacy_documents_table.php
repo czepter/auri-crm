@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -32,6 +33,8 @@ return new class extends Migration
 
             $table->unique(['tenant_id', 'file_sha256']);
         });
+
+        DB::statement("alter table legacy_documents add constraint legacy_documents_type_check check (type in ('contract', 'other'))");
     }
 
     public function down(): void

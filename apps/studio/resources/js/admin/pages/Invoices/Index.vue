@@ -21,14 +21,12 @@ import { formatEuros } from '@/lib/money'
 import { dayWithWeekday, monthDate } from '@/admin/lib/dates'
 import Chip from '@/ui/page/Chip.vue'
 import { invoiceStatusDetail } from '@/admin/lib/invoiceStatus'
-import { legacyDocumentUrl } from '@/admin/lib/legacyDocument'
-import LegacyDocumentTableRow from '@/admin/components/document/LegacyDocumentTableRow.vue'
 
 type Draft = { id: string; recipient: string | null; projectName: string | null; updatedOn: string; dueOn: string | null; amount: number }
 
 type CreditNoteDraft = { invoiceId: string; updatedOn: string; amount: number }
 
-const props = defineProps<{ invoices: App.Payments.Data.InvoiceRowData[], drafts: Draft[], archive: App.Documents.Data.LegacyDocumentData[], creditNoteDrafts: CreditNoteDraft[], exportYears: number[] }>()
+const props = defineProps<{ invoices: App.Payments.Data.InvoiceRowData[], drafts: Draft[], creditNoteDrafts: CreditNoteDraft[], exportYears: number[] }>()
 
 const { t } = useI18n()
 const remove = (url: string) => deleteWithUndo(url, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') })
@@ -37,13 +35,11 @@ const query = ref('')
 
 const OPEN = ['open', 'partial', 'overdue']
 const matches = (value: string, status: string) => value === 'all' || (value === 'open' ? OPEN.includes(status) : status === value)
-const FILTERS = ['all', 'drafts', 'open', 'paid', 'cancelled', 'credits', 'archive']
+const FILTERS = ['all', 'drafts', 'open', 'paid', 'cancelled', 'credits']
 const requested = new URLSearchParams(usePage().url.split('?')[1]).get('filter') ?? ''
 const filter = ref(FILTERS.includes(requested) ? requested : 'all')
 
-const filters = computed(() => FILTERS
-  .filter((value) => value !== 'archive' || props.archive.length)
-  .map((value) => ({ value, label: value === 'archive' ? t('legacyDocuments.title') : t(`invoicesOverview.${value}`) })))
+const filters = computed(() => FILTERS.map((value) => ({ value, label: t(`invoicesOverview.${value}`) })))
 
 const euros = (rows: App.Payments.Data.InvoiceRowData[]) => formatEuros(rows.reduce((sum, row) => sum + row.amount - row.paidAmount, 0))
 const openRows = computed(() => props.invoices.filter((invoice) => OPEN.includes(invoice.status)))
@@ -69,15 +65,8 @@ const shownDrafts = computed(() =>
 const creditDraft = (invoice: App.Payments.Data.InvoiceRowData) =>
   isHidden(`/rechnungen/${invoice.id}/gutschrift/entwurf`) ? undefined : props.creditNoteDrafts.find((draft) => draft.invoiceId === invoice.id)
 
-const shownArchive = computed(() =>
-  ['all', 'archive', 'credits'].includes(filter.value)
-    ? props.archive.filter((row) => !isHidden(legacyDocumentUrl(row.type, row.id))
-      && (filter.value !== 'credits' || row.type === 'credit_note')
-      && (!needle.value || `${row.number ?? ''} ${row.projectName ?? ''} ${row.contact ?? ''}`.toLocaleLowerCase('de').includes(needle.value)))
-    : [])
-
 const shown = computed(() =>
-  ['drafts', 'archive'].includes(filter.value)
+  filter.value === 'drafts'
     ? []
     : props.invoices.filter((invoice) =>
       (filter.value === 'credits' ? invoice.creditNotes.length > 0 || creditDraft(invoice) !== undefined : matches(filter.value, invoice.status))
@@ -100,11 +89,11 @@ const shown = computed(() =>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button v-if="invoices.length || drafts.length || archive.length" :as="Link" variant="default" href="/rechnungen/neu">{{ $t('invoicesOverview.create') }}</Button>
+            <Button v-if="invoices.length || drafts.length" :as="Link" variant="default" href="/rechnungen/neu">{{ $t('invoicesOverview.create') }}</Button>
           </div>
         </PageHead>
 
-        <template v-if="invoices.length || drafts.length || archive.length">
+        <template v-if="invoices.length || drafts.length">
           <dl class="m-0 mx-6 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('invoicesOverview.kpiOpen') }}</dt>
@@ -269,7 +258,6 @@ const shown = computed(() =>
                   </TableCell>
                 </TableRow>
               </template>
-              <LegacyDocumentTableRow v-for="row in shownArchive" :key="row.id" :document="row" />
             </tbody>
           </Table>
         </template>

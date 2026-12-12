@@ -7124,7 +7124,7 @@
                 }
             }
         },
-        "/documents/archive": {
+        "/documents": {
             "get": {
                 "operationId": "legacy-documents.index",
                 "tags": [
@@ -7364,7 +7364,7 @@
                 }
             }
         },
-        "/documents/archive/{legacyDocument}": {
+        "/documents/{legacyDocument}": {
             "get": {
                 "operationId": "legacy-documents.show",
                 "tags": [
@@ -7431,7 +7431,7 @@
                 }
             }
         },
-        "/documents/archive/{legacyDocument}/upload-link": {
+        "/documents/{legacyDocument}/upload-link": {
             "post": {
                 "operationId": "legacy-documents.upload-link",
                 "tags": [
@@ -7490,7 +7490,7 @@
                                             "type": "string",
                                             "description": "Error overview.",
                                             "examples": [
-                                                "Dieses Altdokument hat bereits eine Datei."
+                                                "Dieses Dokument hat bereits eine Datei."
                                             ]
                                         }
                                     },
@@ -7507,7 +7507,7 @@
                 }
             }
         },
-        "/documents/archive/{legacyDocument}/file": {
+        "/documents/{legacyDocument}/file": {
             "post": {
                 "operationId": "legacy-documents.file.store",
                 "tags": [
@@ -7573,7 +7573,7 @@
                 }
             }
         },
-        "/documents/archive/{legacyDocument}/upload": {
+        "/documents/{legacyDocument}/upload": {
             "post": {
                 "operationId": "legacy-document-uploads.store",
                 "tags": [
@@ -12102,9 +12102,6 @@
             "LegacyDocumentType": {
                 "type": "string",
                 "enum": [
-                    "invoice",
-                    "quote",
-                    "credit_note",
                     "contract",
                     "other"
                 ],

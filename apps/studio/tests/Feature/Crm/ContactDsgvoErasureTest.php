@@ -279,22 +279,18 @@ it('deletes uploaded form files from the disk', function () {
     expect(FormInstanceFile::query()->exists())->toBeFalse();
 });
 
-it('keeps archived invoices and credit notes scrubbed and deletes the other archived types with their files', function () {
+it('deletes the uploaded documents of a contact with their files', function () {
     $contact = Contact::factory()->create();
-    $keep = collect([LegacyDocumentType::Invoice, LegacyDocumentType::CreditNote])->map(fn ($type) => LegacyDocument::factory()->create([
-        'type' => $type, 'contact_id' => $contact->id, 'note' => 'Zahlt immer spät', 'file_name' => 'Müller.pdf', 'file_path' => "legacy-documents/t/keep-{$type->value}.pdf",
+    $mine = collect([LegacyDocumentType::Contract, LegacyDocumentType::Other])->map(fn ($type) => LegacyDocument::factory()->create([
+        'type' => $type, 'contact_id' => $contact->id, 'note' => 'Zahlt immer spät', 'file_name' => 'Müller.pdf', 'file_path' => "legacy-documents/t/mine-{$type->value}.pdf",
     ]));
-    $drop = collect([LegacyDocumentType::Quote, LegacyDocumentType::Contract, LegacyDocumentType::Other])->map(fn ($type) => LegacyDocument::factory()->create([
-        'type' => $type, 'contact_id' => $contact->id, 'file_path' => "legacy-documents/t/drop-{$type->value}.pdf",
-    ]));
-    foreach ($keep->merge($drop) as $document) {
+    $other = LegacyDocument::factory()->create(['contact_id' => Contact::factory()->create()->id, 'file_path' => 'legacy-documents/t/other.pdf']);
+    foreach ($mine->push($other) as $document) {
         Storage::disk('s3')->put($document->file_path, 'x');
     }
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
 
-    expect(LegacyDocument::count())->toBe(2)
-        ->and(LegacyDocument::pluck('note')->filter()->all())->toBe([])
-        ->and(LegacyDocument::pluck('file_name')->all())->toBe(['altdokument.pdf', 'altdokument.pdf']);
-    expect(Storage::disk('s3')->allFiles())->toEqualCanonicalizing($keep->pluck('file_path')->all());
+    expect(LegacyDocument::pluck('id')->all())->toBe([$other->id]);
+    expect(Storage::disk('s3')->allFiles())->toBe([$other->file_path]);
 });

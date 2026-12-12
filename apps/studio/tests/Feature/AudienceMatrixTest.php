@@ -100,7 +100,7 @@ const PUBLIC_ROUTES = [
         'api/mail/eingang',
         // The signature in the query is the credential: it covers the path, so
         // it opens one document's upload and nothing else. Single use, 15 minutes.
-        'api/documents/archive/{legacyDocument}/upload',
+        'api/documents/{legacyDocument}/upload',
         // G-06's gate on this surface: the password itself is the
         // credential, and what it buys is a signed pass (GalleryViewPass) —
         // neither of which reads as `audience:`.

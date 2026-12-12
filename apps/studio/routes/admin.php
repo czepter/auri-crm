@@ -218,6 +218,14 @@ Route::middleware('audience:staff')->group(function () {
         Route::get('/oauth/authorize', [OAuthAuthorizationController::class, 'create'])->name('oauth.authorize');
         Route::post('/oauth/authorize', [OAuthAuthorizationController::class, 'store'])->name('oauth.authorize.store');
 
+        // Above /kontakte/{contact} and /vertraege/{contract}, or "dokumente" binds as an id.
+        Route::prefix('/{section}/dokumente')->whereIn('section', LegacyDocumentType::sections())->group(function () {
+            Route::post('/', [LegacyDocumentController::class, 'store'])->name('legacy-documents.store');
+            Route::post('/{legacyDocument}/datei', [LegacyDocumentController::class, 'storeFile'])->name('legacy-documents.file.store');
+            Route::get('/{legacyDocument}/datei', [LegacyDocumentController::class, 'file'])->name('legacy-documents.file');
+            Route::delete('/{legacyDocument}', [LegacyDocumentController::class, 'destroy'])->name('legacy-documents.destroy');
+        });
+
         // German paths, English route names: the UI reads in one language and
         // the code reads in the other, and neither has to translate the other.
         //
@@ -1020,14 +1028,6 @@ Route::middleware('audience:staff')->group(function () {
         Route::get('/rechnungen/{invoice}/gutschrift/neu', [InvoiceController::class, 'creditNoteForm'])->name('invoices.credit-note-form');
         Route::get('/rechnungen/{invoice}/gutschrift/{creditNote}', [InvoiceController::class, 'downloadCreditNote'])
             ->name('invoices.credit-note.download');
-
-        // Filed under the path of their type, like /rechnungen/entwuerfe.
-        Route::prefix('/{section}/archiv')->whereIn('section', LegacyDocumentType::sections())->group(function () {
-            Route::post('/', [LegacyDocumentController::class, 'store'])->name('legacy-documents.store');
-            Route::post('/{legacyDocument}/datei', [LegacyDocumentController::class, 'storeFile'])->name('legacy-documents.file.store');
-            Route::get('/{legacyDocument}/datei', [LegacyDocumentController::class, 'file'])->name('legacy-documents.file');
-            Route::delete('/{legacyDocument}', [LegacyDocumentController::class, 'destroy'])->name('legacy-documents.destroy');
-        });
 
         Route::post('/auftraege/{case}/shootings', [ShootController::class, 'store'])
             ->name('shoots.store');

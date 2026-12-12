@@ -33,11 +33,9 @@ use App\Crm\Support\CrmVocabulary;
 use App\Crm\Support\OtherSuggestions;
 use App\Crm\Support\StageSettingsPayload;
 use App\Crm\Support\TaskAnchors;
-use App\Documents\Data\LegacyDocumentData;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
-use App\Documents\Models\LegacyDocument;
 use App\Documents\Support\DocumentMergeData;
 use App\Engagement\Data\ThreadData;
 use App\Http\Controllers\Controller;
@@ -495,7 +493,6 @@ class CaseController extends Controller
                 $case->invoices()->with(['installments', 'creditNotes', 'contact', 'case', 'views'])->get()
                     ->map(InvoiceRowData::fromModel(...))
             )),
-            'archive' => LiveUpdate::live(LegacyDocumentData::visibleTo(LegacyDocument::query()->where('case_id', $case->id), auth('staff')->user())),
         ]);
     }
 

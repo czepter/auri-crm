@@ -116,15 +116,11 @@ class PackStudioExport
         }
         $zip->addFile('angebote/angebote.csv', StudioRecords::csv(self::DOCUMENT_COLUMNS, $rows));
 
-        $archived = LegacyDocument::query()->with('contact')->orderBy('issued_on')->orderBy('id')->get()
-            ->groupBy(fn (LegacyDocument $document) => $document->type === LegacyDocumentType::CreditNote ? 'gutschriften' : $document->type->section());
-
-        foreach ($archived as $folder => $documents) {
+        foreach (LegacyDocumentType::cases() as $type) {
             $rows = [];
 
-            foreach ($documents as $document) {
+            foreach (LegacyDocument::query()->where('type', $type)->with('contact')->orderBy('issued_on')->orderBy('id')->get() as $document) {
                 $rows[] = [
-                    $document->type->label(),
                     $document->number,
                     $document->issued_on->format('d.m.Y'),
                     $document->amount === null ? null : StudioRecords::euro($document->amount),
@@ -135,12 +131,12 @@ class PackStudioExport
                 $bytes = $this->stored($document->file_path);
 
                 if ($bytes !== null) {
-                    $name = Str::lower($document->type->label()).'-'.preg_replace('/[^\w.-]+/u', '-', $document->number ?? 'ohne-nummer').'-'.$document->public_id.'.'.pathinfo($document->file_path, PATHINFO_EXTENSION);
-                    $zip->addFile("{$folder}/archiv/{$document->issued_on->year}/{$name}", $bytes);
+                    $name = Str::lower($type->label()).'-'.preg_replace('/[^\w.-]+/u', '-', $document->number ?? 'ohne-nummer').'-'.$document->public_id.'.'.pathinfo($document->file_path, PATHINFO_EXTENSION);
+                    $zip->addFile("{$type->folder()}/{$document->issued_on->year}/{$name}", $bytes);
                 }
             }
 
-            $zip->addFile("{$folder}/archiv/archiv.csv", StudioRecords::csv(['Typ', 'Nummer', 'Datum', 'Betrag', 'Kontakt', 'Datei'], $rows));
+            $zip->addFile("{$type->folder()}/{$type->folder()}.csv", StudioRecords::csv([...self::DOCUMENT_COLUMNS, 'Datei'], $rows));
         }
     }
 

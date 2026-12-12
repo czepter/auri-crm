@@ -16,8 +16,8 @@ class LegacyDocumentFactory extends Factory
     public function definition(): array
     {
         return [
-            'type' => LegacyDocumentType::Invoice,
-            'number' => '2019-'.fake()->unique()->numerify('####'),
+            'type' => LegacyDocumentType::Contract,
+            'number' => 'V-'.fake()->unique()->numerify('####'),
             'issued_on' => '2019-06-21',
             'amount' => 185000,
         ];

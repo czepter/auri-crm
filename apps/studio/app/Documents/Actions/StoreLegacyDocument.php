@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 
 class StoreLegacyDocument
 {
-    public function __construct(private readonly AttachLegacyDocumentFile $attach) {}
+    public function __construct(private readonly AttachOriginalFile $attach) {}
 
     /** @param  array{type: string, number?: ?string, issued_on: string, amount?: ?int, contact_id?: ?int, case_id?: ?int, note?: ?string}  $attributes */
     public function __invoke(array $attributes, ?UploadedFile $file, ?User $actor = null): LegacyDocument
@@ -23,7 +23,7 @@ class StoreLegacyDocument
             ]);
 
             if ($file !== null) {
-                ($this->attach)($document, $file, $actor, audit: false);
+                ($this->attach)($document, $file);
             }
 
             AuditLogger::record(

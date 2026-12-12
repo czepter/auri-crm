@@ -35,4 +35,15 @@ return [
     'settleAlreadySettled' => 'Der Zahlungsplan ist abgewickelt',
     'settleVoidReason' => 'Shooting abgesagt, Zahlungsplan abgewickelt',
     'settleCreditReason' => 'Shooting abgesagt, Anzahlung erstattet',
+
+    // Hochgeladene Rechnungen und Dateien.
+    'importNumberExists' => 'Die Rechnung :number gibt es schon.',
+    'importItemsDiffer' => 'Die Positionen ergeben :amount.',
+    'importTaxLinesDiffer' => 'Netto und USt. ergeben :amount.',
+    'importVatMismatch' => 'USt. passt nicht zum Steuersatz.',
+    'importPaymentsTooHigh' => 'Höchstens :amount',
+    'importTotalBelowCredits' => 'Mindestens :amount',
+    'importHasCreditNote' => 'Zu dieser Rechnung gibt es eine Gutschrift.',
+    'fileTwice' => 'Diese Datei ist schon hochgeladen.',
+    'fileExists' => 'Dieses Dokument hat bereits eine Datei.',
 ];

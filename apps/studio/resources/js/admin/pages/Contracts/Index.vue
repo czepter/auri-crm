@@ -14,15 +14,20 @@ import { ChoiceGroup } from '@/ui/choice-group'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
 import { dayWithWeekday } from '@/admin/lib/dates'
+import { isHidden } from '@/admin/lib/deferredDelete'
+import { legacyDocumentUrl } from '@/admin/lib/legacyDocument'
+import LegacyDocumentDialog from '@/admin/components/document/LegacyDocumentDialog.vue'
+import LegacyDocumentMenu from '@/admin/components/document/LegacyDocumentMenu.vue'
 
 type Row = App.Contracts.Data.ContractRowData
 
-const props = defineProps<{ contracts: Row[] }>()
+const props = defineProps<{ contracts: Row[]; uploads: App.Documents.Data.LegacyDocumentData[] }>()
 
 const { t } = useI18n()
 
 const query = ref('')
 const filter = ref('all')
+const uploading = ref(false)
 
 const statusOf = (contract: Row) => contract.state === 'draft' ? 'drafts' : contract.state === 'superseded' ? 'superseded' : contract.signedOn ? 'signed' : 'sent'
 const CHIP: Record<string, ChipTone> = { drafts: 'neutral', sent: 'warn', signed: 'success', superseded: 'neutral' }
@@ -36,12 +41,16 @@ const sentRows = computed(() => props.contracts.filter((contract) => statusOf(co
 const signedRows = computed(() => props.contracts.filter((contract) => contract.signedOn?.startsWith(year)))
 const draftRows = computed(() => props.contracts.filter((contract) => statusOf(contract) === 'drafts'))
 
+const needle = computed(() => query.value.trim().toLocaleLowerCase('de'))
+
+const shownUploads = computed(() => filter.value !== 'all' ? [] : props.uploads.filter((row) => !isHidden(legacyDocumentUrl(row.type, row.id))
+  && (!needle.value || `${row.number ?? ''} ${row.projectName ?? ''} ${row.contact ?? ''}`.toLocaleLowerCase('de').includes(needle.value))))
+
 const shown = computed(() => {
-  const needle = query.value.trim().toLocaleLowerCase('de')
 
   return props.contracts
     .filter((contract) => (filter.value === 'all' || statusOf(contract) === filter.value)
-      && (!needle || `${contract.projectName} ${contract.contact ?? ''}`.toLocaleLowerCase('de').includes(needle)))
+      && (!needle.value || `${contract.projectName} ${contract.contact ?? ''}`.toLocaleLowerCase('de').includes(needle.value)))
     .sort((a, b) => Number(b.state === 'draft') - Number(a.state === 'draft') || dateOf(b).localeCompare(dateOf(a)))
 })
 </script>
@@ -50,9 +59,11 @@ const shown = computed(() => {
   <AdminLayout active="vertraege">
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
-        <PageHead :title="$t('contractsOverview.title')" />
+        <PageHead :title="$t('contractsOverview.title')">
+          <Button class="ml-auto" variant="outline" type="button" @click="uploading = true">{{ $t('uploads.contract') }}</Button>
+        </PageHead>
 
-        <template v-if="contracts.length">
+        <template v-if="contracts.length || uploads.length">
           <dl class="m-0 mx-6 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('contractsOverview.kpiSent') }}</dt>
@@ -118,13 +129,31 @@ const shown = computed(() => {
                   </div>
                 </TableCell>
               </TableRow>
+              <TableRow v-for="row in shownUploads" :key="row.id">
+                <TableCell tone="name" class="whitespace-nowrap">
+                  <a v-if="row.hasDocument" :href="legacyDocumentUrl(row.type, row.id, '/datei')">{{ row.number ?? $t('uploads.types.contract') }}</a>
+                  <template v-else>{{ row.number ?? $t('uploads.types.contract') }}</template>
+                </TableCell>
+                <TableCell>
+                  {{ row.contact }}
+                  <Link v-if="row.projectId" class="block text-small text-ink-2" :href="`/auftraege/${row.projectId}/vertrag`">{{ row.projectName }}</Link>
+                </TableCell>
+                <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(row.issuedOn) }}</TableCell>
+                <TableCell class="max-[640px]:hidden" />
+                <TableCell class="max-[640px]:hidden" />
+                <TableCell />
+                <TableCell align="right"><LegacyDocumentMenu :document="row" /></TableCell>
+              </TableRow>
             </tbody>
           </Table>
         </template>
 
         <Empty v-else :text="$t('contractsOverview.empty')">
+          <Button variant="outline" type="button" @click="uploading = true">{{ $t('uploads.contract') }}</Button>
           <Button :as="Link" variant="default" href="/projekte">{{ $t('contractsOverview.toProjects') }}</Button>
         </Empty>
+
+        <LegacyDocumentDialog v-model:open="uploading" type="contract" />
       </div>
     </Page>
   </AdminLayout>

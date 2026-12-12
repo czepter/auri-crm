@@ -22,7 +22,7 @@ function upload(event: Event) {
   if (!file) return
 
   if (file.size > MAX_FILE_BYTES) {
-    toast.error(t('legacyDocuments.tooLarge'))
+    toast.error(t('uploads.tooLarge'))
     return
   }
 
@@ -45,9 +45,9 @@ const remove = () => deleteWithUndo(legacyDocumentUrl(props.document.type, props
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
       <DropdownMenuItem v-if="document.hasDocument" as-child>
-        <a :href="legacyDocumentUrl(document.type, document.id, '/datei')">{{ $t('legacyDocuments.download') }}</a>
+        <a :href="legacyDocumentUrl(document.type, document.id, '/datei')">{{ $t('uploads.download') }}</a>
       </DropdownMenuItem>
-      <DropdownMenuItem v-else @select="picker?.click()">{{ $t('legacyDocuments.upload') }}</DropdownMenuItem>
+      <DropdownMenuItem v-else @select="picker?.click()">{{ $t('uploads.upload') }}</DropdownMenuItem>
       <DropdownMenuItem class="text-destructive" @select="remove">{{ $t('common.delete') }}</DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>

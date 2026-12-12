@@ -249,7 +249,7 @@ class ContactController extends Controller
                     'open' => ! $project->isBooked() && ! $project->isClosed(),
                     'quote' => $project->currentQuote === null ? null : ['status' => $project->currentQuote->status->value, 'total' => $project->currentQuote->gross()],
                 ])->all()),
-            'archive' => LiveUpdate::live($user->can(Capability::ManageContracts->value)
+            'uploads' => LiveUpdate::live($user->can(Capability::ManageContracts->value)
                 ? LegacyDocumentData::visibleTo(LegacyDocument::query()->where('contact_id', $contact->id), $user)
                 : null),
             'openInvoices' => LiveUpdate::live($this->openInvoices($contact, $user)),

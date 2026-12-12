@@ -12,31 +12,32 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { Textarea } from '@/ui/textarea'
 import { eurosToCents } from '@/lib/money'
+import InvoiceTargetTypeahead from '@/admin/components/payments/InvoiceTargetTypeahead.vue'
 import { legacyDocumentUrl, MAX_FILE_BYTES } from '@/admin/lib/legacyDocument'
 
-const TYPES = ['invoice', 'quote', 'credit_note', 'contract', 'other']
-const NUMBERED = ['invoice', 'quote', 'credit_note']
 const NO_PROJECT = 'none'
 
 const props = defineProps<{
+  type: 'contract' | 'other'
   contactId?: string
-  projectId?: string
   projects?: { id: string; name: string }[]
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
 const { t } = useI18n()
 
-const form = useForm<{ type: string; number: string; issued_on: string; amount: string; case_id: string; note: string; file: File | null }>({
-  type: 'invoice',
+const form = useForm<{ number: string; issued_on: string; amount: string; case_id: string; contact_id: string; note: string; file: File | null }>({
   number: '',
   issued_on: '',
   amount: '',
-  case_id: props.projectId ?? NO_PROJECT,
+  case_id: NO_PROJECT,
+  contact_id: '',
   note: '',
   file: null,
 })
 const picked = ref<string | null>(null)
+const target = ref<App.Crm.Data.CaseSuggestionData | null>(null)
+const recipient = ref<App.Crm.Data.ContactSuggestionData | null>(null)
 const fileField = ref<HTMLElement | null>(null)
 
 // The error row opens over 200 ms; scrolling earlier stops short of it.
@@ -52,7 +53,7 @@ function pick([file]: File[]) {
   clearFile()
 
   if (file.size > MAX_FILE_BYTES) {
-    form.setError('file', t('legacyDocuments.tooLarge'))
+    form.setError('file', t('uploads.tooLarge'))
     return
   }
 
@@ -64,18 +65,20 @@ function submit() {
   form
     .transform((data) => ({
       ...data,
-      contact_id: props.contactId ?? null,
+      contact_id: props.contactId ?? recipient.value?.id ?? null,
       number: data.number || null,
       amount: eurosToCents(data.amount),
-      case_id: data.case_id === NO_PROJECT ? null : data.case_id,
+      case_id: props.contactId ? (data.case_id === NO_PROJECT ? null : data.case_id) : target.value?.id ?? null,
       note: data.note || null,
     }))
-    .post(legacyDocumentUrl(form.type), {
+    .post(legacyDocumentUrl(props.type), {
       preserveScroll: true,
       forceFormData: true,
       onSuccess: () => {
         form.reset()
         picked.value = null
+        target.value = null
+        recipient.value = null
         open.value = false
       },
     })
@@ -86,51 +89,13 @@ function submit() {
   <Dialog v-model:open="open">
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>{{ $t('legacyDocuments.create') }}</DialogTitle>
+        <DialogTitle>{{ $t(`uploads.${type}`) }}</DialogTitle>
       </DialogHeader>
 
       <DialogBody>
         <form id="legacy-document-form" class="grid gap-4" @submit.prevent="submit">
-          <Field v-slot="{ id }" :label="$t('legacyDocuments.type')" :error="form.errors.type">
-            <Select v-model="form.type">
-              <SelectTrigger :id="id"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="type in TYPES" :key="type" :value="type">{{ $t(`legacyDocuments.types.${type}`) }}</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-
-          <Field v-slot="{ id }" :label="$t('legacyDocuments.number')" :error="form.errors.number">
-            <Input :id="id" v-model="form.number" type="text" maxlength="64" :required="NUMBERED.includes(form.type)" />
-          </Field>
-
-          <Field v-slot="{ id }" :label="$t('legacyDocuments.issuedOn')" :error="form.errors.issued_on">
-            <DatePicker :id="id" v-model="form.issued_on" required />
-          </Field>
-
-          <Field v-slot="{ id }" :label="$t('legacyDocuments.amount')" :error="form.errors.amount">
-            <InputGroup>
-              <InputGroupInput :id="id" v-model="form.amount" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" />
-              <InputGroupAddon align="inline-end">€</InputGroupAddon>
-            </InputGroup>
-          </Field>
-
-          <Field v-if="contactId && projects?.length" v-slot="{ id }" :label="$t('legacyDocuments.project')" :error="form.errors.case_id">
-            <Select v-model="form.case_id">
-              <SelectTrigger :id="id"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem :value="NO_PROJECT">{{ $t('legacyDocuments.noProject') }}</SelectItem>
-                <SelectItem v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-
-          <Field v-slot="{ id }" :label="$t('legacyDocuments.note')" :error="form.errors.note">
-            <Textarea :id="id" v-model="form.note" maxlength="2000" />
-          </Field>
-
           <div ref="fileField">
-            <Field :label="$t('legacyDocuments.file')" :error="form.errors.file">
+            <Field :label="$t('uploads.file')" :error="form.errors.file">
               <div class="flex min-w-0 items-center gap-2">
                 <DropArea class="min-w-0 flex-1" accept=".pdf,.jpg,.jpeg,.png" @files="pick">
                   <span class="min-w-0 truncate text-body">{{ picked ?? $t('common.drop') }}</span>
@@ -139,12 +104,46 @@ function submit() {
               </div>
             </Field>
           </div>
+
+          <Field v-slot="{ id }" :label="$t('uploads.number')" :error="form.errors.number">
+            <Input :id="id" v-model="form.number" type="text" maxlength="64" />
+          </Field>
+
+          <Field v-slot="{ id }" :label="$t('uploads.issuedOn')" :error="form.errors.issued_on">
+            <DatePicker :id="id" v-model="form.issued_on" required />
+          </Field>
+
+          <Field v-slot="{ id }" :label="$t('uploads.amount')" :error="form.errors.amount">
+            <InputGroup>
+              <InputGroupInput :id="id" v-model="form.amount" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" />
+              <InputGroupAddon align="inline-end">€</InputGroupAddon>
+            </InputGroup>
+          </Field>
+
+          <Field v-if="!contactId" :label="$t('invoicesCreate.recipient')" :error="form.errors.contact_id ?? form.errors.case_id">
+            <InvoiceTargetTypeahead v-model:project="target" v-model:contact="recipient" :rates="{}" :billable="[]" />
+          </Field>
+
+          <Field v-else-if="projects?.length" v-slot="{ id }" :label="$t('uploads.project')" :error="form.errors.case_id">
+            <Select v-model="form.case_id">
+              <SelectTrigger :id="id"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem :value="NO_PROJECT">{{ $t('uploads.noProject') }}</SelectItem>
+                <SelectItem v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+
+          <Field v-slot="{ id }" :label="$t('uploads.note')" :error="form.errors.note">
+            <Textarea :id="id" v-model="form.note" maxlength="2000" />
+          </Field>
+
         </form>
       </DialogBody>
 
       <DialogFooter>
-        <Button class="ml-auto" type="submit" form="legacy-document-form" :disabled="form.processing || !!form.errors.file" :state="form.processing ? 'loading' : 'idle'">
-          {{ $t('common.save') }}
+        <Button class="ml-auto" type="submit" form="legacy-document-form" :disabled="form.processing || !!form.errors.file || (!contactId && !target && !recipient)" :state="form.processing ? 'loading' : 'idle'">
+          {{ $t('uploads.submit') }}
         </Button>
         <DialogClose as-child>
           <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>

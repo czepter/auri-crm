@@ -181,7 +181,7 @@ it('tells two different multipart files under one key apart and replays the same
     $contact = Contact::factory()->create();
     $post = fn ($file) => $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
         ->withHeader('Idempotency-Key', 'multipart')
-        ->post('/api/documents/archive', [
+        ->post('/api/documents', [
             'type' => 'other', 'issued_on' => '2019-06-21', 'contact_id' => $contact->public_id, 'file' => $file,
         ], ['Accept' => 'application/json']);
 

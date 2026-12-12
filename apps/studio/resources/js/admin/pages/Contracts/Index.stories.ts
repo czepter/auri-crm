@@ -20,6 +20,7 @@ const meta = {
   component: Index,
   parameters: { layout: 'fullscreen', url: '/vertraege' },
   args: {
+    uploads: [],
     contracts: [
       row({ id: 'c-1', projectName: 'Brandt, Familie', contact: 'Katrin Brandt', state: 'draft', status: 'pending', createdOn: '2026-11-14', hasDocument: false }),
       row({ id: 'c-2', projectName: 'Hochzeit Marie & Adrian', contact: 'Marie Fuhrmann', sentOn: '2026-11-02', deadlineOn: '2026-11-30' }),
@@ -34,4 +35,4 @@ type Story = StoryObj<typeof meta>
 
 export const Liste: Story = {}
 
-export const Leer: Story = { args: { contracts: [] } }
+export const Leer: Story = { args: { contracts: [], uploads: [] } }

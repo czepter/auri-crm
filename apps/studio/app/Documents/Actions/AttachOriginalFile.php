@@ -2,9 +2,7 @@
 
 namespace App\Documents\Actions;
 
-use App\Documents\Models\LegacyDocument;
-use App\Models\User;
-use App\Support\AuditLogger;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -13,11 +11,11 @@ use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
- * The one place that writes a legacy document's file columns and bytes. Type,
- * extension and storage path come from the file's content, never from what
- * the client called it.
+ * The one place that writes the file columns and bytes of a model using
+ * HasOriginalFile. Type, extension and storage path come from the file's
+ * content, never from what the client called it.
  */
-class AttachLegacyDocumentFile
+class AttachOriginalFile
 {
     private const EXTENSIONS = [
         'application/pdf' => 'pdf',
@@ -25,7 +23,8 @@ class AttachLegacyDocumentFile
         'image/png' => 'png',
     ];
 
-    public function __invoke(LegacyDocument $document, UploadedFile $file, ?User $actor = null, bool $audit = true): LegacyDocument
+    /** $replace is for the admin edit: the old object goes after commit. */
+    public function __invoke(Model $model, UploadedFile $file, bool $replace = false): Model
     {
         $mime = $file->getMimeType();
         $extension = self::EXTENSIONS[$mime] ?? null;
@@ -36,12 +35,13 @@ class AttachLegacyDocumentFile
 
         $hash = hash_file('sha256', $file->getRealPath());
 
-        DB::transaction(function () use ($document, $file, $mime, $extension, $hash) {
-            $locked = LegacyDocument::query()->lockForUpdate()->findOrFail($document->id);
+        DB::transaction(function () use ($model, $file, $mime, $extension, $hash, $replace) {
+            $locked = $model::query()->lockForUpdate()->findOrFail($model->getKey());
 
-            abort_if($locked->hasFile(), 409, 'Dieses Altdokument hat bereits eine Datei.');
+            abort_if(! $replace && $locked->hasFile(), 409, __('payments.fileExists'));
 
-            $path = "legacy-documents/{$locked->tenant_id}/{$locked->public_id}.{$extension}";
+            $path = "legacy-documents/{$locked->tenant_id}/{$locked->public_id}-".substr($hash, 0, 8).".{$extension}";
+            $previous = $locked->file_path;
 
             try {
                 // Own savepoint: Postgres refuses every later statement of the outer transaction after a unique violation.
@@ -53,28 +53,20 @@ class AttachLegacyDocumentFile
                     'file_sha256' => $hash,
                 ])->save());
             } catch (UniqueConstraintViolationException) {
-                throw ValidationException::withMessages(['file' => 'Diese Datei liegt schon im Archiv.']);
+                throw ValidationException::withMessages(['file' => __('payments.fileTwice')]);
             }
 
             // The disk can answer false instead of throwing.
             if (Storage::disk('s3')->putFileAs(dirname($path), $file, basename($path)) === false) {
-                throw new RuntimeException('The legacy document file could not be stored.');
+                throw new RuntimeException('The original file could not be stored.');
+            }
+
+            if ($previous !== null && $previous !== $path) {
+                DB::afterCommit(fn () => Storage::disk('s3')->delete($previous));
             }
         });
 
-        $document->refresh();
-
-        if ($audit) {
-            AuditLogger::record(
-                event: 'legacy_document.file_attached',
-                actor: $actor,
-                context: ['type' => $document->type->value, 'contact' => $document->contact?->public_id],
-                subject: $document->public_id,
-                projectId: $document->case_id,
-            );
-        }
-
-        return $document;
+        return $model->refresh();
     }
 
     private function displayName(UploadedFile $file, string $extension): string
@@ -83,6 +75,6 @@ class AttachLegacyDocumentFile
         $name = preg_replace('/[\x00-\x1F\x7F\/\\\\"\']+/u', '', $name) ?? '';
         $stem = trim(pathinfo($name, PATHINFO_FILENAME));
 
-        return $stem === '' ? "altdokument.{$extension}" : mb_substr($stem, 0, 200 - strlen($extension) - 1).'.'.$extension;
+        return $stem === '' ? "dokument.{$extension}" : mb_substr($stem, 0, 200 - strlen($extension) - 1).'.'.$extension;
     }
 }
