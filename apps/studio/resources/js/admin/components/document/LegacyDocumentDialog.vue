@@ -94,7 +94,7 @@ function submit() {
 
       <DialogBody>
         <form id="legacy-document-form" class="grid gap-4" @submit.prevent="submit">
-          <div ref="fileField">
+          <div ref="fileField" class="min-w-0">
             <Field :label="$t('uploads.file')" :error="form.errors.file">
               <div class="flex min-w-0 items-center gap-2">
                 <DropArea class="min-w-0 flex-1" accept=".pdf,.jpg,.jpeg,.png" @files="pick">
