@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
@@ -39,6 +39,9 @@ const form = useForm<{ type: string; number: string; issued_on: string; amount: 
 const picked = ref<string | null>(null)
 const fileField = ref<HTMLElement | null>(null)
 
+// The error row opens over 200 ms; scrolling earlier stops short of it.
+watch(() => form.errors.file, (error) => error && setTimeout(() => fileField.value?.scrollIntoView({ block: 'end' }), 220))
+
 function clearFile() {
   form.file = null
   picked.value = null
@@ -50,7 +53,6 @@ function pick([file]: File[]) {
 
   if (file.size > MAX_FILE_BYTES) {
     form.setError('file', t('legacyDocuments.tooLarge'))
-    nextTick(() => fileField.value?.scrollIntoView({ block: 'nearest' }))
     return
   }
 
@@ -129,11 +131,11 @@ function submit() {
 
           <div ref="fileField">
             <Field :label="$t('legacyDocuments.file')" :error="form.errors.file">
-              <div class="flex items-center gap-2">
+              <div class="flex min-w-0 items-center gap-2">
                 <DropArea class="min-w-0 flex-1" accept=".pdf,.jpg,.jpeg,.png" @files="pick">
                   <span class="min-w-0 truncate text-body">{{ picked ?? $t('common.drop') }}</span>
                 </DropArea>
-                <Button v-if="picked || form.errors.file" variant="ghost" type="button" @click="clearFile">{{ $t('common.remove') }}</Button>
+                <Button v-if="picked || form.errors.file" class="shrink-0" variant="ghost" type="button" @click="clearFile">{{ $t('common.remove') }}</Button>
               </div>
             </Field>
           </div>
