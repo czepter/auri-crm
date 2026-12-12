@@ -13,8 +13,11 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
 use App\Documents\Actions\SeedStarterTemplates;
+use App\Documents\Data\LegacyDocumentData;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Enums\DocumentTemplateType;
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Models\LegacyDocument;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldVocabulary;
 use App\Documents\Support\StarterTemplateCatalog;
@@ -113,6 +116,7 @@ class InvoiceController extends Controller
         return Inertia::render('Invoices/Index', [
             'invoices' => LiveUpdate::live(InvoiceRowData::collect($invoices->map(InvoiceRowData::fromModel(...)))),
             'drafts' => LiveUpdate::live($drafts),
+            'archive' => LiveUpdate::live(LegacyDocumentData::visibleTo(LegacyDocument::query()->ofTypes([LegacyDocumentType::Invoice, LegacyDocumentType::CreditNote]), $viewer)),
             'creditNoteDrafts' => LiveUpdate::live($creditNoteDrafts),
             // The export route is gated by ManageSettings, so the years appear only for roles it lets in.
             'exportYears' => LiveUpdate::live($viewer->can(Capability::ManageSettings->value)

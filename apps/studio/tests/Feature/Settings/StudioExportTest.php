@@ -1,5 +1,6 @@
 <?php
 
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Enums\StaffRole;
@@ -77,6 +78,13 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft]);
     $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->once()->andReturn('%PDF-quote');
 
+    $archived = [
+        LegacyDocument::factory()->create(['number' => '2019-0114', 'file_path' => 'legacy-documents/x/a.pdf']),
+        LegacyDocument::factory()->create(['number' => '2019-0114', 'file_path' => 'legacy-documents/x/b.pdf']),
+    ];
+    Storage::disk('s3')->put('legacy-documents/x/a.pdf', '%PDF-a');
+    Storage::disk('s3')->put('legacy-documents/x/b.pdf', '%PDF-b');
+
     $thread = Thread::factory()->for($project, 'case')->create(['subject' => 'Frage zum Ablauf']);
     $message = Message::factory()->for($thread)->create(['body' => 'Wann ist der Termin?']);
 
@@ -87,6 +95,9 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     $year = $invoice->issued_at->year;
 
     expect($names)->toBe([
+        "altdokumente/2019/invoice-2019-0114-{$archived[0]->public_id}.pdf",
+        "altdokumente/2019/invoice-2019-0114-{$archived[1]->public_id}.pdf",
+        'altdokumente/altdokumente.csv',
         'angebote/'.now()->year.'/angebot-AN-2026-7.pdf',
         'angebote/angebote.csv',
         'gutschriften/'.$note->issued_at->year.'/gutschrift-'.$note->number.'.pdf',
@@ -98,6 +109,8 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
         'rechnungen/rechnungen.csv',
     ])
         ->and($zip->getFromName("rechnungen/{$year}/rechnung-{$invoice->number}.pdf"))->toBe('%PDF-invoice')
+        ->and($zip->getFromName("altdokumente/2019/invoice-2019-0114-{$archived[1]->public_id}.pdf"))->toBe('%PDF-b')
+        ->and($zip->getFromName('altdokumente/altdokumente.csv'))->toContain('Rechnung;2019-0114;21.06.2019;1850,00')
         ->and($zip->getFromName('kontakte.csv'))->toContain($project->contacts()->first()->name)
         ->and($zip->getFromName('projekte.csv'))->toContain($project->name)
         ->and($zip->getFromName('angebote/angebote.csv'))->toContain('AN-2026-7;')->toContain('1190,00');

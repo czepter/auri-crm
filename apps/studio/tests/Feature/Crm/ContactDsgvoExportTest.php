@@ -3,6 +3,7 @@
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Enums\StaffRole;
@@ -87,4 +88,18 @@ it('rejects unauthenticated access', function () {
     $contact = Contact::factory()->create();
 
     $this->get("/kontakte/{$contact->public_id}/dsgvo/export")->assertRedirect('/login');
+});
+
+it('lists the archived documents of a contact without paths or hashes', function () {
+    $contact = Contact::factory()->create();
+    LegacyDocument::factory()->create(['contact_id' => $contact->id, 'number' => '2019-0114', 'note' => 'Alt', 'file_name' => 'a.pdf', 'file_path' => 'legacy-documents/t/a.pdf', 'file_sha256' => str_repeat('a', 64)]);
+    LegacyDocument::factory()->create();
+
+    $json = $this->actingAs($this->owner, 'staff')->get("/kontakte/{$contact->public_id}/dsgvo/export")->assertOk()->getContent();
+    $data = json_decode($json, true);
+
+    expect($data['legacy_documents'])->toHaveCount(1)
+        ->and($data['legacy_documents'][0]['number'])->toBe('2019-0114')
+        ->and($data['legacy_documents'][0]['file_name'])->toBe('a.pdf')
+        ->and($json)->not->toContain('legacy-documents/t')->not->toContain(str_repeat('a', 64));
 });

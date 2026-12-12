@@ -101,7 +101,7 @@ it('removes the files of the studio and only those', function () {
     Storage::fake('s3');
     $tenant = config('tenancy.tenant_id');
 
-    foreach (["invoices/{$tenant}/a.pdf", "branding/{$tenant}/logo.png", 'form-instance-files/abc/1.pdf', 'invoices/other/b.pdf', "galleries/{$tenant}/g/original/1.jpg", "exports/{$tenant}/e.zip", 'galleries/other/1.jpg'] as $path) {
+    foreach (["invoices/{$tenant}/a.pdf", "legacy-documents/{$tenant}/a.pdf", 'legacy-documents/other/a.pdf', "branding/{$tenant}/logo.png", 'form-instance-files/abc/1.pdf', 'invoices/other/b.pdf', "galleries/{$tenant}/g/original/1.jpg", "exports/{$tenant}/e.zip", 'galleries/other/1.jpg'] as $path) {
         Storage::disk('s3')->put($path, 'x');
     }
 
@@ -109,7 +109,7 @@ it('removes the files of the studio and only those', function () {
 
     app(DeleteTenant::class)(config('tenancy.tenant_id'), 'test');
 
-    expect(Storage::disk('s3')->allFiles())->toEqualCanonicalizing(['galleries/other/1.jpg', 'invoices/other/b.pdf']);
+    expect(Storage::disk('s3')->allFiles())->toEqualCanonicalizing(['galleries/other/1.jpg', 'invoices/other/b.pdf', 'legacy-documents/other/a.pdf']);
 });
 
 it('keeps the studio until the day, then deletes it and reminds the day before', function () {

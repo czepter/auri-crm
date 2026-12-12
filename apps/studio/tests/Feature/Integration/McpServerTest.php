@@ -15,6 +15,7 @@ use App\Crm\Models\ProjectField;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
 use App\Crm\Notifications\Studio\InquiryReceived;
+use App\Documents\Models\LegacyDocument;
 use App\Enums\Capability;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
@@ -421,4 +422,29 @@ it('updates a task through the update_task tool', function () {
     CrmServer::tool(mcpTool('update_task'), ['task' => $task->public_id, 'due_on' => null])->assertOk();
 
     expect($task->fresh())->title->toBe('Alt')->due_on->toBeNull();
+});
+
+it('files a legacy document over MCP, takes its file at the signed url and lists it', function () {
+    Storage::fake('s3');
+    mcpBearer(Capability::ManageContracts);
+    $contact = Contact::factory()->create();
+
+    CrmServer::tool(mcpTool('create_legacy_document'), [
+        'type' => 'invoice', 'number' => '2019-0114', 'issued_on' => '2019-06-21', 'amount' => 185000, 'contact_id' => $contact->public_id,
+    ])->assertOk()->assertSee(config('services.api.url').'/api/legacy-document-uploads/');
+
+    $document = LegacyDocument::sole();
+
+    CrmServer::tool(mcpTool('create_legacy_document_upload_link'), ['document' => $document->public_id])
+        ->assertOk()->assertSee(config('services.api.url').'/api/legacy-document-uploads/'.$document->public_id);
+    CrmServer::tool(mcpTool('list_legacy_documents'), ['type' => 'invoice'])->assertOk()->assertSee('2019-0114');
+    CrmServer::tool(mcpTool('delete_legacy_document'), ['document' => $document->public_id])->assertOk()->assertSee('Deleted legacy document');
+
+    expect(LegacyDocument::count())->toBe(0);
+});
+
+it('refuses the legacy document tools to a token without the contracts scope', function () {
+    mcpBearer(Capability::ManageQuotes);
+
+    CrmServer::tool(mcpTool('list_legacy_documents'))->assertSee('403');
 });

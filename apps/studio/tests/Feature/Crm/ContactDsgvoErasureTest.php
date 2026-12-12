@@ -7,6 +7,8 @@ use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Task;
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Enums\InboundMessageState;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
@@ -275,4 +277,24 @@ it('deletes uploaded form files from the disk', function () {
 
     Storage::disk('s3')->assertMissing('form-files/x.pdf');
     expect(FormInstanceFile::query()->exists())->toBeFalse();
+});
+
+it('keeps archived invoices and credit notes scrubbed and deletes the other archived types with their files', function () {
+    $contact = Contact::factory()->create();
+    $keep = collect([LegacyDocumentType::Invoice, LegacyDocumentType::CreditNote])->map(fn ($type) => LegacyDocument::factory()->create([
+        'type' => $type, 'contact_id' => $contact->id, 'note' => 'Zahlt immer spät', 'file_name' => 'Müller.pdf', 'file_path' => "legacy-documents/t/keep-{$type->value}.pdf",
+    ]));
+    $drop = collect([LegacyDocumentType::Quote, LegacyDocumentType::Contract, LegacyDocumentType::Other])->map(fn ($type) => LegacyDocument::factory()->create([
+        'type' => $type, 'contact_id' => $contact->id, 'file_path' => "legacy-documents/t/drop-{$type->value}.pdf",
+    ]));
+    foreach ($keep->merge($drop) as $document) {
+        Storage::disk('s3')->put($document->file_path, 'x');
+    }
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect(LegacyDocument::count())->toBe(2)
+        ->and(LegacyDocument::pluck('note')->filter()->all())->toBe([])
+        ->and(LegacyDocument::pluck('file_name')->all())->toBe(['altdokument.pdf', 'altdokument.pdf']);
+    expect(Storage::disk('s3')->allFiles())->toEqualCanonicalizing($keep->pluck('file_path')->all());
 });

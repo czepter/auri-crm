@@ -7,6 +7,7 @@ use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormAnswer;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Gallery\Models\AssetComment;
@@ -62,6 +63,20 @@ class ExportContactDsgvoData
                 ->map(fn (ClientCase $project) => $this->case($project, $contact))
                 ->values()
                 ->all(),
+            'legacy_documents' => LegacyDocument::query()
+                ->where('contact_id', $contact->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (LegacyDocument $document) => [
+                    'id' => $document->public_id,
+                    'type' => $document->type->value,
+                    'number' => $document->number,
+                    'issued_on' => $document->issued_on->toDateString(),
+                    'amount' => $document->amount,
+                    'note' => $document->note,
+                    'file_name' => $document->file_name,
+                    'created_at' => $document->created_at?->toIso8601String(),
+                ])->all(),
             'threads' => $contact->threads()
                 ->whereNull('case_id')
                 ->get()

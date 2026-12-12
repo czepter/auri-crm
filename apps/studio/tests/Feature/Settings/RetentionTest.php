@@ -5,6 +5,8 @@ use App\Crm\Enums\LeadOutcome;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Models\LegacyDocument;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
@@ -94,6 +96,20 @@ it('keeps a contact who has an invoice, directly or through a project', function
     $this->artisan('retention:erase')->assertSuccessful();
 
     expect(erased($direct))->toBeFalse()->and(erased($viaProject))->toBeFalse();
+});
+
+it('keeps a contact with an archived invoice or credit note, directly or through a project, and not one with an archived quote', function () {
+    retentionMonths(12);
+    $direct = inquiry();
+    LegacyDocument::factory()->create(['contact_id' => $direct->id]);
+    $viaProject = inquiry();
+    LegacyDocument::factory()->create(['type' => LegacyDocumentType::CreditNote, 'case_id' => $viaProject->cases()->sole()->id]);
+    $quoteOnly = inquiry();
+    LegacyDocument::factory()->create(['type' => LegacyDocumentType::Quote, 'contact_id' => $quoteOnly->id]);
+
+    $this->artisan('retention:erase')->assertSuccessful();
+
+    expect(erased($direct))->toBeFalse()->and(erased($viaProject))->toBeFalse()->and(erased($quoteOnly))->toBeTrue();
 });
 
 it('shows the page and saves the deadline for the owner only', function () {

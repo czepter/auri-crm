@@ -595,6 +595,22 @@ device: string,
 network: string | null,
 counts: boolean,
 };
+export type LegacyDocumentData = {
+id: string,
+type: string,
+typeLabel: string,
+number: string | null,
+issuedOn: string,
+amount: number | null,
+contactId: string | null,
+contact: string | null,
+projectId: string | null,
+projectName: string | null,
+note: string | null,
+fileName: string | null,
+hasDocument: boolean,
+createdAt: string,
+};
 export type MailTemplateData = {
 id: string,
 name: string,
@@ -615,6 +631,7 @@ id: string | null,
 }
 namespace Enums {
 export type DocumentTemplateType = 'contract' | 'quote' | 'invoice' | 'credit_note' | 'mail' | 'legal';
+export type LegacyDocumentType = 'invoice' | 'quote' | 'credit_note' | 'contract' | 'other';
 }
 }
 namespace Engagement {

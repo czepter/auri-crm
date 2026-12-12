@@ -98,6 +98,9 @@ const PUBLIC_ROUTES = [
         // above it: the caller proves itself with an HMAC over the raw
         // body, a credential 'audience:' has no vocabulary for.
         'api/mail/eingang',
+        // The signature in the query is the credential: it covers the path, so
+        // it opens one document's upload and nothing else. Single use, 15 minutes.
+        'api/legacy-document-uploads/{legacyDocument}',
         // G-06's gate on this surface: the password itself is the
         // credential, and what it buys is a signed pass (GalleryViewPass) —
         // neither of which reads as `audience:`.

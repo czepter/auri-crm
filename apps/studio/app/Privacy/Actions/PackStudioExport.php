@@ -2,6 +2,7 @@
 
 namespace App\Privacy\Actions;
 
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Gallery\Actions\BuildGalleryZip;
@@ -113,6 +114,26 @@ class PackStudioExport
             $this->pdf($zip, 'angebote', 'angebot', $quote->number, $date, ($this->quotePdf)($quote));
         }
         $zip->addFile('angebote/angebote.csv', StudioRecords::csv(self::DOCUMENT_COLUMNS, $rows));
+
+        $rows = [];
+        foreach (LegacyDocument::query()->with('contact')->orderBy('issued_on')->orderBy('id')->get() as $document) {
+            $rows[] = [
+                $document->type->label(),
+                $document->number,
+                $document->issued_on->format('d.m.Y'),
+                $document->amount === null ? null : StudioRecords::euro($document->amount),
+                $document->contact?->name,
+                $document->file_name,
+            ];
+
+            $bytes = $this->stored($document->file_path);
+
+            if ($bytes !== null) {
+                $name = $document->type->value.'-'.preg_replace('/[^\w.-]+/u', '-', $document->number ?? 'ohne-nummer').'-'.$document->public_id.'.'.pathinfo($document->file_path, PATHINFO_EXTENSION);
+                $zip->addFile("altdokumente/{$document->issued_on->year}/{$name}", $bytes);
+            }
+        }
+        $zip->addFile('altdokumente/altdokumente.csv', StudioRecords::csv(['Typ', 'Nummer', 'Datum', 'Betrag', 'Kontakt', 'Datei'], $rows));
     }
 
     /** @return list<string|null> */

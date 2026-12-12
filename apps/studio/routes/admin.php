@@ -38,6 +38,7 @@ use App\Crm\Http\Controllers\TimelineController;
 use App\Crm\Models\Contact;
 use App\Documents\Http\Controllers\DocumentTemplateController;
 use App\Documents\Http\Controllers\DocumentViewController;
+use App\Documents\Http\Controllers\LegacyDocumentController;
 use App\Engagement\Http\Controllers\InboxController;
 use App\Engagement\Http\Controllers\ThreadController;
 use App\Gallery\Http\Controllers\AssetCommentReplyController;
@@ -1018,6 +1019,11 @@ Route::middleware('audience:staff')->group(function () {
         Route::get('/rechnungen/{invoice}/gutschrift/neu', [InvoiceController::class, 'creditNoteForm'])->name('invoices.credit-note-form');
         Route::get('/rechnungen/{invoice}/gutschrift/{creditNote}', [InvoiceController::class, 'downloadCreditNote'])
             ->name('invoices.credit-note.download');
+
+        Route::post('/altdokumente', [LegacyDocumentController::class, 'store'])->name('legacy-documents.store');
+        Route::post('/altdokumente/{legacyDocument}/datei', [LegacyDocumentController::class, 'storeFile'])->name('legacy-documents.file.store');
+        Route::get('/altdokumente/{legacyDocument}/datei', [LegacyDocumentController::class, 'file'])->name('legacy-documents.file');
+        Route::delete('/altdokumente/{legacyDocument}', [LegacyDocumentController::class, 'destroy'])->name('legacy-documents.destroy');
 
         Route::post('/auftraege/{case}/shootings', [ShootController::class, 'store'])
             ->name('shoots.store');

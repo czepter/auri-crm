@@ -6,6 +6,8 @@ use App\Crm\Enums\LeadOutcome;
 use App\Crm\Models\Contact;
 use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Thread;
 use App\Gallery\Models\Gallery;
 use App\Payments\Models\Invoice;
@@ -44,9 +46,14 @@ class RetentionCandidates
     /** @return Collection<int, int> */
     public static function invoicedContactIds(): Collection
     {
+        $archived = LegacyDocument::query()->ofTypes([LegacyDocumentType::Invoice, LegacyDocumentType::CreditNote]);
+
         return Invoice::query()->whereNotNull('contact_id')->pluck('contact_id')
+            ->merge((clone $archived)->whereNotNull('contact_id')->pluck('contact_id'))
             ->merge(DB::table('case_contacts')
-                ->whereIn('case_id', Invoice::query()->whereNotNull('case_id')->select('case_id'))
+                ->where(fn ($query) => $query
+                    ->whereIn('case_id', Invoice::query()->whereNotNull('case_id')->select('case_id'))
+                    ->orWhereIn('case_id', (clone $archived)->whereNotNull('case_id')->select('case_id')))
                 ->pluck('contact_id'))
             ->unique()
             ->values();

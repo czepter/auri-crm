@@ -33,6 +33,7 @@ use App\Support\Surface;
 use Aws\MockHandler;
 use Aws\Result;
 use Aws\S3\S3Client;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
@@ -542,4 +543,24 @@ function mailDefault(string $occasion, ?string $subject, string $body): void
     ]);
 
     app(UpdateStudioSetting::class)('mail_defaults', [$occasion => $template->family_id], null);
+}
+
+/** Bytes in a real temp file: a fake UploadedFile reports its type from the name, a real one from the content. */
+function legacyUpload(string $bytes, string $name): UploadedFile
+{
+    $path = tempnam(sys_get_temp_dir(), 'legacy');
+    file_put_contents($path, $bytes);
+
+    return new UploadedFile($path, $name, null, null, true);
+}
+
+/** $salt makes two PDFs differ. */
+function legacyPdf(string $name = 'rechnung.pdf', string $salt = 'a'): UploadedFile
+{
+    return legacyUpload("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n% {$salt}\ntrailer<</Root 1 0 R>>\n%%EOF\n", $name);
+}
+
+function legacyPng(string $name = 'scan.png'): UploadedFile
+{
+    return legacyUpload(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), $name);
 }

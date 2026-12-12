@@ -17,6 +17,8 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
 use App\Crm\Support\SocialProfiles;
+use App\Documents\Data\LegacyDocumentData;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Data\MessageData;
 use App\Engagement\Models\Message;
 use App\Enums\Capability;
@@ -247,6 +249,9 @@ class ContactController extends Controller
                     'open' => ! $project->isBooked() && ! $project->isClosed(),
                     'quote' => $project->currentQuote === null ? null : ['status' => $project->currentQuote->status->value, 'total' => $project->currentQuote->gross()],
                 ])->all()),
+            'archive' => LiveUpdate::live($user->can(Capability::ManageContracts->value)
+                ? LegacyDocumentData::visibleTo(LegacyDocument::query()->where('contact_id', $contact->id), $user)
+                : null),
             'openInvoices' => LiveUpdate::live($this->openInvoices($contact, $user)),
             'openTasks' => LiveUpdate::live($this->openTasks($contact, $user)),
             'nextShoot' => LiveUpdate::live($this->nextShoot($contact, $user)),

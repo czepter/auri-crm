@@ -10,7 +10,10 @@ use App\Crm\Data\CaseSuggestionData;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Shoot;
 use App\Documents\Data\DocumentViewData;
+use App\Documents\Data\LegacyDocumentData;
 use App\Documents\Data\MailTemplateData;
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Models\LegacyDocument;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MailDefaults;
 use App\Documents\Support\MergeFieldVocabulary;
@@ -74,6 +77,9 @@ class QuoteController extends Controller
 
         return Inertia::render('Quotes/Index', [
             'quotes' => LiveUpdate::live(QuoteRowData::collect($quotes->map(QuoteRowData::fromModel(...)))),
+            'archive' => LiveUpdate::live($viewer->can(Capability::ManageContracts->value)
+                ? LegacyDocumentData::visibleTo(LegacyDocument::query()->ofTypes([LegacyDocumentType::Quote]), $viewer)
+                : []),
         ]);
     }
 
