@@ -233,7 +233,7 @@ function submit() {
               </Select>
             </Field>
             <Field :label="$t('invoiceImport.items')" :error="errors.items">
-              <QuotePositionsCard v-model="draft" mode="classic" quote-id="" :can-manage-catalog="false" :packages="[]" :catalog-items="[]" :vat-settings="vatSettings" />
+              <QuotePositionsCard v-model="draft" invoice mode="classic" quote-id="" :can-manage-catalog="false" :packages="[]" :catalog-items="[]" :vat-settings="vatSettings" />
             </Field>
             <Field v-slot="{ id }" class="max-w-60" :label="$t('invoiceImport.totalOnInvoice')" :error="errors.total">
               <InputGroup>

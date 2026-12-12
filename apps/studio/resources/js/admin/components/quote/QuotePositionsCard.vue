@@ -19,6 +19,7 @@ const props = defineProps<{
   packages: App.Catalog.Data.PackageData[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatSettings: VatSettings
+  invoice?: boolean
 }>()
 
 const draft = defineModel<QuoteDraft>({ required: true })
@@ -234,6 +235,7 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
         :can-manage-catalog="canManageCatalog"
         :row="entry.row"
         :vat-mode="vatSettings.mode"
+        :invoice="invoice"
         :open="isOpen(entry.index)"
         @update:open="(value) => setOpen(entry.index, value)"
         @change="emit('change')"

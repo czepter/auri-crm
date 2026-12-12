@@ -580,7 +580,8 @@
     "paid": "Bezahlt",
     "partial": "Teilweise bezahlt",
     "open": "Offen",
-    "addPayment": "Zahlung"
+    "addPayment": "Zahlung",
+    "rowRate": "Wie Steuersatz"
   },
   "invoicesOverview": {
     "title": "Rechnungen",

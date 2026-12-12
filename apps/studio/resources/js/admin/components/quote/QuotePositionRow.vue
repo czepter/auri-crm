@@ -25,6 +25,7 @@ const props = defineProps<{
   canManageCatalog: boolean
   row: QuoteRow
   vatMode: string
+  invoice?: boolean
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -128,7 +129,7 @@ function saveAsPackage() {
               class="tabular-nums"
               type="text"
               inputmode="decimal"
-              :placeholder="$t('quotes.itemPriceHint')"
+              :placeholder="invoice ? undefined : $t('quotes.itemPriceHint')"
               :disabled="!!row.installmentId"
               @blur="emit('change')"
             />
@@ -145,7 +146,7 @@ function saveAsPackage() {
         <Label>{{ $t('quotes.itemVatRate') }}</Label>
         <VatRateSelect
           v-model="row.vatRate"
-          :placeholder="$t('quotes.itemVatRateDefault')"
+          :placeholder="$t(invoice ? 'invoiceImport.rowRate' : 'quotes.itemVatRateDefault')"
           @update:model-value="emit('change')"
         />
       </div>
@@ -159,7 +160,7 @@ function saveAsPackage() {
         @update:model-value="setPortalStatus"
       />
 
-      <div v-else class="flex items-center gap-2">
+      <div v-else-if="!invoice" class="flex items-center gap-2">
         <Checkbox :id="optionalId" :model-value="optional" @update:model-value="setOptional" />
         <Label variant="inline" :for="optionalId">{{ $t('quotes.optional') }}</Label>
       </div>
