@@ -516,6 +516,22 @@ it('words the date errors with the labels of the form', function () {
         ->assertSessionHasErrors(['due_on' => 'Das Feld Fälligkeitsdatum muss ein Datum nach dem Rechnungsdatum oder gleich diesem sein.']);
 });
 
+it('keeps the frozen tax lines when an edit leaves items and total alone', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $contact = Contact::factory()->create();
+    $items = [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900]];
+    $lines = [['rate' => 1900, 'net' => 100_001, 'vat' => 19_000]];
+    $this->post('/rechnungen/hochladen', importBody($contact, ['total' => 119_001, 'items' => $items, 'tax_lines' => $lines]))->assertRedirect();
+    $invoice = Invoice::sole();
+
+    $this->put("/rechnungen/{$invoice->public_id}/hochgeladen", importBody($contact, ['total' => 119_001, 'items' => $items, 'file' => null]))->assertRedirect();
+    expect($invoice->fresh()->tax_lines)->toEqual($lines);
+
+    $this->put("/rechnungen/{$invoice->public_id}/hochgeladen", importBody($contact, ['total' => 119_000, 'items' => $items, 'file' => null]))->assertRedirect();
+    expect($invoice->fresh()->tax_lines)->toEqual([['rate' => 1900, 'net' => 100_000, 'vat' => 19_000]]);
+});
+
 it('marks the rate of an import paid and does not invoice it', function () {
     Storage::fake('s3');
     $invoice = importInvoice();

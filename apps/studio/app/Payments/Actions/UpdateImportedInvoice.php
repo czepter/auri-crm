@@ -41,7 +41,8 @@ class UpdateImportedInvoice
                 throw ValidationException::withMessages(['total' => __('payments.importTotalBelowCredits', ['amount' => ImportedTotals::euros($credited)])]);
             }
 
-            $locked->load('installments');
+            $locked->load('installments', 'items');
+            $resolved = self::keepFrozenLines($locked, $data, $resolved);
             $before = ['number' => $locked->number, 'issued_on' => $locked->issued_at->utc()->format('Y-m-d'), 'amount' => $locked->amount(), 'paid' => $locked->paidAmount()];
 
             ImportedInvoiceWriter::fill($locked, $data, $resolved, $contact, $project);
@@ -73,5 +74,28 @@ class UpdateImportedInvoice
 
             return $locked->refresh();
         });
+    }
+
+    /**
+     * Items, discount and total as stored: the frozen lines stay, or a few cents
+     * the items compute differently would rewrite what the paper says.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array{items: list<array<string, mixed>>, lines: list<array{rate: int, net: int, vat: int}>}  $resolved
+     * @return array{items: list<array<string, mixed>>, lines: list<array{rate: int, net: int, vat: int}>}
+     */
+    private static function keepFrozenLines(Invoice $invoice, array $data, array $resolved): array
+    {
+        $keys = ['title', 'description', 'quantity', 'unit_price', 'vat_rate', 'discount_type', 'discount_value'];
+        $stored = $invoice->items->map(fn ($item) => [...$item->only($keys), 'discount_type' => $item->discount_type?->value])->all();
+
+        $unchanged = ! isset($data['tax_lines'])
+            && $invoice->tax_lines !== null
+            && (int) $data['total'] === $invoice->amount()
+            && ($data['discount_type'] ?? null) === $invoice->discount_type?->value
+            && ($data['discount_value'] ?? null) === $invoice->discount_value
+            && $stored == array_map(fn (array $item) => array_intersect_key($item, array_flip($keys)), $resolved['items']);
+
+        return $unchanged ? [...$resolved, 'lines' => $invoice->tax_lines] : $resolved;
     }
 }
