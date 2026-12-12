@@ -37,6 +37,7 @@ return [
     'settleCreditReason' => 'Shooting abgesagt, Anzahlung erstattet',
 
     // Hochgeladene Rechnungen und Dateien.
+    'importQuickTitle' => 'Rechnung :number',
     'importNumberExists' => 'Die Rechnung :number gibt es schon.',
     'importItemsDiffer' => 'Die Positionen ergeben :amount.',
     'importTaxLinesDiffer' => 'Netto und USt. ergeben :amount.',

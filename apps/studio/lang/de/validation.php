@@ -121,7 +121,9 @@ return [
         'reason' => 'Grund',
         'source' => 'Quelle',
         'stage' => 'Status',
+        'total' => 'Gesamtbetrag',
         'type' => 'Typ',
+        'vat_rate' => 'Steuersatz',
     ],
 
 ];

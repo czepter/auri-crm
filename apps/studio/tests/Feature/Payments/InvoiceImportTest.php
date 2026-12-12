@@ -1,10 +1,26 @@
 <?php
 
+use App\Crm\Models\Contact;
+use App\Models\AuditLog;
+use App\Numbering\Actions\AllocateDocumentNumber;
+use App\Numbering\Enums\DocumentType;
+use App\Numbering\Models\NumberCounter;
+use App\Payments\Actions\DeleteImportedInvoice;
+use App\Payments\Actions\ImportInvoice;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\UpdateImportedInvoice;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
+use App\Payments\Support\ImportNumberTaken;
+use App\Payments\Support\InvoiceFigures;
+use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -37,4 +53,257 @@ it('refuses an import without frozen tax lines and the same file twice', functio
     bareInvoice(['file_sha256' => str_repeat('a', 64)]);
 
     expect(fn () => DB::transaction(fn () => bareInvoice(['number' => 'B', 'file_sha256' => str_repeat('a', 64)])))->toThrow(UniqueConstraintViolationException::class);
+});
+
+/** @param  array<string, mixed>  $override */
+function importData(array $override = []): array
+{
+    return ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900, ...$override];
+}
+
+/** @param  array<string, mixed>  $override */
+function importInvoice(array $override = [], ?Contact $contact = null, ?UploadedFile $file = null): Invoice
+{
+    return app(ImportInvoice::class)(importData($override), $contact ?? Contact::factory()->create(), null, $file)->load(['items', 'installments']);
+}
+
+/** @return list<array{int, int, int}> */
+function importedLines(Invoice $invoice): array
+{
+    return array_map(fn (array $line) => [$line['rate'], $line['net'], $line['vat']], $invoice->tax_lines);
+}
+
+it('stores the quick path as one line with the figures of the gross', function () {
+    $invoice = importInvoice(['paid_on' => '2019-07-02']);
+
+    expect($invoice->isImported())->toBeTrue()
+        ->and($invoice->wasRecentlyCreated)->toBeTrue()
+        ->and($invoice->issued_at->utc()->format('Y-m-d H:i'))->toBe('2019-06-21 12:00')
+        ->and($invoice->items)->toHaveCount(1)
+        ->and($invoice->items[0])->title->toBe('Rechnung 2019-0114')->quantity->toBe(1)->unit_price->toBe(100_000)->vat_rate->toBe(1900)
+        ->and(importedLines($invoice))->toBe([[1900, 100_000, 19_000]])
+        ->and($invoice->status())->toBe('paid')
+        ->and($invoice->installments)->toHaveCount(1)
+        ->and($invoice->installments[0])->amount->toBe(119_000)->paid_amount->toBe(119_000)->status->toBe(PaymentInstallmentStatus::Paid)
+        ->and($invoice->installments[0]->paid_on->format('Y-m-d'))->toBe('2019-07-02')
+        ->and($invoice->installments[0]->settled_via->value)->toBe('transfer')
+        ->and($invoice->installments[0]->due_on->format('Y-m-d'))->toBe('2019-06-21')
+        ->and($invoice->template_id)->toBeNull()->and($invoice->pdf_path)->toBeNull();
+    expect(AuditLog::where('event', 'payments.invoice.imported')->count())->toBe(1)
+        ->and(json_encode(AuditLog::where('event', 'payments.invoice.imported')->first()->context))->toContain('2019-0114')->not->toContain($invoice->contact->name);
+});
+
+it('stores items at their own rates and keeps the figures when the studio changes its VAT', function () {
+    $invoice = importInvoice([
+        'total' => 28_080,
+        'items' => [
+            ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900],
+            ['title' => 'Buch', 'quantity' => 2, 'unit_price' => 2_000, 'vat_rate' => 700],
+        ],
+        'vat_rate' => null,
+    ]);
+
+    expect(importedLines($invoice))->toBe([[1900, 20_000, 3_800], [700, 4_000, 280]])
+        ->and($invoice->items->pluck('vat_rate')->all())->toBe([1900, 700]);
+
+    app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
+    $figures = InvoiceFigures::forInvoice($invoice->fresh(['items', 'installments']));
+
+    expect($figures)->gross->toBe(28_080)->net->toBe(24_000)->vat->toBe(4_080)->vatNote->toBeNull()
+        ->and($figures->rates)->toHaveCount(2);
+});
+
+it('takes the rate of the invoice for an item without one and refuses both missing', function () {
+    $invoice = importInvoice(['total' => 119_000, 'items' => [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000]]]);
+
+    expect($invoice->items[0]->vat_rate)->toBe(1900);
+
+    expect(fn () => importInvoice(['number' => 'B', 'vat_rate' => null, 'items' => [['title' => 'x', 'quantity' => 1, 'unit_price' => 100]]]))
+        ->toThrow(fn (ValidationException $e) => expect($e->errors())->toHaveKey('items.0.vat_rate'));
+});
+
+it('stores an invoice without VAT at rate 0', function () {
+    $invoice = importInvoice(['total' => 50_000, 'vat_rate' => 0]);
+
+    expect(importedLines($invoice))->toBe([[0, 50_000, 0]])
+        ->and(InvoiceFigures::forInvoice($invoice)->vat)->toBe(0);
+});
+
+it('applies the invoice discount and a negative item like an own invoice does', function () {
+    $invoice = importInvoice([
+        'total' => 128_520,
+        'discount_type' => 'percentage', 'discount_value' => 1000,
+        'items' => [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000], ['title' => 'Album', 'quantity' => 1, 'unit_price' => 20_000]],
+    ]);
+
+    expect(importedLines($invoice))->toBe([[1900, 108_000, 20_520]])
+        ->and($invoice->discount_type->value)->toBe('percentage');
+
+    $deducted = importInvoice(['number' => 'N', 'total' => 59_500, 'items' => [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 60_000], ['title' => 'Anzahlung', 'quantity' => 1, 'unit_price' => -10_000]]]);
+
+    expect(importedLines($deducted))->toBe([[1900, 50_000, 9_500]]);
+});
+
+it('keeps the gross on the paper within the rounding tolerance and refuses a larger gap', function () {
+    $items = [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000]];
+
+    expect(importedLines(importInvoice(['total' => 119_000, 'items' => $items])))->toBe([[1900, 100_000, 19_000]]);
+
+    $within = importInvoice(['number' => 'B', 'total' => 119_001, 'items' => $items]);
+    expect($within->amount())->toBe(119_001)
+        ->and(InvoiceFigures::forInvoice($within)->gross)->toBe(119_001);
+
+    try {
+        importInvoice(['number' => 'C', 'total' => 120_000, 'items' => $items]);
+        $this->fail('expected a refusal');
+    } catch (ValidationException $e) {
+        expect($e->errors()['total'])->toBe(['Die Positionen ergeben 1.190,00 €.']);
+    }
+
+    expect(Invoice::where('number', 'C')->exists())->toBeFalse();
+});
+
+it('spreads a gross within tolerance over two rates without losing a cent', function () {
+    $invoice = importInvoice([
+        'total' => 28_081, 'vat_rate' => null,
+        'items' => [
+            ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900],
+            ['title' => 'Buch', 'quantity' => 2, 'unit_price' => 2_000, 'vat_rate' => 700],
+        ],
+    ]);
+
+    expect(InvoiceFigures::forInvoice($invoice)->gross)->toBe(28_081)
+        ->and(array_sum(array_column($invoice->tax_lines, 'net')) + array_sum(array_column($invoice->tax_lines, 'vat')))->toBe(28_081)
+        ->and($invoice->amount())->toBe(28_081);
+});
+
+it('stores given tax lines as sent when they add up to the total', function () {
+    $invoice = importInvoice(['tax_lines' => [['rate' => 1900, 'net' => 100_001, 'vat' => 18_999]]]);
+
+    expect(importedLines($invoice))->toBe([[1900, 100_001, 18_999]]);
+
+    foreach ([
+        [[['rate' => 1900, 'net' => 100_000, 'vat' => 19_001]], 'tax_lines', 'Netto und USt. ergeben 1.190,01 €.'],
+        [[['rate' => 1900, 'net' => 90_000, 'vat' => 29_000]], 'tax_lines', 'USt. passt nicht zum Steuersatz.'],
+    ] as [$lines, $key, $message]) {
+        try {
+            importInvoice(['number' => $message, 'tax_lines' => $lines]);
+            $this->fail('expected a refusal');
+        } catch (ValidationException $e) {
+            expect($e->errors()[$key])->toBe([$message]);
+        }
+    }
+});
+
+it('turns each payment into a paid rate and the rest into one open rate', function () {
+    $partial = importInvoice(['payments' => [
+        ['amount' => 50_000, 'paid_on' => '2019-07-02'],
+        ['amount' => 30_000, 'paid_on' => '2019-08-05', 'method' => 'manual', 'reference' => 'bar'],
+    ], 'due_on' => '2019-07-05']);
+
+    expect($partial->installments)->toHaveCount(3)
+        ->and($partial->installments->pluck('amount')->all())->toBe([50_000, 30_000, 39_000])
+        ->and($partial->installments->pluck('status')->map->value->all())->toBe(['paid', 'paid', 'invoiced'])
+        ->and($partial->installments[1])->settled_via->value->toBe('manual')->payment_reference->toBe('bar')
+        ->and($partial->amount())->toBe(119_000)->and($partial->paidAmount())->toBe(80_000)
+        ->and($partial->status())->toBe('overdue')
+        ->and($partial->dueOn()->format('Y-m-d'))->toBe('2019-07-05');
+
+    $open = importInvoice(['number' => 'O', 'due_on' => '2019-07-05']);
+    expect($open->status())->toBe('overdue')->and($open->installments)->toHaveCount(1);
+
+    expect(fn () => importInvoice(['number' => 'X', 'payments' => [['amount' => 119_001, 'paid_on' => '2019-07-02']]]))
+        ->toThrow(fn (ValidationException $e) => expect($e->errors()['payments'])->toBe(['Höchstens 1.190,00 €']));
+});
+
+it('cancels the single rate of a cancelled import and counts it in no sum', function () {
+    $invoice = importInvoice(['cancelled_on' => '2019-08-01']);
+
+    expect($invoice->isCancelled())->toBeTrue()
+        ->and($invoice->cancellation_kind->value)->toBe('void')
+        ->and($invoice->cancellation_reason)->toBe('')
+        ->and($invoice->status())->toBe('cancelled')
+        ->and($invoice->installments->sole()->status)->toBe(PaymentInstallmentStatus::Cancelled)
+        ->and($invoice->installments->sole()->cancelled_at->utc()->format('Y-m-d'))->toBe('2019-08-01');
+});
+
+it('returns the same invoice for a repeat and refuses the same number with other figures', function () {
+    $contact = Contact::factory()->create();
+    $first = importInvoice([], $contact);
+    $again = importInvoice([], $contact);
+
+    expect($again->is($first))->toBeTrue()->and($again->wasRecentlyCreated)->toBeFalse()
+        ->and(Invoice::count())->toBe(1)
+        ->and(AuditLog::where('event', 'payments.invoice.imported')->count())->toBe(1);
+
+    foreach ([['total' => 119_001], ['issued_on' => '2019-06-22']] as $other) {
+        try {
+            importInvoice($other, $contact);
+            $this->fail('expected a conflict');
+        } catch (ImportNumberTaken $e) {
+            expect($e->existing->is($first))->toBeTrue()->and($e->getMessage())->toBe('Die Rechnung 2019-0114 gibt es schon.');
+        }
+    }
+
+    expect(Invoice::count())->toBe(1);
+});
+
+it('attaches the file of a repeat only where none is stored', function () {
+    Storage::fake('s3');
+    $first = importInvoice();
+    $again = importInvoice([], null, legacyPdf());
+
+    expect($again->is($first))->toBeTrue()->and($again->hasFile())->toBeTrue();
+
+    $third = importInvoice([], null, legacyPdf('b.pdf', 'b'));
+    expect($third->file_name)->toBe('rechnung.pdf');
+});
+
+it('does not draw or block an own number', function () {
+    app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
+    $next = null;
+
+    try {
+        DB::transaction(function () use (&$next) {
+            $next = app(AllocateDocumentNumber::class)(documentType: DocumentType::Invoice)['number'];
+
+            throw new RuntimeException;
+        });
+    } catch (RuntimeException) {
+    }
+
+    $import = importInvoice(['number' => $next]);
+    expect(NumberCounter::query()->where('document_type', DocumentType::Invoice->value)->exists())->toBeFalse();
+
+    $own = app(IssueInvoice::class)(invoiceablePlan());
+
+    expect($own->number)->toBe($next)->and($import->number)->toBe($next)->and($own->is($import))->toBeFalse()
+        ->and(Invoice::where('number', $next)->count())->toBe(2);
+});
+
+it('replaces fields, items and payments on update and refuses a total below the credit notes', function () {
+    $invoice = importInvoice(['paid_on' => '2019-07-02']);
+
+    $updated = app(UpdateImportedInvoice::class)($invoice, importData(['number' => '2019-0115', 'total' => 59_500, 'vat_rate' => 1900, 'payments' => [['amount' => 10_000, 'paid_on' => '2019-07-03']]]), $invoice->contact, null, null);
+
+    expect($updated->number)->toBe('2019-0115')
+        ->and($updated->items)->toHaveCount(1)->and($updated->items[0]->unit_price)->toBe(50_000)
+        ->and($updated->installments->pluck('amount')->all())->toBe([10_000, 49_500])
+        ->and(DB::table('payment_installments')->count())->toBe(2)
+        ->and(DB::table('invoice_items')->count())->toBe(1)
+        ->and($updated->status())->toBe('overdue');
+    expect(AuditLog::where('event', 'payments.invoice.import_updated')->count())->toBe(1);
+});
+
+it('refuses to delete an import with a credit note and deletes its rows and file otherwise', function () {
+    Storage::fake('s3');
+    $invoice = importInvoice(['paid_on' => '2019-07-02'], null, legacyPdf());
+    $path = $invoice->file_path;
+    Storage::disk('s3')->assertExists($path);
+
+    app(DeleteImportedInvoice::class)($invoice);
+
+    expect(Invoice::count())->toBe(0)->and(DB::table('payment_installments')->count())->toBe(0)->and(DB::table('invoice_items')->count())->toBe(0);
+    Storage::disk('s3')->assertMissing($path);
+    expect(AuditLog::where('event', 'payments.invoice.import_deleted')->count())->toBe(1);
 });

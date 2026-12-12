@@ -1,0 +1,155 @@
+<?php
+
+namespace App\Payments\Support;
+
+use App\Payments\Models\InvoiceItem;
+use App\Quotes\Enums\DiscountType;
+use App\Quotes\Models\Quote;
+use App\Quotes\Support\VatLines;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * What an imported invoice stores: its items with explicit rates and its
+ * frozen VAT lines. `total` is the gross on the paper and always wins; the
+ * items only have to agree with it up to the rounding of the old system.
+ * Studio settings are never read, so a later change of the studio's VAT mode
+ * cannot reach an old invoice.
+ */
+final class ImportedTotals
+{
+    /**
+     * @param  array<string, mixed>  $input  validated request
+     * @return array{items: list<array<string, mixed>>, lines: list<array{rate: int, net: int, vat: int}>}
+     */
+    public static function resolve(array $input, string $number): array
+    {
+        $total = (int) $input['total'];
+        $given = $input['items'] ?? [];
+        $items = $given === [] ? self::quickItem($input, $number) : self::explicit($given, $input['vat_rate'] ?? null);
+        $tolerance = max(2, count($items));
+
+        $computed = $given === [] ? null : self::computedLines($items, $input);
+
+        if ($computed !== null) {
+            $gross = array_sum(array_column($computed, 'net')) + array_sum(array_column($computed, 'vat'));
+
+            if (abs($gross - $total) > $tolerance) {
+                throw ValidationException::withMessages(['total' => __('payments.importItemsDiffer', ['amount' => self::euros($gross)])]);
+            }
+        }
+
+        $lines = match (true) {
+            isset($input['tax_lines']) => self::given($input['tax_lines'], $total, $tolerance),
+            $computed === null => [self::line($total, (int) $input['vat_rate'])],
+            default => self::shared($computed, $total),
+        };
+
+        if ($given === []) {
+            $items[0]['unit_price'] = array_sum(array_column($lines, 'net'));
+            $items[0]['vat_rate'] = $lines[0]['rate'];
+        }
+
+        return ['items' => $items, 'lines' => $lines];
+    }
+
+    public static function euros(int $cents): string
+    {
+        return number_format($cents / 100, 2, ',', '.').' €';
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function quickItem(array $input, string $number): array
+    {
+        return [['title' => __('payments.importQuickTitle', ['number' => $number]), 'description' => null, 'quantity' => 1, 'unit_price' => 0, 'vat_rate' => $input['vat_rate'] ?? 0, 'discount_type' => null, 'discount_value' => null]];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function explicit(array $items, ?int $fallback): array
+    {
+        $rows = [];
+
+        foreach (array_values($items) as $index => $item) {
+            $rate = $item['vat_rate'] ?? $fallback;
+
+            if ($rate === null) {
+                throw ValidationException::withMessages(["items.{$index}.vat_rate" => __('validation.required', ['attribute' => __('validation.attributes.vat_rate')])]);
+            }
+
+            $rows[] = [
+                'title' => $item['title'],
+                'description' => $item['description'] ?? null,
+                'quantity' => $item['quantity'],
+                'unit_price' => $item['unit_price'],
+                'vat_rate' => (int) $rate,
+                'discount_type' => $item['discount_type'] ?? null,
+                'discount_value' => $item['discount_value'] ?? null,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /** @return list<array{rate: int, net: int, vat: int}> */
+    private static function computedLines(array $items, array $input): array
+    {
+        $lines = collect($items)->map(fn (array $item) => (new InvoiceItem($item))->asQuoteItem());
+        $net = Quote::computeTotals($lines, DiscountType::tryFrom($input['discount_type'] ?? ''), $input['discount_value'] ?? null)['net'];
+
+        return VatLines::fromItems($lines, (int) ($input['vat_rate'] ?? $items[0]['vat_rate']), $net);
+    }
+
+    /**
+     * The computed lines, scaled to the gross on the paper.
+     *
+     * @param  list<array{rate: int, net: int, vat: int}>  $computed
+     * @return list<array{rate: int, net: int, vat: int}>
+     */
+    private static function shared(array $computed, int $total): array
+    {
+        $gross = array_sum(array_column($computed, 'net')) + array_sum(array_column($computed, 'vat'));
+
+        if ($gross === $total) {
+            return $computed;
+        }
+
+        $shares = VatLines::grossShares($computed, $total);
+
+        if ($shares === []) {
+            throw ValidationException::withMessages(['total' => __('payments.importItemsDiffer', ['amount' => self::euros($gross)])]);
+        }
+
+        return array_map(fn (int $rate, int $share) => self::line($share, $rate), array_keys($shares), $shares);
+    }
+
+    /**
+     * @param  list<array{rate: int, net: int, vat: int}>  $lines
+     * @return list<array{rate: int, net: int, vat: int}>
+     */
+    private static function given(array $lines, int $total, int $tolerance): array
+    {
+        $lines = array_map(fn (array $line) => ['rate' => (int) $line['rate'], 'net' => (int) $line['net'], 'vat' => (int) $line['vat']], array_values($lines));
+        $sum = array_sum(array_column($lines, 'net')) + array_sum(array_column($lines, 'vat'));
+
+        if ($sum !== $total) {
+            throw ValidationException::withMessages(['tax_lines' => __('payments.importTaxLinesDiffer', ['amount' => self::euros($sum)])]);
+        }
+
+        foreach ($lines as $line) {
+            if (abs($line['vat'] - (int) round($line['net'] * $line['rate'] / 10_000)) > $tolerance) {
+                throw ValidationException::withMessages(['tax_lines' => __('payments.importVatMismatch')]);
+            }
+        }
+
+        usort($lines, fn (array $a, array $b) => $b['net'] <=> $a['net']);
+
+        return $lines;
+    }
+
+    /** @return array{rate: int, net: int, vat: int} */
+    private static function line(int $gross, int $rate): array
+    {
+        $figures = InvoiceFigures::fromGross($gross, $rate);
+
+        return ['rate' => $rate, 'net' => $figures->net, 'vat' => $figures->vat];
+    }
+}
