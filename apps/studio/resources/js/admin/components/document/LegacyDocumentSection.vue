@@ -22,7 +22,7 @@ const amount = (row: App.Documents.Data.LegacyDocumentData) => (row.amount === n
 </script>
 
 <template>
-  <section class="mb-6">
+  <section class="mb-6" :class="{ 'mt-8': projectId }">
     <div class="mb-4 flex items-center gap-4">
       <h2 class="m-0 text-small font-semibold text-ink-2">{{ $t('legacyDocuments.title') }}</h2>
       <Button class="ml-auto" variant="outline" type="button" @click="open = true">{{ $t('legacyDocuments.create') }}</Button>

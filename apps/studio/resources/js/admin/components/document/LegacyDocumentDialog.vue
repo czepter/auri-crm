@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
@@ -37,14 +37,20 @@ const form = useForm<{ type: string; number: string; issued_on: string; amount: 
   file: null,
 })
 const picked = ref<string | null>(null)
+const fileField = ref<HTMLElement | null>(null)
+
+function clearFile() {
+  form.file = null
+  picked.value = null
+  form.clearErrors('file')
+}
 
 function pick([file]: File[]) {
-  form.clearErrors('file')
+  clearFile()
 
   if (file.size > MAX_FILE_BYTES) {
-    form.file = null
-    picked.value = null
     form.setError('file', t('legacyDocuments.tooLarge'))
+    nextTick(() => fileField.value?.scrollIntoView({ block: 'nearest' }))
     return
   }
 
@@ -121,16 +127,21 @@ function submit() {
             <Textarea :id="id" v-model="form.note" maxlength="2000" />
           </Field>
 
-          <Field :label="$t('legacyDocuments.file')" :error="form.errors.file">
-            <DropArea accept=".pdf,.jpg,.jpeg,.png" @files="pick">
-              <span class="min-w-0 truncate text-body">{{ picked ?? $t('common.drop') }}</span>
-            </DropArea>
-          </Field>
+          <div ref="fileField">
+            <Field :label="$t('legacyDocuments.file')" :error="form.errors.file">
+              <div class="flex items-center gap-2">
+                <DropArea class="min-w-0 flex-1" accept=".pdf,.jpg,.jpeg,.png" @files="pick">
+                  <span class="min-w-0 truncate text-body">{{ picked ?? $t('common.drop') }}</span>
+                </DropArea>
+                <Button v-if="picked || form.errors.file" variant="ghost" type="button" @click="clearFile">{{ $t('common.remove') }}</Button>
+              </div>
+            </Field>
+          </div>
         </form>
       </DialogBody>
 
       <DialogFooter>
-        <Button class="ml-auto" type="submit" form="legacy-document-form" :disabled="form.processing" :state="form.processing ? 'loading' : 'idle'">
+        <Button class="ml-auto" type="submit" form="legacy-document-form" :disabled="form.processing || !!form.errors.file" :state="form.processing ? 'loading' : 'idle'">
           {{ $t('common.save') }}
         </Button>
         <DialogClose as-child>

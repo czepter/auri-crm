@@ -12,7 +12,7 @@ defineProps<{ document: App.Documents.Data.LegacyDocumentData }>()
 
 <template>
   <TableRow>
-    <TableCell tone="name" class="whitespace-nowrap">
+    <TableCell tone="name" class="max-w-[240px] break-all">
       <a v-if="document.hasDocument" :href="legacyDocumentUrl(document.type, document.id, '/datei')">{{ document.number ?? '—' }}</a>
       <template v-else>{{ document.number ?? '—' }}</template>
       <span v-if="document.type === 'credit_note'" class="block text-small text-ink-2">{{ document.typeLabel }}</span>
