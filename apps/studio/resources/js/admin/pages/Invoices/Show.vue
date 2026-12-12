@@ -37,8 +37,8 @@ const remaining = computed(() => row.value.openInstallments.reduce((sum, install
 const stand = computed(() => invoiceStand(row.value, t))
 
 const removeImport = () => {
-  deleteWithUndo(`/rechnungen/${row.value.id}/hochgeladen`, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') })
-  router.visit('/rechnungen')
+  const url = `/rechnungen/${row.value.id}/hochgeladen`
+  router.visit('/rechnungen', { onSuccess: () => deleteWithUndo(url, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') }) })
 }
 
 const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/bezahlt`, { preserveScroll: true })
@@ -49,6 +49,9 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
         <PageHead :title="$t('invoiceDetail.title', { number: row.number })" :kicker="$t('invoicesOverview.title')" kicker-href="/rechnungen">
+          <template #title>
+            <span class="block min-w-0 [overflow-wrap:anywhere]">{{ $t('invoiceDetail.title', { number: row.number }) }}</span>
+          </template>
           <Chip :tone="CHIP[row.status]">{{ chipLabel }}</Chip>
           <div class="ml-auto flex flex-wrap items-center gap-2">
             <Button v-if="row.hasDocument" as="a" :variant="row.status === 'paid' ? 'default' : 'outline'" :href="`/rechnungen/${row.id}/pdf`" target="_blank">{{ $t(row.imported ? 'uploads.download' : 'invoiceDetail.download') }}</Button>
@@ -82,39 +85,41 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
           <DocumentLayout :stand="stand" :subject-title="$t('quotes.payment')">
             <section class="surface-card p-8 max-[640px]:p-4">
               <div class="flex items-start justify-between gap-6">
-                <div>
+                <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <div class="text-small text-ink-2">{{ $t('invoiceDetail.recipient') }}</div>
                   <div class="font-semibold">{{ invoice.recipient }}</div>
                   <Link v-if="row.projectId" class="text-small text-ink-2" :href="`/auftraege/${row.projectId}`">{{ row.projectName }}</Link>
                 </div>
-                <div class="text-right text-small text-ink-2">
+                <div class="min-w-0 max-w-[50%] text-right text-small text-ink-2 [overflow-wrap:anywhere]">
                   <div class="text-title font-semibold text-foreground">{{ row.number }}</div>
                   <div>{{ dayWithWeekday(row.issuedOn) }}</div>
                   <div v-if="row.dueOn">{{ $t('invoicesOverview.dueOn') }} {{ dayWithWeekday(row.dueOn) }}</div>
                 </div>
               </div>
 
-              <table class="mt-8 w-full border-collapse text-left">
-                <thead>
-                  <tr class="border-b border-foreground text-small text-ink-2">
-                    <th class="pb-2 font-semibold">{{ $t('invoiceDetail.description') }}</th>
-                    <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.quantity') }}</th>
-                    <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.unitPrice') }}</th>
-                    <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.net') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(item, index) in invoice.items" :key="index" class="border-b border-border align-top">
-                    <td class="py-2">
-                      {{ item.title }}
-                      <span v-if="item.description" class="block text-small text-ink-2">{{ item.description }}</span>
-                    </td>
-                    <td class="py-2 pl-2 text-right tabular-nums">{{ item.quantity }}</td>
-                    <td class="py-2 pl-2 text-right tabular-nums">{{ formatEuros(item.unitPrice) }}</td>
-                    <td class="py-2 pl-2 text-right font-semibold tabular-nums">{{ formatEuros(item.total) }}</td>
-                  </tr>
-                </tbody>
-              </table>
+              <div class="mt-8 overflow-x-auto">
+                <table class="w-full border-collapse text-left">
+                  <thead>
+                    <tr class="border-b border-foreground text-small text-ink-2">
+                      <th class="pb-2 font-semibold">{{ $t('invoiceDetail.description') }}</th>
+                      <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.quantity') }}</th>
+                      <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.unitPrice') }}</th>
+                      <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.net') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(item, index) in invoice.items" :key="index" class="border-b border-border align-top">
+                      <td class="min-w-40 py-2 [overflow-wrap:anywhere]">
+                        {{ item.title }}
+                        <span v-if="item.description" class="block text-small text-ink-2">{{ item.description }}</span>
+                      </td>
+                      <td class="py-2 pl-2 text-right tabular-nums">{{ item.quantity }}</td>
+                      <td class="py-2 pl-2 text-right tabular-nums">{{ formatEuros(item.unitPrice) }}</td>
+                      <td class="py-2 pl-2 text-right font-semibold tabular-nums">{{ formatEuros(item.total) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
               <dl class="mt-6 ml-auto grid w-[320px] max-w-full grid-cols-[1fr_auto] gap-x-6 gap-y-2 tabular-nums max-[640px]:w-full">
                 <dt class="text-ink-2">{{ $t('invoiceDetail.net') }}</dt>
