@@ -8,7 +8,9 @@ use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Enums\StaffRole;
 use App\Models\User;
+use App\Payments\Actions\ImportInvoice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
@@ -102,4 +104,21 @@ it('lists the archived documents of a contact without paths or hashes', function
         ->and($data['legacy_documents'][0]['number'])->toBe('2019-0114')
         ->and($data['legacy_documents'][0]['file_name'])->toBe('a.pdf')
         ->and($json)->not->toContain('legacy-documents/t')->not->toContain(str_repeat('a', 64));
+});
+
+it('lists the invoices of a contact without paths or hashes', function () {
+    Storage::fake('s3');
+    $contact = Contact::factory()->create();
+    app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        null,
+        legacyPdf('alt.pdf'),
+    );
+
+    $json = $this->actingAs($this->owner, 'staff')->get("/kontakte/{$contact->public_id}/dsgvo/export")->assertOk()->getContent();
+    $data = json_decode($json, true);
+
+    expect($data['invoices'])->toBe([['number' => '2019-0114', 'issued_on' => '2019-06-21', 'amount' => 119_000, 'status' => 'overdue', 'file_name' => 'alt.pdf']])
+        ->and($json)->not->toContain('legacy-documents/');
 });

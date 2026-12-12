@@ -92,6 +92,7 @@ class SweepDateOffsetAutomationRules
         // deleted gallery are not reminded about.
         if ($rule->anchor === AutomationAnchor::InstallmentDue) {
             return PaymentInstallment::query()
+                ->own()
                 ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Invoiced])
                 ->whereDate('due_on', $day)
                 ->with('plan.case')

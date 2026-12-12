@@ -1,15 +1,32 @@
 <?php
 
+use App\Automation\Actions\DraftPaymentReminders;
+use App\Automation\Actions\SweepDateOffsetAutomationRules;
+use App\Automation\Enums\AutomationAnchor;
+use App\Automation\Enums\AutomationOffsetDirection;
+use App\Automation\Enums\AutomationRecipient;
+use App\Automation\Models\AutomationRule;
+use App\Automation\Models\AutomationRun;
 use App\Crm\Models\Contact;
+use App\Gallery\Models\Gallery;
+use App\Gallery\Support\GalleryDownloadGate;
 use App\Models\AuditLog;
 use App\Numbering\Actions\AllocateDocumentNumber;
 use App\Numbering\Enums\DocumentType;
 use App\Numbering\Models\NumberCounter;
 use App\Payments\Actions\DeleteImportedInvoice;
+use App\Payments\Actions\DetectOverdueInstallments;
 use App\Payments\Actions\ImportInvoice;
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\UpdateImportedInvoice;
+use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Enums\SettledVia;
+use App\Payments\Events\InstallmentOverdue;
+use App\Payments\Events\InstallmentPaid;
+use App\Payments\Http\Controllers\InvoiceController;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\ImportNumberTaken;
 use App\Payments\Support\InvoiceFigures;
@@ -19,6 +36,8 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -306,4 +325,79 @@ it('refuses to delete an import with a credit note and deletes its rows and file
     expect(Invoice::count())->toBe(0)->and(DB::table('payment_installments')->count())->toBe(0)->and(DB::table('invoice_items')->count())->toBe(0);
     Storage::disk('s3')->assertMissing($path);
     expect(AuditLog::where('event', 'payments.invoice.import_deleted')->count())->toBe(1);
+});
+
+it('sends nothing, dispatches nothing and starts no run for an import, however late or near', function () {
+    Notification::fake();
+    Event::fake([InstallmentPaid::class, InstallmentOverdue::class]);
+    $staff = staffMember();
+    AutomationRule::factory()->dateOffset(AutomationAnchor::InstallmentDue, 3, AutomationOffsetDirection::Before)
+        ->create(['recipient_type' => AutomationRecipient::Studio]);
+
+    $soon = importInvoice(['number' => 'A', 'issued_on' => now()->subMonth()->toDateString(), 'due_on' => now()->addDays(3)->toDateString()]);
+    $late = importInvoice(['number' => 'B', 'issued_on' => now()->subYears(2)->toDateString(), 'due_on' => now()->subYear()->toDateString()]);
+
+    app(UpdateImportedInvoice::class)($soon, importData(['number' => 'A', 'issued_on' => now()->subMonth()->toDateString(), 'due_on' => now()->addDays(3)->toDateString(), 'total' => 59_500]), $soon->contact, null, null);
+
+    app(DetectOverdueInstallments::class)();
+    app(DraftPaymentReminders::class)();
+    expect(app(SweepDateOffsetAutomationRules::class)(now()->toImmutable()))->toBe(0);
+
+    app(MarkInstallmentPaid::class)($late->installments->first(), SettledVia::Transfer, now()->toDateString(), null, $staff);
+    app(DeleteImportedInvoice::class)($soon->fresh());
+
+    expect($late->fresh()->isPaid())->toBeTrue()
+        ->and(AutomationRun::count())->toBe(0)
+        ->and(DB::table('payment_installments')->whereNotNull('overdue_notified_at')->orWhereNotNull('before_due_reminder_sent_at')->count())->toBe(0);
+    Notification::assertNothingSent();
+    Event::assertNotDispatched(InstallmentPaid::class);
+    Event::assertNotDispatched(InstallmentOverdue::class);
+    expect(AuditLog::where('event', 'payment_installment.paid')->count())->toBe(1);
+});
+
+it('lets an own invoice keep its date and its first-invoice state next to an import', function () {
+    importInvoice(['issued_on' => now()->toDateString()]);
+
+    $failed = false;
+    InvoiceController::notBeforeLatestInvoice('issued_on', now()->subDays(5)->toDateString(), function () use (&$failed) {
+        $failed = true;
+    });
+
+    expect($failed)->toBeFalse()->and(Invoice::query()->own()->exists())->toBeFalse();
+});
+
+it('answers 404 on the mail screens of an import', function () {
+    $this->actingAs(staffMember(), 'staff');
+    $invoice = importInvoice();
+
+    $this->get("/rechnungen/{$invoice->public_id}/versenden")->assertNotFound();
+    $this->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => 'x'])->assertNotFound();
+});
+
+it('keeps an import out of the gallery gate unless the gallery names it', function () {
+    $gallery = Gallery::factory()->create(['download_rule' => 'after_payment']);
+    $before = GalleryDownloadGate::allows($gallery);
+
+    $import = app(ImportInvoice::class)(importData(), Contact::factory()->create(), $gallery->case, null);
+
+    expect(GalleryDownloadGate::allows($gallery->fresh()))->toBe($before);
+
+    $gallery->update(['download_invoice_id' => $import->id]);
+
+    expect(GalleryDownloadGate::allows($gallery->fresh()))->toBeFalse()
+        ->and(GalleryDownloadGate::invoiceToPay($gallery->fresh())->is($import))->toBeTrue();
+});
+
+it('books an own credit note on an import with an own number and the import VAT', function () {
+    Storage::fake('s3');
+    $staff = staffMember();
+    $invoice = importInvoice(['paid_on' => '2019-07-02', 'vat_rate' => 700, 'total' => 107_000]);
+    app(UpdateStudioSetting::class)('vat_rate', 1900, null);
+
+    $note = app(IssueCreditNote::class)($invoice, 10_700, 'Rückgabe', $staff);
+
+    expect($note->number)->not->toBe($invoice->number)
+        ->and(InvoiceFigures::forInvoice($invoice->fresh())->share(10_700)->vat)->toBe(700)
+        ->and(InvoiceDetailData::fromModel($invoice->fresh())->taxLines)->toEqual([['rate' => 700, 'net' => 100_000, 'vat' => 7_000]])
+        ->and(InvoiceDetailData::fromModel($invoice->fresh())->portalUrl)->toBeNull();
 });

@@ -182,6 +182,7 @@ class PaymentController extends Controller
             ->firstOrFail();
 
         $row = Invoice::query()
+            ->own()
             ->where('case_id', $found->id)
             ->where('public_id', $invoice)
             ->with(['installments', 'creditNotes', 'contact', 'case', 'items'])

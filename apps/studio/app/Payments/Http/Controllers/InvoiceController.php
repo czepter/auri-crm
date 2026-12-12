@@ -106,7 +106,7 @@ class InvoiceController extends Controller
                 'invoiceId' => $draft->invoice->public_id,
                 'updatedOn' => $draft->updated_at->toDateString(),
                 'amount' => $draft->invoice->items->map(fn (InvoiceItem $item, int $index) => ($draft->payload['taken'][$index] ?? true)
-                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null)->gross)
+                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null, $draft->invoice->isImported())->gross)
                     : 0)->sum(),
             ]);
 
@@ -198,7 +198,7 @@ class InvoiceController extends Controller
             // Was IssueInvoice beim Ausstellen ohnehin verlangt, steht hier
             // vor dem Formular statt hinter dem Absenden.
             'missingInvoiceData' => $readiness->missingForInvoice(),
-            'firstInvoice' => ! Invoice::query()->exists(),
+            'firstInvoice' => ! Invoice::query()->own()->exists(),
             'draft' => $draft === null ? null : [
                 'id' => $draft->public_id,
                 'payload' => $draft->payload,
@@ -349,7 +349,7 @@ class InvoiceController extends Controller
     /** Invoice numbers run on in sequence, so their dates must not run backwards. */
     public static function notBeforeLatestInvoice(string $attribute, mixed $value, \Closure $fail): void
     {
-        $latest = Invoice::query()->orderByDesc('issued_at')->first()?->issued_at;
+        $latest = Invoice::query()->own()->orderByDesc('issued_at')->first()?->issued_at;
 
         if ($latest !== null && $value !== null && Carbon::parse($value)->startOfDay()->lt($latest->startOfDay())) {
             $fail(__('payments.issuedBeforeLatest', ['date' => $latest->format('d.m.Y')]));
@@ -545,6 +545,7 @@ class InvoiceController extends Controller
     public function sendView(Invoice $invoice): Response
     {
         self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
 
         $recipients = $this->recipients($invoice);
 
@@ -578,6 +579,7 @@ class InvoiceController extends Controller
     public function send(Request $request, Invoice $invoice, NotificationService $notifications): RedirectResponse
     {
         self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
 
         $validated = $request->validate([
             'subject' => ['required', 'string', 'max:255'],

@@ -107,6 +107,7 @@ final class GalleryDownloadGate
 
         $rows = PaymentInstallment::query()
             ->whereNull('cancelled_at')
+            ->own()
             ->whereDoesntHave('invoice', fn ($invoice) => $invoice->whereNotNull('cancelled_at'))
             ->where(fn ($query) => $query
                 ->whereHas('plan', fn ($plan) => $plan->where('case_id', $gallery->case_id))
@@ -140,6 +141,8 @@ final class GalleryDownloadGate
 
         if ($gallery->download_invoice_id !== null) {
             $invoices->whereKey($gallery->download_invoice_id);
+        } else {
+            $invoices->own();
         }
 
         return $invoices->orderBy('issued_at')->get();

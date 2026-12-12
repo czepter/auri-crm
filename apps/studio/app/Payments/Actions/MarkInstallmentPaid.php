@@ -98,7 +98,7 @@ class MarkInstallmentPaid
 
         $installment = $installment->fresh();
 
-        if ($status === PaymentInstallmentStatus::Paid) {
+        if ($status === PaymentInstallmentStatus::Paid && ! $installment->invoice?->isImported()) {
             InstallmentPaid::dispatch($installment);
         }
 

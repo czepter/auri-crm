@@ -72,7 +72,7 @@ class PaymentPlanData extends Data
         $case->load('paymentPlan.installments.invoice.items', 'paymentPlan.installments.invoice.creditNotes');
 
         $rows = ($case->paymentPlan?->installments ?? collect())
-            ->concat(Invoice::query()->where('case_id', $case->id)->with('installments.invoice.items', 'installments.invoice.creditNotes')->get()->flatMap->installments)
+            ->concat(Invoice::query()->own()->where('case_id', $case->id)->with('installments.invoice.items', 'installments.invoice.creditNotes')->get()->flatMap->installments)
             ->unique('id')
             ->sortBy('due_on')
             ->values();

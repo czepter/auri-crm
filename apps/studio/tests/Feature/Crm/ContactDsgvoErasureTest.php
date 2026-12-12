@@ -22,6 +22,7 @@ use App\Gallery\Models\GalleryVersion;
 use App\Media\Models\Asset;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Payments\Actions\ImportInvoice;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
@@ -293,4 +294,19 @@ it('deletes the uploaded documents of a contact with their files', function () {
 
     expect(LegacyDocument::pluck('id')->all())->toBe([$other->id]);
     expect(Storage::disk('s3')->allFiles())->toBe([$other->file_path]);
+});
+
+it('keeps the original of an imported invoice and drops the name it carries', function () {
+    $contact = Contact::factory()->create();
+    $invoice = app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        null,
+        legacyPdf('Müller Rechnung.pdf'),
+    );
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect($invoice->fresh()->file_name)->toBe('dokument.pdf');
+    Storage::disk('s3')->assertExists($invoice->file_path);
 });

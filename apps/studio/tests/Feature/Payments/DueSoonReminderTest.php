@@ -1,6 +1,8 @@
 <?php
 
+use App\Crm\Models\Contact;
 use App\Payments\Actions\DetectOverdueInstallments;
+use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
@@ -82,4 +84,20 @@ it('writes the reminder in the studio’s own wording, merge fields resolved', f
 
     expect($draft['subject'])->toBe("Erinnerung {$invoice->number}")
         ->and($draft['body'])->toContain('sind seit '.$installment->due_on->format('d.m.Y').' offen');
+});
+
+it('leaves the rate of an imported invoice alone', function () {
+    Notification::fake();
+    $staff = staffMember();
+
+    app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'due_on' => now()->addDays(3)->toDateString(), 'total' => 119_000, 'vat_rate' => 1900],
+        Contact::factory()->create(),
+        null,
+        null,
+    );
+
+    app(DetectOverdueInstallments::class)();
+
+    Notification::assertNotSentTo($staff, InstallmentDueSoon::class);
 });
