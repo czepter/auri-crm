@@ -48,7 +48,7 @@ it('creates as json, hands back a signed upload url and takes the file there wit
     $this->withHeaders(['Authorization' => ''])
         ->post(legacyUploadPath($url), ['file' => legacyPdf()], ['Accept' => 'application/json'])
         ->assertOk()
-        ->assertJsonPath('data.hasDocument', true);
+        ->assertExactJson(['data' => ['id' => $id, 'fileName' => 'rechnung.pdf', 'size' => LegacyDocument::sole()->file_size]]);
 
     $this->post(legacyUploadPath($url), ['file' => legacyPdf('b.pdf', 'b')], ['Accept' => 'application/json'])->assertStatus(409);
     expect(LegacyDocument::sole()->file_name)->toBe('rechnung.pdf');

@@ -547,7 +547,7 @@ Route::middleware(['signed:relative', 'throttle:legacy-document-uploads'])
 
 // The signature is the credential, and it opens one document's upload only.
 Route::middleware(['signed:relative', 'throttle:legacy-document-uploads'])
-    ->post('/documents/{legacyDocument:public_id}/upload', [LegacyDocumentController::class, 'storeFile'])
+    ->post('/documents/{legacyDocument:public_id}/upload', [LegacyDocumentController::class, 'receive'])
     ->name('api.legacy-document-uploads.store');
 
 // #405: the token surface over what GalleryIndexController, GalleryRecord

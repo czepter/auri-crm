@@ -8473,6 +8473,7 @@
         "/documents/{legacyDocument}/upload": {
             "post": {
                 "operationId": "legacy-document-uploads.store",
+                "summary": "The signature is the only credential, so the answer is the file's metadata and nothing else",
                 "tags": [
                     "LegacyDocument"
                 ],
@@ -8517,7 +8518,29 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/components/schemas/LegacyDocumentData"
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "fileName": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "size": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "fileName",
+                                                "size"
+                                            ]
                                         }
                                     },
                                     "required": [

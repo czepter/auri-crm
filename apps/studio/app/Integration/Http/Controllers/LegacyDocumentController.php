@@ -84,6 +84,16 @@ class LegacyDocumentController extends Controller
         return response()->json(['data' => LegacyDocumentData::fromModel($document)]);
     }
 
+    /** The signature is the only credential, so the answer is the file's metadata and nothing else. */
+    public function receive(Request $request, LegacyDocument $legacyDocument): JsonResponse
+    {
+        $request->validate(['file' => ['required', ...AdminLegacyDocumentController::fileRules()]]);
+
+        $document = AdminLegacyDocumentController::attach($legacyDocument, $request->file('file'), null);
+
+        return response()->json(['data' => ['id' => $document->public_id, 'fileName' => $document->file_name, 'size' => $document->file_size]]);
+    }
+
     public function uploadLink(LegacyDocument $legacyDocument): JsonResponse
     {
         abort_if($legacyDocument->hasFile(), 409, __('payments.fileExists'));
