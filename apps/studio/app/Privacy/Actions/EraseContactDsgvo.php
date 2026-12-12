@@ -192,7 +192,7 @@ class EraseContactDsgvo
     private function purgeLegacyDocuments(Contact $contact): void
     {
         $kept = [LegacyDocumentType::Invoice, LegacyDocumentType::CreditNote];
-        $documents = LegacyDocument::where('contact_id', $contact->id)->get();
+        $documents = LegacyDocument::where('contact_id', $contact->id)->lockForUpdate()->get();
 
         foreach ($documents as $document) {
             if (in_array($document->type, $kept, true)) {

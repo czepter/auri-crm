@@ -8,6 +8,7 @@ use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -149,4 +150,12 @@ it('mints a fresh upload link on every call, also under one idempotency key', fu
 
     $this->post(legacyUploadPath($second), ['file' => legacyPdf()], ['Accept' => 'application/json'])->assertOk();
     $this->postJson("/api/documents/archive/{$document->public_id}/upload-link")->assertStatus(409);
+});
+
+it('answers 422 for an upload the server rejected before it reached php', function () {
+    $contact = Contact::factory()->create();
+    $tooBig = new UploadedFile('', 'scan.pdf', 'application/pdf', UPLOAD_ERR_INI_SIZE, true);
+
+    $this->withHeader('Idempotency-Key', 'ld-ini')->post('/api/documents/archive', [...legacyJson($contact), 'file' => $tooBig], ['Accept' => 'application/json'])
+        ->assertStatus(422);
 });

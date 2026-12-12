@@ -13,6 +13,7 @@ class DeleteLegacyDocument
     public function __invoke(LegacyDocument $document, ?User $actor = null): void
     {
         DB::transaction(function () use ($document, $actor) {
+            $document = LegacyDocument::query()->lockForUpdate()->findOrFail($document->id);
             $path = $document->file_path;
             $document->delete();
 

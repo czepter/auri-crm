@@ -2,6 +2,8 @@
 
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Documents\Actions\AttachLegacyDocumentFile;
+use App\Documents\Actions\DeleteLegacyDocument;
 use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Models\LegacyDocument;
 use App\Enums\StaffRole;
@@ -240,4 +242,17 @@ it('files each type under the path of its section and refuses a mismatch', funct
     $this->delete("/rechnungen/archiv/{$quote->public_id}")->assertNotFound();
     $this->delete("/angebote/archiv/{$quote->public_id}")->assertRedirect();
     expect(LegacyDocument::count())->toBe(3);
+});
+
+it('removes the object when the delete starts from a stale read', function () {
+    $document = LegacyDocument::factory()->create(['contact_id' => Contact::factory()->create()->id]);
+    $stale = LegacyDocument::find($document->id);
+
+    app(AttachLegacyDocumentFile::class)(LegacyDocument::find($document->id), legacyPdf());
+    $path = LegacyDocument::find($document->id)->file_path;
+    Storage::disk('s3')->assertExists($path);
+
+    app(DeleteLegacyDocument::class)($stale);
+
+    Storage::disk('s3')->assertMissing($path);
 });

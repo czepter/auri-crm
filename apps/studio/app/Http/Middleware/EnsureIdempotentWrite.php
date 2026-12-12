@@ -116,9 +116,9 @@ class EnsureIdempotentWrite
             return '';
         }
 
-        $files = collect($request->allFiles())->flatten()->map(fn ($file) => hash_file('sha256', $file->getRealPath()));
+        $files = collect($request->allFiles())->flatten()->map(fn ($file) => $file->isValid() ? hash_file('sha256', $file->getRealPath()) : $file->getError());
 
-        return '|'.json_encode([$request->post(), $files->all()]);
+        return '|'.json_encode([$request->post(), $files->all()], JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     private function respondFrom(IdempotencyKey $existing, string $fingerprint): Response
