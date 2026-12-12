@@ -98,9 +98,9 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
                 <thead>
                   <tr class="border-b border-foreground text-small text-ink-2">
                     <th class="pb-2 font-semibold">{{ $t('invoiceDetail.description') }}</th>
-                    <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.quantity') }}</th>
-                    <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.unitPrice') }}</th>
-                    <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.net') }}</th>
+                    <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.quantity') }}</th>
+                    <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.unitPrice') }}</th>
+                    <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.net') }}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -109,9 +109,9 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
                       {{ item.title }}
                       <span v-if="item.description" class="block text-small text-ink-2">{{ item.description }}</span>
                     </td>
-                    <td class="py-2 text-right tabular-nums">{{ item.quantity }}</td>
-                    <td class="py-2 text-right tabular-nums">{{ formatEuros(item.unitPrice) }}</td>
-                    <td class="py-2 text-right font-semibold tabular-nums">{{ formatEuros(item.total) }}</td>
+                    <td class="py-2 pl-2 text-right tabular-nums">{{ item.quantity }}</td>
+                    <td class="py-2 pl-2 text-right tabular-nums">{{ formatEuros(item.unitPrice) }}</td>
+                    <td class="py-2 pl-2 text-right font-semibold tabular-nums">{{ formatEuros(item.total) }}</td>
                   </tr>
                 </tbody>
               </table>

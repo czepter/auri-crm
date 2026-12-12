@@ -255,7 +255,7 @@ function submit() {
           </Field>
 
           <template v-if="paid === 'partial'">
-            <div v-for="(row, index) in payments" :key="index" class="grid grid-cols-[1fr_1fr_auto] items-end gap-4 max-[640px]:grid-cols-[1fr_auto]">
+            <div v-for="(row, index) in payments" :key="index" class="grid grid-cols-[1fr_1fr_auto] items-end gap-4 max-[640px]:grid-cols-2">
               <Field v-slot="{ id }" :label="$t('payments.markPaidDate')" :error="errors[`payments.${index}.paid_on`]">
                 <DatePicker :id="id" v-model="row.paidOn" required />
               </Field>
@@ -265,7 +265,7 @@ function submit() {
                   <InputGroupAddon align="inline-end">€</InputGroupAddon>
                 </InputGroup>
               </Field>
-              <Button v-if="payments.length > 1" variant="ghost" type="button" @click="payments.splice(index, 1)">{{ $t('common.remove') }}</Button>
+              <Button v-if="payments.length > 1" class="max-[640px]:col-span-2 max-[640px]:justify-self-start" variant="ghost" type="button" @click="payments.splice(index, 1)">{{ $t('common.remove') }}</Button>
             </div>
             <Button class="justify-self-start" variant="outline" type="button" @click="payments.push({ paidOn: '', amount: '' })">{{ $t('invoiceImport.addPayment') }}</Button>
           </template>

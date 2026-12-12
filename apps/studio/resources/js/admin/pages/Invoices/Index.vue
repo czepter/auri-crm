@@ -80,7 +80,7 @@ const shown = computed(() =>
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
         <PageHead :title="$t('invoicesOverview.title')">
-          <div class="ml-auto flex items-center gap-2">
+          <div class="ml-auto flex flex-wrap items-center gap-2">
             <DropdownMenu v-if="exportYears.length">
               <DropdownMenuTrigger as-child>
                 <Button variant="outline" type="button">{{ $t('invoicesOverview.export') }}</Button>
