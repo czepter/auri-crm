@@ -31,7 +31,7 @@ class InvoiceImportController extends Controller
 
     public function store(Request $request, ImportInvoice $import): JsonResponse
     {
-        $validated = $request->validate(AdminInvoiceImportController::rules());
+        $validated = $request->validate(AdminInvoiceImportController::rules(), [], AdminInvoiceImportController::attributes());
         ['contact' => $contact, 'project' => $project] = AdminInvoiceImportController::resolve($validated);
         $user = self::user($request);
         self::mayManage($user, $project);
@@ -57,7 +57,7 @@ class InvoiceImportController extends Controller
         $user = self::user($request);
         self::mayManage($user, $invoice->case);
 
-        $validated = $request->validate(AdminInvoiceImportController::rules());
+        $validated = $request->validate(AdminInvoiceImportController::rules(), [], AdminInvoiceImportController::attributes());
         ['contact' => $contact, 'project' => $project] = AdminInvoiceImportController::resolve($validated);
         self::mayManage($user, $project);
 

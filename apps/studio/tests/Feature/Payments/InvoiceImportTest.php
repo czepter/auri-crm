@@ -508,6 +508,14 @@ it('answers 404 on every import route for an own invoice', function () {
     expect(Invoice::count())->toBe(1);
 });
 
+it('words the date errors with the labels of the form', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+
+    $this->post('/rechnungen/hochladen', importBody(Contact::factory()->create(), ['due_on' => '2019-06-01']))
+        ->assertSessionHasErrors(['due_on' => 'Das Feld Fälligkeitsdatum muss ein Datum nach dem Rechnungsdatum oder gleich diesem sein.']);
+});
+
 it('marks the rate of an import paid and does not invoice it', function () {
     Storage::fake('s3');
     $invoice = importInvoice();

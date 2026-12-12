@@ -33,6 +33,12 @@ use Inertia\Response;
  */
 class InvoiceImportController extends Controller
 {
+    /** @return array<string, string> The labels of this form, so no message says Belegdatum. */
+    public static function attributes(): array
+    {
+        return ['number' => 'Rechnungsnummer', 'issued_on' => 'Rechnungsdatum', 'due_on' => 'Fälligkeitsdatum'];
+    }
+
     /** @return array<string, list<mixed>> */
     public static function rules(): array
     {
@@ -143,7 +149,7 @@ class InvoiceImportController extends Controller
             'contact.postcode' => ['nullable', 'string', 'max:20'],
             'contact.city' => ['nullable', 'string', 'max:255'],
             'file' => ['required', ...LegacyDocumentController::fileRules()],
-        ]);
+        ], [], self::attributes());
 
         $project = isset($validated['case_id']) ? ClientCase::query()->where('public_id', $validated['case_id'])->firstOrFail() : null;
         InvoiceController::authorizeProject($project);
@@ -180,7 +186,7 @@ class InvoiceImportController extends Controller
         self::authorizeImport($invoice);
         abort_if($invoice->isCancelled(), 404);
 
-        $validated = $request->validate(self::rules());
+        $validated = $request->validate(self::rules(), [], self::attributes());
 
         ['contact' => $contact, 'project' => $project] = self::resolve($validated);
         InvoiceController::authorizeProject($project);
