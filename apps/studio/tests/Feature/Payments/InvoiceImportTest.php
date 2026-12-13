@@ -324,6 +324,11 @@ it('refuses to delete an import with a credit note and deletes its rows and file
     $path = $invoice->file_path;
     Storage::disk('s3')->assertExists($path);
 
+    app(IssueCreditNote::class)($invoice, 1_000, 'Nachlass');
+    expect(fn () => app(DeleteImportedInvoice::class)($invoice))->toThrow(ValidationException::class);
+    expect(Invoice::count())->toBe(1);
+    DB::table('credit_notes')->delete();
+
     app(DeleteImportedInvoice::class)($invoice);
 
     expect(Invoice::count())->toBe(0)->and(DB::table('payment_installments')->count())->toBe(0)->and(DB::table('invoice_items')->count())->toBe(0);

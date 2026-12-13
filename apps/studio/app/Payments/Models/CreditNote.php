@@ -4,7 +4,9 @@ namespace App\Payments\Models;
 
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
+use App\Documents\Concerns\HasOriginalFile;
 use App\Documents\Models\DocumentTemplate;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -21,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class CreditNote extends Model
 {
     use BelongsToTenant;
+    use HasOriginalFile;
     use HasPublicId;
 
     protected $fillable = [
@@ -30,7 +33,7 @@ class CreditNote extends Model
 
     protected function casts(): array
     {
-        return ['issued_at' => 'immutable_datetime'];
+        return ['issued_at' => 'immutable_datetime', 'imported_at' => 'immutable_datetime'];
     }
 
     public function invoice(): BelongsTo
@@ -41,5 +44,20 @@ class CreditNote extends Model
     public function template(): BelongsTo
     {
         return $this->belongsTo(DocumentTemplate::class, 'template_id');
+    }
+
+    public function isImported(): bool
+    {
+        return $this->imported_at !== null;
+    }
+
+    public function scopeOwn(Builder $query): void
+    {
+        $query->whereNull('imported_at');
+    }
+
+    public function scopeImported(Builder $query): void
+    {
+        $query->whereNotNull('imported_at');
     }
 }
