@@ -12,6 +12,7 @@ use App\Engagement\Models\Message;
 use App\Enums\Capability;
 use App\Integration\Models\ApiToken;
 use App\Models\User;
+use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
@@ -94,6 +95,7 @@ class EnsureApiTokenScope
             $bound instanceof Message, $bound instanceof InboundMessage => $bound->thread->case,
             $bound instanceof FormInstanceField => $bound->formInstance->case,
             $bound instanceof PaymentInstallment => $bound->case(),
+            $bound instanceof CreditNote => $bound->invoice->case,
             $bound instanceof Model && method_exists($bound, 'case') => $bound->case,
             default => null,
         };

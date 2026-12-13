@@ -103,6 +103,8 @@ const PUBLIC_ROUTES = [
         'api/documents/{legacyDocument}/upload',
         // Same credential for an imported invoice, refused for one that is not imported.
         'api/invoices/{invoice}/upload',
+        // Same again for an imported credit note, with its own signature.
+        'api/credit-notes/{creditNote}/upload',
         // G-06's gate on this surface: the password itself is the
         // credential, and what it buys is a signed pass (GalleryViewPass) —
         // neither of which reads as `audience:`.
