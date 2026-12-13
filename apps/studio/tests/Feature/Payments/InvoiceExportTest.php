@@ -132,7 +132,7 @@ function legacyMergeShape(): array
         'payment' => ['depositDue', 'plan'],
         'quote' => ['validUntil', 'vatNote'],
         'gallery' => ['title', 'link', 'password', 'downloadPin', 'expiresOn'],
-        'studio' => ['name', 'legalForm', 'street', 'postcode', 'city', 'country', 'taxNumber', 'vatId', 'registerNumber', 'registerCourt', 'representative', 'website', 'bankHolder', 'bankIban', 'bankBic', 'logoPath'],
+        'studio' => ['name', 'legalForm', 'street', 'postcode', 'city', 'country', 'taxNumber', 'vatId', 'registerNumber', 'registerCourt', 'representative', 'website', 'email', 'bankHolder', 'bankIban', 'bankBic', 'logoPath'],
     ];
 }
 

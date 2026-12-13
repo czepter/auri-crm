@@ -3,6 +3,7 @@
 namespace App\Payments\Concerns;
 
 use App\Payments\Models\Invoice;
+use App\Payments\Support\PdfFilename;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Storage;
 
@@ -23,7 +24,7 @@ trait AttachesInvoicePdf
 
         return $message->attachData(
             Storage::disk('s3')->get($path),
-            "rechnung-{$invoice->number}.pdf",
+            PdfFilename::for($invoice),
             ['mime' => 'application/pdf'],
         );
     }

@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Storage;
  */
 class DocumentRenderer
 {
-    public function wrap(DocumentTemplateType $type, string $resolvedBody): string
+    public function wrap(DocumentTemplateType $type, string $resolvedBody, ?string $title = null): string
     {
         if ($type === DocumentTemplateType::Mail) {
             return $resolvedBody;
@@ -26,7 +26,7 @@ class DocumentRenderer
         $letterhead = StudioSettings::current()->document_letterhead_html ?: $this->logo();
         $footer = StudioSettings::current()->document_footer_html ?? '';
 
-        return $this->wrapDocument($letterhead.$resolvedBody.$footer);
+        return $this->wrapDocument($letterhead.$resolvedBody.$footer, $title);
     }
 
     /** Without a letterhead of its own the sheet opens with the studio's logo, embedded since Gotenberg cannot reach the app. */
@@ -41,17 +41,22 @@ class DocumentRenderer
 
         $source = 'data:'.$disk->mimeType($path).';base64,'.base64_encode($disk->get($path));
 
-        return '<img src="'.$source.'" alt="" style="display:block;max-width:200px;max-height:56px;margin:0 0 24px">';
+        return '<img class="doc-logo" src="'.$source.'" alt="">';
     }
 
     /** Gotenberg's chromium route wants a full document, not a fragment. */
-    private function wrapDocument(string $html): string
+    private function wrapDocument(string $html, ?string $title): string
     {
         if (str_contains($html, '<html')) {
             return $html;
         }
 
+        // The layouts pad themselves; a page margin on top would double the sides.
+        $margin = str_contains($html, 'doc-layout-') ? '10mm 0' : '20mm';
+
         return '<!doctype html><html lang="de"><head><meta charset="utf-8">'
+            .($title === null ? '' : '<title>'.e($title).'</title>')
+            ."<style>@page{size:A4;margin:{$margin}}</style>"
             .$this->fontFace().self::STYLE
             .'</head><body>'.$html.'</body></html>';
     }
@@ -152,6 +157,7 @@ class DocumentRenderer
           .doc-signature-role { display: block; font-size: 8.5pt; color: #6B6B6B; }
           .doc-signature-name { display: block; font-size: 9.5pt; }
           .doc-pagebreak { break-after: page; page-break-after: always; }
+          .doc-logo { display: block; max-width: 200px; max-height: 56px; margin: 0 0 24px; }
 
           /* Angebot-Drucklayouts — je ein Block pro App\Quotes\Enums\
              QuoteLayout-Fall, Referenzmarkup in QuoteLayoutSample.vue. Das
@@ -168,7 +174,7 @@ class DocumentRenderer
           .doc-layout-classic .dlc-meta td:last-child { text-align: right; }
           .doc-layout-classic .dlc-title { font-size: 12pt; font-weight: 700; padding-bottom: 8pt; }
           .doc-layout-classic .doc-table { margin-top: 30pt; }
-          .doc-layout-classic .dlc-summary { width: 180pt; margin-left: auto; margin-top: 6pt; }
+          .doc-layout-classic .dlc-summary { border-collapse: collapse; width: 180pt; margin-left: auto; margin-top: 6pt; }
           .doc-layout-classic .dlc-summary td:last-child { text-align: right; }
           .doc-layout-classic .dlc-total td { border-top: 1pt solid #191919; padding-top: 6pt; font-weight: 700; }
 
@@ -197,7 +203,7 @@ class DocumentRenderer
           .doc-layout-header_band .dhb-meta-row { display: flex; gap: 14pt; font-size: 8pt; color: #6B6B6B; padding-bottom: 8pt; border-bottom: 0.75pt solid #E9E9E7; margin-bottom: 14pt; }
           .doc-layout-header_band .dhb-to { margin-bottom: 16pt; }
           .doc-layout-header_band .doc-table { margin-top: 16pt; }
-          .doc-layout-header_band .dhb-summary { width: 200pt; margin-left: auto; margin-top: 10pt; border: 0.75pt solid #E9E9E7; padding: 8pt 10pt; }
+          .doc-layout-header_band .dhb-summary { border-spacing: 0; width: 200pt; margin-left: auto; margin-top: 10pt; border: 0.75pt solid #E9E9E7; padding: 8pt 10pt; }
           .doc-layout-header_band .dhb-summary td:last-child { text-align: right; }
           .doc-layout-header_band .dhb-total td { border-top: 1pt solid #1C6870; font-weight: 700; color: #1C6870; }
 
@@ -210,8 +216,42 @@ class DocumentRenderer
           .doc-layout-structured .dst-items { padding: 0; }
           .doc-layout-structured .dst-items .doc-table { margin: 0; }
           .doc-layout-structured .dst-summary { margin-top: 12pt; }
+          .doc-layout-structured .dst-summary table { border-collapse: collapse; }
           .doc-layout-structured .dst-summary td:last-child { text-align: right; }
           .doc-layout-structured .dst-total td { border-top: 1pt solid #191919; font-weight: 700; }
+
+          .doc-logo:has(+ .doc-layout-letterhead) { position: absolute; top: 16pt; right: 54pt; max-width: 160pt; max-height: 56pt; margin: 0; }
+          .doc-layout-letterhead { padding: 0 54pt; }
+          .doc-layout-letterhead .dlh-page { width: 100%; border-collapse: collapse; break-inside: auto; page-break-inside: auto; }
+          .doc-layout-letterhead .dlh-page > tbody > tr > td, .doc-layout-letterhead .dlh-page > tfoot > tr > td { padding: 0; }
+          .doc-layout-letterhead .dlh-spacer { height: 64pt; }
+          .doc-layout-letterhead .dlh-sender { margin-top: 88pt; font-size: 6.5pt; color: #6B6B6B; }
+          .doc-layout-letterhead .dlh-head { display: flex; justify-content: space-between; margin: 4pt 0 32pt; }
+          .doc-layout-letterhead .dlh-to { font-size: 9pt; line-height: 1.45; }
+          .doc-layout-letterhead .dlh-info { width: 200pt; }
+          .doc-layout-letterhead .dlh-title { font-size: 10pt; font-weight: 700; margin-bottom: 4pt; }
+          .doc-layout-letterhead .dlh-meta { width: 100%; border-collapse: collapse; }
+          .doc-layout-letterhead .dlh-meta td { padding: 2pt 0; font-size: 9pt; }
+          .doc-layout-letterhead .dlh-meta td:first-child { color: #6B6B6B; padding-right: 12pt; }
+          .doc-layout-letterhead .dlh-meta td:last-child { text-align: right; }
+          .doc-layout-letterhead .doc-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; width: 64pt; }
+          .doc-layout-letterhead .dlh-table { width: 100%; border-collapse: collapse; margin-top: 8pt; break-inside: auto; page-break-inside: auto; }
+          .doc-layout-letterhead .dlh-table tr { break-inside: avoid; page-break-inside: avoid; }
+          .doc-layout-letterhead .dlh-table th { padding: 4pt 4pt 6pt; font-size: 9pt; font-weight: 600; text-align: left; border-bottom: .75pt solid #E9E9E7; }
+          .doc-layout-letterhead .dlh-table th.doc-num { text-align: right; }
+          .doc-layout-letterhead .dlh-table td { padding: 8pt 4pt 0; font-size: 9pt; vertical-align: top; }
+          .doc-layout-letterhead .dlh-table th:first-child, .doc-layout-letterhead .dlh-table td:first-child { width: 20pt; }
+          .doc-layout-letterhead .dlh-table tbody tr:last-child td { padding-bottom: 8pt; border-bottom: .75pt solid #E9E9E7; }
+          .doc-layout-letterhead .dlh-desc { font-size: 7.5pt; line-height: 1.4; margin-top: 2pt; }
+          .doc-layout-letterhead .dlh-summary { width: 200pt; margin: 16pt 0 0 auto; border-collapse: separate; border-spacing: 0; }
+          .doc-layout-letterhead .dlh-summary td { padding: 2pt 6pt; font-size: 9pt; }
+          .doc-layout-letterhead .dlh-summary td.doc-num { width: auto; }
+          .doc-layout-letterhead .dlh-total td { padding: 6pt; font-weight: 700; border-top: .75pt solid #E9E9E7; border-bottom: .75pt solid #E9E9E7; }
+          .doc-layout-letterhead .dlh-total td:first-child { border-left: .75pt solid #E9E9E7; }
+          .doc-layout-letterhead .dlh-total td:last-child { border-right: .75pt solid #E9E9E7; }
+          .doc-layout-letterhead h3, .doc-layout-letterhead .dlh-page p { font-size: 9pt; }
+          .doc-layout-letterhead .dlh-footer { position: fixed; left: 54pt; right: 54pt; bottom: 0; display: flex; gap: 16pt; font-size: 7.5pt; line-height: 1.45; }
+          .doc-layout-letterhead .dlh-footer > div { flex: 1; }
         </style>
         CSS;
 }

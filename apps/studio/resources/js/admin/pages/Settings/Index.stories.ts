@@ -23,6 +23,7 @@ const settings: App.Settings.Data.StudioSettingsData = {
   registerCourt: null,
   representative: 'Christian Zepter',
   website: 'https://atelier-nordlicht.de',
+  email: 'hallo@atelier-nordlicht.de',
   accentColor: '#2F4858',
   fontPair: 'fraunces',
   logoUrl: null,

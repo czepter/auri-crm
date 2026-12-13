@@ -23,8 +23,13 @@ class GotenbergClient
     {
         $url = $this->baseUrl ?: config('services.gotenberg.url');
 
+        // Gotenberg defaults to US Letter; the @page rule in the document sets
+        // the margins and wins through preferCssPageSize.
         return Http::asMultipart()
             ->attach('files', $html, 'index.html')
+            ->attach('paperWidth', '8.27')
+            ->attach('paperHeight', '11.7')
+            ->attach('preferCssPageSize', 'true')
             ->post(rtrim($url, '/').'/forms/chromium/convert/html')
             ->throw()
             ->body();

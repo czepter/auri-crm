@@ -70,6 +70,7 @@ class MergeFieldVocabulary
         'studio.registerCourt' => 'Amtsgericht Hamburg',
         'studio.representative' => 'Alex Nordlicht',
         'studio.website' => 'https://nordlicht.example',
+        'studio.email' => 'hallo@nordlicht.example',
         'studio.logoPath' => 'branding/sample/logo.png',
         'studio.bankHolder' => 'Atelier Nordlicht Fotografie GmbH',
         'studio.bankIban' => 'DE02 1203 0000 0000 2020 51',

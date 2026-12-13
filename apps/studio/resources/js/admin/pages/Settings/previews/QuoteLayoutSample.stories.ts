@@ -15,3 +15,4 @@ export const Minimal: Story = { args: { layout: 'minimal' } }
 export const Brief: Story = { args: { layout: 'letter' } }
 export const Kopfband: Story = { args: { layout: 'header_band' } }
 export const Struktur: Story = { args: { layout: 'structured' } }
+export const Briefkopf: Story = { args: { layout: 'letterhead' } }

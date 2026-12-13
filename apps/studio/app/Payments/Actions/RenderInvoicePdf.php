@@ -14,6 +14,7 @@ use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\Layouts\ClassicInvoiceLayout;
 use App\Payments\Support\Layouts\HeaderBandInvoiceLayout;
 use App\Payments\Support\Layouts\InvoiceLayoutRenderer;
+use App\Payments\Support\Layouts\LetterheadInvoiceLayout;
 use App\Payments\Support\Layouts\LetterInvoiceLayout;
 use App\Payments\Support\Layouts\MinimalInvoiceLayout;
 use App\Payments\Support\Layouts\StructuredInvoiceLayout;
@@ -52,6 +53,7 @@ class RenderInvoicePdf
             DocumentTemplateType::Invoice,
             InvoiceDocument::forInvoice($invoice, $data),
             $data,
+            $data['invoice']['number'] ?? null,
             // #480: the invoice's letter is its own intro and outro, filled
             // from the template when it was written — not the template again.
             '',
@@ -68,6 +70,7 @@ class RenderInvoicePdf
             DocumentTemplateType::CreditNote,
             InvoiceDocument::forCreditNote($creditNote, $data),
             $data,
+            $data['creditNote']['number'] ?? null,
             MergeFieldResolver::resolve(($creditNote->template ?? $this->currentTemplate(DocumentTemplateType::CreditNote))?->body ?? '', $data, escape: true),
             $layoutOverride,
         );
@@ -79,14 +82,14 @@ class RenderInvoicePdf
         return DocumentTemplate::query()->current()->ofType($type)->orderBy('id')->first();
     }
 
-    private function wrap(DocumentTemplateType $type, InvoiceDocument $document, array $data, string $prose, ?QuoteLayout $layoutOverride): string
+    private function wrap(DocumentTemplateType $type, InvoiceDocument $document, array $data, ?string $number, string $prose, ?QuoteLayout $layoutOverride): string
     {
         $body = $this->layoutRenderer($layoutOverride)->render($document, $data, $prose);
 
-        return $this->renderer->wrap($type, $body);
+        return $this->renderer->wrap($type, $body, trim($document->title.' '.$number));
     }
 
-    /** The same five as the quote, read from the same setting — see QuoteLayout. */
+    /** The same six as the quote, read from the same setting — see QuoteLayout. */
     private function layoutRenderer(?QuoteLayout $override = null): InvoiceLayoutRenderer
     {
         $layout = $override ?? QuoteLayout::tryFrom(StudioSettings::current()->document_layout) ?? QuoteLayout::Classic;
@@ -97,6 +100,7 @@ class RenderInvoicePdf
             QuoteLayout::Letter => new LetterInvoiceLayout,
             QuoteLayout::HeaderBand => new HeaderBandInvoiceLayout,
             QuoteLayout::Structured => new StructuredInvoiceLayout,
+            QuoteLayout::Letterhead => new LetterheadInvoiceLayout,
         };
     }
 }

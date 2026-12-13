@@ -16,6 +16,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Support\DiscountCalculator;
 use App\Quotes\Support\Layouts\ClassicQuoteLayout;
 use App\Quotes\Support\Layouts\HeaderBandQuoteLayout;
+use App\Quotes\Support\Layouts\LetterheadQuoteLayout;
 use App\Quotes\Support\Layouts\LetterQuoteLayout;
 use App\Quotes\Support\Layouts\MinimalQuoteLayout;
 use App\Quotes\Support\Layouts\QuoteLayoutRenderer;
@@ -89,7 +90,7 @@ class RenderQuotePdf
         $body .= $this->paymentStages($quote);
         $body .= $this->letter($quote->outro, $data);
 
-        return $this->renderer->wrap(DocumentTemplateType::Quote, $body);
+        return $this->renderer->wrap(DocumentTemplateType::Quote, $body, trim('Angebot '.$quote->number));
     }
 
     private function layoutRenderer(?QuoteLayout $override = null): QuoteLayoutRenderer
@@ -102,6 +103,7 @@ class RenderQuotePdf
             QuoteLayout::Letter => new LetterQuoteLayout,
             QuoteLayout::HeaderBand => new HeaderBandQuoteLayout,
             QuoteLayout::Structured => new StructuredQuoteLayout,
+            QuoteLayout::Letterhead => new LetterheadQuoteLayout,
         };
     }
 
