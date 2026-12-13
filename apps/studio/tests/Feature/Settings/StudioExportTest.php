@@ -169,6 +169,7 @@ it('packs the original of an imported credit note and defuses formula cells', fu
 
     expect($zip->getFromName("gutschriften/2019/gutschrift--1-1-{$note->public_id}.pdf"))->not->toBeFalse()
         ->and($zip->getFromName('gutschriften/gutschriften.csv'))->toContain("'=1+1;02.08.2019;50,00");
+});
 
 it('packs the original of an imported quote instead of a rendered PDF', function () {
     $owner = staffMember(StaffRole::Admin);

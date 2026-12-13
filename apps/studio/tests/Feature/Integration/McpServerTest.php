@@ -489,6 +489,7 @@ it('imports a credit note over MCP, links an upload, updates, lists and deletes 
     CrmServer::tool(mcpTool('delete_imported_credit_note'), ['creditNote' => $note->public_id])->assertOk()->assertSee('Deleted imported credit note');
 
     expect(CreditNote::count())->toBe(0);
+});
 
 it('imports a quote over MCP, links an upload, updates and deletes it', function () {
     Storage::fake('s3');

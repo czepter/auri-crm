@@ -329,6 +329,7 @@ it('keeps the original of an imported credit note and drops the name it carries'
 
     expect($note->fresh()->file_name)->toBe('dokument.pdf');
     Storage::disk('s3')->assertExists($note->file_path);
+});
 
 it('exports the file name of an imported quote and deletes its original with the project', function () {
     $contact = Contact::factory()->create();
