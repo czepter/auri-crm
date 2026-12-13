@@ -89,7 +89,7 @@ class RenderQuotePdf
         $body .= $this->paymentStages($quote);
         $body .= $this->letter($quote->outro, $data);
 
-        return $this->renderer->wrap(DocumentTemplateType::Quote, $body);
+        return $this->renderer->wrap(DocumentTemplateType::Quote, $body, trim('Angebot '.$quote->number));
     }
 
     private function layoutRenderer(?QuoteLayout $override = null): QuoteLayoutRenderer

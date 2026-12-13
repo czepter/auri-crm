@@ -15,3 +15,11 @@ it('ships css for all five quote layout wrappers', function () {
         expect($html)->toContain('.doc-layout-'.$layout);
     }
 });
+
+it('titles the document, escaped, and sets an A4 page', function () {
+    $html = app(DocumentRenderer::class)->wrap(DocumentTemplateType::Invoice, '<div class="doc-layout-classic">x</div>', 'Rechnung <RE-1>');
+
+    expect($html)->toContain('<title>Rechnung &lt;RE-1&gt;</title>')
+        ->and($html)->toContain('@page{size:A4;margin:10mm 0}')
+        ->and(app(DocumentRenderer::class)->wrap(DocumentTemplateType::Contract, '<p>x</p>'))->toContain('@page{size:A4;margin:20mm}');
+});

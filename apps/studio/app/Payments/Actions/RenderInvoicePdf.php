@@ -52,6 +52,7 @@ class RenderInvoicePdf
             DocumentTemplateType::Invoice,
             InvoiceDocument::forInvoice($invoice, $data),
             $data,
+            $data['invoice']['number'] ?? null,
             // #480: the invoice's letter is its own intro and outro, filled
             // from the template when it was written — not the template again.
             '',
@@ -68,6 +69,7 @@ class RenderInvoicePdf
             DocumentTemplateType::CreditNote,
             InvoiceDocument::forCreditNote($creditNote, $data),
             $data,
+            $data['creditNote']['number'] ?? null,
             MergeFieldResolver::resolve(($creditNote->template ?? $this->currentTemplate(DocumentTemplateType::CreditNote))?->body ?? '', $data, escape: true),
             $layoutOverride,
         );
@@ -79,11 +81,11 @@ class RenderInvoicePdf
         return DocumentTemplate::query()->current()->ofType($type)->orderBy('id')->first();
     }
 
-    private function wrap(DocumentTemplateType $type, InvoiceDocument $document, array $data, string $prose, ?QuoteLayout $layoutOverride): string
+    private function wrap(DocumentTemplateType $type, InvoiceDocument $document, array $data, ?string $number, string $prose, ?QuoteLayout $layoutOverride): string
     {
         $body = $this->layoutRenderer($layoutOverride)->render($document, $data, $prose);
 
-        return $this->renderer->wrap($type, $body);
+        return $this->renderer->wrap($type, $body, trim($document->title.' '.$number));
     }
 
     /** The same five as the quote, read from the same setting — see QuoteLayout. */

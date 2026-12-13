@@ -63,7 +63,7 @@ class EnsureContractArtifact
             escape: true,
         );
 
-        $html = $this->renderer->wrap(DocumentTemplateType::Contract, $resolved);
+        $html = $this->renderer->wrap(DocumentTemplateType::Contract, $resolved, "Vertrag {$contract->case->name}");
 
         try {
             $pdf = $this->gotenberg->htmlToPdf($html);
