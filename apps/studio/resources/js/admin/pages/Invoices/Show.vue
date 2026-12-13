@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Link, router } from '@inertiajs/vue3'
 import { EllipsisVertical } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
@@ -11,12 +11,13 @@ import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
 import InstallmentStornoDialog from '@/admin/components/payments/InstallmentStornoDialog.vue'
+import CreditNoteImportDialog from '@/admin/components/payments/CreditNoteImportDialog.vue'
 import { formatEuros, formatPercent } from '@/lib/money'
 import DocumentLayout from '@/admin/components/document/DocumentLayout.vue'
 import DocumentTimeline from '@/admin/components/document/DocumentTimeline.vue'
 import { dayWithWeekday } from '@/admin/lib/dates'
 import { invoiceStand } from '@/admin/lib/documentState'
-import { deleteWithUndo } from '@/admin/lib/deferredDelete'
+import { deleteWithUndo, isHidden } from '@/admin/lib/deferredDelete'
 import { pickInvoiceFile } from '@/admin/lib/invoiceFile'
 
 const props = defineProps<{ invoice: App.Payments.Data.InvoiceDetailData; hasCreditNoteDraft: boolean }>()
@@ -40,6 +41,18 @@ const removeImport = () => {
   const url = `/rechnungen/${row.value.id}/hochgeladen`
   router.visit('/rechnungen', { onSuccess: () => deleteWithUndo(url, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') }) })
 }
+
+const noteUrl = (note: { id: string }) => `/rechnungen/${row.value.id}/gutschrift/${note.id}`
+const notes = computed(() => row.value.creditNotes.filter((note) => !isHidden(`${noteUrl(note)}/hochgeladen`)))
+const creditable = computed(() => row.value.imported && live.value && row.value.amount > row.value.credited)
+const importing = ref(false)
+const editing = ref<(typeof row.value.creditNotes)[number]>()
+const importCreditNote = (note?: (typeof row.value.creditNotes)[number]) => {
+  editing.value = note
+  importing.value = true
+}
+const removeNote = (note: { id: string }) =>
+  deleteWithUndo(`${noteUrl(note)}/hochgeladen`, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') })
 
 const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/bezahlt`, { preserveScroll: true })
 </script>
@@ -68,7 +81,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
               :remaining="row.openInstallments[0].remaining"
               :primary="!sendFirst"
             />
-            <DropdownMenu v-if="row.imported && !row.creditNotes.length">
+            <DropdownMenu v-if="row.imported && !row.creditNotes.some((note) => !note.imported)">
               <DropdownMenuTrigger as-child>
                 <Button variant="ghost" size="icon" type="button" class="hover:bg-sunk-2" :aria-label="$t('project.more')" :title="$t('project.more')">
                   <EllipsisVertical />
@@ -167,9 +180,36 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
                 <Link class="font-semibold" :href="`/angebote/${invoice.quoteId}`">{{ invoice.quoteNumber ?? $t('invoiceDetail.quoteOpen') }}</Link>
               </div>
 
-              <div v-if="live && (row.paidAmount === 0 || row.paidAmount > row.credited)" class="mt-4 flex flex-wrap gap-2">
+              <ul v-if="notes.length" class="m-0 mt-4 grid list-none gap-2 p-0">
+                <li v-for="note in notes" :key="note.id" class="flex items-center gap-2">
+                  <div class="min-w-0 flex-1">
+                    <a v-if="note.hasDocument" class="block truncate" :title="note.number" :href="noteUrl(note)" target="_blank">{{ note.number }}</a>
+                    <span v-else class="block truncate" :title="note.number">{{ note.number }}</span>
+                    <span class="text-small text-ink-2">{{ dayWithWeekday(note.issuedOn) }}</span>
+                  </div>
+                  <span class="shrink-0 tabular-nums">−{{ formatEuros(note.amount) }}</span>
+                  <DropdownMenu v-if="note.imported">
+                    <DropdownMenuTrigger as-child>
+                      <Button variant="ghost" size="icon" type="button" class="shrink-0 hover:bg-sunk-2" :aria-label="$t('project.more')" :title="$t('project.more')">
+                        <EllipsisVertical />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem v-if="note.hasDocument" as-child>
+                        <a :href="noteUrl(note)" target="_blank">{{ $t('uploads.download') }}</a>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem v-else @select="pickInvoiceFile(row.id, $t('uploads.tooLarge'), `${noteUrl(note)}/datei`)">{{ $t('uploads.upload') }}</DropdownMenuItem>
+                      <DropdownMenuItem v-if="live" @select="importCreditNote(note)">{{ $t('common.edit') }}</DropdownMenuItem>
+                      <DropdownMenuItem class="text-destructive" @select="removeNote(note)">{{ $t('common.delete') }}</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </li>
+              </ul>
+
+              <div v-if="live && (row.paidAmount === 0 || row.paidAmount > row.credited || creditable)" class="mt-4 flex flex-wrap gap-2">
                 <InstallmentStornoDialog v-if="row.paidAmount === 0" :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
                 <Button v-if="row.paidAmount > row.credited" :as="Link" variant="outline" :href="`/rechnungen/${row.id}/gutschrift/neu`">{{ $t(hasCreditNoteDraft ? 'payments.creditNoteDraft' : 'payments.creditNote') }}</Button>
+                <Button v-if="creditable" variant="outline" type="button" @click="importCreditNote()">{{ $t('creditNoteImport.title') }}</Button>
               </div>
             </template>
 
@@ -180,5 +220,6 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
         </div>
       </div>
     </Page>
+    <CreditNoteImportDialog v-if="row.imported" v-model:open="importing" :invoice-id="row.id" :credit-note="editing" />
   </AdminLayout>
 </template>

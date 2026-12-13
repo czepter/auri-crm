@@ -35,7 +35,7 @@ const anzahlung = rechnung({
     credited: 20000,
     status: 'paid',
     statusLabel: 'Bezahlt',
-    creditNotes: [{ id: 'cn-1', number: 'G-2026-003', amount: 20000, issuedOn: '2026-07-10', reason: null, hasDocument: true }],
+    creditNotes: [{ id: 'cn-1', number: 'G-2026-003', amount: 20000, issuedOn: '2026-07-10', reason: null, hasDocument: true, imported: false, fileName: null }],
 })
 
 const rest = rechnung({
