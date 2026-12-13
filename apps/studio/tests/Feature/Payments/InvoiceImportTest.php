@@ -448,6 +448,10 @@ it('requires a file, turns the number clash into a field error and ignores keys 
     $contact = Contact::factory()->create();
 
     $this->post('/rechnungen/hochladen', importBody($contact, ['file' => null]))->assertSessionHasErrors('file');
+    $this->post('/rechnungen/hochladen', importBody($contact, ['issued_on' => now()->addDay()->toDateString()]))
+        ->assertSessionHasErrors(['issued_on' => 'Das Feld Rechnungsdatum darf nicht in der Zukunft liegen.']);
+    $this->post('/rechnungen/hochladen', importBody($contact, ['total' => null, 'vat_rate' => null, 'items' => [['title' => 'Reportage', 'quantity' => 1]]]))
+        ->assertSessionHasErrors(['items.0.unit_price' => 'Das Feld Preis muss ausgefüllt werden.']);
 
     $this->post('/rechnungen/hochladen', importBody($contact, ['imported_at' => null, 'tenant_id' => 'x', 'pdf_path' => 'x', 'template_id' => 1, 'file_path' => 'x']))->assertRedirect();
     $invoice = Invoice::sole();

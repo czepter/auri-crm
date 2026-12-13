@@ -17,6 +17,7 @@ use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Http\Controllers\InvoiceController;
 use App\Payments\Listeners\CreatePaymentPlanOnBooking;
 use App\Payments\Support\InvoiceFigures;
@@ -35,6 +36,7 @@ use App\Support\Surface;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -59,11 +61,11 @@ it('keeps the VAT of issued invoices when an import is accepted later', function
     $before = InvoiceFigures::forInvoice($invoice);
     $quote = $installment->acceptedQuote();
 
-    oldImport($installment->plan->case);
+    oldImport($installment->plan->case, ['accepted_on' => now()->addDay()->toDateString()]);
 
     expect(InvoiceFigures::forInvoice($invoice->fresh()))->toEqual($before)
-        ->and($installment->fresh()->acceptedQuote()->is($quote))->toBeTrue();
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/rechnungen/{$invoice->public_id}")->assertOk();
+        ->and($installment->fresh()->acceptedQuote()->is($quote))->toBeTrue()
+        ->and(InvoiceDetailData::fromModel($invoice->fresh())->quoteId)->toBe($quote->public_id);
 });
 
 it('builds no plan and no invoice lines from an import', function () {
@@ -114,13 +116,24 @@ it('keeps imports out of the project screens', function () {
     $import = oldImport($project, ['status' => 'sent', 'accepted_on' => null, 'valid_until' => now()->addDays(5)->toDateString()]);
 
     $empty = ClientCase::factory()->create();
-    oldImport($empty, ['number' => 'ALT-2', 'status' => 'sent', 'accepted_on' => null]);
+    oldImport($empty, ['number' => 'ALT-2']);
+
+    $mixed = ClientCase::factory()->create();
+    Quote::factory()->for($mixed, 'case')->create(['status' => QuoteStatus::Sent, 'sent_at' => now()->subWeek(), 'number' => 'Q-SENT']);
+    oldImport($mixed, ['number' => 'ALT-3']);
+
+    $old = ClientCase::factory()->create();
+    Quote::factory()->for($old, 'case')->create(['status' => QuoteStatus::Superseded, 'number' => 'Q-OLD']);
+    oldImport($old, ['number' => 'ALT-4', 'status' => 'superseded', 'accepted_on' => null]);
 
     $admin = staffMember(StaffRole::Admin);
     $this->actingAs($admin, 'staff');
 
     expect(app(ReadNextAction::class)($empty->fresh())['label'])->toBe('quotes.create')
         ->and(app(ReadQuoteList::class)($project)['payments']['number'] ?? null)->toBe('Q-OWN')
+        ->and(app(ReadQuoteList::class)($mixed)['payments']['number'] ?? null)->toBe('Q-SENT')
+        ->and(app(ReadQuoteList::class)($empty)['payments'])->toBeNull()
+        ->and(collect(app(ReadCaseQuote::class)($old)['supersededQuotes'])->pluck('number')->all())->toBe(['Q-OLD'])
         ->and(collect(app(ReadQuoteList::class)($project)['quotes'])->pluck('id')->all())->toContain($import->public_id)
         ->and(app(ReadCaseQuote::class)($project)['quote']->id)->toBe($own->public_id)
         ->and(app(ReadCaseQuote::class)($empty)['quote'])->toBeNull()
@@ -166,20 +179,25 @@ it('fires nothing, notifies nobody and writes no quote events for an import', fu
     Notification::assertNothingSent();
 });
 
-it('answers 404 on the own-quote endpoints for an import and writes nothing', function (string $method, string $path) {
+it('answers 404 on the own-quote endpoints for an import and writes nothing', function (string $status, string $method, string $path) {
     Storage::fake('s3');
+    Mail::fake();
     $project = ClientCase::factory()->create();
-    $import = oldImport($project);
+    $import = oldImport($project, $status === 'sent' ? ['status' => 'sent', 'accepted_on' => null] : []);
     $item = $import->items->first();
     $admin = $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $before = Quote::withoutGlobalScopes()->get()->map->getAttributes()->all();
     $audits = AuditLog::count();
+    $url = strtr($path, ['{quote}' => $import->public_id, '{item}' => $item->public_id, '{case}' => $project->public_id]);
+    $body = ['title' => 'x', 'status' => 'accepted', 'addendum_to' => $import->public_id];
 
-    $admin->call($method, strtr($path, ['{quote}' => $import->public_id, '{item}' => $item->public_id]), ['title' => 'x', 'status' => 'accepted'])->assertNotFound();
+    $admin->call($method, $url, $body)->assertNotFound();
 
     expect(Quote::withoutGlobalScopes()->get()->map->getAttributes()->all())->toBe($before)
         ->and(AuditLog::count())->toBe($audits);
-})->with([
+    Mail::assertNothingSent();
+    Mail::assertNothingQueued();
+})->with(['sent', 'accepted'])->with([
     'item image' => ['GET', '/angebote/{quote}/positionen/{item}/bild'],
     'showcase store' => ['POST', '/angebote/{quote}/schaufenster'],
     'showcase' => ['GET', '/angebote/{quote}/schaufenster/0'],
@@ -197,7 +215,16 @@ it('answers 404 on the own-quote endpoints for an import and writes nothing', fu
     'save as package' => ['POST', '/angebote/{quote}/als-paket'],
     'duplicate' => ['POST', '/angebote/{quote}/duplizieren'],
     'destroy' => ['DELETE', '/angebote/{quote}'],
+    'addendum' => ['POST', '/auftraege/{case}/angebote'],
 ]);
+
+it('refuses the send window for an import even when it reads as a draft', function () {
+    $import = oldImport(ClientCase::factory()->create());
+    DB::statement('alter table quotes drop constraint quotes_import_complete');
+    DB::table('quotes')->where('id', $import->id)->update(['status' => 'draft']);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/angebote/{$import->public_id}/senden")->assertNotFound();
+});
 
 it('shows imports in the open quotes of the forecast and on the calendar', function () {
     $project = ClientCase::factory()->create();
@@ -209,4 +236,13 @@ it('shows imports in the open quotes of the forecast and on the calendar', funct
         ->and(json_encode(props('/kalender?monat='.$due->format('Y-m'))))->toContain($project->public_id);
 
     $this->post('/dokumentvorlagen/email', ['name' => 'Nachfass', 'message' => 'Hallo', 'quote' => $import->public_id])->assertNotFound();
+});
+
+it('lists the quotes of a project by their date, drafts first', function () {
+    $project = ClientCase::factory()->create();
+    $old = oldImport($project, ['number' => 'ALT-1', 'sent_on' => '2019-06-21', 'accepted_on' => null, 'status' => 'sent']);
+    $recent = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'sent_at' => now()->subMonth(), 'created_at' => now()->subMonth()]);
+    $draft = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft, 'created_at' => now()->subYear()]);
+
+    expect(collect(app(ReadQuoteList::class)($project)['quotes'])->pluck('id')->all())->toBe([$draft->public_id, $recent->public_id, $old->public_id]);
 });

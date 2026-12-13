@@ -29,6 +29,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Portal\Models\ClientAccess;
 use App\Quotes\Actions\ImportQuote;
+use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Quotes\Models\Quote;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -334,8 +335,9 @@ it('exports the file name of an imported quote and deletes its original with the
     $quote = app(ImportQuote::class)(
         ['number' => 'A-2019-07', 'sent_on' => '2019-06-21', 'status' => 'sent', 'total' => 119_000, 'vat_rate' => 1900],
         $project,
-        legacyPdf('Müller Angebot.pdf'),
+        null,
     );
+    $quote = QuoteImportController::attachFile($quote, legacyPdf('Müller Angebot.pdf'), null);
     Storage::disk('s3')->assertExists($quote->file_path);
 
     $data = json_decode($this->actingAs($this->owner, 'staff')->get("/kontakte/{$contact->public_id}/dsgvo/export")->getContent(), true);

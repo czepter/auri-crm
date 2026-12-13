@@ -34,7 +34,7 @@ class QuoteImportController extends Controller
     /** @return array<string, string> The labels of this form, so no message says Belegdatum. */
     public static function attributes(): array
     {
-        return ['number' => 'Angebotsnummer', 'sent_on' => 'Angebotsdatum', 'valid_until' => 'Gültig bis', 'accepted_on' => 'Angenommen am', 'case_id' => 'Projekt'];
+        return ['number' => 'Angebotsnummer', 'sent_on' => 'Angebotsdatum', 'valid_until' => 'Gültig bis', 'accepted_on' => 'Angenommen am', 'case_id' => 'Projekt', 'items.*.title' => 'Titel', 'items.*.unit_price' => 'Preis', 'items.*.quantity' => 'Menge'];
     }
 
     /** @return array<string, list<mixed>> */

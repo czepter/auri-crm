@@ -268,7 +268,12 @@ it('words the errors with the labels of the form and takes acceptance only for a
 
     $this->post('/angebote/hochladen', quoteBody($project, ['valid_until' => '2019-06-01']))
         ->assertSessionHasErrors(['valid_until' => 'Das Feld Gültig bis muss ein Datum nach dem Angebotsdatum oder gleich diesem sein.']);
+    $tomorrow = now()->addDay()->toDateString();
+    $this->post('/angebote/hochladen', quoteBody($project, ['sent_on' => $tomorrow, 'accepted_on' => null]))
+        ->assertSessionHasErrors(['sent_on' => 'Das Feld Angebotsdatum darf nicht in der Zukunft liegen.']);
     $this->post('/angebote/hochladen', quoteBody($project, ['status' => 'sent']))->assertSessionHasErrors('accepted_on');
+    $this->post('/angebote/hochladen', quoteBody($project, ['total' => null, 'vat_rate' => null, 'items' => [['title' => 'Reportage', 'quantity' => 1]]]))
+        ->assertSessionHasErrors(['items.0.unit_price' => 'Das Feld Preis muss ausgefüllt werden.']);
     $this->post('/angebote/hochladen', quoteBody($project, ['status' => 'declined', 'accepted_on' => null]))->assertSessionHasErrors('status');
     expect(Quote::count())->toBe(0);
 });

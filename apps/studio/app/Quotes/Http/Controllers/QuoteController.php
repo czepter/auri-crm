@@ -195,6 +195,7 @@ class QuoteController extends Controller
     public function followUp(Request $request, Quote $quote, FollowUpQuote $followUp): RedirectResponse
     {
         $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
         abort_unless($quote->status === QuoteStatus::Sent, 404);
 
         $validated = $request->validate([

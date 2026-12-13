@@ -237,8 +237,9 @@ class EraseContactDsgvo
     /** An import's original goes with its row. */
     private function purgeQuotes(ClientCase $project): void
     {
-        $paths = Quote::where('case_id', $project->id)->whereNotNull('file_path')->pluck('file_path')->all();
-        Quote::where('case_id', $project->id)->delete();
+        $quotes = Quote::where('case_id', $project->id)->lockForUpdate()->get(['id', 'file_path']);
+        $paths = $quotes->pluck('file_path')->filter()->all();
+        Quote::whereIn('id', $quotes->pluck('id'))->delete();
 
         DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
     }
