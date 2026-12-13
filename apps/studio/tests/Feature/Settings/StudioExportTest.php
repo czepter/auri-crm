@@ -11,6 +11,7 @@ use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\Asset;
 use App\Models\AuditLog;
 use App\Notifications\Models\InAppNotification;
+use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueCreditNote;
 use App\Privacy\Actions\PackStudioExport;
@@ -149,6 +150,23 @@ it('packs the original of an imported invoice beside an own number and defuses f
 
     expect($zip->getFromName("rechnungen/2019/rechnung--1-1-{$import->public_id}.pdf"))->not->toBeFalse()
         ->and($zip->getFromName('rechnungen/rechnungen.csv'))->toContain("'=1+1;21.06.2019;1190,00");
+});
+
+it('packs the original of an imported credit note and defuses formula cells', function () {
+    $owner = staffMember(StaffRole::Admin);
+    $invoice = app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        Contact::factory()->create(),
+        null,
+        null,
+    );
+    $note = app(ImportCreditNote::class)($invoice, ['number' => '=1+1', 'issued_on' => '2019-08-02', 'amount' => 5_000], legacyPdf());
+
+    $export = app(RequestStudioExport::class)(StudioExportKind::Daten, null, $owner);
+    $zip = openedExport(packedExport($export));
+
+    expect($zip->getFromName("gutschriften/2019/gutschrift--1-1-{$note->public_id}.pdf"))->not->toBeFalse()
+        ->and($zip->getFromName('gutschriften/gutschriften.csv'))->toContain("'=1+1;02.08.2019;50,00");
 });
 
 it('packs the originals of one gallery with their numbers', function () {

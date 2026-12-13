@@ -6,9 +6,11 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\ProjectType;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentPlan;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
@@ -42,7 +44,7 @@ class RevenueReport
 
         return [
             'projects' => $count,
-            'revenue' => $booked + (int) self::imported($from, $to, $type)->sum('gross'),
+            'revenue' => $booked + (int) self::imported($from, $to, $type)->sum('gross') - (int) self::importedCredits($from, $to, $type)->sum('amount'),
             // Null on nothing booked, the same rule the rates follow: an
             // average of no projects is not €0. Imports describe no booked project.
             'averagePerProject' => $count === 0 ? null : (int) round($booked / $count),
@@ -85,7 +87,13 @@ class RevenueReport
             $rows->put($contactId, $row);
         }
 
-        return $rows->sortByDesc('revenue')->take($limit)->values()->all();
+        foreach (self::importedCredits($from, $to, $type)->whereNotNull('invoice.contact_id')->groupBy('invoice.contact_id') as $contactId => $notes) {
+            $row = $rows->get($contactId) ?? ['id' => (int) $contactId, 'name' => $notes->first()->invoice->contact->name, 'projects' => 0, 'revenue' => 0];
+            $row['revenue'] -= (int) $notes->sum('amount');
+            $rows->put($contactId, $row);
+        }
+
+        return $rows->reject(fn (array $row) => $row['projects'] === 0 && $row['revenue'] <= 0)->sortByDesc('revenue')->take($limit)->values()->all();
     }
 
     /**
@@ -97,16 +105,38 @@ class RevenueReport
     private static function imported(CarbonInterface $from, CarbonInterface $to, ?ProjectType $type): Collection
     {
         $query = Invoice::query()
-            ->imported()
-            ->whereNull('cancelled_at')
             ->whereBetween('issued_at', [$from, $to])
-            ->where(fn ($invoice) => $invoice->whereNull('case_id')->orWhereNotIn('case_id', PaymentPlan::query()->select('case_id')))
             ->withSum('installments as gross', 'amount')
             ->with('contact');
 
-        ProjectFilter::apply($query, $type, 'invoices.case_id');
+        self::counting($query, $type);
 
         return $query->get();
+    }
+
+    /**
+     * Imported credit notes by their own date, under the same rule as their
+     * invoice: an invoice that does not count here has no credit note that does.
+     *
+     * @return Collection<int, CreditNote>
+     */
+    private static function importedCredits(CarbonInterface $from, CarbonInterface $to, ?ProjectType $type): Collection
+    {
+        return CreditNote::query()
+            ->imported()
+            ->whereBetween('issued_at', [$from, $to])
+            ->whereHas('invoice', fn ($invoice) => self::counting($invoice, $type))
+            ->with('invoice.contact')
+            ->get();
+    }
+
+    private static function counting(Builder $invoices, ?ProjectType $type): void
+    {
+        $invoices->imported()
+            ->whereNull('cancelled_at')
+            ->where(fn ($invoice) => $invoice->whereNull('case_id')->orWhereNotIn('case_id', PaymentPlan::query()->select('case_id')));
+
+        ProjectFilter::apply($invoices, $type, 'invoices.case_id');
     }
 
     /**

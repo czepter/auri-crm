@@ -104,7 +104,13 @@ class PackStudioExport
         $rows = [];
         foreach (CreditNote::query()->with('invoice.contact')->orderBy('number')->get() as $note) {
             $rows[] = $this->row($note->number, $note->issued_at, $note->amount, $note->invoice->contact?->name);
-            $this->pdf($zip, 'gutschriften', 'gutschrift', $note->number, $note->issued_at, $this->stored($note->pdf_path));
+
+            if (! $note->isImported()) {
+                $this->pdf($zip, 'gutschriften', 'gutschrift', $note->number, $note->issued_at, $this->stored($note->pdf_path));
+            } elseif (($bytes = $this->stored($note->file_path)) !== null) {
+                $name = preg_replace('/[^\w.-]+/u', '-', $note->number).'-'.$note->public_id.'.'.pathinfo($note->file_path, PATHINFO_EXTENSION);
+                $zip->addFile("gutschriften/{$note->issued_at->year}/gutschrift-{$name}", $bytes);
+            }
         }
         $zip->addFile('gutschriften/gutschriften.csv', StudioRecords::csv(self::DOCUMENT_COLUMNS, $rows));
 
