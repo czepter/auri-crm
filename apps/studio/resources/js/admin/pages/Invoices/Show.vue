@@ -181,7 +181,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
               </div>
 
               <ul v-if="notes.length" class="m-0 mt-4 grid list-none gap-2 p-0">
-                <li v-for="note in notes" :key="note.id" class="flex items-center gap-2">
+                <li v-for="note in notes" :key="note.id" class="flex min-w-0 items-center gap-2">
                   <div class="min-w-0 flex-1">
                     <a v-if="note.hasDocument" class="block truncate" :title="note.number" :href="noteUrl(note)" target="_blank">{{ note.number }}</a>
                     <span v-else class="block truncate" :title="note.number">{{ note.number }}</span>
