@@ -103,6 +103,8 @@ const form = useForm<{ file: File | null }>({ file: null })
 const errors = computed(() => form.errors as Record<string, string | undefined>)
 
 function pick([chosen]: File[]) {
+  file.value = null
+  picked.value = stored?.fileName ?? null
   form.clearErrors('file')
 
   if (chosen.size > MAX_FILE_BYTES) return form.setError('file', t('uploads.tooLarge'))
