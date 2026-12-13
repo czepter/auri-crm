@@ -33,6 +33,7 @@ use App\Payments\Data\InvoiceRowData;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteDraft;
 use App\Payments\Models\Invoice;
@@ -537,7 +538,14 @@ class InvoiceController extends Controller
             return OriginalDownload::response($invoice);
         }
 
-        abort_if($invoice->pdf_path === null, 404);
+        // A PDF written to the container-local disk before eb324978 is gone;
+        // the job re-renders it from the frozen merge data.
+        if ($invoice->pdf_path === null || ! Storage::disk('s3')->exists($invoice->pdf_path)) {
+            RenderInvoiceJob::dispatchSync($invoice);
+            $invoice->refresh();
+        }
+
+        abort_if($invoice->pdf_path === null || ! Storage::disk('s3')->exists($invoice->pdf_path), 404);
 
         return Storage::disk('s3')->response($invoice->pdf_path, "rechnung-{$invoice->number}.pdf");
     }
