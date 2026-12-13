@@ -86,7 +86,7 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
             <ChoiceGroup v-model="filter" :options="filters" />
           </div>
 
-          <Table class="max-[640px]:block max-[640px]:overflow-x-auto">
+          <Table class="max-[1400px]:block max-[1400px]:overflow-x-auto">
             <thead>
               <tr>
                 <TableHead>{{ $t('quotesOverview.number') }}</TableHead>
@@ -103,9 +103,9 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
                 <TableCell tone="name" class="whitespace-nowrap">
                   <Link class="flex max-w-40" :href="`/angebote/${quote.id}`" :title="quote.number ?? undefined"><span class="block truncate">{{ quote.number ?? '—' }}</span></Link>
                 </TableCell>
-                <TableCell class="w-full max-w-0 max-[640px]:w-auto max-[640px]:max-w-none">
+                <TableCell class="w-full max-w-0 max-[1400px]:w-auto max-[1400px]:max-w-48">
                   <span class="block truncate" :title="quote.contact ?? undefined">{{ quote.contact }}</span>
-                  <Link class="block truncate text-small text-ink-2" :href="`/auftraege/${quote.projectId}/angebote`" :title="quote.projectName">{{ quote.projectName }}</Link>
+                  <Link class="flex w-full text-small text-ink-2" :href="`/auftraege/${quote.projectId}/angebote`" :title="quote.projectName"><span class="block truncate">{{ quote.projectName }}</span></Link>
                 </TableCell>
                 <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(dateOf(quote)) }}</TableCell>
                 <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ quote.validUntil ? dayWithWeekday(quote.validUntil) : '' }}</TableCell>
