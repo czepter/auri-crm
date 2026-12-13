@@ -24,7 +24,7 @@
                         "required": true,
                         "description": "The gallery version public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -100,7 +100,7 @@
                         "required": true,
                         "description": "The gallery version public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -211,7 +211,7 @@
                         "required": true,
                         "description": "The gallery version public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -254,7 +254,7 @@
                         "required": true,
                         "description": "The gallery version public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     },
                     {
@@ -327,7 +327,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -384,23 +384,12 @@
                                             "type": "string"
                                         },
                                         "typeOther": {
-                                            "type": [
-                                                "string",
-                                                "null"
-                                            ]
+                                            "type": "string"
                                         },
                                         "source": {
                                             "type": [
                                                 "string",
                                                 "null"
-                                            ],
-                                            "enum": [
-                                                "referral",
-                                                "website",
-                                                "instagram",
-                                                "wedding_fair",
-                                                "other",
-                                                null
                                             ]
                                         },
                                         "sourceOther": {
@@ -442,7 +431,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -468,7 +457,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -511,7 +500,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -553,7 +542,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -608,7 +597,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -666,7 +655,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -700,7 +689,7 @@
                                             "type": "string"
                                         },
                                         "portalVisible": {
-                                            "type": "boolean"
+                                            "type": "string"
                                         }
                                     },
                                     "required": [
@@ -734,7 +723,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     },
                     {
@@ -743,7 +732,7 @@
                         "required": true,
                         "description": "The contact public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -792,7 +781,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -859,16 +848,10 @@
                                             "type": "string"
                                         },
                                         "email": {
-                                            "type": [
-                                                "string",
-                                                "null"
-                                            ]
+                                            "type": "string"
                                         },
                                         "phone": {
-                                            "type": [
-                                                "string",
-                                                "null"
-                                            ]
+                                            "type": "string"
                                         },
                                         "role": {
                                             "anyOf": [
@@ -982,23 +965,13 @@
                                             "type": "string"
                                         },
                                         "email": {
-                                            "type": [
-                                                "string",
-                                                "null"
-                                            ]
+                                            "type": "string"
                                         },
                                         "phone": {
-                                            "type": [
-                                                "string",
-                                                "null"
-                                            ]
+                                            "type": "string"
                                         },
                                         "social_profiles": {
-                                            "type": [
-                                                "array",
-                                                "null"
-                                            ],
-                                            "items": {}
+                                            "type": "string"
                                         }
                                     },
                                     "required": [
@@ -1121,7 +1094,7 @@
                         "required": true,
                         "description": "The contact public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -1346,7 +1319,7 @@
                         "required": true,
                         "description": "The invoice public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -1360,10 +1333,9 @@
                                     "properties": {
                                         "data": {
                                             "type": [
-                                                "array",
+                                                "string",
                                                 "null"
-                                            ],
-                                            "items": {}
+                                            ]
                                         }
                                     },
                                     "required": [
@@ -1390,7 +1362,7 @@
                         "required": true,
                         "description": "The invoice public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -1451,8 +1423,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "array",
-                                            "items": {}
+                                            "type": "string"
                                         }
                                     },
                                     "required": [
@@ -1482,7 +1453,7 @@
                         "required": true,
                         "description": "The invoice public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -1509,7 +1480,7 @@
                         "required": true,
                         "description": "The invoice public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -2153,7 +2124,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -2193,7 +2164,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -2256,7 +2227,7 @@
                         "required": true,
                         "description": "The assignment public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -2517,14 +2488,6 @@
                                                     "type": [
                                                         "string",
                                                         "null"
-                                                    ],
-                                                    "enum": [
-                                                        "referral",
-                                                        "website",
-                                                        "instagram",
-                                                        "wedding_fair",
-                                                        "other",
-                                                        null
                                                     ]
                                                 }
                                             },
@@ -2700,7 +2663,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -2742,7 +2705,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     },
                     {
@@ -2751,7 +2714,7 @@
                         "required": true,
                         "description": "The zip build part public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     },
                     {
@@ -2809,7 +2772,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -2852,7 +2815,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -2914,7 +2877,7 @@
                         "required": true,
                         "description": "The form instance public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -3015,7 +2978,7 @@
                         "required": true,
                         "description": "The form instance public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -3078,7 +3041,7 @@
                         "required": true,
                         "description": "The form instance public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -3141,7 +3104,7 @@
                         "required": true,
                         "description": "The form instance field public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -3381,7 +3344,7 @@
                         "required": true,
                         "description": "The form template public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -3699,7 +3662,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -3740,7 +3703,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -3830,7 +3793,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -3895,7 +3858,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -3965,7 +3928,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -4007,7 +3970,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -4050,7 +4013,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -4093,7 +4056,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -4176,7 +4139,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -4273,7 +4236,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     },
                     {
@@ -4300,10 +4263,7 @@
                                                     "type": "string"
                                                 },
                                                 "title": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 },
                                                 "count": {
                                                     "type": "integer",
@@ -4323,16 +4283,10 @@
                                                             ],
                                                             "properties": {
                                                                 "x": {
-                                                                    "type": [
-                                                                        "integer",
-                                                                        "null"
-                                                                    ]
+                                                                    "type": "string"
                                                                 },
                                                                 "y": {
-                                                                    "type": [
-                                                                        "integer",
-                                                                        "null"
-                                                                    ]
+                                                                    "type": "string"
                                                                 }
                                                             },
                                                             "required": [
@@ -4366,11 +4320,7 @@
                                             ]
                                         },
                                         "size": {
-                                            "type": "string",
-                                            "enum": [
-                                                "original",
-                                                "web"
-                                            ]
+                                            "type": "string"
                                         },
                                         "bytes": {
                                             "type": "integer"
@@ -4381,7 +4331,7 @@
                                                 "type": "object",
                                                 "properties": {
                                                     "number": {
-                                                        "type": "integer"
+                                                        "type": "string"
                                                     },
                                                     "bytes": {
                                                         "type": "integer"
@@ -4427,7 +4377,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     },
                     {
@@ -4529,7 +4479,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -4621,7 +4571,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -4727,10 +4677,7 @@
                                                     "const": "redirect"
                                                 },
                                                 "url": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
@@ -4761,10 +4708,7 @@
                                                             ]
                                                         },
                                                         "website": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
+                                                            "type": "string"
                                                         },
                                                         "impressum": {
                                                             "type": [
@@ -4823,10 +4767,7 @@
                                                         "type": "object",
                                                         "properties": {
                                                             "title": {
-                                                                "type": [
-                                                                    "string",
-                                                                    "null"
-                                                                ]
+                                                                "type": "string"
                                                             },
                                                             "date": {
                                                                 "type": [
@@ -4835,10 +4776,7 @@
                                                                 ]
                                                             },
                                                             "category": {
-                                                                "type": [
-                                                                    "string",
-                                                                    "null"
-                                                                ]
+                                                                "type": "string"
                                                             },
                                                             "path": {
                                                                 "type": "string"
@@ -4859,16 +4797,10 @@
                                                                 ],
                                                                 "properties": {
                                                                     "x": {
-                                                                        "type": [
-                                                                            "integer",
-                                                                            "null"
-                                                                        ]
+                                                                        "type": "string"
                                                                     },
                                                                     "y": {
-                                                                        "type": [
-                                                                            "integer",
-                                                                            "null"
-                                                                        ]
+                                                                        "type": "string"
                                                                     }
                                                                 },
                                                                 "required": [
@@ -4925,10 +4857,7 @@
                                                                     "type": "object",
                                                                     "properties": {
                                                                         "title": {
-                                                                            "type": [
-                                                                                "string",
-                                                                                "null"
-                                                                            ]
+                                                                            "type": "string"
                                                                         },
                                                                         "date": {
                                                                             "type": [
@@ -4937,10 +4866,7 @@
                                                                             ]
                                                                         },
                                                                         "category": {
-                                                                            "type": [
-                                                                                "string",
-                                                                                "null"
-                                                                            ]
+                                                                            "type": "string"
                                                                         },
                                                                         "path": {
                                                                             "type": "string"
@@ -4961,16 +4887,10 @@
                                                                             ],
                                                                             "properties": {
                                                                                 "x": {
-                                                                                    "type": [
-                                                                                        "integer",
-                                                                                        "null"
-                                                                                    ]
+                                                                                    "type": "string"
                                                                                 },
                                                                                 "y": {
-                                                                                    "type": [
-                                                                                        "integer",
-                                                                                        "null"
-                                                                                    ]
+                                                                                    "type": "string"
                                                                                 }
                                                                             },
                                                                             "required": [
@@ -5035,7 +4955,7 @@
                         "required": true,
                         "description": "The gallery version public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -5099,7 +5019,7 @@
                         "required": true,
                         "description": "The gallery version public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     },
                     {
@@ -5351,7 +5271,7 @@
                         "required": true,
                         "description": "The gallery public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     },
                     {
@@ -5380,10 +5300,7 @@
                                                             "type": "string"
                                                         },
                                                         "title": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
+                                                            "type": "string"
                                                         },
                                                         "draft": {
                                                             "type": "boolean"
@@ -5395,10 +5312,7 @@
                                                             "type": "object",
                                                             "properties": {
                                                                 "key": {
-                                                                    "type": [
-                                                                        "string",
-                                                                        "null"
-                                                                    ]
+                                                                    "type": "string"
                                                                 },
                                                                 "focal": {
                                                                     "type": [
@@ -5407,16 +5321,10 @@
                                                                     ],
                                                                     "properties": {
                                                                         "x": {
-                                                                            "type": [
-                                                                                "integer",
-                                                                                "null"
-                                                                            ]
+                                                                            "type": "string"
                                                                         },
                                                                         "y": {
-                                                                            "type": [
-                                                                                "integer",
-                                                                                "null"
-                                                                            ]
+                                                                            "type": "string"
                                                                         }
                                                                     },
                                                                     "required": [
@@ -5443,7 +5351,7 @@
                                                             }
                                                         },
                                                         "intro": {
-                                                            "type": "boolean"
+                                                            "type": "string"
                                                         },
                                                         "locked": {
                                                             "type": "boolean"
@@ -5486,38 +5394,20 @@
                                                                     "type": "string"
                                                                 },
                                                                 "version": {
-                                                                    "type": "integer"
+                                                                    "type": "string"
                                                                 },
                                                                 "published_at": {
-                                                                    "type": "string",
-                                                                    "format": "date-time"
+                                                                    "type": "string"
                                                                 },
                                                                 "assets": {
                                                                     "type": "array",
                                                                     "items": {
                                                                         "type": "object",
                                                                         "properties": {
-                                                                            "key": {
-                                                                                "type": "string"
-                                                                            },
-                                                                            "set": {
-                                                                                "type": [
-                                                                                    "string",
-                                                                                    "null"
-                                                                                ]
-                                                                            },
-                                                                            "width": {
-                                                                                "type": [
-                                                                                    "string",
-                                                                                    "null"
-                                                                                ]
-                                                                            },
-                                                                            "height": {
-                                                                                "type": [
-                                                                                    "string",
-                                                                                    "null"
-                                                                                ]
-                                                                            }
+                                                                            "key": {},
+                                                                            "set": {},
+                                                                            "width": {},
+                                                                            "height": {}
                                                                         },
                                                                         "required": [
                                                                             "key",
@@ -5608,10 +5498,7 @@
                                                             "type": "object",
                                                             "properties": {
                                                                 "key": {
-                                                                    "type": [
-                                                                        "string",
-                                                                        "null"
-                                                                    ]
+                                                                    "type": "string"
                                                                 },
                                                                 "focal": {
                                                                     "type": [
@@ -5620,16 +5507,10 @@
                                                                     ],
                                                                     "properties": {
                                                                         "x": {
-                                                                            "type": [
-                                                                                "integer",
-                                                                                "null"
-                                                                            ]
+                                                                            "type": "string"
                                                                         },
                                                                         "y": {
-                                                                            "type": [
-                                                                                "integer",
-                                                                                "null"
-                                                                            ]
+                                                                            "type": "string"
                                                                         }
                                                                     },
                                                                     "required": [
@@ -5650,7 +5531,7 @@
                                                             }
                                                         },
                                                         "intro": {
-                                                            "type": "boolean"
+                                                            "type": "string"
                                                         },
                                                         "locked": {
                                                             "type": "boolean"
@@ -5704,25 +5585,16 @@
                                                                         "type": "object",
                                                                         "properties": {
                                                                             "key": {
-                                                                                "type": [
-                                                                                    "string",
-                                                                                    "null"
-                                                                                ]
+                                                                                "type": "string"
                                                                             },
                                                                             "set": {
                                                                                 "type": "string"
                                                                             },
                                                                             "width": {
-                                                                                "type": [
-                                                                                    "integer",
-                                                                                    "null"
-                                                                                ]
+                                                                                "type": "string"
                                                                             },
                                                                             "height": {
-                                                                                "type": [
-                                                                                    "integer",
-                                                                                    "null"
-                                                                                ]
+                                                                                "type": "string"
                                                                             }
                                                                         },
                                                                         "required": [
@@ -5997,25 +5869,16 @@
                                                         "type": "string"
                                                     },
                                                     "projectId": {
-                                                        "type": [
-                                                            "string",
-                                                            "null"
-                                                        ]
+                                                        "type": "string"
                                                     },
                                                     "projectName": {
-                                                        "type": [
-                                                            "string",
-                                                            "null"
-                                                        ]
+                                                        "type": "string"
                                                     },
                                                     "subject": {
                                                         "type": "string"
                                                     },
                                                     "who": {
-                                                        "type": [
-                                                            "string",
-                                                            "null"
-                                                        ]
+                                                        "type": "string"
                                                     },
                                                     "snippet": {
                                                         "type": [
@@ -6082,7 +5945,7 @@
                         "required": true,
                         "description": "The thread public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -6138,7 +6001,7 @@
                         "required": true,
                         "description": "The thread public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -6189,7 +6052,7 @@
                         "required": true,
                         "description": "The thread public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -6278,7 +6141,7 @@
                         "required": true,
                         "description": "The inbound message public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -6356,7 +6219,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -6399,7 +6262,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -6418,10 +6281,7 @@
                                             "type": "string"
                                         },
                                         "author": {
-                                            "type": [
-                                                "string",
-                                                "null"
-                                            ]
+                                            "type": "string"
                                         },
                                         "writtenAt": {
                                             "type": "string"
@@ -6460,7 +6320,7 @@
                         "required": true,
                         "description": "The note public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -6479,10 +6339,7 @@
                                             "type": "string"
                                         },
                                         "author": {
-                                            "type": [
-                                                "string",
-                                                "null"
-                                            ]
+                                            "type": "string"
                                         },
                                         "writtenAt": {
                                             "type": "string"
@@ -6519,7 +6376,7 @@
                         "required": true,
                         "description": "The note public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -6842,7 +6699,7 @@
                         "required": true,
                         "description": "The invoice public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -6884,7 +6741,7 @@
                         "required": true,
                         "description": "The draft public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -7013,23 +6870,16 @@
                                                     "type": "string"
                                                 },
                                                 "projectId": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 },
                                                 "contactId": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 },
                                                 "updatedAt": {
                                                     "type": "string"
                                                 },
                                                 "payload": {
-                                                    "type": "array",
-                                                    "items": {}
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
@@ -7064,7 +6914,7 @@
                         "required": true,
                         "description": "The draft public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -7083,16 +6933,10 @@
                                                     "type": "string"
                                                 },
                                                 "projectId": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 },
                                                 "contactId": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 },
                                                 "updatedAt": {
                                                     "type": "string"
@@ -7134,7 +6978,7 @@
                         "required": true,
                         "description": "The draft public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -7153,16 +6997,10 @@
                                                     "type": "string"
                                                 },
                                                 "projectId": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 },
                                                 "contactId": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 },
                                                 "updatedAt": {
                                                     "type": "string"
@@ -7204,7 +7042,7 @@
                         "required": true,
                         "description": "The draft public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -7231,7 +7069,7 @@
                         "required": true,
                         "description": "The invoice public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -7603,7 +7441,7 @@
                         "required": true,
                         "description": "The invoice public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -7927,7 +7765,7 @@
                         "required": true,
                         "description": "The invoice public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -7954,7 +7792,7 @@
                         "required": true,
                         "description": "The invoice public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -8021,7 +7859,7 @@
                         "required": true,
                         "description": "The invoice public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -8061,16 +7899,10 @@
                                                     "type": "string"
                                                 },
                                                 "fileName": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 },
                                                 "size": {
-                                                    "type": [
-                                                        "integer",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
@@ -8189,7 +8021,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -8234,7 +8066,10 @@
                                             "type": "string"
                                         },
                                         "enteredAt": {
-                                            "type": "string"
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
                                         },
                                         "closedAt": {
                                             "type": [
@@ -8298,7 +8133,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -8346,31 +8181,16 @@
                                             "type": "string"
                                         },
                                         "inquiryText": {
-                                            "type": [
-                                                "string",
-                                                "null"
-                                            ]
+                                            "type": "string"
                                         },
                                         "capturedVia": {
                                             "type": [
                                                 "string",
                                                 "null"
-                                            ],
-                                            "enum": [
-                                                "phone",
-                                                "email",
-                                                "in_person",
-                                                "web_form",
-                                                "portal",
-                                                "other",
-                                                null
                                             ]
                                         },
                                         "capturedViaOther": {
-                                            "type": [
-                                                "string",
-                                                "null"
-                                            ]
+                                            "type": "string"
                                         }
                                     },
                                     "required": [
@@ -8406,7 +8226,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -8455,7 +8275,10 @@
                                             "type": "string"
                                         },
                                         "enteredAt": {
-                                            "type": "string"
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
                                         },
                                         "closedAt": {
                                             "type": [
@@ -8497,7 +8320,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -8516,7 +8339,10 @@
                                             "type": "string"
                                         },
                                         "enteredAt": {
-                                            "type": "string"
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
                                         },
                                         "closedAt": {
                                             "type": [
@@ -8794,7 +8620,7 @@
                         "required": true,
                         "description": "The legacy document public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -8834,7 +8660,7 @@
                         "required": true,
                         "description": "The legacy document public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -8861,7 +8687,7 @@
                         "required": true,
                         "description": "The legacy document public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -8937,7 +8763,7 @@
                         "required": true,
                         "description": "The legacy document public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -9004,7 +8830,7 @@
                         "required": true,
                         "description": "The legacy document public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -9044,16 +8870,10 @@
                                                     "type": "string"
                                                 },
                                                 "fileName": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 },
                                                 "size": {
-                                                    "type": [
-                                                        "integer",
-                                                        "null"
-                                                    ]
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
@@ -9188,7 +9008,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -9444,7 +9264,7 @@
                         "required": true,
                         "description": "The package public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -9604,7 +9424,7 @@
                         "required": true,
                         "description": "The package public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -9631,7 +9451,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -9712,7 +9532,7 @@
                         "required": true,
                         "description": "The payment plan public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -9806,7 +9626,7 @@
                         "required": true,
                         "description": "The installment public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -9881,7 +9701,7 @@
                         "required": true,
                         "description": "The installment public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -9970,7 +9790,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -10037,7 +9857,7 @@
                         "required": true,
                         "description": "The project type public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -10257,7 +10077,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -10584,7 +10404,7 @@
                         "required": true,
                         "description": "The quote public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -10883,11 +10703,11 @@
                             }
                         }
                     },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
-                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             },
@@ -10904,7 +10724,7 @@
                         "required": true,
                         "description": "The quote public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -10931,7 +10751,7 @@
                         "required": true,
                         "description": "The quote public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -10972,11 +10792,11 @@
                             }
                         }
                     },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
-                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             }
@@ -10994,7 +10814,7 @@
                         "required": true,
                         "description": "The quote public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11037,7 +10857,7 @@
                         "required": true,
                         "description": "The quote public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11097,11 +10917,11 @@
                             }
                         }
                     },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
-                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             }
@@ -11120,7 +10940,7 @@
                         "required": true,
                         "description": "The quote public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11163,7 +10983,7 @@
                         "required": true,
                         "description": "The quote public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11206,7 +11026,7 @@
                         "required": true,
                         "description": "The quote public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11249,7 +11069,7 @@
                         "required": true,
                         "description": "The quote public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11292,7 +11112,7 @@
                         "required": true,
                         "description": "The quote public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11346,11 +11166,808 @@
                             }
                         }
                     },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/quotes/import": {
+            "post": {
+                "operationId": "quotes.import.store",
+                "tags": [
+                    "QuoteImport"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "number": {
+                                        "type": "string",
+                                        "maxLength": 64
+                                    },
+                                    "case_id": {
+                                        "type": "string"
+                                    },
+                                    "sent_on": {
+                                        "type": "string",
+                                        "format": "date"
+                                    },
+                                    "valid_until": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "format": "date"
+                                    },
+                                    "status": {
+                                        "type": "string",
+                                        "enum": [
+                                            "sent",
+                                            "accepted",
+                                            "expired",
+                                            "superseded"
+                                        ]
+                                    },
+                                    "accepted_on": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "format": "date"
+                                    },
+                                    "total": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 2147483647
+                                    },
+                                    "vat_rate": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 0,
+                                        "maximum": 10000
+                                    },
+                                    "items": {
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ],
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "title": {
+                                                    "type": "string",
+                                                    "maxLength": 255
+                                                },
+                                                "description": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "maxLength": 2000
+                                                },
+                                                "quantity": {
+                                                    "type": "integer",
+                                                    "minimum": 1,
+                                                    "maximum": 100000
+                                                },
+                                                "unit_price": {
+                                                    "type": "integer",
+                                                    "minimum": -2147483647,
+                                                    "maximum": 2147483647
+                                                },
+                                                "vat_rate": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "minimum": 0,
+                                                    "maximum": 10000
+                                                },
+                                                "discount_type": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "enum": [
+                                                        "percentage",
+                                                        "amount",
+                                                        null
+                                                    ]
+                                                },
+                                                "discount_value": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "minimum": 1
+                                                }
+                                            },
+                                            "required": [
+                                                "title",
+                                                "quantity",
+                                                "unit_price"
+                                            ]
+                                        },
+                                        "maxItems": 200
+                                    },
+                                    "discount_type": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "enum": [
+                                            "percentage",
+                                            "amount",
+                                            null
+                                        ]
+                                    },
+                                    "discount_value": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 1
+                                    },
+                                    "tax_lines": {
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ],
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "rate": {
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "maximum": 10000
+                                                },
+                                                "net": {
+                                                    "type": "integer"
+                                                },
+                                                "vat": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "rate",
+                                                "net",
+                                                "vat"
+                                            ]
+                                        },
+                                        "minItems": 1,
+                                        "maxItems": 10,
+                                        "uniqueItems": true
+                                    },
+                                    "file": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "format": "binary",
+                                        "contentMediaType": "application/octet-stream",
+                                        "description": "Maximum file size: 10240 kilobytes."
+                                    }
+                                },
+                                "required": [
+                                    "number",
+                                    "case_id",
+                                    "sent_on",
+                                    "status",
+                                    "total"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "anyOf": [
+                                                        {
+                                                            "type": "string"
+                                                        },
+                                                        {}
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ],
+                                            "additionalProperties": {}
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/quotes/{quote}/import": {
+            "put": {
+                "operationId": "quotes.import.update",
+                "tags": [
+                    "QuoteImport"
+                ],
+                "parameters": [
+                    {
+                        "name": "quote",
+                        "in": "path",
+                        "required": true,
+                        "description": "The quote public id",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "number": {
+                                        "type": "string",
+                                        "maxLength": 64
+                                    },
+                                    "case_id": {
+                                        "type": "string"
+                                    },
+                                    "sent_on": {
+                                        "type": "string",
+                                        "format": "date"
+                                    },
+                                    "valid_until": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "format": "date"
+                                    },
+                                    "status": {
+                                        "type": "string",
+                                        "enum": [
+                                            "sent",
+                                            "accepted",
+                                            "expired",
+                                            "superseded"
+                                        ]
+                                    },
+                                    "accepted_on": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "format": "date"
+                                    },
+                                    "total": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 2147483647
+                                    },
+                                    "vat_rate": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 0,
+                                        "maximum": 10000
+                                    },
+                                    "items": {
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ],
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "title": {
+                                                    "type": "string",
+                                                    "maxLength": 255
+                                                },
+                                                "description": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "maxLength": 2000
+                                                },
+                                                "quantity": {
+                                                    "type": "integer",
+                                                    "minimum": 1,
+                                                    "maximum": 100000
+                                                },
+                                                "unit_price": {
+                                                    "type": "integer",
+                                                    "minimum": -2147483647,
+                                                    "maximum": 2147483647
+                                                },
+                                                "vat_rate": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "minimum": 0,
+                                                    "maximum": 10000
+                                                },
+                                                "discount_type": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "enum": [
+                                                        "percentage",
+                                                        "amount",
+                                                        null
+                                                    ]
+                                                },
+                                                "discount_value": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
+                                                    "minimum": 1
+                                                }
+                                            },
+                                            "required": [
+                                                "title",
+                                                "quantity",
+                                                "unit_price"
+                                            ]
+                                        },
+                                        "maxItems": 200
+                                    },
+                                    "discount_type": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "enum": [
+                                            "percentage",
+                                            "amount",
+                                            null
+                                        ]
+                                    },
+                                    "discount_value": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 1
+                                    },
+                                    "tax_lines": {
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ],
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "rate": {
+                                                    "type": "integer",
+                                                    "minimum": 0,
+                                                    "maximum": 10000
+                                                },
+                                                "net": {
+                                                    "type": "integer"
+                                                },
+                                                "vat": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "rate",
+                                                "net",
+                                                "vat"
+                                            ]
+                                        },
+                                        "minItems": 1,
+                                        "maxItems": 10,
+                                        "uniqueItems": true
+                                    },
+                                    "file": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "format": "binary",
+                                        "contentMediaType": "application/octet-stream",
+                                        "description": "Maximum file size: 10240 kilobytes."
+                                    }
+                                },
+                                "required": [
+                                    "number",
+                                    "case_id",
+                                    "sent_on",
+                                    "status",
+                                    "total"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/QuoteData"
+                                        },
+                                        "created": {
+                                            "type": "boolean"
+                                        },
+                                        "upload": {
+                                            "type": [
+                                                "object",
+                                                "null"
+                                            ],
+                                            "properties": {
+                                                "url": {
+                                                    "type": "string"
+                                                },
+                                                "expiresAt": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "url",
+                                                "expiresAt"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data",
+                                        "created",
+                                        "upload"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {}
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ],
+                                    "additionalProperties": {}
+                                }
+                            }
+                        }
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            },
+            "delete": {
+                "operationId": "quotes.import.destroy",
+                "tags": [
+                    "QuoteImport"
+                ],
+                "parameters": [
+                    {
+                        "name": "quote",
+                        "in": "path",
+                        "required": true,
+                        "description": "The quote public id",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No content"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/quotes/{quote}/file": {
+            "post": {
+                "operationId": "quotes.file.store",
+                "tags": [
+                    "QuoteImport"
+                ],
+                "parameters": [
+                    {
+                        "name": "quote",
+                        "in": "path",
+                        "required": true,
+                        "description": "The quote public id",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "file": {
+                                        "type": "string",
+                                        "format": "binary",
+                                        "contentMediaType": "application/octet-stream",
+                                        "description": "Maximum file size: 10240 kilobytes."
+                                    }
+                                },
+                                "required": [
+                                    "file"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/QuoteData"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/quotes/{quote}/upload-link": {
+            "post": {
+                "operationId": "quotes.upload-link",
+                "tags": [
+                    "QuoteImport"
+                ],
+                "parameters": [
+                    {
+                        "name": "quote",
+                        "in": "path",
+                        "required": true,
+                        "description": "The quote public id",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "upload": {
+                                            "type": "object",
+                                            "properties": {
+                                                "url": {
+                                                    "type": "string"
+                                                },
+                                                "expiresAt": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "url",
+                                                "expiresAt"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "upload"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                "Dieses Dokument hat bereits eine Datei."
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/quotes/{quote}/upload": {
+            "post": {
+                "operationId": "quote-uploads.store",
+                "summary": "The signature is the only credential, so the answer is the file's metadata and nothing else",
+                "tags": [
+                    "QuoteImport"
+                ],
+                "parameters": [
+                    {
+                        "name": "quote",
+                        "in": "path",
+                        "required": true,
+                        "description": "The quote public id",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "file": {
+                                        "type": "string",
+                                        "format": "binary",
+                                        "contentMediaType": "application/octet-stream",
+                                        "description": "Maximum file size: 10240 kilobytes."
+                                    }
+                                },
+                                "required": [
+                                    "file"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "fileName": {
+                                                    "type": "string"
+                                                },
+                                                "size": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "fileName",
+                                                "size"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             }
@@ -11368,7 +11985,7 @@
                         "required": true,
                         "description": "The contact public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11411,7 +12028,7 @@
                         "required": true,
                         "description": "The contact public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11481,7 +12098,7 @@
                         "required": true,
                         "description": "The service suggestion public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11510,7 +12127,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11622,7 +12239,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11721,7 +12338,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11771,7 +12388,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11790,7 +12407,10 @@
                                             "type": "string"
                                         },
                                         "enteredAt": {
-                                            "type": "string"
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
                                         },
                                         "cancelledAt": {
                                             "type": [
@@ -11828,7 +12448,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11872,7 +12492,10 @@
                                             "type": "string"
                                         },
                                         "enteredAt": {
-                                            "type": "string"
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
                                         },
                                         "cancelledAt": {
                                             "type": [
@@ -11913,7 +12536,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -11958,7 +12581,10 @@
                                             "type": "string"
                                         },
                                         "enteredAt": {
-                                            "type": "string"
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
                                         },
                                         "cancelledAt": {
                                             "type": [
@@ -11999,7 +12625,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12018,7 +12644,10 @@
                                             "type": "string"
                                         },
                                         "enteredAt": {
-                                            "type": "string"
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
                                         },
                                         "cancelledAt": {
                                             "type": [
@@ -12056,7 +12685,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12099,7 +12728,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12163,7 +12792,7 @@
                         "required": true,
                         "description": "The item public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12205,7 +12834,7 @@
                         "required": true,
                         "description": "The item public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12339,7 +12968,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     },
                     {
@@ -12396,7 +13025,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12650,7 +13279,7 @@
                         "required": true,
                         "description": "The task public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12713,7 +13342,7 @@
                         "required": true,
                         "description": "The task public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12755,7 +13384,7 @@
                         "required": true,
                         "description": "The task public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12817,7 +13446,7 @@
                         "required": true,
                         "description": "The task public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12879,7 +13508,7 @@
                         "required": true,
                         "description": "The task public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12950,7 +13579,7 @@
                         "required": true,
                         "description": "The task public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -12977,7 +13606,7 @@
                         "required": true,
                         "description": "The case public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -13041,7 +13670,7 @@
                         "required": true,
                         "description": "The message public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -13090,7 +13719,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -13133,7 +13762,7 @@
                         "required": true,
                         "description": "The shoot public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
@@ -13221,7 +13850,7 @@
                         "required": true,
                         "description": "The entry public id",
                         "schema": {
-                            "type": "string"
+                            "type": "integer"
                         }
                     }
                 ],
