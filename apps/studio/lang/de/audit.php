@@ -222,6 +222,7 @@ return [
         'register_court' => 'Registergericht',
         'representative' => 'Vertretungsberechtigter',
         'website' => 'Website',
+        'email' => 'E-Mail',
         'accent_color' => 'Akzentfarbe',
         'logo_path' => 'Logo',
         'font_pair' => 'Schrift',

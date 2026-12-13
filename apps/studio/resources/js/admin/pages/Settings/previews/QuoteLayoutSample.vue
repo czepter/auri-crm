@@ -382,7 +382,7 @@ defineProps<{
 
       <div class="l-footer">
         <div><strong>Atelier Nordlicht, Christian Zepter</strong><br>Bei den Mühren 7<br>20457 Hamburg</div>
-        <div><strong>Webseite:</strong> atelier-nordlicht.de<br><strong>Steuernummer:</strong> 43/123/45678</div>
+        <div><strong>E-Mail:</strong> hallo@atelier-nordlicht.de<br><strong>Webseite:</strong> atelier-nordlicht.de<br><strong>Steuernummer:</strong> 43/123/45678</div>
         <div><strong>Kontoinhaber:</strong> Christian Zepter<br><strong>IBAN:</strong> DE02 1203 0000 0020 2051<br><strong>BIC:</strong> BYLADEM1001</div>
       </div>
     </div>

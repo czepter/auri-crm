@@ -110,7 +110,7 @@ it('carries the Verzugshinweis once, in every layout', function (QuoteLayout $la
 it('prints the footer data once and the item description under the title in the letterhead layout', function () {
     foreach ([
         'legal_name' => 'Atelier Nordlicht', 'street' => 'Bei den Mühren 7', 'postcode' => '20457', 'city' => 'Hamburg',
-        'website' => 'atelier-nordlicht.de', 'vat_id' => 'DE123456789', 'bank_account_holder' => 'Atelier Nordlicht',
+        'website' => 'atelier-nordlicht.de', 'email' => 'hallo@atelier-nordlicht.de', 'vat_id' => 'DE123456789', 'bank_account_holder' => 'Atelier Nordlicht',
         'bank_iban' => 'DE02120300000000202051', 'bank_bic' => 'BYLADEM1001',
     ] as $key => $value) {
         app(UpdateStudioSetting::class)($key, $value, null);
@@ -121,7 +121,7 @@ it('prints the footer data once and the item description under the title in the 
 
     $html = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh(), QuoteLayout::Letterhead);
 
-    expect($html)->toContain('<strong>Webseite:</strong> atelier-nordlicht.de')
+    expect($html)->toContain('<strong>E-Mail:</strong> hallo@atelier-nordlicht.de<br><strong>Webseite:</strong> atelier-nordlicht.de')
         ->and($html)->toContain('<strong>Steuernummer:</strong> 22/123/45678')
         ->and($html)->toContain('<strong>USt-IdNr.:</strong> DE123456789')
         ->and($html)->toContain('<strong>IBAN:</strong> DE02120300000000202051')

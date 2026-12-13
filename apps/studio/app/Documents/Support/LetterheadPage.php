@@ -54,7 +54,7 @@ final class LetterheadPage
     {
         $columns = [
             collect(['<strong>'.e($studio['name'] ?? '').'</strong>', ...self::addressLines($studio)->map(fn (string $line) => e($line))]),
-            self::labelled($studio, ['website' => 'Webseite', 'taxNumber' => 'Steuernummer', 'vatId' => 'USt-IdNr.']),
+            self::labelled($studio, ['email' => 'E-Mail', 'website' => 'Webseite', 'taxNumber' => 'Steuernummer', 'vatId' => 'USt-IdNr.']),
             self::labelled($studio, ['bankHolder' => 'Kontoinhaber', 'bankIban' => 'IBAN', 'bankBic' => 'BIC']),
         ];
 

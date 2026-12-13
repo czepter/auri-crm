@@ -1402,6 +1402,7 @@
     "brand": "Marke",
     "displayName": "Anzeigename",
     "website": "Website",
+    "email": "E-Mail",
     "logo": "Logo",
     "logoHint": "PNG, JPEG, WebP oder SVG. Transparenter Hintergrund empfohlen.",
     "accentColor": "Akzentfarbe",
