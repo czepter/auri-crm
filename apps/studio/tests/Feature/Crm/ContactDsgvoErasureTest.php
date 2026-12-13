@@ -32,6 +32,7 @@ use App\Quotes\Actions\ImportQuote;
 use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Quotes\Models\Quote;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -347,4 +348,26 @@ it('exports the file name of an imported quote and deletes its original with the
 
     Storage::disk('s3')->assertMissing($quote->file_path);
     expect(Quote::query()->whereKey($quote->id)->exists())->toBeFalse();
+});
+
+it('deletes the original of an import that lands in the project after the first read', function () {
+    $contact = Contact::factory()->create();
+    $project = dsgvoErasableProject($contact);
+    $landed = null;
+
+    DB::listen(function ($query) use ($project, &$landed) {
+        if ($landed === null && str_contains($query->sql, 'from "cases"') && str_contains($query->sql, 'for update')) {
+            $landed = app(ImportQuote::class)(
+                ['number' => 'A-LATE', 'sent_on' => '2019-06-21', 'status' => 'sent', 'total' => 119_000, 'vat_rate' => 1900],
+                $project,
+                legacyPdf('spaet.pdf'),
+            );
+        }
+    });
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect($landed)->not->toBeNull();
+    Storage::disk('s3')->assertMissing($landed->file_path);
+    expect(Quote::query()->exists())->toBeFalse();
 });

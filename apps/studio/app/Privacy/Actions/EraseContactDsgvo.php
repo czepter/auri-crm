@@ -237,6 +237,12 @@ class EraseContactDsgvo
     /** An import's original goes with its row. */
     private function purgeQuotes(ClientCase $project): void
     {
+        // Quote rows, then the project row, then the quote rows again: an import
+        // still being written holds a key share on the project, and the second
+        // read sees it once it has committed. The project first would deadlock
+        // with the actions that hold a quote row and audit against the project.
+        Quote::where('case_id', $project->id)->lockForUpdate()->get(['id']);
+        ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
         $quotes = Quote::where('case_id', $project->id)->lockForUpdate()->get(['id', 'file_path']);
         $paths = $quotes->pluck('file_path')->filter()->all();
         Quote::whereIn('id', $quotes->pluck('id'))->delete();
