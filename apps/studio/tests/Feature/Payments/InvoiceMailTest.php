@@ -5,6 +5,7 @@ use App\Documents\Models\DocumentTemplate;
 use App\Enums\StaffRole;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Notifications\InvoiceSent;
+use App\Payments\Support\PdfFilename;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\GotenbergClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -77,7 +78,7 @@ it('attaches the PDF to the mail and stamps sent_at once', function () {
         function (InvoiceSent $notification, array $channels, $notifiable) use ($invoice) {
             $mail = $notification->toMail($notifiable);
 
-            expect($mail->rawAttachments[0]['name'])->toBe("rechnung-{$invoice->number}.pdf")
+            expect($mail->rawAttachments[0]['name'])->toBe(PdfFilename::for($invoice))
                 ->and($mail->rawAttachments[0]['data'])->toBe('%PDF-1.4 fake');
 
             return true;
