@@ -137,7 +137,9 @@ class EraseContactDsgvo
                 actor: $actor,
                 subject: $contact->public_id,
             );
-        });
+            // Two erasures with imports moving between their projects can deadlock
+            // on the quote rows; the retry runs against what the other committed.
+        }, 3);
     }
 
     /**
