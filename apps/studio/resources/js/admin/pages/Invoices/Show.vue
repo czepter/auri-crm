@@ -102,19 +102,20 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
                   <thead>
                     <tr class="border-b border-foreground text-small text-ink-2">
                       <th class="pb-2 font-semibold">{{ $t('invoiceDetail.description') }}</th>
-                      <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.quantity') }}</th>
-                      <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.unitPrice') }}</th>
+                      <th class="pb-2 pl-2 text-right font-semibold max-[640px]:hidden">{{ $t('invoiceDetail.quantity') }}</th>
+                      <th class="pb-2 pl-2 text-right font-semibold max-[640px]:hidden">{{ $t('invoiceDetail.unitPrice') }}</th>
                       <th class="pb-2 pl-2 text-right font-semibold">{{ $t('invoiceDetail.net') }}</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr v-for="(item, index) in invoice.items" :key="index" class="border-b border-border align-top">
-                      <td class="min-w-40 py-2 [overflow-wrap:anywhere]">
+                      <td class="py-2 [overflow-wrap:anywhere]">
                         {{ item.title }}
                         <span v-if="item.description" class="block text-small text-ink-2">{{ item.description }}</span>
+                        <span class="hidden text-small text-ink-2 tabular-nums max-[640px]:block">{{ item.quantity }} × {{ formatEuros(item.unitPrice) }}</span>
                       </td>
-                      <td class="py-2 pl-2 text-right tabular-nums">{{ item.quantity }}</td>
-                      <td class="py-2 pl-2 text-right tabular-nums">{{ formatEuros(item.unitPrice) }}</td>
+                      <td class="py-2 pl-2 text-right tabular-nums max-[640px]:hidden">{{ item.quantity }}</td>
+                      <td class="py-2 pl-2 text-right tabular-nums max-[640px]:hidden">{{ formatEuros(item.unitPrice) }}</td>
                       <td class="py-2 pl-2 text-right font-semibold tabular-nums">{{ formatEuros(item.total) }}</td>
                     </tr>
                   </tbody>
