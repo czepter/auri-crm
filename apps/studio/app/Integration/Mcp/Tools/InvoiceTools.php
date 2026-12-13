@@ -69,7 +69,7 @@ final class InvoiceTools
             new ToolDefinition(
                 name: 'update_imported_invoice',
                 title: 'Update an imported invoice',
-                description: 'Replace an imported invoice with the figures given; payments are rewritten from paid_on or payments. Own invoices are refused.',
+                description: 'Replace an imported invoice with the figures given; payments are rewritten from paid_on or payments. A cancellation stays unless cancelled_on is given; null lifts it. Own invoices are refused.',
                 method: 'PUT',
                 path: '/invoices/{invoice}/import',
                 schema: fn (JsonSchema $schema) => [

@@ -5,6 +5,7 @@ use App\Crm\Models\Contact;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
+use App\Payments\Enums\CancellationKind;
 use App\Payments\Models\Invoice;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -192,4 +193,21 @@ it('marks the rate of an import paid and refuses to invoice it', function () {
         ->assertOk()->assertJsonPath('data.status', 'paid')->assertJsonPath('data.paidAmount', 119_000);
 
     $this->withHeader('Idempotency-Key', 'ii-32')->postJson("/api/payment-installments/{$rate->public_id}/invoice")->assertUnprocessable();
+});
+
+it('keeps a cancellation unless the body names cancelled_on', function () {
+    $contact = Contact::factory()->create();
+    $id = $this->withHeader('Idempotency-Key', 'ii-40')->postJson('/api/invoices/import', importJson($contact, ['cancelled_on' => '2019-08-01']))->json('data.row.id');
+    Invoice::sole()->forceFill(['cancellation_kind' => CancellationKind::Correction, 'cancellation_reason' => 'Doppelt'])->save();
+
+    $this->withHeader('Idempotency-Key', 'ii-41')->putJson("/api/invoices/{$id}/import", importJson($contact, ['due_on' => '2019-07-05']))
+        ->assertOk()->assertJsonPath('data.row.status', 'cancelled');
+    $invoice = Invoice::sole();
+    expect($invoice->cancelled_at->format('Y-m-d'))->toBe('2019-08-01')
+        ->and($invoice->cancellation_kind)->toBe(CancellationKind::Correction)
+        ->and($invoice->cancellation_reason)->toBe('Doppelt');
+
+    $this->withHeader('Idempotency-Key', 'ii-42')->putJson("/api/invoices/{$id}/import", importJson($contact, ['cancelled_on' => null]))
+        ->assertOk()->assertJsonPath('data.row.status', 'overdue');
+    expect(Invoice::sole()->cancelled_at)->toBeNull();
 });

@@ -45,7 +45,20 @@ class UpdateImportedInvoice
             $resolved = self::keepFrozenLines($locked, $data, $resolved);
             $before = ['number' => $locked->number, 'issued_on' => $locked->issued_at->utc()->format('Y-m-d'), 'amount' => $locked->amount(), 'paid' => $locked->paidAmount()];
 
+            // A body without the key leaves a cancellation as it is; an explicit null lifts it.
+            $kept = ! array_key_exists('cancelled_on', $data) && $locked->cancelled_at !== null && ! isset($data['paid_on']) && empty($data['payments'])
+                ? $locked->only(['cancellation_kind', 'cancellation_reason'])
+                : null;
+
+            if ($kept !== null) {
+                $data['cancelled_on'] = $locked->cancelled_at->utc()->format('Y-m-d');
+            }
+
             ImportedInvoiceWriter::fill($locked, $data, $resolved, $contact, $project);
+
+            if ($kept !== null) {
+                $locked->forceFill($kept);
+            }
 
             try {
                 // Own savepoint, see ImportInvoice.
