@@ -89,11 +89,14 @@ class UpdateImportedInvoice
         $keys = ['title', 'description', 'quantity', 'unit_price', 'vat_rate', 'discount_type', 'discount_value'];
         $stored = $invoice->items->map(fn ($item) => [...$item->only($keys), 'discount_type' => $item->discount_type?->value])->all();
 
+        // A multipart update brings numbers as strings.
+        $discount = isset($data['discount_value']) ? (int) $data['discount_value'] : null;
+
         $unchanged = ! isset($data['tax_lines'])
             && $invoice->tax_lines !== null
             && (int) $data['total'] === $invoice->amount()
             && ($data['discount_type'] ?? null) === $invoice->discount_type?->value
-            && ($data['discount_value'] ?? null) === $invoice->discount_value
+            && $discount === $invoice->discount_value
             && $stored == array_map(fn (array $item) => array_intersect_key($item, array_flip($keys)), $resolved['items']);
 
         return $unchanged ? [...$resolved, 'lines' => $invoice->tax_lines] : $resolved;

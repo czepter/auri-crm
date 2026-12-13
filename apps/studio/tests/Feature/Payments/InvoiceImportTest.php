@@ -533,6 +533,21 @@ it('keeps the frozen tax lines when an edit leaves items and total alone', funct
     expect($invoice->fresh()->tax_lines)->toEqual([['rate' => 1900, 'net' => 100_000, 'vat' => 19_000]]);
 });
 
+it('keeps the frozen tax lines when the discount arrives as a string', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $contact = Contact::factory()->create();
+    $items = [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900]];
+    $lines = [['rate' => 1900, 'net' => 90_001, 'vat' => 17_099]];
+    $body = ['total' => 107_100, 'items' => $items, 'discount_type' => 'amount', 'discount_value' => 10_000];
+    $this->post('/rechnungen/hochladen', importBody($contact, [...$body, 'tax_lines' => $lines]))->assertSessionHasNoErrors()->assertRedirect();
+    $invoice = Invoice::sole();
+
+    $this->put("/rechnungen/{$invoice->public_id}/hochgeladen", importBody($contact, [...$body, 'discount_value' => '10000', 'file' => null]))->assertRedirect();
+
+    expect($invoice->fresh()->tax_lines)->toEqual($lines);
+});
+
 it('marks the rate of an import paid and does not invoice it', function () {
     Storage::fake('s3');
     $invoice = importInvoice();
