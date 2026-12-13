@@ -13,7 +13,7 @@ export function pickInvoiceFile(id: string, tooLarge: string, url = `/rechnungen
     if (!file) return
     if (file.size > MAX_FILE_BYTES) return void toast.error(tooLarge)
 
-    router.post(url, { file }, { forceFormData: true, preserveScroll: true })
+    router.post(url, { file }, { forceFormData: true, preserveScroll: true, onError: (errors) => toast.error(errors.file ?? tooLarge) })
   }
   input.click()
 }
