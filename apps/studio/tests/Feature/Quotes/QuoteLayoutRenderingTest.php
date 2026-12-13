@@ -104,6 +104,21 @@ it('renders the structured layout with card wrappers', function (): void {
         ->and($html)->toContain('dst-card');
 });
 
+it('renders the letterhead layout with the footer and the item description', function (): void {
+    [$user, $project] = studioWithProject();
+    $quote = Quote::factory()->for($project, 'case')->create(['number' => '2026-014']);
+    $quote->items()->create(['title' => 'Fotoreportage', 'description' => 'Begleitung von 2 Terminen', 'quantity' => 1, 'unit_price' => 50000, 'sort_order' => 0]);
+    app(UpdateStudioSetting::class)('document_layout', 'letterhead');
+    app(UpdateStudioSetting::class)('website', 'atelier-nordlicht.de');
+
+    $html = app(RenderQuotePdf::class)->html($quote->fresh());
+
+    expect($html)->toContain('doc-layout-letterhead')
+        ->and($html)->toContain('<strong>Webseite:</strong> atelier-nordlicht.de')
+        ->and($html)->toContain('Begleitung von 2 Terminen')
+        ->and($html)->toContain('2026-014');
+});
+
 it('folds a hidden discount into the line prices and prints no Rabatt line', function () {
     [$user, $project] = studioWithProject();
 

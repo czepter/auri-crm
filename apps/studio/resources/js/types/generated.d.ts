@@ -1197,7 +1197,7 @@ fileName: string | null,
 namespace Enums {
 export type DiscountType = 'percentage' | 'amount';
 export type PricingMode = 'classic' | 'choice';
-export type QuoteLayout = 'classic' | 'minimal' | 'letter' | 'header_band' | 'structured';
+export type QuoteLayout = 'classic' | 'minimal' | 'letter' | 'header_band' | 'structured' | 'letterhead';
 export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'superseded' | 'expired';
 }
 }
@@ -1287,6 +1287,7 @@ registerNumber: string | null,
 registerCourt: string | null,
 representative: string | null,
 website: string | null,
+email: string | null,
 accentColor: string | null,
 fontPair: string | null,
 logoUrl: string | null,

@@ -120,6 +120,7 @@ class StudioSettingsController extends Controller
             'register_court' => ['sometimes', 'nullable', 'string', 'max:255'],
             'representative' => ['sometimes', 'nullable', 'string', 'max:255'],
             'website' => ['sometimes', 'nullable', 'string', 'max:255', 'url'],
+            'email' => ['sometimes', 'nullable', 'email', 'max:255'],
             'accent_color' => ['sometimes', 'nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             // #234: an enum, never free text — the cases are the pairs this
             // product licensed and self-hosts.

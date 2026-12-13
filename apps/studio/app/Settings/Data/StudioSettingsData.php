@@ -35,6 +35,7 @@ class StudioSettingsData extends Data
         public ?string $registerCourt,
         public ?string $representative,
         public ?string $website,
+        public ?string $email,
         public ?string $accentColor,
         /** #234: which of the four licensed pairs this studio writes in. */
         public ?string $fontPair,
@@ -88,6 +89,7 @@ class StudioSettingsData extends Data
             registerCourt: $attrs['register_court'],
             representative: $attrs['representative'],
             website: $attrs['website'],
+            email: $attrs['email'],
             accentColor: $attrs['accent_color'],
             fontPair: $attrs['font_pair'] ?? null,
             logoUrl: StudioSettings::current()->logo_path !== null ? route('settings.logo') : null,

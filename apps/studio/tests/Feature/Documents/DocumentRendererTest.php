@@ -6,12 +6,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-it('ships css for all five quote layout wrappers', function () {
+it('ships css for all six quote layout wrappers', function () {
     [$user, $project] = studioWithProject();
 
     $html = app(DocumentRenderer::class)->wrap(DocumentTemplateType::Quote, '<p>x</p>');
 
-    foreach (['classic', 'minimal', 'letter', 'header_band', 'structured'] as $layout) {
+    foreach (['classic', 'minimal', 'letter', 'header_band', 'structured', 'letterhead'] as $layout) {
         expect($html)->toContain('.doc-layout-'.$layout);
     }
 });

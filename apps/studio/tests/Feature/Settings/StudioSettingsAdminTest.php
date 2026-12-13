@@ -131,6 +131,7 @@ it('saves the full legal-entity, brand and bank fieldset in one submit', functio
         'register_court' => 'Amtsgericht Hamburg',
         'representative' => 'Christian Nordlicht',
         'website' => 'https://atelier-nordlicht.de',
+        'email' => 'hallo@atelier-nordlicht.de',
         'accent_color' => '#B44E22',
         ...t07ValidBankFields(),
     ])->assertRedirect('/einstellungen');
@@ -149,6 +150,7 @@ it('saves the full legal-entity, brand and bank fieldset in one submit', functio
         ->and($row->register_court)->toBe('Amtsgericht Hamburg')
         ->and($row->representative)->toBe('Christian Nordlicht')
         ->and($row->website)->toBe('https://atelier-nordlicht.de')
+        ->and($row->email)->toBe('hallo@atelier-nordlicht.de')
         ->and($row->accent_color)->toBe('#B44E22');
 });
 
