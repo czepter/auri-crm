@@ -31,8 +31,6 @@ use App\Quotes\Support\VatLines;
  */
 final class InvoiceFigures
 {
-    private const BASIS_POINTS = 10_000;
-
     private function __construct(
         public readonly int $gross,
         public readonly int $net,
@@ -177,13 +175,9 @@ final class InvoiceFigures
 
     public static function fromGross(int $gross, int $rate, ?string $vatNote = null): self
     {
-        // Half-up on the net, then VAT as the remainder, so net + vat === gross
-        // by construction for every input rather than for most of them.
-        $net = $rate <= 0
-            ? $gross
-            : intdiv($gross * self::BASIS_POINTS + intdiv(self::BASIS_POINTS + $rate, 2), self::BASIS_POINTS + $rate);
+        $line = VatLines::fromGross($gross, $rate);
 
-        return new self($gross, $net, $gross - $net, $rate, $vatNote, [['rate' => $rate, 'net' => $net, 'vat' => $gross - $net]]);
+        return new self($gross, $line['net'], $line['vat'], $rate, $vatNote, [$line]);
     }
 
     /**
