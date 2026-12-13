@@ -34,7 +34,7 @@ class RenderCreditNoteJob implements ShouldQueue
         }
 
         // Same guard as RenderInvoiceJob's, and for the same reason (#416).
-        $path = "credit-notes/{$creditNote->tenant_id}/{$creditNote->public_id}.pdf";
+        $path = $creditNote->pdf_path ?? "credit-notes/{$creditNote->tenant_id}/{$creditNote->public_id}.pdf";
 
         if (Storage::disk('s3')->exists($path)) {
             return;

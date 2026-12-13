@@ -282,6 +282,28 @@ it('re-renders a Gutschrift whose recorded PDF is missing on download', function
     Storage::disk('s3')->assertExists($note->fresh()->pdf_path);
 });
 
+it('re-renders a missing Gutschrift under the path it was recorded at', function () {
+    Storage::fake('s3');
+
+    DocumentTemplate::factory()->create([
+        'type' => DocumentTemplateType::CreditNote,
+        'body' => 'Gutschrift {{ creditNote.number }}',
+    ]);
+    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->andReturn('%PDF-1.4 fake');
+
+    $installment = creditableInstallment();
+    $note = app(IssueCreditNote::class)($installment->invoice, 25_000, 'Nachlass');
+    Storage::disk('s3')->delete($note->fresh()->pdf_path);
+    $note->update(['pdf_path' => 'credit-notes/elsewhere/gutschrift.pdf']);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->get("/rechnungen/{$installment->invoice->public_id}/gutschrift/{$note->public_id}")
+        ->assertOk();
+
+    expect($note->fresh()->pdf_path)->toBe('credit-notes/elsewhere/gutschrift.pdf');
+    Storage::disk('s3')->assertExists('credit-notes/elsewhere/gutschrift.pdf');
+});
+
 it('sends the Gutschrift to the client alongside the invoice', function () {
     $installment = creditableInstallment();
     app(IssueCreditNote::class)($installment->invoice, 25_000, 'Nachlass');
