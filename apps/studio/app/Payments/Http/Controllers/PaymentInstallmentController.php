@@ -65,6 +65,7 @@ class PaymentInstallmentController extends Controller
      */
     public function issueInvoice(PaymentInstallment $installment, IssueInvoice $issue): RedirectResponse
     {
+        abort_if($installment->plan === null, 404);
         $this->authorize('managePaymentPlan', $installment->plan->case);
 
         $invoice = $issue($installment, auth('staff')->user());

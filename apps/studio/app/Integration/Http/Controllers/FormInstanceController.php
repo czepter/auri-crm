@@ -18,9 +18,9 @@ use Illuminate\Validation\Rule;
 /**
  * Mirrors App\Crm\Http\Controllers\FormInstanceController's store, update,
  * share and answer — the same SeedFormInstanceFromTemplate, the same
- * SyncFormInstanceFields on update. No upload() here: an api-surface caller has
- * no way to attach bytes to the request, so a "Datei" field's answer stays
- * out of scope, as it is on every other api-surface write.
+ * SyncFormInstanceFields on update. No upload() here: a "Datei" field's answer
+ * stays out of scope. Only legacy documents take bytes on this surface, see
+ * LegacyDocumentController.
  */
 class FormInstanceController extends Controller
 {

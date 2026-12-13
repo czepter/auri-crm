@@ -17,6 +17,7 @@ use App\Documents\Data\MailTemplateData;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldVocabulary;
+use App\Documents\Support\OriginalDownload;
 use App\Documents\Support\StarterTemplateCatalog;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
@@ -45,6 +46,7 @@ use App\Payments\Screens\ReadInvoiceReminders;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\StoredPdf;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
@@ -57,7 +59,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -106,7 +107,7 @@ class InvoiceController extends Controller
                 'invoiceId' => $draft->invoice->public_id,
                 'updatedOn' => $draft->updated_at->toDateString(),
                 'amount' => $draft->invoice->items->map(fn (InvoiceItem $item, int $index) => ($draft->payload['taken'][$index] ?? true)
-                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null)->gross)
+                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null, $draft->invoice->isImported())->gross)
                     : 0)->sum(),
             ]);
 
@@ -198,7 +199,7 @@ class InvoiceController extends Controller
             // Was IssueInvoice beim Ausstellen ohnehin verlangt, steht hier
             // vor dem Formular statt hinter dem Absenden.
             'missingInvoiceData' => $readiness->missingForInvoice(),
-            'firstInvoice' => ! Invoice::query()->exists(),
+            'firstInvoice' => ! Invoice::query()->own()->exists(),
             'draft' => $draft === null ? null : [
                 'id' => $draft->public_id,
                 'payload' => $draft->payload,
@@ -271,6 +272,7 @@ class InvoiceController extends Controller
     private function unbilledQuoteLines($viewer): Collection
     {
         $quotes = Quote::query()
+            ->own()
             ->where('status', QuoteStatus::Accepted)
             ->whereHas('case', fn ($project) => $project->visibleTo($viewer))
             ->with(['items', 'case'])
@@ -349,7 +351,7 @@ class InvoiceController extends Controller
     /** Invoice numbers run on in sequence, so their dates must not run backwards. */
     public static function notBeforeLatestInvoice(string $attribute, mixed $value, \Closure $fail): void
     {
-        $latest = Invoice::query()->orderByDesc('issued_at')->first()?->issued_at;
+        $latest = Invoice::query()->own()->orderByDesc('issued_at')->first()?->issued_at;
 
         if ($latest !== null && $value !== null && Carbon::parse($value)->startOfDay()->lt($latest->startOfDay())) {
             $fail(__('payments.issuedBeforeLatest', ['date' => $latest->format('d.m.Y')]));
@@ -446,6 +448,7 @@ class InvoiceController extends Controller
         $lines = QuoteItem::query()
             ->whereIn('public_id', $lineIds)
             ->whereHas('quote', fn ($quote) => $quote
+                ->whereNull('imported_at')
                 ->where('status', QuoteStatus::Accepted)
                 ->whereHas('case', fn ($project) => $project->where('public_id', $validated['case_id'] ?? null)))
             ->get()
@@ -532,9 +535,11 @@ class InvoiceController extends Controller
     {
         self::authorizeProject($invoice->case);
 
-        abort_if($invoice->pdf_path === null, 404);
+        if ($invoice->isImported()) {
+            return OriginalDownload::response($invoice);
+        }
 
-        return Storage::disk('s3')->response($invoice->pdf_path, "rechnung-{$invoice->number}.pdf");
+        return StoredPdf::response($invoice, "rechnung-{$invoice->number}.pdf");
     }
 
     /**
@@ -545,6 +550,7 @@ class InvoiceController extends Controller
     public function sendView(Invoice $invoice): Response
     {
         self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
 
         $recipients = $this->recipients($invoice);
 
@@ -578,6 +584,7 @@ class InvoiceController extends Controller
     public function send(Request $request, Invoice $invoice, NotificationService $notifications): RedirectResponse
     {
         self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
 
         $validated = $request->validate([
             'subject' => ['required', 'string', 'max:255'],
@@ -691,7 +698,7 @@ class InvoiceController extends Controller
     /** Gutschriften laufen in eigener Reihe, ihre Daten also auch; keine liegt vor der Rechnung. */
     public static function notBeforeLatestCreditNote(Invoice $invoice, string $attribute, mixed $value, \Closure $fail): void
     {
-        $latest = collect([CreditNote::query()->orderByDesc('issued_at')->first()?->issued_at, $invoice->issued_at])->filter()->max();
+        $latest = collect([CreditNote::query()->own()->orderByDesc('issued_at')->first()?->issued_at, $invoice->issued_at])->filter()->max();
 
         if ($latest !== null && $value !== null && Carbon::parse($value)->startOfDay()->lt($latest->startOfDay())) {
             $fail(__('payments.issuedBeforeLatest', ['date' => $latest->format('d.m.Y')]));
@@ -745,9 +752,13 @@ class InvoiceController extends Controller
     {
         self::authorizeProject($invoice->case);
 
-        abort_if($creditNote->invoice_id !== $invoice->id || $creditNote->pdf_path === null, 404);
+        abort_if($creditNote->invoice_id !== $invoice->id, 404);
 
-        return Storage::disk('s3')->response($creditNote->pdf_path, "gutschrift-{$creditNote->number}.pdf");
+        if ($creditNote->isImported()) {
+            return OriginalDownload::response($creditNote);
+        }
+
+        return StoredPdf::response($creditNote, "gutschrift-{$creditNote->number}.pdf");
     }
 
     /**

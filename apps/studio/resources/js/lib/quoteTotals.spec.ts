@@ -14,6 +14,10 @@ describe('quoteTotals', () => {
     expect(applyDiscount(1000, { type: 'amount', value: 5000 })).toBe(0)
   })
 
+  it('laesst eine Verrechnung negativ', () => {
+    expect(lineAmount({ quantity: 1, unitPrice: -29500, discountType: 'percentage', discountValue: 10 })).toBe(-29500)
+  })
+
   it('rechnet die Spanne aus Stunden und Zeilen', () => {
     const rows = [
       { quantity: 1, unitPrice: 40000, discountType: null, discountValue: null, selectable: false },

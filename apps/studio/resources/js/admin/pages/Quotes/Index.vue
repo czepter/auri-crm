@@ -17,10 +17,11 @@ import { dayWithWeekday } from '@/admin/lib/dates'
 import { quoteTone } from '@/admin/lib/quoteDisplay'
 import Chip from '@/ui/page/Chip.vue'
 import { deleteWithUndo, isHidden } from '@/admin/lib/deferredDelete'
+import { pickOriginalFile } from '@/admin/lib/invoiceFile'
 
 type Row = App.Quotes.Data.QuoteRowData
 
-const props = defineProps<{ quotes: Row[] }>()
+const props = defineProps<{ quotes: Row[]; canUpload: boolean }>()
 
 const { t } = useI18n()
 const remove = (url: string) => deleteWithUndo(url, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') })
@@ -31,6 +32,7 @@ const filter = ref('all')
 const GROUPS: Record<string, string[]> = { drafts: ['draft'], sent: ['sent'], accepted: ['accepted'], closed: ['superseded', 'expired'] }
 const filters = computed(() => ['all', ...Object.keys(GROUPS)].map((value) => ({ value, label: t(`quotesOverview.${value}`) })))
 
+const deleteUrl = (quote: Row) => quote.imported ? `/angebote/${quote.id}/hochgeladen` : `/angebote/${quote.id}?back=list`
 const dateOf = (quote: Row) => quote.sentAt ?? quote.createdAt ?? ''
 const euros = (rows: Row[]) => formatEuros(rows.reduce((sum, row) => sum + row.total, 0))
 
@@ -42,7 +44,7 @@ const shown = computed(() => {
   const needle = query.value.trim().toLocaleLowerCase('de')
 
   return props.quotes
-    .filter((quote) => !isHidden(`/angebote/${quote.id}?back=list`) && (filter.value === 'all' || GROUPS[filter.value].includes(quote.status))
+    .filter((quote) => !isHidden(deleteUrl(quote)) && (filter.value === 'all' || GROUPS[filter.value].includes(quote.status))
       && (!needle || `${quote.projectName} ${quote.contact ?? ''} ${quote.number ?? ''}`.toLocaleLowerCase('de').includes(needle)))
     .sort((a, b) => Number(b.status === 'draft') - Number(a.status === 'draft') || dateOf(b).localeCompare(dateOf(a)))
 })
@@ -55,7 +57,10 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
         <PageHead :title="$t('quotesOverview.title')">
-          <Button v-if="quotes.length" :as="Link" variant="default" class="ml-auto" href="/angebote/neu">{{ $t('quotesOverview.create') }}</Button>
+          <div v-if="quotes.length" class="ml-auto flex items-center gap-2">
+            <Button v-if="canUpload" :as="Link" variant="outline" href="/angebote/hochladen">{{ $t('quoteImport.title') }}</Button>
+            <Button :as="Link" variant="default" href="/angebote/neu">{{ $t('quotesOverview.create') }}</Button>
+          </div>
         </PageHead>
 
         <template v-if="quotes.length">
@@ -81,65 +86,78 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
             <ChoiceGroup v-model="filter" :options="filters" />
           </div>
 
-          <Table class="max-[640px]:block max-[640px]:overflow-x-auto">
-            <thead>
-              <tr>
-                <TableHead>{{ $t('quotesOverview.number') }}</TableHead>
-                <TableHead>{{ $t('quotesOverview.recipient') }}</TableHead>
-                <TableHead class="max-[640px]:hidden">{{ $t('quotesOverview.createdAt') }}</TableHead>
-                <TableHead class="max-[640px]:hidden">{{ $t('quotesOverview.validUntil') }}</TableHead>
-                <TableHead align="right">{{ $t('quotesOverview.amount') }}</TableHead>
-                <TableHead>{{ $t('quotesOverview.status') }}</TableHead>
-                <TableHead />
-              </tr>
-            </thead>
-            <tbody>
-              <TableRow v-for="quote in shown" :key="quote.id">
-                <TableCell tone="name" class="whitespace-nowrap">
-                  <Link :href="`/angebote/${quote.id}`">{{ quote.number ?? '—' }}</Link>
-                </TableCell>
-                <TableCell>
-                  {{ quote.contact }}
-                  <Link class="block text-small text-ink-2" :href="`/auftraege/${quote.projectId}/angebote`">{{ quote.projectName }}</Link>
-                </TableCell>
-                <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(dateOf(quote)) }}</TableCell>
-                <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ quote.validUntil ? dayWithWeekday(quote.validUntil) : '' }}</TableCell>
-                <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(quote.total) }}</TableCell>
-                <TableCell class="whitespace-nowrap"><Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip></TableCell>
-                <TableCell align="right">
-                  <div class="flex items-center justify-end gap-2">
-                    <Button v-if="quote.status === 'draft'" :as="Link" variant="outline" :href="`/angebote/${quote.id}`">{{ $t('common.edit') }}</Button>
-                    <Button v-else :as="Link" variant="outline" :href="`/angebote/${quote.id}`">{{ $t('project.view') }}</Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger as-child>
-                        <Button variant="ghost" size="icon" type="button" class="hover:bg-sunk-2" :aria-label="$t('project.more')" :title="$t('project.more')">
-                          <EllipsisVertical />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem v-if="quote.status === 'draft'" as-child>
-                          <Link :href="`/angebote/${quote.id}/senden`">{{ $t('quotes.sendByMail') }}</Link>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem v-if="quote.status === 'sent'" as-child>
-                          <Link :href="`/angebote/${quote.id}/nachfassen`">{{ $t('quotesOverview.followUp') }}</Link>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem v-if="quote.status === 'sent'" @select="post(`/angebote/${quote.id}/angenommen`)">{{ $t('quotes.markAccepted') }}</DropdownMenuItem>
-                        <DropdownMenuItem v-if="quote.status === 'accepted'" @select="post(`/auftraege/${quote.projectId}/angebote`, { addendum_to: quote.id })">{{ $t('quotes.addendum') }}</DropdownMenuItem>
-                        <DropdownMenuItem @select="post(`/angebote/${quote.id}/duplizieren`)">{{ $t('quotes.duplicate') }}</DropdownMenuItem>
-                        <DropdownMenuItem as-child>
-                          <a :href="`/angebote/${quote.id}/pdf`" target="_blank">{{ $t('invoiceDetail.download') }}</a>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem v-if="quote.status === 'draft'" class="text-destructive" @select="remove(`/angebote/${quote.id}?back=list`)">{{ $t('common.delete') }}</DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </TableCell>
-              </TableRow>
-            </tbody>
-          </Table>
+          <div class="overflow-x-auto">
+            <Table>
+              <thead>
+                <tr>
+                  <TableHead>{{ $t('quotesOverview.number') }}</TableHead>
+                  <TableHead>{{ $t('quotesOverview.recipient') }}</TableHead>
+                  <TableHead class="max-[640px]:hidden">{{ $t('quotesOverview.createdAt') }}</TableHead>
+                  <TableHead class="max-[640px]:hidden">{{ $t('quotesOverview.validUntil') }}</TableHead>
+                  <TableHead align="right">{{ $t('quotesOverview.amount') }}</TableHead>
+                  <TableHead>{{ $t('quotesOverview.status') }}</TableHead>
+                  <TableHead />
+                </tr>
+              </thead>
+              <tbody>
+                <TableRow v-for="quote in shown" :key="quote.id">
+                  <TableCell tone="name" class="whitespace-nowrap">
+                    <Link class="flex max-w-40" :href="`/angebote/${quote.id}`" :title="quote.number ?? undefined"><span class="block truncate">{{ quote.number ?? '—' }}</span></Link>
+                  </TableCell>
+                  <TableCell class="w-full min-w-24 max-w-0 max-[640px]:w-auto max-[640px]:max-w-48">
+                    <span class="block truncate" :title="quote.contact ?? undefined">{{ quote.contact }}</span>
+                    <Link class="flex w-full text-small text-ink-2" :href="`/auftraege/${quote.projectId}/angebote`" :title="quote.projectName"><span class="block truncate">{{ quote.projectName }}</span></Link>
+                  </TableCell>
+                  <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(dateOf(quote)) }}</TableCell>
+                  <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ quote.validUntil ? dayWithWeekday(quote.validUntil) : '' }}</TableCell>
+                  <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(quote.total) }}</TableCell>
+                  <TableCell class="whitespace-nowrap"><Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip></TableCell>
+                  <TableCell align="right">
+                    <div class="flex items-center justify-end gap-2">
+                      <Button v-if="quote.status === 'draft'" :as="Link" variant="outline" :href="`/angebote/${quote.id}`">{{ $t('common.edit') }}</Button>
+                      <Button v-else :as="Link" variant="outline" :href="`/angebote/${quote.id}`">{{ $t('project.view') }}</Button>
+                      <DropdownMenu v-if="!quote.imported || canUpload">
+                        <DropdownMenuTrigger as-child>
+                          <Button variant="ghost" size="icon" type="button" class="hover:bg-sunk-2" :aria-label="$t('project.more')" :title="$t('project.more')">
+                            <EllipsisVertical />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent v-if="quote.imported" align="end">
+                          <DropdownMenuItem v-if="quote.fileName" as-child>
+                            <a :href="`/angebote/${quote.id}/pdf`" target="_blank">{{ $t('uploads.download') }}</a>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem v-else @select="pickOriginalFile(`/angebote/${quote.id}/datei`, $t('uploads.tooLarge'))">{{ $t('uploads.upload') }}</DropdownMenuItem>
+                          <DropdownMenuItem as-child>
+                            <Link :href="`/angebote/${quote.id}/bearbeiten`">{{ $t('common.edit') }}</Link>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem class="text-destructive" @select="remove(deleteUrl(quote))">{{ $t('common.delete') }}</DropdownMenuItem>
+                        </DropdownMenuContent>
+                        <DropdownMenuContent v-else align="end">
+                          <DropdownMenuItem v-if="quote.status === 'draft'" as-child>
+                            <Link :href="`/angebote/${quote.id}/senden`">{{ $t('quotes.sendByMail') }}</Link>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem v-if="quote.status === 'sent'" as-child>
+                            <Link :href="`/angebote/${quote.id}/nachfassen`">{{ $t('quotesOverview.followUp') }}</Link>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem v-if="quote.status === 'sent'" @select="post(`/angebote/${quote.id}/angenommen`)">{{ $t('quotes.markAccepted') }}</DropdownMenuItem>
+                          <DropdownMenuItem v-if="quote.status === 'accepted'" @select="post(`/auftraege/${quote.projectId}/angebote`, { addendum_to: quote.id })">{{ $t('quotes.addendum') }}</DropdownMenuItem>
+                          <DropdownMenuItem @select="post(`/angebote/${quote.id}/duplizieren`)">{{ $t('quotes.duplicate') }}</DropdownMenuItem>
+                          <DropdownMenuItem as-child>
+                            <a :href="`/angebote/${quote.id}/pdf`" target="_blank">{{ $t('invoiceDetail.download') }}</a>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem v-if="quote.status === 'draft'" class="text-destructive" @select="remove(deleteUrl(quote))">{{ $t('common.delete') }}</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              </tbody>
+            </Table>
+          </div>
         </template>
 
         <Empty v-else :text="$t('quotesOverview.empty')">
+          <Button v-if="canUpload" :as="Link" variant="outline" href="/angebote/hochladen">{{ $t('quoteImport.title') }}</Button>
           <Button :as="Link" variant="default" href="/angebote/neu">{{ $t('quotesOverview.create') }}</Button>
         </Empty>
       </div>

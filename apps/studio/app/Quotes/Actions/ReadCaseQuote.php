@@ -25,6 +25,7 @@ class ReadCaseQuote
             // Die ersetzten Fassungen tragen in der Übersicht nur ihren Preis:
             // was in ihnen stand, steht im Angebot selbst.
             'supersededQuotes' => $project->quotes()
+                ->own()
                 ->where('status', QuoteStatus::Superseded)
                 ->latest()
                 ->get()

@@ -2,6 +2,8 @@
 
 namespace App\Privacy\Actions;
 
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Gallery\Actions\BuildGalleryZip;
@@ -93,14 +95,22 @@ class PackStudioExport
         $rows = [];
         foreach (Invoice::query()->with(['installments', 'items', 'contact'])->orderBy('number')->get() as $invoice) {
             $rows[] = $this->row($invoice->number, $invoice->issued_at, InvoiceFigures::forInvoice($invoice)->gross, $invoice->contact?->name);
-            $this->pdf($zip, 'rechnungen', 'rechnung', $invoice->number, $invoice->issued_at, $this->stored($invoice->pdf_path));
+            $invoice->isImported()
+                ? $this->original($zip, $invoice, 'rechnungen', 'rechnung', $invoice->number, $invoice->issued_at)
+                : $this->pdf($zip, 'rechnungen', 'rechnung', $invoice->number, $invoice->issued_at, $this->stored($invoice->pdf_path));
         }
         $zip->addFile('rechnungen/rechnungen.csv', StudioRecords::csv(self::DOCUMENT_COLUMNS, $rows));
 
         $rows = [];
         foreach (CreditNote::query()->with('invoice.contact')->orderBy('number')->get() as $note) {
             $rows[] = $this->row($note->number, $note->issued_at, $note->amount, $note->invoice->contact?->name);
-            $this->pdf($zip, 'gutschriften', 'gutschrift', $note->number, $note->issued_at, $this->stored($note->pdf_path));
+
+            if (! $note->isImported()) {
+                $this->pdf($zip, 'gutschriften', 'gutschrift', $note->number, $note->issued_at, $this->stored($note->pdf_path));
+            } elseif (($bytes = $this->stored($note->file_path)) !== null) {
+                $name = preg_replace('/[^\w.-]+/u', '-', $note->number).'-'.$note->public_id.'.'.pathinfo($note->file_path, PATHINFO_EXTENSION);
+                $zip->addFile("gutschriften/{$note->issued_at->year}/gutschrift-{$name}", $bytes);
+            }
         }
         $zip->addFile('gutschriften/gutschriften.csv', StudioRecords::csv(self::DOCUMENT_COLUMNS, $rows));
 
@@ -110,15 +120,50 @@ class PackStudioExport
         foreach ($quotes as $quote) {
             $date = $quote->sent_at ?? $quote->created_at;
             $rows[] = $this->row($quote->number, $date, (int) $quote->net + (int) $quote->vat_amount, $quote->recipientContact?->name);
-            $this->pdf($zip, 'angebote', 'angebot', $quote->number, $date, ($this->quotePdf)($quote));
+            $quote->isImported()
+                ? $this->original($zip, $quote, 'angebote', 'angebot', $quote->number, $date)
+                : $this->pdf($zip, 'angebote', 'angebot', $quote->number, $date, ($this->quotePdf)($quote));
         }
         $zip->addFile('angebote/angebote.csv', StudioRecords::csv(self::DOCUMENT_COLUMNS, $rows));
+
+        foreach (LegacyDocumentType::cases() as $type) {
+            $rows = [];
+
+            foreach (LegacyDocument::query()->where('type', $type)->with('contact')->orderBy('issued_on')->orderBy('id')->get() as $document) {
+                $rows[] = [
+                    StudioRecords::cell($document->number),
+                    $document->issued_on->format('d.m.Y'),
+                    $document->amount === null ? null : StudioRecords::euro($document->amount),
+                    StudioRecords::cell($document->contact?->name),
+                    $document->file_name,
+                ];
+
+                $bytes = $this->stored($document->file_path);
+
+                if ($bytes !== null) {
+                    $name = Str::lower($type->label()).'-'.preg_replace('/[^\w.-]+/u', '-', $document->number ?? 'ohne-nummer').'-'.$document->public_id.'.'.pathinfo($document->file_path, PATHINFO_EXTENSION);
+                    $zip->addFile("{$type->folder()}/{$document->issued_on->year}/{$name}", $bytes);
+                }
+            }
+
+            $zip->addFile("{$type->folder()}/{$type->folder()}.csv", StudioRecords::csv([...self::DOCUMENT_COLUMNS, 'Datei'], $rows));
+        }
     }
 
     /** @return list<string|null> */
     private function row(string $number, CarbonInterface $date, int $minorUnits, ?string $contact): array
     {
-        return [$number, $date->format('d.m.Y'), StudioRecords::euro($minorUnits), $contact];
+        return [StudioRecords::cell($number), $date->format('d.m.Y'), StudioRecords::euro($minorUnits), StudioRecords::cell($contact)];
+    }
+
+    private function original(ZipStream $zip, Invoice|Quote $document, string $folder, string $prefix, string $number, CarbonInterface $date): void
+    {
+        $bytes = $this->stored($document->file_path);
+
+        if ($bytes !== null) {
+            $name = preg_replace('/[^\w.-]+/u', '-', $number).'-'.$document->public_id.'.'.pathinfo($document->file_path, PATHINFO_EXTENSION);
+            $zip->addFile("{$folder}/{$date->year}/{$prefix}-{$name}", $bytes);
+        }
     }
 
     private function pdf(ZipStream $zip, string $folder, string $prefix, string $number, CarbonInterface $date, ?string $bytes): void

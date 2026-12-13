@@ -16,6 +16,7 @@ defineProps<{
       <QuoteList
         :project-id="header.id"
         :can-manage-quotes="header.canManageQuotes"
+        :can-upload="header.canManageContracts"
         :quotes="quotes"
         :payments="payments"
       />

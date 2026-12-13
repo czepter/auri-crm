@@ -29,6 +29,8 @@ class MarkQuoteSent
     /** $at: when it went out, for a quote entered after the fact. */
     public function __invoke(Quote $quote, string $channel, ?User $actor = null, ?CarbonInterface $at = null): Quote
     {
+        abort_if($quote->isImported(), 404);
+
         if ($quote->status !== QuoteStatus::Draft) {
             throw new DomainException("Quote {$quote->public_id} is already {$quote->status->value} and cannot be sent.");
         }

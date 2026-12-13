@@ -12,21 +12,23 @@ import Chip from '@/ui/page/Chip.vue'
 const props = defineProps<{
   projectId: string
   canManageQuotes: boolean
+  canUpload?: boolean
   quotes: App.Quotes.Data.QuoteData[]
   payments: { number: string | null; rows: { label: string; amount: number }[] } | null
 }>()
 
 const gross = (quote: App.Quotes.Data.QuoteData) => quote.net + (quote.vatMode === 'standard' ? quote.vatAmount : 0)
 
-const hasAccepted = computed(() => props.quotes.some((quote) => quote.status === 'accepted'))
+const hasAccepted = computed(() => props.quotes.some((quote) => quote.status === 'accepted' && !quote.imported))
 
 const total = computed(() => props.payments?.rows.reduce((sum, row) => sum + row.amount, 0) ?? 0)
 </script>
 
 <template>
   <div class="flex flex-col gap-2">
-    <div v-if="canManageQuotes" class="flex">
-      <Button :as="Link" class="ml-auto" :variant="hasAccepted ? 'outline' : 'default'" :href="`/angebote/neu?projekt=${projectId}`">
+    <div v-if="canManageQuotes || canUpload" class="flex items-center justify-end gap-2">
+      <Button v-if="canUpload" :as="Link" variant="outline" :href="`/angebote/hochladen?projekt=${projectId}`">{{ $t('quoteImport.title') }}</Button>
+      <Button v-if="canManageQuotes" :as="Link" :variant="hasAccepted ? 'outline' : 'default'" :href="`/angebote/neu?projekt=${projectId}`">
         <svg class="size-3" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
         {{ $t('quotes.create') }}
       </Button>
@@ -42,7 +44,10 @@ const total = computed(() => props.payments?.rows.reduce((sum, row) => sum + row
         <span class="w-24 flex-none font-semibold max-[640px]:w-auto">{{ quote.number ?? $t('quotes.draft') }}</span>
         <Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip>
         <span class="min-w-0 flex-1 truncate text-ink-2">
-          <template v-if="quote.sentAt">
+          <template v-if="quote.sentAt && quote.imported">
+            {{ day(quote.sentAt) }}
+          </template>
+          <template v-else-if="quote.sentAt">
             {{ day(quote.sentAt) }} · {{ quote.sentChannel === 'mail' ? $t('quotes.sentByMail') : $t('quotes.sentBySelf') }}
           </template>
           <template v-else-if="quote.validUntil">

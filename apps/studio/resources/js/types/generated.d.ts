@@ -595,6 +595,22 @@ device: string,
 network: string | null,
 counts: boolean,
 };
+export type LegacyDocumentData = {
+id: string,
+type: string,
+typeLabel: string,
+number: string | null,
+issuedOn: string,
+amount: number | null,
+contactId: string | null,
+contact: string | null,
+projectId: string | null,
+projectName: string | null,
+note: string | null,
+fileName: string | null,
+hasDocument: boolean,
+createdAt: string,
+};
 export type MailTemplateData = {
 id: string,
 name: string,
@@ -615,6 +631,7 @@ id: string | null,
 }
 namespace Enums {
 export type DocumentTemplateType = 'contract' | 'quote' | 'invoice' | 'credit_note' | 'mail' | 'legal';
+export type LegacyDocumentType = 'contract' | 'other';
 }
 }
 namespace Engagement {
@@ -943,6 +960,8 @@ projectId: string | null,
 projectName: string | null,
 contact: string | null,
 hasDocument: boolean,
+imported: boolean,
+fileName: string | null,
 };
 export type InvoiceDetailData = {
 row: App.Payments.Data.InvoiceRowData,
@@ -961,6 +980,11 @@ net: number,
 vat: number,
 gross: number,
 vatRate: string,
+taxLines: {
+rate: number,
+net: number,
+vat: number,
+}[],
 timeline: App.Documents.Data.TimelineEntryData[],
 undoablePaymentId: string | null,
 portalUrl: string | null,
@@ -985,6 +1009,8 @@ sentOn: string | null,
 viewedOn: string | null,
 views: App.Documents.Data.DocumentViewData[],
 hasDocument: boolean,
+imported: boolean,
+fileName: string | null,
 openInstallments: {
 id: string,
 remaining: number,
@@ -996,6 +1022,8 @@ amount: number,
 issuedOn: string,
 reason: string | null,
 hasDocument: boolean,
+imported: boolean,
+fileName: string | null,
 }[],
 };
 export type PaymentInstallmentData = {
@@ -1128,6 +1156,8 @@ recipientPostcode: string | null,
 recipientCity: string | null,
 portalUrl: string | null,
 showcaseCount: number,
+imported: boolean,
+fileName: string | null,
 };
 export type QuoteItemData = {
 id: string,
@@ -1160,6 +1190,8 @@ sentAt: string | null,
 createdAt: string | null,
 validUntil: string | null,
 acceptedAt: string | null,
+imported: boolean,
+fileName: string | null,
 };
 }
 namespace Enums {

@@ -45,6 +45,8 @@ const meta = {
         viewedOn: '2026-09-05',
         views: [{ id: 'dv-1', viewedAt: '2026-09-05T08:12:00+02:00', via: 'portal', device: 'iPhone · Safari', network: '3fa91c', counts: true }],
         hasDocument: true,
+        imported: false,
+        fileName: null,
         openInstallments: [{ id: 'ra-2', remaining: 10_000 }],
         creditNotes: [
           {
@@ -54,6 +56,8 @@ const meta = {
             issuedOn: '2026-09-11',
             reason: 'Zweite Kamera nicht erbracht',
             hasDocument: true,
+            imported: false,
+            fileName: null,
           },
         ],
       },
@@ -77,6 +81,8 @@ const meta = {
         viewedOn: null,
         views: [],
         hasDocument: true,
+        imported: false,
+        fileName: null,
         openInstallments: [{ id: 'ra-3', remaining: 60_000 }],
         creditNotes: [],
       },
@@ -100,6 +106,8 @@ const meta = {
         viewedOn: '2026-08-21',
         views: [{ id: 'dv-2', viewedAt: '2026-08-21T19:40:00+02:00', via: 'portal', device: 'Mac · Chrome', network: 'b27e04', counts: true }],
         hasDocument: true,
+        imported: false,
+        fileName: null,
         openInstallments: [{ id: 'ra-4', remaining: 35_700 }],
         creditNotes: [],
       },
@@ -112,6 +120,35 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Liste: Story = {}
+
+const imported = {
+  ...meta.args.invoices[0],
+  id: 'in-9',
+  number: '2019-0114',
+  issuedOn: '2019-06-21',
+  projectId: null,
+  projectName: null,
+  amount: 238_000,
+  paidAmount: 238_000,
+  credited: 35_700,
+  status: 'paid',
+  statusLabel: 'Bezahlt',
+  sentOn: null,
+  viewedOn: null,
+  views: [],
+  imported: true,
+  fileName: 'rechnung-2019-0114.pdf',
+  openInstallments: [],
+  creditNotes: [
+    { id: 'gs-9', number: 'GS-2019-007', amount: 23_800, issuedOn: '2019-08-02', reason: 'Album entfällt', hasDocument: true, imported: true, fileName: 'gutschrift.pdf' },
+    { id: 'gs-10', number: 'GS-2019-011', amount: 11_900, issuedOn: '2019-09-12', reason: '', hasDocument: false, imported: true, fileName: null },
+  ],
+}
+
+export const HochgeladeneGutschriften: Story = {
+  parameters: { url: '/rechnungen?filter=credits' },
+  args: { invoices: [...meta.args.invoices, imported] },
+}
 
 export const Leer: Story = {
   args: { invoices: [], drafts: [], exportYears: [] },

@@ -82,6 +82,8 @@ class QuoteActionController extends Controller
      */
     public function saveAsPackage(Request $request, Quote $quote, CreatePackageFromQuote $create, SavePackage $save): JsonResponse
     {
+        abort_if($quote->isImported(), 404);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'item' => ['nullable', 'string'],

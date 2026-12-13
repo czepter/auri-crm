@@ -544,6 +544,57 @@
     "kpiDrafts": "Entwürfe",
     "kpiCount": "1 Angebot | {count} Angebote"
   },
+  "uploads": {
+    "title": "Dokumente",
+    "invoice": "Rechnung hochladen",
+    "contract": "Vertrag hochladen",
+    "other": "Dokument hochladen",
+    "types": {
+      "invoice": "Rechnung",
+      "contract": "Vertrag",
+      "other": "Sonstiges"
+    },
+    "submit": "Hochladen",
+    "number": "Belegnummer",
+    "issuedOn": "Belegdatum",
+    "amount": "Betrag",
+    "project": "Projekt",
+    "noProject": "Ohne Projekt",
+    "note": "Notiz",
+    "file": "Datei",
+    "tooLarge": "Höchstens 10 MB",
+    "upload": "Datei hochladen",
+    "download": "Datei laden"
+  },
+  "invoiceImport": {
+    "title": "Rechnung hochladen",
+    "editTitle": "Rechnung {number}",
+    "number": "Rechnungsnummer",
+    "total": "Gesamtbetrag",
+    "items": "Positionen",
+    "gross": "Betrag brutto",
+    "rate": "Steuersatz",
+    "noVat": "Ohne USt.",
+    "vat": "USt.",
+    "totalOnInvoice": "Gesamtbetrag laut Rechnung",
+    "paid": "Bezahlt",
+    "partial": "Teilweise bezahlt",
+    "open": "Offen",
+    "addPayment": "Zahlung",
+    "rowRate": "Wie Steuersatz"
+  },
+  "creditNoteImport": {
+    "title": "Gutschrift hochladen",
+    "number": "Gutschriftnummer"
+  },
+  "quoteImport": {
+    "title": "Angebot hochladen",
+    "editTitle": "Angebot {number}",
+    "number": "Angebotsnummer",
+    "sentOn": "Angebotsdatum",
+    "acceptedOn": "Angenommen am",
+    "totalOnQuote": "Gesamtbetrag laut Angebot"
+  },
   "invoicesOverview": {
     "title": "Rechnungen",
     "create": "Neue Rechnung",

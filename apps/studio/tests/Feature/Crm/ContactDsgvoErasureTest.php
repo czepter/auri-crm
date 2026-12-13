@@ -7,6 +7,8 @@ use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Task;
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Enums\InboundMessageState;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
@@ -20,12 +22,17 @@ use App\Gallery\Models\GalleryVersion;
 use App\Media\Models\Asset;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Payments\Actions\ImportCreditNote;
+use App\Payments\Actions\ImportInvoice;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Portal\Models\ClientAccess;
+use App\Quotes\Actions\ImportQuote;
+use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Quotes\Models\Quote;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -275,4 +282,93 @@ it('deletes uploaded form files from the disk', function () {
 
     Storage::disk('s3')->assertMissing('form-files/x.pdf');
     expect(FormInstanceFile::query()->exists())->toBeFalse();
+});
+
+it('deletes the uploaded documents of a contact with their files', function () {
+    $contact = Contact::factory()->create();
+    $mine = collect([LegacyDocumentType::Contract, LegacyDocumentType::Other])->map(fn ($type) => LegacyDocument::factory()->create([
+        'type' => $type, 'contact_id' => $contact->id, 'note' => 'Zahlt immer spät', 'file_name' => 'Müller.pdf', 'file_path' => "legacy-documents/t/mine-{$type->value}.pdf",
+    ]));
+    $other = LegacyDocument::factory()->create(['contact_id' => Contact::factory()->create()->id, 'file_path' => 'legacy-documents/t/other.pdf']);
+    foreach ($mine->push($other) as $document) {
+        Storage::disk('s3')->put($document->file_path, 'x');
+    }
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect(LegacyDocument::pluck('id')->all())->toBe([$other->id]);
+    expect(Storage::disk('s3')->allFiles())->toBe([$other->file_path]);
+});
+
+it('keeps the original of an imported invoice and drops the name it carries', function () {
+    $contact = Contact::factory()->create();
+    $invoice = app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        null,
+        legacyPdf('Müller Rechnung.pdf'),
+    );
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect($invoice->fresh()->file_name)->toBe('dokument.pdf');
+    Storage::disk('s3')->assertExists($invoice->file_path);
+});
+
+it('keeps the original of an imported credit note and drops the name it carries', function () {
+    $contact = Contact::factory()->create();
+    $invoice = app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        null,
+        null,
+    );
+    $note = app(ImportCreditNote::class)($invoice, ['number' => 'GS-1', 'issued_on' => '2019-08-02', 'amount' => 5_000], legacyPdf('Müller Gutschrift.pdf'));
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect($note->fresh()->file_name)->toBe('dokument.pdf');
+    Storage::disk('s3')->assertExists($note->file_path);
+});
+
+it('exports the file name of an imported quote and deletes its original with the project', function () {
+    $contact = Contact::factory()->create();
+    $project = dsgvoErasableProject($contact);
+    $quote = app(ImportQuote::class)(
+        ['number' => 'A-2019-07', 'sent_on' => '2019-06-21', 'status' => 'sent', 'total' => 119_000, 'vat_rate' => 1900],
+        $project,
+        null,
+    );
+    $quote = QuoteImportController::attachFile($quote, legacyPdf('Müller Angebot.pdf'), null);
+    Storage::disk('s3')->assertExists($quote->file_path);
+
+    $data = json_decode($this->actingAs($this->owner, 'staff')->get("/kontakte/{$contact->public_id}/dsgvo/export")->getContent(), true);
+    expect(collect($data['projects'])->pluck('quotes')->flatten(1)->pluck('file_name')->all())->toContain('Müller Angebot.pdf');
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    Storage::disk('s3')->assertMissing($quote->file_path);
+    expect(Quote::query()->whereKey($quote->id)->exists())->toBeFalse();
+});
+
+it('deletes the original of an import that lands in the project after the first read', function () {
+    $contact = Contact::factory()->create();
+    $project = dsgvoErasableProject($contact);
+    $landed = null;
+
+    DB::listen(function ($query) use ($project, &$landed) {
+        if ($landed === null && str_contains($query->sql, 'from "cases"') && str_contains($query->sql, 'for update')) {
+            $landed = app(ImportQuote::class)(
+                ['number' => 'A-LATE', 'sent_on' => '2019-06-21', 'status' => 'sent', 'total' => 119_000, 'vat_rate' => 1900],
+                $project,
+                legacyPdf('spaet.pdf'),
+            );
+        }
+    });
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect($landed)->not->toBeNull();
+    Storage::disk('s3')->assertMissing($landed->file_path);
+    expect(Quote::query()->exists())->toBeFalse();
 });

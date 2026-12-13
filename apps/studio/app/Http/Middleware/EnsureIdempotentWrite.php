@@ -41,7 +41,7 @@ class EnsureIdempotentWrite
 
         /** @var Model $principal */
         $principal = $request->user('api');
-        $fingerprint = hash('sha256', $request->method().'|'.$request->path().'|'.$request->getContent());
+        $fingerprint = hash('sha256', $request->method().'|'.$request->path().'|'.$request->getContent().$this->multipartPart($request));
 
         $scope = fn () => IdempotencyKey::query()
             ->where('principal_type', $principal::class)
@@ -107,6 +107,18 @@ class EnsureIdempotentWrite
         ]);
 
         return $response;
+    }
+
+    /** getContent() is empty for multipart, so the fields and each file's bytes stand in for it; JSON requests add nothing. */
+    private function multipartPart(Request $request): string
+    {
+        if ($request->allFiles() === [] && ! str_starts_with((string) $request->header('Content-Type'), 'multipart/form-data')) {
+            return '';
+        }
+
+        $files = collect($request->allFiles())->flatten()->map(fn ($file) => $file->isValid() ? hash_file('sha256', $file->getRealPath()) : $file->getError());
+
+        return '|'.json_encode([$request->post(), $files->all()], JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     private function respondFrom(IdempotencyKey $existing, string $fingerprint): Response

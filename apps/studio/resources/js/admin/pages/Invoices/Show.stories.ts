@@ -28,6 +28,8 @@ const meta = {
         viewedOn: null,
         views: [],
         hasDocument: true,
+        imported: false,
+        fileName: null,
         openInstallments: [{ id: 'ra-1', remaining: 29_500 }],
         creditNotes: [],
       },
@@ -39,6 +41,7 @@ const meta = {
       vat: 0,
       gross: 29_500,
       vatRate: '0 %',
+      taxLines: [{ rate: 0, net: 29_500, vat: 0 }],
       timeline: [{ kind: 'created', on: '2026-11-16', detail: null, amount: null, count: null, href: null, next: false, id: null }],
       undoablePaymentId: null,
       portalUrl: null,
@@ -55,5 +58,31 @@ export const GutschriftEntwurf: Story = {
   args: {
     hasCreditNoteDraft: true,
     invoice: { ...meta.args.invoice, row: { ...meta.args.invoice.row, status: 'paid', statusLabel: 'Bezahlt', paidAmount: 29_500, openInstallments: [] } },
+  },
+}
+
+export const HochgeladeneGutschriften: Story = {
+  args: {
+    invoice: {
+      ...meta.args.invoice,
+      row: {
+        ...meta.args.invoice.row,
+        number: '2019-0114',
+        issuedOn: '2019-06-21',
+        amount: 238_000,
+        paidAmount: 238_000,
+        credited: 35_700,
+        status: 'paid',
+        statusLabel: 'Bezahlt',
+        sentOn: null,
+        imported: true,
+        fileName: 'rechnung-2019-0114.pdf',
+        openInstallments: [],
+        creditNotes: [
+          { id: 'gs-9', number: 'GS-2019-007', amount: 23_800, issuedOn: '2019-08-02', reason: 'Album entfällt', hasDocument: true, imported: true, fileName: 'gutschrift.pdf' },
+          { id: 'gs-10', number: 'GS-2019-011', amount: 11_900, issuedOn: '2019-09-12', reason: '', hasDocument: false, imported: true, fileName: null },
+        ],
+      },
+    },
   },
 }

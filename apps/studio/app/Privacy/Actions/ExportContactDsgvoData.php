@@ -7,6 +7,7 @@ use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormAnswer;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Gallery\Models\AssetComment;
@@ -16,6 +17,7 @@ use App\Gallery\Models\GalleryView;
 use App\Models\AuditLog;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
+use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
 
 /**
@@ -62,6 +64,38 @@ class ExportContactDsgvoData
                 ->map(fn (ClientCase $project) => $this->case($project, $contact))
                 ->values()
                 ->all(),
+            'legacy_documents' => LegacyDocument::query()
+                ->where('contact_id', $contact->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (LegacyDocument $document) => [
+                    'id' => $document->public_id,
+                    'type' => $document->type->value,
+                    'number' => $document->number,
+                    'issued_on' => $document->issued_on->toDateString(),
+                    'amount' => $document->amount,
+                    'note' => $document->note,
+                    'file_name' => $document->file_name,
+                    'created_at' => $document->created_at?->toIso8601String(),
+                ])->all(),
+            'invoices' => Invoice::query()
+                ->where('contact_id', $contact->id)
+                ->with(['installments', 'creditNotes'])
+                ->orderBy('issued_at')
+                ->get()
+                ->map(fn (Invoice $invoice) => [
+                    'number' => $invoice->number,
+                    'issued_on' => $invoice->issued_at->toDateString(),
+                    'amount' => $invoice->amount(),
+                    'status' => $invoice->status(),
+                    'file_name' => $invoice->file_name,
+                    'credit_notes' => $invoice->creditNotes->map(fn ($note) => [
+                        'number' => $note->number,
+                        'issued_on' => $note->issued_at->toDateString(),
+                        'amount' => (int) $note->amount,
+                        'file_name' => $note->file_name,
+                    ])->all(),
+                ])->all(),
             'threads' => $contact->threads()
                 ->whereNull('case_id')
                 ->get()
@@ -228,6 +262,7 @@ class ExportContactDsgvoData
                 'total' => $quote->total,
                 'sent_at' => $quote->sent_at?->toIso8601String(),
                 'accepted_at' => $quote->accepted_by_contact_id === $contact->id ? $quote->accepted_at?->toIso8601String() : null,
+                'file_name' => $quote->file_name,
                 'items' => $quote->items->map(fn ($item) => [
                     'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => $item->unit_price,
                 ])->all(),

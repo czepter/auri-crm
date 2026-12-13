@@ -14,9 +14,9 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\PaymentSettings;
+use App\Payments\Support\StoredPdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -158,9 +158,7 @@ class PaymentController extends Controller
     {
         [, $row] = $this->find($case, $invoice);
 
-        abort_if($row->pdf_path === null, 404);
-
-        return Storage::disk('s3')->response($row->pdf_path, "rechnung-{$row->number}.pdf");
+        return StoredPdf::response($row, "rechnung-{$row->number}.pdf");
     }
 
     /** #409, scoped exactly as invoice() is — through the project, never by id alone. */
@@ -169,9 +167,9 @@ class PaymentController extends Controller
         [, $row] = $this->find($case, $invoice);
         $note = $row->creditNotes->firstWhere('public_id', $creditNote);
 
-        abort_if($note === null || $note->pdf_path === null, 404);
+        abort_if($note === null, 404);
 
-        return Storage::disk('s3')->response($note->pdf_path, "gutschrift-{$note->number}.pdf");
+        return StoredPdf::response($note, "gutschrift-{$note->number}.pdf");
     }
 
     /** @return array{0: ClientCase, 1: Invoice} */
@@ -182,6 +180,7 @@ class PaymentController extends Controller
             ->firstOrFail();
 
         $row = Invoice::query()
+            ->own()
             ->where('case_id', $found->id)
             ->where('public_id', $invoice)
             ->with(['installments', 'creditNotes', 'contact', 'case', 'items'])

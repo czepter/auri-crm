@@ -6,6 +6,7 @@ use App\Integration\Mcp\Tools\BookingTaskTools;
 use App\Integration\Mcp\Tools\CrmEditTools;
 use App\Integration\Mcp\Tools\GalleryTools;
 use App\Integration\Mcp\Tools\InvoiceTools;
+use App\Integration\Mcp\Tools\LegacyDocumentTools;
 use App\Integration\Mcp\Tools\MessageTools;
 use App\Integration\Mcp\Tools\MoneyTools;
 use App\Integration\Mcp\Tools\QuoteActionTools;
@@ -58,6 +59,7 @@ class CrmServer extends Server
             ...QuoteActionTools::definitions(),
             ...MoneyTools::definitions(),
             ...InvoiceTools::definitions(),
+            ...LegacyDocumentTools::definitions(),
             ...BookingTaskTools::definitions(),
             ...MessageTools::definitions(),
             ...GalleryTools::definitions(),

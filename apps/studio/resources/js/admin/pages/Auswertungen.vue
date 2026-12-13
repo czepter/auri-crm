@@ -61,7 +61,7 @@ const bare = computed(() =>
   && !props.perContact.length
   && !props.cashFlow.months.length
   && props.acceptanceRate === null
-  && !props.revenue.projects,
+  && !props.revenue.revenue,
 )
 
 // Minor units end to end, turned into euros exactly once — the same rule
@@ -260,7 +260,7 @@ const forecastFill = 'repeating-linear-gradient(45deg, var(--line-hover) 0 2px, 
               :tone="acceptanceDelta === null ? undefined : tone(acceptanceDelta)"
             />
             <ReportKpi
-              v-if="revenue.projects"
+              v-if="revenue.revenue"
               :label="$t('reports.revenue')"
               :value="formatEurosRounded(revenue.revenue)"
               :delta="revenueDelta === null ? undefined : $t('reports.vsPrior', { delta: signed(revenueDelta) })"

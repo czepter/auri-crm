@@ -87,6 +87,7 @@ class DetectOverdueInstallments
         $today = now('UTC')->toDateString();
 
         $soon = PaymentInstallment::query()
+            ->own()
             ->whereIn('status', [PaymentInstallmentStatus::Invoiced, PaymentInstallmentStatus::Partial])
             ->whereNull('before_due_reminder_sent_at')
             ->whereDate('due_on', '>=', $today)

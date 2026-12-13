@@ -406,6 +406,26 @@ it('lets staff issue and then download the invoice', function () {
         ->assertHeader('content-type', 'application/pdf');
 });
 
+it('re-renders an invoice whose recorded PDF is missing on download', function () {
+    Storage::fake('s3');
+
+    DocumentTemplate::factory()->create([
+        'type' => DocumentTemplateType::Invoice,
+        'body' => 'Rechnung {{ invoice.number }}',
+    ]);
+    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->twice()->andReturn('%PDF-1.4 fake');
+
+    $invoice = app(IssueInvoice::class)(invoiceablePlan())->fresh();
+    Storage::disk('s3')->delete($invoice->pdf_path);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->get("/rechnungen/{$invoice->public_id}/pdf")
+        ->assertOk()
+        ->assertHeader('content-type', 'application/pdf');
+
+    Storage::disk('s3')->assertExists($invoice->pdf_path);
+});
+
 it('sends the invoice number to the client as the reference to transfer under', function () {
     Storage::fake('s3');
     Bus::fake();

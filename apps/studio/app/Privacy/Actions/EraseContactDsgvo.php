@@ -12,6 +12,7 @@ use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
@@ -25,6 +26,8 @@ use App\Media\Models\Asset;
 use App\Models\User;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
+use App\Payments\Models\CreditNote;
+use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Quotes\Models\Quote;
@@ -84,6 +87,9 @@ class EraseContactDsgvo
                 return;
             }
 
+            $this->purgeLegacyDocuments($contact);
+            $this->scrubImportedFileNames($contact);
+
             AssetComment::where('contact_id', $contact->id)->delete();
             AssetFavorite::where('contact_id', $contact->id)->delete();
             GalleryView::where('contact_id', $contact->id)->delete();
@@ -131,7 +137,9 @@ class EraseContactDsgvo
                 actor: $actor,
                 subject: $contact->public_id,
             );
-        });
+            // Two erasures with imports moving between their projects can deadlock
+            // on the quote rows; the retry runs against what the other committed.
+        }, 3);
     }
 
     /**
@@ -159,7 +167,7 @@ class EraseContactDsgvo
 
         $this->purgeStorageObjects($project);
 
-        Quote::where('case_id', $project->id)->delete();
+        $this->purgeQuotes($project);
         Thread::where('case_id', $project->id)->delete();
         Gallery::where('case_id', $project->id)->delete();
         $this->purgeFormFiles($project);
@@ -184,6 +192,26 @@ class EraseContactDsgvo
         $project->delete();
     }
 
+    /** The original stays as the record to keep; its name may carry the person's. */
+    private function scrubImportedFileNames(Contact $contact): void
+    {
+        Invoice::query()->imported()->where('contact_id', $contact->id)->whereNotNull('file_path')->get()
+            ->each(fn (Invoice $invoice) => $invoice->forceFill(['file_name' => 'dokument.'.pathinfo($invoice->file_path, PATHINFO_EXTENSION)])->save());
+
+        CreditNote::query()->imported()->whereNotNull('file_path')->whereHas('invoice', fn ($invoice) => $invoice->where('contact_id', $contact->id))->get()
+            ->each(fn (CreditNote $note) => $note->forceFill(['file_name' => 'dokument.'.pathinfo($note->file_path, PATHINFO_EXTENSION)])->save());
+    }
+
+    /** Contracts and other files go with their objects. */
+    private function purgeLegacyDocuments(Contact $contact): void
+    {
+        $documents = LegacyDocument::where('contact_id', $contact->id)->lockForUpdate()->get();
+        $paths = $documents->pluck('file_path')->filter()->all();
+        $documents->each->delete();
+
+        DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
+    }
+
     private function purgeParts(ClientCase $project, RetentionPolicyData $policy): void
     {
         $policy->text && Lead::where('case_id', $project->id)->update(['inquiry_text' => null]);
@@ -195,7 +223,7 @@ class EraseContactDsgvo
         }
 
         if ($policy->offers) {
-            Quote::where('case_id', $project->id)->delete();
+            $this->purgeQuotes($project);
             $this->purgeFormFiles($project);
             $project->formInstances()->delete();
         }
@@ -206,6 +234,22 @@ class EraseContactDsgvo
         }
 
         $policy->name && $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+    }
+
+    /** An import's original goes with its row. */
+    private function purgeQuotes(ClientCase $project): void
+    {
+        // Quote rows, then the project row, then the quote rows again: an import
+        // still being written holds a key share on the project, and the second
+        // read sees it once it has committed. The project first would deadlock
+        // with the actions that hold a quote row and audit against the project.
+        Quote::where('case_id', $project->id)->lockForUpdate()->get(['id']);
+        ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
+        $quotes = Quote::where('case_id', $project->id)->lockForUpdate()->get(['id', 'file_path']);
+        $paths = $quotes->pluck('file_path')->filter()->all();
+        Quote::whereIn('id', $quotes->pluck('id'))->delete();
+
+        DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
     }
 
     private function purgeFormFiles(ClientCase $project): void

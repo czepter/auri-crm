@@ -94,6 +94,21 @@ final class VatLines
         return $shares;
     }
 
+    /**
+     * Half-up on the net, then VAT as the remainder, so net + vat === gross
+     * by construction for every input rather than for most of them.
+     *
+     * @return array{rate: int, net: int, vat: int}
+     */
+    public static function fromGross(int $gross, int $rate): array
+    {
+        $net = $rate <= 0
+            ? $gross
+            : intdiv($gross * 10_000 + intdiv(10_000 + $rate, 2), 10_000 + $rate);
+
+        return ['rate' => $rate, 'net' => $net, 'vat' => $gross - $net];
+    }
+
     /** 1900 basis points as "19", for a "USt. 19 %" label. */
     public static function percent(int $rate): string
     {

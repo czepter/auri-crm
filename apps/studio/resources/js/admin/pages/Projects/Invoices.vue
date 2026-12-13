@@ -21,9 +21,10 @@ const CHIP: Record<string, ChipTone> = { open: 'warn', partial: 'warn', overdue:
   <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="invoices">
       <template #actions>
-        <Button v-if="invoices.length" :as="Link" variant="outline" :href="`/rechnungen/neu?projekt=${header.id}`">
-          {{ $t('invoicesOverview.create') }}
-        </Button>
+        <template v-if="invoices.length">
+          <Button :as="Link" variant="outline" :href="`/rechnungen/hochladen?projekt=${header.id}`">{{ $t('uploads.invoice') }}</Button>
+          <Button :as="Link" variant="outline" :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t('invoicesOverview.create') }}</Button>
+        </template>
       </template>
 
       <Table v-if="invoices.length">
@@ -61,6 +62,7 @@ const CHIP: Record<string, ChipTone> = { open: 'warn', partial: 'warn', overdue:
       </Table>
 
       <Empty v-else>
+        <Button :as="Link" variant="outline" :href="`/rechnungen/hochladen?projekt=${header.id}`">{{ $t('uploads.invoice') }}</Button>
         <Button :as="Link" variant="default" :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t('invoicesOverview.create') }}</Button>
       </Empty>
     </ProjectShell>

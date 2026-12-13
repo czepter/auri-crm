@@ -31,8 +31,6 @@ use App\Quotes\Support\VatLines;
  */
 final class InvoiceFigures
 {
-    private const BASIS_POINTS = 10_000;
-
     private function __construct(
         public readonly int $gross,
         public readonly int $net,
@@ -56,6 +54,10 @@ final class InvoiceFigures
      */
     public static function forInvoice(Invoice $invoice): self
     {
+        if ($invoice->isImported()) {
+            return self::fromLines($invoice->tax_lines);
+        }
+
         // Rates alone keep their plan's own split over the quote's rates (#412).
         return $invoice->items->whereNull('payment_installment_id')->isNotEmpty()
             ? self::forPositions($invoice->items, $invoice->discount_type, $invoice->discount_value)
@@ -69,13 +71,16 @@ final class InvoiceFigures
      * gross split backwards, so the invoice asks for exactly what the plan
      * says is owed. The invoice discount reaches free lines only.
      *
+     * $standardVat prices a single line of an imported invoice, whose rate
+     * is its own whatever the studio's mode is today.
+     *
      * @param  iterable<InvoiceItem>  $items
      */
-    public static function forPositions(iterable $items, ?DiscountType $discountType, ?int $discountValue): self
+    public static function forPositions(iterable $items, ?DiscountType $discountType, ?int $discountValue, bool $standardVat = false): self
     {
         $items = collect($items);
-        $smallBusiness = StudioSettings::current()->vat_mode === 'small_business';
-        $defaultRate = $smallBusiness ? 0 : StudioSettings::current()->effectiveVatRate();
+        $smallBusiness = ! $standardVat && StudioSettings::current()->vat_mode === 'small_business';
+        $defaultRate = $smallBusiness ? 0 : StudioSettings::current()->vat_rate;
 
         [$picked, $free] = $items->partition(fn (InvoiceItem $item) => $item->payment_installment_id !== null);
 
@@ -105,6 +110,19 @@ final class InvoiceFigures
         $vat = array_sum(array_column($rates, 'vat'));
 
         return new self($net + $vat, $net, $vat, $rates[0]['rate'] ?? $defaultRate, $smallBusiness ? StudioSettings::current()->vat_note : null, $rates);
+    }
+
+    /**
+     * The lines an imported invoice froze, nothing recomputed.
+     *
+     * @param  list<array{rate: int, net: int, vat: int}>  $lines
+     */
+    private static function fromLines(array $lines): self
+    {
+        $net = array_sum(array_column($lines, 'net'));
+        $vat = array_sum(array_column($lines, 'vat'));
+
+        return new self($net + $vat, $net, $vat, $lines[0]['rate'], null, $lines);
     }
 
     /** A part of an invoice — a Gutschrift, a deducted Anzahlung — at that invoice's rate. */
@@ -150,6 +168,7 @@ final class InvoiceFigures
     private static function acceptedQuote(Invoice $invoice): ?Quote
     {
         return $invoice->case?->quotes()
+            ->own()
             ->where('status', 'accepted')
             ->latest('accepted_at')
             ->first();
@@ -157,13 +176,9 @@ final class InvoiceFigures
 
     public static function fromGross(int $gross, int $rate, ?string $vatNote = null): self
     {
-        // Half-up on the net, then VAT as the remainder, so net + vat === gross
-        // by construction for every input rather than for most of them.
-        $net = $rate <= 0
-            ? $gross
-            : intdiv($gross * self::BASIS_POINTS + intdiv(self::BASIS_POINTS + $rate, 2), self::BASIS_POINTS + $rate);
+        $line = VatLines::fromGross($gross, $rate);
 
-        return new self($gross, $net, $gross - $net, $rate, $vatNote, [['rate' => $rate, 'net' => $net, 'vat' => $gross - $net]]);
+        return new self($gross, $line['net'], $line['vat'], $rate, $vatNote, [$line]);
     }
 
     /**

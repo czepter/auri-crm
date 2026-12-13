@@ -36,8 +36,10 @@ use App\Crm\Http\Controllers\TaskController;
 use App\Crm\Http\Controllers\TaskTemplateController;
 use App\Crm\Http\Controllers\TimelineController;
 use App\Crm\Models\Contact;
+use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Http\Controllers\DocumentTemplateController;
 use App\Documents\Http\Controllers\DocumentViewController;
+use App\Documents\Http\Controllers\LegacyDocumentController;
 use App\Engagement\Http\Controllers\InboxController;
 use App\Engagement\Http\Controllers\ThreadController;
 use App\Gallery\Http\Controllers\AssetCommentReplyController;
@@ -62,12 +64,15 @@ use App\Integration\Http\Controllers\OAuthTokenController;
 use App\Media\Http\Controllers\FailedAssetController;
 use App\Media\Http\Controllers\MultipartUploadController;
 use App\Media\Http\Controllers\UploadPrecheckController;
+use App\Payments\Http\Controllers\CreditNoteImportController;
 use App\Payments\Http\Controllers\InvoiceController;
 use App\Payments\Http\Controllers\InvoiceExportController;
+use App\Payments\Http\Controllers\InvoiceImportController;
 use App\Payments\Http\Controllers\PaymentInstallmentController;
 use App\Payments\Http\Controllers\PaymentPlanController;
 use App\Privacy\Http\Controllers\ContactDsgvoController;
 use App\Quotes\Http\Controllers\QuoteController;
+use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Releases\Http\Controllers\ReleaseController;
 use App\Reporting\Http\Controllers\ReportController;
 use App\Settings\Http\Controllers\AuditLogController;
@@ -215,6 +220,14 @@ Route::middleware('audience:staff')->group(function () {
         // staff screen below.
         Route::get('/oauth/authorize', [OAuthAuthorizationController::class, 'create'])->name('oauth.authorize');
         Route::post('/oauth/authorize', [OAuthAuthorizationController::class, 'store'])->name('oauth.authorize.store');
+
+        // Above /kontakte/{contact} and /vertraege/{contract}, or "dokumente" binds as an id.
+        Route::prefix('/{section}/dokumente')->whereIn('section', LegacyDocumentType::sections())->group(function () {
+            Route::post('/', [LegacyDocumentController::class, 'store'])->name('legacy-documents.store');
+            Route::post('/{legacyDocument}/datei', [LegacyDocumentController::class, 'storeFile'])->name('legacy-documents.file.store');
+            Route::get('/{legacyDocument}/datei', [LegacyDocumentController::class, 'file'])->name('legacy-documents.file');
+            Route::delete('/{legacyDocument}', [LegacyDocumentController::class, 'destroy'])->name('legacy-documents.destroy');
+        });
 
         // German paths, English route names: the UI reads in one language and
         // the code reads in the other, and neither has to translate the other.
@@ -836,6 +849,12 @@ Route::middleware('audience:staff')->group(function () {
         // Editor, den das Projekt schon hat. Angelegt wird weiter am Projekt.
         Route::get('/shootings/neu', [ShootController::class, 'create'])->name('shoots.wizard');
         Route::get('/angebote/neu', [QuoteController::class, 'create'])->name('quotes.wizard');
+        Route::get('/angebote/hochladen', [QuoteImportController::class, 'create'])->name('quotes.import.create');
+        Route::post('/angebote/hochladen', [QuoteImportController::class, 'store'])->name('quotes.import.store');
+        Route::get('/angebote/{quote}/bearbeiten', [QuoteImportController::class, 'edit'])->name('quotes.import.edit');
+        Route::put('/angebote/{quote}/hochgeladen', [QuoteImportController::class, 'update'])->name('quotes.import.update');
+        Route::delete('/angebote/{quote}/hochgeladen', [QuoteImportController::class, 'destroy'])->name('quotes.import.destroy');
+        Route::post('/angebote/{quote}/datei', [QuoteImportController::class, 'file'])->name('quotes.import.file');
         Route::get('/frageboegen/neu', [FormInstanceController::class, 'create'])->name('form-instances.wizard');
         // /angebote/neu bleibt über /angebote/{quote}, aus demselben Grund
         // wie /galerien/neu über /galerien/{gallery}. The overview's row
@@ -996,6 +1015,12 @@ Route::middleware('audience:staff')->group(function () {
         Route::get('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'showDraft'])->name('invoice-drafts.show');
         Route::put('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'updateDraft'])->name('invoice-drafts.update');
         Route::delete('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'destroyDraft'])->name('invoice-drafts.destroy');
+        Route::get('/rechnungen/hochladen', [InvoiceImportController::class, 'create'])->name('invoices.import.create');
+        Route::post('/rechnungen/hochladen', [InvoiceImportController::class, 'store'])->name('invoices.import.store');
+        Route::get('/rechnungen/{invoice}/bearbeiten', [InvoiceImportController::class, 'edit'])->name('invoices.import.edit');
+        Route::put('/rechnungen/{invoice}/hochgeladen', [InvoiceImportController::class, 'update'])->name('invoices.import.update');
+        Route::delete('/rechnungen/{invoice}/hochgeladen', [InvoiceImportController::class, 'destroy'])->name('invoices.import.destroy');
+        Route::post('/rechnungen/{invoice}/datei', [InvoiceImportController::class, 'file'])->name('invoices.import.file');
         Route::get('/rechnungen/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
         Route::get('/rechnungen/{invoice}/pdf', [InvoiceController::class, 'download'])->name('invoices.download');
 
@@ -1011,6 +1036,10 @@ Route::middleware('audience:staff')->group(function () {
         Route::put('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'saveCreditNoteDraft'])->name('invoices.credit-note-draft.save');
         Route::delete('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'destroyCreditNoteDraft'])->name('invoices.credit-note-draft.destroy');
         Route::post('/rechnungen/{invoice}/gutschrift/vorschau', [InvoiceController::class, 'creditNotePreview'])->name('invoices.credit-note.preview');
+        Route::post('/rechnungen/{invoice}/gutschrift/hochladen', [CreditNoteImportController::class, 'store'])->name('invoices.credit-note.import.store');
+        Route::put('/rechnungen/{invoice}/gutschrift/{creditNote}/hochgeladen', [CreditNoteImportController::class, 'update'])->name('invoices.credit-note.import.update');
+        Route::delete('/rechnungen/{invoice}/gutschrift/{creditNote}/hochgeladen', [CreditNoteImportController::class, 'destroy'])->name('invoices.credit-note.import.destroy');
+        Route::post('/rechnungen/{invoice}/gutschrift/{creditNote}/datei', [CreditNoteImportController::class, 'file'])->name('invoices.credit-note.import.file');
 
         Route::redirect('/gutschriften', '/rechnungen?filter=credits');
 
