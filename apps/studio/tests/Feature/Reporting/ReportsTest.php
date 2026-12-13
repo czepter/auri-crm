@@ -9,6 +9,7 @@ use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
+use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
@@ -481,6 +482,37 @@ it('narrows imports to the projects of the chosen type', function () {
     expect(RevenueReport::forWindow(now()->subMonths(6), now())['revenue'])->toBe(238_000)
         ->and(RevenueReport::forWindow(now()->subMonths(6), now(), ProjectType::Wedding)['revenue'])->toBe(119_000)
         ->and(RevenueReport::forWindow(now()->subMonths(6), now(), ProjectType::Portrait)['revenue'])->toBe(0);
+});
+
+/** @param  array<string, mixed>  $override */
+function creditOn(Invoice $invoice, array $override = []): void
+{
+    app(ImportCreditNote::class)($invoice, ['number' => 'GS-'.fake()->unique()->numerify('####'), 'issued_on' => now()->subWeek()->toDateString(), 'amount' => 19_000, ...$override], null);
+}
+
+it('subtracts an imported credit note on its own date, from the revenue and from the contact', function () {
+    $contact = Contact::factory()->create(['name' => 'Katrin Brandt']);
+    $invoice = importedOn(['issued_on' => now()->subMonths(3)->toDateString()], null, $contact);
+    creditOn($invoice);
+
+    expect(RevenueReport::forWindow(now()->subMonths(6), now())['revenue'])->toBe(100_000)
+        ->and(RevenueReport::perContact(now()->subMonths(6), now())[0]['revenue'])->toBe(100_000)
+        ->and(RevenueReport::forWindow(now()->subMonths(2), now())['revenue'])->toBe(-19_000)
+        ->and(RevenueReport::perContact(now()->subMonths(2), now()))->toBe([]);
+});
+
+it('subtracts no credit note of a planned project, a cancelled invoice or another project type', function () {
+    $planned = ClientCase::factory()->create();
+    PaymentPlan::factory()->for($planned, 'case')->create(['total' => 50_000]);
+    creditOn(importedOn([], $planned));
+    $cancelled = importedOn();
+    creditOn($cancelled);
+    $cancelled->forceFill(['cancelled_at' => now()])->save();
+    creditOn(importedOn([], ClientCase::factory()->create(['type' => ProjectType::Wedding])));
+
+    expect(RevenueReport::forWindow(now()->subMonths(6), now(), ProjectType::Portrait)['revenue'])->toBe(0)
+        ->and(RevenueReport::forWindow(now()->subMonths(6), now(), ProjectType::Wedding)['revenue'])->toBe(100_000)
+        ->and(RevenueReport::forWindow(now()->subMonths(6), now())['revenue'])->toBe(100_000);
 });
 
 it('forecasts the open rest of an import by its due date and ignores a cancelled one', function () {

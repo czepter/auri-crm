@@ -960,6 +960,8 @@ projectId: string | null,
 projectName: string | null,
 contact: string | null,
 hasDocument: boolean,
+imported: boolean,
+fileName: string | null,
 };
 export type InvoiceDetailData = {
 row: App.Payments.Data.InvoiceRowData,
@@ -1020,6 +1022,8 @@ amount: number,
 issuedOn: string,
 reason: string | null,
 hasDocument: boolean,
+imported: boolean,
+fileName: string | null,
 }[],
 };
 export type PaymentInstallmentData = {

@@ -22,6 +22,8 @@ class CreditNoteRowData extends Data
         public ?string $projectName,
         public ?string $contact,
         public bool $hasDocument,
+        public bool $imported,
+        public ?string $fileName,
     ) {}
 
     public static function fromModel(CreditNote $note): self
@@ -37,7 +39,9 @@ class CreditNoteRowData extends Data
             projectId: $note->invoice->case?->public_id,
             projectName: $note->invoice->case?->name,
             contact: $note->invoice->contact?->name,
-            hasDocument: $note->pdf_path !== null,
+            hasDocument: $note->pdf_path !== null || $note->hasFile(),
+            imported: $note->isImported(),
+            fileName: $note->file_name,
         );
     }
 }

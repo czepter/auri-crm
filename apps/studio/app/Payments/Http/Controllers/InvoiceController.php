@@ -698,7 +698,7 @@ class InvoiceController extends Controller
     /** Gutschriften laufen in eigener Reihe, ihre Daten also auch; keine liegt vor der Rechnung. */
     public static function notBeforeLatestCreditNote(Invoice $invoice, string $attribute, mixed $value, \Closure $fail): void
     {
-        $latest = collect([CreditNote::query()->orderByDesc('issued_at')->first()?->issued_at, $invoice->issued_at])->filter()->max();
+        $latest = collect([CreditNote::query()->own()->orderByDesc('issued_at')->first()?->issued_at, $invoice->issued_at])->filter()->max();
 
         if ($latest !== null && $value !== null && Carbon::parse($value)->startOfDay()->lt($latest->startOfDay())) {
             $fail(__('payments.issuedBeforeLatest', ['date' => $latest->format('d.m.Y')]));
@@ -752,7 +752,13 @@ class InvoiceController extends Controller
     {
         self::authorizeProject($invoice->case);
 
-        abort_if($creditNote->invoice_id !== $invoice->id || $creditNote->pdf_path === null, 404);
+        abort_if($creditNote->invoice_id !== $invoice->id, 404);
+
+        if ($creditNote->isImported()) {
+            return OriginalDownload::response($creditNote);
+        }
+
+        abort_if($creditNote->pdf_path === null, 404);
 
         return Storage::disk('s3')->response($creditNote->pdf_path, "gutschrift-{$creditNote->number}.pdf");
     }

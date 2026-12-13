@@ -89,6 +89,12 @@ class ExportContactDsgvoData
                     'amount' => $invoice->amount(),
                     'status' => $invoice->status(),
                     'file_name' => $invoice->file_name,
+                    'credit_notes' => $invoice->creditNotes->map(fn ($note) => [
+                        'number' => $note->number,
+                        'issued_on' => $note->issued_at->toDateString(),
+                        'amount' => (int) $note->amount,
+                        'file_name' => $note->file_name,
+                    ])->all(),
                 ])->all(),
             'threads' => $contact->threads()
                 ->whereNull('case_id')

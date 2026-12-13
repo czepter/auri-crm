@@ -5,6 +5,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
 use App\Payments\Actions\CancelInvoice;
+use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
@@ -201,4 +202,19 @@ it('serves no imported invoice in the plan, the page or the PDF', function () {
     expect(collect($plan['installments'])->pluck('id')->all())->not->toContain($import->installments->first()->public_id);
     $this->get("/projekte/{$project->public_id}/zahlungen/{$import->public_id}")->assertNotFound();
     $this->get("/projekte/{$project->public_id}/zahlungen/{$import->public_id}/pdf")->assertNotFound();
+});
+
+it('serves no credit note of an imported invoice', function () {
+    [$project, $contact] = portalIssuedInvoice();
+    $import = app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        $project,
+        null,
+    );
+    $note = app(ImportCreditNote::class)($import, ['number' => 'GS-1', 'issued_on' => '2019-08-02', 'amount' => 1_000], legacyPdf());
+
+    $this->actingAs($contact, 'portal')
+        ->get("/projekte/{$project->public_id}/zahlungen/{$import->public_id}/gutschrift/{$note->public_id}")
+        ->assertNotFound();
 });

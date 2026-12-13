@@ -26,6 +26,7 @@ use App\Media\Models\Asset;
 use App\Models\User;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
+use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
 use App\Privacy\Data\RetentionPolicyData;
@@ -194,6 +195,9 @@ class EraseContactDsgvo
     {
         Invoice::query()->imported()->where('contact_id', $contact->id)->whereNotNull('file_path')->get()
             ->each(fn (Invoice $invoice) => $invoice->forceFill(['file_name' => 'dokument.'.pathinfo($invoice->file_path, PATHINFO_EXTENSION)])->save());
+
+        CreditNote::query()->imported()->whereNotNull('file_path')->whereHas('invoice', fn ($invoice) => $invoice->where('contact_id', $contact->id))->get()
+            ->each(fn (CreditNote $note) => $note->forceFill(['file_name' => 'dokument.'.pathinfo($note->file_path, PATHINFO_EXTENSION)])->save());
     }
 
     /** Contracts and other files go with their objects. */

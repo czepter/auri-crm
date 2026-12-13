@@ -22,6 +22,7 @@ use App\Gallery\Models\GalleryVersion;
 use App\Media\Models\Asset;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
@@ -309,4 +310,20 @@ it('keeps the original of an imported invoice and drops the name it carries', fu
 
     expect($invoice->fresh()->file_name)->toBe('dokument.pdf');
     Storage::disk('s3')->assertExists($invoice->file_path);
+});
+
+it('keeps the original of an imported credit note and drops the name it carries', function () {
+    $contact = Contact::factory()->create();
+    $invoice = app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        null,
+        null,
+    );
+    $note = app(ImportCreditNote::class)($invoice, ['number' => 'GS-1', 'issued_on' => '2019-08-02', 'amount' => 5_000], legacyPdf('Müller Gutschrift.pdf'));
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect($note->fresh()->file_name)->toBe('dokument.pdf');
+    Storage::disk('s3')->assertExists($note->file_path);
 });

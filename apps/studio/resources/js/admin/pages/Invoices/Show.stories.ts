@@ -60,3 +60,29 @@ export const GutschriftEntwurf: Story = {
     invoice: { ...meta.args.invoice, row: { ...meta.args.invoice.row, status: 'paid', statusLabel: 'Bezahlt', paidAmount: 29_500, openInstallments: [] } },
   },
 }
+
+export const HochgeladeneGutschriften: Story = {
+  args: {
+    invoice: {
+      ...meta.args.invoice,
+      row: {
+        ...meta.args.invoice.row,
+        number: '2019-0114',
+        issuedOn: '2019-06-21',
+        amount: 238_000,
+        paidAmount: 238_000,
+        credited: 35_700,
+        status: 'paid',
+        statusLabel: 'Bezahlt',
+        sentOn: null,
+        imported: true,
+        fileName: 'rechnung-2019-0114.pdf',
+        openInstallments: [],
+        creditNotes: [
+          { id: 'gs-9', number: 'GS-2019-007', amount: 23_800, issuedOn: '2019-08-02', reason: 'Album entfällt', hasDocument: true, imported: true, fileName: 'gutschrift.pdf' },
+          { id: 'gs-10', number: 'GS-2019-011', amount: 11_900, issuedOn: '2019-09-12', reason: '', hasDocument: false, imported: true, fileName: null },
+        ],
+      },
+    },
+  },
+}
