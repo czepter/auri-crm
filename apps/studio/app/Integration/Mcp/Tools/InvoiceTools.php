@@ -191,7 +191,7 @@ final class InvoiceTools
             new ToolDefinition(
                 name: 'list_credit_notes',
                 title: 'List credit notes',
-                description: 'Issued Gutschriften with the invoice each one credits, oldest id first.',
+                description: 'Issued Gutschriften with the invoice each one credits, oldest id first. imported marks Gutschriften from a previous system.',
                 method: 'GET',
                 path: '/credit-notes',
                 schema: fn (JsonSchema $schema) => [
@@ -204,7 +204,7 @@ final class InvoiceTools
             new ToolDefinition(
                 name: 'issue_credit_note',
                 title: 'Issue a credit note',
-                description: 'Draw a Gutschrift number against a paid invoice. `amount` is in cents and at most what was paid and not yet credited; a Stripe payment is refunded. issued_on may not lie before the invoice or the latest Gutschrift. With `send` the invoice\'s contact is mailed the Gutschrift. Immutable once issued.',
+                description: 'Draw a Gutschrift number against a paid invoice. `amount` is in cents and at most what was paid and not yet credited; a Stripe payment is refunded. issued_on may not lie before the invoice or the latest Gutschrift. With `send` the invoice\'s contact is mailed the Gutschrift. Immutable once issued. For a Gutschrift that already exists on paper use import_credit_note.',
                 method: 'POST',
                 path: '/invoices/{invoice}/credit-notes',
                 schema: fn (JsonSchema $schema) => [
@@ -218,6 +218,63 @@ final class InvoiceTools
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,
+            ),
+
+            new ToolDefinition(
+                name: 'import_credit_note',
+                title: 'Import a credit note',
+                description: 'Record a Gutschrift the previous system issued against an imported invoice, keeping its own number, date and amount (gross, cents). It draws no number, refunds nothing, is never sent, never reaches the portal, and lowers revenue on its date. The invoice must come from import_invoice and not be cancelled; all Gutschriften of the invoice together may not exceed its total. reason is optional. A repeated number with the same invoice, date and amount returns the existing Gutschrift (created false); other figures are refused with 409. Returns upload.url when no file came along: POST the file there as multipart form field "file" (PDF, JPG or PNG, at most 10 MB) without a bearer token. The URL works once and for 15 minutes; create_credit_note_upload_link issues a new one.',
+                method: 'POST',
+                path: '/invoices/{invoice}/credit-notes/import',
+                schema: fn (JsonSchema $schema) => [
+                    'invoice' => $schema->string()->description('The invoice public id')->required(),
+                    ...self::creditNoteImportFields($schema),
+                ],
+                annotations: ToolDefinition::ADDS,
+                silent: false,
+                structure: fn (array $body) => ['creditNote' => $body['data'], 'created' => $body['created'], 'upload' => $body['upload']],
+            ),
+
+            new ToolDefinition(
+                name: 'update_imported_credit_note',
+                title: 'Update an imported credit note',
+                description: 'Replace number, date, amount and reason of an imported Gutschrift. Own Gutschriften are refused.',
+                method: 'PUT',
+                path: '/credit-notes/{creditNote}/import',
+                schema: fn (JsonSchema $schema) => [
+                    'creditNote' => $schema->string()->description('The credit note public id')->required(),
+                    ...self::creditNoteImportFields($schema),
+                ],
+                annotations: ToolDefinition::OVERWRITES,
+                silent: false,
+                structure: fn (array $body) => ['creditNote' => $body['data'], 'upload' => $body['upload']],
+            ),
+
+            new ToolDefinition(
+                name: 'delete_imported_credit_note',
+                title: 'Delete an imported credit note',
+                description: 'Delete an imported Gutschrift with its file. There is no undo. Own Gutschriften are refused.',
+                method: 'DELETE',
+                path: '/credit-notes/{creditNote}/import',
+                schema: fn (JsonSchema $schema) => [
+                    'creditNote' => $schema->string()->description('The credit note public id')->required(),
+                ],
+                annotations: ToolDefinition::OVERWRITES,
+                silent: false,
+                confirmation: fn (array $arguments) => 'Deleted imported credit note '.$arguments['creditNote'].'.',
+            ),
+
+            new ToolDefinition(
+                name: 'create_credit_note_upload_link',
+                title: 'Create an upload link for an imported credit note',
+                description: 'A new upload URL for an imported Gutschrift that has no file yet.',
+                method: 'POST',
+                path: '/credit-notes/{creditNote}/upload-link',
+                schema: fn (JsonSchema $schema) => [
+                    'creditNote' => $schema->string()->description('The credit note public id')->required(),
+                ],
+                annotations: ToolDefinition::ADDS,
+                structure: fn (array $body) => ['upload' => $body['upload']],
             ),
 
             new ToolDefinition(
@@ -298,7 +355,18 @@ final class InvoiceTools
     }
 
     /** @return array<string, mixed> */
-    private static function importFields(JsonSchema $schema): array
+    private static function creditNoteImportFields(JsonSchema $schema): array
+    {
+        return [
+            'number' => $schema->string()->max(64)->description('The number the previous system gave it')->required(),
+            'issued_on' => $schema->string()->description('YYYY-MM-DD, never in the future, not before the invoice')->required(),
+            'amount' => $schema->integer()->min(1)->description('Gross, in cents')->required(),
+            'reason' => $schema->string()->max(1000)->nullable(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function importFields(JsonSchema $schema): array
     {
         $discount = fn () => $schema->string()->enum(['percentage', 'amount'])->nullable();
 

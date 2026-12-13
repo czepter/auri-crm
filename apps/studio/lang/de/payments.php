@@ -45,6 +45,9 @@ return [
     'importPaymentsTooHigh' => 'Höchstens :amount',
     'importTotalBelowCredits' => 'Mindestens :amount',
     'importHasCreditNote' => 'Zu dieser Rechnung gibt es eine Gutschrift.',
+    'importCreditNoteNumberExists' => 'Die Gutschrift :number gibt es schon.',
+    'importCreditNoteTooHigh' => 'Höchstens :amount',
+    'importCreditNoteCancelled' => 'Die Rechnung ist storniert.',
     'fileTwice' => 'Diese Datei ist schon hochgeladen.',
     'fileExists' => 'Dieses Dokument hat bereits eine Datei.',
 ];

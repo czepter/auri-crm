@@ -159,7 +159,7 @@ class CaseHeaderData extends Data
             $tab('tasks', 'project.tasks', '/aufgaben', $project->tasks()->whereNull('completed_at')->count() ?: null),
             $tab('messages', 'project.messages', '/nachrichten', self::waitingThreads($project)),
             $delivered || $project->galleries()->exists() ? $tab('galleries', 'contacts.galleries', '/galerien', $project->galleries()->count()) : null,
-            $tab('quotes', 'project.quotes', '/angebote', $project->quotes()->where('status', QuoteStatus::Sent)->count()),
+            $tab('quotes', 'project.quotes', '/angebote', $project->quotes()->own()->where('status', QuoteStatus::Sent)->count()),
             $mode === ContractMode::Always || ($mode === ContractMode::OnDemand && self::hasContract($project))
                 ? $tab('contract', 'project.contract', '/vertrag', self::unsignedContracts($project))
                 : null,
@@ -182,7 +182,7 @@ class CaseHeaderData extends Data
 
         return [
             ['key' => 'overview', 'label' => 'project.overview', 'href' => $case, 'count' => null, 'countTo' => null],
-            ['key' => 'quotes', 'label' => 'project.quotes', 'href' => "{$case}/angebot", 'count' => $project->quotes()->where('status', QuoteStatus::Sent)->count(), 'countTo' => null],
+            ['key' => 'quotes', 'label' => 'project.quotes', 'href' => "{$case}/angebot", 'count' => $project->quotes()->own()->where('status', QuoteStatus::Sent)->count(), 'countTo' => null],
             ['key' => 'messages', 'label' => 'project.messages', 'href' => "{$case}/nachrichten", 'count' => self::waitingThreads($project), 'countTo' => null],
             self::infoTab($case),
         ];

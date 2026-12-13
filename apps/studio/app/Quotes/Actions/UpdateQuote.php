@@ -78,6 +78,8 @@ class UpdateQuote
     /** @param  array<string, mixed>  $validated  checked against rules() */
     public function __invoke(Quote $quote, array $validated): void
     {
+        abort_if($quote->isImported(), 404);
+
         $recipientFields = [];
 
         if (array_key_exists('recipient_contact', $validated)) {

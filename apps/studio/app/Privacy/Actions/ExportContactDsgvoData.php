@@ -89,6 +89,12 @@ class ExportContactDsgvoData
                     'amount' => $invoice->amount(),
                     'status' => $invoice->status(),
                     'file_name' => $invoice->file_name,
+                    'credit_notes' => $invoice->creditNotes->map(fn ($note) => [
+                        'number' => $note->number,
+                        'issued_on' => $note->issued_at->toDateString(),
+                        'amount' => (int) $note->amount,
+                        'file_name' => $note->file_name,
+                    ])->all(),
                 ])->all(),
             'threads' => $contact->threads()
                 ->whereNull('case_id')
@@ -256,6 +262,7 @@ class ExportContactDsgvoData
                 'total' => $quote->total,
                 'sent_at' => $quote->sent_at?->toIso8601String(),
                 'accepted_at' => $quote->accepted_by_contact_id === $contact->id ? $quote->accepted_at?->toIso8601String() : null,
+                'file_name' => $quote->file_name,
                 'items' => $quote->items->map(fn ($item) => [
                     'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => $item->unit_price,
                 ])->all(),

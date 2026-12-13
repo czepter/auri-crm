@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
@@ -11,6 +12,7 @@ use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\Asset;
 use App\Models\AuditLog;
 use App\Notifications\Models\InAppNotification;
+use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueCreditNote;
 use App\Privacy\Actions\PackStudioExport;
@@ -19,6 +21,7 @@ use App\Privacy\Jobs\BuildStudioExport;
 use App\Privacy\Models\StudioExport;
 use App\Privacy\Notifications\StudioExportReady;
 use App\Privacy\Support\StudioExportTables;
+use App\Quotes\Actions\ImportQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Settings\Actions\UpdateStudioSetting;
@@ -149,6 +152,37 @@ it('packs the original of an imported invoice beside an own number and defuses f
 
     expect($zip->getFromName("rechnungen/2019/rechnung--1-1-{$import->public_id}.pdf"))->not->toBeFalse()
         ->and($zip->getFromName('rechnungen/rechnungen.csv'))->toContain("'=1+1;21.06.2019;1190,00");
+});
+
+it('packs the original of an imported credit note and defuses formula cells', function () {
+    $owner = staffMember(StaffRole::Admin);
+    $invoice = app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        Contact::factory()->create(),
+        null,
+        null,
+    );
+    $note = app(ImportCreditNote::class)($invoice, ['number' => '=1+1', 'issued_on' => '2019-08-02', 'amount' => 5_000], legacyPdf());
+
+    $export = app(RequestStudioExport::class)(StudioExportKind::Daten, null, $owner);
+    $zip = openedExport(packedExport($export));
+
+    expect($zip->getFromName("gutschriften/2019/gutschrift--1-1-{$note->public_id}.pdf"))->not->toBeFalse()
+        ->and($zip->getFromName('gutschriften/gutschriften.csv'))->toContain("'=1+1;02.08.2019;50,00");
+});
+
+it('packs the original of an imported quote instead of a rendered PDF', function () {
+    $owner = staffMember(StaffRole::Admin);
+    $import = app(ImportQuote::class)(
+        ['number' => 'A-2019-07', 'sent_on' => '2019-06-21', 'status' => 'sent', 'total' => 119_000, 'vat_rate' => 1900],
+        ClientCase::factory()->create(),
+        legacyPdf(),
+    );
+
+    $zip = openedExport(packedExport(app(RequestStudioExport::class)(StudioExportKind::Daten, null, $owner)));
+
+    expect($zip->getFromName("angebote/2019/angebot-A-2019-07-{$import->public_id}.pdf"))->not->toBeFalse()
+        ->and($zip->getFromName('angebote/angebote.csv'))->toContain('A-2019-07;21.06.2019;1190,00');
 });
 
 it('packs the originals of one gallery with their numbers', function () {

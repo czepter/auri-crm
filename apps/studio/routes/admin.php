@@ -64,6 +64,7 @@ use App\Integration\Http\Controllers\OAuthTokenController;
 use App\Media\Http\Controllers\FailedAssetController;
 use App\Media\Http\Controllers\MultipartUploadController;
 use App\Media\Http\Controllers\UploadPrecheckController;
+use App\Payments\Http\Controllers\CreditNoteImportController;
 use App\Payments\Http\Controllers\InvoiceController;
 use App\Payments\Http\Controllers\InvoiceExportController;
 use App\Payments\Http\Controllers\InvoiceImportController;
@@ -71,6 +72,7 @@ use App\Payments\Http\Controllers\PaymentInstallmentController;
 use App\Payments\Http\Controllers\PaymentPlanController;
 use App\Privacy\Http\Controllers\ContactDsgvoController;
 use App\Quotes\Http\Controllers\QuoteController;
+use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Releases\Http\Controllers\ReleaseController;
 use App\Reporting\Http\Controllers\ReportController;
 use App\Settings\Http\Controllers\AuditLogController;
@@ -847,6 +849,12 @@ Route::middleware('audience:staff')->group(function () {
         // Editor, den das Projekt schon hat. Angelegt wird weiter am Projekt.
         Route::get('/shootings/neu', [ShootController::class, 'create'])->name('shoots.wizard');
         Route::get('/angebote/neu', [QuoteController::class, 'create'])->name('quotes.wizard');
+        Route::get('/angebote/hochladen', [QuoteImportController::class, 'create'])->name('quotes.import.create');
+        Route::post('/angebote/hochladen', [QuoteImportController::class, 'store'])->name('quotes.import.store');
+        Route::get('/angebote/{quote}/bearbeiten', [QuoteImportController::class, 'edit'])->name('quotes.import.edit');
+        Route::put('/angebote/{quote}/hochgeladen', [QuoteImportController::class, 'update'])->name('quotes.import.update');
+        Route::delete('/angebote/{quote}/hochgeladen', [QuoteImportController::class, 'destroy'])->name('quotes.import.destroy');
+        Route::post('/angebote/{quote}/datei', [QuoteImportController::class, 'file'])->name('quotes.import.file');
         Route::get('/frageboegen/neu', [FormInstanceController::class, 'create'])->name('form-instances.wizard');
         // /angebote/neu bleibt über /angebote/{quote}, aus demselben Grund
         // wie /galerien/neu über /galerien/{gallery}. The overview's row
@@ -1028,6 +1036,10 @@ Route::middleware('audience:staff')->group(function () {
         Route::put('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'saveCreditNoteDraft'])->name('invoices.credit-note-draft.save');
         Route::delete('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'destroyCreditNoteDraft'])->name('invoices.credit-note-draft.destroy');
         Route::post('/rechnungen/{invoice}/gutschrift/vorschau', [InvoiceController::class, 'creditNotePreview'])->name('invoices.credit-note.preview');
+        Route::post('/rechnungen/{invoice}/gutschrift/hochladen', [CreditNoteImportController::class, 'store'])->name('invoices.credit-note.import.store');
+        Route::put('/rechnungen/{invoice}/gutschrift/{creditNote}/hochgeladen', [CreditNoteImportController::class, 'update'])->name('invoices.credit-note.import.update');
+        Route::delete('/rechnungen/{invoice}/gutschrift/{creditNote}/hochgeladen', [CreditNoteImportController::class, 'destroy'])->name('invoices.credit-note.import.destroy');
+        Route::post('/rechnungen/{invoice}/gutschrift/{creditNote}/datei', [CreditNoteImportController::class, 'file'])->name('invoices.credit-note.import.file');
 
         Route::redirect('/gutschriften', '/rechnungen?filter=credits');
 

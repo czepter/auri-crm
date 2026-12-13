@@ -272,6 +272,7 @@ class InvoiceController extends Controller
     private function unbilledQuoteLines($viewer): Collection
     {
         $quotes = Quote::query()
+            ->own()
             ->where('status', QuoteStatus::Accepted)
             ->whereHas('case', fn ($project) => $project->visibleTo($viewer))
             ->with(['items', 'case'])
@@ -447,6 +448,7 @@ class InvoiceController extends Controller
         $lines = QuoteItem::query()
             ->whereIn('public_id', $lineIds)
             ->whereHas('quote', fn ($quote) => $quote
+                ->whereNull('imported_at')
                 ->where('status', QuoteStatus::Accepted)
                 ->whereHas('case', fn ($project) => $project->where('public_id', $validated['case_id'] ?? null)))
             ->get()
@@ -696,7 +698,7 @@ class InvoiceController extends Controller
     /** Gutschriften laufen in eigener Reihe, ihre Daten also auch; keine liegt vor der Rechnung. */
     public static function notBeforeLatestCreditNote(Invoice $invoice, string $attribute, mixed $value, \Closure $fail): void
     {
-        $latest = collect([CreditNote::query()->orderByDesc('issued_at')->first()?->issued_at, $invoice->issued_at])->filter()->max();
+        $latest = collect([CreditNote::query()->own()->orderByDesc('issued_at')->first()?->issued_at, $invoice->issued_at])->filter()->max();
 
         if ($latest !== null && $value !== null && Carbon::parse($value)->startOfDay()->lt($latest->startOfDay())) {
             $fail(__('payments.issuedBeforeLatest', ['date' => $latest->format('d.m.Y')]));
@@ -751,6 +753,10 @@ class InvoiceController extends Controller
         self::authorizeProject($invoice->case);
 
         abort_if($creditNote->invoice_id !== $invoice->id, 404);
+
+        if ($creditNote->isImported()) {
+            return OriginalDownload::response($creditNote);
+        }
 
         return StoredPdf::response($creditNote, "gutschrift-{$creditNote->number}.pdf");
     }

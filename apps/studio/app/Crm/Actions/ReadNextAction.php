@@ -29,7 +29,7 @@ class ReadNextAction
         $id = $project->public_id;
 
         if (! $project->isBooked()) {
-            $quote = $project->quotes()->whereNotIn('status', ['superseded', 'expired'])->latest('id')->first();
+            $quote = $project->quotes()->own()->whereNotIn('status', ['superseded', 'expired'])->latest('id')->first();
 
             return match (true) {
                 $quote === null => ['label' => 'quotes.create', 'href' => "/angebote/neu?projekt={$id}", 'post' => null],

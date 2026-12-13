@@ -23,6 +23,8 @@ use App\Integration\Mcp\ApiTool;
 use App\Integration\Mcp\CrmServer;
 use App\Integration\Models\ApiToken;
 use App\Models\User;
+use App\Payments\Actions\ImportInvoice;
+use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
@@ -462,6 +464,53 @@ it('imports an invoice over MCP, links an upload, updates and deletes it', funct
     CrmServer::tool(mcpTool('delete_imported_invoice'), ['invoice' => $invoice->public_id])->assertOk()->assertSee('Deleted imported invoice');
 
     expect(Invoice::count())->toBe(0);
+});
+
+it('imports a credit note over MCP, links an upload, updates, lists and deletes it', function () {
+    Storage::fake('s3');
+    mcpBearer(Capability::ManageContracts);
+    $invoice = app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900, 'paid_on' => '2019-07-02'],
+        Contact::factory()->create(),
+        null,
+        null,
+    );
+    $figures = ['number' => 'GS-2019-007', 'issued_on' => '2019-08-02', 'amount' => 5_000];
+
+    CrmServer::tool(mcpTool('import_credit_note'), ['invoice' => $invoice->public_id, ...$figures])
+        ->assertOk()->assertSee(config('services.api.url').'/api/credit-notes/')->assertSee('"created":true');
+
+    $note = CreditNote::sole();
+
+    CrmServer::tool(mcpTool('create_credit_note_upload_link'), ['creditNote' => $note->public_id])
+        ->assertOk()->assertSee('/api/credit-notes/'.$note->public_id.'/upload');
+    CrmServer::tool(mcpTool('update_imported_credit_note'), ['creditNote' => $note->public_id, ...$figures, 'amount' => 4_000])->assertOk();
+    CrmServer::tool(mcpTool('list_credit_notes'))->assertOk()->assertSee('"imported":true');
+    CrmServer::tool(mcpTool('delete_imported_credit_note'), ['creditNote' => $note->public_id])->assertOk()->assertSee('Deleted imported credit note');
+
+    expect(CreditNote::count())->toBe(0);
+});
+
+it('imports a quote over MCP, links an upload, updates and deletes it', function () {
+    Storage::fake('s3');
+    mcpBearer(Capability::ManageContracts);
+    $project = ClientCase::factory()->create();
+    $figures = ['number' => 'A-2019-07', 'case_id' => $project->public_id, 'sent_on' => '2019-06-21', 'status' => 'accepted', 'accepted_on' => '2019-06-28', 'total' => 119000, 'vat_rate' => 1900];
+
+    CrmServer::tool(mcpTool('import_quote'), $figures)
+        ->assertOk()->assertSee(config('services.api.url').'/api/quotes/')->assertSee('"created":true');
+
+    $quote = Quote::sole();
+
+    CrmServer::tool(mcpTool('create_quote_upload_link'), ['quote' => $quote->public_id])
+        ->assertOk()->assertSee('/api/quotes/'.$quote->public_id.'/upload');
+    CrmServer::tool(mcpTool('update_imported_quote'), ['quote' => $quote->public_id, ...$figures, 'total' => 59500])->assertOk();
+    mcpBearer(Capability::ViewAllCases);
+    CrmServer::tool(mcpTool('get_case'), ['case' => $project->public_id])->assertOk()->assertSee('"imported":true');
+    mcpBearer(Capability::ManageContracts);
+    CrmServer::tool(mcpTool('delete_imported_quote'), ['quote' => $quote->public_id])->assertOk()->assertSee('Deleted imported quote');
+
+    expect(Quote::count())->toBe(0);
 });
 
 it('refuses the document tools to a token without the contracts scope', function () {

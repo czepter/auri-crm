@@ -58,7 +58,7 @@ class IssueCreditNote
 
         if ($amount < 1 || $amount > $remaining) {
             throw ValidationException::withMessages([
-                'amount' => __('payments.creditNoteTooLarge', ['amount' => $remaining / 100]),
+                'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
             ]);
         }
 
@@ -74,7 +74,7 @@ class IssueCreditNote
 
             if ($amount > $remaining) {
                 throw ValidationException::withMessages([
-                    'amount' => __('payments.creditNoteTooLarge', ['amount' => $remaining / 100]),
+                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
                 ]);
             }
 

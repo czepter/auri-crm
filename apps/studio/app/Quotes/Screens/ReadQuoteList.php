@@ -16,12 +16,15 @@ class ReadQuoteList
 {
     public function __invoke(ClientCase $project): array
     {
-        $quotes = $project->quotes()->with(['items', 'predecessor', 'paymentStages'])->get();
+        $quotes = $project->quotes()->with(['items', 'predecessor', 'paymentStages'])->get()
+            ->sortByDesc(fn (Quote $quote) => [$quote->status === QuoteStatus::Draft, ($quote->sent_at ?? $quote->created_at)->getTimestamp()])
+            ->values();
 
         // Gezahlt wird nach dem angenommenen Angebot, bis dahin nach dem
         // jüngsten, das noch gilt.
-        $payable = $quotes->firstWhere('status', QuoteStatus::Accepted)
-            ?? $quotes->first(fn (Quote $quote) => $quote->status !== QuoteStatus::Superseded);
+        $own = $quotes->reject(fn (Quote $quote) => $quote->isImported());
+        $payable = $own->firstWhere('status', QuoteStatus::Accepted)
+            ?? $own->first(fn (Quote $quote) => $quote->status !== QuoteStatus::Superseded);
 
         $plan = $project->paymentPlan;
 

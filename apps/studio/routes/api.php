@@ -22,6 +22,7 @@ use App\Integration\Http\Controllers\CaseContactController;
 use App\Integration\Http\Controllers\CaseController;
 use App\Integration\Http\Controllers\ContactController;
 use App\Integration\Http\Controllers\CreditNoteController;
+use App\Integration\Http\Controllers\CreditNoteImportController;
 use App\Integration\Http\Controllers\CrewController;
 use App\Integration\Http\Controllers\CrmReadController;
 use App\Integration\Http\Controllers\FormInstanceController;
@@ -41,6 +42,7 @@ use App\Integration\Http\Controllers\PaymentController;
 use App\Integration\Http\Controllers\ProjectFieldController;
 use App\Integration\Http\Controllers\QuoteActionController;
 use App\Integration\Http\Controllers\QuoteController;
+use App\Integration\Http\Controllers\QuoteImportController;
 use App\Integration\Http\Controllers\ServiceSuggestionController;
 use App\Integration\Http\Controllers\ShootController;
 use App\Integration\Http\Controllers\ShotListItemController;
@@ -353,6 +355,18 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageQuotes->value, 'id
     Route::post('/quotes/{quote:public_id}/save-as-package', [QuoteActionController::class, 'saveAsPackage'])->name('api.quotes.save-as-package');
 });
 
+// A quote the previous system issued: recorded under a project, never sent.
+// The upload link takes no `idempotent`: a replay would hand back an expired URL.
+Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 'idempotent'])->group(function () {
+    Route::post('/quotes/import', [QuoteImportController::class, 'store'])->name('api.quotes.import.store');
+    Route::put('/quotes/{quote:public_id}/import', [QuoteImportController::class, 'update'])->name('api.quotes.import.update');
+    Route::delete('/quotes/{quote:public_id}/import', [QuoteImportController::class, 'destroy'])->name('api.quotes.import.destroy');
+    Route::post('/quotes/{quote:public_id}/file', [QuoteImportController::class, 'storeFile'])->name('api.quotes.file.store');
+});
+Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value])
+    ->post('/quotes/{quote:public_id}/upload-link', [QuoteImportController::class, 'uploadLink'])
+    ->name('api.quotes.upload-link');
+
 // #403: personal service recommendations (App\Catalog\Http\Controllers\
 // ServiceSuggestionController is the admin twin) — ManageContacts, the
 // capability the contact page they live on already requires.
@@ -507,6 +521,7 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value])
     Route::get('/invoice-drafts', [InvoiceDraftController::class, 'index'])->name('api.invoice-drafts.index');
     Route::get('/invoice-drafts/{draft:public_id}', [InvoiceDraftController::class, 'show'])->name('api.invoice-drafts.show');
     Route::get('/credit-notes', [CreditNoteController::class, 'index'])->name('api.credit-notes.index');
+    Route::post('/credit-notes/{creditNote:public_id}/upload-link', [CreditNoteImportController::class, 'uploadLink'])->name('api.credit-notes.upload-link');
     Route::get('/invoices/{invoice:public_id}/credit-note-draft', [CreditNoteController::class, 'showDraft'])->name('api.invoices.credit-note-draft.show');
 });
 
@@ -521,6 +536,10 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 
     Route::delete('/invoice-drafts/{draft:public_id}', [InvoiceDraftController::class, 'destroy'])->name('api.invoice-drafts.destroy');
     Route::post('/invoice-drafts/{draft:public_id}/issue', [InvoiceController::class, 'issueDraft'])->name('api.invoice-drafts.issue');
     Route::post('/invoices/{invoice:public_id}/credit-notes', [CreditNoteController::class, 'store'])->name('api.invoices.credit-notes.store');
+    Route::post('/invoices/{invoice:public_id}/credit-notes/import', [CreditNoteImportController::class, 'store'])->name('api.invoices.credit-notes.import.store');
+    Route::put('/credit-notes/{creditNote:public_id}/import', [CreditNoteImportController::class, 'update'])->name('api.credit-notes.import.update');
+    Route::delete('/credit-notes/{creditNote:public_id}/import', [CreditNoteImportController::class, 'destroy'])->name('api.credit-notes.import.destroy');
+    Route::post('/credit-notes/{creditNote:public_id}/file', [CreditNoteImportController::class, 'storeFile'])->name('api.credit-notes.file.store');
     Route::put('/invoices/{invoice:public_id}/credit-note-draft', [CreditNoteController::class, 'saveDraft'])->name('api.invoices.credit-note-draft.save');
     Route::delete('/invoices/{invoice:public_id}/credit-note-draft', [CreditNoteController::class, 'destroyDraft'])->name('api.invoices.credit-note-draft.destroy');
 });
@@ -544,6 +563,16 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 
 Route::middleware(['signed:relative', 'throttle:legacy-document-uploads'])
     ->post('/invoices/{invoice:public_id}/upload', [InvoiceImportController::class, 'upload'])
     ->name('api.invoice-uploads.store');
+
+// The signature is the credential, and it opens one credit note's upload only.
+Route::middleware(['signed:relative', 'throttle:legacy-document-uploads'])
+    ->post('/credit-notes/{creditNote:public_id}/upload', [CreditNoteImportController::class, 'upload'])
+    ->name('api.credit-note-uploads.store');
+
+// The signature is the credential, and it opens one quote's upload only.
+Route::middleware(['signed:relative', 'throttle:legacy-document-uploads'])
+    ->post('/quotes/{quote:public_id}/upload', [QuoteImportController::class, 'upload'])
+    ->name('api.quote-uploads.store');
 
 // The signature is the credential, and it opens one document's upload only.
 Route::middleware(['signed:relative', 'throttle:legacy-document-uploads'])

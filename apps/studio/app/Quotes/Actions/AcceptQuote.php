@@ -57,6 +57,8 @@ class AcceptQuote
         array $selectedItemIds = [],
         ?CarbonInterface $at = null,
     ): Quote {
+        abort_if($quote->isImported(), 404);
+
         if ($quote->status === QuoteStatus::Accepted) {
             return $quote;
         }

@@ -12,6 +12,7 @@ import PageHead from '@/ui/page/PageHead.vue'
 import { Button } from '@/ui/button'
 import DocumentViews from '@/admin/components/DocumentViews.vue'
 import QuoteActions from '@/admin/components/quote/QuoteActions.vue'
+import ImportedQuote from '@/admin/components/quote/ImportedQuote.vue'
 import QuoteWorkspace from '@/admin/components/quote/QuoteWorkspace.vue'
 import { useI18n } from 'vue-i18n'
 import { shortDate } from '@/portal/lib/dates'
@@ -37,6 +38,7 @@ const props = defineProps<{
   views: App.Documents.Data.DocumentViewData[]
   timeline: App.Documents.Data.TimelineEntryData[]
   vatSettings: VatSettings
+  canManageImport?: boolean
 }>()
 
 const { t } = useI18n()
@@ -52,8 +54,18 @@ const gross = computed(() => grossTotal(quote.value))
 
 <template>
   <AdminLayout active="angebote">
+    <ImportedQuote
+      v-if="quote.imported"
+      :quote="quote"
+      :project-id="projectId"
+      :project-name="projectName"
+      :project-is-booked="projectIsBooked"
+      :recipient-name="recipientName"
+      :can-manage-import="canManageImport ?? false"
+    />
+
     <FormShell
-      v-if="quote.status === 'draft'"
+      v-else-if="quote.status === 'draft'"
       :kicker="recipientName ?? projectName" :kicker-href="`/auftraege/${projectId}`" :title="quoteTitle(quote, t)" :state="workspace?.state ?? 'saved'" wide
     >
       <template #status>

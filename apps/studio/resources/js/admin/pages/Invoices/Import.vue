@@ -101,6 +101,7 @@ const file = ref<File | null>(null)
 const picked = ref<string | null>(stored?.fileName ?? null)
 const form = useForm<{ file: File | null }>({ file: null })
 const errors = computed(() => form.errors as Record<string, string | undefined>)
+const itemsError = computed(() => errors.value.items ?? Object.entries(errors.value).find(([key]) => key.startsWith('items.'))?.[1])
 
 function pick([chosen]: File[]) {
   file.value = null
@@ -234,7 +235,7 @@ function submit() {
                 </SelectContent>
               </Select>
             </Field>
-            <Field :label="$t('invoiceImport.items')" :error="errors.items">
+            <Field :label="$t('invoiceImport.items')" :error="itemsError">
               <QuotePositionsCard v-model="draft" invoice mode="classic" quote-id="" :can-manage-catalog="false" :packages="[]" :catalog-items="[]" :vat-settings="vatSettings" />
             </Field>
             <Field v-slot="{ id }" class="max-w-60" :label="$t('invoiceImport.totalOnInvoice')" :error="errors.total">

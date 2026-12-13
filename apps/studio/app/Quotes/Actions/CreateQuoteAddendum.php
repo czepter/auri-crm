@@ -20,6 +20,8 @@ class CreateQuoteAddendum
 
     public function __invoke(Quote $predecessor, ?User $actor = null): Quote
     {
+        abort_if($predecessor->isImported(), 404);
+
         if ($predecessor->status !== QuoteStatus::Accepted) {
             throw new DomainException("Quote {$predecessor->public_id} is not accepted and cannot take an addendum.");
         }

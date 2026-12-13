@@ -24,6 +24,8 @@ class DuplicateQuote
 
     public function __invoke(Quote $source, ?User $actor = null): Quote
     {
+        abort_if($source->isImported(), 404);
+
         $source->loadMissing(['items', 'paymentStages']);
 
         $copy = DB::transaction(function () use ($source) {
