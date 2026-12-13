@@ -39,6 +39,8 @@ class InvoiceRowData extends Data
         public ?string $viewedOn,
         public array $views,
         public bool $hasDocument,
+        public bool $imported,
+        public ?string $fileName,
         public array $openInstallments,
         public array $creditNotes,
     ) {}
@@ -72,7 +74,9 @@ class InvoiceRowData extends Data
             sentOn: $invoice->sent_at?->format('Y-m-d'),
             viewedOn: $invoice->views->where('counts', true)->min('viewed_at')?->format('Y-m-d'),
             views: $invoice->views->sortByDesc('viewed_at')->map(DocumentViewData::fromModel(...))->values()->all(),
-            hasDocument: $invoice->pdf_path !== null,
+            hasDocument: $invoice->pdf_path !== null || $invoice->hasFile(),
+            imported: $invoice->isImported(),
+            fileName: $invoice->file_name,
             openInstallments: $invoice->isCancelled() ? [] : $invoice->installments
                 ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true))
                 ->map(fn (PaymentInstallment $row) => ['id' => $row->public_id, 'remaining' => $row->remaining()])

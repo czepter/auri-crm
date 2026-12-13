@@ -12,6 +12,7 @@ use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
@@ -25,6 +26,7 @@ use App\Media\Models\Asset;
 use App\Models\User;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
+use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Quotes\Models\Quote;
@@ -83,6 +85,9 @@ class EraseContactDsgvo
             if (! $policy->name) {
                 return;
             }
+
+            $this->purgeLegacyDocuments($contact);
+            $this->scrubImportedFileNames($contact);
 
             AssetComment::where('contact_id', $contact->id)->delete();
             AssetFavorite::where('contact_id', $contact->id)->delete();
@@ -182,6 +187,23 @@ class EraseContactDsgvo
         }
 
         $project->delete();
+    }
+
+    /** The original stays as the record to keep; its name may carry the person's. */
+    private function scrubImportedFileNames(Contact $contact): void
+    {
+        Invoice::query()->imported()->where('contact_id', $contact->id)->whereNotNull('file_path')->get()
+            ->each(fn (Invoice $invoice) => $invoice->forceFill(['file_name' => 'dokument.'.pathinfo($invoice->file_path, PATHINFO_EXTENSION)])->save());
+    }
+
+    /** Contracts and other files go with their objects. */
+    private function purgeLegacyDocuments(Contact $contact): void
+    {
+        $documents = LegacyDocument::where('contact_id', $contact->id)->lockForUpdate()->get();
+        $paths = $documents->pluck('file_path')->filter()->all();
+        $documents->each->delete();
+
+        DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
     }
 
     private function purgeParts(ClientCase $project, RetentionPolicyData $policy): void

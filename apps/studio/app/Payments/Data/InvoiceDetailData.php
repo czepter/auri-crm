@@ -31,6 +31,8 @@ class InvoiceDetailData extends Data
         public int $vat,
         public int $gross,
         public string $vatRate,
+        /** @var list<array{rate: int, net: int, vat: int}> */
+        public array $taxLines,
         public array $timeline,
         public ?string $undoablePaymentId,
         // Wie in InvoiceSent: config('portal.url') statt route(), die
@@ -44,7 +46,7 @@ class InvoiceDetailData extends Data
         $invoice->loadMissing(['items.installment', 'installments.plan', 'creditNotes', 'contact', 'case', 'views']);
 
         $figures = InvoiceFigures::forInvoice($invoice);
-        $quote = $invoice->case === null ? null : Quote::query()
+        $quote = $invoice->case === null || $invoice->isImported() ? null : Quote::query()
             ->where('case_id', $invoice->case_id)
             ->where('status', QuoteStatus::Accepted)
             ->latest('accepted_at')
@@ -64,15 +66,16 @@ class InvoiceDetailData extends Data
                 // What the line costs the client, for a Gutschrift that takes lines back.
                 'gross' => $item->installment !== null
                     ? (int) $item->installment->amount
-                    : InvoiceFigures::forPositions(collect([$item]), null, null)->gross,
+                    : InvoiceFigures::forPositions(collect([$item]), null, null, $invoice->isImported())->gross,
             ])->all(),
             net: $figures->net,
             vat: $figures->vat,
             gross: $figures->gross,
             vatRate: $figures->ratePercentage(),
+            taxLines: $figures->rates,
             timeline: self::timeline($invoice, $reminders),
             undoablePaymentId: self::undoable($invoice),
-            portalUrl: $invoice->case?->portal_visible
+            portalUrl: ! $invoice->isImported() && $invoice->case?->portal_visible
                 ? config('portal.url')."/projekte/{$invoice->case->public_id}/zahlungen/{$invoice->public_id}"
                 : null,
         );

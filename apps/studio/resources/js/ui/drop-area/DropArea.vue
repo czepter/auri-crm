@@ -21,7 +21,7 @@ function picked(list: FileList | null | undefined) {
 
 <template>
   <label
-    class="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed p-4 transition-colors"
+    class="relative flex cursor-pointer items-center gap-4 rounded-lg border border-dashed p-4 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
     :class="over ? 'border-foreground bg-muted' : 'border-border'"
     @dragover.prevent="over = true"
     @dragleave="over = false"
@@ -31,7 +31,7 @@ function picked(list: FileList | null | undefined) {
     <Input
       :id="id"
       type="file"
-      class="hidden"
+      class="sr-only"
       :accept="accept"
       :multiple="multiple"
       @change="picked(($event.target as HTMLInputElement).files)"

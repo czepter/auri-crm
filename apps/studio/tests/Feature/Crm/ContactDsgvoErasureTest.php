@@ -7,6 +7,8 @@ use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Task;
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Enums\InboundMessageState;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
@@ -20,6 +22,7 @@ use App\Gallery\Models\GalleryVersion;
 use App\Media\Models\Asset;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Payments\Actions\ImportInvoice;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
@@ -275,4 +278,35 @@ it('deletes uploaded form files from the disk', function () {
 
     Storage::disk('s3')->assertMissing('form-files/x.pdf');
     expect(FormInstanceFile::query()->exists())->toBeFalse();
+});
+
+it('deletes the uploaded documents of a contact with their files', function () {
+    $contact = Contact::factory()->create();
+    $mine = collect([LegacyDocumentType::Contract, LegacyDocumentType::Other])->map(fn ($type) => LegacyDocument::factory()->create([
+        'type' => $type, 'contact_id' => $contact->id, 'note' => 'Zahlt immer spät', 'file_name' => 'Müller.pdf', 'file_path' => "legacy-documents/t/mine-{$type->value}.pdf",
+    ]));
+    $other = LegacyDocument::factory()->create(['contact_id' => Contact::factory()->create()->id, 'file_path' => 'legacy-documents/t/other.pdf']);
+    foreach ($mine->push($other) as $document) {
+        Storage::disk('s3')->put($document->file_path, 'x');
+    }
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect(LegacyDocument::pluck('id')->all())->toBe([$other->id]);
+    expect(Storage::disk('s3')->allFiles())->toBe([$other->file_path]);
+});
+
+it('keeps the original of an imported invoice and drops the name it carries', function () {
+    $contact = Contact::factory()->create();
+    $invoice = app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        null,
+        legacyPdf('Müller Rechnung.pdf'),
+    );
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect($invoice->fresh()->file_name)->toBe('dokument.pdf');
+    Storage::disk('s3')->assertExists($invoice->file_path);
 });

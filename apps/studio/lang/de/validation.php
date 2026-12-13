@@ -102,10 +102,13 @@ return [
         'date' => 'Haupttermin',
         'datum' => 'Datum',
         'email' => 'E-Mail',
+        'file' => 'Datei',
         'inquiry_text' => 'Anfragetext',
+        'issued_on' => 'Belegdatum',
         'name' => 'Name',
         'notification_body' => 'Text',
         'notification_subject' => 'Betreff',
+        'number' => 'Belegnummer',
         'partner_name' => 'Partner/in',
         'password' => 'Passwort',
         'phone' => 'Telefon',
@@ -118,7 +121,9 @@ return [
         'reason' => 'Grund',
         'source' => 'Quelle',
         'stage' => 'Status',
+        'total' => 'Gesamtbetrag',
         'type' => 'Typ',
+        'vat_rate' => 'Steuersatz',
     ],
 
 ];

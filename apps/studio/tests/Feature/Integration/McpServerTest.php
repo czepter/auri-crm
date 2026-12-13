@@ -15,6 +15,7 @@ use App\Crm\Models\ProjectField;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
 use App\Crm\Notifications\Studio\InquiryReceived;
+use App\Documents\Models\LegacyDocument;
 use App\Enums\Capability;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
@@ -22,6 +23,7 @@ use App\Integration\Mcp\ApiTool;
 use App\Integration\Mcp\CrmServer;
 use App\Integration\Models\ApiToken;
 use App\Models\User;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Models\Quote;
@@ -421,4 +423,49 @@ it('updates a task through the update_task tool', function () {
     CrmServer::tool(mcpTool('update_task'), ['task' => $task->public_id, 'due_on' => null])->assertOk();
 
     expect($task->fresh())->title->toBe('Alt')->due_on->toBeNull();
+});
+
+it('files a document over MCP, takes its file at the signed url and lists it', function () {
+    Storage::fake('s3');
+    mcpBearer(Capability::ManageContracts);
+    $contact = Contact::factory()->create();
+
+    CrmServer::tool(mcpTool('create_document'), [
+        'type' => 'contract', 'number' => 'V-2019-1', 'issued_on' => '2019-06-21', 'amount' => 185000, 'contact_id' => $contact->public_id,
+    ])->assertOk()->assertSee(config('services.api.url').'/api/documents/');
+
+    $document = LegacyDocument::sole();
+
+    CrmServer::tool(mcpTool('create_document_upload_link'), ['document' => $document->public_id])
+        ->assertOk()->assertSee(config('services.api.url').'/api/documents/'.$document->public_id.'/upload');
+    CrmServer::tool(mcpTool('list_documents'), ['type' => 'contract'])->assertOk()->assertSee('V-2019-1');
+    CrmServer::tool(mcpTool('delete_document'), ['document' => $document->public_id])->assertOk()->assertSee('Deleted document');
+
+    expect(LegacyDocument::count())->toBe(0);
+});
+
+it('imports an invoice over MCP, links an upload, updates and deletes it', function () {
+    Storage::fake('s3');
+    mcpBearer(Capability::ManageContracts);
+    $contact = Contact::factory()->create();
+    $figures = ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119000, 'vat_rate' => 1900, 'contact_id' => $contact->public_id];
+
+    CrmServer::tool(mcpTool('import_invoice'), [...$figures, 'paid_on' => '2019-07-02'])
+        ->assertOk()->assertSee(config('services.api.url').'/api/invoices/')->assertSee('"created":true');
+
+    $invoice = Invoice::sole();
+
+    CrmServer::tool(mcpTool('create_invoice_upload_link'), ['invoice' => $invoice->public_id])
+        ->assertOk()->assertSee('/api/invoices/'.$invoice->public_id.'/upload');
+    CrmServer::tool(mcpTool('update_imported_invoice'), ['invoice' => $invoice->public_id, ...$figures, 'total' => 59500])->assertOk();
+    CrmServer::tool(mcpTool('list_invoices'))->assertOk()->assertSee('imported');
+    CrmServer::tool(mcpTool('delete_imported_invoice'), ['invoice' => $invoice->public_id])->assertOk()->assertSee('Deleted imported invoice');
+
+    expect(Invoice::count())->toBe(0);
+});
+
+it('refuses the document tools to a token without the contracts scope', function () {
+    mcpBearer(Capability::ManageQuotes);
+
+    CrmServer::tool(mcpTool('list_documents'))->assertSee('403');
 });

@@ -30,6 +30,7 @@ class MergeContacts
         'form_instance_files.contact_id',
         'invoices.contact_id',
         'invoice_drafts.contact_id',
+        'legacy_documents.contact_id',
         'contract_signatures.contact_id',
         'dsgvo_requests.contact_id',
     ];

@@ -2,12 +2,14 @@
 
 use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
+use App\Documents\Models\LegacyDocument;
 use App\Enums\Capability;
 use App\Integration\Models\ApiToken;
 use App\Integration\Models\IdempotencyKey;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
@@ -171,4 +173,21 @@ it('closes a lead again after the same-key claim from an earlier close has expir
         ->assertOk();
 
     expect($lead->fresh()->isLost())->toBeTrue();
+});
+
+it('tells two different multipart files under one key apart and replays the same one', function () {
+    Storage::fake('s3');
+    $token = ApiToken::factory()->withScopes(Capability::ManageContracts)->create();
+    $contact = Contact::factory()->create();
+    $post = fn ($file) => $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
+        ->withHeader('Idempotency-Key', 'multipart')
+        ->post('/api/documents', [
+            'type' => 'other', 'issued_on' => '2019-06-21', 'contact_id' => $contact->public_id, 'file' => $file,
+        ], ['Accept' => 'application/json']);
+
+    $first = $post(legacyPdf())->assertCreated();
+    $post(legacyPdf('copy.pdf'))->assertCreated()->assertExactJson($first->json());
+    $post(legacyPdf('b.pdf', 'b'))->assertStatus(422);
+
+    expect(LegacyDocument::count())->toBe(1);
 });

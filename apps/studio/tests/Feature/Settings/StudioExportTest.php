@@ -1,5 +1,7 @@
 <?php
 
+use App\Crm\Models\Contact;
+use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Enums\StaffRole;
@@ -9,6 +11,7 @@ use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\Asset;
 use App\Models\AuditLog;
 use App\Notifications\Models\InAppNotification;
+use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueCreditNote;
 use App\Privacy\Actions\PackStudioExport;
 use App\Privacy\Actions\RequestStudioExport;
@@ -77,6 +80,13 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft]);
     $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->once()->andReturn('%PDF-quote');
 
+    $archived = [
+        LegacyDocument::factory()->create(['number' => 'V-2019-1', 'file_path' => 'legacy-documents/x/a.pdf']),
+        LegacyDocument::factory()->create(['number' => 'V-2019-1', 'file_path' => 'legacy-documents/x/b.pdf']),
+    ];
+    Storage::disk('s3')->put('legacy-documents/x/a.pdf', '%PDF-a');
+    Storage::disk('s3')->put('legacy-documents/x/b.pdf', '%PDF-b');
+
     $thread = Thread::factory()->for($project, 'case')->create(['subject' => 'Frage zum Ablauf']);
     $message = Message::factory()->for($thread)->create(['body' => 'Wann ist der Termin?']);
 
@@ -89,6 +99,7 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     expect($names)->toBe([
         'angebote/'.now()->year.'/angebot-AN-2026-7.pdf',
         'angebote/angebote.csv',
+        'dokumente/dokumente.csv',
         'gutschriften/'.$note->issued_at->year.'/gutschrift-'.$note->number.'.pdf',
         'gutschriften/gutschriften.csv',
         'kontakte.csv',
@@ -96,8 +107,12 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
         'projekte.csv',
         "rechnungen/{$year}/rechnung-{$invoice->number}.pdf",
         'rechnungen/rechnungen.csv',
+        ...collect($archived)->map(fn ($document) => "vertraege/2019/vertrag-V-2019-1-{$document->public_id}.pdf")->sort()->values()->all(),
+        'vertraege/vertraege.csv',
     ])
         ->and($zip->getFromName("rechnungen/{$year}/rechnung-{$invoice->number}.pdf"))->toBe('%PDF-invoice')
+        ->and($zip->getFromName("vertraege/2019/vertrag-V-2019-1-{$archived[1]->public_id}.pdf"))->toBe('%PDF-b')
+        ->and($zip->getFromName('vertraege/vertraege.csv'))->toContain('V-2019-1;21.06.2019;1850,00')
         ->and($zip->getFromName('kontakte.csv'))->toContain($project->contacts()->first()->name)
         ->and($zip->getFromName('projekte.csv'))->toContain($project->name)
         ->and($zip->getFromName('angebote/angebote.csv'))->toContain('AN-2026-7;')->toContain('1190,00');
@@ -118,6 +133,22 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
         ->and($export->path)->toBe("exports/{$export->tenant_id}/{$export->public_id}.zip")
         ->and($export->expires_at->isFuture())->toBeTrue()
         ->and(InAppNotification::query()->where('type', StudioExportReady::class)->where('notifiable_id', $owner->id)->sole()->data['url'])->toBe('/einstellungen/export');
+});
+
+it('packs the original of an imported invoice beside an own number and defuses formula cells', function () {
+    $owner = staffMember(StaffRole::Admin);
+    $import = app(ImportInvoice::class)(
+        ['number' => '=1+1', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        Contact::factory()->create(),
+        null,
+        legacyPdf(),
+    );
+
+    $export = app(RequestStudioExport::class)(StudioExportKind::Daten, null, $owner);
+    $zip = openedExport(packedExport($export));
+
+    expect($zip->getFromName("rechnungen/2019/rechnung--1-1-{$import->public_id}.pdf"))->not->toBeFalse()
+        ->and($zip->getFromName('rechnungen/rechnungen.csv'))->toContain("'=1+1;21.06.2019;1190,00");
 });
 
 it('packs the originals of one gallery with their numbers', function () {

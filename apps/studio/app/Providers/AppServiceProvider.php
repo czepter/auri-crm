@@ -58,14 +58,17 @@ use App\Support\PersonalAccessToken;
 use App\Support\Surface;
 use Aws\S3\S3Client;
 use Dedoc\Scramble\Scramble;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Console\ServeCommand;
+use Illuminate\Http\Request;
 use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -126,6 +129,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // By address, not by `throttle:10,1`: that keys on the bearer's
+        // principal, and an ApiToken is no Authenticatable.
+        RateLimiter::for('legacy-document-uploads', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
+
         // #324: the e2e suite pins the clock for the seeder and every server,
         // or seeded dates and pixel baselines age by a day each night.
         if (config('app.e2e_now') !== null && ! $this->app->isProduction()) {

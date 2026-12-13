@@ -19,6 +19,8 @@ const rechnung = (
     viewedOn: null,
     views: [],
     hasDocument: true,
+    imported: false,
+    fileName: null,
     openInstallments: [],
     creditNotes: [],
     ...row,

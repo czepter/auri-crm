@@ -9,7 +9,9 @@ use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
+use App\Payments\Actions\ImportInvoice;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Reporting\Enums\ReportPeriod;
@@ -436,4 +438,66 @@ it('averages each project type against its own bookings', function () {
     expect($rows['wedding']['average'])->toBe(400_000)
         ->and($rows['portrait']['average'])->toBe(60_000)
         ->and($rows->keys()->first())->toBe('wedding');
+});
+
+// --- Imported invoices ---------------------------------------------------
+
+/** @param  array<string, mixed>  $override */
+function importedOn(array $override = [], ?ClientCase $project = null, ?Contact $contact = null): Invoice
+{
+    return app(ImportInvoice::class)(
+        ['number' => 'A-'.fake()->unique()->numerify('####'), 'issued_on' => now()->subMonth()->toDateString(), 'total' => 119_000, 'vat_rate' => 1900, ...$override],
+        $contact ?? Contact::factory()->create(),
+        $project,
+        null,
+    );
+}
+
+it('adds imports to the revenue by issue date and to the contact, without a booked project', function () {
+    $contact = Contact::factory()->create(['name' => 'Katrin Brandt']);
+    importedOn(['paid_on' => now()->subWeeks(2)->toDateString()], null, $contact);
+    importedOn(['issued_on' => now()->subYears(3)->toDateString()], null, $contact);
+
+    $window = RevenueReport::forWindow(now()->subMonths(6), now());
+    $rows = RevenueReport::perContact(now()->subMonths(6), now());
+
+    expect($window)->toBe(['projects' => 0, 'revenue' => 119_000, 'averagePerProject' => null])
+        ->and($rows)->toBe([['id' => $contact->id, 'name' => 'Katrin Brandt', 'projects' => 0, 'revenue' => 119_000]]);
+});
+
+it('leaves out a cancelled import and an import on a project with a payment plan', function () {
+    $planned = ClientCase::factory()->create();
+    PaymentPlan::factory()->for($planned, 'case')->create(['total' => 50_000]);
+    importedOn([], $planned);
+    importedOn(['cancelled_on' => now()->subWeek()->toDateString()]);
+
+    expect(RevenueReport::forWindow(now()->subMonths(6), now())['revenue'])->toBe(0);
+});
+
+it('narrows imports to the projects of the chosen type', function () {
+    importedOn([], ClientCase::factory()->create(['type' => ProjectType::Wedding]));
+    importedOn();
+
+    expect(RevenueReport::forWindow(now()->subMonths(6), now())['revenue'])->toBe(238_000)
+        ->and(RevenueReport::forWindow(now()->subMonths(6), now(), ProjectType::Wedding)['revenue'])->toBe(119_000)
+        ->and(RevenueReport::forWindow(now()->subMonths(6), now(), ProjectType::Portrait)['revenue'])->toBe(0);
+});
+
+it('forecasts the open rest of an import by its due date and ignores a cancelled one', function () {
+    importedOn(['due_on' => now()->subMonths(2)->toDateString()]);
+    importedOn(['due_on' => now()->addMonth()->toDateString(), 'payments' => [['amount' => 19_000, 'paid_on' => now()->toDateString()]]]);
+    importedOn(['cancelled_on' => now()->subMonth()->toDateString(), 'due_on' => now()->subMonths(2)->toDateString()]);
+
+    $forecast = CashFlowForecast::build();
+
+    expect($forecast['overdue'])->toBe(119_000)
+        ->and($forecast['months'][1]['due'])->toBe(100_000)
+        ->and($forecast['months'][0]['received'])->toBe(19_000);
+});
+
+it('reaches the project of an import for the type filter of the forecast', function () {
+    importedOn(['due_on' => now()->subMonths(2)->toDateString()], ClientCase::factory()->create(['type' => ProjectType::Wedding]));
+
+    expect(CashFlowForecast::build(null, ProjectType::Wedding)['overdue'])->toBe(119_000)
+        ->and(CashFlowForecast::build(null, ProjectType::Portrait)['overdue'])->toBe(0);
 });

@@ -31,7 +31,9 @@ use App\Integration\Http\Controllers\InboxController;
 use App\Integration\Http\Controllers\InternalNoteController;
 use App\Integration\Http\Controllers\InvoiceController;
 use App\Integration\Http\Controllers\InvoiceDraftController;
+use App\Integration\Http\Controllers\InvoiceImportController;
 use App\Integration\Http\Controllers\LeadController;
+use App\Integration\Http\Controllers\LegacyDocumentController;
 use App\Integration\Http\Controllers\LegalTextController;
 use App\Integration\Http\Controllers\MessageController;
 use App\Integration\Http\Controllers\PackageController;
@@ -501,6 +503,7 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 
 Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value])->group(function () {
     Route::get('/invoices', [InvoiceController::class, 'index'])->name('api.invoices.index');
     Route::get('/invoices/{invoice:public_id}', [InvoiceController::class, 'show'])->name('api.invoices.show');
+    Route::post('/invoices/{invoice:public_id}/upload-link', [InvoiceImportController::class, 'uploadLink'])->name('api.invoices.upload-link');
     Route::get('/invoice-drafts', [InvoiceDraftController::class, 'index'])->name('api.invoice-drafts.index');
     Route::get('/invoice-drafts/{draft:public_id}', [InvoiceDraftController::class, 'show'])->name('api.invoice-drafts.show');
     Route::get('/credit-notes', [CreditNoteController::class, 'index'])->name('api.credit-notes.index');
@@ -509,6 +512,10 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value])
 
 Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 'idempotent'])->group(function () {
     Route::post('/invoices', [InvoiceController::class, 'store'])->name('api.invoices.store');
+    Route::post('/invoices/import', [InvoiceImportController::class, 'store'])->name('api.invoices.import.store');
+    Route::put('/invoices/{invoice:public_id}/import', [InvoiceImportController::class, 'update'])->name('api.invoices.import.update');
+    Route::delete('/invoices/{invoice:public_id}/import', [InvoiceImportController::class, 'destroy'])->name('api.invoices.import.destroy');
+    Route::post('/invoices/{invoice:public_id}/file', [InvoiceImportController::class, 'storeFile'])->name('api.invoices.file.store');
     Route::post('/invoice-drafts', [InvoiceDraftController::class, 'store'])->name('api.invoice-drafts.store');
     Route::put('/invoice-drafts/{draft:public_id}', [InvoiceDraftController::class, 'update'])->name('api.invoice-drafts.update');
     Route::delete('/invoice-drafts/{draft:public_id}', [InvoiceDraftController::class, 'destroy'])->name('api.invoice-drafts.destroy');
@@ -517,6 +524,31 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 
     Route::put('/invoices/{invoice:public_id}/credit-note-draft', [CreditNoteController::class, 'saveDraft'])->name('api.invoices.credit-note-draft.save');
     Route::delete('/invoices/{invoice:public_id}/credit-note-draft', [CreditNoteController::class, 'destroyDraft'])->name('api.invoices.credit-note-draft.destroy');
 });
+
+// Uploaded documents: what the previous system issued, filed for lookup. The
+// upload link and the signed upload take no `idempotent`: a replay would hand
+// back an expired URL, and the upload is single-use by its own lock.
+Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value])->group(function () {
+    Route::get('/documents', [LegacyDocumentController::class, 'index'])->name('api.legacy-documents.index');
+    Route::get('/documents/{legacyDocument:public_id}', [LegacyDocumentController::class, 'show'])->name('api.legacy-documents.show');
+    Route::post('/documents/{legacyDocument:public_id}/upload-link', [LegacyDocumentController::class, 'uploadLink'])->name('api.legacy-documents.upload-link');
+});
+
+Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 'idempotent'])->group(function () {
+    Route::post('/documents', [LegacyDocumentController::class, 'store'])->name('api.legacy-documents.store');
+    Route::post('/documents/{legacyDocument:public_id}/file', [LegacyDocumentController::class, 'storeFile'])->name('api.legacy-documents.file.store');
+    Route::delete('/documents/{legacyDocument:public_id}', [LegacyDocumentController::class, 'destroy'])->name('api.legacy-documents.destroy');
+});
+
+// The signature is the credential, and it opens one invoice's upload only.
+Route::middleware(['signed:relative', 'throttle:legacy-document-uploads'])
+    ->post('/invoices/{invoice:public_id}/upload', [InvoiceImportController::class, 'upload'])
+    ->name('api.invoice-uploads.store');
+
+// The signature is the credential, and it opens one document's upload only.
+Route::middleware(['signed:relative', 'throttle:legacy-document-uploads'])
+    ->post('/documents/{legacyDocument:public_id}/upload', [LegacyDocumentController::class, 'receive'])
+    ->name('api.legacy-document-uploads.store');
 
 // #405: the token surface over what GalleryIndexController, GalleryRecord
 // Controller, GalleryPublicationController, GalleryPrereleaseController,

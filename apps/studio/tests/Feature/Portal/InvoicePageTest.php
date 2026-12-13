@@ -5,6 +5,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
 use App\Payments\Actions\CancelInvoice;
+use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Enums\CancellationKind;
@@ -184,4 +185,20 @@ it('carries amount and date on the credit notes of a paid invoice', function () 
         ->viewData('page')['props']['invoice']['creditNotes'];
 
     expect($page[0]['amount'])->toBe(20_000)->and($page[0]['hasDocument'])->toBeFalse();
+});
+
+it('serves no imported invoice in the plan, the page or the PDF', function () {
+    [$project, $contact] = portalIssuedInvoice();
+    $import = app(ImportInvoice::class)(
+        ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        $project,
+        null,
+    );
+
+    $plan = $this->actingAs($contact, 'portal')->get("/projekte/{$project->public_id}/zahlungen")->assertOk()->viewData('page')['props']['plan'];
+
+    expect(collect($plan['installments'])->pluck('id')->all())->not->toContain($import->installments->first()->public_id);
+    $this->get("/projekte/{$project->public_id}/zahlungen/{$import->public_id}")->assertNotFound();
+    $this->get("/projekte/{$project->public_id}/zahlungen/{$import->public_id}/pdf")->assertNotFound();
 });
