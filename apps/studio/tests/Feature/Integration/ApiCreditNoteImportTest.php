@@ -158,20 +158,40 @@ it('refuses a token without the scope', function () {
         ->withHeader('Idempotency-Key', 'gs-19')->postJson("/api/invoices/{$invoice->public_id}/credit-notes/import", gsJson())->assertForbidden();
 });
 
-it('keeps a staff token to the projects it may manage on every bound route and lets a machine token through', function () {
+it('keeps a staff token to the projects it can view on every bound credit note route', function () {
     $hidden = ClientCase::factory()->create();
     $invoice = gsInvoice([], $hidden);
     $id = $this->withHeader('Idempotency-Key', 'gs-20')->postJson("/api/invoices/{$invoice->public_id}/credit-notes/import", gsJson())->assertCreated()->json('data.id');
 
     auth()->forgetGuards();
-    $contributor = staffMember(StaffRole::Contributor);
-    $this->withHeader('Authorization', 'Bearer '.$contributor->createToken('t', [Capability::ManageContracts->value])->plainTextToken);
-    Gate::before(fn ($user, $ability, $arguments) => $ability === 'managePaymentPlan' && ($arguments[0] ?? null)?->is($hidden) ? false : null);
+    $admin = staffMember(StaffRole::Admin);
+    $this->withHeader('Authorization', 'Bearer '.$admin->createToken('t', [Capability::ManageContracts->value])->plainTextToken);
+    // Only the token middleware asks for view; the controller asks for managePaymentPlan, which stays allowed here.
+    Gate::before(fn ($user, $ability, $arguments) => match (true) {
+        $ability === 'managePaymentPlan' => true,
+        $ability === 'view' && ($arguments[0] ?? null)?->is($hidden) => false,
+        default => null,
+    });
 
-    $this->withHeader('Idempotency-Key', 'gs-21')->postJson("/api/invoices/{$invoice->public_id}/credit-notes/import", gsJson(['number' => 'B']))->assertForbidden();
     $this->withHeader('Idempotency-Key', 'gs-22')->putJson("/api/credit-notes/{$id}/import", gsJson())->assertForbidden();
     $this->withHeader('Idempotency-Key', 'gs-23')->deleteJson("/api/credit-notes/{$id}/import")->assertForbidden();
     $this->withHeader('Idempotency-Key', 'gs-24')->post("/api/credit-notes/{$id}/file", ['file' => legacyPdf()], ['Accept' => 'application/json'])->assertForbidden();
     $this->postJson("/api/credit-notes/{$id}/upload-link")->assertForbidden();
     expect(CreditNote::count())->toBe(1);
+});
+
+it('withholds the id of a clashing credit note whose invoice the caller may not manage', function () {
+    $hidden = ClientCase::factory()->create();
+    $this->withHeader('Idempotency-Key', 'gs-30')->postJson('/api/invoices/'.gsInvoice([], $hidden)->public_id.'/credit-notes/import', gsJson())->assertCreated();
+    $visible = gsInvoice(['number' => '2019-0200']);
+
+    auth()->forgetGuards();
+    $admin = staffMember(StaffRole::Admin);
+    $this->withHeader('Authorization', 'Bearer '.$admin->createToken('t', [Capability::ManageContracts->value])->plainTextToken);
+    Gate::before(fn ($user, $ability, $arguments) => $ability === 'managePaymentPlan' && ($arguments[0] ?? null)?->is($hidden) ? false : null);
+
+    $response = $this->withHeader('Idempotency-Key', 'gs-31')->postJson("/api/invoices/{$visible->public_id}/credit-notes/import", gsJson(['amount' => 100]))
+        ->assertStatus(409)
+        ->assertJsonPath('message', __('payments.importCreditNoteNumberExists', ['number' => 'GS-2019-007']));
+    expect($response->json())->not->toHaveKey('id');
 });
