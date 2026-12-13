@@ -1197,7 +1197,7 @@ fileName: string | null,
 namespace Enums {
 export type DiscountType = 'percentage' | 'amount';
 export type PricingMode = 'classic' | 'choice';
-export type QuoteLayout = 'classic' | 'minimal' | 'letter' | 'header_band' | 'structured';
+export type QuoteLayout = 'classic' | 'minimal' | 'letter' | 'header_band' | 'structured' | 'letterhead';
 export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'superseded' | 'expired';
 }
 }

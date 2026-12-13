@@ -1537,6 +1537,8 @@
     "documentLayoutHeaderBandDesc": "Farbfläche in Akzentfarbe",
     "documentLayoutStructured": "Struktur",
     "documentLayoutStructuredDesc": "Alles in Karten",
+    "documentLayoutLetterhead": "Briefkopf",
+    "documentLayoutLetterheadDesc": "Logo rechts, Fußzeile mit Bankdaten",
     "documentsQuoteLabel": "Angebot",
     "quoteValidityLabel": "Gültigkeit",
     "quoteValidityHint": "Tage ab Erstellung. Nur, wenn das Angebot keine eigene Gültigkeit trägt.",

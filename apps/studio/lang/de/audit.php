@@ -192,6 +192,7 @@ return [
         'letter' => 'Brief',
         'header_band' => 'Kopfband',
         'structured' => 'Strukturiert',
+        'letterhead' => 'Briefkopf',
         'hanken' => 'Hanken',
         'fraunces' => 'Fraunces',
         'cormorant' => 'Cormorant',

@@ -8,7 +8,7 @@
  * Referenz dafuer, nicht die Quelle.
  */
 defineProps<{
-  layout: 'classic' | 'minimal' | 'letter' | 'header_band' | 'structured'
+  layout: 'classic' | 'minimal' | 'letter' | 'header_band' | 'structured' | 'letterhead'
 }>()
 </script>
 
@@ -338,11 +338,87 @@ defineProps<{
         Steuernummer 43/123/45678
       </div>
     </div>
+
+    <!-- Briefkopf -->
+    <div v-else-if="layout === 'letterhead'" class="l-a4">
+      <div class="l-logo">Atelier Nordlicht</div>
+      <div class="l-from">Atelier Nordlicht, Christian Zepter, Bei den Mühren 7 - 20457 Hamburg</div>
+
+      <div class="l-head">
+        <div class="l-to">
+          <strong>Muster GmbH</strong><br>Musterstraße 1<br>12345 Musterstadt
+        </div>
+        <div class="l-info">
+          <div class="l-title">ANGEBOT</div>
+          <div class="l-meta"><span class="k">Angebotsnummer</span><span class="v">2026-014</span></div>
+          <div class="l-meta"><span class="k">Angebotsdatum</span><span class="v">12.09.2026</span></div>
+          <div class="l-meta"><span class="k">Gültig bis</span><span class="v">26.09.2026</span></div>
+        </div>
+      </div>
+
+      <table class="l-table">
+        <thead>
+          <tr><th>#</th><th>Artikel</th><th class="num">Menge</th><th class="num">Preis</th><th class="num">Summe</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td>
+              Fotoreportage
+              <div class="l-desc">Begleitung von 2 Terminen, Bereitstellung in 2 Online-Galerien</div>
+            </td>
+            <td class="num">2</td>
+            <td class="num">250,00&nbsp;€</td>
+            <td class="num">500,00&nbsp;€</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table class="l-summary">
+        <tr><td>Zwischensumme</td><td>500,00&nbsp;€</td></tr>
+        <tr><td>USt. 19&nbsp;%</td><td>95,00&nbsp;€</td></tr>
+        <tr class="l-total"><td>Gesamtbetrag</td><td>595,00&nbsp;€</td></tr>
+      </table>
+
+      <div class="l-footer">
+        <div><strong>Atelier Nordlicht, Christian Zepter</strong><br>Bei den Mühren 7<br>20457 Hamburg</div>
+        <div><strong>Webseite:</strong> atelier-nordlicht.de<br><strong>Steuernummer:</strong> 43/123/45678</div>
+        <div><strong>Kontoinhaber:</strong> Christian Zepter<br><strong>IBAN:</strong> DE02 1203 0000 0020 2051<br><strong>BIC:</strong> BYLADEM1001</div>
+      </div>
+    </div>
   </div>
 </template>
 
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500&display=swap');
+
+/* Briefkopf */
+.l-a4 {
+  width: 794px; height: 1123px; background: #FFFFFF; color: #191919;
+  font-family: 'Hanken Grotesk', 'Helvetica Neue', Arial, sans-serif;
+  font-size:12px; line-height:16px; box-sizing: border-box;
+  padding: 48px 48px 32px;
+  display: flex; flex-direction: column;
+}
+.l-logo { align-self: flex-end; font-size: 24px; line-height: 32px; font-weight: 600; }
+.l-from { margin-top: 48px; font-size: 12px; color: #6B6B6B; }
+.l-head { display: flex; justify-content: space-between; margin-top: 8px; }
+.l-info { width: 288px; }
+.l-title { font-weight: 600; margin-bottom: 8px; }
+.l-meta { display: flex; justify-content: space-between; padding: 4px 0; }
+.l-meta .k { color: #6B6B6B; }
+.l-table { width: 100%; border-collapse: collapse; margin-top: 48px; }
+.l-table th { text-align: left; font-weight: 600; padding: 8px; border-bottom: 1px solid #E9E9E7; }
+.l-table th.num, .l-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.l-table td { padding: 8px; vertical-align: top; }
+.l-table tbody tr:last-child td { border-bottom: 1px solid #E9E9E7; }
+.l-desc { margin-top: 4px; }
+.l-summary { width: 288px; margin: 24px 0 0 auto; border-collapse: collapse; }
+.l-summary td { padding: 4px 8px; }
+.l-summary td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.l-summary .l-total td { border: 1px solid #E9E9E7; border-left: 0; border-right: 0; font-weight: 600; padding: 8px; }
+.l-footer { margin-top: auto; display: flex; gap: 16px; }
+.l-footer > div { flex: 1; }
 </style>
 
 <style scoped>
@@ -491,4 +567,32 @@ defineProps<{
 .b-summary-card td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .b-summary-card .b-total td { border-top: 1px solid #191919; padding-top: 8px; font-weight: 600; font-size: 16px; }
 .b-footer-card { margin-top: auto; font-size: 12px; color: #6B6B6B; text-align: center; }
+
+/* Briefkopf */
+.l-a4 {
+  width: 794px; height: 1123px; background: #FFFFFF; color: #191919;
+  font-family: 'Hanken Grotesk', 'Helvetica Neue', Arial, sans-serif;
+  font-size:12px; line-height:16px; box-sizing: border-box;
+  padding: 48px 48px 32px;
+  display: flex; flex-direction: column;
+}
+.l-logo { align-self: flex-end; font-size: 24px; line-height: 32px; font-weight: 600; }
+.l-from { margin-top: 48px; font-size: 12px; color: #6B6B6B; }
+.l-head { display: flex; justify-content: space-between; margin-top: 8px; }
+.l-info { width: 288px; }
+.l-title { font-weight: 600; margin-bottom: 8px; }
+.l-meta { display: flex; justify-content: space-between; padding: 4px 0; }
+.l-meta .k { color: #6B6B6B; }
+.l-table { width: 100%; border-collapse: collapse; margin-top: 48px; }
+.l-table th { text-align: left; font-weight: 600; padding: 8px; border-bottom: 1px solid #E9E9E7; }
+.l-table th.num, .l-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.l-table td { padding: 8px; vertical-align: top; }
+.l-table tbody tr:last-child td { border-bottom: 1px solid #E9E9E7; }
+.l-desc { margin-top: 4px; }
+.l-summary { width: 288px; margin: 24px 0 0 auto; border-collapse: collapse; }
+.l-summary td { padding: 4px 8px; }
+.l-summary td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.l-summary .l-total td { border: 1px solid #E9E9E7; border-left: 0; border-right: 0; font-weight: 600; padding: 8px; }
+.l-footer { margin-top: auto; display: flex; gap: 16px; }
+.l-footer > div { flex: 1; }
 </style>

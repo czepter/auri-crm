@@ -16,6 +16,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Support\DiscountCalculator;
 use App\Quotes\Support\Layouts\ClassicQuoteLayout;
 use App\Quotes\Support\Layouts\HeaderBandQuoteLayout;
+use App\Quotes\Support\Layouts\LetterheadQuoteLayout;
 use App\Quotes\Support\Layouts\LetterQuoteLayout;
 use App\Quotes\Support\Layouts\MinimalQuoteLayout;
 use App\Quotes\Support\Layouts\QuoteLayoutRenderer;
@@ -102,6 +103,7 @@ class RenderQuotePdf
             QuoteLayout::Letter => new LetterQuoteLayout,
             QuoteLayout::HeaderBand => new HeaderBandQuoteLayout,
             QuoteLayout::Structured => new StructuredQuoteLayout,
+            QuoteLayout::Letterhead => new LetterheadQuoteLayout,
         };
     }
 

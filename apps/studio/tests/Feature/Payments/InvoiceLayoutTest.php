@@ -60,6 +60,7 @@ it('prints the number, the gross and the § 19 note in every layout under the sm
     'letter' => QuoteLayout::Letter,
     'header band' => QuoteLayout::HeaderBand,
     'structured' => QuoteLayout::Structured,
+    'letterhead' => QuoteLayout::Letterhead,
 ]);
 
 it('prints the Netto → Umsatzsteuer → Gesamtbetrag chain in every layout at the standard rate', function (QuoteLayout $layout) {
@@ -82,6 +83,7 @@ it('prints the Netto → Umsatzsteuer → Gesamtbetrag chain in every layout at 
     'letter' => QuoteLayout::Letter,
     'header band' => QuoteLayout::HeaderBand,
     'structured' => QuoteLayout::Structured,
+    'letterhead' => QuoteLayout::Letterhead,
 ]);
 
 it('reads the layout from the same setting the quote reads', function () {
@@ -102,7 +104,34 @@ it('carries the Verzugshinweis once, in every layout', function (QuoteLayout $la
     'letter' => QuoteLayout::Letter,
     'header band' => QuoteLayout::HeaderBand,
     'structured' => QuoteLayout::Structured,
+    'letterhead' => QuoteLayout::Letterhead,
 ]);
+
+it('prints the footer data once and the item description under the title in the letterhead layout', function () {
+    foreach ([
+        'legal_name' => 'Atelier Nordlicht', 'street' => 'Bei den Mühren 7', 'postcode' => '20457', 'city' => 'Hamburg',
+        'website' => 'atelier-nordlicht.de', 'vat_id' => 'DE123456789', 'bank_account_holder' => 'Atelier Nordlicht',
+        'bank_iban' => 'DE02120300000000202051', 'bank_bic' => 'BYLADEM1001',
+    ] as $key => $value) {
+        app(UpdateStudioSetting::class)($key, $value, null);
+    }
+
+    $invoice = layoutInvoice();
+    $invoice->items()->create(['title' => 'Reservierungsgebühr', 'description' => 'Begleitung ca. 2-3h', 'quantity' => 1, 'unit_price' => 63025, 'vat_rate' => 1900]);
+
+    $html = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh(), QuoteLayout::Letterhead);
+
+    expect($html)->toContain('<strong>Webseite:</strong> atelier-nordlicht.de')
+        ->and($html)->toContain('<strong>Steuernummer:</strong> 22/123/45678')
+        ->and($html)->toContain('<strong>USt-IdNr.:</strong> DE123456789')
+        ->and($html)->toContain('<strong>IBAN:</strong> DE02120300000000202051')
+        ->and($html)->toContain('<strong>BIC:</strong> BYLADEM1001')
+        ->and(substr_count($html, 'DE02120300000000202051'))->toBe(1)
+        ->and(substr_count($html, '22/123/45678'))->toBe(1)
+        ->and($html)->toContain('Bei den Mühren 7 - 20457 Hamburg')
+        ->and($html)->toContain('Reservierungsgebühr<div class="dlh-desc">Begleitung ca. 2-3h</div>')
+        ->and($html)->toContain('Verwendungszweck '.$invoice->number);
+});
 
 it('carries the bank details and the Verwendungszweck without a template block', function () {
     app(UpdateStudioSetting::class)('bank_account_holder', 'Atelier Nordlicht', null);

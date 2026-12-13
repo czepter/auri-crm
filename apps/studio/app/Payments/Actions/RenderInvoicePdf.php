@@ -14,6 +14,7 @@ use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\Layouts\ClassicInvoiceLayout;
 use App\Payments\Support\Layouts\HeaderBandInvoiceLayout;
 use App\Payments\Support\Layouts\InvoiceLayoutRenderer;
+use App\Payments\Support\Layouts\LetterheadInvoiceLayout;
 use App\Payments\Support\Layouts\LetterInvoiceLayout;
 use App\Payments\Support\Layouts\MinimalInvoiceLayout;
 use App\Payments\Support\Layouts\StructuredInvoiceLayout;
@@ -88,7 +89,7 @@ class RenderInvoicePdf
         return $this->renderer->wrap($type, $body, trim($document->title.' '.$number));
     }
 
-    /** The same five as the quote, read from the same setting — see QuoteLayout. */
+    /** The same six as the quote, read from the same setting — see QuoteLayout. */
     private function layoutRenderer(?QuoteLayout $override = null): InvoiceLayoutRenderer
     {
         $layout = $override ?? QuoteLayout::tryFrom(StudioSettings::current()->document_layout) ?? QuoteLayout::Classic;
@@ -99,6 +100,7 @@ class RenderInvoicePdf
             QuoteLayout::Letter => new LetterInvoiceLayout,
             QuoteLayout::HeaderBand => new HeaderBandInvoiceLayout,
             QuoteLayout::Structured => new StructuredInvoiceLayout,
+            QuoteLayout::Letterhead => new LetterheadInvoiceLayout,
         };
     }
 }
