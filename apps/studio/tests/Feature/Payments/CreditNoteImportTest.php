@@ -2,6 +2,7 @@
 
 use App\Automation\Models\AutomationRun;
 use App\Crm\Models\Contact;
+use App\Documents\Actions\AttachOriginalFile;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use App\Payments\Actions\DeleteImportedCreditNote;
@@ -231,8 +232,13 @@ it('does not move the date floor or the number of the next own credit note', fun
     })();
     expect($floor())->toBeNull();
 
+    DB::beginTransaction();
+    $next = ownCreditNote($invoice)->number;
+    DB::rollBack();
+    importCreditNote($invoice, ['number' => $next, 'issued_on' => now()->toDateString()]);
+
     $own = ownCreditNote($invoice);
-    expect($own->number)->not->toBe('2026-GS-1')->and(CreditNote::own()->count())->toBe(1);
+    expect($own->number)->toBe($next)->and(CreditNote::own()->count())->toBe(1)->and(CreditNote::imported()->count())->toBe(2);
 });
 
 it('refuses an own credit note with 0 left when imports exceed what was paid', function () {
@@ -269,11 +275,17 @@ it('deletes an import with its imported credit notes and their files, and refuse
     expect(fn () => app(DeleteImportedInvoice::class)($kept))->toThrow(ValidationException::class);
     expect(Invoice::count())->toBe(2)->and(CreditNote::count())->toBe(2);
 
+    $later = importCreditNote($invoice, ['number' => 'GS-LATE']);
+    app(AttachOriginalFile::class)($later, legacyPdf('later.pdf', 'z'));
+    $later->refresh();
+    Storage::disk('s3')->assertExists($later->file_path);
+
     app(DeleteImportedInvoice::class)($invoice);
 
     expect(Invoice::count())->toBe(1)->and(CreditNote::count())->toBe(1);
     Storage::disk('s3')->assertMissing($note->file_path);
-    expect(AuditLog::where('event', 'payments.credit_note.import_deleted')->count())->toBe(1);
+    Storage::disk('s3')->assertMissing($later->file_path);
+    expect(AuditLog::where('event', 'payments.credit_note.import_deleted')->count())->toBe(2);
 });
 
 it('lists imported credit notes in the row data of the invoice page', function () {

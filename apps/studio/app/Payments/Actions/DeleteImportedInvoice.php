@@ -29,9 +29,11 @@ class DeleteImportedInvoice
 
             $locked->load('installments');
             $context = ['number' => $locked->number, 'issued_on' => $locked->issued_at->utc()->format('Y-m-d'), 'amount' => $locked->amount()];
-            $paths = array_filter([$locked->file_path, ...$locked->creditNotes()->pluck('file_path')->all()]);
+            // Locked before the paths are read: an upload to one of them either commits first and is collected, or finds the row gone.
+            $notes = $locked->creditNotes()->lockForUpdate()->get();
+            $paths = array_filter([$locked->file_path, ...$notes->pluck('file_path')->all()]);
 
-            foreach ($locked->creditNotes as $note) {
+            foreach ($notes as $note) {
                 $note->delete();
 
                 AuditLogger::record(
