@@ -165,7 +165,7 @@ class EraseContactDsgvo
 
         $this->purgeStorageObjects($project);
 
-        Quote::where('case_id', $project->id)->delete();
+        $this->purgeQuotes($project);
         Thread::where('case_id', $project->id)->delete();
         Gallery::where('case_id', $project->id)->delete();
         $this->purgeFormFiles($project);
@@ -221,7 +221,7 @@ class EraseContactDsgvo
         }
 
         if ($policy->offers) {
-            Quote::where('case_id', $project->id)->delete();
+            $this->purgeQuotes($project);
             $this->purgeFormFiles($project);
             $project->formInstances()->delete();
         }
@@ -232,6 +232,15 @@ class EraseContactDsgvo
         }
 
         $policy->name && $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+    }
+
+    /** An import's original goes with its row. */
+    private function purgeQuotes(ClientCase $project): void
+    {
+        $paths = Quote::where('case_id', $project->id)->whereNotNull('file_path')->pluck('file_path')->all();
+        Quote::where('case_id', $project->id)->delete();
+
+        DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
     }
 
     private function purgeFormFiles(ClientCase $project): void
