@@ -65,6 +65,8 @@ class QuoteController extends Controller
 
     public function update(Request $request, Quote $quote, UpdateQuote $save): JsonResponse
     {
+        abort_if($quote->isImported(), 404);
+
         $validated = $request->validate(UpdateQuote::rules());
 
         if ($quote->status !== QuoteStatus::Draft) {
@@ -80,6 +82,8 @@ class QuoteController extends Controller
 
     public function send(Request $request, Quote $quote, SendQuote $send, MarkQuoteSent $mark): JsonResponse
     {
+        abort_if($quote->isImported(), 404);
+
         $validated = $request->validate(['sent_at' => ['nullable', 'date', 'before_or_equal:now']]);
         $at = $this->date($validated['sent_at'] ?? null);
 
@@ -100,6 +104,8 @@ class QuoteController extends Controller
     /** A yes given by mail or on the phone, recorded by staff for the client. */
     public function accept(Request $request, Quote $quote, AcceptQuote $accept): JsonResponse
     {
+        abort_if($quote->isImported(), 404);
+
         $validated = $request->validate([
             'contact' => ['nullable', 'string'],
             'accepted_at' => ['nullable', 'date', 'before_or_equal:now'],

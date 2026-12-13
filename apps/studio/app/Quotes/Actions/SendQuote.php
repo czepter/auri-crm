@@ -39,6 +39,8 @@ class SendQuote
         ?string $subject = null,
         ?string $message = null,
     ): Quote {
+        abort_if($quote->isImported(), 404);
+
         ($this->mark)($quote, 'mail', $actor, $at);
 
         $this->mail($quote->fresh(), $subject, $message);

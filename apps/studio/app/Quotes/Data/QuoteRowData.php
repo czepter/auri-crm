@@ -23,6 +23,8 @@ class QuoteRowData extends Data
         public ?string $createdAt,
         public ?string $validUntil,
         public ?string $acceptedAt,
+        public bool $imported,
+        public ?string $fileName,
     ) {}
 
     public static function fromModel(Quote $quote): self
@@ -40,6 +42,8 @@ class QuoteRowData extends Data
             createdAt: $quote->created_at?->toIso8601String(),
             validUntil: $quote->valid_until?->toDateString(),
             acceptedAt: $quote->accepted_at?->toIso8601String(),
+            imported: $quote->isImported(),
+            fileName: $quote->file_name,
         );
     }
 }

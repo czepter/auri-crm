@@ -13,6 +13,8 @@ class DeleteQuote
     /** Only a draft: a sent quote may already be in the client's hands. */
     public function __invoke(Quote $quote, ?User $actor = null): void
     {
+        abort_if($quote->isImported(), 404);
+
         if ($quote->status !== QuoteStatus::Draft) {
             throw new DomainException("Quote {$quote->public_id} is {$quote->status->value} and cannot be deleted. Only a draft can.");
         }
