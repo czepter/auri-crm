@@ -10,9 +10,11 @@ use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Support\GotenbergClient;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -185,6 +187,19 @@ it('carries amount and date on the credit notes of a paid invoice', function () 
         ->viewData('page')['props']['invoice']['creditNotes'];
 
     expect($page[0]['amount'])->toBe(20_000)->and($page[0]['hasDocument'])->toBeFalse();
+});
+
+it('renders the invoice PDF on download when none is stored', function () {
+    [$project, $contact, $invoice] = portalIssuedInvoice();
+    Bus::getFacadeRoot()->except(RenderInvoiceJob::class);
+    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->once()->andReturn('%PDF-1.4 fake');
+
+    $this->actingAs($contact, 'portal')
+        ->get("/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}/rechnung")
+        ->assertOk()
+        ->assertHeader('content-type', 'application/pdf');
+
+    Storage::disk('s3')->assertExists($invoice->fresh()->pdf_path);
 });
 
 it('serves no imported invoice in the plan, the page or the PDF', function () {

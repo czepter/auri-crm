@@ -33,7 +33,6 @@ use App\Payments\Data\InvoiceRowData;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
-use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteDraft;
 use App\Payments\Models\Invoice;
@@ -47,6 +46,7 @@ use App\Payments\Screens\ReadInvoiceReminders;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\StoredPdf;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
@@ -59,7 +59,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -538,16 +537,7 @@ class InvoiceController extends Controller
             return OriginalDownload::response($invoice);
         }
 
-        // A PDF written to the container-local disk before eb324978 is gone;
-        // the job re-renders it from the frozen merge data.
-        if ($invoice->pdf_path === null || ! Storage::disk('s3')->exists($invoice->pdf_path)) {
-            RenderInvoiceJob::dispatchSync($invoice);
-            $invoice->refresh();
-        }
-
-        abort_if($invoice->pdf_path === null || ! Storage::disk('s3')->exists($invoice->pdf_path), 404);
-
-        return Storage::disk('s3')->response($invoice->pdf_path, "rechnung-{$invoice->number}.pdf");
+        return StoredPdf::response($invoice, "rechnung-{$invoice->number}.pdf");
     }
 
     /**
@@ -760,9 +750,9 @@ class InvoiceController extends Controller
     {
         self::authorizeProject($invoice->case);
 
-        abort_if($creditNote->invoice_id !== $invoice->id || $creditNote->pdf_path === null, 404);
+        abort_if($creditNote->invoice_id !== $invoice->id, 404);
 
-        return Storage::disk('s3')->response($creditNote->pdf_path, "gutschrift-{$creditNote->number}.pdf");
+        return StoredPdf::response($creditNote, "gutschrift-{$creditNote->number}.pdf");
     }
 
     /**
