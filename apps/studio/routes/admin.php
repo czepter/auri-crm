@@ -72,6 +72,7 @@ use App\Payments\Http\Controllers\PaymentInstallmentController;
 use App\Payments\Http\Controllers\PaymentPlanController;
 use App\Privacy\Http\Controllers\ContactDsgvoController;
 use App\Quotes\Http\Controllers\QuoteController;
+use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Releases\Http\Controllers\ReleaseController;
 use App\Reporting\Http\Controllers\ReportController;
 use App\Settings\Http\Controllers\AuditLogController;
@@ -848,6 +849,12 @@ Route::middleware('audience:staff')->group(function () {
         // Editor, den das Projekt schon hat. Angelegt wird weiter am Projekt.
         Route::get('/shootings/neu', [ShootController::class, 'create'])->name('shoots.wizard');
         Route::get('/angebote/neu', [QuoteController::class, 'create'])->name('quotes.wizard');
+        Route::get('/angebote/hochladen', [QuoteImportController::class, 'create'])->name('quotes.import.create');
+        Route::post('/angebote/hochladen', [QuoteImportController::class, 'store'])->name('quotes.import.store');
+        Route::get('/angebote/{quote}/bearbeiten', [QuoteImportController::class, 'edit'])->name('quotes.import.edit');
+        Route::put('/angebote/{quote}/hochgeladen', [QuoteImportController::class, 'update'])->name('quotes.import.update');
+        Route::delete('/angebote/{quote}/hochgeladen', [QuoteImportController::class, 'destroy'])->name('quotes.import.destroy');
+        Route::post('/angebote/{quote}/datei', [QuoteImportController::class, 'file'])->name('quotes.import.file');
         Route::get('/frageboegen/neu', [FormInstanceController::class, 'create'])->name('form-instances.wizard');
         // /angebote/neu bleibt über /angebote/{quote}, aus demselben Grund
         // wie /galerien/neu über /galerien/{gallery}. The overview's row

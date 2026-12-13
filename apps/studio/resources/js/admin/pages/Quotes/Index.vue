@@ -17,10 +17,11 @@ import { dayWithWeekday } from '@/admin/lib/dates'
 import { quoteTone } from '@/admin/lib/quoteDisplay'
 import Chip from '@/ui/page/Chip.vue'
 import { deleteWithUndo, isHidden } from '@/admin/lib/deferredDelete'
+import { pickOriginalFile } from '@/admin/lib/invoiceFile'
 
 type Row = App.Quotes.Data.QuoteRowData
 
-const props = defineProps<{ quotes: Row[] }>()
+const props = defineProps<{ quotes: Row[]; canUpload: boolean }>()
 
 const { t } = useI18n()
 const remove = (url: string) => deleteWithUndo(url, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') })
@@ -31,6 +32,7 @@ const filter = ref('all')
 const GROUPS: Record<string, string[]> = { drafts: ['draft'], sent: ['sent'], accepted: ['accepted'], closed: ['superseded', 'expired'] }
 const filters = computed(() => ['all', ...Object.keys(GROUPS)].map((value) => ({ value, label: t(`quotesOverview.${value}`) })))
 
+const deleteUrl = (quote: Row) => quote.imported ? `/angebote/${quote.id}/hochgeladen` : `/angebote/${quote.id}?back=list`
 const dateOf = (quote: Row) => quote.sentAt ?? quote.createdAt ?? ''
 const euros = (rows: Row[]) => formatEuros(rows.reduce((sum, row) => sum + row.total, 0))
 
@@ -42,7 +44,7 @@ const shown = computed(() => {
   const needle = query.value.trim().toLocaleLowerCase('de')
 
   return props.quotes
-    .filter((quote) => !isHidden(`/angebote/${quote.id}?back=list`) && (filter.value === 'all' || GROUPS[filter.value].includes(quote.status))
+    .filter((quote) => !isHidden(deleteUrl(quote)) && (filter.value === 'all' || GROUPS[filter.value].includes(quote.status))
       && (!needle || `${quote.projectName} ${quote.contact ?? ''} ${quote.number ?? ''}`.toLocaleLowerCase('de').includes(needle)))
     .sort((a, b) => Number(b.status === 'draft') - Number(a.status === 'draft') || dateOf(b).localeCompare(dateOf(a)))
 })
@@ -55,7 +57,10 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
         <PageHead :title="$t('quotesOverview.title')">
-          <Button v-if="quotes.length" :as="Link" variant="default" class="ml-auto" href="/angebote/neu">{{ $t('quotesOverview.create') }}</Button>
+          <div v-if="quotes.length" class="ml-auto flex items-center gap-2">
+            <Button v-if="canUpload" :as="Link" variant="outline" href="/angebote/hochladen">{{ $t('quoteImport.title') }}</Button>
+            <Button :as="Link" variant="default" href="/angebote/neu">{{ $t('quotesOverview.create') }}</Button>
+          </div>
         </PageHead>
 
         <template v-if="quotes.length">
@@ -96,7 +101,7 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
             <tbody>
               <TableRow v-for="quote in shown" :key="quote.id">
                 <TableCell tone="name" class="whitespace-nowrap">
-                  <Link :href="`/angebote/${quote.id}`">{{ quote.number ?? '—' }}</Link>
+                  <Link class="block max-w-40 truncate" :href="`/angebote/${quote.id}`" :title="quote.number ?? undefined">{{ quote.number ?? '—' }}</Link>
                 </TableCell>
                 <TableCell>
                   {{ quote.contact }}
@@ -110,13 +115,23 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
                   <div class="flex items-center justify-end gap-2">
                     <Button v-if="quote.status === 'draft'" :as="Link" variant="outline" :href="`/angebote/${quote.id}`">{{ $t('common.edit') }}</Button>
                     <Button v-else :as="Link" variant="outline" :href="`/angebote/${quote.id}`">{{ $t('project.view') }}</Button>
-                    <DropdownMenu>
+                    <DropdownMenu v-if="!quote.imported || canUpload">
                       <DropdownMenuTrigger as-child>
                         <Button variant="ghost" size="icon" type="button" class="hover:bg-sunk-2" :aria-label="$t('project.more')" :title="$t('project.more')">
                           <EllipsisVertical />
                         </Button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
+                      <DropdownMenuContent v-if="quote.imported" align="end">
+                        <DropdownMenuItem v-if="quote.fileName" as-child>
+                          <a :href="`/angebote/${quote.id}/pdf`" target="_blank">{{ $t('uploads.download') }}</a>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem v-else @select="pickOriginalFile(`/angebote/${quote.id}/datei`, $t('uploads.tooLarge'))">{{ $t('uploads.upload') }}</DropdownMenuItem>
+                        <DropdownMenuItem as-child>
+                          <Link :href="`/angebote/${quote.id}/bearbeiten`">{{ $t('common.edit') }}</Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem class="text-destructive" @select="remove(deleteUrl(quote))">{{ $t('common.delete') }}</DropdownMenuItem>
+                      </DropdownMenuContent>
+                      <DropdownMenuContent v-else align="end">
                         <DropdownMenuItem v-if="quote.status === 'draft'" as-child>
                           <Link :href="`/angebote/${quote.id}/senden`">{{ $t('quotes.sendByMail') }}</Link>
                         </DropdownMenuItem>
@@ -129,7 +144,7 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
                         <DropdownMenuItem as-child>
                           <a :href="`/angebote/${quote.id}/pdf`" target="_blank">{{ $t('invoiceDetail.download') }}</a>
                         </DropdownMenuItem>
-                        <DropdownMenuItem v-if="quote.status === 'draft'" class="text-destructive" @select="remove(`/angebote/${quote.id}?back=list`)">{{ $t('common.delete') }}</DropdownMenuItem>
+                        <DropdownMenuItem v-if="quote.status === 'draft'" class="text-destructive" @select="remove(deleteUrl(quote))">{{ $t('common.delete') }}</DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
@@ -140,6 +155,7 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
         </template>
 
         <Empty v-else :text="$t('quotesOverview.empty')">
+          <Button v-if="canUpload" :as="Link" variant="outline" href="/angebote/hochladen">{{ $t('quoteImport.title') }}</Button>
           <Button :as="Link" variant="default" href="/angebote/neu">{{ $t('quotesOverview.create') }}</Button>
         </Empty>
       </div>

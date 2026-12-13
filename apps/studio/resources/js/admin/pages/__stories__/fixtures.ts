@@ -265,6 +265,8 @@ export function quoteOf(
 ): App.Quotes.Data.QuoteData {
     return {
         createdAt: null,
+        imported: false,
+        fileName: null,
         showcaseCount: 0,
         predecessorId: null,
         isAddendum: false,

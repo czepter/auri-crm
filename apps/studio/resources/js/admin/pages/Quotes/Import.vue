@@ -1,0 +1,243 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useForm } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
+import AdminLayout from '@/admin/layouts/AdminLayout.vue'
+import FormShell from '@/ui/page/FormShell.vue'
+import ProjectTypeahead from '@/admin/components/crm/ProjectTypeahead.vue'
+import QuotePositionsCard from '@/admin/components/quote/QuotePositionsCard.vue'
+import { buildPreviewQuote, buildQuotePayload, rowsFromInvoiceItems, type InvoiceItemPayload, type QuoteDraft } from '@/admin/components/quote/quotePayload'
+import { Button } from '@/ui/button'
+import { ChoiceGroup } from '@/ui/choice-group'
+import { DatePicker } from '@/ui/date-picker'
+import { DropArea } from '@/ui/drop-area'
+import { Field } from '@/ui/field'
+import { Input } from '@/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
+import { centsToEuros, eurosToCents, formatDiscount, formatPercent } from '@/lib/money'
+import { MAX_FILE_BYTES } from '@/admin/lib/legacyDocument'
+import { RATES, vatOf } from '@/admin/lib/invoiceImport'
+import { quoteImportPayload, type QuoteImportStatus } from '@/admin/lib/quoteImport'
+
+type Stored = {
+  id: string
+  number: string
+  sentOn: string
+  validUntil: string | null
+  status: QuoteImportStatus
+  acceptedOn: string | null
+  mode: 'total' | 'items'
+  total: number
+  rate: number
+  vat: number
+  discountType: string | null
+  discountValue: number | null
+  items: InvoiceItemPayload[]
+  fileName: string | null
+}
+
+const props = defineProps<{
+  quote: Stored | null
+  project: App.Crm.Data.CaseSuggestionData | null
+}>()
+
+const { t } = useI18n()
+
+const stored = props.quote
+const project = ref(props.project)
+
+const number = ref(stored?.number ?? '')
+const sentOn = ref(stored?.sentOn ?? '')
+const validUntil = ref(stored?.validUntil ?? '')
+const status = ref<QuoteImportStatus>(stored?.status ?? 'accepted')
+const acceptedOn = ref(stored?.acceptedOn ?? '')
+const mode = ref<'total' | 'items'>(stored?.mode ?? 'total')
+const rate = ref(String(stored?.rate ?? 1900))
+const gross = ref(stored && stored.mode === 'total' ? centsToEuros(stored.total) : '')
+const vat = ref(stored && stored.mode === 'total' ? centsToEuros(stored.vat) : '')
+const total = ref(stored && stored.mode === 'items' ? centsToEuros(stored.total) : '')
+const totalTouched = ref(stored?.mode === 'items')
+
+const draft = ref<QuoteDraft>({
+  pricingMode: 'classic',
+  validUntil: '',
+  discount: formatDiscount(stored?.discountType ?? null, stored?.discountValue ?? null),
+  discountHidden: false,
+  intro: '',
+  outro: '',
+  rows: rowsFromInvoiceItems(stored?.mode === 'items' ? stored.items : []),
+  slider: { hourlyRate: '', minHours: null, maxHours: null, imagesPerHour: null, hours: null, stages: [] },
+  recipientContact: null,
+  recipientStreet: null,
+  recipientPostcode: null,
+  recipientCity: null,
+  timeTitle: null,
+  timeDescription: null,
+  timeSortOrder: 0,
+})
+
+const vatSettings = computed(() => ({ mode: 'standard', rate: Number(rate.value), note: null }))
+const computedGross = computed(() => {
+  const quote = buildPreviewQuote(draft.value, vatSettings.value)
+
+  return quote.net + quote.vatAmount
+})
+
+// The VAT follows the gross until someone types into it.
+const vatTouched = ref(stored !== null && stored.mode === 'total' && stored.vat !== vatOf(stored.total, stored.rate))
+watch([gross, rate], () => {
+  const cents = eurosToCents(gross.value)
+
+  if (!vatTouched.value && cents !== null) vat.value = centsToEuros(vatOf(cents, Number(rate.value)))
+})
+watch(computedGross, (value) => {
+  if (!totalTouched.value) total.value = centsToEuros(value)
+}, { immediate: !stored })
+
+const file = ref<File | null>(null)
+const picked = ref<string | null>(stored?.fileName ?? null)
+const form = useForm<{ file: File | null }>({ file: null })
+const errors = computed(() => form.errors as Record<string, string | undefined>)
+
+function pick([chosen]: File[]) {
+  file.value = null
+  picked.value = stored?.fileName ?? null
+  form.clearErrors('file')
+
+  if (chosen.size > MAX_FILE_BYTES) return form.setError('file', t('uploads.tooLarge'))
+
+  file.value = chosen
+  picked.value = chosen.name
+}
+
+const body = computed(() => {
+  const built = buildQuotePayload(draft.value, { canManageCatalog: false })
+
+  return quoteImportPayload({
+    number: number.value,
+    caseId: project.value?.id,
+    sentOn: sentOn.value,
+    validUntil: validUntil.value,
+    status: status.value,
+    acceptedOn: acceptedOn.value,
+    mode: mode.value,
+    gross: gross.value,
+    rate: Number(rate.value),
+    vat: vat.value,
+    items: built.items,
+    discount: { type: built.discount_type, value: built.discount_value },
+    total: total.value,
+  })
+})
+
+const ready = computed(() => number.value !== '' && sentOn.value !== '' && project.value && (stored || file.value))
+
+function submit() {
+  form
+    .transform(() => ({ ...body.value, file: file.value, ...(stored ? { _method: 'put' } : {}) }))
+    .post(stored ? `/angebote/${stored.id}/hochgeladen` : '/angebote/hochladen', { forceFormData: true, preserveScroll: true })
+}
+</script>
+
+<template>
+  <AdminLayout active="angebote">
+    <FormShell :title="stored ? $t('quoteImport.editTitle', { number: stored.number }) : $t('quoteImport.title')">
+      <template #head>
+        <Button class="ml-auto" type="submit" form="quote-import" :disabled="!ready || form.processing" :state="form.processing ? 'loading' : 'idle'">
+          {{ $t(stored ? 'common.save' : 'uploads.submit') }}
+        </Button>
+      </template>
+
+      <form id="quote-import" class="grid content-start gap-8" @submit.prevent="submit">
+        <Field class="min-w-0" :label="$t('uploads.file')" :error="errors.file">
+          <DropArea class="min-w-0" accept=".pdf,.jpg,.jpeg,.png" @files="pick">
+            <span class="min-w-0 truncate text-body">{{ picked ?? $t('common.drop') }}</span>
+          </DropArea>
+        </Field>
+
+        <Field v-slot="{ id }" :label="$t('uploads.project')" :error="errors.case_id">
+          <ProjectTypeahead :id="id" v-model="project" />
+        </Field>
+
+        <div class="grid grid-cols-3 gap-4 max-[640px]:grid-cols-1">
+          <Field v-slot="{ id }" :label="$t('quoteImport.number')" :error="errors.number">
+            <Input :id="id" v-model="number" type="text" maxlength="64" required />
+          </Field>
+          <Field v-slot="{ id }" :label="$t('quoteImport.sentOn')" :error="errors.sent_on">
+            <DatePicker :id="id" v-model="sentOn" required />
+          </Field>
+          <Field v-slot="{ id }" :label="$t('quotes.validUntil')" :error="errors.valid_until">
+            <DatePicker :id="id" v-model="validUntil" />
+          </Field>
+        </div>
+
+        <div class="grid content-start gap-4">
+          <ChoiceGroup
+            v-model="mode"
+            :options="[{ value: 'total', label: $t('invoiceImport.total') }, { value: 'items', label: $t('invoiceImport.items') }]"
+          />
+
+          <div v-if="mode === 'total'" class="grid grid-cols-3 gap-4 max-[640px]:grid-cols-1">
+            <Field v-slot="{ id }" :label="$t('invoiceImport.gross')" :error="errors.total">
+              <InputGroup>
+                <InputGroupInput :id="id" v-model="gross" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" required />
+                <InputGroupAddon align="inline-end">€</InputGroupAddon>
+              </InputGroup>
+            </Field>
+            <Field v-slot="{ id }" :label="$t('invoiceImport.rate')" :error="errors.vat_rate">
+              <Select v-model="rate">
+                <SelectTrigger :id="id"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="option in RATES" :key="option" :value="String(option)">{{ option === 0 ? $t('invoiceImport.noVat') : `${formatPercent(option)} %` }}</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field v-slot="{ id }" :label="$t('invoiceImport.vat')" :error="errors.tax_lines">
+              <InputGroup>
+                <InputGroupInput :id="id" v-model="vat" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" @input="vatTouched = true" />
+                <InputGroupAddon align="inline-end">€</InputGroupAddon>
+              </InputGroup>
+            </Field>
+          </div>
+
+          <template v-else>
+            <Field v-slot="{ id }" class="max-w-60" :label="$t('invoiceImport.rate')" :error="errors.vat_rate">
+              <Select v-model="rate">
+                <SelectTrigger :id="id"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="option in RATES" :key="option" :value="String(option)">{{ option === 0 ? $t('invoiceImport.noVat') : `${formatPercent(option)} %` }}</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field :label="$t('invoiceImport.items')" :error="errors.items">
+              <QuotePositionsCard v-model="draft" invoice mode="classic" quote-id="" :can-manage-catalog="false" :packages="[]" :catalog-items="[]" :vat-settings="vatSettings" />
+            </Field>
+            <Field v-slot="{ id }" class="max-w-60" :label="$t('quoteImport.totalOnQuote')" :error="errors.total">
+              <InputGroup>
+                <InputGroupInput :id="id" v-model="total" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" required @input="totalTouched = true" />
+                <InputGroupAddon align="inline-end">€</InputGroupAddon>
+              </InputGroup>
+            </Field>
+          </template>
+        </div>
+
+        <div class="grid content-start gap-4">
+          <ChoiceGroup
+            v-model="status"
+            :options="[
+              { value: 'accepted', label: $t('quotesOverview.accepted') },
+              { value: 'sent', label: $t('quotesOverview.sent') },
+              { value: 'expired', label: $t('documentState.expired') },
+              { value: 'superseded', label: $t('documentState.superseded') },
+            ]"
+          />
+
+          <Field v-if="status === 'accepted'" v-slot="{ id }" class="max-w-60" :label="$t('quoteImport.acceptedOn')" :error="errors.accepted_on">
+            <DatePicker :id="id" v-model="acceptedOn" />
+          </Field>
+        </div>
+      </form>
+    </FormShell>
+  </AdminLayout>
+</template>

@@ -285,6 +285,8 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
     recipientPostcode: draft.recipientPostcode,
     recipientCity: draft.recipientCity,
     portalUrl: null,
+    imported: false,
+    fileName: null,
   }
 }
 
