@@ -98,6 +98,7 @@ return [
             'registerCourt' => 'Registergericht',
             'representative' => 'Vertretungsberechtigter',
             'website' => 'Studio-Website',
+            'email' => 'Studio-E-Mail',
             'bankHolder' => 'Kontoinhaber',
             'bankIban' => 'IBAN',
             'bankBic' => 'BIC',

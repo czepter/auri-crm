@@ -14,6 +14,7 @@ const DOCUMENT_LAYOUTS = [
   { value: 'letter', labelKey: 'settings.documentLayoutLetter', descKey: 'settings.documentLayoutLetterDesc' },
   { value: 'header_band', labelKey: 'settings.documentLayoutHeaderBand', descKey: 'settings.documentLayoutHeaderBandDesc' },
   { value: 'structured', labelKey: 'settings.documentLayoutStructured', descKey: 'settings.documentLayoutStructuredDesc' },
+  { value: 'letterhead', labelKey: 'settings.documentLayoutLetterhead', descKey: 'settings.documentLayoutLetterheadDesc' },
 ] as const
 
 const form = useForm({

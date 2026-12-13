@@ -39,14 +39,17 @@ trait RendersInvoiceParts
         return $document->vatNote === '' ? '' : '<p>'.e($document->vatNote).'</p>';
     }
 
-    private function payment(InvoiceDocument $document): string
+    /** @param list<string> $omit lines a layout prints elsewhere */
+    private function payment(InvoiceDocument $document, array $omit = []): string
     {
-        if ($document->paymentLines === []) {
+        $lines = array_diff($document->paymentLines, $omit);
+
+        if ($lines === []) {
             return '';
         }
 
         return '<h3>Zahlung</h3><p>'
-            .collect($document->paymentLines)->map(fn (string $line) => e($line))->implode('<br>')
+            .collect($lines)->map(fn (string $line) => e($line))->implode('<br>')
             .'</p>';
     }
 
@@ -97,7 +100,13 @@ trait RendersInvoiceParts
             );
         }
 
-        $rows .= $this->spanningRow($columns, 'Gesamtbetrag der Leistung', $document->totalGross);
+        return $rows.$this->lineTotals($document, $columns);
+    }
+
+    /** The Gesamtbetrag of an Endrechnung's lines, less every Teilentgelt already invoiced. */
+    private function lineTotals(InvoiceDocument $document, int $columns): string
+    {
+        $rows = $this->spanningRow($columns, 'Gesamtbetrag der Leistung', $document->totalGross);
 
         if ($document->deposits === []) {
             return $rows;
@@ -151,7 +160,7 @@ trait RendersInvoiceParts
 
     private function spanningRow(int $columns, string $label, string $amount, string $detail = ''): string
     {
-        $span = $columns >= 4 ? ' colspan="3"' : '';
+        $span = $columns >= 4 ? ' colspan="'.($columns - 1).'"' : '';
         $detail = $detail === '' ? '' : '<br><small>'.e($detail).'</small>';
 
         return '<tr><td'.$span.'>'.e($label).$detail.'</td><td class="doc-num">'.e($amount).'</td></tr>';

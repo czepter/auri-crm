@@ -7,6 +7,7 @@ use App\Crm\Concerns\WritesComposedMail;
 use App\Documents\Support\MailDefaults;
 use App\Payments\Models\CreditNote;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\PdfFilename;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -42,7 +43,7 @@ class CreditNoteSent extends Notification
         $path = $this->creditNote->pdf_path;
 
         if ($path !== null && Storage::disk('s3')->exists($path)) {
-            $message->attachData(Storage::disk('s3')->get($path), "gutschrift-{$this->creditNote->number}.pdf", ['mime' => 'application/pdf']);
+            $message->attachData(Storage::disk('s3')->get($path), PdfFilename::for($this->creditNote), ['mime' => 'application/pdf']);
         }
 
         return $this->appendStudioMailIdentity($message);

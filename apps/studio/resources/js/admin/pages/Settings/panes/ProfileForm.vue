@@ -42,7 +42,7 @@ const emit = defineEmits<{ saved: [] }>()
 const SECTION_FIELDS: Record<Section, string[]> = {
   legal: ['legal_name', 'legal_form', 'representative', 'street', 'postcode', 'city', 'country'],
   tax: ['tax_number', 'vat_id', 'register_number', 'register_court'],
-  brand: ['display_name', 'website', 'logo', 'accent_color', 'font_pair', 'client_register'],
+  brand: ['display_name', 'website', 'email', 'logo', 'accent_color', 'font_pair', 'client_register'],
   bank: ['bank_account_holder', 'bank_iban', 'bank_bic'],
   general: ['timezone'],
 }
@@ -66,6 +66,7 @@ const form = useForm({
   register_court: props.settings.registerCourt ?? '',
   representative: props.settings.representative ?? '',
   website: props.settings.website ?? '',
+  email: props.settings.email ?? '',
   accent_color: props.settings.accentColor ?? '',
   font_pair: props.settings.fontPair ?? 'hanken',
   client_register: props.settings.clientRegister,
@@ -159,6 +160,9 @@ defineExpose({ form, submit, adaptExisting })
               <InputGroupAddon>https://</InputGroupAddon>
               <InputGroupInput id="p-web" v-model="websiteHost" class="w-full min-w-0" type="text" />
             </InputGroup>
+          </Field>
+          <Field :label="$t('settings.email')" id="p-email" :error="form.errors.email">
+            <Input id="p-email" v-model="form.email" class="w-full min-w-0" type="email" />
           </Field>
         </div>
       </div>

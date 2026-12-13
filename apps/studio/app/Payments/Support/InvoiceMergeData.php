@@ -154,13 +154,14 @@ class InvoiceMergeData implements MergeDataProvider
             if ($item->payment_installment_id !== null) {
                 $net = InvoiceFigures::fromGross((int) $item->installment?->amount, $smallBusiness ? 0 : $rate)->net;
 
-                return ['title' => $item->title, 'quantity' => '1', 'unitPrice' => DocumentMergeData::money($net), 'discount' => '', 'total' => DocumentMergeData::money($net), 'vatRate' => $smallBusiness ? '' : VatLines::percent($rate).' %'];
+                return ['title' => $item->title, 'description' => (string) $item->description, 'quantity' => '1', 'unitPrice' => DocumentMergeData::money($net), 'discount' => '', 'total' => DocumentMergeData::money($net), 'vatRate' => $smallBusiness ? '' : VatLines::percent($rate).' %'];
             }
 
             $line = $item->asQuoteItem();
 
             return [
                 'title' => $item->title,
+                'description' => (string) $item->description,
                 'quantity' => (string) $item->quantity,
                 'unitPrice' => DocumentMergeData::money((int) $item->unit_price),
                 'discount' => $line->discount_amount > 0 ? '−'.DocumentMergeData::money((int) $line->discount_amount) : '',
@@ -171,7 +172,7 @@ class InvoiceMergeData implements MergeDataProvider
 
         // § 14 Abs. 4 Nr. 7 UStG: an agreed Minderung is stated, never folded into the prices.
         if ($discount > 0) {
-            $lines[] = ['title' => 'Rabatt', 'quantity' => '', 'unitPrice' => '', 'discount' => '', 'total' => '−'.DocumentMergeData::money($discount), 'vatRate' => ''];
+            $lines[] = ['title' => 'Rabatt', 'description' => '', 'quantity' => '', 'unitPrice' => '', 'discount' => '', 'total' => '−'.DocumentMergeData::money($discount), 'vatRate' => ''];
         }
 
         return [
@@ -225,6 +226,7 @@ class InvoiceMergeData implements MergeDataProvider
         $lines = $quote->items
             ->map(fn (QuoteItem $item) => [
                 'title' => $item->label(),
+                'description' => (string) $item->description,
                 'quantity' => (string) $item->quantity,
                 'unitPrice' => $item->isIncluded() ? '' : DocumentMergeData::money((int) $item->unit_price),
                 'discount' => $item->discount_amount > 0 ? '−'.DocumentMergeData::money((int) $item->discount_amount) : '',
@@ -237,6 +239,7 @@ class InvoiceMergeData implements MergeDataProvider
         if ($quote->discount_amount > 0) {
             $lines[] = [
                 'title' => 'Rabatt',
+                'description' => '',
                 'quantity' => '',
                 'unitPrice' => '',
                 'discount' => '',
@@ -260,6 +263,7 @@ class InvoiceMergeData implements MergeDataProvider
 
         $lines = [[
             'title' => $quote->time_title ?? $hours.' Stunden',
+            'description' => '',
             'quantity' => (string) $hours,
             'unitPrice' => DocumentMergeData::money((int) $quote->hourly_rate),
             'discount' => '',
@@ -268,7 +272,7 @@ class InvoiceMergeData implements MergeDataProvider
         ]];
 
         if ($quote->discount_amount > 0 && ! $quote->discount_hidden) {
-            $lines[] = ['title' => 'Rabatt', 'quantity' => '', 'unitPrice' => '', 'discount' => '', 'total' => '−'.DocumentMergeData::money((int) $quote->discount_amount), 'vatRate' => ''];
+            $lines[] = ['title' => 'Rabatt', 'description' => '', 'quantity' => '', 'unitPrice' => '', 'discount' => '', 'total' => '−'.DocumentMergeData::money((int) $quote->discount_amount), 'vatRate' => ''];
         }
 
         return $lines;

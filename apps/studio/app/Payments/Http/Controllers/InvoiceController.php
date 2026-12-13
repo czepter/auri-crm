@@ -46,6 +46,7 @@ use App\Payments\Screens\ReadInvoiceReminders;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\PdfFilename;
 use App\Payments\Support\StoredPdf;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -539,7 +540,7 @@ class InvoiceController extends Controller
             return OriginalDownload::response($invoice);
         }
 
-        return StoredPdf::response($invoice, "rechnung-{$invoice->number}.pdf");
+        return StoredPdf::response($invoice, PdfFilename::for($invoice));
     }
 
     /**
@@ -758,7 +759,7 @@ class InvoiceController extends Controller
             return OriginalDownload::response($creditNote);
         }
 
-        return StoredPdf::response($creditNote, "gutschrift-{$creditNote->number}.pdf");
+        return StoredPdf::response($creditNote, PdfFilename::for($creditNote));
     }
 
     /**

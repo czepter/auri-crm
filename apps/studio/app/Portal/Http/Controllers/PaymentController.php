@@ -14,6 +14,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\PaymentSettings;
+use App\Payments\Support\PdfFilename;
 use App\Payments\Support\StoredPdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -158,7 +159,7 @@ class PaymentController extends Controller
     {
         [, $row] = $this->find($case, $invoice);
 
-        return StoredPdf::response($row, "rechnung-{$row->number}.pdf");
+        return StoredPdf::response($row, PdfFilename::for($row));
     }
 
     /** #409, scoped exactly as invoice() is — through the project, never by id alone. */
@@ -169,7 +170,7 @@ class PaymentController extends Controller
 
         abort_if($note === null, 404);
 
-        return StoredPdf::response($note, "gutschrift-{$note->number}.pdf");
+        return StoredPdf::response($note, PdfFilename::for($note));
     }
 
     /** @return array{0: ClientCase, 1: Invoice} */

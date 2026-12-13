@@ -82,6 +82,7 @@ class DocumentMergeData
             'registerCourt' => $studio->register_court ?? '',
             'representative' => $studio->representative ?? '',
             'website' => $studio->website ?? '',
+            'email' => $studio->email ?? '',
             'bankHolder' => $studio->bank_account_holder ?? '',
             'bankIban' => $studio->bank_iban ?? '',
             'bankBic' => $studio->bank_bic ?? '',
