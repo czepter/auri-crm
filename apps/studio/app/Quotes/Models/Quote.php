@@ -7,6 +7,7 @@ use App\Concerns\HasHourlyPricing;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Documents\Concerns\HasOriginalFile;
 use App\Documents\Models\DocumentView;
 use App\Media\Concerns\HasShowcaseImages;
 use App\Models\StudioSettings;
@@ -19,6 +20,7 @@ use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
 use Carbon\CarbonInterface;
 use Database\Factories\Quotes\QuoteFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -38,12 +40,17 @@ use RuntimeException;
  * transitions Q-06 and Q-07 make from there: sent -> superseded
  * (App\Quotes\Actions\ReviseQuote's predecessor half) and sent -> accepted
  * (App\Quotes\Actions\AcceptQuote).
+ *
+ * A quote a previous system issued has imported_at set: its VAT is frozen in
+ * tax_lines, its original file in the file columns, and it has no share
+ * token. Nothing the app computes, sends or shows a client derives from it.
  */
 class Quote extends Model
 {
     use BelongsToTenant;
     use HasFactory;
     use HasHourlyPricing;
+    use HasOriginalFile;
     use HasPublicId;
     use HasShowcaseImages;
 
@@ -74,6 +81,8 @@ class Quote extends Model
             'is_addendum' => 'boolean',
             'discount_hidden' => 'boolean',
             'showcase_paths' => 'array',
+            'imported_at' => 'immutable_datetime',
+            'tax_lines' => 'array',
         ];
     }
 
@@ -100,10 +109,21 @@ class Quote extends Model
         // server toward an authenticated contact elsewhere; this one leaves
         // toward whoever holds the link, no session required.
         static::creating(function (self $quote) {
-            $quote->share_token ??= Str::random(40);
+            if ($quote->imported_at === null) {
+                $quote->share_token ??= Str::random(40);
+            }
         });
 
         static::updating(function (self $quote) {
+            // Keyed on the stored value: no request can turn an own quote into an import or back.
+            if ($quote->isDirty('imported_at')) {
+                throw new RuntimeException("Quote {$quote->public_id}: imported_at cannot change.");
+            }
+
+            if ($quote->getRawOriginal('imported_at') !== null) {
+                return;
+            }
+
             $original = $quote->getRawOriginal('status');
 
             if (! in_array($original, [QuoteStatus::Sent->value, QuoteStatus::Accepted->value, QuoteStatus::Superseded->value], true)) {
@@ -129,6 +149,21 @@ class Quote extends Model
                 );
             }
         });
+    }
+
+    public function isImported(): bool
+    {
+        return $this->imported_at !== null;
+    }
+
+    public function scopeOwn(Builder $query): void
+    {
+        $query->whereNull('imported_at');
+    }
+
+    public function scopeImported(Builder $query): void
+    {
+        $query->whereNotNull('imported_at');
     }
 
     /** The one date a quote document and the admin list print. */
@@ -325,6 +360,10 @@ class Quote extends Model
     {
         if ($this->vat_mode !== 'standard') {
             return [];
+        }
+
+        if ($this->isImported()) {
+            return $this->tax_lines;
         }
 
         return VatLines::fromItems($this->items, (int) $this->vat_rate, (int) $this->net);

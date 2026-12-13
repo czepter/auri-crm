@@ -47,6 +47,7 @@ class InvoiceDetailData extends Data
 
         $figures = InvoiceFigures::forInvoice($invoice);
         $quote = $invoice->case === null || $invoice->isImported() ? null : Quote::query()
+            ->own()
             ->where('case_id', $invoice->case_id)
             ->where('status', QuoteStatus::Accepted)
             ->latest('accepted_at')

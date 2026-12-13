@@ -262,6 +262,7 @@ class ExportContactDsgvoData
                 'total' => $quote->total,
                 'sent_at' => $quote->sent_at?->toIso8601String(),
                 'accepted_at' => $quote->accepted_by_contact_id === $contact->id ? $quote->accepted_at?->toIso8601String() : null,
+                'file_name' => $quote->file_name,
                 'items' => $quote->items->map(fn ($item) => [
                     'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => $item->unit_price,
                 ])->all(),

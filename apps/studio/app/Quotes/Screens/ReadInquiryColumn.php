@@ -54,6 +54,7 @@ class ReadInquiryColumn
     private function chasedQuotes(?User $viewer): Collection
     {
         return Quote::query()
+            ->own()
             ->where('status', QuoteStatus::Sent)
             ->whereNotNull('valid_until')
             ->whereDate('valid_until', '>=', now()->toDateString())

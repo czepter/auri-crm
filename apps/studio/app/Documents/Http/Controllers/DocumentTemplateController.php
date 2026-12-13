@@ -125,7 +125,7 @@ class DocumentTemplateController extends Controller
         ]);
 
         $data = match (true) {
-            filled($validated['quote'] ?? null) => QuoteSent::mergeData(Quote::query()->where('public_id', $validated['quote'])->firstOrFail()),
+            filled($validated['quote'] ?? null) => QuoteSent::mergeData(Quote::query()->own()->where('public_id', $validated['quote'])->firstOrFail()),
             filled($validated['invoice'] ?? null) => app(InvoiceMergeData::class)->forInvoice(Invoice::query()->where('public_id', $validated['invoice'])->firstOrFail()),
             default => [],
         };

@@ -366,7 +366,7 @@ final class InvoiceTools
     }
 
     /** @return array<string, mixed> */
-    private static function importFields(JsonSchema $schema): array
+    public static function importFields(JsonSchema $schema): array
     {
         $discount = fn () => $schema->string()->enum(['percentage', 'amount'])->nullable();
 

@@ -9,6 +9,8 @@ class AdoptQuoteRecipient
 {
     public function __invoke(Quote $quote): void
     {
+        abort_if($quote->isImported(), 404);
+
         $quote->recipientContact->update([
             'street' => $quote->recipient_street,
             'postcode' => $quote->recipient_postcode,

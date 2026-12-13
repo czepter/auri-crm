@@ -14,6 +14,7 @@ use App\Documents\Data\MailTemplateData;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MailDefaults;
 use App\Documents\Support\MergeFieldVocabulary;
+use App\Documents\Support\OriginalDownload;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
@@ -74,6 +75,7 @@ class QuoteController extends Controller
 
         return Inertia::render('Quotes/Index', [
             'quotes' => LiveUpdate::live(QuoteRowData::collect($quotes->map(QuoteRowData::fromModel(...)))),
+            'canUpload' => $viewer->can(Capability::ManageContracts->value),
         ]);
     }
 
@@ -88,6 +90,27 @@ class QuoteController extends Controller
         $this->authorize('view', $quote->case);
 
         $quote->loadMissing(['items', 'predecessor', 'paymentStages', 'case', 'recipientContact']);
+
+        if ($quote->isImported()) {
+            return Inertia::render('Quotes/Show', [
+                'projectId' => $quote->case->public_id,
+                'projectName' => LiveUpdate::live($quote->case->name),
+                'projectIsBooked' => LiveUpdate::live($quote->case->isBooked()),
+                'canManageQuotes' => false,
+                'canManagePaymentPlan' => false,
+                'paymentPlan' => null,
+                'packages' => [],
+                'catalogItems' => [],
+                'contacts' => [],
+                'canManageCatalog' => false,
+                'vatSettings' => ['mode' => 'standard', 'rate' => (int) $quote->vat_rate, 'note' => null],
+                'quotes' => LiveUpdate::live([QuoteData::fromModel($quote)]),
+                'recipientName' => LiveUpdate::live($quote->case->primaryContact()?->name),
+                'views' => [],
+                'timeline' => [],
+                'canManageImport' => LiveUpdate::live($viewer->can('manageContracts', $quote->case)),
+            ]);
+        }
 
         return Inertia::render('Quotes/Show', [
             'projectId' => $quote->case->public_id,
@@ -119,6 +142,7 @@ class QuoteController extends Controller
     public function compose(Request $request, Quote $quote): InertiaResponse
     {
         $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
         abort_unless($quote->status === QuoteStatus::Draft, 404);
 
         $quote->loadMissing(['items', 'case']);
@@ -144,6 +168,7 @@ class QuoteController extends Controller
     public function followUpForm(Quote $quote): InertiaResponse
     {
         $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
         abort_unless($quote->status === QuoteStatus::Sent, 404);
 
         $quote->loadMissing(['items', 'case']);
@@ -170,6 +195,7 @@ class QuoteController extends Controller
     public function followUp(Request $request, Quote $quote, FollowUpQuote $followUp): RedirectResponse
     {
         $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
         abort_unless($quote->status === QuoteStatus::Sent, 404);
 
         $validated = $request->validate([
@@ -224,7 +250,7 @@ class QuoteController extends Controller
         // Der Nachtrag lässt seinen Vorgänger angenommen, anders als die
         // Revision, die ihn auf superseded setzt (ReviseQuote).
         $predecessor = ! empty($validated['addendum_to'])
-            ? $case->quotes()->where('public_id', $validated['addendum_to'])
+            ? $case->quotes()->own()->where('public_id', $validated['addendum_to'])
                 ->where('status', QuoteStatus::Accepted)->firstOrFail()
             : null;
 
@@ -242,6 +268,7 @@ class QuoteController extends Controller
     public function update(Request $request, Quote $quote, UpdateQuote $save): RedirectResponse
     {
         $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
 
         $validated = $request->validate([...UpdateQuote::rules(), 'items.*.remember' => ['boolean']]);
 
@@ -275,6 +302,7 @@ class QuoteController extends Controller
      */
     public function storeShowcase(Request $request, Quote $quote): RedirectResponse
     {
+        abort_if($quote->isImported(), 404);
         $this->authorize('update', $quote->case);
 
         $request->validate(['image' => ['required', 'file', 'mimes:png,jpg,jpeg', 'max:4096']]);
@@ -286,6 +314,7 @@ class QuoteController extends Controller
 
     public function destroyShowcase(Quote $quote, int $index): RedirectResponse
     {
+        abort_if($quote->isImported(), 404);
         $this->authorize('update', $quote->case);
 
         $quote->removeShowcaseImage($index);
@@ -297,6 +326,7 @@ class QuoteController extends Controller
     public function showcase(Quote $quote, int $index): StreamedResponse
     {
         $this->authorize('view', $quote->case);
+        abort_if($quote->isImported(), 404);
 
         $path = $quote->showcasePaths()[$index] ?? null;
 
@@ -313,6 +343,7 @@ class QuoteController extends Controller
     public function itemImage(Quote $quote, QuoteItem $quoteItem): StreamedResponse
     {
         $this->authorize('view', $quote->case);
+        abort_if($quote->isImported(), 404);
 
         abort_unless($quoteItem->quote_id === $quote->id && $quoteItem->image_path !== null, 404);
 
@@ -330,6 +361,7 @@ class QuoteController extends Controller
     public function saveAsPackage(Request $request, Quote $quote, CreatePackageFromQuote $create): RedirectResponse
     {
         $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
         $this->authorize('create', Package::class);
 
         $validated = $request->validate(['name' => ['required', 'string', 'max:255']]);
@@ -421,6 +453,7 @@ class QuoteController extends Controller
     public function markAccepted(Quote $quote, AcceptQuote $accept, BookCase $book): RedirectResponse
     {
         $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
 
         $contact = $quote->case->primaryContact()
             ?? throw ValidationException::withMessages(['quote' => __('quotes.noPrimaryContact')]);
@@ -531,6 +564,12 @@ class QuoteController extends Controller
 
     public function download(Quote $quote, RenderQuotePdf $render): Response
     {
+        if ($quote->isImported()) {
+            $this->authorize('manageContracts', $quote->case);
+
+            return OriginalDownload::response($quote);
+        }
+
         $this->authorize('manageQuotes', $quote->case);
 
         return response($render($quote), 200, [
@@ -548,6 +587,7 @@ class QuoteController extends Controller
     public function previewSheet(Quote $quote, RenderQuotePdf $render): Response
     {
         $this->authorize('view', $quote->case);
+        abort_if($quote->isImported(), 404);
 
         $quote->loadMissing(['items', 'paymentStages', 'recipientContact', 'case']);
 
@@ -571,6 +611,7 @@ class QuoteController extends Controller
     public function preview(Request $request, Quote $quote, RenderQuotePdf $render): Response
     {
         $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
 
         $validated = $request->validate([
             'pricing_mode' => ['nullable', Rule::enum(PricingMode::class)],

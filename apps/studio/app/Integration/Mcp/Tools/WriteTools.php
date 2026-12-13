@@ -318,7 +318,7 @@ final class WriteTools
             new ToolDefinition(
                 name: 'create_quote',
                 title: 'Create a quote',
-                description: 'Start a draft quote (Angebot) on a project. Amounts are in cents: 1.790 € is 179000. Nothing goes to the client; send_quote does that. For a booking already agreed outside the app: create_quote, send_quote with sent_at and silent, then accept_quote.',
+                description: 'Start a draft quote (Angebot) on a project. Amounts are in cents: 1.790 € is 179000. Nothing goes to the client; send_quote does that. For a booking already agreed outside the app: create_quote, send_quote with sent_at and silent, then accept_quote. For a quote that already exists on paper use import_quote.',
                 method: 'POST',
                 path: '/cases/{case}/quotes',
                 schema: fn (JsonSchema $schema) => [

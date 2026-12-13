@@ -1156,6 +1156,8 @@ recipientPostcode: string | null,
 recipientCity: string | null,
 portalUrl: string | null,
 showcaseCount: number,
+imported: boolean,
+fileName: string | null,
 };
 export type QuoteItemData = {
 id: string,
@@ -1188,6 +1190,8 @@ sentAt: string | null,
 createdAt: string | null,
 validUntil: string | null,
 acceptedAt: string | null,
+imported: boolean,
+fileName: string | null,
 };
 }
 namespace Enums {

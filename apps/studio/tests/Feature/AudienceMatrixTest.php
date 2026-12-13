@@ -105,6 +105,8 @@ const PUBLIC_ROUTES = [
         'api/invoices/{invoice}/upload',
         // Same again for an imported credit note, with its own signature.
         'api/credit-notes/{creditNote}/upload',
+        // Same credential for an imported quote, refused for one that is not imported.
+        'api/quotes/{quote}/upload',
         // G-06's gate on this surface: the password itself is the
         // credential, and what it buys is a signed pass (GalleryViewPass) —
         // neither of which reads as `audience:`.

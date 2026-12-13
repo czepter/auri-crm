@@ -8,7 +8,7 @@ use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\CreditNoteNumberTaken;
 use App\Payments\Support\ImportedInvoiceWriter;
-use App\Payments\Support\ImportedTotals;
+use App\Quotes\Support\ImportedTotals;
 use App\Support\AuditLogger;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;

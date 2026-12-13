@@ -36,7 +36,7 @@ class InvoiceImportController extends Controller
     /** @return array<string, string> The labels of this form, so no message says Belegdatum. */
     public static function attributes(): array
     {
-        return ['number' => 'Rechnungsnummer', 'issued_on' => 'Rechnungsdatum', 'due_on' => 'Fälligkeitsdatum'];
+        return ['number' => 'Rechnungsnummer', 'issued_on' => 'Rechnungsdatum', 'due_on' => 'Fälligkeitsdatum', 'items.*.title' => 'Titel', 'items.*.unit_price' => 'Preis', 'items.*.quantity' => 'Menge'];
     }
 
     /** @return array<string, list<mixed>> */

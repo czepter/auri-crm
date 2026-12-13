@@ -41,6 +41,7 @@ return [
     'accepted' => 'Das Feld :attribute muss akzeptiert werden.',
     'after' => 'Das Feld :attribute muss ein Datum nach dem :date sein.',
     'after_or_equal' => 'Das Feld :attribute muss ein Datum nach dem :date oder gleich diesem sein.',
+    'before_or_equal' => 'Das Feld :attribute darf nicht in der Zukunft liegen.',
     'before' => 'Das Feld :attribute muss ein Datum vor dem :date sein.',
     'boolean' => 'Das Feld :attribute muss wahr oder falsch sein.',
     'confirmed' => 'Die Bestätigung für :attribute stimmt nicht überein.',

@@ -16,6 +16,8 @@ class FollowUpQuote
 
     public function __invoke(Quote $quote, User $actor, string $subject, string $message): void
     {
+        abort_if($quote->isImported(), 404);
+
         if ($quote->status !== QuoteStatus::Sent) {
             throw new DomainException("Quote {$quote->public_id} is {$quote->status->value}, only a sent quote can be followed up.");
         }

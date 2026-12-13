@@ -587,6 +587,14 @@
     "title": "Gutschrift hochladen",
     "number": "Gutschriftnummer"
   },
+  "quoteImport": {
+    "title": "Angebot hochladen",
+    "editTitle": "Angebot {number}",
+    "number": "Angebotsnummer",
+    "sentOn": "Angebotsdatum",
+    "acceptedOn": "Angenommen am",
+    "totalOnQuote": "Gesamtbetrag laut Angebot"
+  },
   "invoicesOverview": {
     "title": "Rechnungen",
     "create": "Neue Rechnung",

@@ -293,7 +293,7 @@ class ClientCase extends Model
     /** The one the studio works on: the newest version not yet replaced, drafts included. */
     public function currentQuote(): HasOne
     {
-        return $this->hasOne(Quote::class)->ofMany(['id' => 'max'], fn ($query) => $query->where('status', '!=', 'superseded'));
+        return $this->hasOne(Quote::class)->ofMany(['id' => 'max'], fn ($query) => $query->where('status', '!=', 'superseded')->whereNull('imported_at'));
     }
 
     /**
@@ -306,7 +306,8 @@ class ClientCase extends Model
      */
     public function latestQuote(): HasOne
     {
-        return $this->hasOne(Quote::class)->whereNotNull('sent_at')->latestOfMany('sent_at');
+        // The filter sits inside the ofMany closure: a where before it never reaches the max() subquery.
+        return $this->hasOne(Quote::class)->whereNotNull('sent_at')->ofMany(['sent_at' => 'max'], fn ($query) => $query->whereNull('imported_at'));
     }
 
     /**

@@ -65,6 +65,7 @@ class ReadCaseScreen
     private function accepted(ClientCase $project): ?Quote
     {
         return $this->accepted[$project->id] ??= $project->quotes()
+            ->own()
             ->where('status', QuoteStatus::Accepted)
             ->latest('id')
             ->first();

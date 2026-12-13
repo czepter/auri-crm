@@ -379,6 +379,8 @@ final class ReadTools
             'recipientPostcode' => $schema->string()->nullable(),
             'recipientCity' => $schema->string()->nullable(),
             'portalUrl' => $schema->string()->nullable(),
+            'imported' => $schema->boolean()->description('True for a quote recorded from a previous system.'),
+            'fileName' => $schema->string()->nullable(),
             'items' => $schema->array()->items($schema->object([
                 'id' => $schema->string(),
                 'title' => $schema->string(),

@@ -137,7 +137,9 @@ class EraseContactDsgvo
                 actor: $actor,
                 subject: $contact->public_id,
             );
-        });
+            // Two erasures with imports moving between their projects can deadlock
+            // on the quote rows; the retry runs against what the other committed.
+        }, 3);
     }
 
     /**
@@ -165,7 +167,7 @@ class EraseContactDsgvo
 
         $this->purgeStorageObjects($project);
 
-        Quote::where('case_id', $project->id)->delete();
+        $this->purgeQuotes($project);
         Thread::where('case_id', $project->id)->delete();
         Gallery::where('case_id', $project->id)->delete();
         $this->purgeFormFiles($project);
@@ -221,7 +223,7 @@ class EraseContactDsgvo
         }
 
         if ($policy->offers) {
-            Quote::where('case_id', $project->id)->delete();
+            $this->purgeQuotes($project);
             $this->purgeFormFiles($project);
             $project->formInstances()->delete();
         }
@@ -232,6 +234,22 @@ class EraseContactDsgvo
         }
 
         $policy->name && $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+    }
+
+    /** An import's original goes with its row. */
+    private function purgeQuotes(ClientCase $project): void
+    {
+        // Quote rows, then the project row, then the quote rows again: an import
+        // still being written holds a key share on the project, and the second
+        // read sees it once it has committed. The project first would deadlock
+        // with the actions that hold a quote row and audit against the project.
+        Quote::where('case_id', $project->id)->lockForUpdate()->get(['id']);
+        ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
+        $quotes = Quote::where('case_id', $project->id)->lockForUpdate()->get(['id', 'file_path']);
+        $paths = $quotes->pluck('file_path')->filter()->all();
+        Quote::whereIn('id', $quotes->pluck('id'))->delete();
+
+        DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
     }
 
     private function purgeFormFiles(ClientCase $project): void

@@ -272,6 +272,7 @@ class InvoiceController extends Controller
     private function unbilledQuoteLines($viewer): Collection
     {
         $quotes = Quote::query()
+            ->own()
             ->where('status', QuoteStatus::Accepted)
             ->whereHas('case', fn ($project) => $project->visibleTo($viewer))
             ->with(['items', 'case'])
@@ -447,6 +448,7 @@ class InvoiceController extends Controller
         $lines = QuoteItem::query()
             ->whereIn('public_id', $lineIds)
             ->whereHas('quote', fn ($quote) => $quote
+                ->whereNull('imported_at')
                 ->where('status', QuoteStatus::Accepted)
                 ->whereHas('case', fn ($project) => $project->where('public_id', $validated['case_id'] ?? null)))
             ->get()

@@ -37,6 +37,8 @@ class ReviseQuote
 
     public function __invoke(Quote $predecessor, ?User $actor = null): Quote
     {
+        abort_if($predecessor->isImported(), 404);
+
         if ($predecessor->status !== QuoteStatus::Sent) {
             throw new DomainException("Quote {$predecessor->public_id} is {$predecessor->status->value} and cannot be revised.");
         }

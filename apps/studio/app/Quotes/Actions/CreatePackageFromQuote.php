@@ -21,6 +21,8 @@ class CreatePackageFromQuote
 {
     public function __invoke(Quote $quote, string $name): Package
     {
+        abort_if($quote->isImported(), 404);
+
         $package = Package::create([
             'name' => $name,
             // Q-08's slider is what the studio offers, not what this

@@ -87,6 +87,8 @@ class QuoteData extends Data
         // Q-10: die Bilder des Reglerrasters liegen am Angebot; die Zahl
         // reicht, jede Kachel holt ihres über ihren Index.
         public int $showcaseCount = 0,
+        public bool $imported = false,
+        public ?string $fileName = null,
     ) {}
 
     public static function fromModel(Quote $quote): self
@@ -125,9 +127,11 @@ class QuoteData extends Data
             vatRate: $vat['vat_rate'],
             vatNote: $vat['vat_note'],
             vatAmount: $vat['vat_amount'],
-            vatLines: $vat['vat_mode'] === 'standard'
-                ? VatLines::fromItems($quote->items, (int) $vat['vat_rate'], $quote->net)
-                : [],
+            vatLines: match (true) {
+                $vat['vat_mode'] !== 'standard' => [],
+                $quote->isImported() => $quote->vatLines(),
+                default => VatLines::fromItems($quote->items, (int) $vat['vat_rate'], $quote->net),
+            },
             intro: $quote->intro,
             outro: $quote->outro,
             items: $quote->items->map(QuoteItemData::fromModel(...))->all(),
@@ -154,7 +158,9 @@ class QuoteData extends Data
             recipientStreet: $quote->recipient_street,
             recipientPostcode: $quote->recipient_postcode,
             recipientCity: $quote->recipient_city,
-            portalUrl: config('portal.url')."/angebot/{$quote->share_token}/teilen",
+            portalUrl: $quote->share_token === null ? null : config('portal.url')."/angebot/{$quote->share_token}/teilen",
+            imported: $quote->isImported(),
+            fileName: $quote->file_name,
         );
     }
 }
