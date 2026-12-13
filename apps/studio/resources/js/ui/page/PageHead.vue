@@ -14,7 +14,7 @@ defineProps<{ title: string; kicker?: string; kickerHref?: string }>()
     <div class="px-6 pt-4 max-[640px]:px-4 max-[640px]:pt-4">
         <div
             v-if="kicker"
-            class="mb-1 text-small  font-semibold text-ink-2"
+            class="mb-1 text-small  font-semibold text-ink-2 [overflow-wrap:anywhere]"
         >
             <Link v-if="kickerHref" class="text-inherit no-underline hover:text-foreground" :href="kickerHref">{{ kicker }}</Link>
             <template v-else>{{ kicker }}</template>

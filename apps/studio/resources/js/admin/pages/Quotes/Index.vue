@@ -101,11 +101,11 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
             <tbody>
               <TableRow v-for="quote in shown" :key="quote.id">
                 <TableCell tone="name" class="whitespace-nowrap">
-                  <Link class="block max-w-40 truncate" :href="`/angebote/${quote.id}`" :title="quote.number ?? undefined">{{ quote.number ?? '—' }}</Link>
+                  <Link class="flex max-w-40" :href="`/angebote/${quote.id}`" :title="quote.number ?? undefined"><span class="block truncate">{{ quote.number ?? '—' }}</span></Link>
                 </TableCell>
-                <TableCell>
-                  {{ quote.contact }}
-                  <Link class="block text-small text-ink-2" :href="`/auftraege/${quote.projectId}/angebote`">{{ quote.projectName }}</Link>
+                <TableCell class="w-full max-w-0 max-[640px]:w-auto max-[640px]:max-w-none">
+                  <span class="block truncate" :title="quote.contact ?? undefined">{{ quote.contact }}</span>
+                  <Link class="block truncate text-small text-ink-2" :href="`/auftraege/${quote.projectId}/angebote`" :title="quote.projectName">{{ quote.projectName }}</Link>
                 </TableCell>
                 <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(dateOf(quote)) }}</TableCell>
                 <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ quote.validUntil ? dayWithWeekday(quote.validUntil) : '' }}</TableCell>

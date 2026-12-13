@@ -98,7 +98,14 @@ watch(computedGross, (value) => {
 const file = ref<File | null>(null)
 const picked = ref<string | null>(stored?.fileName ?? null)
 const form = useForm<{ file: File | null }>({ file: null })
+const statusOptions = computed(() => [
+  { value: 'accepted', label: t('quotesOverview.accepted') },
+  { value: 'sent', label: t('quotesOverview.sent') },
+  { value: 'expired', label: t('documentState.expired') },
+  { value: 'superseded', label: t('documentState.superseded') },
+])
 const errors = computed(() => form.errors as Record<string, string | undefined>)
+const itemsError = computed(() => errors.value.items ?? Object.entries(errors.value).find(([key]) => key.startsWith('items.'))?.[1])
 
 function pick([chosen]: File[]) {
   file.value = null
@@ -210,7 +217,7 @@ function submit() {
                 </SelectContent>
               </Select>
             </Field>
-            <Field :label="$t('invoiceImport.items')" :error="errors.items">
+            <Field :label="$t('invoiceImport.items')" :error="itemsError">
               <QuotePositionsCard v-model="draft" invoice mode="classic" quote-id="" :can-manage-catalog="false" :packages="[]" :catalog-items="[]" :vat-settings="vatSettings" />
             </Field>
             <Field v-slot="{ id }" class="max-w-60" :label="$t('quoteImport.totalOnQuote')" :error="errors.total">
@@ -225,13 +232,15 @@ function submit() {
         <div class="grid content-start gap-4">
           <ChoiceGroup
             v-model="status"
-            :options="[
-              { value: 'accepted', label: $t('quotesOverview.accepted') },
-              { value: 'sent', label: $t('quotesOverview.sent') },
-              { value: 'expired', label: $t('documentState.expired') },
-              { value: 'superseded', label: $t('documentState.superseded') },
-            ]"
+            class="max-[640px]:hidden"
+            :options="statusOptions"
           />
+          <Select v-model="status">
+            <SelectTrigger class="hidden max-[640px]:flex"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="option in statusOptions" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
+            </SelectContent>
+          </Select>
 
           <Field v-if="status === 'accepted'" v-slot="{ id }" class="max-w-60" :label="$t('quoteImport.acceptedOn')" :error="errors.accepted_on">
             <DatePicker :id="id" v-model="acceptedOn" />
