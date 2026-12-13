@@ -128,6 +128,7 @@ class SweepDateOffsetAutomationRules
 
         if ($rule->anchor === AutomationAnchor::QuoteSent) {
             return Quote::query()
+                ->own()
                 ->where('status', QuoteStatus::Sent)
                 ->whereDate('sent_at', $day)
                 ->with('case')
@@ -148,6 +149,7 @@ class SweepDateOffsetAutomationRules
 
         if ($rule->anchor === AutomationAnchor::QuoteValidity) {
             return Quote::query()
+                ->own()
                 ->where('status', QuoteStatus::Sent)
                 ->whereDate('valid_until', $targetDate->toDateString())
                 ->with('case')

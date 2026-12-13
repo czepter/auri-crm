@@ -168,6 +168,7 @@ final class InvoiceFigures
     private static function acceptedQuote(Invoice $invoice): ?Quote
     {
         return $invoice->case?->quotes()
+            ->own()
             ->where('status', 'accepted')
             ->latest('accepted_at')
             ->first();

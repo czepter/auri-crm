@@ -22,7 +22,7 @@ class CreatePaymentPlanOnBooking
             return;
         }
 
-        $quote = $project->quotes()->where('status', QuoteStatus::Accepted)->latest('accepted_at')->first();
+        $quote = $project->quotes()->own()->where('status', QuoteStatus::Accepted)->latest('accepted_at')->first();
         $stages = $quote?->paymentStages()->count() ?? 0;
 
         if ($stages === 0) {

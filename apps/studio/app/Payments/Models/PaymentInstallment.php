@@ -184,6 +184,7 @@ class PaymentInstallment extends Model
     public function acceptedQuote(): ?Quote
     {
         return $this->plan?->case?->quotes()
+            ->own()
             ->where('status', 'accepted')
             ->latest('accepted_at')
             ->first();

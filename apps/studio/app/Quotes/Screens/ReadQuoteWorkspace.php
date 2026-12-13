@@ -23,7 +23,7 @@ class ReadQuoteWorkspace
     {
         return [
             'quotes' => QuoteData::collect(
-                $project->quotes()->with(['items', 'predecessor', 'paymentStages'])->get()
+                $project->quotes()->own()->with(['items', 'predecessor', 'paymentStages'])->get()
             ),
             'paymentPlan' => $project->paymentPlan
                 ? PaymentPlanData::fromModel($project->paymentPlan->load('installments.invoice.creditNotes'))

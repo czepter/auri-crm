@@ -97,6 +97,7 @@ class CreatePaymentPlan
     private function acceptedQuoteFor(ClientCase $project): ?Quote
     {
         return Quote::query()
+            ->own()
             ->where('case_id', $project->id)
             ->where('status', QuoteStatus::Accepted)
             ->latest('accepted_at')

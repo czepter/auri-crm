@@ -20,8 +20,9 @@ class ReadQuoteList
 
         // Gezahlt wird nach dem angenommenen Angebot, bis dahin nach dem
         // jüngsten, das noch gilt.
-        $payable = $quotes->firstWhere('status', QuoteStatus::Accepted)
-            ?? $quotes->first(fn (Quote $quote) => $quote->status !== QuoteStatus::Superseded);
+        $own = $quotes->reject(fn (Quote $quote) => $quote->isImported());
+        $payable = $own->firstWhere('status', QuoteStatus::Accepted)
+            ?? $own->first(fn (Quote $quote) => $quote->status !== QuoteStatus::Superseded);
 
         $plan = $project->paymentPlan;
 
