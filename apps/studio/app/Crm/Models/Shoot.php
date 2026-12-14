@@ -38,8 +38,6 @@ class Shoot extends Model
         'end_time',
         'venue_name',
         'venue_city',
-        'latitude',
-        'longitude',
         'status',
         'status_entered_at',
         'cancelled_at',
@@ -96,8 +94,6 @@ class Shoot extends Model
     {
         return [
             'date' => 'immutable_date',
-            'latitude' => 'float',
-            'longitude' => 'float',
             'status_entered_at' => 'immutable_datetime',
             'cancelled_at' => 'immutable_datetime',
             'is_primary' => 'boolean',

@@ -13,9 +13,9 @@ const ICS_URL = 'https://93.184.216.34/private.ics';
 
 beforeEach(fn () => $this->travelTo('2027-01-04 09:00:00'));
 
-function fakeCalendar(): void
+function fakeCalendar(string $fixture = 'allday'): void
 {
-    Http::fake([ICS_URL => Http::response(file_get_contents(base_path('tests/Fixtures/allday.ics')))]);
+    Http::fake([ICS_URL => Http::response(file_get_contents(base_path("tests/Fixtures/{$fixture}.ics")))]);
 }
 
 it('turns an all-day event into a conflict on that date and none on the next', function () {
@@ -51,6 +51,54 @@ it('reads timed events in studio time and leaves free and cancelled ones out', f
         ['starts_on' => '2027-06-25', 'ends_on' => '2027-06-26'],
     ]);
 });
+
+it('blocks the repeats of a weekly all-day event', function (string $date, int $conflicts) {
+    fakeCalendar('recurring');
+    staffMember()->forceFill(['external_calendar_url' => ICS_URL])->save();
+
+    $this->artisan('calendar:sync-external')->assertSuccessful();
+
+    expect(app(CheckDateAvailability::class)->forDate($date))->toHaveCount($conflicts);
+})->with([
+    'next week' => ['2027-06-21', 1],
+    'EXDATE' => ['2027-06-28', 0],
+    'UNTIL' => ['2027-07-05', 1],
+    'after UNTIL' => ['2027-07-12', 0],
+]);
+
+it('expands a series', function (array $events, array $days) {
+    $ics = implode("\r\n", array_map(fn (array $lines) => implode("\r\n", ['BEGIN:VEVENT', ...$lines, 'END:VEVENT']), $events));
+
+    expect(array_column(IcsBusyRanges::parse($ics, 'Europe/Berlin'), 'starts_on'))->toBe($days);
+})->with([
+    'BYDAY, INTERVAL and COUNT across DST' => [
+        [['DTSTART;TZID=Europe/Berlin:20270322T003000', 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=FR,MO;COUNT=3']],
+        ['2027-03-22', '2027-03-26', '2027-04-05'],
+    ],
+    'daily until a UTC instant' => [
+        [['DTSTART:20270614T100000Z', 'RRULE:FREQ=DAILY;UNTIL=20270615T100000Z']],
+        ['2027-06-14', '2027-06-15'],
+    ],
+    'short months are skipped' => [
+        [['DTSTART;VALUE=DATE:20270131', 'RRULE:FREQ=MONTHLY;COUNT=3']],
+        ['2027-01-31', '2027-03-31', '2027-05-31'],
+    ],
+    'stops 18 months ahead' => [
+        [['DTSTART;VALUE=DATE:20260801', 'RRULE:FREQ=YEARLY']],
+        ['2026-08-01', '2027-08-01'],
+    ],
+    'unsupported part' => [
+        [['DTSTART;VALUE=DATE:20270614', 'RRULE:FREQ=MONTHLY;BYDAY=2MO']],
+        ['2027-06-14'],
+    ],
+    'moved instance' => [
+        [
+            ['UID:a', 'DTSTART;VALUE=DATE:20270614', 'RRULE:FREQ=WEEKLY;COUNT=2'],
+            ['UID:a', 'RECURRENCE-ID;VALUE=DATE:20270621', 'DTSTART;VALUE=DATE:20270623'],
+        ],
+        ['2027-06-14', '2027-06-23'],
+    ],
+]);
 
 it('saves the address from the profile and drops the dates when it is removed', function () {
     fakeCalendar();
