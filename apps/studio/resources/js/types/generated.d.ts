@@ -463,7 +463,7 @@ isTransit: boolean,
 };
 }
 namespace Enums {
-export type BookedVia = 'manual' | 'contract';
+export type BookedVia = 'manual' | 'contract' | 'quote';
 export type CaptureChannel = 'phone' | 'email' | 'in_person' | 'web_form' | 'portal' | 'other';
 export type CaseContactRole = 'primary' | 'partner' | 'payer' | 'planner' | 'vendor';
 export type DueAnchor = 'stage' | 'shoot';

@@ -16,12 +16,14 @@ enum BookedVia: string implements HasLabel
 {
     case Manual = 'manual';
     case Contract = 'contract';
+    case Quote = 'quote';
 
     public function label(): string
     {
         return match ($this) {
             self::Manual => 'Manuell',
             self::Contract => 'Vertrag',
+            self::Quote => 'Angebot',
         };
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Portal\Http\Controllers;
 
+use App\Crm\Actions\BookOnClientAcceptance;
 use App\Documents\Actions\RecordDocumentView;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\InlineHtmlSanitizer;
@@ -82,7 +83,7 @@ class QuoteShareController extends Controller
         return Storage::disk('s3')->response($path);
     }
 
-    public function accept(Request $request, Quote $quote, AcceptQuote $accept, PortalSettings $settings): RedirectResponse
+    public function accept(Request $request, Quote $quote, AcceptQuote $accept, PortalSettings $settings, BookOnClientAcceptance $book): RedirectResponse
     {
         $contact = $quote->recipientContact;
 
@@ -103,6 +104,8 @@ class QuoteShareController extends Controller
             $validated['hours'] ?? null,
             $validated['items'] ?? [],
         );
+
+        $book($quote->case);
 
         return back();
     }
