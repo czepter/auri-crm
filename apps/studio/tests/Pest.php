@@ -1,5 +1,7 @@
 <?php
 
+use App\Automation\Actions\SeedDefaultAutomationRules;
+use App\Automation\Models\AutomationRule;
 use App\Contracts\Enums\ContractStatus;
 use App\Contracts\Models\Contract;
 use App\Crm\Enums\CaseContactRole;
@@ -568,6 +570,6 @@ function legacyPng(string $name = 'scan.png'): UploadedFile
 /** The default rules as a studio runs them once every client text has been previewed. */
 function seedLiveAutomationRules(): void
 {
-    app(\App\Automation\Actions\SeedDefaultAutomationRules::class)();
-    \App\Automation\Models\AutomationRule::query()->update(['is_active' => true, 'previewed_at' => now()]);
+    app(SeedDefaultAutomationRules::class)();
+    AutomationRule::query()->update(['is_active' => true, 'previewed_at' => now()]);
 }
