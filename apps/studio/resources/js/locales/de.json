@@ -1266,6 +1266,7 @@
     "body": "Text",
     "active": "Aktiv",
     "preview": "Vorschau",
+    "confirmPreview": "Passt",
     "field": "Feld einfügen",
     "testMailTo": "Testmail an {email}",
     "previewFailed": "Vorschau nicht verfügbar",

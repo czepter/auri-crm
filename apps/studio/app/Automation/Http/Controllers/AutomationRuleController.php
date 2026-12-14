@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Visus\Cuid2\Cuid2;
@@ -126,7 +127,20 @@ class AutomationRuleController extends Controller
     {
         $this->authorizeSettings();
 
-        $automationRule->update($this->validated($request, $automationRule->trigger_type));
+        $live = $automationRule->is_active && $automationRule->recipient_type === AutomationRecipient::Client;
+        $confirmed = $request->boolean('previewed');
+        $automationRule->fill($this->validated($request, $automationRule->trigger_type));
+
+        if ($automationRule->is_active && ! $live && ! $confirmed && $automationRule->awaitsPreview()) {
+            throw ValidationException::withMessages(['is_active' => __('settings.preview_missing')]);
+        }
+
+        $automationRule->save();
+
+        // A second write: the first one clears the confirmation of a changed text.
+        if ($confirmed) {
+            $automationRule->forceFill(['previewed_at' => now(), 'previewed_by_id' => auth('staff')->id()])->save();
+        }
 
         return back();
     }
