@@ -6,6 +6,7 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Models\DocumentTemplate;
+use App\Enums\ContractMode;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Quotes\Enums\QuoteStatus;
@@ -97,4 +98,23 @@ it('does not book a project whose contract is still a draft', function () {
     $this->post("/angebot/{$quote->share_token}/teilen/annehmen")->assertRedirect();
 
     expect($project->fresh()->isBooked())->toBeFalse();
+});
+
+it('waits for a contract not yet drawn up when every project needs one', function () {
+    StudioSettings::query()->update(['contract_mode' => ContractMode::Always->value]);
+    [$project, , $quote] = acceptableProject();
+
+    $this->post("/angebot/{$quote->share_token}/teilen/annehmen")->assertRedirect();
+
+    expect($project->fresh()->isBooked())->toBeFalse();
+});
+
+it('books on acceptance when contracts are off, whatever rows exist', function () {
+    StudioSettings::query()->update(['contract_mode' => ContractMode::Off->value]);
+    [$project, , $quote] = acceptableProject();
+    Contract::factory()->for($project, 'case')->for(DocumentTemplate::factory(), 'template')->create();
+
+    $this->post("/angebot/{$quote->share_token}/teilen/annehmen")->assertRedirect();
+
+    expect($project->fresh()->booked_via)->toBe(BookedVia::Quote);
 });

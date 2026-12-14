@@ -4,6 +4,8 @@ namespace App\Crm\Actions;
 
 use App\Crm\Enums\BookedVia;
 use App\Crm\Models\ClientCase;
+use App\Enums\ContractMode;
+use App\Models\StudioSettings;
 
 class BookOnClientAcceptance
 {
@@ -11,8 +13,10 @@ class BookOnClientAcceptance
 
     public function __invoke(ClientCase $project): void
     {
-        // With a contract, the signature books instead.
-        if ($project->contracts()->exists()) {
+        // With a contract, the signature books instead; under "always" one is
+        // due even before the studio has drawn it up.
+        $mode = StudioSettings::current()->contractMode();
+        if ($mode === ContractMode::Always || ($mode === ContractMode::OnDemand && $project->contracts()->exists())) {
             return;
         }
 
