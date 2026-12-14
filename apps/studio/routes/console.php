@@ -58,6 +58,8 @@ Schedule::command('galleries:remind-expiry')->dailyAt('09:00')->timezone($studio
 // früh genug steht. Der Screen liest nur den Cache, den dieser Lauf schreibt.
 Schedule::command('releases:fetch')->dailyAt('04:00')->timezone($studioTimezone);
 
+Schedule::command('calendar:sync-external')->hourly()->withoutOverlapping();
+
 // #395: rows past IdempotencyKey::WINDOW_HOURS no longer replay anything —
 // this just reclaims the table. A StudioExport past its expiry (#489) loses its archive.
 Schedule::command('model:prune', ['--model' => [IdempotencyKey::class, StudioExport::class]])->daily();

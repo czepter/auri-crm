@@ -117,4 +117,5 @@ return [
             'paymentTerm' => 'Zahlungsziel',
         ],
     ],
+    'calendarUnreadable' => 'Kalender nicht lesbar.',
 ];

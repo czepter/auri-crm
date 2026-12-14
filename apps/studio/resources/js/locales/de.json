@@ -799,6 +799,8 @@
     "toProjects": "Zu den Projekten",
     "more": "+{count} weitere",
     "feedUrl": "Abo-Adresse",
+    "external": "Externer Kalender",
+    "externalUrl": "ICS-Adresse",
     "colDate": "Termin",
     "colWhat": "Projekt",
     "colVenue": "Ort",

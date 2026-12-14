@@ -67,6 +67,7 @@ class ProfileController extends Controller
             'calendarFeedUrl' => LiveUpdate::live($pane === 'kalender'
                 ? url('/kalender/'.$user->calendarToken().'/shootings.ics')
                 : null),
+            'externalCalendarUrl' => $pane === 'kalender' ? $user->external_calendar_url : null,
             // Ebenso nur auf der Adressbuch-Seite: carddavSecret() prägt das Geheimnis.
             'carddav' => LiveUpdate::live($pane === 'adressbuch'
                 ? ['server' => url('/dav'), 'username' => $user->email, 'password' => $user->carddavSecret()]
