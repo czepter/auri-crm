@@ -65,6 +65,7 @@ return [
             'anchor' => AutomationAnchor::QuoteSent,
             'offset_days' => 7,
             'direction' => AutomationOffsetDirection::After,
+            'condition' => AutomationCondition::QuoteUnanswered,
             'notification_subject' => [
                 'formal' => 'Ihr Angebot für {{ project.name }}',
                 'informal' => 'Dein Angebot für {{ project.name }}',
@@ -72,6 +73,34 @@ return [
             'notification_body' => [
                 'formal' => "Guten Tag {{ contact.name }},\n\nist unser Angebot gut bei Ihnen angekommen? Wenn Sie Fragen haben oder etwas anders zusammengestellt haben möchten, melden Sie sich gern. Es gilt bis zum {{ quote.validUntil }}.",
                 'informal' => "Hallo {{ contact.name }},\n\nist unser Angebot gut bei dir angekommen? Wenn du Fragen hast oder etwas anders zusammengestellt haben möchtest, melde dich gern. Es gilt bis zum {{ quote.validUntil }}.",
+            ],
+        ],
+        [
+            'key' => 'quote-no-reply-second',
+            'name' => 'Angebot zweite Nachfrage',
+            'trigger_type' => AutomationTriggerType::DateOffset,
+            'anchor' => AutomationAnchor::QuoteSent,
+            'offset_days' => 14,
+            'direction' => AutomationOffsetDirection::After,
+            'condition' => AutomationCondition::QuoteUnanswered,
+            'notification_subject' => 'Noch Fragen zum Angebot für {{ project.name }}?',
+            'notification_body' => [
+                'formal' => "Guten Tag {{ contact.name }},\n\nwir würden {{ project.name }} sehr gern fotografieren. Möchten Sie das Angebot einmal gemeinsam mit uns durchgehen? Wir freuen uns auf Ihre Nachricht.",
+                'informal' => "Hallo {{ contact.name }},\n\nwir würden {{ project.name }} sehr gern fotografieren. Möchtest du das Angebot einmal gemeinsam mit uns durchgehen? Wir freuen uns auf deine Nachricht.",
+            ],
+        ],
+        [
+            'key' => 'quote-no-reply-third',
+            'name' => 'Angebot dritte Nachfrage',
+            'trigger_type' => AutomationTriggerType::DateOffset,
+            'anchor' => AutomationAnchor::QuoteSent,
+            'offset_days' => 28,
+            'direction' => AutomationOffsetDirection::After,
+            'condition' => AutomationCondition::QuoteUnanswered,
+            'notification_subject' => 'Wie steht es um {{ project.name }}?',
+            'notification_body' => [
+                'formal' => "Guten Tag {{ contact.name }},\n\nwie steht es um Ihre Pläne für {{ project.name }}? Wenn unser Angebot noch nicht ganz passt, stellen wir es gern anders zusammen. Wir freuen uns, von Ihnen zu hören.",
+                'informal' => "Hallo {{ contact.name }},\n\nwie steht es um deine Pläne für {{ project.name }}? Wenn unser Angebot noch nicht ganz passt, stellen wir es gern anders zusammen. Wir freuen uns, von dir zu hören.",
             ],
         ],
         [
