@@ -27,6 +27,6 @@ class ShootDayController extends Controller
 
     public function crew(CrewAssignment $assignment, ReadShootDay $read): Response
     {
-        return Inertia::render('ShootDay', ['day' => $read($assignment->shoot), 'back' => null]);
+        return Inertia::render('ShootDay', ['day' => $read($assignment->shoot, forCrew: true), 'back' => null]);
     }
 }

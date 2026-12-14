@@ -38,7 +38,7 @@ function dayPath(string $url): string
 
 it('shows the client their shoot day', function () {
     $shoot = dayShoot(['venue_name' => 'Gut Sarnow', 'latitude' => 52.52, 'longitude' => 13.405]);
-    TimelineEntry::factory()->for($shoot)->create(['title' => 'Trauung']);
+    TimelineEntry::factory()->for($shoot)->create(['title' => 'Trauung', 'note' => 'Ringe']);
     CrewAssignment::factory()->for($shoot)->for(User::factory()->create(['name' => 'Jana Roth', 'phone' => '+49 170 1']))->create();
 
     $this->actingAs(dayClient($shoot), 'portal');
@@ -48,6 +48,7 @@ it('shows the client their shoot day', function () {
     expect($day['sunset'])->toBe('21:33')
         ->and($day['venue'])->toBe('Gut Sarnow')
         ->and($day['timeline'][0]['title'])->toBe('Trauung')
+        ->and($day['timeline'][0])->not->toHaveKey('note')
         ->and($day['crew'])->toBe([['name' => 'Jana Roth', 'phone' => '+49 170 1']]);
 });
 
@@ -69,9 +70,11 @@ it("never opens another project's shoot day", function () {
 
 it('opens the day to crew through the signed link alone', function () {
     $assignment = CrewAssignment::factory()->for(dayShoot())->create();
+    TimelineEntry::factory()->for($assignment->shoot)->create(['note' => 'Ringe']);
     $path = dayPath(CrewDayLink::for($assignment));
 
-    expect(props($path)['back'])->toBeNull();
+    expect(props($path)['back'])->toBeNull()
+        ->and(props($path)['day']['timeline'][0]['note'])->toBe('Ringe');
 
     $this->get(strtok($path, '?'))->assertForbidden();
     $this->get($path.'0')->assertForbidden();
