@@ -394,6 +394,7 @@ isPrimary: boolean,
 isCancelled: boolean,
 cancelledReason: string | null,
 crew: App.Crm.Data.CrewMemberData[],
+dayLinks: Record<string, string>,
 forwardStatuses: {
 value: string,
 label: string,

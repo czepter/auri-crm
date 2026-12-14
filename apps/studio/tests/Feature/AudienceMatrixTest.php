@@ -162,6 +162,8 @@ const PUBLIC_ROUTES = [
         // share_token in the path is the whole credential and the lookup in
         // QuestionnaireController::findShared() the only check.
         'fragebogen/{token}', 'fragebogen/{token}/datei', 'fragebogen/{token}/datei/{file}',
+        // The crew's day page: the URL signature is the whole credential.
+        'tagesplan/{assignment}',
         // P-05 (#224): the e-mail-change confirmation. Whoever follows it is
         // reading the new inbox, which is not necessarily the browser
         // holding the session — same reason zugang/{token} above carries no

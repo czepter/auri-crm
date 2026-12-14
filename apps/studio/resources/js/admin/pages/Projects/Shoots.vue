@@ -10,6 +10,7 @@ import { chipClass, filterShoots, shootDays, type ShootFilter } from '@/admin/li
 import { dayWithWeekday, isoDate } from '@/admin/lib/dates'
 import { Alert } from '@/ui/alert'
 import { Button } from '@/ui/button'
+import { CopyButton } from '@/ui/copy-button'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { DatePicker } from '@/ui/date-picker'
 import { Input } from '@/ui/input'
@@ -310,6 +311,12 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
                 <div v-for="member in shoot.crew" :key="member.id" class="mt-2 flex items-center gap-2">
                   <span class="flex size-[22px] flex-none items-center justify-center rounded-full bg-sunk-2 text-small  font-semibold text-ink-2">{{ member.initials }}</span>
                   <span class="min-w-0 flex-1 text-small ">{{ member.name }}</span>
+                  <CopyButton
+                    v-if="header.canManageCrew && shoot.dayLinks[member.id]"
+                    :value="shoot.dayLinks[member.id]!"
+                    :label="$t('quotes.copyLink')"
+                    variant="ghost"
+                  />
                   <Button v-if="header.canManageCrew" type="button" variant="ghost" @click="unassign(member)">
                     {{ $t('project.unassign') }}
                   </Button>
