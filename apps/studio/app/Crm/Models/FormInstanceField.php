@@ -155,11 +155,21 @@ class FormInstanceField extends Model
     public function fileRules(): array
     {
         $options = $this->fileOptions();
+        $formats = $options['formats'];
+
+        // A Pages document is a zip archive, so its bytes cannot tell it from
+        // any other zip: accept the zip only under a .pages name.
+        $pages = in_array('pages', $formats, true);
 
         return [
             'required',
             'file',
-            'mimes:'.implode(',', $options['formats']),
+            'mimes:'.implode(',', $pages ? [...$formats, 'zip'] : $formats),
+            ...($pages ? [function (string $attribute, UploadedFile $file, \Closure $fail) use ($formats): void {
+                if ($file->guessExtension() === 'zip' && strtolower($file->getClientOriginalExtension()) !== 'pages') {
+                    $fail('validation.mimes')->translate(['values' => implode(', ', $formats)]);
+                }
+            }] : []),
             'max:'.($options['maxSize'] * 1024),
         ];
     }

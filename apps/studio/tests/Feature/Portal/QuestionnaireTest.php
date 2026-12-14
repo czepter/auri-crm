@@ -278,6 +278,22 @@ it('rejects a file whose format the field never allowed', function () {
         ->and(Storage::disk('s3')->allFiles())->toBeEmpty();
 });
 
+it('takes a Pages document but no other zip', function () {
+    Storage::fake('s3');
+    [$instance, $contact, $field] = questionnaireWithFileField(['formats' => ['pdf', 'pages'], 'maxSize' => 5, 'multiple' => true]);
+    $url = "/projekte/{$instance->case->public_id}/fragebogen/{$instance->public_id}/datei";
+
+    $this->actingAs($contact, 'portal')
+        ->post($url, ['field' => $field->public_id, 'file' => UploadedFile::fake()->create('ablauf.pages', 20, 'application/zip')])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($contact, 'portal')
+        ->post($url, ['field' => $field->public_id, 'file' => UploadedFile::fake()->create('ablauf.zip', 20, 'application/zip')])
+        ->assertSessionHasErrors('file');
+
+    expect($field->files()->pluck('name')->all())->toBe(['ablauf.pages']);
+});
+
 it('404s on a file field belonging to somebody else\'s questionnaire', function () {
     Storage::fake('s3');
     [$instance, $contact] = questionnaireWithFileField();
