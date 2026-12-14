@@ -1860,7 +1860,7 @@
     "done": "Fertig",
     "save": "Speichern",
     "formatsField": "Erlaubte Formate",
-    "formatsHint": "Ein Format pro Zeile: pdf, jpg, jpeg, png, heic, webp, docx",
+    "formatsHint": "Ein Format pro Zeile: pdf, jpg, jpeg, png, heic, webp, docx, pages",
     "maxSizeField": "Maximale Größe (MB)",
     "multipleField": "Mehrere Dateien erlaubt"
   },
