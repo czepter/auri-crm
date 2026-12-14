@@ -2015,8 +2015,7 @@
       "timeline": "Ablauf",
       "address": "Adresse",
       "map": "Karte",
-      "crew": "Crew",
-      "sunset": "Sonnenuntergang"
+      "crew": "Crew"
     },
     "shootsTitle": "Shootings",
     "shootCount": "ein Termin | {count} Termine",

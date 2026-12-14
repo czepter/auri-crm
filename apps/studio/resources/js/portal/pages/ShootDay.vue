@@ -15,7 +15,6 @@ defineProps<{
     callTime: string | null
     endTime: string | null
     venue: string | null
-    sunset: string | null
     timeline: App.Crm.Data.TimelineEntryData[]
     crew: { name: string; phone: string | null }[]
   }
@@ -39,9 +38,6 @@ const LINK = 'inline-flex min-h-11 items-center text-foreground'
         <h1 class="font-serif text-heading font-normal">{{ day.title }}</h1>
         <p class="mt-2 text-body tabular-nums text-muted-foreground">
           {{ [dayDate(day.date), [day.callTime, day.endTime].filter(Boolean).join('–')].filter(Boolean).join(' · ') }}
-        </p>
-        <p v-if="day.sunset" class="mt-2 text-body tabular-nums text-muted-foreground">
-          {{ $t('portal.day.sunset') }} {{ day.sunset }}
         </p>
       </section>
 

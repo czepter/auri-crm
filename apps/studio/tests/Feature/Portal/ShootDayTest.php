@@ -37,7 +37,7 @@ function dayPath(string $url): string
 }
 
 it('shows the client their shoot day', function () {
-    $shoot = dayShoot(['venue_name' => 'Gut Sarnow', 'latitude' => 52.52, 'longitude' => 13.405]);
+    $shoot = dayShoot(['venue_name' => 'Gut Sarnow']);
     TimelineEntry::factory()->for($shoot)->create(['title' => 'Trauung', 'note' => 'Ringe']);
     CrewAssignment::factory()->for($shoot)->for(User::factory()->create(['name' => 'Jana Roth', 'phone' => '+49 170 1']))->create();
 
@@ -45,18 +45,10 @@ it('shows the client their shoot day', function () {
 
     $day = props("/projekte/{$shoot->case->public_id}/tag/{$shoot->public_id}")['day'];
 
-    expect($day['sunset'])->toBe('21:33')
-        ->and($day['venue'])->toBe('Gut Sarnow')
+    expect($day['venue'])->toBe('Gut Sarnow')
         ->and($day['timeline'][0]['title'])->toBe('Trauung')
         ->and($day['timeline'][0])->not->toHaveKey('note')
         ->and($day['crew'])->toBe([['name' => 'Jana Roth', 'phone' => '+49 170 1']]);
-});
-
-it('leaves sunset out without coordinates', function () {
-    $shoot = dayShoot();
-    $this->actingAs(dayClient($shoot), 'portal');
-
-    expect(props("/projekte/{$shoot->case->public_id}/tag/{$shoot->public_id}")['day']['sunset'])->toBeNull();
 });
 
 it("never opens another project's shoot day", function () {
