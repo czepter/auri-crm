@@ -107,6 +107,7 @@ uses the AI or mail, which is the product.
 | SMS / Instagram DM, one tap from phone | ✓ | – | |
 | Morning briefing | ✓ AI | ✓ rule-built | `Staff/Actions/BuildMorningBriefing` |
 | Ask the CRM in natural language | ✓ in-app | ~ any MCP client | `Integration/Mcp` |
+| Lead source | ✓ campaign and ad | ✓ `leads.source`, staff-set; public form fills it from `utm_source` or referrer | `Crm/Models/Lead`, `Reporting/Support/BookingFunnel` |
 | Ad attribution, Pixel, spend vs bookings | ✓ | – | |
 | Reports | conversion, reply time, average booking | funnel, funnel times, acceptance rate, revenue, cash-flow forecast | `Reporting/Support` |
 | Website builder | ✓ one page, own domain | – | |
@@ -176,8 +177,8 @@ covers the shoot itself (crew, packing) and the year after.
    does not. Sunset is a calculation from date and coordinates.
 7. **Template check before go-live.** Show each automated draft once with a
    sample client.
-8. **Lead source.** One field on `Lead` from `utm_source`/referrer on the
-   inquiry endpoint gives bookings by source in `BookingFunnel`.
+8. **Lead source from the form.** `leads.source` and the funnel breakdown
+   already existed; the public inquiry endpoint did not fill it (#754).
 
 Not worth copying: website builder, SMS/Instagram one-tap, booking-capped
 tiers (only once MT-01 ships), eco figures, the five-month mail cadence
