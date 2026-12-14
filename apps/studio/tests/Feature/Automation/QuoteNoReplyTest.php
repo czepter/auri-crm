@@ -11,6 +11,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
+use App\Notifications\Support\NotificationPreferences;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Carbon\CarbonImmutable;
@@ -81,4 +82,26 @@ it('gives a seeded studio the later rungs and the condition', function () {
 
     expect(AutomationRule::query()->where('key', 'like', 'quote-no-reply%')->where('condition', AutomationCondition::QuoteUnanswered)->count())->toBe(3)
         ->and(AutomationRule::query()->where('key', 'packing-list')->exists())->toBeFalse();
+});
+
+it('drafts to the quote recipient of an unbooked project without portal access', function () {
+    app(SeedDefaultAutomationRules::class)();
+    $this->case->update(['portal_visible' => false]);
+    $payer = Contact::factory()->create(['name' => 'Kim Zahlmann']);
+    $this->case->attachContact($payer, CaseContactRole::Payer);
+
+    ($this->sweep)(7);
+
+    $run = AutomationRun::query()->where('status', AutomationRunStatus::AwaitingApproval)->sole();
+    expect($run->contact_ids)->toBe([$payer->id])
+        ->and($run->body)->toStartWith('Guten Tag Kim Zahlmann,');
+});
+
+it('drafts nothing to an unsubscribed quote recipient', function () {
+    app(SeedDefaultAutomationRules::class)();
+    app(NotificationPreferences::class)->set($this->contact, '*', 'mail', false);
+
+    ($this->sweep)(7);
+
+    expect(($this->drafts)())->toBe(0);
 });

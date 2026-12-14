@@ -153,6 +153,23 @@ it('addresses the client side the portal reaches, not the bare primary contact',
     expect(AutomationRun::sole()->contact_ids)->toBe([$partner->id]);
 });
 
+it('keeps the portal gate for a client rule that is not about a quote', function () {
+    Notification::fake();
+    staffMember();
+
+    $project = ClientCase::factory()->create();
+    $project->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+    shootIn(7, $project);
+
+    AutomationRule::factory()
+        ->dateOffset(AutomationAnchor::PerShoot, 7, AutomationOffsetDirection::Before)
+        ->create(['recipient_type' => AutomationRecipient::Client]);
+
+    sweepOn();
+
+    expect(AutomationRun::sole()->status)->toBe(AutomationRunStatus::Failed);
+});
+
 // Wedding copy on a portrait booking is worse than silence.
 it('skips a project of another type than the rule names', function () {
     Notification::fake();
