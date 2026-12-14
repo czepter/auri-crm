@@ -2,6 +2,7 @@
 
 namespace App\Crm\Http\Controllers;
 
+use App\Crm\Actions\SyncExternalCalendar;
 use App\Crm\Data\CalendarDayData;
 use App\Crm\Data\CalendarEntryData;
 use App\Crm\Data\ShootData;
@@ -25,8 +26,10 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class CalendarController extends Controller
@@ -242,6 +245,21 @@ class CalendarController extends Controller
     public function regenerate(): RedirectResponse
     {
         auth('staff')->user()->regenerateCalendarToken();
+
+        return back();
+    }
+
+    public function external(Request $request, SyncExternalCalendar $calendar): RedirectResponse
+    {
+        $request->merge(['url' => preg_replace('#^webcals?://#i', 'https://', (string) $request->input('url'))]);
+
+        $url = $request->validate(['url' => ['nullable', 'string', 'max:2048', 'url:http,https']])['url'] ?: null;
+
+        try {
+            $calendar->connect($request->user('staff'), $url);
+        } catch (RuntimeException) {
+            throw ValidationException::withMessages(['url' => __('settings.calendarUnreadable')]);
+        }
 
         return back();
     }

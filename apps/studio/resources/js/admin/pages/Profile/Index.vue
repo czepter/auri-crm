@@ -27,6 +27,7 @@ const props = defineProps<{
   recoveryCodesLeft: number
   digestFrequency: string | null
   calendarFeedUrl: string | null
+  externalCalendarUrl: string | null
   carddav: { server: string; username: string; password: string } | null
   workingDays: number[] | null
   events: Record<string, Mode>
@@ -91,10 +92,13 @@ const eventsForm = useForm({
   events: { ...props.events },
 })
 
+const externalForm = useForm({ url: props.externalCalendarUrl ?? '' })
+
 const activeForm = computed(() => {
   if (props.pane === 'sicherheit') return passwordForm
   if (props.pane === 'benachrichtigungen') return eventsForm
-  if (props.pane === 'kalender' || props.pane === 'adressbuch') return undefined
+  if (props.pane === 'kalender') return externalForm
+  if (props.pane === 'adressbuch') return undefined
   return accountForm
 })
 
@@ -124,6 +128,10 @@ function submitPassword() {
 
 function submitEvents() {
   eventsForm.patch('/profil/benachrichtigungen', { preserveScroll: true })
+}
+
+function submitExternal() {
+  externalForm.put('/kalender/extern', { preserveScroll: true })
 }
 
 function regenerateFeedUrl() {
@@ -367,6 +375,14 @@ function regenerateCarddavSecret() {
           </Button>
         </div>
       </FormSection>
+
+      <form id="profile-kalender-form" @submit.prevent="submitExternal">
+        <FormSection :title="$t('calendar.external')">
+          <Field :label="$t('calendar.externalUrl')" id="kal-extern" wide :error="externalForm.errors.url">
+            <Input id="kal-extern" v-model="externalForm.url" type="url" />
+          </Field>
+        </FormSection>
+      </form>
 
       <CalendarSettings v-if="workingDays" :working-days="workingDays" />
       </template>

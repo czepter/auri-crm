@@ -165,11 +165,10 @@ it('does not query once per date', function () {
     $queries = DB::getRawQueryLog();
     DB::disableQueryLog();
 
-    // Four, regardless of how many dates: the shoots query, the eager load
-    // of their projects, one closures query and one absences query for the
-    // whole range. Four dates must not mean four lookups, and a third
-    // source must not turn this into a fifth or sixth.
-    expect($queries)->toHaveCount(4)
+    // Five, regardless of how many dates: the shoots query, the eager load
+    // of their projects, and one query each for closures, absences and
+    // external calendars over the whole range.
+    expect($queries)->toHaveCount(5)
         ->and($result['2026-06-14'])->toHaveCount(1)
         ->and($result['2026-08-22'])->toHaveCount(1)
         ->and($result)->not->toHaveKey('2026-09-05');

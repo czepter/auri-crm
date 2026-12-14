@@ -438,6 +438,8 @@ Route::middleware('audience:staff')->group(function () {
         Route::redirect('/kalender/einstellungen', '/profil/kalender')->name('calendar.settings');
         Route::post('/kalender/abo', [CalendarController::class, 'regenerate'])
             ->name('calendar.regenerate');
+        Route::put('/kalender/extern', [CalendarController::class, 'external'])
+            ->name('calendar.external');
 
         // T-10: per-person unavailability. Open to every role, not gated
         // behind ManageStaff like /team above — AbsenceController itself
