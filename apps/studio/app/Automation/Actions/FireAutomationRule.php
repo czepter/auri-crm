@@ -3,6 +3,7 @@
 namespace App\Automation\Actions;
 
 use App\Automation\Enums\AutomationAction;
+use App\Automation\Enums\AutomationAnchor;
 use App\Automation\Enums\AutomationOffsetDirection;
 use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Enums\AutomationRunStatus;
@@ -13,18 +14,22 @@ use App\Automation\Support\AutomationConditions;
 use App\Crm\Actions\CreateTask;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
+use App\Crm\Support\CaseMergeData;
 use App\Crm\Support\StudioAudience;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MergeFieldResolver;
 use App\Gallery\Models\Gallery;
 use App\Models\User;
 use App\Notifications\NotificationService;
+use App\Notifications\Support\NotificationPreferences;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceMergeData;
 use App\Portal\Support\ClientAudience;
+use App\Quotes\Actions\ResolveQuoteRecipient;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -58,6 +63,8 @@ class FireAutomationRule
         private readonly DocumentMergeData $merge,
         private readonly InvoiceMergeData $invoiceMerge,
         private readonly CreateTask $createTask,
+        private readonly ResolveQuoteRecipient $quoteRecipient,
+        private readonly NotificationPreferences $preferences,
     ) {}
 
     public function __invoke(AutomationRule $rule, Model $anchor, string $triggerDate): ?AutomationRun
@@ -101,6 +108,10 @@ class FireAutomationRule
             $invoice !== null => $this->invoiceMerge->forInvoice($invoice),
             default => $this->merge->forCase($project),
         };
+        $addressee = $this->quoteAddressee($rule, $project);
+        if ($addressee !== null) {
+            $data['contact'] = CaseMergeData::contact($addressee);
+        }
         $subject = MergeFieldResolver::resolve($rule->notification_subject, $data, keepUnknown: true);
         $body = MergeFieldResolver::resolve($rule->notification_body, $data, keepUnknown: true);
 
@@ -108,7 +119,7 @@ class FireAutomationRule
             return $this->task($run, $rule, $project, $anchor, $triggerDate, $subject);
         }
 
-        $recipients = $this->recipientsFor($rule, $project);
+        $recipients = $this->recipientsFor($rule, $project, $addressee);
 
         if ($recipients->isEmpty()) {
             $run->update(['status' => AutomationRunStatus::Failed, 'error' => 'No recipient to notify.']);
@@ -176,14 +187,16 @@ class FireAutomationRule
      *
      * @return Collection<int, Model>
      */
-    private function recipientsFor(AutomationRule $rule, ?ClientCase $project): Collection
+    private function recipientsFor(AutomationRule $rule, ?ClientCase $project, ?Contact $addressee): Collection
     {
         if ($project === null) {
             return collect();
         }
 
         return match ($rule->recipient_type) {
-            AutomationRecipient::Client => $this->clients->forCase($project),
+            AutomationRecipient::Client => $addressee === null
+                ? $this->clients->forCase($project)
+                : $this->reachableByShareLink($addressee),
             // Alone in the studio nobody gets assigned; the one person is the crew.
             AutomationRecipient::Crew => User::soloStudio() ? $this->audience->forCase($project) : User::query()
                 ->whereIn('id', CrewAssignment::query()
@@ -192,6 +205,33 @@ class FireAutomationRule
                 ->get(),
             AutomationRecipient::Studio => $this->audience->forCase($project),
         };
+    }
+
+    /** The sweep hands quote anchors over as their project, so the rule's anchor is what names them. */
+    private function quoteAddressee(AutomationRule $rule, ?ClientCase $project): ?Contact
+    {
+        if ($project === null
+            || $rule->recipient_type !== AutomationRecipient::Client
+            || ! in_array($rule->anchor, [AutomationAnchor::QuoteSent, AutomationAnchor::QuoteValidity], true)) {
+            return null;
+        }
+
+        return $project->latestQuote?->recipientContact ?? ($this->quoteRecipient)($project);
+    }
+
+    /**
+     * No portal gate: a quote is read through its share link. Unsubscribed
+     * contacts are left out, as their mail would be dropped on send.
+     *
+     * @return Collection<int, Contact>
+     */
+    private function reachableByShareLink(Contact $contact): Collection
+    {
+        $reachable = $contact->email !== null
+            && $contact->portal_access_revoked_at === null
+            && $this->preferences->enabled($contact, AutomationReminder::class, 'mail');
+
+        return collect($reachable ? [$contact] : []);
     }
 
     /** The project every anchor hangs off — a ClientCase is one, the rest name theirs. */
