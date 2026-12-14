@@ -30,11 +30,15 @@ const inPortal = computed(() => props.packages.filter((pkg) => pkg.portalOffered
           :kicker="$t('packages.kicker', { total: packages.length, portal: inPortal })"
           :title="$t('packages.title')"
         >
-          <Button v-if="packages.length" :as="Link" variant="default" class="ml-auto" href="/pakete/neu">{{ $t('packages.create') }}</Button>
+          <div v-if="packages.length" class="ml-auto flex gap-2">
+            <Button :as="Link" variant="outline" href="/pakete/import">{{ $t('packages.import') }}</Button>
+            <Button :as="Link" variant="default" href="/pakete/neu">{{ $t('packages.create') }}</Button>
+          </div>
         </PageHead>
 
         <Empty v-if="!packages.length" :text="$t('packages.empty')">
           <Button :as="Link" variant="default" href="/pakete/neu">{{ $t('packages.create') }}</Button>
+          <Button :as="Link" variant="outline" href="/pakete/import">{{ $t('packages.import') }}</Button>
         </Empty>
 
         <Table v-else>

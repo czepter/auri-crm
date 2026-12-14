@@ -62,7 +62,8 @@ class PackageController extends Controller
             subject: $package->public_id,
         );
 
-        return redirect('/pakete');
+        // The import screen stays open for the next proposal.
+        return $request->routeIs('packages.import.store') ? back() : redirect('/pakete');
     }
 
     public function edit(Package $package): Response

@@ -3,6 +3,7 @@
 use App\Automation\Http\Controllers\AutomationDraftController;
 use App\Automation\Http\Controllers\AutomationRuleController;
 use App\Catalog\Http\Controllers\PackageController;
+use App\Catalog\Http\Controllers\PackageImportController;
 use App\Catalog\Http\Controllers\ServiceSuggestionController;
 use App\Contracts\Http\Controllers\ContractController;
 use App\Contracts\Http\Controllers\ContractIndexController;
@@ -290,6 +291,9 @@ Route::middleware('audience:staff')->group(function () {
         Route::get('/pakete', [PackageController::class, 'index'])->name('packages.index');
         Route::get('/pakete/neu', [PackageController::class, 'create'])->name('packages.create');
         Route::post('/pakete', [PackageController::class, 'store'])->name('packages.store');
+        Route::get('/pakete/import', [PackageImportController::class, 'create'])->name('packages.import');
+        Route::post('/pakete/import/vorschau', [PackageImportController::class, 'preview'])->name('packages.import.preview');
+        Route::post('/pakete/import', [PackageController::class, 'store'])->name('packages.import.store');
         Route::get('/pakete/{package}', [PackageController::class, 'edit'])->name('packages.edit');
         Route::patch('/pakete/{package}', [PackageController::class, 'update'])->name('packages.update');
         Route::delete('/pakete/{package}', [PackageController::class, 'destroy'])->name('packages.destroy');
