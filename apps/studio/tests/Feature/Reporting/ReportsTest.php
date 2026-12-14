@@ -129,6 +129,12 @@ it('labels each source from the enum rather than echoing the column', function (
         ->and($sources[0]['label'])->toBe(LeadSource::Referral->label());
 });
 
+it('groups leads without a source as Ohne Quelle', function () {
+    Lead::factory()->create(['source' => null, 'stage' => LeadStage::New]);
+
+    expect(BookingFunnel::bySource(now()->subYear(), now())[0]['label'])->toBe('Ohne Quelle');
+});
+
 it('splits Sonstige on its detail rather than pooling every odd source', function () {
     Lead::factory()->create(['source' => LeadSource::Other, 'source_other' => 'Zeitungsartikel', 'stage' => LeadStage::New]);
     Lead::factory()->count(2)->create(['source' => LeadSource::Other, 'source_other' => 'Firmenevent', 'stage' => LeadStage::New]);

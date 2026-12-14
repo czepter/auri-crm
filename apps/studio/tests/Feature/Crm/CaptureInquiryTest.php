@@ -433,7 +433,7 @@ it('captures without source and channel and counts it as unknown', function () {
     expect($lead->source)->toBeNull()
         ->and($lead->captured_via)->toBeNull()
         ->and(BookingFunnel::bySource(now()->subDay(), now()->addDay()))
-        ->toBe([['source' => 'unknown', 'label' => 'Unbekannt', 'captured' => 1, 'booked' => 0, 'revenue' => 0]]);
+        ->toBe([['source' => 'unknown', 'label' => 'Ohne Quelle', 'captured' => 1, 'booked' => 0, 'revenue' => 0]]);
 });
 
 it('saves without times and venue', function () {
