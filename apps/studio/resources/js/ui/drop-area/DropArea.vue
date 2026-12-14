@@ -7,7 +7,7 @@ import { Input } from '@/ui/input'
  * wird. Das Eingabefeld bleibt ein echtes <input type="file"> im Label, also
  * trägt der Klickweg sich selbst und die Tastatur erreicht es weiter.
  */
-withDefaults(defineProps<{ id?: string; accept: string; multiple?: boolean }>(), { multiple: false })
+withDefaults(defineProps<{ id?: string; accept: string; multiple?: boolean; describedby?: string }>(), { multiple: false })
 const emit = defineEmits<{ files: [File[]] }>()
 
 const over = ref(false)
@@ -30,6 +30,7 @@ function picked(list: FileList | null | undefined) {
     <slot />
     <Input
       :id="id"
+      :aria-describedby="describedby"
       type="file"
       class="sr-only"
       :accept="accept"

@@ -11,6 +11,7 @@ import GroupPhotoField from '@/portal/components/GroupPhotoField.vue'
 import Card from '@/ui/page/Card.vue'
 import { Button } from '@/ui/button'
 import { copyText } from '@/ui/copy-button'
+import { DropArea } from '@/ui/drop-area'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
@@ -92,15 +93,8 @@ function shotPlan(field: App.Crm.Data.FormInstanceFieldData): { name: string; me
   }
 }
 
-function uploadTo(fieldId: string, event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-
-  router.post(`/frageboegen-felder/${fieldId}/datei`, { file }, {
-    preserveScroll: true,
-    onFinish: () => (input.value = ''),
-  })
+function uploadTo(fieldId: string, file: File) {
+  router.post(`/frageboegen-felder/${fieldId}/datei`, { file }, { preserveScroll: true })
 }
 
 function removeFile(fileId: string) {
@@ -198,14 +192,9 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                     {{ $t('common.remove') }}
                   </Button>
                 </div>
-                <input
-                  v-if="header.canManageForms"
-                  :id="id"
-                  class="block text-small "
-                  type="file"
-                  :accept="accept(field)"
-                  @change="uploadTo(field.id, $event)"
-                />
+                <DropArea v-if="header.canManageForms" :id="id" :accept="accept(field)" @files="uploadTo(field.id, $event[0])">
+                  <span class="text-body">{{ $t('common.drop') }}</span>
+                </DropArea>
               </template>
 
               <ol v-else-if="field.type === 'group_photos' && field.answeredAt" class="flex flex-col gap-1">

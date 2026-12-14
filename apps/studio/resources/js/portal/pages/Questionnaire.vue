@@ -11,6 +11,7 @@ import PortalShell from '@/portal/components/PortalShell.vue'
 import { steps, unanswered } from '@/portal/lib/questionnaire'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
+import { DropArea } from '@/ui/drop-area'
 import { Input } from '@/ui/input'
 import { NONE, fromOption, toOption } from '@/lib/select'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
@@ -39,16 +40,8 @@ const form = useForm<{ answers: Record<string, string> }>({
 
 // A file goes up on its own rather than with the form's one submit: bytes are
 // not something anybody retypes when the rest of the page fails validation.
-function upload(fieldId: string, event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
-
-  router.post(
-    `${props.baseUrl}/datei`,
-    { field: fieldId, file },
-    { preserveScroll: true, onFinish: () => (input.value = '') },
-  )
+function upload(fieldId: string, file: File) {
+  router.post(`${props.baseUrl}/datei`, { field: fieldId, file }, { preserveScroll: true })
 }
 
 function removeFile(fileId: string) {
@@ -199,14 +192,14 @@ function errorFor(id: string) {
                   {{ $t('common.remove') }}
                 </button>
               </div>
-              <input
+              <DropArea
                 :id="controlId"
-                :aria-describedby="ids(describedBy, controlId, field)"
-                class="block text-small "
-                type="file"
+                :describedby="ids(describedBy, controlId, field)"
                 :accept="(field.fileFormats ?? []).map((f) => `.${f}`).join(',')"
-                @change="upload(field.id, $event)"
-              />
+                @files="upload(field.id, $event[0])"
+              >
+                <span class="text-body">{{ $t('common.drop') }}</span>
+              </DropArea>
             </template>
 
             <Select
