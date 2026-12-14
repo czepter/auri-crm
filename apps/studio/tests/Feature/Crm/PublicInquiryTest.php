@@ -146,12 +146,18 @@ it('counts an inquiry with utm_source=instagram under that source in the funnel'
         ->and($row['captured'])->toBe(1);
 });
 
+it('reads a listed source from any subdomain of the referrer', function () {
+    submit(['referrer' => 'https://l.instagram.com/?u=x'])->assertStatus(202);
+
+    expect(Lead::sole()->source)->toBe(LeadSource::Instagram);
+});
+
 it('keeps an unlisted source as detail, from the referrer host or cut to 64 characters', function (array $payload, string $detail) {
     submit($payload)->assertStatus(202);
 
     expect(Lead::sole()->source)->toBe(LeadSource::Other)
         ->and(Lead::sole()->source_other)->toBe($detail);
 })->with([
-    'referrer host' => [['referrer' => 'https://WWW.Google.com/search?q=x'], 'www.google.com'],
+    'referrer host' => [['referrer' => 'https://WWW.Google.com/search?q=x'], 'google.com'],
     'long utm_source' => [['utm_source' => str_repeat('A', 200)], str_repeat('a', 64)],
 ]);

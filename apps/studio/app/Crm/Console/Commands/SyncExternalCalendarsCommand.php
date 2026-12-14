@@ -16,7 +16,8 @@ class SyncExternalCalendarsCommand extends Command
     {
         // rescue(): one unreachable calendar keeps its old dates and stops nobody else's.
         User::query()->whereNotNull('external_calendar_url')->each(
-            fn (User $user) => rescue(fn () => $calendar->refresh($user)),
+            // Unreported: the error tracker's HTTP breadcrumbs would carry the secret calendar path.
+            fn (User $user) => rescue(fn () => $calendar->refresh($user), report: false),
         );
 
         return self::SUCCESS;

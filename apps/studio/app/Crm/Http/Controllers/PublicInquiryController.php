@@ -139,9 +139,7 @@ class PublicInquiryController extends Controller
      */
     private function source(array $validated): array
     {
-        $value = $validated['source']
-            ?? $validated['utm_source']
-            ?? (parse_url($validated['referrer'] ?? '', PHP_URL_HOST) ?: '');
+        $value = $validated['source'] ?? $validated['utm_source'] ?? $this->referrerDomain($validated['referrer'] ?? '');
         $value = mb_substr(mb_strtolower(trim($value)), 0, 64);
 
         if ($value === '') {
@@ -151,6 +149,18 @@ class PublicInquiryController extends Controller
         $listed = LeadSource::tryFrom($value);
 
         return $listed === null ? [LeadSource::Other, $value] : [$listed, null];
+    }
+
+    /** `l.instagram.com` and `www.instagram.com` are one source: the listed name where there is one, else the bare domain. */
+    private function referrerDomain(string $referrer): string
+    {
+        $labels = array_slice(explode('.', mb_strtolower((string) parse_url($referrer, PHP_URL_HOST))), -2);
+
+        if (count($labels) < 2) {
+            return '';
+        }
+
+        return LeadSource::tryFrom($labels[0])?->value ?? implode('.', $labels);
     }
 
     /**

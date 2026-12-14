@@ -110,10 +110,10 @@ return [
             'offset_days' => 14,
             'direction' => AutomationOffsetDirection::After,
             'condition' => AutomationCondition::QuoteUnanswered,
-            'notification_subject' => 'Noch Fragen zum Angebot für {{ project.name }}?',
+            'notification_subject' => 'Noch Fragen zum Angebot?',
             'notification_body' => [
-                'formal' => "Guten Tag {{ contact.name }},\n\nwir würden {{ project.name }} sehr gern fotografieren. Möchten Sie das Angebot einmal gemeinsam mit uns durchgehen? Wir freuen uns auf Ihre Nachricht.",
-                'informal' => "Hallo {{ contact.name }},\n\nwir würden {{ project.name }} sehr gern fotografieren. Möchtest du das Angebot einmal gemeinsam mit uns durchgehen? Wir freuen uns auf deine Nachricht.",
+                'formal' => "Guten Tag {{ contact.name }},\n\nwir würden Sie sehr gern fotografieren. Möchten Sie das Angebot einmal gemeinsam mit uns durchgehen? Wir freuen uns auf Ihre Nachricht.",
+                'informal' => "Hallo {{ contact.name }},\n\nwir würden dich sehr gern fotografieren. Möchtest du das Angebot einmal gemeinsam mit uns durchgehen? Wir freuen uns auf deine Nachricht.",
             ],
         ],
         [
@@ -124,10 +124,10 @@ return [
             'offset_days' => 28,
             'direction' => AutomationOffsetDirection::After,
             'condition' => AutomationCondition::QuoteUnanswered,
-            'notification_subject' => 'Wie steht es um {{ project.name }}?',
+            'notification_subject' => 'Unser Angebot',
             'notification_body' => [
-                'formal' => "Guten Tag {{ contact.name }},\n\nwie steht es um Ihre Pläne für {{ project.name }}? Wenn unser Angebot noch nicht ganz passt, stellen wir es gern anders zusammen. Wir freuen uns, von Ihnen zu hören.",
-                'informal' => "Hallo {{ contact.name }},\n\nwie steht es um deine Pläne für {{ project.name }}? Wenn unser Angebot noch nicht ganz passt, stellen wir es gern anders zusammen. Wir freuen uns, von dir zu hören.",
+                'formal' => "Guten Tag {{ contact.name }},\n\nwie steht es um Ihre Pläne? Wenn unser Angebot noch nicht ganz passt, stellen wir es gern anders zusammen. Wir freuen uns, von Ihnen zu hören.",
+                'informal' => "Hallo {{ contact.name }},\n\nwie steht es um deine Pläne? Wenn unser Angebot noch nicht ganz passt, stellen wir es gern anders zusammen. Wir freuen uns, von dir zu hören.",
             ],
         ],
         [

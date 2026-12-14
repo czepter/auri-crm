@@ -108,7 +108,7 @@ class BookingFunnel
                 // is three rows, and a row needs a key of its own.
                 'source' => ($row->source?->value ?? 'unknown').($row->source_other === null ? '' : ':'.$row->source_other),
                 'label' => match (true) {
-                    $row->source === null => 'Ohne Quelle',
+                    $row->source === null => 'Unbekannt',
                     $row->source_other === null => $row->source->label(),
                     default => $row->source->label().' — '.$row->source_other,
                 },
