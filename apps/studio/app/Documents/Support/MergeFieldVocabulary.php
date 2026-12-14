@@ -114,6 +114,12 @@ class MergeFieldVocabulary
         'creditNote.invoiceDate' => '15.08.2026',
     ];
 
+    /** Only the inquiry automation fills these; no document offers them. */
+    public const INQUIRY = [
+        'inquiry.availability' => 'Ihr Wunschtermin am 14.06.2026 ist bei uns noch frei.',
+        'inquiry.package' => 'Dazu passt unser Paket „Hochzeit Basis“, 1.500,00 €.',
+    ];
+
     /** @return list<string> Every documented dot-path, e.g. "project.name". */
     public static function paths(): array
     {

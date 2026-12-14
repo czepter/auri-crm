@@ -53,6 +53,7 @@ return [
     'preview_missing' => 'Vorschau nicht bestätigt',
     'merge_groups' => [
         'project' => 'Projekt',
+        'inquiry' => 'Anfrage',
         'contact' => 'Kontakt',
         'shoot' => 'Shooting',
         'gallery' => 'Galerie',
@@ -65,6 +66,10 @@ return [
             'name' => 'Projektname',
             'type' => 'Projektart',
             'bookedAt' => 'Buchungsdatum',
+        ],
+        'inquiry' => [
+            'availability' => 'Terminauskunft',
+            'package' => 'Paketvorschlag',
         ],
         'contact' => [
             'name' => 'Kontaktname',

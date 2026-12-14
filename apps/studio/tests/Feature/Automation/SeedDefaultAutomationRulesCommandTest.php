@@ -52,7 +52,7 @@ it('names only merge fields the vocabulary resolves', function () {
         ->flatMap(fn (string|array $text) => (array) $text);
 
     foreach ($texts as $text) {
-        expect(MergeFieldVocabulary::unknownPathsIn($text))->toBe([]);
+        expect(MergeFieldVocabulary::unknownPathsIn($text, [...MergeFieldVocabulary::paths(), ...array_keys(MergeFieldVocabulary::INQUIRY)]))->toBe([]);
     }
 });
 

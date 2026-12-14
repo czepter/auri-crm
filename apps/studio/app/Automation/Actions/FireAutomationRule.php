@@ -11,8 +11,10 @@ use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Notifications\AutomationReminder;
 use App\Automation\Support\AutomationConditions;
+use App\Catalog\Support\InquiryMergeData;
 use App\Crm\Actions\CreateTask;
 use App\Crm\Enums\TaskAudience;
+use App\Crm\Events\LeadCaptured;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\CrewAssignment;
@@ -62,6 +64,7 @@ class FireAutomationRule
         private readonly AutomationConditions $conditions,
         private readonly DocumentMergeData $merge,
         private readonly InvoiceMergeData $invoiceMerge,
+        private readonly InquiryMergeData $inquiry,
         private readonly CreateTask $createTask,
         private readonly ResolveQuoteRecipient $quoteRecipient,
         private readonly NotificationPreferences $preferences,
@@ -112,8 +115,14 @@ class FireAutomationRule
         if ($addressee !== null) {
             $data['contact'] = CaseMergeData::contact($addressee);
         }
-        $subject = MergeFieldResolver::resolve($rule->notification_subject, $data, keepUnknown: true);
-        $body = MergeFieldResolver::resolve($rule->notification_body, $data, keepUnknown: true);
+
+        if ($rule->event_class === LeadCaptured::class && $project !== null) {
+            $data += $this->inquiry->forCase($project);
+        }
+
+        // A field with nothing to say leaves no trailing colon or blank paragraph behind.
+        $subject = rtrim(MergeFieldResolver::resolve($rule->notification_subject, $data, keepUnknown: true), ' :');
+        $body = preg_replace('/\n{3,}/', "\n\n", MergeFieldResolver::resolve($rule->notification_body, $data, keepUnknown: true));
 
         if ($rule->action === AutomationAction::Task) {
             return $this->task($run, $rule, $project, $anchor, $triggerDate, $subject);
@@ -122,7 +131,10 @@ class FireAutomationRule
         $recipients = $this->recipientsFor($rule, $project, $addressee);
 
         if ($recipients->isEmpty()) {
-            $run->update(['status' => AutomationRunStatus::Failed, 'error' => 'No recipient to notify.']);
+            // An inquiry by phone carries no address; that is no fault of the rule.
+            $run->update($rule->event_class === LeadCaptured::class
+                ? ['status' => AutomationRunStatus::Skipped]
+                : ['status' => AutomationRunStatus::Failed, 'error' => 'No recipient to notify.']);
 
             return $run;
         }
@@ -194,9 +206,11 @@ class FireAutomationRule
         }
 
         return match ($rule->recipient_type) {
-            AutomationRecipient::Client => $addressee === null
-                ? $this->clients->forCase($project)
-                : $this->reachableByShareLink($addressee),
+            AutomationRecipient::Client => match (true) {
+                $addressee !== null => $this->reachableByShareLink($addressee),
+                $rule->event_class === LeadCaptured::class => $this->clients->inquirer($project),
+                default => $this->clients->forCase($project),
+            },
             // Alone in the studio nobody gets assigned; the one person is the crew.
             AutomationRecipient::Crew => User::soloStudio() ? $this->audience->forCase($project) : User::query()
                 ->whereIn('id', CrewAssignment::query()
