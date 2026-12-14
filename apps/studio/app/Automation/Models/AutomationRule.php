@@ -40,6 +40,8 @@ class AutomationRule extends Model
     use HasFactory;
     use HasPublicId;
 
+    private const CLIENT_TEXT = ['notification_subject', 'notification_body', 'recipient_type'];
+
     protected $fillable = [
         'key',
         'name',
@@ -69,6 +71,7 @@ class AutomationRule extends Model
             'recipient_type' => AutomationRecipient::class,
             'condition' => AutomationCondition::class,
             'is_active' => 'boolean',
+            'previewed_at' => 'immutable_datetime',
         ];
     }
 
@@ -89,6 +92,12 @@ class AutomationRule extends Model
                 default => $rule->action,
             };
 
+            // A confirmation covers the text that was shown, not its successor.
+            if ($rule->exists && $rule->isDirty(self::CLIENT_TEXT)) {
+                $rule->previewed_at = null;
+                $rule->previewed_by_id = null;
+            }
+
             if ($rule->trigger_type === AutomationTriggerType::Event) {
                 if ($rule->event_class === null) {
                     throw new InvalidArgumentException('An event-triggered AutomationRule needs an event_class.');
@@ -107,6 +116,13 @@ class AutomationRule extends Model
 
             $rule->event_class = null;
         });
+    }
+
+    /** Also true for an unsaved change to the client text. */
+    public function awaitsPreview(): bool
+    {
+        return $this->recipient_type === AutomationRecipient::Client
+            && ($this->previewed_at === null || $this->isDirty(self::CLIENT_TEXT));
     }
 
     public function runs(): HasMany

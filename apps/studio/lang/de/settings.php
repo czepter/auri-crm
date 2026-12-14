@@ -49,6 +49,7 @@ return [
     'anchor_only_after' => 'Vor :noun nicht möglich.',
     'fields' => ['subject' => 'Betreff', 'body' => 'Text', 'project' => 'Projekt', 'anchor' => 'Anker', 'project_type' => 'Projekttyp'],
     'test_mail_sent' => 'Testmail an :email gesendet.',
+    'preview_missing' => 'Vorschau nicht bestätigt',
     'merge_groups' => [
         'project' => 'Projekt',
         'contact' => 'Kontakt',

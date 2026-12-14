@@ -2,6 +2,7 @@
 
 namespace App\Automation\Actions;
 
+use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Models\AutomationRule;
 use App\Models\StudioSettings;
 
@@ -21,6 +22,9 @@ class SeedDefaultAutomationRules
         foreach (config('automation.rules') as $entry) {
             // #439: a client-facing text is keyed formal/informal; the studio's register picks one.
             $entry = array_map(fn ($value) => is_array($value) ? $value[StudioSettings::current()->client_register] : $value, $entry);
+
+            // A client rule waits for its preview; the studio's own run from the start.
+            $entry += ['is_active' => ($entry['recipient_type'] ?? AutomationRecipient::Client) !== AutomationRecipient::Client];
 
             if (AutomationRule::query()->firstOrCreate(['key' => $entry['key']], $entry)->wasRecentlyCreated) {
                 $created++;
