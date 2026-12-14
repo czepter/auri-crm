@@ -51,6 +51,7 @@ return [
     'test_mail_sent' => 'Testmail an :email gesendet.',
     'merge_groups' => [
         'project' => 'Projekt',
+        'inquiry' => 'Anfrage',
         'contact' => 'Kontakt',
         'shoot' => 'Shooting',
         'gallery' => 'Galerie',
@@ -63,6 +64,10 @@ return [
             'name' => 'Projektname',
             'type' => 'Projektart',
             'bookedAt' => 'Buchungsdatum',
+        ],
+        'inquiry' => [
+            'availability' => 'Terminauskunft',
+            'package' => 'Paketvorschlag',
         ],
         'contact' => [
             'name' => 'Kontaktname',

@@ -8,6 +8,7 @@ use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Enums\AutomationTriggerType;
 use App\Crm\Enums\ProjectType;
 use App\Crm\Events\CaseBooked;
+use App\Crm\Events\LeadCaptured;
 
 /**
  * E-09: the default AutomationRule set, shipped as config rather than a
@@ -25,7 +26,33 @@ use App\Crm\Events\CaseBooked;
  * starting point the studio edits before it goes out.
  */
 return [
+    'inquiry_reply' => [
+        'date_free' => [
+            'formal' => 'Ihr Wunschtermin am :date ist bei uns noch frei.',
+            'informal' => 'Dein Wunschtermin am :date ist bei uns noch frei.',
+        ],
+        'date_taken' => [
+            'formal' => 'Am :date sind wir leider nicht mehr frei. Käme für Sie auch ein anderer Tag infrage?',
+            'informal' => 'Am :date sind wir leider nicht mehr frei. Käme für dich auch ein anderer Tag infrage?',
+        ],
+        'package' => 'Dazu passt unser Paket „:package“.',
+        'package_priced' => 'Dazu passt unser Paket „:package“, :price.',
+    ],
     'rules' => [
+        [
+            'key' => 'inquiry-first-reply',
+            'name' => 'Erstantwort',
+            'trigger_type' => AutomationTriggerType::Event,
+            'event_class' => LeadCaptured::class,
+            'notification_subject' => [
+                'formal' => 'Ihre Anfrage: {{ project.type }}',
+                'informal' => 'Deine Anfrage: {{ project.type }}',
+            ],
+            'notification_body' => [
+                'formal' => "Guten Tag {{ contact.name }},\n\nvielen Dank für Ihre Anfrage, wir haben uns darüber gefreut.\n\n{{ inquiry.availability }}\n\n{{ inquiry.package }}\n\nErzählen Sie uns gern mehr darüber, was Sie sich vorstellen.",
+                'informal' => "Hallo {{ contact.name }},\n\nvielen Dank für deine Anfrage, wir haben uns darüber gefreut.\n\n{{ inquiry.availability }}\n\n{{ inquiry.package }}\n\nErzähl uns gern mehr darüber, was du dir vorstellst.",
+            ],
+        ],
         [
             'key' => 'shoot-reminder-7-days-before',
             'name' => 'Shooting-Erinnerung',
