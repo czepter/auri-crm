@@ -66,7 +66,11 @@ class PublicInquiryController extends Controller
             'partner_name' => ['nullable', 'string', 'max:255'],
             'project_name' => ['nullable', 'string', 'max:255'],
             'type' => ['required', Rule::exists('project_types', 'key')->where('is_active', true)],
-            'source' => ['nullable', Rule::enum(LeadSource::class)],
+            // Unbounded and unlisted on purpose: a long or unknown campaign
+            // value must not cost the studio the inquiry.
+            'source' => ['nullable', 'string'],
+            'utm_source' => ['nullable', 'string'],
+            'referrer' => ['nullable', 'string'],
             'date' => ['nullable', 'date_format:Y-m-d'],
             'inquiry_text' => ['nullable', 'string', 'max:10000'],
 
@@ -89,6 +93,8 @@ class PublicInquiryController extends Controller
             return $this->accepted();
         }
 
+        [$source, $sourceOther] = $this->source($validated);
+
         $project = $capture(new CaptureInquiryData(
             contact_id: null,
             contact_name: $validated['contact_name'],
@@ -102,11 +108,12 @@ class PublicInquiryController extends Controller
             // A public form should not make a client invent a project name.
             project_name: $validated['project_name'] ?? $validated['contact_name'],
             type: $validated['type'],
-            source: LeadSource::tryFrom($validated['source'] ?? '') ?? LeadSource::Website,
+            source: $source,
             captured_via: CaptureChannel::WebForm,
             date: $validated['date'] ?? null,
             inquiry_text: $validated['inquiry_text'] ?? null,
             referred_by_contact_id: null,
+            source_other: $sourceOther,
         ), null);
 
         // The consent itself lives in the append-only audit log rather than a
@@ -124,6 +131,26 @@ class PublicInquiryController extends Controller
         );
 
         return $this->accepted();
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array{LeadSource, ?string}
+     */
+    private function source(array $validated): array
+    {
+        $value = $validated['source']
+            ?? $validated['utm_source']
+            ?? (parse_url($validated['referrer'] ?? '', PHP_URL_HOST) ?: '');
+        $value = mb_substr(mb_strtolower(trim($value)), 0, 64);
+
+        if ($value === '') {
+            return [LeadSource::Website, null];
+        }
+
+        $listed = LeadSource::tryFrom($value);
+
+        return $listed === null ? [LeadSource::Other, $value] : [$listed, null];
     }
 
     /**
