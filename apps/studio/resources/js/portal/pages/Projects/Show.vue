@@ -270,10 +270,10 @@ function documentNote(document: Document) {
       <section v-if="shoots.length" :class="BAND">
         <PortalLabel>{{ $t('portal.shootsTitle') }}</PortalLabel>
         <component
-          :is="delivered(shoot) ? 'a' : 'div'"
+          :is="delivered(shoot) ? 'a' : shoot.date ? Link : 'div'"
           v-for="shoot in shoots"
           :key="shoot.id"
-          :href="delivered(shoot) ? `/galerien/${project.gallery!.id}` : undefined"
+          :href="delivered(shoot) ? `/galerien/${project.gallery!.id}` : shoot.date ? `/projekte/${project.id}/tag/${shoot.id}` : undefined"
           class="group grid grid-cols-[132px_1fr_auto] items-baseline gap-6 border-b border-border py-4 text-inherit no-underline last:border-b-0 max-[820px]:grid-cols-1 max-[820px]:gap-2"
         >
           <b class="text-body  font-semibold tabular-nums">
@@ -286,8 +286,8 @@ function documentNote(document: Document) {
           <div class="inline-flex items-center gap-2 text-small whitespace-nowrap text-muted-foreground">
             <PortalDot :state="SHOOT_DOT[shoot.phase]" />{{ $t(`portal.shootPhase.${shoot.phase}`) }}
           </div>
-          <span v-if="delivered(shoot)" class="col-span-full inline-flex min-h-11 items-center gap-1 text-small text-foreground max-[820px]:justify-between">
-            {{ $t('portal.viewImages') }}
+          <span v-if="delivered(shoot) || shoot.date" class="col-span-full inline-flex min-h-11 items-center gap-1 text-small text-foreground max-[820px]:justify-between">
+            {{ $t(delivered(shoot) ? 'portal.viewImages' : 'portal.day.title') }}
             <svg class="size-[18px] fill-none stroke-current stroke-[1.4] text-mark" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
           </span>
         </component>

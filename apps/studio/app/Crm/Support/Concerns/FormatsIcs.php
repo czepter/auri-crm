@@ -19,7 +19,7 @@ trait FormatsIcs
      * ponytail: one studio, one zone. When tenants land this becomes a column
      * on the tenant, read here instead of a constant.
      */
-    private const VENUE_TIMEZONE = 'Europe/Berlin';
+    public const VENUE_TIMEZONE = 'Europe/Berlin';
 
     private function atVenue(string $date, string $time): Carbon
     {

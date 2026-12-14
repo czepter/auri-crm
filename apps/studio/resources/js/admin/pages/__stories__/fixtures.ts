@@ -103,6 +103,7 @@ function shootOf(row: Partial<App.Crm.Data.ShootData> & Pick<App.Crm.Data.ShootD
         pdfUrl: `/shootings/${row.id}/ablauf.pdf`,
         icsUrl: `/shootings/${row.id}.ics`,
         crewConflicts: [],
+        dayLinks: {},
         ...row,
     }
 }
