@@ -564,3 +564,10 @@ function legacyPng(string $name = 'scan.png'): UploadedFile
 {
     return legacyUpload(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), $name);
 }
+
+/** The default rules as a studio runs them once every client text has been previewed. */
+function seedLiveAutomationRules(): void
+{
+    app(\App\Automation\Actions\SeedDefaultAutomationRules::class)();
+    \App\Automation\Models\AutomationRule::query()->update(['is_active' => true, 'previewed_at' => now()]);
+}

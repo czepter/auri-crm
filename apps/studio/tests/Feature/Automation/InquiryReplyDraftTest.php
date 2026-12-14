@@ -1,6 +1,5 @@
 <?php
 
-use App\Automation\Actions\SeedDefaultAutomationRules;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
@@ -21,7 +20,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Notification::fake();
-    app(SeedDefaultAutomationRules::class)();
+    seedLiveAutomationRules();
 
     $package = Package::factory()->create(['project_type_key' => ProjectType::Wedding->value]);
     $package->items()->create(['title' => 'Reportage', 'unit_price' => 180000]);
@@ -70,7 +69,7 @@ it('offers the inquiry fields on the inquiry rule alone', function () {
     $owner = staffMember(StaffRole::Admin);
     $reply = AutomationRule::query()->where('key', 'inquiry-first-reply')->sole();
     $other = AutomationRule::query()->where('key', 'booking-confirmation')->sole();
-    $fields = ['name' => 'x', 'recipient_type' => 'client', 'notification_subject' => 'x', 'notification_body' => '{{ inquiry.package }}', 'is_active' => true];
+    $fields = ['name' => 'x', 'recipient_type' => 'client', 'notification_subject' => 'x', 'notification_body' => '{{ inquiry.package }}', 'is_active' => true, 'previewed' => true];
 
     $this->actingAs($owner, 'staff')
         ->patch("/einstellungen/automationen/{$reply->public_id}", $fields)
