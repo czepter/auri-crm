@@ -124,6 +124,7 @@ const unconfirmed = computed(() => form.recipient_type === 'client' && (
   || form.notification_subject.trim() !== props.rule.subject
   || form.notification_body.trim() !== props.rule.body
 ))
+const paused = computed(() => live.value && !props.rule.previewed)
 const locked = computed(() => unconfirmed.value && !live.value)
 watch(locked, (value) => {
   if (value) form.is_active = false
@@ -333,6 +334,7 @@ function chipTone(status: string): ChipTone {
               class="flex-none rounded-[var(--r-sm)] bg-due-bg px-2 py-1 text-small  font-semibold text-due"
             >{{ $t('settings.unsaved') }}</span>
             <Link v-if="rule.drafts > 0" class="text-small text-foreground underline underline-offset-2" href="/posteingang">{{ $t('automations.draftsOpen', rule.drafts) }}</Link>
+            <Chip v-if="paused" tone="neutral">{{ $t('automations.paused') }}</Chip>
             <Button v-if="unconfirmed" variant="outline" type="button" @click="openPreview">{{ $t('automations.preview') }}</Button>
             <Switch id="sw-rule-active" v-model="form.is_active" :disabled="locked" />
             <label class="text-small" for="sw-rule-active">{{ $t('automations.active') }}</label>

@@ -26,6 +26,7 @@ class AutomationRuleFactory extends Factory
             'notification_subject' => 'Erinnerung',
             'notification_body' => 'Nur eine kurze Erinnerung.',
             'is_active' => true,
+            'previewed_at' => now(),
         ];
     }
 
@@ -53,6 +54,6 @@ class AutomationRuleFactory extends Factory
 
     public function inactive(): static
     {
-        return $this->state(fn () => ['is_active' => false]);
+        return $this->state(fn () => ['is_active' => false, 'previewed_at' => null]);
     }
 }

@@ -132,7 +132,9 @@ class AutomationRule extends Model
 
     public function scopeActive(Builder $query): void
     {
-        $query->where('is_active', true);
+        $query->where('is_active', true)->where(fn (Builder $rules) => $rules
+            ->where('recipient_type', '!=', AutomationRecipient::Client)
+            ->orWhereNotNull('previewed_at'));
     }
 
     public function scopeDateOffset(Builder $query): void
