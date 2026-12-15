@@ -10,9 +10,10 @@ use App\Quotes\Support\VatLines;
 /**
  * Reads the packages off a studio's website, shared by the staff screen and
  * the api surface. Stores nothing: a proposal is a SavePackage input, and
- * saving the confirmed one is that action's job. Under Http because the net
- * prices need Quotes\Support\VatLines, which Catalog may not import.
+ * saving the confirmed one is that action's job.
  */
+// Under Http because the net prices need VatLines, which Catalog may not
+// import. Kept out of the docblock: that one is printed in openapi.json.
 class ProposePackages
 {
     public function __construct(private WebsiteFetcher $fetch, private PackageExtractor $extract) {}
