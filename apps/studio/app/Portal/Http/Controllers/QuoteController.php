@@ -2,6 +2,7 @@
 
 namespace App\Portal\Http\Controllers;
 
+use App\Crm\Actions\BookOnClientAcceptance;
 use App\Documents\Actions\RecordDocumentView;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\InlineHtmlSanitizer;
@@ -124,7 +125,7 @@ class QuoteController extends Controller
      * handed the screen — so a quote invalidated in the gap between the two
      * requests is refused here regardless of what was on screen.
      */
-    public function accept(Request $request, string $case, AcceptQuote $accept): RedirectResponse
+    public function accept(Request $request, string $case, AcceptQuote $accept, BookOnClientAcceptance $book): RedirectResponse
     {
         $contact = auth('portal')->user();
 
@@ -154,6 +155,8 @@ class QuoteController extends Controller
             $validated['hours'] ?? null,
             $validated['items'] ?? [],
         );
+
+        $book($found);
 
         return back();
     }

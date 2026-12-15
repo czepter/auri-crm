@@ -1,5 +1,7 @@
 <?php
 
+use App\Automation\Actions\SeedDefaultAutomationRules;
+use App\Automation\Models\AutomationRule;
 use App\Contracts\Enums\ContractStatus;
 use App\Contracts\Models\Contract;
 use App\Crm\Enums\CaseContactRole;
@@ -563,4 +565,11 @@ function legacyPdf(string $name = 'rechnung.pdf', string $salt = 'a'): UploadedF
 function legacyPng(string $name = 'scan.png'): UploadedFile
 {
     return legacyUpload(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), $name);
+}
+
+/** The default rules as a studio runs them once every client text has been previewed. */
+function seedLiveAutomationRules(): void
+{
+    app(SeedDefaultAutomationRules::class)();
+    AutomationRule::query()->update(['is_active' => true, 'previewed_at' => now()]);
 }

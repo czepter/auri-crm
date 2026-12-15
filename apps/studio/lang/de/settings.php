@@ -45,12 +45,15 @@ return [
         'payment_open' => 'die Rate noch offen ist',
         'questionnaire_open' => 'der Fragebogen offen ist',
         'gallery_unopened' => 'die Galerie noch ungeöffnet ist',
+        'quote_unanswered' => 'das Angebot unbeantwortet ist',
     ],
     'anchor_only_after' => 'Vor :noun nicht möglich.',
     'fields' => ['subject' => 'Betreff', 'body' => 'Text', 'project' => 'Projekt', 'anchor' => 'Anker', 'project_type' => 'Projekttyp'],
     'test_mail_sent' => 'Testmail an :email gesendet.',
+    'preview_missing' => 'Vorschau nicht bestätigt',
     'merge_groups' => [
         'project' => 'Projekt',
+        'inquiry' => 'Anfrage',
         'contact' => 'Kontakt',
         'shoot' => 'Shooting',
         'gallery' => 'Galerie',
@@ -63,6 +66,10 @@ return [
             'name' => 'Projektname',
             'type' => 'Projektart',
             'bookedAt' => 'Buchungsdatum',
+        ],
+        'inquiry' => [
+            'availability' => 'Terminauskunft',
+            'package' => 'Paketvorschlag',
         ],
         'contact' => [
             'name' => 'Kontaktname',
@@ -117,4 +124,5 @@ return [
             'paymentTerm' => 'Zahlungsziel',
         ],
     ],
+    'calendarUnreadable' => 'Kalender nicht lesbar.',
 ];

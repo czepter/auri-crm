@@ -8,6 +8,7 @@ use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Enums\AutomationTriggerType;
 use App\Crm\Enums\ProjectType;
 use App\Crm\Events\CaseBooked;
+use App\Crm\Events\LeadCaptured;
 
 /**
  * E-09: the default AutomationRule set, shipped as config rather than a
@@ -25,7 +26,33 @@ use App\Crm\Events\CaseBooked;
  * starting point the studio edits before it goes out.
  */
 return [
+    'inquiry_reply' => [
+        'date_free' => [
+            'formal' => 'Ihr Wunschtermin am :date ist bei uns noch frei.',
+            'informal' => 'Dein Wunschtermin am :date ist bei uns noch frei.',
+        ],
+        'date_taken' => [
+            'formal' => 'Am :date sind wir leider nicht mehr frei. Käme für Sie auch ein anderer Tag infrage?',
+            'informal' => 'Am :date sind wir leider nicht mehr frei. Käme für dich auch ein anderer Tag infrage?',
+        ],
+        'package' => 'Dazu passt unser Paket „:package“.',
+        'package_priced' => 'Dazu passt unser Paket „:package“, :price.',
+    ],
     'rules' => [
+        [
+            'key' => 'inquiry-first-reply',
+            'name' => 'Erstantwort',
+            'trigger_type' => AutomationTriggerType::Event,
+            'event_class' => LeadCaptured::class,
+            'notification_subject' => [
+                'formal' => 'Ihre Anfrage: {{ project.type }}',
+                'informal' => 'Deine Anfrage: {{ project.type }}',
+            ],
+            'notification_body' => [
+                'formal' => "Guten Tag {{ contact.name }},\n\nvielen Dank für Ihre Anfrage, wir haben uns darüber gefreut.\n\n{{ inquiry.availability }}\n\n{{ inquiry.package }}\n\nErzählen Sie uns gern mehr darüber, was Sie sich vorstellen.",
+                'informal' => "Hallo {{ contact.name }},\n\nvielen Dank für deine Anfrage, wir haben uns darüber gefreut.\n\n{{ inquiry.availability }}\n\n{{ inquiry.package }}\n\nErzähl uns gern mehr darüber, was du dir vorstellst.",
+            ],
+        ],
         [
             'key' => 'shoot-reminder-7-days-before',
             'name' => 'Shooting-Erinnerung',
@@ -65,6 +92,7 @@ return [
             'anchor' => AutomationAnchor::QuoteSent,
             'offset_days' => 7,
             'direction' => AutomationOffsetDirection::After,
+            'condition' => AutomationCondition::QuoteUnanswered,
             'notification_subject' => [
                 'formal' => 'Ihr Angebot für {{ project.name }}',
                 'informal' => 'Dein Angebot für {{ project.name }}',
@@ -72,6 +100,34 @@ return [
             'notification_body' => [
                 'formal' => "Guten Tag {{ contact.name }},\n\nist unser Angebot gut bei Ihnen angekommen? Wenn Sie Fragen haben oder etwas anders zusammengestellt haben möchten, melden Sie sich gern. Es gilt bis zum {{ quote.validUntil }}.",
                 'informal' => "Hallo {{ contact.name }},\n\nist unser Angebot gut bei dir angekommen? Wenn du Fragen hast oder etwas anders zusammengestellt haben möchtest, melde dich gern. Es gilt bis zum {{ quote.validUntil }}.",
+            ],
+        ],
+        [
+            'key' => 'quote-no-reply-second',
+            'name' => 'Angebot zweite Nachfrage',
+            'trigger_type' => AutomationTriggerType::DateOffset,
+            'anchor' => AutomationAnchor::QuoteSent,
+            'offset_days' => 14,
+            'direction' => AutomationOffsetDirection::After,
+            'condition' => AutomationCondition::QuoteUnanswered,
+            'notification_subject' => 'Noch Fragen zum Angebot?',
+            'notification_body' => [
+                'formal' => "Guten Tag {{ contact.name }},\n\nwir würden Sie sehr gern fotografieren. Möchten Sie das Angebot einmal gemeinsam mit uns durchgehen? Wir freuen uns auf Ihre Nachricht.",
+                'informal' => "Hallo {{ contact.name }},\n\nwir würden dich sehr gern fotografieren. Möchtest du das Angebot einmal gemeinsam mit uns durchgehen? Wir freuen uns auf deine Nachricht.",
+            ],
+        ],
+        [
+            'key' => 'quote-no-reply-third',
+            'name' => 'Angebot dritte Nachfrage',
+            'trigger_type' => AutomationTriggerType::DateOffset,
+            'anchor' => AutomationAnchor::QuoteSent,
+            'offset_days' => 28,
+            'direction' => AutomationOffsetDirection::After,
+            'condition' => AutomationCondition::QuoteUnanswered,
+            'notification_subject' => 'Unser Angebot',
+            'notification_body' => [
+                'formal' => "Guten Tag {{ contact.name }},\n\nwie steht es um Ihre Pläne? Wenn unser Angebot noch nicht ganz passt, stellen wir es gern anders zusammen. Wir freuen uns, von Ihnen zu hören.",
+                'informal' => "Hallo {{ contact.name }},\n\nwie steht es um deine Pläne? Wenn unser Angebot noch nicht ganz passt, stellen wir es gern anders zusammen. Wir freuen uns, von dir zu hören.",
             ],
         ],
         [

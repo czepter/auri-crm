@@ -43,6 +43,7 @@ const meta = {
     recoveryCodesLeft: 8,
     digestFrequency: 'weekly',
     calendarFeedUrl: 'https://atelier-nordlicht.de/kalender/8f3c1a9e27b4/shootings.ics',
+    externalCalendarUrl: null,
     carddav: null,
     events: { ...events },
     briefable: {

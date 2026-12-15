@@ -13,7 +13,9 @@ use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\AutomationTriggerType;
 use App\Automation\Models\AutomationRule;
 use App\Automation\Notifications\AutomationReminder;
+use App\Catalog\Support\InquiryMergeData;
 use App\Concerns\AuthorizesStaffSettings;
+use App\Crm\Events\LeadCaptured;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ProjectType;
 use App\Documents\Support\DocumentMergeData;
@@ -30,10 +32,12 @@ use App\Support\LiveUpdate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Visus\Cuid2\Cuid2;
@@ -88,7 +92,7 @@ class AutomationRuleController extends Controller
                 ->all()),
             // The same vocabulary and the same sample values the document
             // templates show, so a field means one thing in both places.
-            'mergeFields' => self::mergeFields(),
+            'mergeFields' => self::mergeFields($automationRule),
             'previewProjects' => $this->previewProjects($automationRule->project_type, $automationRule->anchor === AutomationAnchor::InstallmentDue),
             'testRecipient' => auth('staff')->user()->email,
             'runs' => LiveUpdate::live(AutomationRunData::collect(
@@ -126,7 +130,20 @@ class AutomationRuleController extends Controller
     {
         $this->authorizeSettings();
 
-        $automationRule->update($this->validated($request, $automationRule->trigger_type));
+        $live = $automationRule->is_active && $automationRule->recipient_type === AutomationRecipient::Client;
+        $confirmed = $request->boolean('previewed');
+        $automationRule->fill($this->validated($request, $automationRule));
+
+        if ($automationRule->is_active && ! $live && ! $confirmed && $automationRule->awaitsPreview()) {
+            throw ValidationException::withMessages(['is_active' => __('settings.preview_missing')]);
+        }
+
+        $automationRule->save();
+
+        // A second write: the first one clears the confirmation of a changed text.
+        if ($confirmed) {
+            $automationRule->forceFill(['previewed_at' => now(), 'previewed_by_id' => auth('staff')->id()])->save();
+        }
 
         return back();
     }
@@ -150,18 +167,18 @@ class AutomationRuleController extends Controller
         }
 
         $input = $validator->validated();
-        $data = $this->previewData($input, $merge);
+        $data = $this->previewData($automationRule, $input, $merge);
         $reminder = $this->reminder($input, $data);
         $recipient = AutomationRecipient::tryFrom($input['recipient'] ?? '') ?? $automationRule->recipient_type;
 
         return response()->json([
             'draft' => $recipient === AutomationRecipient::Client,
             'to' => $recipient === AutomationRecipient::Client
-                ? $this->clientNames($input['project'] ?? null, $data, $clients)
+                ? $this->clientNames($automationRule, $input['project'] ?? null, $data, $clients)
                 : $recipient->label(),
             'subject' => $reminder->subject(),
             'html' => MailPreview::html($reminder, (object) []),
-            'samples' => collect(self::mergeFields())
+            'samples' => collect(self::mergeFields($automationRule))
                 ->mapWithKeys(fn (array $field) => [$field['path'] => data_get($data, $field['path'])])
                 ->filter(fn ($value) => $value !== null)
                 ->map(fn ($value) => (string) $value)
@@ -176,7 +193,7 @@ class AutomationRuleController extends Controller
     {
         $this->authorizeSettings();
 
-        $knownFields = $this->knownFields($request->input('anchor') === AutomationAnchor::InstallmentDue->value);
+        $knownFields = $this->knownFields($automationRule, $request->input('anchor') === AutomationAnchor::InstallmentDue->value);
         $input = $request->validate([
             'subject' => ['required', 'string', 'max:255', $knownFields],
             'body' => ['required', 'string', 'max:5000', $knownFields],
@@ -188,7 +205,7 @@ class AutomationRuleController extends Controller
 
         // Straight to the mail channel: a test is neither held back by the
         // user's notification preferences nor an entry in their inbox.
-        Notification::sendNow($user, $this->reminder($input, $this->previewData($input, $merge)), ['mail']);
+        Notification::sendNow($user, $this->reminder($input, $this->previewData($automationRule, $input, $merge)), ['mail']);
 
         return back()->with('status', __('settings.test_mail_sent', ['email' => $user->email]));
     }
@@ -209,10 +226,10 @@ class AutomationRuleController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function validated(Request $request, AutomationTriggerType $trigger): array
+    private function validated(Request $request, AutomationRule $rule): array
     {
-        $dated = $trigger === AutomationTriggerType::DateOffset;
-        $knownFields = $this->knownFields($dated && $request->input('anchor') === AutomationAnchor::InstallmentDue->value);
+        $dated = $rule->trigger_type === AutomationTriggerType::DateOffset;
+        $knownFields = $this->knownFields($rule, $dated && $request->input('anchor') === AutomationAnchor::InstallmentDue->value);
 
         return $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -235,9 +252,9 @@ class AutomationRuleController extends Controller
         ]);
     }
 
-    private function knownFields(bool $invoiceAllowed): \Closure
+    private function knownFields(AutomationRule $rule, bool $invoiceAllowed): \Closure
     {
-        $known = array_column(self::mergeFields(), 'path');
+        $known = array_column(self::mergeFields($rule), 'path');
         $name = function (string $path): string {
             return Lang::has("settings.merge_fields.{$path}") ? __("settings.merge_fields.{$path}") : $path;
         };
@@ -263,7 +280,7 @@ class AutomationRuleController extends Controller
      * @param  array{project?: ?string, anchor?: ?string, project_type?: ?string}  $input
      * @return array<string, mixed>
      */
-    private function previewData(array $input, DocumentMergeData $merge): array
+    private function previewData(AutomationRule $rule, array $input, DocumentMergeData $merge): array
     {
         $invoiceAllowed = ($input['anchor'] ?? null) === AutomationAnchor::InstallmentDue->value;
         $data = MergeFieldVocabulary::sample();
@@ -297,17 +314,28 @@ class AutomationRuleController extends Controller
             unset($data['invoice']);
         }
 
+        if ($rule->event_class === LeadCaptured::class) {
+            $data = [...$data, ...($project
+                ? app(InquiryMergeData::class)->forCase($project)
+                : Arr::undot(MergeFieldVocabulary::INQUIRY))];
+        }
+
         return $data;
     }
 
     /** The picked project's reachable client contacts, the sample contact without one. */
-    private function clientNames(?string $project, array $data, ClientAudience $clients): ?string
+    private function clientNames(AutomationRule $rule, ?string $project, array $data, ClientAudience $clients): ?string
     {
         if ($project === null) {
             return $data['contact']['name'];
         }
 
-        return $clients->forCase(ClientCase::query()->where('public_id', $project)->first())->pluck('name')->join(', ') ?: null;
+        $case = ClientCase::query()->where('public_id', $project)->first();
+        $recipients = $rule->event_class === LeadCaptured::class && $case !== null
+            ? $clients->inquirer($case)
+            : $clients->forCase($case);
+
+        return $recipients->pluck('name')->join(', ') ?: null;
     }
 
     /** @param  array{subject?: ?string, body?: ?string}  $input */
@@ -351,11 +379,12 @@ class AutomationRuleController extends Controller
      *
      * @return list<array{path: string, sample: string, group: string, label: string, needsPayment: bool}>
      */
-    private static function mergeFields(): array
+    private static function mergeFields(AutomationRule $rule): array
     {
         $studio = app(DocumentMergeData::class)->forStudio()['studio'];
+        $inquiry = $rule->event_class === LeadCaptured::class ? MergeFieldVocabulary::INQUIRY : [];
 
-        return collect(MergeFieldVocabulary::samples())
+        return collect([...MergeFieldVocabulary::samples(), ...$inquiry])
             ->reject(fn (string $sample, string $path) => str_starts_with($path, 'creditNote.') || $path === 'studio.logoPath')
             ->map(fn (string $sample, string $path) => [
                 'path' => $path,

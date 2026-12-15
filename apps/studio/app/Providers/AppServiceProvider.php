@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Automation\Listeners\FireAutomationRulesForEvent;
 use App\Catalog\Models\Package;
+use App\Contracts\Events\ContractSigned;
+use App\Contracts\Listeners\BookOnContractSigned;
 use App\Crm\Actions\RescheduleAnchoredTasks;
 use App\Crm\Events\CaseBooked;
 use App\Crm\Events\LeadCaptured;
@@ -221,6 +223,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(CaseBooked::class, ApplyTemplatesOnBooking::class);
         Event::listen(CaseBooked::class, RevealCaseOnBooking::class);
         Event::listen(CaseBooked::class, CreatePaymentPlanOnBooking::class);
+
+        Event::listen(ContractSigned::class, BookOnContractSigned::class);
 
         // Every other stage of both pipelines. Booking stays above: it is
         // reachable without a lead stage ever changing.

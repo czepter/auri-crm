@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Support\CrewDayLink;
 use App\Gallery\Http\Controllers\AssetHideController;
 use App\Gallery\Http\Controllers\DownloadZipPartController;
 use App\Gallery\Http\Controllers\GalleryDownloadController;
@@ -22,6 +23,7 @@ use App\Portal\Http\Controllers\QuestionnaireController;
 use App\Portal\Http\Controllers\QuoteController;
 use App\Portal\Http\Controllers\QuoteShareController;
 use App\Portal\Http\Controllers\ServiceController;
+use App\Portal\Http\Controllers\ShootDayController;
 use App\Portal\Http\Controllers\UnsubscribeController;
 use Illuminate\Support\Facades\Route;
 
@@ -78,6 +80,10 @@ Route::middleware('portal.maintenance')->group(function () {
     Route::delete('/fragebogen/{token}/datei/{file}', [QuestionnaireController::class, 'destroySharedFile'])
         ->name('portal.questionnaires.share.file.destroy');
 
+    // Crew are staff and hold no portal session; the signature is the credential.
+    Route::get(CrewDayLink::PATH, [ShootDayController::class, 'crew'])
+        ->middleware('signed:relative')->name(CrewDayLink::ROUTE);
+
     Route::middleware('audience:portal')->group(function () {
         Route::post('/abmelden', [MagicLinkController::class, 'destroy'])->name('portal.logout');
 
@@ -98,6 +104,8 @@ Route::middleware('portal.maintenance')->group(function () {
         // switcher. Never a 403: the difference between "not yours" and
         // "does not exist" is not this surface's to give away.
         Route::get('/projekte/{case}', CaseController::class)->name('portal.projects.show');
+        Route::get('/projekte/{case}/tag/{shoot}', [ShootDayController::class, 'client'])
+            ->name('portal.projects.day');
 
         // P-03 (#222). The portal's first write path onto a project. Open
         // only while nothing is reserved — a booked project answers 404 here

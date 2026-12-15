@@ -96,6 +96,7 @@ class User extends Authenticatable
         'mfa_recovery_codes',
         'calendar_token',
         'carddav_secret',
+        'external_calendar_url',
     ];
 
     protected function casts(): array
@@ -106,6 +107,7 @@ class User extends Authenticatable
             'mfa_secret' => 'encrypted',
             'mfa_recovery_codes' => 'encrypted:array',
             'carddav_secret' => 'encrypted',
+            'external_calendar_url' => 'encrypted',
             'mfa_confirmed_at' => 'immutable_datetime',
             'digest_sent_at' => 'immutable_datetime',
             'email_verified_at' => 'immutable_datetime',

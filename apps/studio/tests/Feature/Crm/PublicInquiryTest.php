@@ -6,6 +6,7 @@ use App\Crm\Enums\LeadStage;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Models\AuditLog;
+use App\Reporting\Support\BookingFunnel;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -135,3 +136,28 @@ it('takes a date without answering whether it is free', function () {
     expect($response->json())->toBe(['status' => 'received'])
         ->and(Lead::sole()->case->shoots()->sole()->date->format('Y-m-d'))->toBe('2027-06-12');
 });
+
+it('counts an inquiry with utm_source=instagram under that source in the funnel', function () {
+    submit(['utm_source' => ' Instagram ', 'referrer' => 'https://www.google.com/'])->assertStatus(202);
+
+    $row = collect(BookingFunnel::bySource(now()->subDay(), now()))->sole();
+
+    expect($row['source'])->toBe('instagram')
+        ->and($row['captured'])->toBe(1);
+});
+
+it('reads a listed source from any subdomain of the referrer', function () {
+    submit(['referrer' => 'https://l.instagram.com/?u=x'])->assertStatus(202);
+
+    expect(Lead::sole()->source)->toBe(LeadSource::Instagram);
+});
+
+it('keeps an unlisted source as detail, from the referrer host or cut to 64 characters', function (array $payload, string $detail) {
+    submit($payload)->assertStatus(202);
+
+    expect(Lead::sole()->source)->toBe(LeadSource::Other)
+        ->and(Lead::sole()->source_other)->toBe($detail);
+})->with([
+    'referrer host' => [['referrer' => 'https://WWW.Google.com/search?q=x'], 'google.com'],
+    'long utm_source' => [['utm_source' => str_repeat('A', 200)], str_repeat('a', 64)],
+]);

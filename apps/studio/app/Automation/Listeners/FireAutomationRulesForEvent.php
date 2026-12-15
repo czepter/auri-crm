@@ -5,6 +5,7 @@ namespace App\Automation\Listeners;
 use App\Automation\Actions\FireAutomationRule;
 use App\Automation\Models\AutomationRule;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Support\SilentWrite;
 use Carbon\CarbonImmutable;
@@ -21,8 +22,9 @@ use ReflectionProperty;
  * The anchor is whichever public ClientCase or Shoot property the firing event
  * carries — every domain event in this codebase already exposes its subject
  * that way (see CaseBooked, InstallmentPaid), and ClientCase
- * and Shoot are the only two entities E-08 ever anchors a rule to. An event
- * naming neither is simply not something an AutomationRule can watch yet.
+ * and Shoot are the only two entities E-08 ever anchors a rule to; a Lead
+ * stands for its ClientCase. An event naming none is simply not something an
+ * AutomationRule can watch yet.
  */
 class FireAutomationRulesForEvent
 {
@@ -78,6 +80,10 @@ class FireAutomationRulesForEvent
 
             if ($value instanceof ClientCase || $value instanceof Shoot) {
                 return $value;
+            }
+
+            if ($value instanceof Lead) {
+                return $value->case;
             }
         }
 

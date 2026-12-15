@@ -10159,13 +10159,22 @@
                                         "type": "string"
                                     },
                                     "source": {
-                                        "anyOf": [
-                                            {
-                                                "$ref": "#/components/schemas/LeadSource"
-                                            },
-                                            {
-                                                "type": "null"
-                                            }
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Unbounded and unlisted on purpose: a long or unknown campaign\nvalue must not cost the studio the inquiry."
+                                    },
+                                    "utm_source": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "referrer": {
+                                        "type": [
+                                            "string",
+                                            "null"
                                         ]
                                     },
                                     "date": {
