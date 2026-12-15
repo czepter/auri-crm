@@ -242,10 +242,11 @@ class AppServiceProvider extends ServiceProvider
             }
         });
 
-        // T-11: the studio's own inbox. Three of the six events the profile
+        // T-11: the studio's own inbox. Four of the seven events the profile
         // screen lists have a domain event; the other three call NotifyStudio
         // from their action — see the listener's own docblock.
         Event::listen(LeadCaptured::class, [NotifyStudioOfDomainEvent::class, 'handleLeadCaptured']);
+        Event::listen(ContractSigned::class, [NotifyStudioOfDomainEvent::class, 'handleContractSigned']);
         Event::listen(InstallmentPaid::class, [NotifyStudioOfDomainEvent::class, 'handleInstallmentPaid']);
         Event::listen(InstallmentOverdue::class, [NotifyStudioOfDomainEvent::class, 'handleInstallmentOverdue']);
 
