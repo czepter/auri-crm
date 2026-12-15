@@ -12,6 +12,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -204,4 +205,49 @@ it('still edits a plan that carries a cancelled rate', function () {
             ])->all(),
         ])
         ->assertSessionHasNoErrors();
+});
+
+function replacementRate(PaymentInstallment $installment): PaymentInstallment
+{
+    return $installment->plan->installments()->whereNull('invoice_id')->where('awaits_invoice', true)->sole();
+}
+
+it('does not flag a replacement rate as late until it has an invoice again', function () {
+    $installment = stornoableInstallment();
+    app(CancelInvoice::class)($installment->invoice, CancellationKind::Correction, 'Falscher Empfänger');
+    $replacement = replacementRate($installment);
+    $replacement->update(['due_on' => today()->subDays(3)]);
+
+    expect($replacement->fresh()->isLate())->toBeFalse()
+        ->and(PaymentInstallment::query()->whereKey($replacement->id)->overdue()->exists())->toBeFalse();
+
+    app(DetectOverdueInstallments::class)();
+
+    expect($replacement->fresh()->overdue_notified_at)->toBeNull();
+
+    app(IssueInvoice::class)($replacement->fresh());
+    app(DetectOverdueInstallments::class)();
+
+    expect($replacement->fresh()->isLate())->toBeTrue()
+        ->and($replacement->fresh()->overdue_notified_at)->not->toBeNull();
+});
+
+it('backfills replacement rates of past corrections', function () {
+    $installment = stornoableInstallment();
+    app(CancelInvoice::class)($installment->invoice, CancellationKind::Correction, 'Falscher Empfänger');
+    $replacement = replacementRate($installment);
+    $replacement->forceFill(['awaits_invoice' => false, 'overdue_notified_at' => now(), 'overdue_reminders_sent' => 2])->save();
+    $installment->plan->installments()->whereKeyNot($replacement->id)->whereNull('invoice_id')->update(['created_at' => now()->subDay()]);
+
+    DB::statement('set constraints all immediate');
+    $migration = require database_path('migrations/2026_12_15_100000_add_awaits_invoice_to_payment_installments_table.php');
+    $migration->down();
+    $migration->up();
+
+    $replacement = $replacement->fresh();
+
+    expect($replacement->awaits_invoice)->toBeTrue()
+        ->and($replacement->overdue_notified_at)->toBeNull()
+        ->and($replacement->overdue_reminders_sent)->toBe(0)
+        ->and($installment->plan->installments()->where('awaits_invoice', true)->count())->toBe(1);
 });

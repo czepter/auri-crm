@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Automation\Listeners\FireAutomationRulesForEvent;
 use App\Catalog\Models\Package;
+use App\Contracts\Events\ContractSigned;
+use App\Contracts\Listeners\BookOnContractSigned;
 use App\Crm\Actions\RescheduleAnchoredTasks;
 use App\Crm\Events\CaseBooked;
 use App\Crm\Events\LeadCaptured;
@@ -222,6 +224,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(CaseBooked::class, RevealCaseOnBooking::class);
         Event::listen(CaseBooked::class, CreatePaymentPlanOnBooking::class);
 
+        Event::listen(ContractSigned::class, BookOnContractSigned::class);
+
         // Every other stage of both pipelines. Booking stays above: it is
         // reachable without a lead stage ever changing.
         Event::listen(LeadStageChanged::class, [ApplyTemplatesOnStage::class, 'handleLeadStage']);
@@ -238,10 +242,11 @@ class AppServiceProvider extends ServiceProvider
             }
         });
 
-        // T-11: the studio's own inbox. Three of the six events the profile
+        // T-11: the studio's own inbox. Four of the seven events the profile
         // screen lists have a domain event; the other three call NotifyStudio
         // from their action — see the listener's own docblock.
         Event::listen(LeadCaptured::class, [NotifyStudioOfDomainEvent::class, 'handleLeadCaptured']);
+        Event::listen(ContractSigned::class, [NotifyStudioOfDomainEvent::class, 'handleContractSigned']);
         Event::listen(InstallmentPaid::class, [NotifyStudioOfDomainEvent::class, 'handleInstallmentPaid']);
         Event::listen(InstallmentOverdue::class, [NotifyStudioOfDomainEvent::class, 'handleInstallmentOverdue']);
 

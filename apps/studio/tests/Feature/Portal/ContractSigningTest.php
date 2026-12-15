@@ -1,6 +1,7 @@
 <?php
 
 use App\Contracts\Models\ContractSignature;
+use App\Contracts\Notifications\Studio\ContractSigned;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -9,6 +10,7 @@ use App\Models\StudioSettings;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -162,4 +164,22 @@ it('refuses to sign and hides the form while contracts are off', function () {
         ->assertForbidden();
 
     expect(ContractSignature::count())->toBe(0);
+});
+
+it('tells the studio once when a client signs', function () {
+    Storage::fake('s3');
+    Notification::fake();
+
+    $staff = staffMember();
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    renderedContract($project);
+    $contact = Contact::factory()->create();
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    foreach ([1, 2] as $attempt) {
+        $this->actingAs($contact, 'portal')
+            ->post("/projekte/{$project->public_id}/vertrag/unterschreiben", ['typedName' => 'Lena Meier', 'consent' => true]);
+    }
+
+    Notification::assertSentToTimes($staff, ContractSigned::class, 1);
 });

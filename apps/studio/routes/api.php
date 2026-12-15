@@ -328,6 +328,13 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageQuotes->value.','.
     ->get('/packages', [PackageController::class, 'index'])
     ->name('api.packages.index');
 
+// Proposing writes nothing, so no `idempotent`: a replayed answer would be a
+// day-old copy of someone else's page. ManagePackages alone, since the server
+// fetches the URL.
+Route::middleware(['audience:api', 'scope:'.Capability::ManagePackages->value])
+    ->post('/packages/import-preview', [PackageController::class, 'importPreview'])
+    ->name('api.packages.import-preview');
+
 Route::middleware(['audience:api', 'scope:'.Capability::ManagePackages->value, 'idempotent'])->group(function () {
     Route::post('/packages', [PackageController::class, 'store'])->name('api.packages.store');
     Route::patch('/packages/{package:public_id}', [PackageController::class, 'update'])->name('api.packages.update');

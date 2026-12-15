@@ -3,6 +3,7 @@
 namespace App\Crm\Data;
 
 use App\Crm\Enums\StageAnchor;
+use App\Crm\Models\ExternalBusyRange;
 use App\Crm\Models\Shoot;
 use App\Models\Absence;
 use App\Models\StudioClosure;
@@ -93,6 +94,20 @@ class DateConflictData extends Data
             kind: null,
             label: $absence->user->name.' · '.$absence->category->label(),
             personId: $absence->user->public_id,
+        );
+    }
+
+    // Source 'absence' on purpose: the person is taken, and every reader of absences already says so.
+    public static function fromExternalBusy(ExternalBusyRange $busy): self
+    {
+        return new self(
+            source: 'absence',
+            projectId: null,
+            projectName: null,
+            venue: null,
+            kind: null,
+            label: $busy->user->name.' · Kalender',
+            personId: $busy->user->public_id,
         );
     }
 }

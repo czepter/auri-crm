@@ -5,13 +5,15 @@ namespace App\Automation\Support;
 use App\Automation\Enums\AutomationCondition;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
+use App\Engagement\Models\Message;
 use App\Gallery\Models\GalleryView;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Quotes\Enums\QuoteStatus;
 
 /**
  * E-15: whether a rule's one condition holds for the project it is about to
- * fire against. Three questions, each over state that already exists — no
- * expression language, and a fourth case arrives as a fourth arm.
+ * fire against. Each is a question over state that already exists — no
+ * expression language, and another case arrives as another arm.
  *
  * A rule without a condition always holds: the check is an addition to E-08,
  * never a new hurdle in front of the rules that already ran.
@@ -46,6 +48,20 @@ class AutomationConditions
                 ->whereHas('currentVersion')
                 ->whereNotIn('id', GalleryView::query()->select('gallery_id'))
                 ->exists(),
+
+            AutomationCondition::QuoteUnanswered => $this->quoteUnanswered($project),
         };
+    }
+
+    /** An accepted or superseded quote is no longer Sent. */
+    private function quoteUnanswered(ClientCase $project): bool
+    {
+        $sentAt = $project->quotes()->own()->where('status', QuoteStatus::Sent)->max('sent_at');
+
+        return $sentAt !== null && ! Message::query()
+            ->whereNotNull('contact_id')
+            ->where('created_at', '>', $sentAt)
+            ->whereRelation('thread', 'case_id', $project->id)
+            ->exists();
     }
 }

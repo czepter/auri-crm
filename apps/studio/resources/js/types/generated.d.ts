@@ -10,6 +10,7 @@ recipientLabel: string,
 condition: string | null,
 conditionLabel: string | null,
 isActive: boolean,
+previewed: boolean,
 lastRunLabel: string | null,
 lastRunFailed: boolean,
 subject: string,
@@ -37,7 +38,7 @@ draftUrl: string | null,
 namespace Enums {
 export type AutomationAction = 'notice' | 'task' | 'mail_draft';
 export type AutomationAnchor = 'per_shoot' | 'primary_shoot' | 'quote_validity' | 'installment_due' | 'gallery_expiry' | 'questionnaire_due' | 'delivered' | 'quote_sent' | 'inquiry_captured';
-export type AutomationCondition = 'payment_open' | 'questionnaire_open' | 'gallery_unopened';
+export type AutomationCondition = 'payment_open' | 'questionnaire_open' | 'gallery_unopened' | 'quote_unanswered';
 export type AutomationOffsetDirection = 'before' | 'after';
 export type AutomationRecipient = 'client' | 'crew' | 'studio';
 export type AutomationRunStatus = 'pending' | 'sent' | 'failed' | 'skipped' | 'awaiting_approval';
@@ -394,6 +395,7 @@ isPrimary: boolean,
 isCancelled: boolean,
 cancelledReason: string | null,
 crew: App.Crm.Data.CrewMemberData[],
+dayLinks: Record<string, string>,
 forwardStatuses: {
 value: string,
 label: string,
@@ -463,7 +465,7 @@ isTransit: boolean,
 };
 }
 namespace Enums {
-export type BookedVia = 'manual' | 'contract';
+export type BookedVia = 'manual' | 'contract' | 'quote';
 export type CaptureChannel = 'phone' | 'email' | 'in_person' | 'web_form' | 'portal' | 'other';
 export type CaseContactRole = 'primary' | 'partner' | 'payer' | 'planner' | 'vendor';
 export type DueAnchor = 'stage' | 'shoot';

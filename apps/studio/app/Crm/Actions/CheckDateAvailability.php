@@ -4,6 +4,7 @@ namespace App\Crm\Actions;
 
 use App\Crm\Data\DateConflictData;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ExternalBusyRange;
 use App\Crm\Models\Shoot;
 use App\Models\Absence;
 use App\Models\StudioClosure;
@@ -15,6 +16,7 @@ use App\Models\StudioClosure;
  *
  * T-09 added a second source: studio_closures, the date ranges the studio is
  * closed. T-10 adds a third: absences, the date ranges one person is away.
+ * The fourth is external_busy_ranges, read from each person's own calendar.
  * Every source lands in one DateConflictData shape — see that class — so
  * C-05's intake warning, P-02's board and S-02's crew picker each keep asking
  * this one action a single question rather than querying three sources
@@ -97,6 +99,23 @@ class CheckDateAvailability
             foreach ($absences as $absence) {
                 if ($absence->coversDate($date)) {
                     $conflicts[$date] = [...($conflicts[$date] ?? []), DateConflictData::fromAbsence($absence)];
+                }
+            }
+        }
+
+        $busy = ExternalBusyRange::query()
+            ->with('user')
+            ->where('starts_on', '<=', max($dates))
+            ->where('ends_on', '>=', min($dates))
+            ->get();
+
+        foreach ($dates as $date) {
+            // One row per person and day, and none for somebody already entered as absent.
+            $away = array_column($conflicts[$date] ?? [], 'personId');
+
+            foreach ($busy->filter->coversDate($date)->unique('user_id') as $range) {
+                if (! in_array($range->user->public_id, $away, true)) {
+                    $conflicts[$date] = [...($conflicts[$date] ?? []), DateConflictData::fromExternalBusy($range)];
                 }
             }
         }

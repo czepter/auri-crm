@@ -7,6 +7,7 @@ use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
+use App\Crm\Support\CrewDayLink;
 use App\Crm\Support\CrmVocabulary;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
@@ -23,6 +24,7 @@ class ShootData extends Data
 {
     /**
      * @param  list<CrewMemberData>  $crew
+     * @param  array<string, string>  $dayLinks
      * @param  list<array{value: string, label: string}>  $forwardStatuses
      * @param  array{value: string, label: string}|null  $dueStatus
      * @param  list<TimelineEntryData>  $timeline
@@ -47,6 +49,8 @@ class ShootData extends Data
         public bool $isCancelled,
         public ?string $cancelledReason,
         public array $crew,
+        // Keyed by crew assignment id.
+        public array $dayLinks,
         public array $forwardStatuses,
         // The Shot-anchored status while the day has come and the status still lies before it.
         public ?array $dueStatus,
@@ -94,6 +98,10 @@ class ShootData extends Data
             cancelledReason: $shoot->cancelled_reason,
             crew: $shoot->crew
                 ->map(fn ($assignment) => CrewMemberData::fromAssignment($assignment))
+                ->all(),
+            dayLinks: $shoot->crew
+                ->mapWithKeys(fn ($assignment) => [$assignment->public_id => CrewDayLink::for($assignment->setRelation('shoot', $shoot))])
+                ->filter()
                 ->all(),
             forwardStatuses: $forward,
             dueStatus: $shoot->date === null ? null : collect($forward)->firstWhere('value', $shotKey),

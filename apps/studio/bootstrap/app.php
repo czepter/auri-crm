@@ -2,6 +2,7 @@
 
 use App\Automation\Console\Commands\SeedDefaultAutomationRulesCommand;
 use App\Automation\Console\Commands\SweepDateOffsetAutomationRulesCommand;
+use App\Crm\Console\Commands\SyncExternalCalendarsCommand;
 use App\Engagement\Console\Commands\PollInboundMailbox;
 use App\Gallery\Console\Commands\ImportLegacyGalleriesCommand;
 use App\Gallery\Console\Commands\RemindGalleryExpiryCommand;
@@ -70,6 +71,7 @@ return Application::configure(basePath: dirname(__DIR__))
         SendStudioDigestsCommand::class,
         DeleteDueStudio::class,
         EraseExpiredInquiries::class,
+        SyncExternalCalendarsCommand::class,
     ])
     ->withSchedule(function (Schedule $schedule) {
         // G-01a's one lifecycle rule (issue #50) — see the command's own

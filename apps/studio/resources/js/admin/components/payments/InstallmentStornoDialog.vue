@@ -25,7 +25,7 @@ import { Textarea } from '@/ui/textarea'
 const props = defineProps<{ invoiceId: string; number: string; recipient?: string | null; amount: number; bare?: boolean }>()
 
 const open = defineModel<boolean>('open', { default: false })
-const form = useForm({ kind: 'correction', reason: '' })
+const form = useForm({ kind: '', reason: '' })
 
 function submit() {
   form.post(`/rechnungen/${props.invoiceId}/storno`, {
@@ -54,7 +54,7 @@ function submit() {
         <form id="installment-storno-form" class="grid gap-4" @submit.prevent="submit">
           <Field v-slot="{ id }" :label="$t('payments.stornoKind')" :error="form.errors.kind">
             <Select v-model="form.kind">
-              <SelectTrigger :id="id"><SelectValue /></SelectTrigger>
+              <SelectTrigger :id="id"><SelectValue placeholder="—" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="correction">{{ $t('payments.stornoKindCorrection') }}</SelectItem>
                 <SelectItem value="void">{{ $t('payments.stornoKindVoid') }}</SelectItem>
@@ -69,7 +69,7 @@ function submit() {
       </DialogBody>
 
       <DialogFooter>
-        <Button class="ml-auto" type="submit" form="installment-storno-form" :disabled="form.processing">
+        <Button class="ml-auto" type="submit" form="installment-storno-form" :disabled="form.processing || !form.kind">
           {{ $t('payments.stornoSubmit') }}
         </Button>
         <DialogClose as-child>

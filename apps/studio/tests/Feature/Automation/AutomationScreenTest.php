@@ -553,6 +553,7 @@ it('offers every condition with a clause for after "wenn"', function (Automation
     [AutomationCondition::PaymentOpen, 'die Rate noch offen ist'],
     [AutomationCondition::QuestionnaireOpen, 'der Fragebogen offen ist'],
     [AutomationCondition::GalleryUnopened, 'die Galerie noch ungeöffnet ist'],
+    [AutomationCondition::QuoteUnanswered, 'das Angebot unbeantwortet ist'],
 ]);
 
 it('creates a rule with the starting state in the studio register', function (string $register, string $greeting) {

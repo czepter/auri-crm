@@ -24,7 +24,7 @@ enum FormFieldType: string implements HasLabel
     case Section = 'section';
 
     /** What a "Datei" field may be configured to accept. Nothing outside this list is storable. */
-    public const FILE_FORMATS = ['pdf', 'jpg', 'jpeg', 'png', 'heic', 'webp', 'docx'];
+    public const FILE_FORMATS = ['pdf', 'jpg', 'jpeg', 'png', 'heic', 'webp', 'docx', 'pages'];
 
     public const FILE_MAX_MB = 25;
 

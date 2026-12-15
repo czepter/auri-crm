@@ -19,8 +19,8 @@ enum CancellationKind: string
     public function label(): string
     {
         return match ($this) {
-            self::Correction => 'Korrektur',
-            self::Void => 'Wegfall',
+            self::Correction => 'Neu berechnen',
+            self::Void => 'Betrag entfällt',
         };
     }
 }

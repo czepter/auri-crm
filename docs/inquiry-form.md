@@ -50,6 +50,10 @@ carries nothing that could break when this app deploys.
       var data = Object.fromEntries(new FormData(form))
       data.consent = form.consent.checked
       data.elapsed = Math.round((Date.now() - opened) / 1000)
+      data.utm_source = new URLSearchParams(location.search).get('utm_source')
+      if (document.referrer && new URL(document.referrer).host !== location.host) {
+        data.referrer = document.referrer
+      }
 
       await fetch('https://studio.example/api/anfragen', {
         method: 'POST',
@@ -92,6 +96,13 @@ Both it and the honeypot are client-supplied and therefore forgeable — they
 stop the naive traffic, which is nearly all of it, and the rate limits stop
 the rest. No third-party captcha: it would need a key, a DPA and a consent
 banner of its own to catch what these catch.
+
+## Source
+
+The lead's source is the first of `source`, `utm_source` and the host of
+`referrer`, lowercased and cut to 64 characters. A value that is none of
+`referral`, `website`, `instagram`, `wedding_fair` is kept as the detail of
+`other`. Without any of the three it is `website`.
 
 ## Where a submission lands
 

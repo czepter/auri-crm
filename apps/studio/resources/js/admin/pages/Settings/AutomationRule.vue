@@ -11,6 +11,7 @@ import PageHead from '@/ui/page/PageHead.vue'
 import { Button } from '@/ui/button'
 import { Combobox, ComboboxAnchor, ComboboxContent, ComboboxInput, ComboboxItem } from '@/ui/combobox'
 import { ChoiceGroup } from '@/ui/choice-group'
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
@@ -107,8 +108,41 @@ function addRestriction(key: string, value: string) {
   else form.condition = value
 }
 
-function save() {
-  form.patch(`/einstellungen/automationen/${props.rule.id}`, { preserveScroll: true })
+function save(previewed = false) {
+  form.transform((data) => ({ ...data, previewed })).patch(`/einstellungen/automationen/${props.rule.id}`, {
+    preserveScroll: true,
+    onError: () => nextTick(focusError),
+    onFinish: () => (sample.value = null),
+  })
+}
+
+const live = computed(() => props.rule.isActive && props.rule.recipient === 'client')
+// Trimmed as the server stores it, or a trailing blank would keep the rule locked.
+const unconfirmed = computed(() => form.recipient_type === 'client' && (
+  !props.rule.previewed
+  || props.rule.recipient !== 'client'
+  || form.notification_subject.trim() !== props.rule.subject
+  || form.notification_body.trim() !== props.rule.body
+))
+const locked = computed(() => unconfirmed.value && !live.value)
+watch(locked, (value) => {
+  if (value) form.is_active = false
+}, { immediate: true })
+
+const sample = ref<{ subject: string; html: string } | null>(null)
+
+async function openPreview() {
+  if (subjectError.value || bodyError.value) return focusError()
+
+  const query = new URLSearchParams({ subject: form.notification_subject, body: form.notification_body, ...sampleParams() })
+  query.delete('project')
+  query.delete('q')
+  const response = await fetch(`/einstellungen/automationen/${props.rule.id}/vorschau?${query}`, { headers: { Accept: 'application/json' } }).catch(() => null)
+  if (!response?.ok) {
+    previewError.value = t('automations.previewFailed')
+    return
+  }
+  sample.value = await response.json()
 }
 
 function remove() {
@@ -299,19 +333,20 @@ function chipTone(status: string): ChipTone {
               class="flex-none rounded-[var(--r-sm)] bg-due-bg px-2 py-1 text-small  font-semibold text-due"
             >{{ $t('settings.unsaved') }}</span>
             <Link v-if="rule.drafts > 0" class="text-small text-foreground underline underline-offset-2" href="/posteingang">{{ $t('automations.draftsOpen', rule.drafts) }}</Link>
-            <Switch id="sw-rule-active" v-model="form.is_active" />
+            <Button v-if="unconfirmed" variant="outline" type="button" @click="openPreview">{{ $t('automations.preview') }}</Button>
+            <Switch id="sw-rule-active" v-model="form.is_active" :disabled="locked" />
             <label class="text-small" for="sw-rule-active">{{ $t('automations.active') }}</label>
             <Button class="max-w-full min-w-0" :class="{ 'animate-pulse': sending }" variant="outline" type="button" :disabled="sending" :aria-busy="sending" @click="sendTest">
               <span class="truncate">{{ $t('automations.testMailTo', { email: testRecipient }) }}</span>
             </Button>
-            <Button class="ml-auto" type="button" :disabled="form.processing" @click="save">
+            <Button class="ml-auto" type="button" :disabled="form.processing" @click="save()">
               {{ $t('common.save') }}
             </Button>
           </div>
         </PageHead>
 
         <div class="flex items-start gap-8 px-6 pt-6 pb-8 max-[900px]:flex-col">
-          <form class="max-w-[900px] min-w-0 flex-1" @submit.prevent="save">
+          <form class="max-w-[900px] min-w-0 flex-1" @submit.prevent="save()">
             <div class="flex flex-wrap items-center gap-x-2 gap-y-2 text-body">
               <template v-if="dated">
                 <template v-if="mode !== 'on'">
@@ -528,5 +563,20 @@ function chipTone(status: string): ChipTone {
         </div>
       </div>
     </Page>
+
+    <Dialog :open="sample !== null" @update:open="sample = null">
+      <DialogContent v-if="sample">
+        <DialogHeader>
+          <DialogTitle>{{ $t('automations.preview') }}</DialogTitle>
+        </DialogHeader>
+        <DialogBody class="flex flex-col gap-4">
+          <span class="text-body font-semibold">{{ sample.subject }}</span>
+          <iframe :srcdoc="mark(sample.html)" sandbox="" :title="$t('automations.preview')" class="h-[480px] shrink-0 border-0 bg-paper" />
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" :disabled="form.processing" @click="save(true)">{{ $t('automations.confirmPreview') }}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </AdminLayout>
 </template>

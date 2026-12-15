@@ -9431,6 +9431,64 @@
                 }
             }
         },
+        "/packages/import-preview": {
+            "post": {
+                "operationId": "packages.import-preview",
+                "summary": "Fetches a URL for the caller and stores nothing; confirming a proposal is store()",
+                "tags": [
+                    "Package"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "allOf": [
+                                    {
+                                        "$ref": "#/components/schemas/ProposePackages"
+                                    },
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "url": {
+                                                "type": "string",
+                                                "maxLength": 2000
+                                            }
+                                        },
+                                        "required": [
+                                            "url"
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {}
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
         "/packages/{package}": {
             "patch": {
                 "operationId": "packages.update",
@@ -10159,13 +10217,22 @@
                                         "type": "string"
                                     },
                                     "source": {
-                                        "anyOf": [
-                                            {
-                                                "$ref": "#/components/schemas/LeadSource"
-                                            },
-                                            {
-                                                "type": "null"
-                                            }
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Unbounded and unlisted on purpose: a long or unknown campaign\nvalue must not cost the studio the inquiry."
+                                    },
+                                    "utm_source": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "referrer": {
+                                        "type": [
+                                            "string",
+                                            "null"
                                         ]
                                     },
                                     "date": {
@@ -14416,6 +14483,20 @@
                 "type": "object",
                 "additionalProperties": {},
                 "title": "ProjectTypeReadData"
+            },
+            "ProposePackages": {
+                "type": "object",
+                "description": "Reads the packages off a studio's website, shared by the staff screen and\nthe api surface. Stores nothing: a proposal is a SavePackage input, and\nsaving the confirmed one is that action's job.",
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "maxLength": 2000
+                    }
+                },
+                "required": [
+                    "url"
+                ],
+                "title": "ProposePackages"
             },
             "QuoteData": {
                 "type": "object",

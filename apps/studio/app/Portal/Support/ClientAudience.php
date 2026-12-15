@@ -36,4 +36,18 @@ class ClientAudience
 
         return $primary !== null ? collect([$primary]) : $reachable;
     }
+
+    /**
+     * Whoever sent the inquiry. No portal gate: a stranger has no access yet
+     * and the reply points at none.
+     *
+     * @return Collection<int, Contact>
+     */
+    public function inquirer(ClientCase $project): Collection
+    {
+        return $project->contacts()
+            ->wherePivot('role', CaseContactRole::Primary->value)
+            ->whereNotNull('email')
+            ->get();
+    }
 }

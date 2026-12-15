@@ -60,6 +60,7 @@ const shootRahn: App.Crm.Data.ShootData = {
   pdfUrl: '/auftraege/p-rahn/shootings/s-rahn-feier.pdf',
   icsUrl: '/auftraege/p-rahn/shootings/s-rahn-feier.ics',
   crewConflicts: [],
+  dayLinks: {},
 }
 
 const shootAhrens: App.Crm.Data.ShootData = {
@@ -86,6 +87,7 @@ const shootAhrens: App.Crm.Data.ShootData = {
   pdfUrl: '/auftraege/p-ahrens/shootings/s-ahrens-standesamt.pdf',
   icsUrl: '/auftraege/p-ahrens/shootings/s-ahrens-standesamt.ics',
   crewConflicts: [],
+  dayLinks: {},
 }
 
 const meta = {

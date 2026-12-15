@@ -30,11 +30,13 @@ const props = withDefaults(defineProps<{
   form: Record<string, any>
   families: Record<string, string | null>
   legalTemplates?: LegalTemplate[]
+  texts?: readonly LegalText[]
 }>(), { legalTemplates: () => [] })
 
 const { t } = useI18n()
 
 const form = computed(() => props.form)
+const shown = computed(() => props.texts ?? LEGAL_TEXTS)
 
 type Source = 'studio' | 'link' | 'document'
 
@@ -58,7 +60,7 @@ function sourceOptions(text: LegalText) {
 
 // Ohne Widerrufsbelehrung darf ein Angebot entstehen, aber nicht hinausgehen.
 const missingBeforeSend = computed(() => missingLegalTexts(Object.fromEntries(
-  LEGAL_TEXTS.map((text) => [text, {
+  shown.value.map((text) => [text, {
     url: String(form.value[`portal_legal_${text}_url`] ?? ''),
     family: String(form.value[`portal_legal_${text}_family`] ?? ''),
   }]),
@@ -74,7 +76,7 @@ function chooseSource(text: LegalText, source: Source) {
 <template>
   <div>
     <div class="mt-0 mb-6 flex flex-col gap-2">
-      <div v-for="text in LEGAL_TEXTS" :key="text" class="flex flex-wrap items-center gap-x-4 gap-y-2 surface-card p-4" :class="missingBeforeSend.includes(text) && 'bg-due-bg'">
+      <div v-for="text in shown" :key="text" class="flex flex-wrap items-center gap-x-4 gap-y-2 surface-card p-4" :class="missingBeforeSend.includes(text) && 'bg-due-bg'">
         <div class="w-[200px] flex-none">
           <span class="block text-body  font-semibold  text-foreground">{{ $t(`portalSettings.legal_${text}`) }}</span>
           <span v-if="text === 'widerruf'" class="mt-2 block text-small text-muted-foreground">{{ $t('portalSettings.legalNote_widerruf') }}</span>

@@ -250,6 +250,17 @@ it('sums what is overdue and counts the instalments behind it', function () {
         ->and($payments['overdueSinceDays'])->toBe(5);
 });
 
+it('keeps a rate awaiting its invoice in the open sum but not in the overdue one', function () {
+    $plan = PaymentPlan::factory()->create(['total' => 290000]);
+    PaymentInstallment::factory()->for($plan, 'plan')->create(['amount' => 290000, 'due_on' => now()->subDays(5)->toDateString(), 'awaits_invoice' => true]);
+
+    $payments = props('/')['payments'];
+
+    expect($payments['open'])->toBe(290000)
+        ->and($payments['overdue'])->toBe(0)
+        ->and($payments['overdueInstalments'])->toBe(0);
+});
+
 it('reports nothing owed when there is no plan', function () {
     expect(props('/')['payments'])->toBe([
         'open' => 0,

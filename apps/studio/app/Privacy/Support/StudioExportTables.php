@@ -50,7 +50,7 @@ final class StudioExportTables
             'project_types', 'studio_closures', 'studio_settings', 'task_templates',
         ],
         'Abgeleitet' => [
-            'asset_derivatives', 'gallery_versions', 'inbound_messages',
+            'asset_derivatives', 'external_busy_ranges', 'gallery_versions', 'inbound_messages',
         ],
         'Nicht im Umfang von #489' => [
             'absences', 'asset_comments', 'asset_favorites', 'asset_hides', 'contract_signatures', 'contract_signers',

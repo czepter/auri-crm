@@ -6,7 +6,6 @@ use App\Catalog\Data\PortalServiceData;
 use App\Catalog\Models\Package;
 use App\Concerns\AuthorizesStaffSettings;
 use App\Concerns\FramesPreview;
-use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
@@ -254,17 +253,7 @@ class PortalSettingsController extends Controller
 
         return Inertia::render('Settings/ImprintTerms', [
             'settings' => LiveUpdate::live(PortalSettingsData::current()),
-            'legalTemplates' => LiveUpdate::live(DocumentTemplate::query()
-                ->current()
-                ->ofType(DocumentTemplateType::Legal)
-                ->orderBy('name')
-                ->get()
-                ->map(fn (DocumentTemplate $template) => [
-                    'family' => $template->family_id,
-                    'name' => $template->name,
-                    'updatedAt' => $template->updated_at?->toDateString(),
-                ])
-                ->all()),
+            'legalTemplates' => LiveUpdate::live(DocumentTemplate::legalChoices()),
         ]);
     }
 

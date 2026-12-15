@@ -11,6 +11,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Shoot;
 use App\Documents\Data\DocumentViewData;
 use App\Documents\Data\MailTemplateData;
+use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MailDefaults;
 use App\Documents\Support\MergeFieldVocabulary;
@@ -41,6 +42,7 @@ use App\Quotes\Notifications\QuoteFollowUp;
 use App\Quotes\Notifications\QuoteSent;
 use App\Quotes\Screens\ReadQuoteWorkspace;
 use App\Quotes\Support\QuoteTimeline;
+use App\Settings\Data\PortalSettingsData;
 use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
@@ -222,8 +224,14 @@ class QuoteController extends Controller
             'project' => $case ? CaseSuggestionData::fromModel($case) : null,
             'studioSettings' => StudioSettingsData::current(),
             // Mit dem ersten Angebot geht ein Portal-Link hinaus; was das
-            // Impressum trägt, muss vorher stehen.
-            'missingBusinessData' => app(StudioReadiness::class)->missingForQuote(),
+            // Impressum trägt, muss vorher stehen. Die Widerrufsbelehrung hält
+            // keinen Entwurf auf: wer sie nicht hinterlegen darf, schreibt weiter.
+            'missingBusinessData' => array_values(array_diff(
+                app(StudioReadiness::class)->missingForQuote(),
+                $viewer->can(Capability::ManageSettings->value) ? [] : ['widerruf'],
+            )),
+            'portalSettings' => PortalSettingsData::current(),
+            'legalTemplates' => DocumentTemplate::legalChoices(),
             ...array_map(LiveUpdate::live(...), $case
                 ? Arr::except($workspace($case, $viewer), 'paymentPlan')
                 : [

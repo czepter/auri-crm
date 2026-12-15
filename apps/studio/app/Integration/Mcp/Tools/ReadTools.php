@@ -164,6 +164,31 @@ final class ReadTools
             ),
 
             new ToolDefinition(
+                name: 'propose_packages_from_website',
+                title: 'Propose packages from a website',
+                description: 'Reads a public web page of the studio and returns the packages it finds as proposals; nothing is stored. `unit_price` is net cents, `price` is the gross price as printed on the page. Have the user confirm each proposal, then pass it to create_package.',
+                method: 'POST',
+                path: '/packages/import-preview',
+                schema: fn (JsonSchema $schema) => [
+                    'url' => $schema->string()->max(2000)->description('The public address of the page with the prices')->required(),
+                ],
+                annotations: [...ToolDefinition::READ, 'openWorldHint' => true],
+                structure: fn (array $body) => ['proposals' => $body['data']],
+                outputSchema: fn (JsonSchema $schema) => [
+                    'proposals' => $schema->array()->items($schema->object([
+                        'name' => $schema->string(),
+                        'description' => $schema->string()->nullable(),
+                        'price' => $schema->integer(),
+                        'items' => $schema->array()->items($schema->object([
+                            'title' => $schema->string(),
+                            'quantity' => $schema->integer(),
+                            'unit_price' => $schema->integer()->nullable(),
+                        ])),
+                    ])),
+                ],
+            ),
+
+            new ToolDefinition(
                 name: 'shoots_in_date_range',
                 title: 'Shoots in a date range',
                 description: 'Lists shoots whose date falls in [from, to], either bound optional — N-02\'s addition of `from`/`to` filters to I-02\'s GET /api/shoots, on top of the plain `since` staleness filter it already had. The question this answers: which shoots are scheduled, and by extension unstaffed, in a given window.',
