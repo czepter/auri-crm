@@ -52,18 +52,52 @@ it('neither activates nor fires a client rule without a confirmed preview', func
         ->and(AutomationRun::query()->count())->toBe(1);
 });
 
-it('keeps an edited client rule running and asks for the preview on the next activation', function () {
-    $rule = AutomationRule::factory()->create(['previewed_at' => now()]);
+it('pauses an edited client rule until its preview is confirmed', function () {
+    $project = ClientCase::factory()->create();
+    $project->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+    markBooked($project);
+    Shoot::factory()->for($project, 'case')->create(['date' => now()->addDays(7)->toDateString()]);
+    $rule = AutomationRule::factory()->create();
     $url = "/einstellungen/automationen/{$rule->public_id}";
     $edited = ['notification_body' => 'Neuer Text'];
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->patch($url, rulePayload($rule, $edited))->assertSessionHasNoErrors();
+    app(SweepDateOffsetAutomationRules::class)();
 
     expect($rule->fresh()->is_active)->toBeTrue()
-        ->and($rule->fresh()->previewed_at)->toBeNull();
+        ->and($rule->fresh()->previewed_at)->toBeNull()
+        ->and(AutomationRun::query()->count())->toBe(0);
 
+    $this->patch($url, rulePayload($rule, [...$edited, 'previewed' => true]))->assertSessionHasNoErrors();
+    app(SweepDateOffsetAutomationRules::class)();
+
+    expect(AutomationRun::query()->count())->toBe(1);
+});
+
+it('asks for the preview on the next activation of an edited client rule', function () {
+    $rule = AutomationRule::factory()->create();
+    $url = "/einstellungen/automationen/{$rule->public_id}";
+    $edited = ['notification_body' => 'Neuer Text'];
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->patch($url, rulePayload($rule, $edited))->assertSessionHasNoErrors();
     $this->patch($url, rulePayload($rule, [...$edited, 'is_active' => false]))->assertSessionHasNoErrors();
     $this->patch($url, rulePayload($rule, $edited))->assertSessionHasErrors('is_active');
+});
+
+it('keeps a client rule running when only offset or name change', function () {
+    $project = ClientCase::factory()->create();
+    $project->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+    markBooked($project);
+    Shoot::factory()->for($project, 'case')->create(['date' => now()->addDays(5)->toDateString()]);
+    $rule = AutomationRule::factory()->create();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch("/einstellungen/automationen/{$rule->public_id}", rulePayload($rule, ['offset_days' => 5, 'name' => 'Anderer Name']))
+        ->assertSessionHasNoErrors();
+    app(SweepDateOffsetAutomationRules::class)();
+
+    expect($rule->fresh()->previewed_at)->not->toBeNull()
+        ->and(AutomationRun::query()->count())->toBe(1);
 });
 
 it('asks for the preview when a running studio rule turns to the client', function () {
@@ -94,9 +128,9 @@ it('seeds client rules paused and unpreviewed, studio rules running', function (
 
 it('marks the rules already running as previewed on migration', function () {
     $migration = require database_path('migrations/2026_12_14_100000_gate_client_automation_rules_behind_preview.php');
-    $migration->down();
     $running = AutomationRule::factory()->create();
     $paused = AutomationRule::factory()->inactive()->create();
+    $migration->down();
 
     $migration->up();
 

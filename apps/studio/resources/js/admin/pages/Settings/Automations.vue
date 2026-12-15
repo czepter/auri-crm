@@ -22,6 +22,7 @@ const groups = computed(() => {
   return [...byGroup]
 })
 
+const paused = (rule: App.Automation.Data.AutomationRuleData) => !rule.isActive || (rule.recipient === 'client' && !rule.previewed)
 const create = () => router.post('/einstellungen/automationen')
 </script>
 
@@ -70,8 +71,8 @@ const create = () => router.post('/einstellungen/automationen')
 
                 <Chip
                   class="w-[84px] justify-center"
-                  :tone="rule.lastRunFailed ? 'danger' : rule.isActive ? 'success' : 'neutral'"
-                >{{ rule.lastRunFailed ? $t('automations.error') : rule.isActive ? $t('automations.active') : $t('automations.paused') }}</Chip>
+                  :tone="rule.lastRunFailed ? 'danger' : paused(rule) ? 'neutral' : 'success'"
+                >{{ rule.lastRunFailed ? $t('automations.error') : paused(rule) ? $t('automations.paused') : $t('automations.active') }}</Chip>
               </div>
             </div>
           </section>

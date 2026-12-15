@@ -96,3 +96,8 @@ export const NeuAngelegt: Story = {
     runs: [],
   },
 }
+
+/** Aktive Kundenregel, deren Text geändert wurde: bis zur Bestätigung pausiert. */
+export const Pausiert: Story = {
+  args: { rule: { ...meta.args.rule, previewed: false } },
+}
