@@ -25,6 +25,8 @@ const props = defineProps<{
   vatSettings: VatSettings
   studioSettings: App.Settings.Data.StudioSettingsData
   missingBusinessData: string[]
+  portalSettings: App.Settings.Data.PortalSettingsData
+  legalTemplates: { family: string; name: string; updatedAt: string | null }[]
 }>()
 
 // Offen, solange Impressumsdaten fehlen; „Abbrechen" führt zurück, ohne zu
@@ -129,6 +131,9 @@ onMounted(() => {
     <BusinessDataGate
       :open="gateOpen"
       :settings="studioSettings"
+      :portal-settings="portalSettings"
+      :legal-templates="legalTemplates"
+      :missing="missingBusinessData"
       @done="gateOpen = false"
       @cancel="router.visit('/angebote')"
     />

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import Create from './Create.vue'
+import { settings as portalSettings } from '../Settings/Portal.stories'
 import { catalogItems, catalogPackages, contacts, quoteItem, quoteOf, studioSettings } from '../__stories__/fixtures'
 
 const brandt: App.Crm.Data.CaseSuggestionData = {
@@ -91,6 +92,8 @@ const meta = {
     vatSettings: { mode: 'standard', rate: 1900, note: null },
     studioSettings,
     missingBusinessData: [],
+    portalSettings,
+    legalTemplates: [{ family: 'fam-widerruf-0000000000', name: 'Widerrufsbelehrung', updatedAt: '2026-06-12' }],
   },
 } satisfies Meta<typeof Create>
 
@@ -108,5 +111,5 @@ export const ModusKlassisch: Story = { args: { quotes: [klassisch] } }
 
 /** Das erste Angebot eines Studios, dem die Impressumsdaten noch fehlen. */
 export const OhneGeschaeftsdaten: Story = {
-  args: { missingBusinessData: ['legal_name', 'street', 'postcode', 'city'] },
+  args: { missingBusinessData: ['legal_name', 'street', 'postcode', 'city', 'widerruf'] },
 }
