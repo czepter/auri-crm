@@ -61,6 +61,22 @@ class DocumentTemplate extends Model
         $query->where('type', $type);
     }
 
+    /** @return list<array{family: string, name: string, updatedAt: ?string}> */
+    public static function legalChoices(): array
+    {
+        return static::query()
+            ->current()
+            ->ofType(DocumentTemplateType::Legal)
+            ->orderBy('name')
+            ->get()
+            ->map(fn (self $template) => [
+                'family' => $template->family_id,
+                'name' => $template->name,
+                'updatedAt' => $template->updated_at?->toDateString(),
+            ])
+            ->all();
+    }
+
     /**
      * Every generic (no shoot kind) template, plus whichever variant matches
      * $shootKind — T-12's "variants per shoot kind where needed" rather than

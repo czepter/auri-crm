@@ -7,7 +7,7 @@ return [
     'negativeNet' => 'Gesamtbetrag unter 0 €',
     'sentVia' => ['mail' => 'per E-Mail', 'self' => 'selbst geschickt'],
     // Zeigt auf den Abschnitt, in dem die Quelle hinterlegt wird.
-    'widerrufMissing' => 'Widerrufsbelehrung fehlt — unter Einstellungen · Portal · Rechtliches hinterlegen',
+    'widerrufMissing' => 'Widerrufsbelehrung fehlt — unter Einstellungen · Impressum & AGB hinterlegen',
 
     // Hochgeladene Angebote.
     'importNumberExists' => 'Das Angebot :number gibt es schon.',

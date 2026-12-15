@@ -2,8 +2,11 @@
 
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\FormTemplate;
+use App\Enums\StaffRole;
+use App\Models\StudioSettings;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 
 uses(RefreshDatabase::class);
 
@@ -57,4 +60,15 @@ it('shows only the project\'s drafts in the quote wizard workspace props', funct
 
     expect(props('/angebote/neu?projekt='.$project->public_id)['quotes'])->toHaveCount(1)
         ->and(props('/angebote/neu?projekt='.$project->public_id))->not->toHaveKey('paymentPlan');
+});
+
+it('asks for the Widerrufsbelehrung only where the viewer may file it', function () {
+    StudioSettings::query()->update(['portal_legal_widerruf_url' => null]);
+    Cache::store('redis')->flush();
+
+    expect(props('/angebote/neu')['missingBusinessData'])->toContain('widerruf');
+
+    $this->actingAs(staffMember(StaffRole::Manager), 'staff');
+
+    expect(props('/angebote/neu')['missingBusinessData'])->not->toContain('widerruf');
 });
