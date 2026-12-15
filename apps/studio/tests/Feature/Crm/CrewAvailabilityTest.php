@@ -4,6 +4,7 @@ use App\Crm\Actions\CrewAvailability;
 use App\Crm\Data\CrewCandidateData;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\CrewAssignment;
+use App\Crm\Models\ExternalBusyRange;
 use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
 use App\Models\Absence;
@@ -64,4 +65,24 @@ it('leaves everybody free on a shoot that has no date yet', function () {
     $candidates = app(CrewAvailability::class)->forCase($project)[$shoot->public_id];
 
     expect(candidate($candidates, $nina)->status)->toBe('free');
+});
+
+it('answers calendar for a day read from the external calendar, and lets an absence win', function () {
+    $booked = staffMember(StaffRole::Contributor);
+    $away = staffMember(StaffRole::Contributor);
+
+    ExternalBusyRange::query()->create(['user_id' => $booked->id, 'starts_on' => '2026-09-03', 'ends_on' => '2026-09-03']);
+    ExternalBusyRange::query()->create(['user_id' => $away->id, 'starts_on' => '2026-09-03', 'ends_on' => '2026-09-03']);
+    Absence::factory()->for($away)->spanning('2026-09-03', '2026-09-03')->create();
+
+    $project = ClientCase::factory()->create();
+    $day = Shoot::factory()->for($project, 'case')->on('2026-09-03')->create();
+    $next = Shoot::factory()->for($project, 'case')->on('2026-09-04')->create();
+
+    $candidates = app(CrewAvailability::class)->forCase($project);
+
+    expect(candidate($candidates[$day->public_id], $booked)->status)->toBe('calendar')
+        ->and(candidate($candidates[$day->public_id], $booked)->note)->toBeNull()
+        ->and(candidate($candidates[$next->public_id], $booked)->status)->toBe('free')
+        ->and(candidate($candidates[$day->public_id], $away)->status)->toBe('absent');
 });
