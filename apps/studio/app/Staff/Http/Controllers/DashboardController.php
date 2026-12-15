@@ -199,7 +199,7 @@ class DashboardController extends Controller
             ->whereIn('status', PaymentInstallmentStatus::open())
             ->tap($mine);
 
-        $late = (clone $scheduled)->whereDate('due_on', '<', today()->toDateString());
+        $late = (clone $scheduled)->notAwaitingInvoice()->whereDate('due_on', '<', today()->toDateString());
         $oldest = (clone $late)->orderBy('due_on')->value('due_on');
         $next = (clone $scheduled)->whereDate('due_on', '>=', now()->toDateString())->orderBy('due_on')->first();
 

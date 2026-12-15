@@ -93,6 +93,7 @@ class SweepDateOffsetAutomationRules
         if ($rule->anchor === AutomationAnchor::InstallmentDue) {
             return PaymentInstallment::query()
                 ->own()
+                ->notAwaitingInvoice()
                 ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Invoiced])
                 ->whereDate('due_on', $day)
                 ->with('plan.case')

@@ -97,6 +97,7 @@ class CancelInvoice
                 'due_on' => $installment->due_on,
                 'title' => $label,
                 'status' => PaymentInstallmentStatus::Scheduled,
+                'awaits_invoice' => true,
                 'sort_order' => (int) $installment->plan->installments()->max('sort_order') + 1,
             ]);
         } else {

@@ -38,7 +38,7 @@ class PaymentInstallment extends Model
         'overdue_reason', 'overdue_reminders_sent', 'client_reminders_sent',
         'before_due_reminder_sent_at',
         'stripe_checkout_session_id',
-        'invoice_id', 'cancelled_at',
+        'invoice_id', 'cancelled_at', 'awaits_invoice',
     ];
 
     protected $attributes = ['status' => PaymentInstallmentStatus::Scheduled, 'sort_order' => 0, 'paid_amount' => 0];
@@ -54,6 +54,7 @@ class PaymentInstallment extends Model
             'before_due_reminder_sent_at' => 'immutable_datetime',
             'overdue_reason' => OverdueReason::class,
             'cancelled_at' => 'immutable_datetime',
+            'awaits_invoice' => 'boolean',
         ];
     }
 
@@ -120,7 +121,14 @@ class PaymentInstallment extends Model
     {
         $query->whereIn('status', PaymentInstallmentStatus::open())
             ->whereNotNull('overdue_notified_at')
+            ->notAwaitingInvoice()
             ->onLivePlan();
+    }
+
+    /** A replacement rate from a Korrektur is not late until it has an invoice again. */
+    public function scopeNotAwaitingInvoice(Builder $query): void
+    {
+        $query->where(fn (Builder $rate) => $rate->where('awaits_invoice', false)->orWhereNotNull('invoice_id'));
     }
 
     /** Not a rate of an imported invoice: nothing outward-facing reads those. */
@@ -149,7 +157,9 @@ class PaymentInstallment extends Model
     /** The one rule for "überfällig" in admin and portal: still owed, due before today. */
     public function isLate(): bool
     {
-        return in_array($this->status, PaymentInstallmentStatus::open(), true) && $this->due_on->lt(today());
+        return in_array($this->status, PaymentInstallmentStatus::open(), true)
+            && ! ($this->awaits_invoice && $this->invoice_id === null)
+            && $this->due_on->lt(today());
     }
 
     public function isInvoiced(): bool

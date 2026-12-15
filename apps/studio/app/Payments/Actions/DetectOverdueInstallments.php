@@ -60,6 +60,7 @@ class DetectOverdueInstallments
             ->whereIn('status', PaymentInstallmentStatus::open())
             ->whereNull('overdue_notified_at')
             ->whereDate('due_on', '<', now('UTC')->toDateString())
+            ->notAwaitingInvoice()
             ->onLivePlan()
             ->get();
 
