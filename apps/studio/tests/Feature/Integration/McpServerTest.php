@@ -35,6 +35,7 @@ use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Mcp\Request as McpRequest;
@@ -268,6 +269,7 @@ function formArguments(string $tool): array
         'update_form' => ['form' => $form->public_id, 'name' => $form->name, 'fields' => $fields],
         'create_form_template' => ['name' => 'Ablauf', 'fields' => [['label' => 'Wer kommt?', 'type' => 'text', 'required' => false]]],
         'update_form_template' => ['template' => FormTemplate::factory()->create()->public_id, 'fields' => []],
+        'propose_packages_from_website' => ['url' => 'http://93.184.215.14/preise'],
         'share_form' => ['form' => $form->public_id, 'shared' => true],
         'close_form' => ['form' => $form->public_id, 'closed' => true],
         'answer_form_field' => ['field' => $form->fields->first()->public_id, 'value' => 'Oma und Opa'],
@@ -282,6 +284,7 @@ it('validates every tool with an output schema against it', function (string $to
         Capability::ManagePortalAccess, Capability::ManageFormTemplates,
     );
     $case = seedFullCase();
+    Http::fake(['*' => Http::response(file_get_contents(__DIR__.'/../Catalog/fixtures/studio-prices.html'))]);
 
     validateAgainstOutputSchema($tool, ['case' => $case->public_id, 'gallery' => Gallery::query()->value('public_id'), ...formArguments($tool)]);
 })->with(fn () => collect(CrmServer::definitions())->filter(fn ($definition) => $definition->outputSchema !== null)->pluck('name')->all());
@@ -517,4 +520,14 @@ it('refuses the document tools to a token without the contracts scope', function
     mcpBearer(Capability::ManageQuotes);
 
     CrmServer::tool(mcpTool('list_documents'))->assertSee('403');
+});
+
+it('proposes packages from a website without storing any', function () {
+    Http::fake(['*' => Http::response(file_get_contents(__DIR__.'/../Catalog/fixtures/studio-prices.html'))]);
+    mcpBearer(Capability::ManagePackages);
+
+    CrmServer::tool(mcpTool('propose_packages_from_website'), ['url' => 'http://93.184.215.14/preise'])
+        ->assertOk()->assertSee('Ganztagsreportage');
+
+    expect(Package::count())->toBe(0);
 });

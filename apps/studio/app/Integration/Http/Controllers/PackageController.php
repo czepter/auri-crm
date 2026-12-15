@@ -4,6 +4,7 @@ namespace App\Integration\Http\Controllers;
 
 use App\Catalog\Actions\SavePackage;
 use App\Catalog\Data\PackageData;
+use App\Catalog\Http\ProposePackages;
 use App\Catalog\Models\Package;
 use App\Catalog\Models\PackageItem;
 use App\Http\Controllers\Controller;
@@ -29,6 +30,12 @@ class PackageController extends Controller
         $packages = Package::query()->with('items')->orderBy('name')->get();
 
         return response()->json(['data' => $packages->map(PackageData::fromModel(...))->all()]);
+    }
+
+    /** Fetches a URL for the caller and stores nothing; confirming a proposal is store(). */
+    public function importPreview(Request $request, ProposePackages $propose): JsonResponse
+    {
+        return response()->json(['data' => $propose($request->validate(ProposePackages::rules())['url'])]);
     }
 
     public function store(Request $request, SavePackage $save): JsonResponse
