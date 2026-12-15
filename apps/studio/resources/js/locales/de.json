@@ -476,6 +476,7 @@
     "tasksMine": "Meine",
     "messagesTo": "An {names}",
     "crewBusy": "belegt",
+    "crewCalendar": "Termin im Kalender",
     "galleriesMissing": "Ohne Galerie",
     "galleryImages": "1 Bild | {count} Bilder",
     "galleryExpires": "läuft {date} ab",
