@@ -47,8 +47,14 @@ Stand 14. September 2026, gemessen im Browser ab Übersicht nach Login:
 | Buchen | 4 | 0 |
 | Vertrag versenden | 2 | 0 |
 | Galerie anlegen | 3 | 1 |
+| Registrierung bis erstes versendetes Angebot | 21 | 15 |
 
 Pflichtfelder vor der ersten Anfrage: 0.
+
+Die letzte Zeile ist am 15. Dezember 2026 auf leerer Datenbank gemessen, mit
+einer von Hand eingetragenen Position. Mit einem Paket von der Website sind es
+25 Klicks und 15 Eingaben. 9 Klicks und 1 Eingabe davon kostet die
+Widerrufsbelehrung, die erst beim Senden verlangt wird (#759).
 
 Eine Änderung, die eine dieser Zahlen erhöht, braucht einen Grund im
 Pull Request.
