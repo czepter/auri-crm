@@ -35,7 +35,12 @@ it('shows the gallery unlocked when no password is set', function () {
 
     $props = props("/galerien/{$gallery->public_id}");
 
-    expect($props['unlocked'])->toBeTrue();
+    expect($props['unlocked'])->toBeTrue()
+        ->and($props['offers']['original'])->toBeTrue();
+
+    $gallery->forceFill(['download_sizes' => ['web']])->save();
+
+    expect(props("/galerien/{$gallery->public_id}")['offers']['original'])->toBeFalse();
 });
 
 it('asks for a password before unlocking a guarded gallery', function () {
