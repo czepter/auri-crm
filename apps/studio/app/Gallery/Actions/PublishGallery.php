@@ -46,6 +46,10 @@ class PublishGallery
 
     public function __invoke(Gallery $gallery): ?GalleryVersion
     {
+        if ($gallery->draftAssets()->isEmpty()) {
+            throw ValidationException::withMessages(['gallery' => __('gallery.empty_draft')]);
+        }
+
         if (! DraftDeviation::of($gallery)) {
             $gallery->forceFill(['unpublished_at' => null, 'prerelease_at' => null])->save();
 
@@ -58,10 +62,6 @@ class PublishGallery
             $this->notifyPrereleaseSignups($gallery);
 
             return null;
-        }
-
-        if ($gallery->draftAssets()->isEmpty()) {
-            throw ValidationException::withMessages(['gallery' => __('gallery.empty_draft')]);
         }
 
         $version = $gallery->publish();

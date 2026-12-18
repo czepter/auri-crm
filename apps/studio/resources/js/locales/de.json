@@ -2296,7 +2296,7 @@
     "payInvoice": "Rechnung bezahlen",
     "locked": "Gesperrt",
     "onlineDays": "Noch heute|Noch ein Tag|Noch {count} Tage",
-    "notPublished": "Diese Galerie ist noch nicht veröffentlicht.",
+    "imagesPending": "Die Bilder folgen. Wir melden uns, sobald sie da sind.",
     "passwordWrong": "Dieser Link und dieses Passwort gehören nicht zusammen.",
     "download": "Herunterladen",
     "listsTitle": "Listen",

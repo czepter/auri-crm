@@ -339,7 +339,7 @@ class Gallery extends Model
         return match (true) {
             $this->isWithdrawn() => 'withdrawn',
             $this->expires_at?->isPast() === true => 'expired',
-            $this->is_external || $this->currentVersion !== null => 'published',
+            $this->is_external || ! empty($this->currentVersion?->assets) => 'published',
             $this->isInPrerelease() => 'prerelease',
             default => 'draft',
         };
