@@ -27,7 +27,7 @@ import GalleryQrDialog from '@/admin/components/gallery/GalleryQrDialog.vue'
 import type { Permissions } from '@/admin/lib/galleryPermissions'
 import GallerySendDialog from '@/admin/components/gallery/GallerySendDialog.vue'
 import GalleryNav from '@/admin/components/gallery/GalleryNav.vue'
-import { publishLabelKey, showPublish as showPublishRule, showWithdraw as showWithdrawRule, stateKey } from '@/admin/lib/galleryPublish'
+import { publishLabelKey, showPublish as showPublishRule, shareNotice as shareNoticeRule, showWithdraw as showWithdrawRule, stateKey } from '@/admin/lib/galleryPublish'
 import { xsrfHeader } from '@/admin/lib/multipartUpload'
 import Images from '@/admin/pages/Galleries/panes/Images.vue'
 import Activity, { type ActivityData } from '@/admin/pages/Galleries/panes/Activity.vue'
@@ -145,6 +145,7 @@ const stateWord = computed(() => {
     : t('galleryRecord.stateOnlineUntil', { date: shortDate(props.figures.expiresAt) })
 })
 const stateTone = computed(() => ({ online: 'text-ok', withdrawn: 'text-ink-2', draft: 'text-ink-2' })[stateKey(publishState.value)])
+const shareNotice = computed(() => shareNoticeRule(publishState.value))
 const publishLabel = computed(() => publishLabelKey(publishState.value))
 const showPublish = computed(() => props.gallery.canPublish && showPublishRule(publishState.value))
 const showWithdraw = computed(() => props.gallery.canPublish && showWithdrawRule(publishState.value))
@@ -438,6 +439,7 @@ function saveFocal(focal: { x: number; y: number }) {
         :gallery="gallery"
         :recipient="gallery.recipient"
         :publishable="showPublish"
+        :notice="shareNotice"
       />
       <GalleryQrDialog v-model:open="showingQr" :gallery="gallery" />
 
