@@ -13,6 +13,8 @@ export interface TrayRow {
   percent: number
   /** Set only when a resumed session landed in a different set than the one open — see multipartUpload.ts's own doc comment. */
   redirectedTo?: string
+  /** Readable failure reason when the server gave one; the generic "Fehler" otherwise. */
+  error?: string
 }
 
 const props = defineProps<{ rows: TrayRow[] }>()
@@ -138,7 +140,7 @@ const STATUS_KEY: Record<Exclude<TrayRow['status'], 'uploading'>, string> = {
         <span class="min-w-0 flex-1 truncate">{{ row.name }}</span>
         <span v-if="row.redirectedTo" class="text-ink-2">{{ $t('media.landedIn', { set: row.redirectedTo }) }}</span>
         <span v-if="expanded" class="tabular-nums text-ink-2">{{ bytes(row.size) }}</span>
-        <span class="tabular-nums text-ink-2">{{ row.status === 'uploading' ? `${row.percent} %` : $t(STATUS_KEY[row.status]) }}</span>
+        <span class="tabular-nums text-ink-2">{{ row.status === 'uploading' ? `${row.percent} %` : row.error ?? $t(STATUS_KEY[row.status]) }}</span>
       </div>
     </div>
   </div>
