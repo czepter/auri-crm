@@ -52,4 +52,5 @@ return [
     'importCreditNoteCancelled' => 'Die Rechnung ist storniert.',
     'fileTwice' => 'Diese Datei ist schon hochgeladen.',
     'fileExists' => 'Dieses Dokument hat bereits eine Datei.',
+    'draftSaved' => 'Entwurf gespeichert.',
 ];

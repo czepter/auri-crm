@@ -227,7 +227,7 @@ class InvoiceController extends Controller
 
         $draft = InvoiceDraft::create([...$this->draftAttributes($request), 'created_by' => $request->user('staff')->id]);
 
-        return redirect("/rechnungen/entwuerfe/{$draft->public_id}");
+        return redirect("/rechnungen/entwuerfe/{$draft->public_id}")->with('status', __('payments.draftSaved'));
     }
 
     public function updateDraft(Request $request, InvoiceDraft $draft): RedirectResponse
@@ -236,7 +236,7 @@ class InvoiceController extends Controller
 
         $draft->update($this->draftAttributes($request));
 
-        return back();
+        return back()->with('status', __('payments.draftSaved'));
     }
 
     public function destroyDraft(InvoiceDraft $draft): RedirectResponse
@@ -654,7 +654,7 @@ class InvoiceController extends Controller
             ['payload' => $validated, 'created_by' => $request->user('staff')->id],
         );
 
-        return back();
+        return back()->with('status', __('payments.draftSaved'));
     }
 
     public function destroyCreditNoteDraft(Invoice $invoice): RedirectResponse

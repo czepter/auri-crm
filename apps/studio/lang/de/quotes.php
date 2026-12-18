@@ -12,4 +12,8 @@ return [
     // Hochgeladene Angebote.
     'importNumberExists' => 'Das Angebot :number gibt es schon.',
     'importQuickTitle' => 'Angebot :number',
+
+    'sent' => 'Angebot gesendet.',
+    'followed_up' => 'Nachfassen gesendet.',
+    'followUpNoContact' => 'Kein Hauptkontakt mit E-Mail-Adresse.',
 ];

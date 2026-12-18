@@ -35,7 +35,8 @@ it('fasst ein versendetes Angebot nach', function () {
 
     $this->actingAs($user, 'staff')
         ->post("/angebote/{$quote->public_id}/nachfassen", ['subject' => 'Ihr Angebot', 'message' => "Hallo\n\nGibt es Fragen?"])
-        ->assertRedirect();
+        ->assertRedirect()
+        ->assertSessionHas('status', __('quotes.followed_up'));
 
     Notification::assertSentTo($contact, QuoteFollowUp::class);
 });
