@@ -270,17 +270,19 @@ const gallery = prerelease ? null : (result as PublishedGallery | null)
 // Locked and missing answer the same way on purpose (see GalleryPassController):
 // what this page can tell them apart by is only whether a pass ever worked.
 const locked = gallery === null && !prerelease && response.status === 404
+// 409 only comes back to a guest the password already let in.
+const unpublished = response.status === 409
 
 let gateHeading = 'Galerie'
 
-if (locked) {
+if (locked || unpublished) {
   const listed = await callApi(apiBase, `/api/gallery-home?adresse=${encodeURIComponent(`${prefix}/${slug}`)}`, requestId, {
     headers: { Accept: 'application/json' },
   })
   gateHeading = gateTitle(listed.ok ? await listed.json() : null) ?? gateHeading
 }
 
-if (gallery === null && !locked && !prerelease) {
+if (gallery === null && !locked && !unpublished && !prerelease) {
   Astro.response.status = 502
 }
 
@@ -342,6 +344,13 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
 
               <p class="hint">Steht in der Mail mit dem Link.</p>
             </div>
+          </div>
+        </section>
+      ) : unpublished ? (
+        <section class="gate">
+          <div class="lock">
+            <h1 class="display">{gateHeading}</h1>
+            <p class="meta">Noch nicht freigegeben.</p>
           </div>
         </section>
       ) : prereleaseGallery ? (
