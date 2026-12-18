@@ -49,7 +49,7 @@ services:
     pull_policy: never
     restart: unless-stopped
     environment:
-      SERVICE_FQDN_API_8080:
+      SERVICE_URL_API_8080:
       APP_SURFACE: api
       APP_URL: ${SERVICE_FQDN_API}
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
@@ -118,7 +118,7 @@ services:
     pull_policy: never
     restart: unless-stopped
     environment:
-      SERVICE_FQDN_PORTAL_8080:
+      SERVICE_URL_PORTAL_8080:
       APP_SURFACE: portal
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
       MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
@@ -168,7 +168,7 @@ services:
     image: auri-studio-preview:${SOURCE_COMMIT:-local}
     restart: unless-stopped
     environment:
-      SERVICE_FQDN_ADMIN_8080:
+      SERVICE_URL_ADMIN_8080:
       APP_SURFACE: admin
       APP_URL: ${SERVICE_FQDN_ADMIN}
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
@@ -376,7 +376,7 @@ services:
     # SERVICE_* aber nur als ganzen Wert; deshalb erst im Container verbunden.
     entrypoint: ["sh", "-c", "MP_UI_AUTH=\"$$MAILPIT_USER:$$MAILPIT_PASSWORD\" exec /mailpit"]
     environment:
-      SERVICE_FQDN_MAILPIT_8025:
+      SERVICE_URL_MAILPIT_8025:
       MAILPIT_USER: ${SERVICE_USER_MAILPIT}
       MAILPIT_PASSWORD: ${SERVICE_PASSWORD_MAILPIT}
 
