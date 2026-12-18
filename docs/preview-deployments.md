@@ -40,10 +40,10 @@ Von Hand zu setzen, Werte stehen nie im Repo:
 
 | Variable | |
 |---|---|
-| `STRIPE_WEBHOOK_SECRET` | Pflicht, sonst bricht `docker compose` ab. Ein Platzhalter genügt, solange kein Stripe-Testkonto angebunden ist |
 | `MAIL_FROM_ADDRESS` | Absender der Mails, die in Mailpit landen |
 
-Optional: `MAIL_URL` (nur um Mailpit zu ersetzen), `MAIL_FROM_NAME`,
+Optional: `STRIPE_WEBHOOK_SECRET` (leer lehnt `/stripe/webhook` jede
+Anfrage ab), `MAIL_URL` (nur um Mailpit zu ersetzen), `MAIL_FROM_NAME`,
 `MAIL_SUPPORT_ADDRESS`, `MAIL_INBOUND_DOMAIN`, `MAIL_INBOUND_AUTHSERV_ID`,
 `MAIL_INBOUND_SIGNING_SECRET`, `MAIL_INBOUND_MAX_BYTES`, `RELEASE_LOG_URL`,
 `POSTGRES_DB`, `AWS_BUCKET`. Die beiden Sentry-DSNs bleiben leer, damit
