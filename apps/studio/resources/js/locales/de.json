@@ -2564,8 +2564,13 @@
     "moveTo": "Verschieben nach",
     "openLive": "Galerie ansehen",
     "parts": "Teile",
-    "size": "Größe",
+    "size": "Datenmenge",
     "state": "Stand",
+    "buildStatus": {
+      "building": "Wird erstellt",
+      "ready": "Bereit",
+      "failed": "Fehlgeschlagen"
+    },
     "noBuilds": "Noch nichts vorbereitet.",
     "emailGate": "E-Mail-Bestätigung",
     "home": "Startseite",

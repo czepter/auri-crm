@@ -7,6 +7,7 @@ use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\AssetHide;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Models\GalleryView;
 use App\Media\Models\Asset;
@@ -52,6 +53,7 @@ class GalleryActivity
         $photo = fn (string $key): ?array => isset($assets[$key], $numbers[$key])
             ? ['n' => $numbers[$key] + 1, 'src' => "/galerien/{$gallery->public_id}/bilder/{$assets[$key]->public_id}/vorschau?w=200&fmt=jpeg"]
             : null;
+        $guests = GalleryGuest::query()->where('gallery_id', $gallery->id)->pluck('name', 'identifier');
         $downloads = $version === null ? collect() : $this->downloads($version);
         $views = GalleryView::query()
             ->where('gallery_id', $gallery->id)
@@ -65,13 +67,13 @@ class GalleryActivity
             ->merge($comments->map(fn (AssetComment $comment) => ($p = $photo($comment->asset_key)) === null ? null : [
                 'type' => 'comment', 'at' => $comment->created_at->toIso8601String(),
                 'id' => $comment->public_id, 'studio' => $comment->user_id !== null,
-                'who' => $comment->user?->name ?? $comment->contact?->name, 'photo' => $p, 'text' => $comment->body,
+                'who' => $comment->user?->name ?? $comment->contact?->name ?? $guests[$comment->guest_identifier] ?? null, 'photo' => $p, 'text' => $comment->body,
             ]))
             ->merge($favorites
                 ->groupBy(fn (AssetFavorite $favorite) => ($favorite->contact_id ?? $favorite->guest_identifier).'|'.$favorite->created_at->format('Y-m-d'))
                 ->map(fn (Collection $group) => [
                     'type' => 'favorites', 'at' => $group->max('created_at')->toIso8601String(),
-                    'who' => $group->first()->contact?->name,
+                    'who' => $group->first()->contact?->name ?? $guests[$group->first()->guest_identifier] ?? null,
                     'photos' => $group->map(fn (AssetFavorite $favorite) => $photo($favorite->asset_key))->filter()->sortBy('n')->values()->all(),
                 ])
                 ->filter(fn (array $event) => $event['photos'] !== []))

@@ -139,7 +139,7 @@ function createTask() {
             <td class="px-6 py-2 align-baseline text-body font-semibold  border-t border-rule">{{ $t(`gallery.size.${build.size}`) }}</td>
             <td class="px-6 py-2 align-baseline text-small text-ink-2 border-t border-rule">{{ build.parts }}</td>
             <td class="px-6 py-2 text-right align-baseline text-small tabular-nums border-t border-rule">{{ megabytes(build.bytes) }}</td>
-            <td class="px-6 py-2 align-baseline text-small text-ink-2 border-t border-rule">{{ build.status }}</td>
+            <td class="px-6 py-2 align-baseline text-small text-ink-2 border-t border-rule">{{ $t(`galleryRecord.buildStatus.${build.status}`) }}</td>
           </tr>
         </tbody>
       </table>
