@@ -58,4 +58,15 @@ describe('Gallery/Show', () => {
     ])
     expect(hearts.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
   })
+
+  it('counts the whole gallery when a list strip opens a picture', async () => {
+    const lists = [{ id: 'herz', listId: 'l1', name: null, keys: ['b'], covers: ['/galerie-bilder/v1/b'], changedAt: '2026-12-01T10:00:00Z' }]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 404 })))
+    const root = mountShow(lists)
+
+    root.querySelector<HTMLButtonElement>('section button[type="button"] img')!.closest('button')!.click()
+    await nextTick()
+
+    expect(document.body.textContent).toContain('2 von 3')
+  })
 })

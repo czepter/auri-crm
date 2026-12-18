@@ -249,9 +249,10 @@ function resetDownload() {
   downloading.value = false
 }
 
-function openList(list: List, key: string) {
-  active.value = list.listId
-  openAt.value = visible(props.assets ?? [], list.keys).findIndex((a) => a.key === key)
+// The whole gallery, not just the list: the lightbox counts and pages through every picture.
+function openList(key: string) {
+  active.value = ALL
+  openAt.value = (props.assets ?? []).findIndex((a) => a.key === key)
 }
 
 // ---- the couple's own half ----
@@ -712,7 +713,7 @@ const COVER_INPUT = [
                 v-for="(src, index) in list.covers"
                 :key="src"
                 type="button"
-                @click="openList(list, list.keys[index])"
+                @click="openList(list.keys[index])"
               >
                 <img :src="`${src}?w=400&fmt=jpeg`" alt="" loading="lazy" />
               </button>
