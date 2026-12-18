@@ -73,12 +73,9 @@ Prod läuft noch auf `redis:8-alpine`. Das Preview weicht damit bewusst ab
 und dient als Canary für einen späteren Wechsel in Prod. Persistenz wie
 bisher mit `--appendonly yes`, Daten unter `/data` im Volume `redisdata`.
 
-Vor dem Wechsel in Prod zu prüfen:
+Prod wechselt mit leerem Volume, Redis-Daten werden nicht übernommen.
+Vorher zu prüfen:
 
-- Ob Valkey 9 die RDB- und AOF-Dateien von Redis 8 lädt. Prod läuft auf
-  Redis 8, nicht 7; Valkey ist von Redis 7.2 abgezweigt, ein neueres
-  RDB-Format liest es womöglich nicht. Sonst mit leerem Volume starten, was
-  offene Queue-Jobs, Cache und Horizon-Metriken verwirft.
 - Horizon und Queues: Lua-Skripte, Blocking Pops, `horizon:status`, Retry
   und Failed Jobs.
 - Cache und Locks: `migrate --isolated` nutzt einen Cache-Lock,
