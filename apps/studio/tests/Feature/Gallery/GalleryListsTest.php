@@ -3,6 +3,7 @@
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GallerySet;
@@ -211,4 +212,42 @@ it('counts a visit once per visitor session', function () {
     test()->get("/galerien/{$gallery->public_id}")->assertOk();
 
     expect($gallery->fresh()->view_count)->toBe(1);
+});
+
+// The studio's counts, activity and notification read AssetFavorite; the
+// client's heart is a list item, so it has to leave a mark there too.
+it('leaves the heart as a favorite the studio can count, and takes it back', function () {
+    [$gallery, $contact] = clientGallery();
+    $base = "/galerien/{$gallery->public_id}/eure-auswahl";
+
+    test()->actingAs($contact, 'portal')->post("{$base}/listen/herz/bild", ['key' => 'galleries/g/a.jpg']);
+
+    $mark = AssetFavorite::query()->sole();
+    expect($mark->contact_id)->toBe($contact->id)
+        ->and($mark->gallery_version_id)->toBe($gallery->currentVersion->id)
+        ->and(props("/galerien/{$gallery->public_id}")['guests']['marks'])->toBe(1);
+
+    test()->post("{$base}/listen/herz/bild", ['key' => 'galleries/g/a.jpg']);
+    expect(AssetFavorite::query()->count())->toBe(0);
+});
+
+it('keeps a named list out of the favorites', function () {
+    [$gallery, $contact] = clientGallery();
+    $base = "/galerien/{$gallery->public_id}/eure-auswahl";
+    $list = GalleryList::create(['gallery_id' => $gallery->id, 'contact_id' => $contact->id, 'name' => 'Album']);
+
+    test()->actingAs($contact, 'portal')->post("{$base}/listen/{$list->public_id}/bild", ['key' => 'galleries/g/a.jpg']);
+
+    expect(AssetFavorite::query()->count())->toBe(0);
+});
+
+it('offers no download and no pictures for a published gallery that holds none', function () {
+    $empty = Gallery::factory()->create();
+    $empty->publish();
+    [$full] = clientGallery();
+
+    $props = props("/galerien/{$empty->public_id}");
+    expect($props['assets'])->toBe([])
+        ->and($props['offers']['downloads'])->toBeFalse()
+        ->and(props("/galerien/{$full->public_id}")['offers']['downloads'])->toBeTrue();
 });
