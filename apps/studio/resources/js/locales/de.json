@@ -1355,7 +1355,8 @@
     "settleVoid": "Storno",
     "invoice": "Rechnung",
     "invoiceDate": "Rechnungsdatum",
-    "invoiceAmount": "Betrag"
+    "invoiceAmount": "Betrag",
+    "pdfUnavailable": "PDF-Anhang nicht verfügbar"
   },
   "documentTemplates": {
     "title": "Dokumentvorlagen",
