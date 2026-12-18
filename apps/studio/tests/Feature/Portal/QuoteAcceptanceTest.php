@@ -269,7 +269,7 @@ it('404s an accept attempt when the project has no sent quote at all', function 
         ->assertNotFound();
 });
 
-it('offers no acceptance once the studio has booked the project', function () {
+it('keeps a sent quote open on a booked project', function () {
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     sentQuote($project);
     markBooked($project);
@@ -281,6 +281,50 @@ it('offers no acceptance once the studio has booked the project', function () {
         ->assertOk()
         ->viewData('page')['props'];
 
-    expect($props['canAccept'])->toBeFalse()
-        ->and($props['quote']['acceptedAt'])->not->toBeNull();
+    expect($props['canAccept'])->toBeTrue()
+        ->and($props['quote']['status'])->toBe('sent')
+        ->and($props['quote']['acceptedAt'])->toBeNull();
+
+    $row = collect($this->actingAs($contact, 'portal')->get("/projekte/{$project->public_id}")
+        ->assertOk()->viewData('page')['props']['project']['documents'])->firstWhere('kind', 'quote');
+
+    expect($row['acceptedOn'])->toBeNull()
+        ->and($row['settled'])->toBeFalse();
+});
+
+it('accepts a sent quote on a booked project without booking it again', function () {
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $quote = sentQuote($project);
+    markBooked($project, ['booked_at' => '2026-03-05 10:00:00']);
+    $contact = Contact::factory()->create();
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $this->actingAs($contact, 'portal')
+        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->assertRedirect();
+
+    expect($quote->fresh()->status)->toBe(QuoteStatus::Accepted)
+        ->and($project->fresh()->booked_at->format('Y-m-d'))->toBe('2026-03-05');
+});
+
+it('shows an accepted quote on a booked project as accepted on its own date', function () {
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    sentQuote($project, ['status' => QuoteStatus::Accepted, 'accepted_at' => '2026-03-02 10:00:00']);
+    markBooked($project, ['booked_at' => '2026-03-05 10:00:00']);
+    $contact = Contact::factory()->create();
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $props = $this->actingAs($contact, 'portal')
+        ->get("/projekte/{$project->public_id}/angebot")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['quote']['status'])->toBe('accepted')
+        ->and($props['quote']['acceptedAt'])->toBe('2026-03-02');
+
+    $row = collect($this->actingAs($contact, 'portal')->get("/projekte/{$project->public_id}")
+        ->assertOk()->viewData('page')['props']['project']['documents'])->firstWhere('kind', 'quote');
+
+    expect($row['acceptedOn'])->toBe('2026-03-02')
+        ->and($row['settled'])->toBeTrue();
 });

@@ -2,40 +2,38 @@
 
 namespace App\Portal\Http\Controllers;
 
+use App\Gallery\Actions\NotifyStudioOfEngagement;
+use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryListItem;
+use App\Gallery\Notifications\AssetFavorited;
 use App\Gallery\Support\GalleryVisitor;
 use App\Http\Controllers\Controller;
-use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 /**
  * P-06 (#225). What the couple may do to their own gallery: rename and
- * delete their selections, put a picture on one, and rotate the gates.
+ * delete their selections and put a picture on one.
  *
  * These are actions, not a screen. The screen they belong to is the gallery
  * itself (GalleryPasswordController) — one page for both audiences, with the
  * couple's own half below the pictures — because who is looking turned out
  * to be one sentence rather than a routing decision. See GalleryVisitor.
  *
- * On the gates, this screen shows whether one is on and offers the one action
- * that means anything against a link that travelled too far — rotating it. A
- * newly set secret is echoed back once, in the response to the request that
- * set it.
- *
- * C-17 (#253) made the stored values recoverable so the studio can read one
- * out to a guest who asks. That is the admin's screen; what the couple need
- * here is to change a gate, and a value they set themselves is one they
- * already have.
+ * The gates are not theirs to change (AURIC-60): only the studio sets the
+ * view password and download code, see Gallery::refuseClient().
  *
  * Reachable only by a contact on the gallery's own booking. Not a 403: same
  * rule as everywhere else on this surface.
  */
 class GalleryController extends Controller
 {
-    public function __construct(private readonly GalleryVisitor $visitor) {}
+    public function __construct(
+        private readonly GalleryVisitor $visitor,
+        private readonly NotifyStudioOfEngagement $notifyStudio,
+    ) {}
 
     public function storeList(Request $request, string $gallery): RedirectResponse
     {
@@ -91,6 +89,10 @@ class GalleryController extends Controller
         if ($existing !== null) {
             $existing->delete();
 
+            if ($target->name === null) {
+                AssetFavorite::query()->where($this->heartMark($found, $key))->delete();
+            }
+
             return back();
         }
 
@@ -100,35 +102,35 @@ class GalleryController extends Controller
             'position' => (int) $target->items()->max('position') + 1,
         ]);
 
+        // The studio's activity, counts and notification read AssetFavorite;
+        // the heart is a list item only for the client's own screen.
+        if ($target->name === null) {
+            $mark = AssetFavorite::query()->firstOrCreate(
+                $this->heartMark($found, $key),
+                ['contact_id' => $target->contact_id],
+            );
+
+            if ($mark->wasRecentlyCreated) {
+                ($this->notifyStudio)(new AssetFavorited($found, $mark));
+            }
+        }
+
         return back();
     }
 
     /**
-     * Rotating a gate is the only real answer to a link that was shared too
-     * widely, and the version bump is what makes it one: every guest already
-     * inside is invalidated along with the secret (GalleryAccessSession).
-     * The three rotate*() methods existed on the model and had no caller
-     * outside the admin.
+     * One mark per client, not per device: the heart follows the contact, so
+     * the identifier cannot be the session's.
      *
-     * An empty value clears the gate. The new value is echoed back once, in
-     * the flash bag, and never read from the database again — it cannot be.
+     * @return array<string, mixed>
      */
-    public function rotateGate(Request $request, string $gallery, string $gate): RedirectResponse
+    private function heartMark(Gallery $gallery, string $key): array
     {
-        $found = $this->find($gallery);
-
-        $secret = $request->validate(['secret' => ['nullable', 'string', 'min:4', 'max:64']])['secret'] ?? null;
-
-        match ($gate) {
-            'ansicht' => $found->rotateViewPassword($secret),
-            'download' => $found->rotateDownloadPin($secret),
-            'email' => $found->rotateEmailVerification($secret !== null),
-            default => abort(404),
-        };
-
-        AuditLogger::record('portal.gallery.gate_rotated', null, ['gate' => $gate], $found->public_id);
-
-        return back()->with('secret', $secret);
+        return [
+            'gallery_version_id' => $gallery->currentVersion->id,
+            'asset_key' => $key,
+            'guest_identifier' => 'client-'.auth('portal')->id(),
+        ];
     }
 
     private function hasAsset(Gallery $gallery, string $key): bool

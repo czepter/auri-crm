@@ -71,12 +71,16 @@ it('updates only expiry and features, never the password or the design', functio
         ->patchJson("/api/gallery-records/{$gallery->public_id}", [
             'expires_at' => '2030-06-01',
             'comments_enabled' => false,
+            'view_password' => 'testwert-ansicht',
+            'download_pin' => 'testwert-code',
         ])
         ->assertOk()
         ->assertJsonPath('data.expiresAt', '2030-06-01T00:00:00+00:00')
         ->assertJsonPath('data.commentsEnabled', false);
 
-    expect($gallery->fresh()->view_password)->toBeNull();
+    expect($gallery->fresh())
+        ->view_password->toBeNull()
+        ->download_pin->toBeNull();
 });
 
 it('publishes a gallery, snapshotting the draft into a version', function () {

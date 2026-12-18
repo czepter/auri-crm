@@ -11,6 +11,8 @@ return [
     'password_wrong' => 'Link oder Passwort stimmt nicht. Prüfe den Link aus der Mail.',
     'pin_wrong' => 'Dieser Code stimmt nicht.',
 
+    'storage_unreachable' => 'Speicher nicht erreichbar. Später erneut versuchen.',
+
     'email_link_sent' => 'Bestätigungslink verschickt — meist nach ein bis zwei Minuten da.',
 
     // Uniform for expired, already used and never existed — the same reason

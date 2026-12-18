@@ -444,7 +444,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                 <span class="who"><b>{gallery.title}</b>{gallery.downloadAfterPayment && ' · Download nach Zahlung'}</span>
                 {guestPass === null && (can.favorites || can.comments) && <button class="txtbtn" type="button" data-signin-open aria-controls="anmelden">Anmelden</button>}
                 {can.share && <button class="txtbtn" type="button" data-share><span data-share-label>Teilen</span></button>}
-                {gallery.downloads && (
+                {gallery.downloads && assets.length > 0 && (
                   <a class="barbtn solid" href={downloadUrl} data-download-open aria-controls="herunterladen">
                     <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
                     Herunterladen
@@ -489,6 +489,8 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
               </a>
             ))}
           </main>
+
+          {assets.length === 0 && !gallery.locked && <p class="lockednote">Die Bilder folgen. Wir melden uns, sobald sie da sind.</p>}
 
           {
             // Mockup galerie-lightbox.html. Rendered once, server-side, from
@@ -540,7 +542,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                           </button>
                         )}
 
-                        {gallery.downloads && !gallery.downloadPin && gallery.downloadSizes.includes('original') && (
+                        {gallery.downloads && assets.length > 0 && !gallery.downloadPin && gallery.downloadSizes.includes('original') && (
                           <button type="button" class="act" data-lb-download>
                             <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
                             Herunterladen

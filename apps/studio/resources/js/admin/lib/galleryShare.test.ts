@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generatePassword, mailText, shareText } from './galleryShare'
+import { errorLines, generatePassword, mailText, shareText } from './galleryShare'
 
 describe('generatePassword', () => {
   it('builds Wort-Ziffern from the random source', () => {
@@ -28,5 +28,12 @@ describe('shareText', () => {
 describe('mailText', () => {
   it('greets by name', () => {
     expect(mailText('Lena')).toBe('Hallo Lena,\n\neure Bilder sind da.')
+  })
+})
+
+describe('errorLines', () => {
+  it('keeps messages whose key is no form field, like gallery', () => {
+    expect(errorLines({ gallery: 'Die Galerie hat noch keine Bilder.', subject: 'Zu lang.', message: '' }))
+      .toEqual(['Die Galerie hat noch keine Bilder.', 'Zu lang.'])
   })
 })

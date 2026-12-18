@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import ProjectShell from '@/admin/components/crm/ProjectShell.vue'
 import FormFieldsEditor from '@/admin/components/templates/FormFieldsEditor.vue'
-import { toPayload, toRow } from '@/admin/lib/formFields'
+import { perKey, toPayload, toRow } from '@/admin/lib/formFields'
 import GroupPhotoField from '@/portal/components/GroupPhotoField.vue'
 import Card from '@/ui/page/Card.vue'
 import { Button } from '@/ui/button'
@@ -58,18 +58,17 @@ const editing = reactive<Record<string, boolean>>({})
 
 // One edit form per instance, keyed by its id — the same reason Quotes.vue
 // keeps several drafts independent rather than sharing one form's state.
-const editForms = Object.fromEntries(
-  props.formInstances.map((instance) => [
-    instance.id,
-    useForm({
-      name: instance.name,
-      fields: instance.fields.map(toRow),
-    }),
-  ]),
-)
+const editForm = perKey((instanceId) => {
+  const instance = props.formInstances.find((i) => i.id === instanceId)!
+
+  return useForm({
+    name: instance.name,
+    fields: instance.fields.map(toRow),
+  })
+})
 
 function save(instanceId: string) {
-  editForms[instanceId]
+  editForm(instanceId)
     .transform((data) => ({
       name: data.name,
       fields: data.fields.map(toPayload),
@@ -105,19 +104,17 @@ function accept(field: App.Crm.Data.FormInstanceFieldData): string {
   return (field.fileFormats ?? []).map((f) => `.${f}`).join(',')
 }
 
-// E-03: one answer form per field, keyed by its id — same reason editForms
+// E-03: one answer form per field, keyed by its id — same reason editForm
 // keeps one per instance. FormInstanceField::answer() never overwrites, so
 // re-submitting the same field just appends the next version.
-const answerForms = Object.fromEntries(
-  props.formInstances.flatMap((instance) =>
-    instance.fields
-      .filter((field) => field.type !== 'file' && field.type !== 'section')
-      .map((field) => [field.id, useForm({ value: field.currentAnswer ?? '' })]),
-  ),
-)
+const answerForm = perKey((fieldId) => {
+  const field = props.formInstances.flatMap((i) => i.fields).find((f) => f.id === fieldId)!
+
+  return useForm({ value: field.currentAnswer ?? '' })
+})
 
 function answer(fieldId: string) {
-  answerForms[fieldId].patch(`/frageboegen-felder/${fieldId}/antwort`, { preserveScroll: true })
+  answerForm(fieldId).patch(`/frageboegen-felder/${fieldId}/antwort`, { preserveScroll: true })
 }
 
 function summary(instance: App.Crm.Data.FormInstanceData): string {
@@ -160,7 +157,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
           :title="instance.name"
           :summary="summary(instance)"
           :editable="header.canManageForms"
-          @cancel="editForms[instance.id].reset()"
+          @cancel="editForm(instance.id).reset()"
           @save="save(instance.id)"
         >
           <template #action>
@@ -215,7 +212,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
               <template v-else-if="header.canManageForms">
                 <GroupPhotoField
                   v-if="field.type === 'group_photos'"
-                  v-model="answerForms[field.id].value"
+                  v-model="answerForm(field.id).value"
                   :suggestions="field.groupPhotos?.suggestions ?? []"
                   :minutes-per-group="field.groupPhotos?.minutesPerGroup ?? 2"
                 />
@@ -224,12 +221,12 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                   class="self-start"
                   variant="outline"
                   type="button"
-                  :disabled="answerForms[field.id].processing"
+                  :disabled="answerForm(field.id).processing"
                   @click="answer(field.id)"
                 >
                   {{ $t('formInstances.saveAnswer') }}
                 </Button>
-                <Textarea v-else :id="id" v-model="answerForms[field.id].value" rows="2" @change="answer(field.id)" />
+                <Textarea v-else :id="id" v-model="answerForm(field.id).value" rows="2" @change="answer(field.id)" />
               </template>
 
               <span v-else class="text-body ">—</span>
@@ -239,11 +236,11 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
 
           <template #edit>
             <Field v-slot="{ id }" class="max-w-[280px]" :label="$t('formInstances.nameField')">
-              <Input :id="id" v-model="editForms[instance.id].name" type="text" maxlength="255" />
+              <Input :id="id" v-model="editForm(instance.id).name" type="text" maxlength="255" />
             </Field>
 
             <div class="mt-4">
-              <FormFieldsEditor v-model="editForms[instance.id].fields" :field-types="fieldTypes" />
+              <FormFieldsEditor v-model="editForm(instance.id).fields" :field-types="fieldTypes" />
             </div>
 
             <!-- P-03 (#222): sharing is what makes this fillable in the
@@ -272,9 +269,9 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
             <!-- Eine Frage ohne Titel weist der Server ab. Ohne diese Zeile
                  sah das Speichern aus, als täte es nichts. -->
             <p
-              v-if="Object.keys(editForms[instance.id].errors).length"
+              v-if="Object.keys(editForm(instance.id).errors).length"
               class="mt-2 text-small  text-destructive"
-            >{{ Object.values(editForms[instance.id].errors)[0] }}</p>
+            >{{ Object.values(editForm(instance.id).errors)[0] }}</p>
           </template>
         </Card>
       </div>

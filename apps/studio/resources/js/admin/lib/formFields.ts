@@ -44,3 +44,15 @@ function options(field: FormFieldRow) {
 
   return field.type === 'select' ? list : null
 }
+
+// Instances and fields arrive after setup (a new questionnaire, a field added
+// in the editor), so their forms are created on first use, not up front.
+export function perKey<T>(make: (key: string) => T): (key: string) => T {
+  const made = new Map<string, T>()
+
+  return (key) => {
+    if (!made.has(key)) made.set(key, make(key))
+
+    return made.get(key) as T
+  }
+}
