@@ -610,7 +610,7 @@ const COVER_INPUT = [
             :class="isHeart(asset.key) ? '[&_svg]:fill-current' : '[&_svg]:fill-none'"
             data-list-menu
             type="button"
-            :aria-label="$t('gallery.favorite')"
+            :aria-label="$t('gallery.listImage', { at: index + 1, of: shown.length })"
             :aria-expanded="menu === asset.key"
             @click.stop="menu = menu === asset.key ? null : asset.key"
           >
@@ -622,7 +622,8 @@ const COVER_INPUT = [
             class="absolute top-2.5 right-2.5 z-4 grid size-11 cursor-pointer place-items-center rounded-full border-0 bg-[rgba(12,10,9,.55)] text-white backdrop-blur-[8px] [&_svg]:size-5 [&_svg]:stroke-current [&_svg]:stroke-[1.5] [&_svg]:transition-transform [&_svg]:duration-150 motion-reduce:[&_svg]:transition-none"
             :class="[isHeart(asset.key) ? '[&_svg]:fill-current' : '[&_svg]:fill-none', bursting === asset.key && '[&_svg]:scale-125']"
             type="button"
-            :aria-label="isHeart(asset.key) ? $t('gallery.unfavorite') : $t('gallery.favorite')"
+            :aria-label="$t('gallery.favoriteImage', { at: index + 1, of: shown.length })"
+            :aria-pressed="isHeart(asset.key)"
             @click.stop="heart(asset.key)"
           >
             <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>

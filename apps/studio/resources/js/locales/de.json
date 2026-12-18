@@ -2311,6 +2311,8 @@
     "introHide": "Foto ausblenden",
     "introDone": "Verstanden",
     "noComments": "Noch keine Kommentare.",
+    "favoriteImage": "Bild {at} von {of} als Favorit markieren",
+    "listImage": "Bild {at} von {of} zu einer Liste",
     "commentPlaceholder": "Kommentar schreiben …",
     "newList": "Neue Liste",
     "newListName": "Name der Liste",
