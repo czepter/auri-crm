@@ -75,13 +75,13 @@ it('registers the sweep on the daily schedule', function () {
 it('runs the sweep and the overdue scan on the studio clock', function () {
     app(UpdateStudioSetting::class)('timezone', 'Pacific/Auckland', null);
     Artisan::call('inspire');
+    // withSchedule() applies to the Schedule resolved at boot only, so read the sweep before routes/console.php is reloaded on a fresh one.
+    $sweep = collect(app(Schedule::class)->events())->first(fn ($event) => str_contains($event->command ?? '', 'automation:sweep-date-offset-rules'));
     app()->forgetInstance(Schedule::class);
     Facade::clearResolvedInstance(Schedule::class);
     require base_path('routes/console.php');
 
-    $events = collect(app(Schedule::class)->events());
-    $sweep = $events->first(fn ($event) => str_contains($event->command ?? '', 'automation:sweep-date-offset-rules'));
-    $overdue = $events->first(fn ($event) => str_contains($event->command ?? '', 'payments:detect-overdue-installments'));
+    $overdue = collect(app(Schedule::class)->events())->first(fn ($event) => str_contains($event->command ?? '', 'payments:detect-overdue-installments'));
 
     expect($sweep->timezone)->toBe('Pacific/Auckland')
         ->and($overdue->timezone)->toBe('Pacific/Auckland');
