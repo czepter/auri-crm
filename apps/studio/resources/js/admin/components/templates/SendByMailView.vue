@@ -35,6 +35,7 @@ const props = withDefaults(
     shootKinds?: string[]
     saveAs?: { occasion: string; quote?: string; invoice?: string }
     processing?: boolean
+    blocked?: boolean
   }>(),
   { palette: () => [], mergeFields: () => [], templates: () => [], shootKinds: () => [] },
 )
@@ -146,7 +147,7 @@ function send() {
         </Field>
 
         <div class="flex justify-end border-t border-border pt-4">
-          <Button variant="default" type="button" :state="processing ? 'loading' : 'idle'" @click="send">{{ $t('sendMail.submit') }}</Button>
+          <Button variant="default" type="button" :state="processing ? 'loading' : 'idle'" :disabled="blocked" @click="send">{{ $t('sendMail.submit') }}</Button>
         </div>
       </div>
 

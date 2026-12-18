@@ -554,6 +554,7 @@ class InvoiceController extends Controller
         abort_if($invoice->isImported(), 404);
 
         $recipients = $this->recipients($invoice);
+        $mail = (new InvoiceSent($invoice, '', MailPreview::MESSAGE))->toMail($recipients->first() ?? (object) []);
 
         return Inertia::render('Invoices/Send', [
             'invoiceId' => $invoice->public_id,
@@ -570,10 +571,8 @@ class InvoiceController extends Controller
             'mergeFields' => collect(MergeFieldVocabulary::samples())->map(fn (string $sample, string $path) => ['path' => $path, 'sample' => $sample])->values()->all(),
             'shootKinds' => Shoot::kindSuggestions(),
             'occasion' => 'invoice_sent',
-            'mailHtml' => MailPreview::html(
-                new InvoiceSent($invoice, '', MailPreview::MESSAGE),
-                $recipients->first() ?? (object) [],
-            ),
+            'mailHtml' => (string) $mail->render(),
+            'pdfMissing' => $mail->rawAttachments === [],
         ]);
     }
 
@@ -591,6 +590,10 @@ class InvoiceController extends Controller
             'subject' => ['required', 'string', 'max:255'],
             'message' => ['nullable', 'string'],
         ]);
+
+        if (StoredPdf::contents($invoice) === null) {
+            return back()->withErrors(['pdf' => __('payments.pdfUnavailable')]);
+        }
 
         foreach ($this->recipients($invoice) as $contact) {
             $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null));

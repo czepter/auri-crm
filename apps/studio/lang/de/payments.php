@@ -17,6 +17,7 @@ return [
     'issuedBeforeLatest' => 'Frühestens :date',
     'previewNumber' => 'Entwurf',
     'previewRecipient' => 'Empfänger',
+    'pdfUnavailable' => 'PDF-Anhang nicht verfügbar',
     'invoiceStatus' => [
         'open' => 'Offen',
         'partial' => 'Teilzahlung',
