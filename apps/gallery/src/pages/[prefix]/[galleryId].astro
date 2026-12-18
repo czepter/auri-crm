@@ -542,7 +542,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                           </button>
                         )}
 
-                        {gallery.downloads && assets.length > 0 && !gallery.downloadPin && gallery.downloadSizes.includes('original') && (
+                        {gallery.downloads && assets.length > 0 && gallery.downloadSizes.includes('original') && (
                           <button type="button" class="act" data-lb-download>
                             <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
                             Herunterladen
@@ -556,6 +556,17 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                           </button>
                         )}
                       </div>
+
+                      {gallery.downloads && gallery.downloadPin && (
+                        <form class="pinform" data-lb-pin-form hidden>
+                          <div class="field">
+                            <label for="lb-pin">Download-Code</label>
+                            <input id="lb-pin" type="text" inputmode="numeric" autocomplete="off" required />
+                            <p class="err" data-lb-pin-error hidden>Dieser Code stimmt nicht.</p>
+                          </div>
+                          <button class="barbtn solid" type="submit">Herunterladen</button>
+                        </form>
+                      )}
 
                       {can.comments && (
                         <>
@@ -860,13 +871,14 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             pass,
             guestPass,
             downloadUrl,
+            downloadPin: gallery.downloadPin,
             shareUrl,
             title: gallery.title,
             introRef: ref,
             introOn: gallery.intro && !gallery.draft,
             introLines,
           }}>
-            window.__lightboxData = { assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref: introRef, downloadUrl }
+            window.__lightboxData = { assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref: introRef, downloadUrl, downloadPin }
             window.__pageData = { shareUrl, title, introRef, introOn, introLines }
           </script>
           <script>

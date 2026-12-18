@@ -251,6 +251,7 @@ img { max-width: 100%; height: auto; }
 .cmt p { font:400 var(--text-small)/var(--text-small--line-height) var(--sans); color: var(--void-ink); margin: 0; }
 
 .writeform { display: flex; gap: 8px; }
+.pinform:not([hidden]) { display: grid; gap: var(--s4); }
 .cstatus { margin: 0; font:400 var(--text-small)/var(--text-small--line-height) var(--sans); color: var(--void-ink-2); }
 .write input {
   flex: 1; min-width: 0; padding: 12px 12px; border-radius: var(--r);

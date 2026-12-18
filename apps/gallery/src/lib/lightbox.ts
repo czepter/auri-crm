@@ -34,6 +34,7 @@ export interface LightboxData {
   guestPass: string | null
   ref: string
   downloadUrl: string
+  downloadPin: boolean
 }
 
 const STAGE_WIDTH = 1600
@@ -59,7 +60,7 @@ export function stepIndex(index: number, delta: number, length: number): number 
   return (index + delta + length) % length
 }
 
-export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref, downloadUrl }: LightboxData): void {
+export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref, downloadUrl, downloadPin }: LightboxData): void {
   const interactive = versionPublicId !== null
   const root = document.getElementById('lightbox')
   if (!root || assets.length === 0) return
@@ -215,10 +216,38 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   if (interactive) {
     favBtn?.addEventListener('click', () => flip(index))
 
-    root.querySelector('[data-lb-download]')?.addEventListener('click', () => {
-      void downloadImage(apiBase, ref, assets[index].key, pass, guestPass).then((saved) => {
-        if (!saved) location.href = downloadUrl
+    const pinForm = root.querySelector<HTMLFormElement>('[data-lb-pin-form]')
+    const pinInput = pinForm?.querySelector<HTMLInputElement>('input')
+    const pinError = pinForm?.querySelector<HTMLElement>('[data-lb-pin-error]')
+    let knownPin: string | null = null
+
+    const save = (pin: string | null): void => {
+      void downloadImage(apiBase, ref, assets[index].key, pass, guestPass, pin).then((result) => {
+        if (result === 'refused') location.href = downloadUrl
+        if (result === 'saved') {
+          knownPin = pin
+          if (pinForm) pinForm.hidden = true
+        }
+        if (result === 'pin') {
+          if (pinForm) pinForm.hidden = false
+          if (pinError) pinError.hidden = false
+          pinInput?.focus()
+        }
       })
+    }
+
+    root.querySelector('[data-lb-download]')?.addEventListener('click', () => {
+      if (!downloadPin || knownPin !== null) return save(knownPin)
+
+      if (pinForm) pinForm.hidden = false
+      if (pinError) pinError.hidden = true
+      pinInput?.focus()
+    })
+
+    pinForm?.addEventListener('submit', (event) => {
+      event.preventDefault()
+      if (pinError) pinError.hidden = true
+      save(pinInput?.value.trim() ?? '')
     })
 
     commentInput?.form?.addEventListener('submit', (event) => {

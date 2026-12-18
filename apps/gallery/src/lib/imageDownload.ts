@@ -8,21 +8,30 @@ export function fileNameOf(disposition: string | null): string | null {
   return disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? null
 }
 
-/** Saves one original; false when the api refused, so the caller can send the guest to the download sheet. */
+export type ImageDownloadResult = 'saved' | 'pin' | 'refused'
+
+/** Saves one original; 'refused' sends the guest to the download sheet, 'pin' asks for the code again. */
 export async function downloadImage(
   apiBase: string,
   galleryRef: string,
   key: string,
   pass: string | null,
   guestPass: string | null,
-): Promise<boolean> {
+  pin: string | null,
+): Promise<ImageDownloadResult> {
   const response = await fetch(`${apiBase}/api/galleries/${galleryRef}/download/bild`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...passHeader(pass) },
-    body: JSON.stringify({ key, guest_pass: guestPass }),
+    body: JSON.stringify({ key, guest_pass: guestPass, pin }),
   })
 
-  if (!response.ok) return false
+  if (response.status === 422) {
+    const body: { errors?: Record<string, string[]> } = await response.json().catch(() => ({}))
+
+    return body.errors && 'pin' in body.errors ? 'pin' : 'refused'
+  }
+
+  if (!response.ok) return 'refused'
 
   const link = document.createElement('a')
   link.href = URL.createObjectURL(await response.blob())
@@ -30,5 +39,5 @@ export async function downloadImage(
   link.click()
   URL.revokeObjectURL(link.href)
 
-  return true
+  return 'saved'
 }
