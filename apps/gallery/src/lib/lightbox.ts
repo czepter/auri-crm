@@ -1,5 +1,6 @@
 import { imageUrl, srcSet, type GalleryAsset } from './images'
 import { fetchFavorites, toggleFavorite } from './favorites'
+import { downloadImage } from './imageDownload'
 import { fetchComments, postComment, type GalleryComment } from './comments'
 
 /**
@@ -31,6 +32,8 @@ export interface LightboxData {
   pass: string | null
   /** Der Gastpass. Ohne ihn antwortet die api auf Herz und Kommentar 403. */
   guestPass: string | null
+  ref: string
+  downloadUrl: string
 }
 
 const STAGE_WIDTH = 1600
@@ -56,7 +59,7 @@ export function stepIndex(index: number, delta: number, length: number): number 
   return (index + delta + length) % length
 }
 
-export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass }: LightboxData): void {
+export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref, downloadUrl }: LightboxData): void {
   const interactive = versionPublicId !== null
   const root = document.getElementById('lightbox')
   if (!root || assets.length === 0) return
@@ -211,6 +214,12 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
 
   if (interactive) {
     favBtn?.addEventListener('click', () => flip(index))
+
+    root.querySelector('[data-lb-download]')?.addEventListener('click', () => {
+      void downloadImage(apiBase, ref, assets[index].key, pass, guestPass).then((saved) => {
+        if (!saved) location.href = downloadUrl
+      })
+    })
 
     commentInput?.form?.addEventListener('submit', (event) => {
       event.preventDefault()

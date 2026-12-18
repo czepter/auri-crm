@@ -540,11 +540,11 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                           </button>
                         )}
 
-                        {gallery.downloads && (
-                          <a class="act" href={downloadUrl}>
+                        {gallery.downloads && !gallery.downloadPin && gallery.downloadSizes.includes('original') && (
+                          <button type="button" class="act" data-lb-download>
                             <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
                             Herunterladen
-                          </a>
+                          </button>
                         )}
 
                         {can.share && (
@@ -857,13 +857,14 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             versionPublicId: gallery.draft ? null : gallery.version.public_id,
             pass,
             guestPass,
+            downloadUrl,
             shareUrl,
             title: gallery.title,
             introRef: ref,
             introOn: gallery.intro && !gallery.draft,
             introLines,
           }}>
-            window.__lightboxData = { assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass }
+            window.__lightboxData = { assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref: introRef, downloadUrl }
             window.__pageData = { shareUrl, title, introRef, introOn, introLines }
           </script>
           <script>
