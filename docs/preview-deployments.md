@@ -31,7 +31,9 @@ den ersten Owner an.
 3. Branch `dev` für ein dauerhaftes Preview, oder Preview Deployments für
    Pull Requests einschalten.
 4. Domains für `admin`, `portal`, `api`, `gallery`, `rustfs` und `mailpit`
-   vergeben.
+   prüfen. Jede braucht den internen Port: admin, portal und api `:8080`,
+   gallery `:4321`, rustfs `:9000`, mailpit `:8025`. Bei `admin` fehlt er
+   nach dem Anlegen, weil `api` die Admin-Domain vorher ohne Port nennt.
 5. Variablen unten setzen, deployen.
 
 ## Variablen
