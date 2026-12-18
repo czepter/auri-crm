@@ -61,6 +61,14 @@ describe('Projektübersicht', () => {
         expect(html).toContain('Keine Rechnung')
     })
 
+    it('offers a payment plan only while the server allows one', async () => {
+        const header = meta.args!.header!
+        const button = /<button[^>]*>(<!--[^>]*-->)*Zahlungsplan anlegen(<!--[^>]*-->)*<\/button>/
+
+        expect(await render(meta.args, { header: { ...header, paymentPlan: null, canCreatePaymentPlan: true } })).toMatch(button)
+        expect(await render(meta.args, { header: { ...header, paymentPlan: null, canCreatePaymentPlan: false } })).not.toMatch(button)
+    })
+
     it('lists the contacts with tel and mailto links and draws no rail', async () => {
         const html = await render()
 

@@ -8,10 +8,12 @@ use App\Payments\Notifications\InvoiceSent;
 use App\Payments\Support\PdfFilename;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\GotenbergClient;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\UnableToCheckFileExistence;
 
 uses(RefreshDatabase::class);
 
@@ -57,7 +59,8 @@ it('renders the compose screen with the recipient and the invoice card data', fu
         ->and($props['invoice']['amount'])->toBe($invoice->amount())
         ->and($props['invoice']['statusLabel'])->toBe(__('payments.invoiceStatus.'.$invoice->status()))
         ->and($props['recipients'][0]['email'])->toBe('lena@example.test')
-        ->and($props['mailHtml'])->toContain('%%NACHRICHT%%');
+        ->and($props['mailHtml'])->toContain('%%NACHRICHT%%')
+        ->and($props['pdfMissing'])->toBeFalse();
 });
 
 it('attaches the PDF to the mail and stamps sent_at once', function () {
@@ -105,4 +108,55 @@ it('starts the compose screen from the studio’s own wording, merge fields reso
 
     expect($props['subject'])->toStartWith("Rechnung {$invoice->number} von ")
         ->and($props['message'])->toContain('anbei 750,00', 'fällig am 01.09.2026');
+});
+
+it('renders a missing PDF on demand for the compose screen and the send', function () {
+    Notification::fake();
+
+    $invoice = mailableInvoice();
+    Storage::disk('s3')->delete($invoice->pdf_path);
+
+    $admin = staffMember(StaffRole::Admin);
+
+    expect($this->actingAs($admin, 'staff')->get("/rechnungen/{$invoice->public_id}/versenden")
+        ->assertOk()->viewData('page')['props']['pdfMissing'])->toBeFalse();
+
+    Storage::disk('s3')->delete($invoice->fresh()->pdf_path);
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => 'Rechnung'])
+        ->assertRedirect('/rechnungen');
+
+    Notification::assertSentTo(
+        $invoice->case->primaryContact(),
+        InvoiceSent::class,
+        fn (InvoiceSent $notification, array $channels, $notifiable) => $notification->toMail($notifiable)->rawAttachments[0]['data'] === '%PDF-1.4 fake',
+    );
+    expect(Storage::disk('s3')->exists($invoice->fresh()->pdf_path))->toBeTrue();
+});
+
+it('blocks the send instead of failing when the store refuses the PDF', function () {
+    Notification::fake();
+
+    $invoice = mailableInvoice();
+    $path = $invoice->pdf_path;
+
+    $refusing = Mockery::mock(Filesystem::class);
+    $refusing->shouldReceive('get', 'exists', 'put')->andThrow(UnableToCheckFileExistence::forLocation($path));
+    Storage::shouldReceive('disk')->with('s3')->andReturn($refusing);
+
+    $admin = staffMember(StaffRole::Admin);
+
+    $props = $this->actingAs($admin, 'staff')->get("/rechnungen/{$invoice->public_id}/versenden")
+        ->assertOk()->viewData('page')['props'];
+
+    expect($props['pdfMissing'])->toBeTrue()
+        ->and($props['mailHtml'])->toContain('%%NACHRICHT%%');
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => 'Rechnung'])
+        ->assertSessionHasErrors('pdf');
+
+    Notification::assertNothingSent();
+    expect($invoice->fresh()->sent_at)->toBeNull();
 });

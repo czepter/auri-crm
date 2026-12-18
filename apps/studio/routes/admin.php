@@ -993,6 +993,8 @@ Route::middleware('audience:staff')->group(function () {
         // note in CaseHeaderData::fromCase.
         Route::post('/auftraege/{case}/zahlungsplan', [PaymentPlanController::class, 'store'])
             ->name('payment-plans.store');
+        Route::post('/auftraege/{case}/zahlungsplan/aus-angebot', [PaymentPlanController::class, 'fromQuote'])
+            ->name('payment-plans.from-quote');
         Route::patch('/zahlungsplaene/{paymentPlan}', [PaymentPlanController::class, 'update'])
             ->name('payment-plans.update');
 
