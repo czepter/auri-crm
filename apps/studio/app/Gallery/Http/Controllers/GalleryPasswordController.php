@@ -97,7 +97,7 @@ class GalleryPasswordController extends Controller
             // extra steps — the routes already refuse it (gallery.feature:),
             // this is so the screen never draws it.
             'offers' => [
-                'downloads' => GalleryDownloadGate::allows($gallery),
+                'downloads' => GalleryDownloadGate::allows($gallery) && $visible->isNotEmpty(),
                 'lists' => $gallery->allows('favorites', $isClient),
                 'comments' => $gallery->allows('comments', $isClient),
                 'hide' => $gallery->allows('hide', $isClient),

@@ -187,3 +187,44 @@ it('shuts guests out on withdrawal without touching the standing version', funct
 
     $this->get("/galerien/{$this->gallery->public_id}/beteiligung")->assertNotFound();
 });
+
+it('refuses to publish a gallery without pictures and says why', function () {
+    $empty = Gallery::factory()->create();
+
+    $this->post("/galerien/{$empty->public_id}/veroeffentlichen")
+        ->assertSessionHasErrors(['gallery' => __('gallery.empty_draft')]);
+
+    expect($empty->fresh()->currentVersion)->toBeNull();
+});
+
+it('refuses to reopen a standing version that holds no pictures', function () {
+    $empty = Gallery::factory()->create();
+    $empty->publish();
+    $empty->forceFill(['unpublished_at' => now()])->save();
+
+    $this->post("/galerien/{$empty->public_id}/veroeffentlichen")
+        ->assertSessionHasErrors('gallery');
+
+    expect($empty->fresh()->isWithdrawn())->toBeTrue();
+});
+
+it('lists a version without pictures as a draft, with the count a guest sees', function () {
+    $empty = Gallery::factory()->create();
+    $empty->publish();
+
+    $row = collect(props('/galerien')['galleries'])->firstWhere('id', $empty->public_id);
+
+    expect($row['status'])->toBe('draft')
+        ->and($row['assetCount'])->toBe(0);
+
+    $this->post("/galerien/{$this->gallery->public_id}/veroeffentlichen");
+    Asset::factory()->create([
+        'gallery_id' => $this->gallery->id, 'gallery_set_id' => $this->set->id,
+        'key' => 'galleries/g/b.jpg', 'filename' => 'b.jpg',
+    ]);
+
+    $row = collect(props('/galerien')['galleries'])->firstWhere('id', $this->gallery->public_id);
+
+    expect($row['status'])->toBe('published')
+        ->and($row['assetCount'])->toBe(1);
+});

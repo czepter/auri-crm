@@ -2,9 +2,12 @@
 
 namespace App\Portal\Http\Controllers;
 
+use App\Gallery\Actions\NotifyStudioOfEngagement;
+use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryListItem;
+use App\Gallery\Notifications\AssetFavorited;
 use App\Gallery\Support\GalleryVisitor;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
@@ -27,7 +30,10 @@ use Illuminate\Http\Request;
  */
 class GalleryController extends Controller
 {
-    public function __construct(private readonly GalleryVisitor $visitor) {}
+    public function __construct(
+        private readonly GalleryVisitor $visitor,
+        private readonly NotifyStudioOfEngagement $notifyStudio,
+    ) {}
 
     public function storeList(Request $request, string $gallery): RedirectResponse
     {
@@ -83,6 +89,10 @@ class GalleryController extends Controller
         if ($existing !== null) {
             $existing->delete();
 
+            if ($target->name === null) {
+                AssetFavorite::query()->where($this->heartMark($found, $key))->delete();
+            }
+
             return back();
         }
 
@@ -92,7 +102,35 @@ class GalleryController extends Controller
             'position' => (int) $target->items()->max('position') + 1,
         ]);
 
+        // The studio's activity, counts and notification read AssetFavorite;
+        // the heart is a list item only for the client's own screen.
+        if ($target->name === null) {
+            $mark = AssetFavorite::query()->firstOrCreate(
+                $this->heartMark($found, $key),
+                ['contact_id' => $target->contact_id],
+            );
+
+            if ($mark->wasRecentlyCreated) {
+                ($this->notifyStudio)(new AssetFavorited($found, $mark));
+            }
+        }
+
         return back();
+    }
+
+    /**
+     * One mark per client, not per device: the heart follows the contact, so
+     * the identifier cannot be the session's.
+     *
+     * @return array<string, mixed>
+     */
+    private function heartMark(Gallery $gallery, string $key): array
+    {
+        return [
+            'gallery_version_id' => $gallery->currentVersion->id,
+            'asset_key' => $key,
+            'guest_identifier' => 'client-'.auth('portal')->id(),
+        ];
     }
 
     private function hasAsset(Gallery $gallery, string $key): bool
