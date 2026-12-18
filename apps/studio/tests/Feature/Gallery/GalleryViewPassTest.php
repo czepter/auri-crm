@@ -55,6 +55,14 @@ it('refuses the wrong password without saying which gallery exists', function ()
         ->assertStatus(422);
 });
 
+it('buys a pass with a password carrying stray spaces', function () {
+    $gallery = gatedGallery();
+    $gallery->rotateViewPassword('Basthorst2026');
+
+    test()->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => ' Basthorst2026 '])->assertOk();
+    test()->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])->assertStatus(422);
+});
+
 it('hands a pass straight out for a gallery with no password', function () {
     $gallery = Gallery::factory()->create();
     $gallery->publish();

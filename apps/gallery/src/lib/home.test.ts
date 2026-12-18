@@ -47,9 +47,10 @@ describe('tiles', () => {
 })
 
 describe('gateTitle', () => {
-  it('returns the single tile title, else null', () => {
+  it('returns the single tile title, else the studio name, else null', () => {
     expect(gateTitle(overview())).toBe('Anna & Ben')
-    expect(gateTitle(overview({ galleries: [] }))).toBeNull()
+    expect(gateTitle(overview({ galleries: [] }))).toBe('S')
+    expect(gateTitle({ mode: 'overview', galleries: [] })).toBeNull()
     expect(gateTitle({ mode: 'redirect', url: 'x' })).toBeNull()
     expect(gateTitle(null)).toBeNull()
   })

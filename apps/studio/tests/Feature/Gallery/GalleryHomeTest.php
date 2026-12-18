@@ -182,6 +182,19 @@ it('answers the gate lookup only for a listed gallery in overview mode', functio
     expect(test()->getJson($address($gallery))->getContent())->not->toContain('Geheimtitel');
 });
 
+it('names the studio for a gate whose gallery is not listed, in every home mode', function () {
+    $unlisted = listedGallery('Verborgen', ['listed_on_home' => false]);
+    $unlisted->rotateViewPassword('pw');
+    $address = "/api/gallery-home?adresse={$unlisted->prefix}/{$unlisted->slug}";
+
+    foreach (['none', 'redirect', 'overview'] as $mode) {
+        homeMode($mode, ['gallery_home_redirect_url' => 'https://example.test']);
+
+        test()->getJson($address)->assertJsonPath('studio.name', fn ($name) => is_string($name) && $name !== '')
+            ->assertJsonPath('galleries', []);
+    }
+});
+
 it('carries no tiles in none and redirect mode and is never cached', function () {
     listedGallery('Offen');
 
