@@ -20,7 +20,7 @@ const props = defineProps<{
   // G-01 (#229): two roles, one screen. A guest gets the heart; a signed-in
   // client gets their lists — null is the guest.
   lists: List[] | null
-  offers: { downloads: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
+  offers: { downloads: boolean; original: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
   shareUrl: string
   // Ausgeblendete Bilder zeigt nur der eigene Eintrag der Leiste; dort heißt die Aktion Einblenden.
   unhiding: boolean
@@ -437,7 +437,7 @@ function time(iso: string) {
             {{ isFavorite ? $t('gallery.unfavorite') : $t('gallery.favorite') }}
           </button>
 
-          <a v-if="offers.downloads" class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]" :href="`${base}/download`">
+          <a v-if="offers.downloads && offers.original" class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]" :href="`${base}/download/bild?key=${encodeURIComponent(asset.key)}`" download>
             <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
             {{ $t('gallery.download') }}
           </a>

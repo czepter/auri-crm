@@ -16,6 +16,7 @@ use App\Gallery\Support\GalleryDownloadGate;
 use App\Gallery\Support\GallerySecretGate;
 use App\Gallery\Support\GalleryVisitor;
 use App\Http\Controllers\Controller;
+use App\Media\Enums\ZipBuildSize;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -98,6 +99,7 @@ class GalleryPasswordController extends Controller
             // this is so the screen never draws it.
             'offers' => [
                 'downloads' => GalleryDownloadGate::allows($gallery),
+                'original' => GalleryDownloadGate::allowsSize($gallery, ZipBuildSize::Original),
                 'lists' => $gallery->allows('favorites', $isClient),
                 'comments' => $gallery->allows('comments', $isClient),
                 'hide' => $gallery->allows('hide', $isClient),

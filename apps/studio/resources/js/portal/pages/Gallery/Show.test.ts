@@ -24,7 +24,7 @@ function mountShow(lists: { id: string; listId: string; name: string | null; key
         unlocked: true,
         design: { cover: 'zentriert', type: 'serif', colour: 'dunkel', size: 'mittel', spacing: 'normal', flow: 'zeilen' },
         coverImage: { key: null, focal: null },
-        offers: { downloads: false, lists: true, comments: false, hide: false, share: false },
+        offers: { downloads: false, original: false, lists: true, comments: false, hide: false, share: false },
         intro: false,
         locked: false,
         downloadAfterPayment: false,

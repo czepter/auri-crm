@@ -48,7 +48,7 @@ const props = defineProps<{
   unlocked: boolean
   design: GalleryDesign
   coverImage: { key: string | null; focal: { x: number; y: number } | null }
-  offers: { downloads: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
+  offers: { downloads: boolean; original: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
   intro: boolean
   locked: boolean
   downloadAfterPayment: boolean

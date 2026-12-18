@@ -33,7 +33,7 @@ describe('GalleryLightbox comments', () => {
           title: 'Hochzeit',
           assets,
           lists: null,
-          offers: { downloads: false, lists: false, comments: true, hide: false, share: false },
+          offers: { downloads: false, original: false, lists: false, comments: true, hide: false, share: false },
           shareUrl: 'https://x.test/g',
           unhiding: false,
         }),
@@ -53,5 +53,34 @@ describe('GalleryLightbox comments', () => {
     await vi.waitFor(() => expect(field.value).toBe(''))
 
     expect(document.body.querySelector('[role="status"]')!.textContent).toBe('Gesendet')
+  })
+})
+
+describe('GalleryLightbox download', () => {
+  it('links the picture on screen, not the whole gallery', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ favorited: [], comments: [] }))))
+
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    createApp({
+      render: () =>
+        h(GalleryLightbox, {
+          modelValue: 0,
+          galleryId: 'g1',
+          title: 'Hochzeit',
+          assets,
+          lists: null,
+          offers: { downloads: true, original: true, lists: false, comments: false, hide: false, share: false },
+          shareUrl: 'https://x.test/g',
+          unhiding: false,
+        }),
+    })
+      .use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+      .mount(root)
+    await nextTick()
+
+    const link = [...document.body.querySelectorAll('a')].find((a) => a.textContent?.trim() === 'Herunterladen')!
+
+    expect(link.getAttribute('href')).toBe('/galerien/g1/download/bild?key=a')
   })
 })
