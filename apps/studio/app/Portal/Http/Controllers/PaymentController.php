@@ -16,6 +16,7 @@ use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\PaymentSettings;
 use App\Payments\Support\PdfFilename;
 use App\Payments\Support\StoredPdf;
+use App\Quotes\Enums\QuoteStatus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -65,7 +66,7 @@ class PaymentController extends Controller
                 'showSwitcher' => $contact->visibleProjects()->count() > 1,
                 'project' => ['id' => $found->public_id, 'name' => $found->name],
                 'kind' => 'payments',
-                'quote' => $found->latestQuote === null ? null : ['accepted' => $found->latestQuote->accepted_at !== null || $found->isBooked()],
+                'quote' => $found->latestQuote === null ? null : ['accepted' => $found->latestQuote->status === QuoteStatus::Accepted],
             ]);
         }
 
