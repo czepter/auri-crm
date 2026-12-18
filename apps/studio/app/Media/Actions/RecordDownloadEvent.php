@@ -2,7 +2,6 @@
 
 namespace App\Media\Actions;
 
-use App\Gallery\Models\GalleryVersion;
 use App\Media\Models\DownloadEvent;
 use App\Media\Models\ZipBuild;
 
@@ -24,10 +23,10 @@ class RecordDownloadEvent
         ]);
     }
 
-    public function image(GalleryVersion $version, string $assetKey, string $requesterIdentifier, ?string $ip): DownloadEvent
+    public function image(int $galleryVersionId, string $assetKey, string $requesterIdentifier, ?string $ip): DownloadEvent
     {
         return DownloadEvent::create([
-            'gallery_version_id' => $version->id,
+            'gallery_version_id' => $galleryVersionId,
             'asset_key' => $assetKey,
             'requester_identifier' => $requesterIdentifier,
             'ip' => $ip,

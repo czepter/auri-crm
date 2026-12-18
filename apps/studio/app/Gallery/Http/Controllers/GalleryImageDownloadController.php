@@ -60,7 +60,7 @@ class GalleryImageDownloadController extends Controller
             ->where('status', AssetStatus::Ready)
             ->firstOrFail();
 
-        app(RecordDownloadEvent::class)->image($version, $asset->key, $this->requester($request, $gallery, $version), $request->ip());
+        app(RecordDownloadEvent::class)->image($version->id, $asset->key, $this->requester($request, $gallery, $version), $request->ip());
 
         $name = $asset->filename ?: (Str::slug((string) $gallery->title, '-', 'de') ?: 'galerie').'.'.pathinfo($asset->key, PATHINFO_EXTENSION);
 
