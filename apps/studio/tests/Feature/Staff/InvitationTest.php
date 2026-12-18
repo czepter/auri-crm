@@ -7,7 +7,11 @@ use App\Models\StaffInvitation;
 use App\Models\User;
 use App\Staff\Notifications\StaffInvited;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mailer\Transport\AbstractTransport;
 
 uses(RefreshDatabase::class);
 
@@ -179,3 +183,78 @@ it('shows each role with the capabilities the enum grants it', function () {
             ->where('roles.1.capabilities', array_map(fn ($capability) => $capability->value, StaffRole::Manager->capabilities()))
             ->has('capabilities', count(Capability::cases())));
 });
+
+function admin(StaffRole $role = StaffRole::Admin): User
+{
+    return User::factory()->withMfa()->create(['role' => $role]);
+}
+
+it('flags the invitation when the mail transport fails', function () {
+    Mail::extend('failing', fn () => new class extends AbstractTransport
+    {
+        protected function doSend(SentMessage $message): void
+        {
+            throw new TransportException('Connection refused');
+        }
+
+        public function __toString(): string
+        {
+            return 'failing';
+        }
+    });
+    config(['mail.default' => 'failing', 'mail.mailers.failing' => ['transport' => 'failing']]);
+
+    $admin = admin();
+
+    $this->actingAs($admin, 'staff')->post('/team/einladungen', [
+        'email' => 'nina@nordlicht.test',
+        'name' => 'Nina Sturm',
+        'role' => StaffRole::Contributor->value,
+    ]);
+
+    expect(StaffInvitation::sole()->delivery_failed_at)->not->toBeNull();
+
+    $this->actingAs($admin, 'staff')->get('/team')
+        ->assertInertia(fn ($page) => $page
+            ->where('invitations.0.email', 'nina@nordlicht.test')
+            ->where('invitations.0.deliveryFailed', true));
+});
+
+it('resends with a fresh token and clears the failure', function () {
+    Notification::fake();
+    $invitation = invite(['delivery_failed_at' => now()]);
+
+    $this->actingAs(admin(), 'staff')
+        ->post("/team/einladungen/{$invitation->public_id}/erneut")
+        ->assertRedirect();
+
+    expect($invitation->fresh()->delivery_failed_at)->toBeNull();
+    Notification::assertSentOnDemand(StaffInvited::class);
+
+    auth('staff')->logout();
+    $this->get('/einladung/raw-token')->assertRedirect('/login');
+});
+
+it('issues a new link and leaves the failure flag alone', function () {
+    $invitation = invite(['delivery_failed_at' => now()]);
+
+    $this->actingAs(admin(), 'staff')
+        ->post("/team/einladungen/{$invitation->public_id}/link")
+        ->assertRedirect();
+
+    $link = session('secret');
+    expect($link)->toStartWith(url('/einladung/'))
+        ->and($invitation->fresh()->delivery_failed_at)->not->toBeNull();
+
+    auth('staff')->logout();
+    $this->get('/einladung/raw-token')->assertRedirect('/login');
+    $this->get(parse_url($link, PHP_URL_PATH))->assertOk();
+});
+
+it('keeps resend and link behind staff management', function (string $route) {
+    $invitation = invite();
+
+    $this->actingAs(admin(StaffRole::Manager), 'staff')
+        ->post("/team/einladungen/{$invitation->public_id}/{$route}")
+        ->assertForbidden();
+})->with(['erneut', 'link']);
