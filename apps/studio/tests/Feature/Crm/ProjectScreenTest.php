@@ -62,12 +62,14 @@ it('shows only the tabs whose feature exists', function () {
     expect(array_column($tabs(), 'key'))->toContain('forms');
 });
 
-it('shows Galerien on a booked project even before the first gallery exists', function () {
+it('shows Galerien from the first gallery or delivered shoot', function () {
+    markBooked($this->case);
     $keys = fn () => array_column(props("/auftraege/{$this->case->public_id}")['header']['tabs'], 'key');
 
+    Shoot::factory()->for($this->case, 'case')->primary()->atStatus(ShootStatus::Prep)->create();
     expect($keys())->not->toContain('galleries');
 
-    markBooked($this->case);
+    Shoot::factory()->for($this->case, 'case')->atStatus(ShootStatus::Delivered)->create();
     expect($keys())->toContain('galleries');
 });
 

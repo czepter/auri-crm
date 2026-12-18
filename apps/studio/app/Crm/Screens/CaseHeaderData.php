@@ -12,6 +12,7 @@ use App\Crm\Data\CasePositionData;
 use App\Crm\Data\CaseQueueRowData;
 use App\Crm\Data\ThreadEntryData;
 use App\Crm\Models\ClientCase;
+use App\Crm\Support\CrmVocabulary;
 use App\Enums\ContractMode;
 use App\Models\StudioSettings;
 use App\Payments\Data\PaymentPlanData;
@@ -143,14 +144,17 @@ class CaseHeaderData extends Data
     }
 
     /**
-     * A tab appears once there is something behind it: a booked project's
-     * galleries (the tab is where the first is created), a questionnaire, the contract as the mode allows.
+     * A tab appears once there is something behind it: a gallery or a
+     * delivered shoot, a questionnaire, the contract as the mode allows.
      */
     private static function projectTabs(ClientCase $project): array
     {
         $base = "/auftraege/{$project->public_id}";
         $tab = fn (string $key, string $label, string $path, ?int $count = null) => ['key' => $key, 'label' => $label, 'href' => $base.$path, 'count' => $count, 'countTo' => null];
 
+        $vocabulary = app(CrmVocabulary::class);
+        $delivered = $project->shoots->reject->isCancelled()
+            ->contains(fn ($shoot) => $vocabulary->phase($shoot->status) === 'delivered');
         $mode = StudioSettings::current()->contractMode();
 
         return array_values(array_filter([
@@ -158,7 +162,7 @@ class CaseHeaderData extends Data
             $tab('shoots', 'project.shoots', '/shootings'),
             $tab('tasks', 'project.tasks', '/aufgaben', $project->tasks()->whereNull('completed_at')->count() ?: null),
             $tab('messages', 'project.messages', '/nachrichten', self::waitingThreads($project)),
-            $project->isBooked() || $project->galleries()->exists() ? $tab('galleries', 'contacts.galleries', '/galerien', $project->galleries()->count()) : null,
+            $delivered || $project->galleries()->exists() ? $tab('galleries', 'contacts.galleries', '/galerien', $project->galleries()->count()) : null,
             $tab('quotes', 'project.quotes', '/angebote', $project->quotes()->own()->where('status', QuoteStatus::Sent)->count()),
             $mode === ContractMode::Always || ($mode === ContractMode::OnDemand && self::hasContract($project))
                 ? $tab('contract', 'project.contract', '/vertrag', self::unsignedContracts($project))
