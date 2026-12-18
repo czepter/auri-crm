@@ -7,7 +7,7 @@ use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 /**
  * The full lifecycle a quote can end up in, declared whole even though this
  * story only ever reaches Draft. Sent is Q-06's transition; Accepted and
- * Superseded are Q-07's; Expired is a future sweep over valid_until. No
+ * Superseded are Q-07's; Expired is set by quotes:expire once valid_until has passed. No
  * transition logic lives here — declaring the shape now is what lets those
  * stories add behaviour without widening this column's domain later.
  */

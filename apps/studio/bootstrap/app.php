@@ -31,6 +31,7 @@ use App\Notifications\Console\Commands\BuildMailTemplatesCommand;
 use App\Payments\Console\Commands\DetectOverdueInstallmentsCommand;
 use App\Privacy\Console\Commands\DeleteDueStudio;
 use App\Privacy\Console\Commands\EraseExpiredInquiries;
+use App\Quotes\Console\Commands\ExpireQuotesCommand;
 use App\Staff\Console\Commands\RemindOnboardingCommand;
 use App\Staff\Console\Commands\SendStudioDigestsCommand;
 use App\Support\Surface;
@@ -56,6 +57,7 @@ return Application::configure(basePath: dirname(__DIR__))
     // here explicitly; nothing in that directory is auto-discovered.
     ->withCommands([
         DetectOverdueInstallmentsCommand::class,
+        ExpireQuotesCommand::class,
         ReapIncompleteMultipartUploads::class,
         ImportLegacyGalleriesCommand::class,
         RemindGalleryExpiryCommand::class,

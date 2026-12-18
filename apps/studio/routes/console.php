@@ -29,6 +29,8 @@ $studioTimezone = rescue(
 // run this more often.
 Schedule::command('payments:detect-overdue-installments')->dailyAt('06:30')->timezone($studioTimezone);
 
+Schedule::command('quotes:expire')->dailyAt('06:00')->timezone($studioTimezone);
+
 // T-19 and T-20: what is owed and what has not moved, scanned before the
 // morning briefing at 07:00 collects them.
 Schedule::command('tasks:remind-due')->dailyAt('06:30')->timezone($studioTimezone);
