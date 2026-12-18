@@ -1,6 +1,6 @@
 ---
 import { draftImageBase, FORMATS, imageUrl, passGate, previewGate, srcSet, versionImageBase, type GalleryAsset } from '../../lib/images'
-import { galleryRef } from '../../lib/address'
+import { galleryRef, legacyRedirect } from '../../lib/address'
 import { callApi } from '../../lib/apiClient'
 import { buyPass, passCookieName, PASS_MAX_AGE_SECONDS } from '../../lib/viewPass'
 import { isPrerelease, signUpForPrerelease, type PrereleaseSignupResult } from '../../lib/prerelease'
@@ -273,6 +273,12 @@ const locked = gallery === null && !prerelease && response.status === 404
 // 409 only comes back to a guest the password already let in.
 const unpublished = response.status === 409
 
+if (locked && Astro.request.method === 'GET') {
+  const moved = await legacyRedirect(apiBase, ref, requestId, Astro.url)
+
+  if (moved.status === 302) return moved
+}
+
 let gateHeading = 'Galerie'
 
 if (locked || unpublished) {
@@ -334,7 +340,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   <input id="pw" name="password" type="password" autocomplete="off" required />
                 </div>
 
-                {wrongPassword && <p class="err">Dieser Link und dieses Passwort gehören nicht zusammen.</p>}
+                {wrongPassword && <p class="err">Link oder Passwort stimmt nicht. Prüfe den Link aus der Mail.</p>}
 
                 <button class="btn" type="submit">
                   Galerie öffnen

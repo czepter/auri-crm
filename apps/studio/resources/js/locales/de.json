@@ -2288,7 +2288,7 @@
     "locked": "Gesperrt",
     "onlineDays": "Noch heute|Noch ein Tag|Noch {count} Tage",
     "notPublished": "Diese Galerie ist noch nicht veröffentlicht.",
-    "passwordWrong": "Dieser Link und dieses Passwort gehören nicht zusammen.",
+    "passwordWrong": "Link oder Passwort stimmt nicht. Prüfe den Link aus der Mail.",
     "download": "Herunterladen",
     "listsTitle": "Listen",
     "all": "Alle",

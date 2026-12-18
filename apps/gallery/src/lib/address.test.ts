@@ -27,3 +27,15 @@ describe('legacyRedirect', () => {
     expect(response.status).toBe(404)
   })
 })
+
+describe('legacyRedirect for a moved address', () => {
+  it('asks the api for the former prefix~slug and keeps the query', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ path: 'meier-schulz/feier' }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await legacyRedirect('https://api.example', galleryRef('meier', 'afterwedding'), 'req-1', new URL('https://bilder.example/meier/afterwedding?set=s1'))
+
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.example/api/gallery-address/meier~afterwedding')
+    expect(response.headers.get('Location')).toBe('/meier-schulz/feier?set=s1')
+  })
+})

@@ -8,7 +8,7 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'password_wrong' => 'Dieser Link und dieses Passwort gehören nicht zusammen.',
+    'password_wrong' => 'Link oder Passwort stimmt nicht. Prüfe den Link aus der Mail.',
     'pin_wrong' => 'Dieser Code stimmt nicht.',
 
     'email_link_sent' => 'Bestätigungslink verschickt — meist nach ein bis zwei Minuten da.',

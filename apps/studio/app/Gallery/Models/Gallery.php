@@ -173,6 +173,16 @@ class Gallery extends Model
         return static::query()->where('prefix', $prefix)->where('slug', $slug)->first();
     }
 
+    /** The gallery that once lived at this address, or null when it never did or the address is taken again. */
+    public static function findByFormerAddress(string $prefix, string $slug): ?self
+    {
+        if (static::findByAddress($prefix, $slug) !== null) {
+            return null;
+        }
+
+        return GalleryFormerAddress::query()->where('prefix', $prefix)->where('slug', $slug)->first()?->gallery;
+    }
+
     /** The slug of a link sent before prefixes existed, or null when two galleries share it. */
     public static function findByLegacySlug(string $slug): ?self
     {
@@ -572,6 +582,18 @@ class Gallery extends Model
                 // Across tenants too: the address carries no tenant.
                 fn (string $candidate) => static::query()->withoutGlobalScope('tenant')
                     ->where('prefix', $gallery->prefix)->where('slug', $candidate)->exists(),
+            );
+        });
+
+        static::updated(function (Gallery $gallery) {
+            if (! $gallery->wasChanged(['prefix', 'slug'])) {
+                return;
+            }
+
+            GalleryFormerAddress::query()->where('prefix', $gallery->prefix)->where('slug', $gallery->slug)->delete();
+            GalleryFormerAddress::query()->updateOrCreate(
+                ['prefix' => $gallery->getOriginal('prefix'), 'slug' => $gallery->getOriginal('slug')],
+                ['gallery_id' => $gallery->id],
             );
         });
 
