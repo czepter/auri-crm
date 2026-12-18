@@ -4,28 +4,25 @@ namespace App\Payments\Concerns;
 
 use App\Payments\Models\Invoice;
 use App\Payments\Support\PdfFilename;
+use App\Payments\Support\StoredPdf;
 use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Support\Facades\Storage;
 
 /**
- * #415: the invoice PDF on a client mail. Skipped where the render has not
- * landed, so the mail goes out with its message and its link rather than not
- * at all.
+ * #415: the invoice PDF on a client mail, rendered on demand where it is
+ * missing. Where it still cannot be had (render or storage failure) the mail
+ * goes without it: the compose screen blocks the manual send in that case,
+ * automation reminders still go.
  */
 trait AttachesInvoicePdf
 {
     protected function attachInvoicePdf(MailMessage $message, ?Invoice $invoice): MailMessage
     {
-        $path = $invoice?->pdf_path;
+        $pdf = $invoice === null ? null : StoredPdf::contents($invoice);
 
-        if ($path === null || ! Storage::disk('s3')->exists($path)) {
+        if ($pdf === null) {
             return $message;
         }
 
-        return $message->attachData(
-            Storage::disk('s3')->get($path),
-            PdfFilename::for($invoice),
-            ['mime' => 'application/pdf'],
-        );
+        return $message->attachData($pdf, PdfFilename::for($invoice), ['mime' => 'application/pdf']);
     }
 }
