@@ -16,8 +16,9 @@ Unterschiede zu Prod, sonst ist die Datei identisch:
 | Mail | `MAIL_URL` | Default `smtp://mailpit:1025`, Mailpit als eigener Service mit Domain |
 | IMAP-Abruf | `MAIL_INBOUND_IMAP_*` | entfernt; `mail:poll-inbound` meldet dann „nichts zu tun“ |
 | Sentry | `STUDIO_SENTRY_DSN`, `GALLERY_SENTRY_DSN` | Default leer, das SDK bleibt inaktiv |
+| Key-Value-Store | `redis:8-alpine` | `valkey/valkey:9-alpine`, siehe unten |
 
-Ein Preview hat eigenes Postgres, Redis, RustFS und Mailpit in eigenen Named
+Ein Preview hat eigenes Postgres, Valkey, RustFS und Mailpit in eigenen Named
 Volumes. Es sieht keine Prod-Daten und verschickt keine echten Mails. Nach
 dem Start ist die Datenbank leer; `/einrichtung` auf der Admin-Domain legt
 den ersten Owner an.
@@ -61,6 +62,34 @@ auch für diese Datei:
 php docker/app/check-coolify-compose.php docker-compose.coolify.preview.yml
 ```
 
+## Valkey statt Redis
+
+Valkey steht unter BSD-Lizenz, wird von einer Foundation statt einem
+einzelnen Hersteller getragen und spricht dasselbe Protokoll (RESP). Das
+passt zum Self-hosted-Prinzip des Stacks. Die App merkt davon nichts: Der Service heißt weiter `redis`,
+`REDIS_*` und `REDIS_CLIENT=predis` bleiben, Code ändert sich nicht.
+
+Prod läuft noch auf `redis:8-alpine`. Das Preview weicht damit bewusst ab
+und dient als Canary für einen späteren Wechsel in Prod. Persistenz wie
+bisher mit `--appendonly yes`, Daten unter `/data` im Volume `redisdata`.
+
+Vor dem Wechsel in Prod zu prüfen:
+
+- Ob Valkey 9 die RDB- und AOF-Dateien von Redis 8 lädt. Prod läuft auf
+  Redis 8, nicht 7; Valkey ist von Redis 7.2 abgezweigt, ein neueres
+  RDB-Format liest es womöglich nicht. Sonst mit leerem Volume starten, was
+  offene Queue-Jobs, Cache und Horizon-Metriken verwirft.
+- Horizon und Queues: Lua-Skripte, Blocking Pops, `horizon:status`, Retry
+  und Failed Jobs.
+- Cache und Locks: `migrate --isolated` nutzt einen Cache-Lock,
+  `withoutOverlapping` im Scheduler ebenso.
+- Sessions liegen in der Datenbank (`SESSION_DRIVER=database`) und sind
+  nicht betroffen.
+
+Getestet ist nur ein isolierter Container: `valkey-cli ping` mit Passwort
+liefert `PONG`, ohne Passwort `NOAUTH`, `appendonly` ist aktiv und schreibt
+nach `/data/appendonlydir`. Die App gegen Valkey ist ungeprüft.
+
 ## Aufräumen
 
 Ein geschlossener PR sollte sein Preview mitnehmen. Gebaute Images bleiben
@@ -82,3 +111,6 @@ entfernt.
   die Preview-Mails.
 - Ein Build mit beiden Images auf dem Server ist nicht gemessen; RAM und
   Dauer auf dem VPS sind offen.
+- Valkey warnt beim Start, wenn `vm.overcommit_memory` auf dem Host nicht 1
+  ist; Hintergrund-Saves können dann fehlschlagen. Stand auf dem
+  Coolify-Server unbekannt, Redis in Prod betrifft es genauso.

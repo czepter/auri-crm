@@ -1,7 +1,7 @@
 # PR- und Branch-Previews auf Coolify, siehe docs/preview-deployments.md.
 # Abgeleitet von docker-compose.coolify.yml. Unterschiede: Images werden auf
 # dem Server gebaut statt aus GHCR gezogen, Mail geht an Mailpit, kein
-# IMAP-Abruf, Sentry-DSNs leer. Nur admin baut das Studio-Image; die anderen
+# IMAP-Abruf, Sentry-DSNs leer, Valkey statt Redis. Nur admin baut das Studio-Image; die anderen
 # Studio-Services nutzen dasselbe Tag und dürfen es nie pullen.
 
 services:
@@ -301,15 +301,15 @@ services:
       retries: 20
 
   redis:
-    image: redis:8-alpine
+    image: valkey/valkey:9-alpine
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${SERVICE_PASSWORD_REDIS}
+    command: valkey-server --appendonly yes --requirepass ${SERVICE_PASSWORD_REDIS}
     environment:
       REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
     volumes:
       - redisdata:/data
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a $${REDIS_PASSWORD} ping | grep -q PONG"]
+      test: ["CMD-SHELL", "valkey-cli --no-auth-warning -a $${REDIS_PASSWORD} ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 20
