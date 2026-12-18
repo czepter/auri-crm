@@ -5,6 +5,7 @@ namespace App\Gallery\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Crm\Models\ProjectType;
 use App\Crm\Models\Shoot;
 use App\Gallery\Support\GalleryPermissions;
@@ -482,6 +483,8 @@ class Gallery extends Model
      */
     public function rotateViewPassword(?string $password): void
     {
+        $this->refuseClient();
+
         $this->forceFill([
             'view_password' => $password,
             'view_password_version' => $this->view_password_version + 1,
@@ -491,6 +494,8 @@ class Gallery extends Model
     /** Same shape as rotateViewPassword(), for the independent download gate. */
     public function rotateDownloadPin(?string $pin): void
     {
+        $this->refuseClient();
+
         $this->forceFill([
             'download_pin' => $pin,
             'download_pin_version' => $this->download_pin_version + 1,
@@ -505,10 +510,22 @@ class Gallery extends Model
      */
     public function rotateEmailVerification(bool $required): void
     {
+        $this->refuseClient();
+
         $this->forceFill([
             'requires_verified_email' => $required,
             'email_verification_version' => $this->email_verification_version + 1,
         ])->save();
+    }
+
+    /**
+     * AURIC-60: the gates are the studio's alone. Checked here rather than at
+     * a route so that no caller acting for a contact, portal session or API
+     * token, can change one.
+     */
+    private function refuseClient(): void
+    {
+        abort_if(auth('portal')->check() || auth('api')->user() instanceof Contact, 403);
     }
 
     /**

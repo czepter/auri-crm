@@ -212,12 +212,6 @@ Route::middleware('portal.maintenance')->group(function () {
                 Route::post('/listen/{list}/bild', [PortalGalleryController::class, 'toggleItem'])
                     ->name('portal.galleries.lists.toggle');
             });
-
-            // The three rotate*() methods have lived on the model since G-06
-            // with no caller outside the admin. Rotating is the only real
-            // answer to a link that travelled too far.
-            Route::post('/tore/{gate}', [PortalGalleryController::class, 'rotateGate'])
-                ->name('portal.galleries.gate.rotate');
         });
 
         // E-06, gated by T-08's own "messaging" switch (default off) — the
