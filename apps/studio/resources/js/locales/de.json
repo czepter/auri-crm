@@ -2287,6 +2287,8 @@
     "mailTemplate": "E-Mail-Vorlage"
   },
   "gallery": {
+    "imageFailed": "Bild lädt nicht.",
+    "imageRetry": "Neu laden",
     "passwordLabel": "Galerie-Passwort",
     "passwordOpen": "Galerie öffnen",
     "passwordWhere": "Steht in der Mail mit dem Link.",
@@ -2296,7 +2298,7 @@
     "payInvoice": "Rechnung bezahlen",
     "locked": "Gesperrt",
     "onlineDays": "Noch heute|Noch ein Tag|Noch {count} Tage",
-    "notPublished": "Diese Galerie ist noch nicht veröffentlicht.",
+    "imagesPending": "Die Bilder folgen. Wir melden uns, sobald sie da sind.",
     "passwordWrong": "Dieser Link und dieses Passwort gehören nicht zusammen.",
     "download": "Herunterladen",
     "listsTitle": "Listen",
@@ -2310,6 +2312,9 @@
     "next": "Nächstes Bild",
     "favorite": "Favorit",
     "unfavorite": "Favorit entfernen",
+    "favoriteSaved": "Favorit gespeichert",
+    "favoriteRemoved": "Favorit entfernt",
+    "favoriteFailed": "Favorit nicht gespeichert",
     "hide": "Ausblenden",
     "unhide": "Einblenden",
     "hidden": "Ausgeblendet",

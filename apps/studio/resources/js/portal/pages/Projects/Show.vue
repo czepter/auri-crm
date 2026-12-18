@@ -5,6 +5,7 @@ import { Link } from '@inertiajs/vue3'
 import PortalChip from '@/portal/components/PortalChip.vue'
 import PortalDot from '@/portal/components/PortalDot.vue'
 import PortalFooter from '@/portal/components/PortalFooter.vue'
+import PortalImage from '@/portal/components/PortalImage.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
 import PortalLabel from '@/portal/components/PortalLabel.vue'
 import PortalOffers from '@/portal/components/PortalOffers.vue'
@@ -216,10 +217,10 @@ function documentNote(document: Document) {
             class="block overflow-hidden bg-sunk"
             :href="`/galerien/${project.gallery.id}`"
           >
-            <img
+            <PortalImage
               class="h-[290px] w-full object-cover max-[820px]:h-[170px]"
               :src="`${src}?w=800&fmt=jpeg`"
-              alt=""
+              :alt="project.gallery.title ?? undefined"
               loading="lazy"
             />
           </a>
