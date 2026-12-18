@@ -124,7 +124,7 @@ const figures = computed(() => {
         },
         {
             key: "quotes",
-            label: t("dashboard.acceptance"),
+            label: `${t("dashboard.acceptance")} · ${t(PAST[props.range])}`,
             value: String(quotes.accepted),
             unit: quotes.sent ? t("dashboard.ofSent", { count: quotes.sent }) : null,
             warn: false,
