@@ -12,8 +12,8 @@ services:
   rustfs:
     image: rustfs/rustfs:1.0.0-rc.1
     restart: unless-stopped
-    ports:
-      - "9000:9000"
+    expose:
+      - "9000"
     environment:
       SERVICE_URL_RUSTFS_9000:
       RUSTFS_ADDRESS: ":9000"
@@ -50,8 +50,8 @@ services:
     image: auri-studio-preview:${SOURCE_COMMIT:-local}
     pull_policy: never
     restart: unless-stopped
-    ports:
-      - "8080:8080"
+    expose:
+      - "8080"
     environment:
       SERVICE_URL_API_8080:
       APP_SURFACE: api
@@ -102,8 +102,8 @@ services:
       target: gallery
     image: auri-gallery-preview:${SOURCE_COMMIT:-local}
     restart: unless-stopped
-    ports:
-      - "4321:4321"
+    expose:
+      - "4321"
     environment:
       SERVICE_URL_GALLERY_4321:
       API_URL: http://api:8080
@@ -129,8 +129,8 @@ services:
     image: auri-studio-preview:${SOURCE_COMMIT:-local}
     pull_policy: never
     restart: unless-stopped
-    ports:
-      - "8080:8080"
+    expose:
+      - "8080"
     environment:
       SERVICE_URL_PORTAL_8080:
       APP_SURFACE: portal
@@ -181,8 +181,8 @@ services:
         SENTRY_RELEASE: ${SOURCE_COMMIT:-local}
     image: auri-studio-preview:${SOURCE_COMMIT:-local}
     restart: unless-stopped
-    ports:
-      - "8080:8080"
+    expose:
+      - "8080"
     environment:
       SERVICE_URL_ADMIN_8080:
       APP_SURFACE: admin
@@ -400,6 +400,9 @@ services:
         "-c",
         'MP_UI_AUTH="$$MAILPIT_USER:$$MAILPIT_PASSWORD" exec /mailpit',
       ]
+    expose:
+      - "8025"
+      - "1025"
     environment:
       SERVICE_URL_MAILPIT_8025:
       MAILPIT_USER: ${SERVICE_USER_MAILPIT}
