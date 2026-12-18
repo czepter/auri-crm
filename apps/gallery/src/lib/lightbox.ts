@@ -68,6 +68,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   const thumbs = Array.from(root.querySelectorAll<HTMLAnchorElement>('[data-lb-thumb]'))
   const commentsList = root.querySelector<HTMLElement>('[data-lb-comments]')
   const commentInput = root.querySelector<HTMLInputElement>('[data-lb-comment-input]')
+  const commentStatus = root.querySelector<HTMLElement>('[data-lb-comment-status]')
   if (!img || !pos) return
 
   let index = 0
@@ -157,6 +158,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
     // postComment reads the key at send time, so a draft that outlives the
     // picture it was typed under would file against the next one.
     if (commentInput) commentInput.value = ''
+    if (commentStatus) commentStatus.textContent = ''
     render()
     root.classList.add('open')
     document.body.style.overflow = 'hidden'
@@ -206,8 +208,8 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   if (interactive) {
     favBtn?.addEventListener('click', () => flip(index))
 
-    commentInput?.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return
+    commentInput?.form?.addEventListener('submit', (event) => {
+      event.preventDefault()
       const body = commentInput.value.trim()
       if (body === '') return
 
@@ -216,6 +218,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
         .then((comment) => {
           if (comment) {
             commentInput.value = ''
+            if (commentStatus) commentStatus.textContent = 'Gesendet'
             loadComments()
           }
         })

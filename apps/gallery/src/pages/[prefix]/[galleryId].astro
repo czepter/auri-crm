@@ -553,7 +553,11 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                               guestPass === null ? (
                                 <a href="#anmelden">Zum Kommentieren anmelden</a>
                               ) : (
-                                <input type="text" data-lb-comment-input placeholder="Kommentar schreiben …" />
+                                <form class="writeform" data-lb-comment-form>
+                                  <input type="text" data-lb-comment-input aria-label="Kommentar" placeholder="Kommentar schreiben …" />
+                                  <button class="barbtn solid" type="submit">Senden</button>
+                                </form>
+                                <p class="cstatus" role="status" data-lb-comment-status />
                               )
                             }
                           </div>

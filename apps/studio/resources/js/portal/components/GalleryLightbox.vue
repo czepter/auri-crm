@@ -5,6 +5,7 @@ import { srcSet, STAGE_WIDTHS } from '@/portal/lib/images'
 import { favoriteSync, keyIntent, stepIndex, swipeIntent } from '@/portal/lib/lightbox'
 import { shareLink } from '@/portal/lib/share'
 import { useI18n } from 'vue-i18n'
+import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { Input } from '@/ui/input'
 
@@ -34,6 +35,7 @@ const comments = ref<Comment[]>([])
 const draft = ref('')
 const listsOpen = ref(false)
 const sending = ref(false)
+const sent = ref(false)
 const bursting = ref(false)
 const stageLoaded = ref(false)
 const lastIndex = ref(0)
@@ -138,6 +140,8 @@ async function sendComment() {
     const { comment } = await response.json()
     comments.value = [...comments.value, comment]
     draft.value = ''
+    sent.value = true
+    setTimeout(() => (sent.value = false), 2000)
   } finally {
     sending.value = false
   }
@@ -288,6 +292,7 @@ watch(open, async (value, previous) => {
   // sendComment reads the asset key at send time, so a draft that outlives
   // the picture it was typed under would file against the next one.
   draft.value = ''
+  sent.value = false
 
   // Fetched once the first picture opens rather than on page load: a visitor
   // who only scrolls the grid never asks for either.
@@ -480,7 +485,7 @@ function time(iso: string) {
           </p>
         </TransitionGroup>
 
-        <form v-if="offers.comments" @submit.prevent="sendComment">
+        <form v-if="offers.comments" class="flex items-center gap-2" @submit.prevent="sendComment">
           <Input
             v-model="draft"
             :readonly="sending"
@@ -488,9 +493,12 @@ function time(iso: string) {
             class="transition-opacity"
             :class="sending && 'opacity-60'"
             type="text"
+            :aria-label="$t('gallery.commentLabel')"
             :placeholder="$t('gallery.commentPlaceholder')"
           />
+          <Button type="submit" variant="portal-ghost" :disabled="sending || draft.trim() === ''">{{ $t('gallery.send') }}</Button>
         </form>
+        <p role="status" class="text-small text-muted-foreground">{{ sent ? $t('gallery.commentSent') : '' }}</p>
       </aside>
     </div>
 
