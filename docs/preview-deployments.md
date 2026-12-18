@@ -108,9 +108,6 @@ entfernt.
   lokalen Tags scheitert. Compose selbst baut vor dem Start und überspringt
   `pull_policy: never`.
 - Ob beim Schließen eines PRs auch die Volumes des Previews gelöscht werden.
-- Ob Coolifys `SERVICE_PASSWORD_MAILPIT` nie Leerzeichen enthält.
-  `MP_UI_AUTH` trennt Einträge an Leerzeichen und verweigert sonst den
-  Start.
 - Ein Build mit beiden Images auf dem Server ist nicht gemessen; RAM und
   Dauer auf dem VPS sind offen.
 - Valkey warnt beim Start, wenn `vm.overcommit_memory` auf dem Host nicht 1
