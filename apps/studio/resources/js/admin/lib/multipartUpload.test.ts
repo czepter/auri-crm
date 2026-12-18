@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { checkDuplicates, fingerprintOf, partCount, partRange, startOrResumeUpload } from './multipartUpload'
+import { checkDuplicates, fingerprintOf, partCount, partRange, startOrResumeUpload, StorageUnavailableError } from './multipartUpload'
 
 describe('fingerprintOf', () => {
   it('reads name, size and lastModified straight off the File — never a storage path, since the browser is never given one', () => {
@@ -57,6 +57,18 @@ describe('startOrResumeUpload', () => {
     const session = await startOrResumeUpload('/uploads', file, 'requested-set')
 
     expect(session.gallerySetId).toBe('other-set')
+  })
+
+  it('raises the server message on a 503 instead of a bare status line', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ message: 'Speicher nicht erreichbar.' }) }),
+    )
+
+    const error = await startOrResumeUpload('/uploads', new File(['x'], 'a.jpg'), 's1').catch((e) => e)
+
+    expect(error).toBeInstanceOf(StorageUnavailableError)
+    expect(error.message).toBe('Speicher nicht erreichbar.')
   })
 
   it('sends replaces_asset_id only when one is given', async () => {

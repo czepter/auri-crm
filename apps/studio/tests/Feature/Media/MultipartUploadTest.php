@@ -58,6 +58,19 @@ it('starts a fresh multipart upload under the quarantine prefix', function () {
         ->and($sent['Bucket'])->toBe(config('filesystems.disks.s3.bucket'));
 });
 
+it('answers 503 with a readable message when the storage is unreachable', function () {
+    $gallery = Gallery::factory()->create();
+    $handler = new MockHandler([new S3Exception('cURL error 35: TLS handshake failure', new Command('CreateMultipartUpload'))]);
+    app()->instance(S3Client::class, mockS3Client($handler));
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->postJson("/galerien/{$gallery->public_id}/uploads", m01FileFingerprint($gallery))
+        ->assertStatus(503)
+        ->assertExactJson(['message' => __('gallery.storage_unreachable')]);
+
+    expect(MultipartUpload::count())->toBe(0);
+});
+
 it('never puts a storage path, bucket name or upload id in the response body', function () {
     $gallery = Gallery::factory()->create();
     $handler = new MockHandler([new Result(['UploadId' => 'super-secret-upload-id'])]);

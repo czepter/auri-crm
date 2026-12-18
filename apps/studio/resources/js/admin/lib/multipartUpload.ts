@@ -36,7 +36,15 @@ export function xsrfHeader(): Record<string, string> {
   return match ? { 'X-XSRF-TOKEN': decodeURIComponent(match[1]) } : {}
 }
 
+/** The server's own readable message for a storage outage (503), as opposed to a bare status line. */
+export class StorageUnavailableError extends Error {}
+
 async function asJson<T>(response: Response): Promise<T> {
+  if (response.status === 503) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null
+    throw new StorageUnavailableError(body?.message ?? 'Service Unavailable')
+  }
+
   if (!response.ok) {
     throw new Error(`${response.status} ${response.statusText}`)
   }
