@@ -2520,6 +2520,7 @@
     "reopen": "Wieder freigeben",
     "withdraw": "Zurücknehmen",
     "withdrawTitle": "Galerie zurücknehmen",
+    "withdrawBody": "Gäste können die Galerie nicht mehr öffnen. Link und Bilder bleiben, es geht keine E-Mail raus.",
     "preview": "Vorschau",
     "more": "Mehr",
     "copyLink": "Direktlink kopieren",

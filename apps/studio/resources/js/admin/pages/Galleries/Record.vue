@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 import { router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
@@ -171,7 +172,10 @@ function duplicate() {
 const withdrawing = ref(false)
 
 function withdraw() {
-  router.delete(`/galerien/${props.gallery.id}/veroeffentlichung`, { preserveScroll: true })
+  router.delete(`/galerien/${props.gallery.id}/veroeffentlichung`, {
+    preserveScroll: true,
+    onError: (bag) => toast.error(Object.values(bag)[0] ?? t('galleryRecord.actionFailed')),
+  })
 }
 
 // R39: only offerable before the first publish — the same state the
@@ -442,8 +446,9 @@ function saveFocal(focal: { x: number; y: number }) {
           <AlertDialogHeader>
             <AlertDialogTitle>{{ $t('galleryRecord.withdrawTitle') }}</AlertDialogTitle>
           </AlertDialogHeader>
+          <AlertDialogBody>{{ $t('galleryRecord.withdrawBody') }}</AlertDialogBody>
           <AlertDialogFooter>
-            <HoldToConfirm tone="destructive" @confirm="withdrawing = false; withdraw()">{{ $t('galleryRecord.withdraw') }}</HoldToConfirm>
+            <Button type="button" tone="destructive" @click="withdrawing = false; withdraw()">{{ $t('galleryRecord.withdraw') }}</Button>
             <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
