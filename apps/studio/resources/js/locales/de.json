@@ -2287,6 +2287,8 @@
     "mailTemplate": "E-Mail-Vorlage"
   },
   "gallery": {
+    "imageFailed": "Bild lädt nicht.",
+    "imageRetry": "Neu laden",
     "passwordLabel": "Galerie-Passwort",
     "passwordOpen": "Galerie öffnen",
     "passwordWhere": "Steht in der Mail mit dem Link.",
@@ -2310,11 +2312,11 @@
     "next": "Nächstes Bild",
     "favorite": "Favorit",
     "unfavorite": "Favorit entfernen",
-    "hide": "Ausblenden",
-    "unhide": "Einblenden",
     "favoriteSaved": "Favorit gespeichert",
     "favoriteRemoved": "Favorit entfernt",
     "favoriteFailed": "Favorit nicht gespeichert",
+    "hide": "Ausblenden",
+    "unhide": "Einblenden",
     "hidden": "Ausgeblendet",
     "share": "Teilen",
     "introTitle": "So geht's",

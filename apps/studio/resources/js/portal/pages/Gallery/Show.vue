@@ -3,10 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { router, useForm, usePage } from '@inertiajs/vue3'
 import GalleryGates from '@/portal/components/GalleryGates.vue'
+import type { VisitOptions } from '@inertiajs/core'
 import GalleryIntro from '@/portal/components/GalleryIntro.vue'
 import GalleryLightbox from '@/portal/components/GalleryLightbox.vue'
 import PortalBack from '@/portal/components/PortalBack.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
+import PortalImage from '@/portal/components/PortalImage.vue'
 import { dayDate, daysUntil } from '@/portal/lib/dates'
 import { formatEuros } from '@/lib/money'
 import { introPending, introRows, markIntroSeen } from '@/portal/lib/galleryIntro'
@@ -240,10 +242,6 @@ function markLoaded(key: string) {
   loaded.value = new Set(loaded.value).add(key)
 }
 
-function cachedImg(key: string, el: unknown) {
-  if (el instanceof HTMLImageElement && el.complete && el.naturalWidth) markLoaded(key)
-}
-
 const downloading = ref(false)
 
 function resetDownload() {
@@ -281,11 +279,11 @@ function onList(list: List, key: string) {
   return list.keys.includes(key)
 }
 
-function toggle(list: Pick<List, 'id'>, key: string, onFinish?: () => void) {
+function toggle(list: Pick<List, 'id'>, key: string, options: VisitOptions = {}) {
   router.post(
     `${actions.value}/listen/${list.id}/bild`,
     { key },
-    { preserveScroll: true, preserveState: false, onFinish },
+    { preserveScroll: true, preserveState: false, ...options },
   )
 }
 
@@ -363,6 +361,15 @@ const syncHeart = favoriteSync(async (key) => {
   }
 })
 
+const heartNote = ref<string | null>(null)
+let heartNoteTimer: ReturnType<typeof setTimeout> | undefined
+
+function noteHeart(text: string) {
+  heartNote.value = text
+  clearTimeout(heartNoteTimer)
+  heartNoteTimer = setTimeout(() => (heartNote.value = null), 2000)
+}
+
 async function heart(key: string) {
   const server = isHeart(key)
   const want = !server
@@ -374,10 +381,17 @@ async function heart(key: string) {
 
   if (props.lists) {
     pending.value = new Map(pending.value).set(key, want)
-    toggle({ id: 'herz' }, key, () => {
-      const next = new Map(pending.value)
-      next.delete(key)
-      pending.value = next
+    let saved = false
+    toggle({ id: 'herz' }, key, {
+      // The heart's note has to outlive the visit: a remount would drop it.
+      preserveState: true,
+      onSuccess: () => (saved = true),
+      onFinish: () => {
+        const next = new Map(pending.value)
+        next.delete(key)
+        pending.value = next
+        noteHeart(saved ? t(want ? 'gallery.favoriteSaved' : 'gallery.favoriteRemoved') : t('gallery.favoriteFailed'))
+      },
     })
 
     return
@@ -387,7 +401,8 @@ async function heart(key: string) {
 
   const settled = await syncHeart(key, want, server)
 
-  if (settled !== null) setHeart(key, settled)
+  setHeart(key, settled ?? server)
+  noteHeart(settled === null ? t('gallery.favoriteFailed') : t(settled ? 'gallery.favoriteSaved' : 'gallery.favoriteRemoved'))
 }
 
 /* gallery.css, inlined where the same shape recurs on this screen. The sheet
@@ -617,30 +632,28 @@ const COVER_INPUT = [
             </label>
           </span>
 
-          <picture>
-            <source type="image/avif" :srcset="srcSet(asset.src, 'avif', GRID_WIDTHS)" :sizes="SIZES" />
-            <source type="image/webp" :srcset="srcSet(asset.src, 'webp', GRID_WIDTHS)" :sizes="SIZES" />
-            <img
-              :src="`${asset.src}?w=800&fmt=jpeg`"
-              :srcset="srcSet(asset.src, 'jpeg', GRID_WIDTHS)"
-              :sizes="SIZES"
-              :width="asset.width ?? undefined"
-              :height="asset.height ?? undefined"
-              alt=""
-              loading="lazy"
-              class="tile-img opacity-0 group-data-[loaded=true]:opacity-100"
-              :ref="(el: unknown) => cachedImg(asset.key, el)"
-              @load="markLoaded(asset.key)"
-              @error="markLoaded(asset.key)"
-            />
-          </picture>
+          <PortalImage
+            :src="`${asset.src}?w=800&fmt=jpeg`"
+            :srcset="srcSet(asset.src, 'jpeg', GRID_WIDTHS)"
+            :sizes="SIZES"
+            :sources="[
+              { type: 'image/avif', srcset: srcSet(asset.src, 'avif', GRID_WIDTHS) },
+              { type: 'image/webp', srcset: srcSet(asset.src, 'webp', GRID_WIDTHS) },
+            ]"
+            :width="asset.width ?? undefined"
+            :height="asset.height ?? undefined"
+            loading="lazy"
+            class="tile-img opacity-0 group-data-[loaded=true]:opacity-100"
+            @load="markLoaded(asset.key)"
+            @error="markLoaded(asset.key)"
+          />
         </span>
       </TransitionGroup>
 
       <!-- Unlocked over a gallery nobody has published yet: a real state,
            and the studio's link is already out there, so it says so. -->
       <p v-if="!shown.length" class="text-small  font-normal text-muted-foreground mt-2 px-8 py-12">
-        {{ locked ? $t('gallery.locked') : assets?.length ? $t('gallery.listEmpty') : $t('gallery.notPublished') }}
+        {{ locked ? $t('gallery.locked') : assets?.length ? $t('gallery.listEmpty') : $t('gallery.imagesPending') }}
       </p>
 
       <GalleryLightbox
@@ -729,6 +742,14 @@ const COVER_INPUT = [
         <span>{{ studioName }}</span>
         <a href="/impressum">{{ $t('portal.footerImpressum') }}</a>
       </footer>
+
+      <p
+        v-if="heartNote"
+        role="status"
+        class="fixed bottom-8 left-1/2 z-20 -translate-x-1/2 rounded-full bg-[rgba(12,10,9,.72)] px-4 py-2 text-small font-semibold text-white"
+      >
+        {{ heartNote }}
+      </p>
     </template>
   </div>
 </template>
