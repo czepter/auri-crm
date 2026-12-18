@@ -12,6 +12,8 @@ services:
   rustfs:
     image: rustfs/rustfs:1.0.0-rc.1
     restart: unless-stopped
+    ports:
+      - "9000:9000"
     environment:
       SERVICE_URL_RUSTFS_9000:
       RUSTFS_ADDRESS: ":9000"
@@ -48,6 +50,8 @@ services:
     image: auri-studio-preview:${SOURCE_COMMIT:-local}
     pull_policy: never
     restart: unless-stopped
+    ports:
+      - "8080:8080"
     environment:
       SERVICE_URL_API_8080:
       APP_SURFACE: api
@@ -98,13 +102,21 @@ services:
       target: gallery
     image: auri-gallery-preview:${SOURCE_COMMIT:-local}
     restart: unless-stopped
+    ports:
+      - "4321:4321"
     environment:
       SERVICE_URL_GALLERY_4321:
       API_URL: http://api:8080
       PUBLIC_API_URL: ${SERVICE_URL_API}
       SENTRY_DSN: ${GALLERY_SENTRY_DSN:-}
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4321/').then(()=>process.exit(0),()=>process.exit(1))"]
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4321/').then(()=>process.exit(0),()=>process.exit(1))",
+        ]
       interval: 10s
       timeout: 3s
       start_period: 20s
@@ -117,6 +129,8 @@ services:
     image: auri-studio-preview:${SOURCE_COMMIT:-local}
     pull_policy: never
     restart: unless-stopped
+    ports:
+      - "8080:8080"
     environment:
       SERVICE_URL_PORTAL_8080:
       APP_SURFACE: portal
@@ -167,6 +181,8 @@ services:
         SENTRY_RELEASE: ${SOURCE_COMMIT:-local}
     image: auri-studio-preview:${SOURCE_COMMIT:-local}
     restart: unless-stopped
+    ports:
+      - "8080:8080"
     environment:
       SERVICE_URL_ADMIN_8080:
       APP_SURFACE: admin
@@ -348,7 +364,11 @@ services:
     volumes:
       - redisdata:/data
     healthcheck:
-      test: ["CMD-SHELL", "valkey-cli --no-auth-warning -a $${REDIS_PASSWORD} ping | grep -q PONG"]
+      test:
+        [
+          "CMD-SHELL",
+          "valkey-cli --no-auth-warning -a $${REDIS_PASSWORD} ping | grep -q PONG",
+        ]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -374,7 +394,12 @@ services:
     restart: unless-stopped
     # MP_UI_AUTH braucht "user:passwort" in einem Wert, Coolify erzeugt
     # SERVICE_* aber nur als ganzen Wert; deshalb erst im Container verbunden.
-    entrypoint: ["sh", "-c", "MP_UI_AUTH=\"$$MAILPIT_USER:$$MAILPIT_PASSWORD\" exec /mailpit"]
+    entrypoint:
+      [
+        "sh",
+        "-c",
+        'MP_UI_AUTH="$$MAILPIT_USER:$$MAILPIT_PASSWORD" exec /mailpit',
+      ]
     environment:
       SERVICE_URL_MAILPIT_8025:
       MAILPIT_USER: ${SERVICE_USER_MAILPIT}
