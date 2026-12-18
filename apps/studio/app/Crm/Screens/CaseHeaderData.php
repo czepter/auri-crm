@@ -123,7 +123,7 @@ class CaseHeaderData extends Data
             // Anfrage is no tab of a project: the overview is the inquiry's own
             // page carried on. Aufgaben has its own screen and tab.
             tabs: ! $project->isBooked() && $project->lead !== null ? self::leadTabs($project) : self::projectTabs($project),
-            track: app(ReadStageTrack::class)($position),
+            track: app(ReadStageTrack::class)($position, $project->quotes()->where('status', QuoteStatus::Accepted)->exists()),
             queue: $user === null || ! $queue ? [] : app(OpenCases::class)->queue($user, $project),
             people: $project->contacts->map(CasePersonData::fromContact(...))->all(),
             paymentPlan: $project->paymentPlan
