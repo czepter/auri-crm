@@ -311,7 +311,8 @@ function accept() {
         <p v-if="expired" class="mt-4 text-small text-destructive">{{ $t('portal.quoteExpired') }}</p>
         <p v-if="rejection" class="mt-4 text-small text-destructive">{{ rejection }}</p>
 
-        <template v-if="canAccept">
+        <p v-if="!canAccept && !expired" class="mt-4 text-body text-muted-foreground">{{ $t('portal.quoteAwaiting') }}</p>
+        <template v-else-if="canAccept">
           <div
             v-if="agbUrl || widerrufUrl"
             class="mt-4 flex items-start gap-2 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-6 [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"

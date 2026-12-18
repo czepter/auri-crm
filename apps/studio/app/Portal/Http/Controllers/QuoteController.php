@@ -13,6 +13,7 @@ use App\Portal\Support\LegalTexts;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Data\QuoteData;
+use App\Quotes\Enums\QuoteStatus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -61,7 +62,7 @@ class QuoteController extends Controller
             // quotes online", the accept() route below is the authorisation
             // half via `portal.capability:accept_quotes`. Never hides an
             // already-accepted quote — only the button that would accept one.
-            'canAccept' => $settings->acceptQuotesEnabled($contact) && ! $found->isBooked(),
+            'canAccept' => $settings->acceptQuotesEnabled($contact),
             // Per stage, in plan order: the accepted quote shows which are settled.
             'stagePaid' => ($found->paymentPlan?->installments ?? collect())
                 ->reject->isCancelled()->sortBy('sort_order')
@@ -79,7 +80,7 @@ class QuoteController extends Controller
                 // flag has no say over. A stale tab keeps reading whatever
                 // it rendered; the server never trusts it back.
                 'expired' => $quote->valid_until !== null && $quote->valid_until->copy()->endOfDay()->isPast(),
-                'acceptedAt' => ($quote->accepted_at ?? ($found->isBooked() ? $found->booked_at : null))?->format('Y-m-d'),
+                'acceptedAt' => $quote->status === QuoteStatus::Accepted ? $quote->accepted_at?->format('Y-m-d') : null,
             ],
         ]);
     }

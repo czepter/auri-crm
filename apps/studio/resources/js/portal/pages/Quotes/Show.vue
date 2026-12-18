@@ -274,6 +274,8 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
               </Button>
             </div>
 
+            <p v-else-if="quote.status === 'sent' && !quote.expired" class="text-body text-muted-foreground">{{ $t('portal.quoteAwaiting') }}</p>
+
             <Button v-else-if="quote.expired && messaging" as-child variant="portal-ghost">
               <Link :href="`/nachrichten?betrifft=${project.id}`">{{ $t('portal.personWrite') }}</Link>
             </Button>
