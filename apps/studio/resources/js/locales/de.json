@@ -2513,6 +2513,11 @@
     "generate": "Erzeugen",
     "pasteField": "Zum Einfügen",
     "copyAll": "Alles kopieren",
+    "shareNotice": {
+      "empty": "Entwurf ohne Bilder. Der Link öffnet nicht.",
+      "draft": "Entwurf. Der Link öffnet erst nach dem Veröffentlichen.",
+      "withdrawn": "Zurückgenommen. Der Link öffnet nicht."
+    },
     "resend": "Erneut senden",
     "qr": "QR-Code",
     "qrDownload": "QR-Code laden",
