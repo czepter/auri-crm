@@ -45,9 +45,10 @@ foreach ($lines as $i => $line) {
         continue;
     }
 
-    // A keyed SERVICE_FQDN_<NAME>_<PORT> is what registers this service's own
-    // domain with the proxy, and it is what makes a later reference safe.
-    if (preg_match('/^\s+SERVICE_FQDN_[A-Z0-9]+_\d+:\s*$/', $line)) {
+    // A keyed SERVICE_FQDN_<NAME>_<PORT> or SERVICE_URL_<NAME>_<PORT> is what
+    // registers this service's own domain with the proxy, and it is what makes
+    // a later reference safe.
+    if (preg_match('/^\s+SERVICE_(FQDN|URL)_[A-Z0-9]+_\d+:\s*$/', $line)) {
         $declaredOwnFqdn[$service] = true;
 
         continue;
