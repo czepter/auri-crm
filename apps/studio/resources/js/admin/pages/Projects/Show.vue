@@ -153,6 +153,12 @@ function euro(minor: string | number | null) {
 
 const phaseItems = computed(() => props.stages.filter((option) => option.value !== props.stage));
 
+const planFromQuote = useForm<{ paymentPlan?: never }>({});
+
+function createPlan() {
+    planFromQuote.post(`${base.value}/zahlungsplan/aus-angebot`, { preserveScroll: true });
+}
+
 function issueRate(id: string) {
     router.post(`/raten/${id}/rechnung`, {}, { preserveScroll: true });
 }
@@ -526,6 +532,13 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             </Button>
                             <span v-else />
                         </div>
+                    </Panel>
+
+                    <Panel v-else-if="header.canCreatePaymentPlan" :title="$t('dashboard.payments')">
+                        <Button variant="secondary" type="button" :disabled="planFromQuote.processing" @click="createPlan">
+                            {{ $t("payments.create") }}
+                        </Button>
+                        <p v-if="planFromQuote.errors.paymentPlan" class="mt-2 mb-0 text-small text-destructive">{{ planFromQuote.errors.paymentPlan }}</p>
                     </Panel>
 
                 </div>

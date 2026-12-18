@@ -419,6 +419,7 @@ const permissions = {
     canManageContracts: true,
     canGenerateContract: false,
     canManagePaymentPlan: true,
+    canCreatePaymentPlan: false,
     primaryShootCancelled: false,
     canManageForms: true,
 }
