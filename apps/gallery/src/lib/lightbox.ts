@@ -98,7 +98,11 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
 
   /** The same mark, on the wall — a guest should see what they picked without opening each one. */
   const renderTileHearts = (): void => {
-    tileHearts.forEach((button, i) => button.classList.toggle('on', favorited.has(assets[i].key)))
+    tileHearts.forEach((button, i) => {
+      const on = favorited.has(assets[i].key)
+      button.classList.toggle('on', on)
+      button.setAttribute('aria-pressed', String(on))
+    })
   }
 
   const flip = (i: number): void => {

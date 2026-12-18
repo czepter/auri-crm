@@ -44,4 +44,9 @@ describe('formatBytes', () => {
     expect(formatBytes(1.5 * 1024 ** 3)).toBe('1,5 GB')
     expect(formatBytes(300 * 1024 ** 2)).toBe('300 MB')
   })
+
+  it('does not round a few kilobytes up to a megabyte', () => {
+    expect(formatBytes(8.6 * 1024)).toBe('9 KB')
+    expect(formatBytes(1024 ** 2)).toBe('1 MB')
+  })
 })

@@ -36,6 +36,7 @@ const guestCookie = guestCookieName(ref)
 // Zwei Cookies: der Pass bleibt undurchsichtig und signiert, der Name steht
 // daneben, damit die Fußzeile ihn ohne Rückfrage zeigen kann.
 const guestNameCookie = `${guestCookie}_wer`
+const guestMailCookie = `${guestCookie}_mail`
 
 // R40: pre-release's own shape — title and public_id, nothing a picture,
 // a count or a cover could answer, because GalleryReadController never
@@ -93,6 +94,7 @@ let signupStatus: PrereleaseSignupResult | null = null
 // Markierung ohne Absender wäre auf dem nächsten Gerät verloren.
 let guestPass = Astro.cookies.get(guestCookie)?.value ?? null
 let guestName = Astro.cookies.get(guestNameCookie)?.value ?? null
+let guestEmail = Astro.cookies.get(guestMailCookie)?.value ?? null
 // Die Adresse, an die gerade ein Code ging: sie füllt das Codeformular und
 // später das Adressfeld vor.
 let pendingEmail: string | null = null
@@ -105,7 +107,7 @@ let downloadResult: DownloadLinkResult | null = null
 let downloadEmail = ''
 let downloadSize = ''
 
-function rememberGuest(identity: { name: string; pass: string }) {
+function rememberGuest(identity: { name: string; email: string; pass: string }) {
   const options = {
     path: basePath,
     httpOnly: true,
@@ -116,8 +118,10 @@ function rememberGuest(identity: { name: string; pass: string }) {
 
   guestPass = identity.pass
   guestName = identity.name
+  guestEmail = identity.email
   Astro.cookies.set(guestCookie, identity.pass, options)
   Astro.cookies.set(guestNameCookie, identity.name, options)
+  Astro.cookies.set(guestMailCookie, identity.email, options)
 }
 
 // R44: this render's own timestamp, carried as a hidden field on the
@@ -164,6 +168,8 @@ if (Astro.request.method === 'POST') {
       codeWrong = true
     } else {
       rememberGuest(identity)
+
+      return Astro.redirect(`${basePath}${Astro.url.search}`, 303)
     }
   } else if (intent === 'herunterladen') {
     downloadEmail = String(form.get('download_email') ?? '')
@@ -182,8 +188,10 @@ if (Astro.request.method === 'POST') {
     // der Nächste am geteilten Rechner die Markierungen von vorher.
     Astro.cookies.delete(guestCookie, { path: basePath })
     Astro.cookies.delete(guestNameCookie, { path: basePath })
+    Astro.cookies.delete(guestMailCookie, { path: basePath })
     guestPass = null
     guestName = null
+    guestEmail = null
   } else if (form.has('email')) {
     const submittedAt = Number(form.get('rendered_at') ?? NaN)
     const elapsed = Number.isFinite(submittedAt) ? Math.floor((Date.now() - submittedAt) / 1000) : null
@@ -210,6 +218,9 @@ if (Astro.request.method === 'POST') {
         secure: import.meta.env.PROD,
         maxAge: PASS_MAX_AGE_SECONDS,
       })
+
+      // Post, redirect, get: a reload must not ask to send the password again.
+      return Astro.redirect(`${basePath}${Astro.url.search}`, 303)
     }
   }
 }
@@ -470,7 +481,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   // R31: no GalleryVersion means no AssetFavoriteController
                   // to toggle against — the draft grid is view-only.
                   !gallery.draft && can.favorites && guestPass !== null && (
-                    <button class="fav" type="button" data-fav aria-label="Favorit">
+                    <button class="fav" type="button" data-fav aria-label={`Bild ${i + 1} von ${assets.length} als Favorit markieren`} aria-pressed="false">
                       <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
                     </button>
                   )
@@ -668,7 +679,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                       {gallery.downloadSizes.length === 1 && <input type="hidden" name="size" value={gallery.downloadSizes[0]} />}
                       <div class="field">
                         <label for="herunterladen-email">E-Mail</label>
-                        <input id="herunterladen-email" type="email" name="download_email" autocomplete="email" value={downloadEmail} required />
+                        <input id="herunterladen-email" type="email" name="download_email" autocomplete="email" value={downloadEmail || guestEmail || ''} required />
                       </div>
                       {gallery.downloadPin && (
                         <div class="field">
