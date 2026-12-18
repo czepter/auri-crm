@@ -13,7 +13,7 @@ Unterschiede zu Prod, sonst ist die Datei identisch:
 | Studio-Image | `ghcr.io/.../studio:${VERSION}` | gebaut von `admin` (`docker/app/Dockerfile`, Stage `app`), Tag `auri-studio-preview:${SOURCE_COMMIT}` |
 | Übrige Studio-Services | dasselbe GHCR-Image | dasselbe lokale Tag, `pull_policy: never`, kein eigener Build |
 | Gallery | `ghcr.io/.../gallery:${VERSION}` | gebaut aus `docker/gallery/Dockerfile`, Stage `gallery` |
-| Mail | `MAIL_URL` | Default `smtp://mailpit:1025`, Mailpit als eigener Service mit Domain |
+| Mail | `MAIL_URL` | Default `smtp://mailpit:1025`, Mailpit als eigener Service mit Domain und Login |
 | IMAP-Abruf | `MAIL_INBOUND_IMAP_*` | entfernt; `mail:poll-inbound` meldet dann „nichts zu tun“ |
 | Sentry | `STUDIO_SENTRY_DSN`, `GALLERY_SENTRY_DSN` | Default leer, das SDK bleibt inaktiv |
 | Key-Value-Store | `redis:8-alpine` | `valkey/valkey:9-alpine`, siehe unten |
@@ -48,6 +48,10 @@ Optional: `MAIL_URL` (nur um Mailpit zu ersetzen), `MAIL_FROM_NAME`,
 `MAIL_INBOUND_SIGNING_SECRET`, `MAIL_INBOUND_MAX_BYTES`, `RELEASE_LOG_URL`,
 `POSTGRES_DB`, `AWS_BUCKET`. Die beiden Sentry-DSNs bleiben leer, damit
 Fehler aus Previews nicht in den Prod-Projekten landen.
+
+Login für die Mailpit-Oberfläche: Benutzer und Passwort stehen in Coolify
+als `SERVICE_USER_MAILPIT` und `SERVICE_PASSWORD_MAILPIT`. SMTP auf Port
+1025 bleibt ohne Login, die App verschickt ohne Zugangsdaten.
 
 `SOURCE_COMMIT` liefert Coolify. Fehlt es, heißen die Images `...:local`
 und `APP_VERSION` ist `preview-local`.
@@ -104,8 +108,9 @@ entfernt.
   lokalen Tags scheitert. Compose selbst baut vor dem Start und überspringt
   `pull_policy: never`.
 - Ob beim Schließen eines PRs auch die Volumes des Previews gelöscht werden.
-- Mailpit hat eine öffentliche Domain ohne Login. Wer die URL kennt, liest
-  die Preview-Mails.
+- Ob Coolifys `SERVICE_PASSWORD_MAILPIT` nie Leerzeichen enthält.
+  `MP_UI_AUTH` trennt Einträge an Leerzeichen und verweigert sonst den
+  Start.
 - Ein Build mit beiden Images auf dem Server ist nicht gemessen; RAM und
   Dauer auf dem VPS sind offen.
 - Valkey warnt beim Start, wenn `vm.overcommit_memory` auf dem Host nicht 1

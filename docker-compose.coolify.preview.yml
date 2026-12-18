@@ -368,8 +368,13 @@ services:
   mailpit:
     image: axllent/mailpit
     restart: unless-stopped
+    # MP_UI_AUTH braucht "user:passwort" in einem Wert, Coolify erzeugt
+    # SERVICE_* aber nur als ganzen Wert; deshalb erst im Container verbunden.
+    entrypoint: ["sh", "-c", "MP_UI_AUTH=\"$$MAILPIT_USER:$$MAILPIT_PASSWORD\" exec /mailpit"]
     environment:
       SERVICE_FQDN_MAILPIT_8025:
+      MAILPIT_USER: ${SERVICE_USER_MAILPIT}
+      MAILPIT_PASSWORD: ${SERVICE_PASSWORD_MAILPIT}
 
 volumes:
   pgdata:
