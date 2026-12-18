@@ -32,18 +32,27 @@ class ClientAccessLink extends Notification implements IgnoresClientMailSwitch, 
 
     public function toMail(object $notifiable): MailMessage
     {
-        $du = StudioSettings::current()->clientAddress() === 'du';
+        $settings = StudioSettings::current();
+        $formal = $settings->clientAddress() === 'sie';
+        $studio = $settings->display_name ?? config('app.name');
 
         $message = (new MailMessage)
-            ->subject($du ? 'Dein Zugang zum Kundenbereich' : 'Ihr Zugang zum Kundenbereich')
+            ->subject($formal ? 'Ihr Zugang zum Kundenbereich' : 'Euer Zugang zum Kundenbereich')
             ->greeting("Hallo {$this->contact->name},")
+            ->line($formal
+                ? "Mit diesem Link melden Sie sich im Kundenbereich von {$studio} an."
+                : "Mit diesem Link meldet ihr euch im Kundenbereich von {$studio} an.")
             ->action('Kundenbereich öffnen', $this->url)
             // Said plainly, because a link that stops working without warning
             // reads as a broken system rather than as a deliberate one.
             ->line('Der Link gilt '.ClientAccess::VALID_FOR_MINUTES.' Minuten und funktioniert einmal.')
-            ->line($du
-                ? 'Wenn du das nicht angefordert hast, kannst du diese E-Mail ignorieren.'
-                : 'Wenn Sie das nicht angefordert haben, können Sie diese E-Mail ignorieren.');
+            ->line($formal
+                ? 'Wenn Sie das nicht angefordert haben, können Sie diese E-Mail ignorieren.'
+                : 'Wenn ihr das nicht angefordert habt, könnt ihr diese E-Mail ignorieren.');
+
+        // The portal always says ihr/euch to an informal studio's clients,
+        // whatever the contact count clientAddress() splits on.
+        $message->viewData['address'] = $formal ? 'sie' : 'ihr';
 
         // T-06: from/reply-to/BCC and the signature+legal footer, resolved
         // per tenant at send time rather than from MAIL_FROM_ADDRESS.
