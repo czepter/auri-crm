@@ -3,6 +3,10 @@
 # dem Server gebaut statt aus GHCR gezogen, Mail geht an Mailpit, kein
 # IMAP-Abruf, Sentry-DSNs leer, Valkey statt Redis. Nur admin baut das Studio-Image; die anderen
 # Studio-Services nutzen dasselbe Tag und dürfen es nie pullen.
+#
+# MAIL_URL steht fest auf smtp://mailpit:1025 und ist keine Coolify-Variable:
+# Ein Preview oder eine Demo enthält echte Kundenadressen, und kein Wert aus
+# der Coolify-Oberfläche darf ihre Mails an einen externen SMTP leiten.
 
 services:
   # Reihenfolge mit Absicht: Coolify vergibt eine Domain beim ersten Verweis
@@ -71,7 +75,7 @@ services:
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
       MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
       ADMIN_URL: ${SERVICE_FQDN_ADMIN}
-      MAIL_URL: ${MAIL_URL:-smtp://mailpit:1025}
+      MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
       MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS}
@@ -151,7 +155,7 @@ services:
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
-      MAIL_URL: ${MAIL_URL:-smtp://mailpit:1025}
+      MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
       MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS}
@@ -201,7 +205,7 @@ services:
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
       API_URL: ${SERVICE_FQDN_API}
-      MAIL_URL: ${MAIL_URL:-smtp://mailpit:1025}
+      MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
       MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS}
@@ -255,7 +259,7 @@ services:
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
       MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
-      MAIL_URL: ${MAIL_URL:-smtp://mailpit:1025}
+      MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
       MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS}
@@ -300,7 +304,7 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
-      MAIL_URL: ${MAIL_URL:-smtp://mailpit:1025}
+      MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
       MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS}
