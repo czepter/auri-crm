@@ -3,11 +3,15 @@
 namespace App\Gallery\Http\Controllers;
 
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryGuest;
+use App\Gallery\Models\GalleryVersion;
+use App\Gallery\Support\GalleryAccessSession;
 use App\Gallery\Support\GalleryDownloadGate;
 use App\Gallery\Support\GallerySecretGate;
 use App\Gallery\Support\GalleryVisitor;
 use App\Gallery\Support\IdentifiesGalleryGuest;
 use App\Http\Controllers\Controller;
+use App\Media\Actions\RecordDownloadEvent;
 use App\Media\Enums\AssetStatus;
 use App\Media\Enums\ZipBuildSize;
 use App\Media\Models\Asset;
@@ -56,8 +60,21 @@ class GalleryImageDownloadController extends Controller
             ->where('status', AssetStatus::Ready)
             ->firstOrFail();
 
+        app(RecordDownloadEvent::class)->image($version, $asset->key, $this->requester($request, $gallery, $version), $request->ip());
+
         $name = $asset->filename ?: (Str::slug((string) $gallery->title, '-', 'de') ?: 'galerie').'.'.pathinfo($asset->key, PATHINFO_EXTENSION);
 
         return Storage::disk('s3')->download($asset->key, $name);
+    }
+
+    private function requester(Request $request, Gallery $gallery, GalleryVersion $version): string
+    {
+        if ($request->routeIs('api.*')) {
+            return $this->guest($request, $version)?->identifier ?? 'anonym';
+        }
+
+        $email = app(GalleryAccessSession::class)->verifiedEmail($gallery) ?? app(GalleryVisitor::class)->client($gallery)?->email;
+
+        return $email === null ? $request->session()->getId() : GalleryGuest::identifierFor($gallery, $email);
     }
 }

@@ -2,7 +2,9 @@
 
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
+use App\Gallery\Support\GalleryActivity;
 use App\Media\Models\Asset;
+use App\Media\Models\DownloadEvent;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -34,6 +36,21 @@ it('hands out one original under its own file name', function () {
 
     expect($response->headers->get('Content-Disposition'))->toContain('IMG_0001.jpg')
         ->and($response->streamedContent())->toBe('bytes');
+});
+
+it('records the download with the confirmed guest and the file name', function () {
+    $gallery = galleryWithOriginal();
+    [$guest, $pass] = confirmedGuest($gallery);
+
+    downloadImage($gallery, ['guest_pass' => $pass])->assertOk();
+
+    $event = DownloadEvent::sole();
+    expect($event->zip_build_id)->toBeNull()
+        ->and($event->asset_key)->toBe('galleries/t/a/original.jpg')
+        ->and($event->requester_identifier)->toBe($guest->identifier);
+
+    $shown = collect(app(GalleryActivity::class)($gallery, $gallery->currentVersion)['events'])->firstWhere('type', 'download');
+    expect($shown['what'])->toBe('Gast Gästin · IMG_0001.jpg')->and($shown['size'])->toBe('original');
 });
 
 it('refuses when the gallery gives no downloads', function () {
