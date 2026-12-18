@@ -29,14 +29,14 @@ it('writes the magic link formally by default', function () {
         ->and($message->outroLines)->toContain('Wenn Sie das nicht angefordert haben, können Sie diese E-Mail ignorieren.');
 });
 
-it('writes the magic link with du under the informal register', function () {
+it('writes the magic link with ihr under the informal register, as the portal does', function () {
     useRegister('informal');
     $contact = Contact::factory()->create();
 
     $message = (new ClientAccessLink($contact, 'https://example.test/zugang'))->toMail($contact);
 
-    expect($message->subject)->toBe('Dein Zugang zum Kundenbereich')
-        ->and($message->outroLines)->toContain('Wenn du das nicht angefordert hast, kannst du diese E-Mail ignorieren.');
+    expect($message->subject)->toBe('Euer Zugang zum Kundenbereich')
+        ->and($message->outroLines)->toContain('Wenn ihr das nicht angefordert habt, könnt ihr diese E-Mail ignorieren.');
 });
 
 it('addresses a couple as ihr under the informal register', function () {

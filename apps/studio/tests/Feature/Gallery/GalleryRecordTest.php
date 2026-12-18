@@ -202,6 +202,10 @@ it('shows the two secrets in clear and sets them where they are read', function 
         // Rotating turns out every guest already inside — the version bump is
         // the whole reason the setter exists.
         ->and($gallery->fresh()->view_password_version)->toBeGreaterThan(1);
+
+    test()->patch("/galerien/{$gallery->public_id}", ['download_pin' => 'testcode'])->assertRedirect();
+
+    expect($gallery->fresh()->download_pin)->toBe('testcode');
 });
 
 it('keeps the look on the gallery, and leaves it null until somebody chooses', function () {

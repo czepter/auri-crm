@@ -2,10 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { router, useForm, usePage } from '@inertiajs/vue3'
+import GalleryGates from '@/portal/components/GalleryGates.vue'
+import type { VisitOptions } from '@inertiajs/core'
 import GalleryIntro from '@/portal/components/GalleryIntro.vue'
 import GalleryLightbox from '@/portal/components/GalleryLightbox.vue'
 import PortalBack from '@/portal/components/PortalBack.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
+import PortalImage from '@/portal/components/PortalImage.vue'
 import { dayDate, daysUntil } from '@/portal/lib/dates'
 import { formatEuros } from '@/lib/money'
 import { introPending, introRows, markIntroSeen } from '@/portal/lib/galleryIntro'
@@ -63,12 +66,12 @@ const props = defineProps<{
   hiddenAssets: Asset[]
   // Everything below is null for a guest. They keep the heart, which is the
   // same thing as an unnamed list; they have no link of their own to share
-  // and no gates to rotate.
+  // and no gates to read.
   lists: List[] | null
   // A guest's own hearts, so the filter bar can count them before the
   // lightbox ever opens. Null for a client, whose hearts are a list.
   favorited: string[] | null
-  gates: { viewPassword: boolean; downloadPin: boolean; emailVerification: boolean } | null
+  gates: { viewPassword: string | null; downloadPin: string | null; emailVerification: boolean } | null
   guests: { views: number; marks: number; comments: number } | null
 }>()
 
@@ -239,10 +242,6 @@ function markLoaded(key: string) {
   loaded.value = new Set(loaded.value).add(key)
 }
 
-function cachedImg(key: string, el: unknown) {
-  if (el instanceof HTMLImageElement && el.complete && el.naturalWidth) markLoaded(key)
-}
-
 const downloading = ref(false)
 
 function resetDownload() {
@@ -256,32 +255,9 @@ function openList(list: List, key: string) {
 
 // ---- the couple's own half ----
 
-const openGate = ref<string | null>(null)
-const gateForm = useForm({ secret: '' })
 const listForm = useForm({ name: '' })
 
-// A freshly set secret, echoed back once in the response to the request that
-// set it, so the couple can copy what they just chose without a second read.
-const freshSecret = computed(() => usePage().props.flash?.secret as string | undefined)
-
-const GATES = [
-  { key: 'ansicht', label: 'gallery.gateView', on: 'viewPassword' },
-  { key: 'download', label: 'gallery.gateDownload', on: 'downloadPin' },
-] as const
-
-function rotate(gate: string) {
-  gateForm.post(`${actions.value}/tore/${gate}`, {
-    preserveScroll: true,
-    onSuccess: () => {
-      gateForm.reset()
-      openGate.value = null
-    },
-  })
-}
-
-function clearGate(gate: string) {
-  router.post(`${actions.value}/tore/${gate}`, { secret: null }, { preserveScroll: true })
-}
+const messaging = computed(() => (usePage().props.portalNav as { messaging: boolean } | null | undefined)?.messaging === true)
 
 function addList() {
   listForm.post(`${actions.value}/listen`, { preserveScroll: true, onSuccess: () => listForm.reset() })
@@ -303,11 +279,11 @@ function onList(list: List, key: string) {
   return list.keys.includes(key)
 }
 
-function toggle(list: Pick<List, 'id'>, key: string, onFinish?: () => void) {
+function toggle(list: Pick<List, 'id'>, key: string, options: VisitOptions = {}) {
   router.post(
     `${actions.value}/listen/${list.id}/bild`,
     { key },
-    { preserveScroll: true, preserveState: false, onFinish },
+    { preserveScroll: true, preserveState: false, ...options },
   )
 }
 
@@ -385,6 +361,15 @@ const syncHeart = favoriteSync(async (key) => {
   }
 })
 
+const heartNote = ref<string | null>(null)
+let heartNoteTimer: ReturnType<typeof setTimeout> | undefined
+
+function noteHeart(text: string) {
+  heartNote.value = text
+  clearTimeout(heartNoteTimer)
+  heartNoteTimer = setTimeout(() => (heartNote.value = null), 2000)
+}
+
 async function heart(key: string) {
   const server = isHeart(key)
   const want = !server
@@ -396,10 +381,17 @@ async function heart(key: string) {
 
   if (props.lists) {
     pending.value = new Map(pending.value).set(key, want)
-    toggle({ id: 'herz' }, key, () => {
-      const next = new Map(pending.value)
-      next.delete(key)
-      pending.value = next
+    let saved = false
+    toggle({ id: 'herz' }, key, {
+      // The heart's note has to outlive the visit: a remount would drop it.
+      preserveState: true,
+      onSuccess: () => (saved = true),
+      onFinish: () => {
+        const next = new Map(pending.value)
+        next.delete(key)
+        pending.value = next
+        noteHeart(saved ? t(want ? 'gallery.favoriteSaved' : 'gallery.favoriteRemoved') : t('gallery.favoriteFailed'))
+      },
     })
 
     return
@@ -409,7 +401,8 @@ async function heart(key: string) {
 
   const settled = await syncHeart(key, want, server)
 
-  if (settled !== null) setHeart(key, settled)
+  setHeart(key, settled ?? server)
+  noteHeart(settled === null ? t('gallery.favoriteFailed') : t(settled ? 'gallery.favoriteSaved' : 'gallery.favoriteRemoved'))
 }
 
 /* gallery.css, inlined where the same shape recurs on this screen. The sheet
@@ -639,30 +632,28 @@ const COVER_INPUT = [
             </label>
           </span>
 
-          <picture>
-            <source type="image/avif" :srcset="srcSet(asset.src, 'avif', GRID_WIDTHS)" :sizes="SIZES" />
-            <source type="image/webp" :srcset="srcSet(asset.src, 'webp', GRID_WIDTHS)" :sizes="SIZES" />
-            <img
-              :src="`${asset.src}?w=800&fmt=jpeg`"
-              :srcset="srcSet(asset.src, 'jpeg', GRID_WIDTHS)"
-              :sizes="SIZES"
-              :width="asset.width ?? undefined"
-              :height="asset.height ?? undefined"
-              alt=""
-              loading="lazy"
-              class="tile-img opacity-0 group-data-[loaded=true]:opacity-100"
-              :ref="(el: unknown) => cachedImg(asset.key, el)"
-              @load="markLoaded(asset.key)"
-              @error="markLoaded(asset.key)"
-            />
-          </picture>
+          <PortalImage
+            :src="`${asset.src}?w=800&fmt=jpeg`"
+            :srcset="srcSet(asset.src, 'jpeg', GRID_WIDTHS)"
+            :sizes="SIZES"
+            :sources="[
+              { type: 'image/avif', srcset: srcSet(asset.src, 'avif', GRID_WIDTHS) },
+              { type: 'image/webp', srcset: srcSet(asset.src, 'webp', GRID_WIDTHS) },
+            ]"
+            :width="asset.width ?? undefined"
+            :height="asset.height ?? undefined"
+            loading="lazy"
+            class="tile-img opacity-0 group-data-[loaded=true]:opacity-100"
+            @load="markLoaded(asset.key)"
+            @error="markLoaded(asset.key)"
+          />
         </span>
       </TransitionGroup>
 
       <!-- Unlocked over a gallery nobody has published yet: a real state,
            and the studio's link is already out there, so it says so. -->
       <p v-if="!shown.length" class="text-small  font-normal text-muted-foreground mt-2 px-8 py-12">
-        {{ locked ? $t('gallery.locked') : assets?.length ? $t('gallery.listEmpty') : $t('gallery.notPublished') }}
+        {{ locked ? $t('gallery.locked') : assets?.length ? $t('gallery.listEmpty') : $t('gallery.imagesPending') }}
       </p>
 
       <GalleryLightbox
@@ -737,51 +728,7 @@ const COVER_INPUT = [
             <CopyButton :value="gallery.url" variant="ghost" />
           </div>
 
-          <!-- What can be done about a link that travelled too far is to
-               rotate it, which also turns out every guest already inside.
-               The value itself is on the studio's screen (C-17, #253); one
-               the couple set themselves is one they already have. -->
-          <div
-            v-for="gate in GATES"
-            :key="gate.key"
-            class="flex items-center gap-4 border-b border-border py-4 [&_b]:text-small [&_b]: [&_b]:font-semibold [&_b]:text-foreground [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:text-small [&_button]: [&_button]:font-normal [&_button]:whitespace-nowrap [&_button]:text-muted-foreground [&_button:hover]:text-foreground"
-          >
-            <div class="flex-1">
-              <b>{{ $t(gate.label) }}</b>
-              <div class="text-small  font-normal text-muted-foreground mt-1">
-                {{ gates?.[gate.on] ? $t('gallery.gateOn') : $t('gallery.gateOff') }}
-              </div>
-            </div>
-            <button type="button" @click="openGate = openGate === gate.key ? null : gate.key">
-              {{ gates?.[gate.on] ? $t('gallery.gateRotate') : $t('gallery.gateSet') }}
-            </button>
-            <HoldToConfirm
-              v-if="gates?.[gate.on]"
-              variant="ghost"
-              class="hover:text-destructive!"
-              @confirm="clearGate(gate.key)"
-            >
-              {{ $t('gallery.gateClear') }}
-            </HoldToConfirm>
-          </div>
-
-          <form v-if="openGate" @submit.prevent="rotate(openGate)">
-            <Label class="mt-8 block text-left" :class="INPUT">
-              <span class="mb-2 block text-small  font-semibold  uppercase text-faint">{{ $t('gallery.gateNewValue') }}</span>
-              <Input v-model="gateForm.secret" type="text" autocomplete="off" />
-            </Label>
-            <p
-              v-if="gateForm.errors.secret"
-              class="mt-4 rounded-md border border-[#40251A] bg-late-bg px-4 py-3 text-left text-small  font-normal text-[#E7B190]"
-            >
-              {{ gateForm.errors.secret }}
-            </p>
-            <Button class="ml-0 w-full justify-center" type="submit" :disabled="gateForm.processing">
-              {{ $t('common.save') }}
-            </Button>
-          </form>
-
-          <p v-if="freshSecret" class="text-small  font-normal text-muted-foreground mt-2"><b>{{ freshSecret }}</b> — {{ $t('gallery.secretOnce') }}</p>
+          <GalleryGates v-if="gates" :gates="gates" :messaging="messaging" />
 
           <p v-if="guests" class="mt-4 text-small  tabular-nums text-muted-foreground">
             {{ $t('gallery.guestsLine', { views: $t('gallery.views', guests.views), marks: $t('gallery.marks', guests.marks), comments: $t('gallery.comments', guests.comments) }) }}
@@ -795,6 +742,14 @@ const COVER_INPUT = [
         <span>{{ studioName }}</span>
         <a href="/impressum">{{ $t('portal.footerImpressum') }}</a>
       </footer>
+
+      <p
+        v-if="heartNote"
+        role="status"
+        class="fixed bottom-8 left-1/2 z-20 -translate-x-1/2 rounded-full bg-[rgba(12,10,9,.72)] px-4 py-2 text-small font-semibold text-white"
+      >
+        {{ heartNote }}
+      </p>
     </template>
   </div>
 </template>

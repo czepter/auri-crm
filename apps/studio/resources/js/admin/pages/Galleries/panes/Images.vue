@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { useElementSize, useMediaQuery, useVirtualList } from '@vueuse/core'
 import { Upload } from 'lucide-vue-next'
 import { applyClick, uploadTarget, type SelectionState } from '@/admin/lib/gallerySelection'
-import { checkDuplicates, uploadFile } from '@/admin/lib/multipartUpload'
+import { checkDuplicates, StorageUnavailableError, uploadFile } from '@/admin/lib/multipartUpload'
 import AssetLightbox from '@/admin/components/gallery/AssetLightbox.vue'
 import DropZone from '@/admin/components/gallery/DropZone.vue'
 import DuplicateDialog from '@/admin/components/gallery/DuplicateDialog.vue'
@@ -257,8 +257,9 @@ async function run(files: File[], replacements: Map<string, string>) {
       if (result.gallerySetId !== targetSetId) {
         row.redirectedTo = setNames.value.get(result.gallerySetId) ?? result.gallerySetId
       }
-    } catch {
+    } catch (error) {
       row.status = 'error'
+      row.error = error instanceof StorageUnavailableError ? error.message : undefined
     }
   }
 }

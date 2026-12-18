@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { toPayload, toRow } from './formFields'
+import { describe, expect, it, vi } from 'vitest'
+import { perKey, toPayload, toRow } from './formFields'
 
 const field = (row: Partial<App.Crm.Data.FormInstanceFieldData>): App.Crm.Data.FormInstanceFieldData => ({
   id: 'f',
@@ -44,5 +44,15 @@ describe('formFields', () => {
 
   it('carries the field id through the editor row', () => {
     expect(toPayload(toRow(field({ id: 'abc' }))).id).toBe('abc')
+  })
+})
+
+describe('perKey', () => {
+  it('builds a value for a key first seen after setup, once', () => {
+    const make = vi.fn((key: string) => ({ key }))
+    const get = perKey(make)
+
+    expect(get('late')).toBe(get('late'))
+    expect(make).toHaveBeenCalledTimes(1)
   })
 })

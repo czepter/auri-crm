@@ -97,7 +97,7 @@ class GalleryPasswordController extends Controller
             // extra steps — the routes already refuse it (gallery.feature:),
             // this is so the screen never draws it.
             'offers' => [
-                'downloads' => GalleryDownloadGate::allows($gallery),
+                'downloads' => GalleryDownloadGate::allows($gallery) && $visible->isNotEmpty(),
                 'lists' => $gallery->allows('favorites', $isClient),
                 'comments' => $gallery->allows('comments', $isClient),
                 'hide' => $gallery->allows('hide', $isClient),
@@ -130,10 +130,11 @@ class GalleryPasswordController extends Controller
                 ->all(),
             // Everything below belongs to the couple alone. Absent for a
             // guest rather than rendered empty: a guest has no link of their
-            // own to share and no gates to rotate.
+            // own to share. The gate values are shown, never changed here
+            // (AURIC-60).
             'gates' => $isClient ? [
-                'viewPassword' => $gallery->requiresViewPassword(),
-                'downloadPin' => $gallery->requiresDownloadPin(),
+                'viewPassword' => $gallery->view_password,
+                'downloadPin' => $gallery->download_pin,
                 'emailVerification' => $gallery->requiresVerifiedEmail(),
             ] : null,
             'guests' => $isClient && $version !== null ? [

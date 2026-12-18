@@ -9,6 +9,8 @@ return [
     // Zeigt auf den Abschnitt, in dem die Quelle hinterlegt wird.
     'widerrufMissing' => 'Widerrufsbelehrung fehlt — unter Einstellungen · Impressum & AGB hinterlegen',
 
+    'clientMailOff' => 'E-Mails an Kunden sind ausgeschaltet.',
+
     // Hochgeladene Angebote.
     'importNumberExists' => 'Das Angebot :number gibt es schon.',
     'importQuickTitle' => 'Angebot :number',

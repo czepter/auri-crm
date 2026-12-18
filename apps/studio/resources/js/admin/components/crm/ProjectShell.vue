@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUpdate, onMounted, ref, useSlots, useTemplateRef } from 'vue'
+import { useResizeObserver, useScroll } from '@vueuse/core'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import Page from '@/ui/page/Page.vue'
 import ProjectQueue from '@/admin/components/crm/ProjectQueue.vue'
@@ -36,6 +37,15 @@ onMounted(() => document.fonts.ready.then(() => tabNav.value?.querySelector('[ar
 
 // An inquiry has no tab of its own for shoots, tasks or notes; they sit under Übersicht.
 const lit = computed(() => (props.header.tabs.some((tab) => tab.key === props.active) ? props.active : 'overview'))
+
+// A tab cut off at either edge fades out there, so the row reads as scrollable.
+const { arrivedState: tabEdge, measure: measureTabs } = useScroll(tabNav)
+useResizeObserver(tabNav, () => measureTabs())
+const tabMask = computed(() => {
+  const edge = (arrived: boolean) => (arrived ? '#000' : 'transparent')
+
+  return `linear-gradient(to right, ${edge(tabEdge.left)}, #000 24px, #000 calc(100% - 24px), ${edge(tabEdge.right)})`
+})
 
 const { rect: tabRect, animate: tabAnimate } = useSlidingIndicator(tabNav, () => lit.value, { selector: '[aria-current]', key: 'project-tabs' })
 
@@ -189,7 +199,7 @@ usePageCommands(() => {
         <!-- The track scrolls once the tabs outgrow the column; a local
              background paints its whole scroll width, not only what shows. -->
         <div class="mt-4 max-[640px]:sticky max-[640px]:top-0 max-[640px]:z-[5] max-[640px]:-mx-4 max-[640px]:mt-2 max-[640px]:bg-background max-[640px]:px-4 max-[640px]:py-2">
-        <nav ref="tabNav" class="relative flex max-w-full overflow-x-auto text-small font-semibold border-b border-rule [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] max-[640px]:after:w-6 max-[640px]:after:flex-none max-[640px]:after:content-['']">
+        <nav ref="tabNav" :style="{ maskImage: tabMask }" class="relative flex max-w-full overflow-x-auto text-small font-semibold border-b border-rule [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[640px]:after:w-6 max-[640px]:after:flex-none max-[640px]:after:content-['']">
           <SlidingIndicator
             :rect="tabRect"
             :animate="tabAnimate"

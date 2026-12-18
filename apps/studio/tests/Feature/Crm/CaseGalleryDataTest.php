@@ -4,6 +4,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Shoot;
 use App\Crm\Screens\CaseGalleryData;
 use App\Gallery\Models\Gallery;
+use App\Media\Models\Asset;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -24,6 +25,7 @@ it('reads a draft gallery as not published and not in the portal', function () {
 
 it('reads a published gallery as in the portal, and a withdrawn one as out of it', function () {
     $gallery = Gallery::factory()->create();
+    Asset::factory()->create(['gallery_id' => $gallery->id, 'gallery_set_id' => $gallery->sets()->first()->id]);
     $gallery->publish();
 
     expect(CaseGalleryData::fromModel($gallery->fresh())->state)->toBe('published')

@@ -4,6 +4,7 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\Contact;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
+use App\Quotes\Actions\FollowUpQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteFollowUp;
@@ -67,4 +68,38 @@ it('zeigt das Nachfassen als nächsten Schritt und danach den Verlauf, neueste z
         ->assertRedirect();
 
     expect($kinds()->pluck('kind')->all())->toBe(['followUp', 'followedUp', 'sent', 'created']);
+});
+
+it('weist das Nachfassen eines angenommenen Angebots ab, auch im gebuchten Projekt', function () {
+    Notification::fake();
+
+    [$user, $project] = studioWithProject();
+    markBooked($project);
+    $contact = Contact::factory()->create(['email' => 'kunde@example.test']);
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Accepted, 'accepted_at' => now()]);
+
+    $this->actingAs($user, 'staff')->get("/angebote/{$quote->public_id}/nachfassen")->assertNotFound();
+    $this->actingAs($user, 'staff')
+        ->post("/angebote/{$quote->public_id}/nachfassen", ['subject' => 'Ihr Angebot', 'message' => 'Hallo'])
+        ->assertNotFound();
+
+    expect(fn () => app(FollowUpQuote::class)($quote, $user, 'Ihr Angebot', 'Hallo'))->toThrow(DomainException::class);
+    Notification::assertNothingSent();
+});
+
+it('fasst ein versendetes Angebot im gebuchten Projekt nach', function () {
+    Notification::fake();
+
+    [$user, $project] = studioWithProject();
+    markBooked($project);
+    $contact = Contact::factory()->create(['email' => 'kunde@example.test']);
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'sent_at' => now()->subDays(5)]);
+
+    $this->actingAs($user, 'staff')
+        ->post("/angebote/{$quote->public_id}/nachfassen", ['subject' => 'Ihr Angebot', 'message' => 'Hallo'])
+        ->assertRedirect();
+
+    Notification::assertSentTo($contact, QuoteFollowUp::class);
 });

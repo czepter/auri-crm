@@ -3,12 +3,14 @@
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GallerySet;
 use App\Media\Models\Asset;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 uses(RefreshDatabase::class);
 
@@ -42,7 +44,7 @@ it('gives the client their own half of the gallery screen', function () {
         ->viewData('page')['props'];
 
     expect($props['assets'])->toHaveCount(3)
-        ->and($props['gates']['viewPassword'])->toBeFalse()
+        ->and($props['gates']['viewPassword'])->toBeNull()
         ->and($props['guests'])->not->toBeNull()
         ->and($props['project'])->toBe(['id' => $gallery->case->public_id, 'name' => $gallery->case->name])
         ->and($props['portalNav'])->not->toBeNull();
@@ -152,54 +154,55 @@ it('leaves out a key the newest version dropped, without breaking the list', fun
     expect($props['lists'][0]['keys'])->toBe(['galleries/g/b.jpg']);
 });
 
-// Rotating is the only real answer to a link that travelled too far, and the
-// version bump is what turns out the guests who are already inside.
-it('rotates the view password and invalidates the guests already in', function () {
+// AURIC-60: the studio alone sets the gates. The portal shows them.
+it('shows the client both gate values, or null when unset', function () {
     [$gallery, $contact] = clientGallery();
+    $gallery->rotateViewPassword('testwert-ansicht');
 
-    $before = $gallery->view_password_version;
+    $gates = test()->actingAs($contact, 'portal')
+        ->get("/galerien/{$gallery->public_id}")
+        ->assertOk()
+        ->viewData('page')['props']['gates'];
 
-    test()->actingAs($contact, 'portal')
-        ->post("/galerien/{$gallery->public_id}/eure-auswahl/tore/ansicht", ['secret' => 'herbstlicht'])
-        ->assertRedirect()
-        ->assertSessionHas('secret', 'herbstlicht');
-
-    $fresh = $gallery->fresh();
-
-    expect($fresh->requiresViewPassword())->toBeTrue()
-        ->and($fresh->checkViewPassword('herbstlicht'))->toBeTrue()
-        ->and($fresh->view_password_version)->toBe($before + 1);
+    expect($gates['viewPassword'])->toBe('testwert-ansicht')
+        ->and($gates['downloadPin'])->toBeNull();
 });
 
-it('clears a gate when rotated with nothing', function () {
+it('has no portal route that changes a gate', function (string $gate) {
     [$gallery, $contact] = clientGallery();
-    $gallery->rotateViewPassword('herbstlicht');
+    $gallery->rotateViewPassword('testwert-ansicht');
+    $gallery->rotateDownloadPin('testwert-code');
+    $before = $gallery->fresh();
 
-    test()->actingAs($contact, 'portal')
-        ->post("/galerien/{$gallery->public_id}/eure-auswahl/tore/ansicht", ['secret' => null]);
+    foreach (['neu', null] as $secret) {
+        test()->actingAs($contact, 'portal')
+            ->post("/galerien/{$gallery->public_id}/eure-auswahl/tore/{$gate}", ['secret' => $secret])
+            ->assertMethodNotAllowed();
+    }
 
-    expect($gallery->fresh()->requiresViewPassword())->toBeFalse();
-});
+    $after = $gallery->fresh();
 
-// Readable exactly once, in the response to the request that set it — the
-// column carries the 'hashed' cast, so there is no second chance for anyone,
-// the studio included.
-it('shows a fresh secret once and never again', function () {
+    expect($after->view_password)->toBe('testwert-ansicht')
+        ->and($after->download_pin)->toBe('testwert-code')
+        ->and($after->view_password_version)->toBe($before->view_password_version)
+        ->and($after->download_pin_version)->toBe($before->download_pin_version);
+})->with(['ansicht', 'download', 'email']);
+
+it('refuses a gate change made while a contact is signed in', function (string $guard, string $method) {
     [$gallery, $contact] = clientGallery();
-    $url = "/galerien/{$gallery->public_id}/eure-auswahl";
+    $gallery->rotateViewPassword('testwert-ansicht');
+    $gallery->rotateDownloadPin('testwert-code');
 
-    test()->actingAs($contact, 'portal')->post("{$url}/tore/ansicht", ['secret' => 'herbstlicht']);
+    test()->actingAs($contact, $guard);
 
-    $screen = "/galerien/{$gallery->public_id}";
+    expect(fn () => $gallery->fresh()->{$method}($method === 'rotateEmailVerification' ? true : 'neu'))
+        ->toThrow(HttpException::class);
 
-    $first = test()->get($screen)->assertOk()->viewData('page')['props'];
-    expect($first['flash']['secret'])->toBe('herbstlicht');
-
-    $second = test()->get($screen)->assertOk()->viewData('page')['props'];
-
-    expect(json_encode($second))->not->toContain('herbstlicht')
-        ->and($second['gates']['viewPassword'])->toBeTrue();
-});
+    expect($gallery->fresh())
+        ->view_password->toBe('testwert-ansicht')
+        ->download_pin->toBe('testwert-code')
+        ->requires_verified_email->toBeFalse();
+})->with(['portal', 'api'])->with(['rotateViewPassword', 'rotateDownloadPin', 'rotateEmailVerification']);
 
 // Nothing counted a visit before; DownloadEvent only ever counted downloads.
 it('counts a visit once per visitor session', function () {
@@ -209,4 +212,42 @@ it('counts a visit once per visitor session', function () {
     test()->get("/galerien/{$gallery->public_id}")->assertOk();
 
     expect($gallery->fresh()->view_count)->toBe(1);
+});
+
+// The studio's counts, activity and notification read AssetFavorite; the
+// client's heart is a list item, so it has to leave a mark there too.
+it('leaves the heart as a favorite the studio can count, and takes it back', function () {
+    [$gallery, $contact] = clientGallery();
+    $base = "/galerien/{$gallery->public_id}/eure-auswahl";
+
+    test()->actingAs($contact, 'portal')->post("{$base}/listen/herz/bild", ['key' => 'galleries/g/a.jpg']);
+
+    $mark = AssetFavorite::query()->sole();
+    expect($mark->contact_id)->toBe($contact->id)
+        ->and($mark->gallery_version_id)->toBe($gallery->currentVersion->id)
+        ->and(props("/galerien/{$gallery->public_id}")['guests']['marks'])->toBe(1);
+
+    test()->post("{$base}/listen/herz/bild", ['key' => 'galleries/g/a.jpg']);
+    expect(AssetFavorite::query()->count())->toBe(0);
+});
+
+it('keeps a named list out of the favorites', function () {
+    [$gallery, $contact] = clientGallery();
+    $base = "/galerien/{$gallery->public_id}/eure-auswahl";
+    $list = GalleryList::create(['gallery_id' => $gallery->id, 'contact_id' => $contact->id, 'name' => 'Album']);
+
+    test()->actingAs($contact, 'portal')->post("{$base}/listen/{$list->public_id}/bild", ['key' => 'galleries/g/a.jpg']);
+
+    expect(AssetFavorite::query()->count())->toBe(0);
+});
+
+it('offers no download and no pictures for a published gallery that holds none', function () {
+    $empty = Gallery::factory()->create();
+    $empty->publish();
+    [$full] = clientGallery();
+
+    $props = props("/galerien/{$empty->public_id}");
+    expect($props['assets'])->toBe([])
+        ->and($props['offers']['downloads'])->toBeFalse()
+        ->and(props("/galerien/{$full->public_id}")['offers']['downloads'])->toBeTrue();
 });
