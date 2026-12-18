@@ -4908,6 +4908,17 @@
                                                     "type": "string",
                                                     "const": "overview"
                                                 },
+                                                "studio": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "name": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "name"
+                                                    ]
+                                                },
                                                 "galleries": {
                                                     "anyOf": [
                                                         {
@@ -4999,6 +5010,7 @@
                                             },
                                             "required": [
                                                 "mode",
+                                                "studio",
                                                 "galleries"
                                             ]
                                         },
