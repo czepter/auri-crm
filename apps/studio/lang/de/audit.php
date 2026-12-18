@@ -139,6 +139,8 @@ return [
     'shot_list_item.unchecked' => 'Aufnahme zurückgesetzt',
     'staff.invitation_accepted' => 'Einladung angenommen',
     'staff.invitation_revoked' => 'Einladung zurückgezogen',
+    'staff.invitation_resent' => 'Einladung erneut gesendet',
+    'staff.invitation_link_issued' => 'Einladungslink erzeugt',
     'staff.invited' => 'Mitarbeiter eingeladen',
     'staff.login.failed' => 'Anmeldung fehlgeschlagen',
     'staff.login.mfa_required' => 'Zweiter Faktor angefordert',
