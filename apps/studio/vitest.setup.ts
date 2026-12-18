@@ -29,4 +29,5 @@ class MemoryStorage implements Storage {
   }
 }
 
-globalThis.localStorage = new MemoryStorage()
+// happy-dom exposes localStorage as a getter-only property, so assignment throws.
+Object.defineProperty(globalThis, 'localStorage', { value: new MemoryStorage(), configurable: true })
