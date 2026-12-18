@@ -31,7 +31,12 @@ class StaffInvited extends Notification implements IgnoresClientMailSwitch, Repo
 
     public function deliveryFailed(): void
     {
-        $this->invitation->forceFill(['delivery_failed_at' => now()])->save();
+        // Matched on the token: after a resend or a copied link, a late
+        // failure belongs to a link nobody holds any more.
+        StaffInvitation::query()
+            ->whereKey($this->invitation->getKey())
+            ->where('token_hash', StaffInvitation::hash(basename($this->url)))
+            ->update(['delivery_failed_at' => now()]);
 
         LiveUpdate::publish();
     }

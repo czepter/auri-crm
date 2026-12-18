@@ -220,6 +220,14 @@ it('flags the invitation when the mail transport fails', function () {
             ->where('invitations.0.deliveryFailed', true));
 });
 
+it('ignores a late failure for a link that was replaced', function () {
+    $invitation = invite(['token_hash' => StaffInvitation::hash('newer-token')]);
+
+    (new StaffInvited($invitation, url('/einladung/raw-token')))->deliveryFailed();
+
+    expect($invitation->fresh()->delivery_failed_at)->toBeNull();
+});
+
 it('resends with a fresh token and clears the failure', function () {
     Notification::fake();
     $invitation = invite(['delivery_failed_at' => now()]);
