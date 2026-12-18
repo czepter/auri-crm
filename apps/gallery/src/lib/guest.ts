@@ -47,6 +47,13 @@ export function nameFromEmail(email: string): string {
     .join(' ')
 }
 
+/** Der Titel des Anmeldeblatts nennt nur, was Gäste hier dürfen. */
+export function signinTitle(can: { favorites: boolean; comments: boolean }): string {
+  if (can.favorites && can.comments) return 'Markieren und kommentieren'
+
+  return can.comments ? 'Kommentieren' : 'Markieren'
+}
+
 /** Fordert die sechs Ziffern an. false heißt: zu oft in kurzer Zeit. */
 export async function requestCode(
   apiBase: string,

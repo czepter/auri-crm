@@ -4,7 +4,7 @@ import { galleryRef } from '../../lib/address'
 import { callApi } from '../../lib/apiClient'
 import { buyPass, passCookieName, PASS_MAX_AGE_SECONDS } from '../../lib/viewPass'
 import { isPrerelease, signUpForPrerelease, type PrereleaseSignupResult } from '../../lib/prerelease'
-import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, nameFromEmail, requestCode } from '../../lib/guest'
+import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, nameFromEmail, requestCode, signinTitle } from '../../lib/guest'
 import { requestDownloadLink, type DownloadLinkResult } from '../../lib/download'
 import { tileStyle } from '../../lib/tile'
 import { gateTitle } from '../../lib/home'
@@ -570,7 +570,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             !gallery.draft && guestPass === null && (can.favorites || can.comments) && (
               <section class="signin" id="anmelden" aria-labelledby="anmelden-titel" hidden={!codeSent && !tooManyCodes}>
                 <div class="sheethead">
-                  <h2 id="anmelden-titel">Markieren und kommentieren</h2>
+                  <h2 id="anmelden-titel">{signinTitle(can)}</h2>
                   <a class="close" href={basePath} aria-label="Schließen" data-sheet-close>
                     <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
                   </a>
