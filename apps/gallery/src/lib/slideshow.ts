@@ -1,5 +1,5 @@
 import { imageUrl, srcSet } from './images'
-import { STAGE_WIDTH, stepIndex, type LightboxData, type LightboxHandle } from './lightbox'
+import { STAGE_WIDTH, stepIndex, swipeIntent, type LightboxData, type LightboxHandle } from './lightbox'
 
 export const SLIDE_MS = 5000
 export const CONTROLS_MS = 3000
@@ -17,15 +17,6 @@ export function slideshowIntent(key: string, modified = false, onButton = false)
   if (key === 'f' || key === 'F') return 'favorite'
 
   return null
-}
-
-export type SwipeIntent = 'prev' | 'next' | null
-
-/** Horizontal enough to be a swipe; anything steeper is a scroll. */
-export function swipeIntent(dx: number, dy: number, min = 48): SwipeIntent {
-  if (Math.abs(dx) < min || Math.abs(dx) < Math.abs(dy) * 1.5) return null
-
-  return dx < 0 ? 'next' : 'prev'
 }
 
 export function advance(elapsed: number): { elapsed: number; step: boolean } {

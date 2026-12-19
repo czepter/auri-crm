@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { advance, percentOf, slideshowIntent, SLIDE_MS, swipeIntent } from './slideshow'
+import { advance, percentOf, slideshowIntent, SLIDE_MS } from './slideshow'
+import { swipeIntent } from './lightbox'
 
 describe('slideshowIntent', () => {
   it('maps the slideshow keys', () => {

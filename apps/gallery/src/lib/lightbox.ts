@@ -39,20 +39,31 @@ export interface LightboxData {
 
 export const STAGE_WIDTH = 1600
 
-export type KeyIntent = 'close' | 'prev' | 'next' | null
+export type KeyIntent = 'close' | 'prev' | 'next' | 'favorite' | null
 
 /**
  * The comment field owns the arrows while it holds focus — a guest moving the
  * caret back over a typo would otherwise flip to the next picture. Escape
  * closes regardless.
+ * Held ctrl/meta/alt leaves the key to the browser.
  */
-export function keyIntent(key: string, typing: boolean): KeyIntent {
+export function keyIntent(key: string, typing: boolean, modified = false): KeyIntent {
   if (key === 'Escape') return 'close'
-  if (typing) return null
+  if (typing || modified) return null
+  if (key === 'f' || key === 'F') return 'favorite'
   if (key === 'ArrowLeft') return 'prev'
   if (key === 'ArrowRight') return 'next'
 
   return null
+}
+
+export type SwipeIntent = 'prev' | 'next' | null
+
+/** Horizontal enough to be a swipe; anything steeper is a scroll. */
+export function swipeIntent(dx: number, dy: number, min = 48): SwipeIntent {
+  if (Math.abs(dx) < min || Math.abs(dx) < Math.abs(dy) * 1.5) return null
+
+  return dx < 0 ? 'next' : 'prev'
 }
 
 /** Both ends wrap: the last picture's next is the first. */
@@ -78,7 +89,6 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   const img = root.querySelector<HTMLImageElement>('[data-lb-img]')
   const pos = root.querySelector<HTMLElement>('[data-lb-pos]')
   const favBtn = root.querySelector<HTMLButtonElement>('[data-lb-favorite]')
-  const favLabel = root.querySelector<HTMLElement>('[data-lb-favorite-label]')
   const thumbs = Array.from(root.querySelectorAll<HTMLAnchorElement>('[data-lb-thumb]'))
   const commentsList = root.querySelector<HTMLElement>('[data-lb-comments]')
   const commentInput = root.querySelector<HTMLInputElement>('[data-lb-comment-input]')
@@ -92,8 +102,12 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
     const asset = assets[index]
     img.src = imageUrl(apiBase, imageBase, asset.key, STAGE_WIDTH, 'jpeg', gate)
     img.srcset = srcSet(apiBase, imageBase, asset.key, 'jpeg', gate)
-    pos.textContent = `${index + 1} von ${assets.length}`
-    thumbs.forEach((a, i) => a.classList.toggle('on', i === index))
+    pos.textContent = `Bild ${index + 1} von ${assets.length}`
+    thumbs.forEach((a, i) => {
+      if (i === index) a.setAttribute('aria-current', 'true')
+      else a.removeAttribute('aria-current')
+    })
+    thumbs[index]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
     if (interactive) {
       renderFavorite()
       loadComments()
@@ -104,10 +118,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   const favoriteListeners: Array<() => void> = []
 
   const renderFavorite = (): void => {
-    if (!favBtn || !favLabel) return
-    const on = favorited.has(assets[index].key)
-    favBtn.classList.toggle('on', on)
-    favLabel.textContent = on ? 'Favorit entfernen' : 'Favorit'
+    if (favBtn) favBtn.setAttribute('aria-pressed', String(favorited.has(assets[index].key)))
     renderTileHearts()
   }
 
@@ -118,6 +129,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
       button.classList.toggle('on', on)
       button.setAttribute('aria-pressed', String(on))
     })
+    thumbs.forEach((a, i) => a.classList.toggle('marked', favorited.has(assets[i].key)))
     favoriteListeners.forEach((listener) => listener())
   }
 
@@ -225,6 +237,20 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   root.querySelector('[data-lb-prev]')?.addEventListener('click', () => step(-1))
   root.querySelector('[data-lb-next]')?.addEventListener('click', () => step(1))
 
+  const stage = root.querySelector<HTMLElement>('.stage')
+  let swipeFrom: { x: number; y: number } | null = null
+  stage?.addEventListener('pointerdown', (event) => {
+    swipeFrom = { x: event.clientX, y: event.clientY }
+  })
+  stage?.addEventListener('pointerup', (event) => {
+    if (!swipeFrom) return
+
+    const intent = swipeIntent(event.clientX - swipeFrom.x, event.clientY - swipeFrom.y)
+    swipeFrom = null
+    if (intent) step(intent === 'next' ? 1 : -1)
+  })
+  stage?.addEventListener('pointercancel', () => (swipeFrom = null))
+
   if (interactive) {
     favBtn?.addEventListener('click', () => flip(index))
 
@@ -293,11 +319,12 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   document.addEventListener('keydown', (event) => {
     if (!root.classList.contains('open')) return
 
-    const intent = keyIntent(event.key, document.activeElement === commentInput)
+    const intent = keyIntent(event.key, document.activeElement === commentInput, event.ctrlKey || event.metaKey || event.altKey)
 
     if (intent === 'close') close()
     if (intent === 'prev') step(-1)
     if (intent === 'next') step(1)
+    if (intent === 'favorite' && interactive && favBtn) flip(index)
   })
 
   return {

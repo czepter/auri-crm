@@ -309,6 +309,7 @@ const picked = gallery ? pickSet(gallery.sets, Astro.url.searchParams.get('set')
 const activeSet = picked.set
 const assets = gallery ? assetsOf(gallery.version.assets, activeSet) : []
 const can = gallery?.permissions ?? { favorites: false, comments: false, hide: false, share: false }
+const showDownload = Boolean(gallery?.downloads && assets.length > 0 && gallery.downloadSizes.includes('original'))
 const introLines = introRows(can)
 const shareUrl = `${Astro.url.origin}${basePath}${activeSet ? `?set=${activeSet.id}` : ''}`
 
@@ -515,30 +516,37 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
           <div class="lb" id="lightbox">
             <header class="lbtop">
               <button type="button" class="txtbtn" data-lb-close>
-                <svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
-                Zurück zum Raster
+                <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
+                Galerie
               </button>
-              <span class="lbpos" data-lb-pos />
-              <div class="lbend">
-                {assets.length > 0 && <button type="button" class="txtbtn" data-lb-slideshow><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Diashow</button>}
-                <button type="button" class="txtbtn" data-lb-close>
-                  Schließen
-                  <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
-                </button>
-              </div>
+              <span class="lbpos" data-lb-pos aria-live="polite" aria-atomic="true" />
+              {assets.length > 0 ? <button type="button" class="lbpill" data-lb-slideshow><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Diashow</button> : <span />}
             </header>
 
             <div class="lbmain">
-              <div class="stage">
-                <button type="button" class="arrow prev" data-lb-prev title="Vorheriges Bild">
-                  <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
-                </button>
+              <div class="view">
+                <div class="stage">
+                  <button type="button" class="arrow" data-lb-prev aria-label="Vorheriges Bild">
+                    <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
+                  </button>
 
-                <img data-lb-img alt="" />
+                  <div class="frame"><img data-lb-img alt="" /></div>
 
-                <button type="button" class="arrow next" data-lb-next title="Nächstes Bild">
-                  <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
-                </button>
+                  <button type="button" class="arrow" data-lb-next aria-label="Nächstes Bild">
+                    <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+                  </button>
+                </div>
+
+                {
+                  !gallery.draft && can.favorites && (
+                    <div class="toggles">
+                      <button type="button" class="toggle" data-lb-favorite aria-pressed="false">
+                        <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
+                        Favorit
+                      </button>
+                    </div>
+                  )
+                }
               </div>
 
               <aside class="rail">
@@ -549,15 +557,9 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   // draft has none of the three to offer.
                   !gallery.draft && (
                     <>
+                      {(showDownload || can.share) && (
                       <div class="acts">
-                        {can.favorites && (
-                          <button type="button" class="act" data-lb-favorite>
-                            <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
-                            <span data-lb-favorite-label>Favorit</span>
-                          </button>
-                        )}
-
-                        {gallery.downloads && assets.length > 0 && gallery.downloadSizes.includes('original') && (
+                        {showDownload && (
                           <button type="button" class="act" data-lb-download>
                             <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
                             Herunterladen
@@ -571,6 +573,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                           </button>
                         )}
                       </div>
+                      )}
 
                       {gallery.downloads && gallery.downloadPin && (
                         <form class="pinform" data-lb-pin-form hidden>
@@ -610,7 +613,8 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
 
             <nav class="strip">
               {assets.map((asset, i) => (
-                <a href="#" data-lb-thumb data-index={i}>
+                <a href="#" data-lb-thumb data-index={i} aria-label={`Bild ${i + 1}`}>
+                  <svg class="thumbfav" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
                   <img
                     src={imageUrl(publicApi, imageBase, asset.key, 400, 'jpeg', gate)}
                     alt=""
