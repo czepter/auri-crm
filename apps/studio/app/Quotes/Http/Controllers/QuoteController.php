@@ -141,11 +141,19 @@ class QuoteController extends Controller
      * along to send() as plain request input, never stored on the quote
      * itself (Q-06 already freezes everything that is).
      */
-    public function compose(Request $request, Quote $quote): InertiaResponse
+    public function compose(Request $request, Quote $quote): InertiaResponse|RedirectResponse
     {
         $this->authorize('manageQuotes', $quote->case);
         abort_if($quote->isImported(), 404);
-        abort_unless($quote->status === QuoteStatus::Draft, 404);
+
+        // send()'s LiveUpdate event makes the tab still on this screen reload
+        // it before the redirect lands; a 404 there paints over the project
+        // page. reflash(): this request must not eat send()'s toast.
+        if ($quote->status !== QuoteStatus::Draft) {
+            $request->session()->reflash();
+
+            return redirect("/auftraege/{$quote->case->public_id}");
+        }
 
         $quote->loadMissing(['items', 'case']);
         $contact = $quote->case->primaryContact();

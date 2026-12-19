@@ -921,12 +921,31 @@ describe('Q-06: sending a quote', function () {
                 ->where('message', 'Hallo Lena Brandt, gültig bis 24.12.2026.'));
     });
 
-    it('refuses the compose screen once a quote is no longer a draft', function () {
+    it('sends a quote that is no longer a draft back to its project instead of a 404', function () {
         $quote = Quote::factory()->create(['status' => QuoteStatus::Sent]);
 
         $this->actingAs(quoteOwner(), 'staff')
             ->get("/angebote/{$quote->public_id}/senden")
-            ->assertNotFound();
+            ->assertRedirect("/auftraege/{$quote->case->public_id}");
+    });
+
+    it('keeps the send toast through a compose reload that follows the send', function () {
+        Notification::fake();
+
+        $contact = Contact::factory()->create(['email' => 'lena@example.test']);
+        $project = ClientCase::factory()->create();
+        $project->attachContact($contact, CaseContactRole::Primary);
+        $quote = Quote::factory()->for($project, 'case')->create();
+        QuoteItem::factory()->for($quote)->create();
+
+        $this->actingAs(quoteOwner(), 'staff')
+            ->post("/angebote/{$quote->public_id}/versenden")
+            ->assertRedirect("/auftraege/{$project->public_id}");
+
+        $this->get("/angebote/{$quote->public_id}/senden")
+            ->assertRedirect("/auftraege/{$project->public_id}");
+
+        expect(session('status'))->toBe(__('quotes.sent'));
     });
 
     it('carries the compose screen\'s subject and message into the mail', function () {
