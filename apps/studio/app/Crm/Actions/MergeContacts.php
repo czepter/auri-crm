@@ -53,6 +53,7 @@ class MergeContacts
     /** Portal access is revoked, never transferred. */
     public const REVOKED = [
         'client_accesses.contact_id',
+        'client_deep_links.contact_id',
         'contact_email_changes.contact_id',
     ];
 

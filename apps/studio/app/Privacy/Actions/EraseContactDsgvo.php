@@ -5,6 +5,7 @@ namespace App\Privacy\Actions;
 use App\Automation\Models\AutomationRun;
 use App\Catalog\Models\ServiceSuggestion;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\FormInstanceFile;
@@ -94,6 +95,7 @@ class EraseContactDsgvo
             AssetFavorite::where('contact_id', $contact->id)->delete();
             GalleryView::where('contact_id', $contact->id)->delete();
             ClientAccess::where('contact_id', $contact->id)->delete();
+            ClientDeepLink::where('contact_id', $contact->id)->delete();
 
             // Der Satz, den jemand über diese Person geschrieben hat, ist
             // personenbezogen wie jede Notiz zu ihr.

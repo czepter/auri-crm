@@ -5,6 +5,7 @@ namespace App\Privacy\Actions;
 use App\Catalog\Models\ServiceSuggestion;
 use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormAnswer;
 use App\Documents\Models\LegacyDocument;
@@ -134,6 +135,17 @@ class ExportContactDsgvoData
                 ->map(fn (GalleryView $view) => [
                     'gallery' => $view->gallery?->public_id,
                     'viewed_on' => $view->viewed_on?->toDateString(),
+                ])->all(),
+            'client_deep_links' => ClientDeepLink::query()
+                ->where('contact_id', $contact->id)
+                ->get()
+                ->map(fn (ClientDeepLink $link) => [
+                    'id' => $link->public_id,
+                    'target' => $link->target->value,
+                    'expires_at' => $link->expires_at?->toIso8601String(),
+                    'revoked_at' => $link->revoked_at?->toIso8601String(),
+                    'last_used_at' => $link->last_used_at?->toIso8601String(),
+                    'created_at' => $link->created_at?->toIso8601String(),
                 ])->all(),
             'client_accesses' => ClientAccess::query()
                 ->where('contact_id', $contact->id)
