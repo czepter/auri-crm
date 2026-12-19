@@ -99,6 +99,7 @@ export type WaitUnit = (typeof WAIT_UNITS)[number]
 export const MAX_WAIT: Record<WaitUnit, number> = { hours: 24 * 365, days: 365, weeks: 52, months: 12 }
 
 const span = z.strictObject({ amount: z.int().min(1), unit: z.enum(WAIT_UNITS) })
+const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 
 export const triggerParamsSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('event'), event: z.enum(TRIGGER_EVENTS), filters: z.array(conditionSchema) }),
@@ -107,14 +108,14 @@ export const triggerParamsSchema = z.discriminatedUnion('kind', [
 ])
 
 export const waitParamsSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('duration'), ...span.shape }),
+  z.strictObject({ kind: z.literal('duration'), ...span.shape, time: clockTime.optional() }),
   z.strictObject({
     kind: z.literal('relative_date'),
     amount: z.int().min(0),
     unit: z.enum(['days', 'weeks', 'months']),
     direction: z.enum(['before', 'after']),
     anchor: z.enum(ANCHORS),
-    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    time: clockTime.optional(),
   }),
   z.strictObject({ kind: z.literal('event'), event: z.enum(WAIT_EVENTS), timeout: span.optional() }),
 ])

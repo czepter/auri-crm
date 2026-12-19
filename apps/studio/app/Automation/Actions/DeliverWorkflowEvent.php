@@ -36,6 +36,10 @@ class DeliverWorkflowEvent
         if ($event->type === WorkflowEventType::CaseClosed) {
             $this->openRuns($event)->each(fn (WorkflowRun $run) => ($this->stop)($run, WorkflowReason::CaseClosed));
         } else {
+            if ($event->type === WorkflowEventType::MessageReceived) {
+                $this->stopFollowUps($event);
+            }
+
             // Before starting: a run this event starts must not be woken by it.
             $this->wakeWaiting($event);
             $this->start($event);
@@ -50,6 +54,21 @@ class DeliverWorkflowEvent
             ->where('case_id', $event->case_id)
             ->whereIn('status', [WorkflowRunStatus::Running, WorkflowRunStatus::Waiting])
             ->get();
+    }
+
+    /**
+     * The reply stop: an open run of a graph with a message marked
+     * stop_on_reply ends. A run waiting for the reply itself is left to
+     * take its on_event edge.
+     */
+    private function stopFollowUps(WorkflowEvent $event): void
+    {
+        $stopsOnReply = json_encode([['type' => 'action', 'params' => ['stop_on_reply' => true]]]);
+
+        $this->openRuns($event)
+            ->reject(fn (WorkflowRun $run) => ($run->wait_event['event'] ?? null) === $event->type->waitEvent())
+            ->filter(fn (WorkflowRun $run) => $run->version()->whereRaw("graph->'nodes' @> ?::jsonb", [$stopsOnReply])->exists())
+            ->each(fn (WorkflowRun $run) => ($this->stop)($run, WorkflowReason::CustomerReplied));
     }
 
     /** A wait counts only events that happened after it began. */
