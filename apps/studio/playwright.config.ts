@@ -6,6 +6,12 @@ import { NOW } from './tests/e2e/helpers'
 // ponytail: ten years of SESSION_LIFETIME, move NOW forward before 2036.
 const clock = { E2E_NOW: NOW, SESSION_LIFETIME: String(10 * 365 * 24 * 60) }
 
+// artisan serve (laravel/framework 13.48+) puts its php -S workers in their own
+// process group and stops them only from a trapped signal. Playwright's default
+// SIGKILL to the server's group leaves them running, and the e2e job hung until
+// its six-hour limit.
+const gracefulShutdown = { signal: 'SIGTERM' as const, timeout: 15_000 }
+
 // CI installs PHP natively; locally there is no host PHP, so the server runs in
 // the compose container, which publishes its port 8000 on the host as APP_PORT.
 // That host port is a variable because several git worktrees of this repository
@@ -61,6 +67,7 @@ const mcpServers = [
       ...clock,
     },
     timeout: 120_000,
+    gracefulShutdown,
   },
 ]
 
@@ -72,6 +79,7 @@ const portalServer = {
   url: 'http://127.0.0.1:8001/up',
   env: { APP_SURFACE: 'portal', PHP_CLI_SERVER_WORKERS: '4', ...clock },
   timeout: 120_000,
+  gracefulShutdown,
 }
 
 export default defineConfig({
@@ -108,6 +116,7 @@ export default defineConfig({
       // ponytail: sized for ~5 browsers; raise with the Playwright worker count.
       env: { APP_SURFACE: 'admin', PHP_CLI_SERVER_WORKERS: '16', PORTAL_URL: 'http://localhost:8001', ...clock },
       timeout: 120_000,
+      gracefulShutdown,
     },
     ...(process.env.CI ? [portalServer, ...mcpServers] : []),
   ],
