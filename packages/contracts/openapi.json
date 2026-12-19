@@ -5523,6 +5523,13 @@
                                                                 ]
                                                             }
                                                         },
+                                                        "restricted": {
+                                                            "type": "boolean",
+                                                            "description": "AURIC-130: ob es hinter der Anmeldung mehr gibt, nie wie viel. Auch\nein leeres Set z\u00e4hlt, sonst verriete \u201eDie Bilder folgen\u201c den Inhalt."
+                                                        },
+                                                        "signinUrl": {
+                                                            "type": "string"
+                                                        },
                                                         "version": {
                                                             "type": "object",
                                                             "properties": {
@@ -5595,6 +5602,8 @@
                                                         "downloadPin",
                                                         "downloadAfterPayment",
                                                         "sets",
+                                                        "restricted",
+                                                        "signinUrl",
                                                         "version"
                                                     ]
                                                 }
@@ -5737,6 +5746,13 @@
                                                                 ]
                                                             }
                                                         },
+                                                        "restricted": {
+                                                            "type": "boolean",
+                                                            "description": "AURIC-130: ob es hinter der Anmeldung mehr gibt, nie wie viel. Auch\nein leeres Set z\u00e4hlt, sonst verriete \u201eDie Bilder folgen\u201c den Inhalt."
+                                                        },
+                                                        "signinUrl": {
+                                                            "type": "string"
+                                                        },
                                                         "version": {
                                                             "type": "object",
                                                             "properties": {
@@ -5807,6 +5823,8 @@
                                                         "downloadPin",
                                                         "downloadAfterPayment",
                                                         "sets",
+                                                        "restricted",
+                                                        "signinUrl",
                                                         "version"
                                                     ]
                                                 }

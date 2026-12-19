@@ -91,6 +91,7 @@ img { max-width: 100%; height: auto; }
 .covertext .eyebrow { color: rgba(246,241,235,.62); margin-bottom: var(--s4); }
 .covertext .display { color: #fff; }
 .covertext .meta { color: rgba(246,241,235,.8); margin-top: var(--s4); font-size: var(--text-body); }
+.covertext .coveraction { margin-top: var(--s5); }
 
 .scrollcue {
   position: absolute; z-index: 2; left: 50%; bottom: var(--s5); transform: translateX(-50%);
@@ -127,6 +128,7 @@ img { max-width: 100%; height: auto; }
 /* ── the wall ─────────────────────────────────────────────────────────── */
 .wall { max-width: var(--page); margin: 0 auto; padding: var(--s7) var(--s5) var(--s7); display: flex; flex-wrap: wrap; gap: var(--s3); }
 .lockednote { max-width: var(--page); margin: 0 auto; padding: var(--s7) var(--s5) 0; font-size: var(--text-body); color: var(--void-ink-2); }
+.lockednote a { color: inherit; text-decoration: underline; }
 .setdesc { max-width: var(--page); margin: 0 auto; padding: var(--s7) var(--s5) 0; white-space: pre-line; overflow-wrap: anywhere; }
 .tile { position: relative; display: block; overflow: hidden; border-radius: 10px; background: var(--void-2); }
 .tile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 1.2s var(--ease); }

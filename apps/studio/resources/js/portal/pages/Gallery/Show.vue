@@ -80,6 +80,8 @@ const props = defineProps<{
   unbilled: { amount: number; dueOn: string } | null
   openInvoice: { amount: number; url: string } | null
   setName: string | null
+  // Nur für Nicht-Kontakte, wenn ein Set hinter der Anmeldung liegt.
+  signinUrl: string | null
   shareUrl: string
   assets: Asset[] | null
   // Was dieser Kunde für sich ausgeblendet hat; für Gäste immer leer.
@@ -467,6 +469,8 @@ function submit() {
   form.post(`/galerien/${props.gallery.id}/passwort`)
 }
 
+const signin = computed(() => props.unlocked && props.signinUrl !== null && !props.assets?.length)
+
 const subtitle = computed(() => {
   const parts = [props.setName, props.gallery.date && dayDate(props.gallery.date), props.gallery.venue].filter(Boolean)
 
@@ -656,6 +660,11 @@ const COVER_INPUT = [
           {{ unbilled ? `${$t('gallery.downloadAfterPayment')} · ${formatEuros(unbilled.amount)} · ${$t('portal.dueOn', { date: dayDate(unbilled.dueOn) })}` : $t('gallery.downloadAfterPayment') }}
         </p>
 
+        <template v-if="signin">
+          <p class="mt-4 text-body font-normal text-inherit">{{ $t('gallery.signinToSee') }}</p>
+          <Button class="mt-8" as="a" variant="portal" :href="signinUrl">{{ $t('gallery.signin') }}</Button>
+        </template>
+
         <template v-if="!unlocked">
           <div class="mx-auto mt-12 mb-8 h-px w-12 bg-[rgba(242,237,233,.45)]" />
 
@@ -718,7 +727,7 @@ const COVER_INPUT = [
           <template v-if="gallery.expiresAt"> · {{ $t('gallery.onlineUntil', { date: dayDate(gallery.expiresAt) }) }}</template>
         </span>
         <span
-          v-if="bar.length > 1"
+          v-if="bar.length > 1 && !signin"
           ref="tabs"
           class="relative mx-auto flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] max-[760px]:order-last max-[760px]:mx-0 max-[760px]:w-full [&::-webkit-scrollbar]:hidden"
         >
@@ -767,6 +776,11 @@ const COVER_INPUT = [
           {{ $t('gallery.payInvoice') }}
         </Button>
       </div>
+
+      <p v-if="signinUrl && assets?.length" class="mx-auto max-w-[1240px] px-8 pt-8 text-body font-normal text-muted-foreground max-[760px]:px-4">
+        {{ $t('gallery.signinForMore') }}
+        <a class="text-foreground underline" :href="signinUrl">{{ $t('gallery.signin') }}</a>
+      </p>
 
       <p v-if="lists && guests && isPrivate.size" class="m-0 mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-4 px-8 pt-4 text-small text-muted-foreground max-[760px]:px-4">
         {{ $t('gallery.guestsSee', { visible: guests.visible, total: guests.total }) }}
@@ -881,7 +895,7 @@ const COVER_INPUT = [
 
       <!-- Unlocked over a gallery nobody has published yet: a real state,
            and the studio's link is already out there, so it says so. -->
-      <p v-if="!shown.length" class="text-small  font-normal text-muted-foreground mt-2 px-8 py-12">
+      <p v-if="!shown.length && !signin" class="text-small  font-normal text-muted-foreground mt-2 px-8 py-12">
         {{ locked ? $t('gallery.locked') : assets?.length ? $t('gallery.listEmpty') : $t('gallery.imagesPending') }}
       </p>
 

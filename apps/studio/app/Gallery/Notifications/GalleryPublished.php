@@ -6,7 +6,6 @@ use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Concerns\WritesComposedMail;
 use App\Crm\Data\IssuedDeepLink;
 use App\Gallery\Models\Gallery;
-use App\Portal\Support\ReturnTo;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -47,7 +46,7 @@ class GalleryPublished extends Notification
         if ($this->link !== null) {
             $message->action('Bilder ansehen', $this->link->url)->line($this->link->validityLine());
         } else {
-            $message->action('Bilder ansehen', rtrim((string) config('portal.url'), '/').'/anmelden'.ReturnTo::query("/galerien/{$this->gallery->public_id}"));
+            $message->action('Bilder ansehen', $this->gallery->signinUrl());
         }
 
         return $this->appendStudioMailIdentity($this->appendUnsubscribe($message, $notifiable));

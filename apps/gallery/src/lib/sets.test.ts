@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assetsOf, pickSet } from './sets'
+import { assetsOf, pickSet, reachOf } from './sets'
 
 const sets = [{ id: 's1', name: 'Trauung', description: null }]
 const assets = [
@@ -17,5 +17,13 @@ describe('sets', () => {
   it('narrows the wall to the set and leaves it whole without one', () => {
     expect(assetsOf(assets, sets[0]).map((a) => a.key)).toEqual(['a'])
     expect(assetsOf(assets, null)).toHaveLength(2)
+  })
+
+  it('asks to sign in when nothing is open, hints when some is, and stays quiet otherwise', () => {
+    expect(reachOf(false, 3, false)).toBe('all')
+    expect(reachOf(false, 0, false)).toBe('all')
+    expect(reachOf(true, 0, false)).toBe('signin')
+    expect(reachOf(true, 2, false)).toBe('more')
+    expect(reachOf(true, 0, true)).toBe('all')
   })
 })

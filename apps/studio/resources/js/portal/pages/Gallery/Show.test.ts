@@ -33,6 +33,7 @@ function mountShow(lists: { id: string; listId: string; name: string | null; key
         unbilled: null,
         openInvoice: null,
         setName: null,
+        signinUrl: null,
         shareUrl: 'https://x.test/g',
         assets,
         hiddenAssets: [],
@@ -150,5 +151,21 @@ describe('Gallery/Show', () => {
 
   it('draws no banner without an open invoice', () => {
     expect(mountShow(null).querySelector('[data-testid="invoice-banner"]')).toBeNull()
+  })
+
+  it('asks to sign in instead of promising pictures when every set is closed, and hints when some are', () => {
+    const url = 'https://portal.test/anmelden?ziel=%2Fgalerien%2Fg1'
+    const closed = mountShow(null, { assets: [], signinUrl: url })
+
+    expect(closed.textContent).toContain('Melde dich an, um die Bilder zu sehen.')
+    expect(closed.querySelector(`a[href="${url}"]`)!.textContent!.trim()).toBe('Anmelden')
+    expect(closed.textContent).not.toContain('Die Bilder folgen')
+    expect(closed.textContent).not.toContain('Alle')
+
+    const partial = mountShow(null, { signinUrl: url })
+
+    expect(partial.textContent).toContain('Weitere Bilder siehst du nach der Anmeldung.')
+    expect(partial.textContent).not.toContain('Melde dich an')
+    expect(mountShow(null).textContent).not.toContain('Anmeldung')
   })
 })
