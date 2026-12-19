@@ -56,7 +56,6 @@ class GalleryActivity
         $guests = GalleryGuest::query()->where('gallery_id', $gallery->id)->pluck('name', 'identifier');
         $downloads = $version === null ? collect() : $this->downloads($version);
         $files = Asset::query()->where('gallery_id', $gallery->id)->whereIn('key', $downloads->pluck('asset_key')->filter())->pluck('filename', 'key');
-        $guests = GalleryGuest::query()->where('gallery_id', $gallery->id)->whereIn('identifier', $downloads->whereNotNull('asset_key')->pluck('requester_identifier'))->pluck('name', 'identifier');
         $views = GalleryView::query()
             ->where('gallery_id', $gallery->id)
             ->selectRaw('viewed_on, count(*) as total')
