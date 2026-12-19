@@ -4,6 +4,7 @@ use App\Gallery\Actions\IssueGalleryDownloadLink;
 use App\Gallery\Jobs\BuildZip;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryDownloadLink;
+use App\Gallery\Models\GallerySet;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Notifications\GalleryZipReady;
 use App\Media\Enums\ZipBuildSize;
@@ -160,7 +161,7 @@ it('stops a part link once the view password was rotated', function () {
 
 it('carries the cover for the backdrop, except for a locked gallery', function () {
     $version = downloadableGallery();
-    $version->forceFill(['cover_key' => 'aa/cover.jpg'])->save();
+    $version->forceFill(['cover_key' => 'aa/cover.jpg', 'assets' => [['key' => 'aa/first.jpg'], ['key' => 'aa/cover.jpg']]])->save();
     $gallery = $version->gallery;
     [, $token] = mailedLink($version);
     $url = "/api/galleries/{$gallery->public_id}/download-mail/{$token}";
@@ -169,6 +170,12 @@ it('carries the cover for the backdrop, except for a locked gallery', function (
         ->assertOk()
         ->assertJsonPath('gallery.cover.key', 'aa/cover.jpg')
         ->assertJsonPath('gallery.cover.version', $version->public_id);
+
+    // AURIC-130: ein Titelbild aus einem Set nur für Projekt-Kontakte steht hier nicht.
+    $private = GallerySet::factory()->create(['gallery_id' => $gallery->id, 'name' => 'Familie', 'access' => GallerySet::INTERNAL]);
+    $version->forceFill(['assets' => [['key' => 'aa/first.jpg'], ['key' => 'aa/cover.jpg', 'set_id' => $private->public_id]]])->save();
+
+    $this->getJson($url)->assertOk()->assertJsonPath('gallery.cover.key', 'aa/first.jpg');
 
     $gallery->forceFill(['view_mode' => 'locked'])->save();
 

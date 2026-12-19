@@ -91,6 +91,7 @@ img { max-width: 100%; height: auto; }
 .covertext .eyebrow { color: rgba(246,241,235,.62); margin-bottom: var(--s4); }
 .covertext .display { color: #fff; }
 .covertext .meta { color: rgba(246,241,235,.8); margin-top: var(--s4); font-size: var(--text-body); }
+.covertext .coveraction { margin-top: var(--s5); }
 
 .scrollcue {
   position: absolute; z-index: 2; left: 50%; bottom: var(--s5); transform: translateX(-50%);
