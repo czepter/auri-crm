@@ -11,6 +11,7 @@ use App\Automation\Models\WorkflowRunLog;
 use App\Automation\Notifications\AutomationReminder;
 use App\Automation\Support\RetryableStepFailure;
 use App\Automation\Support\WorkflowActions;
+use App\Automation\Support\WorkflowClock;
 use App\Automation\Support\WorkflowConditions;
 use App\Automation\Support\WorkflowStep;
 use App\Crm\Models\ClientCase;
@@ -19,7 +20,6 @@ use App\Crm\Support\StudioAudience;
 use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
-use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -53,6 +53,7 @@ class AdvanceWorkflowRun
         private readonly NotificationPreferences $preferences,
         private readonly NotificationService $notifications,
         private readonly StudioAudience $audience,
+        private readonly WorkflowClock $clock,
     ) {}
 
     /**
@@ -224,14 +225,14 @@ class AdvanceWorkflowRun
     private function wait(WorkflowRun $run, string $owner, array $node): null
     {
         $params = $node['params'];
-        $now = CarbonImmutable::now(StudioSettings::current()->localTimezone());
+        $now = now();
 
         $until = match ($params['kind']) {
-            'duration' => ['wake_at' => $now->add($params['unit'], $params['amount'])->utc()],
+            'duration' => ['wake_at' => $this->clock->offset($now, $params['amount'], $params['unit'])],
             'event' => [
                 'wait_event' => ['event' => $params['event'], 'since' => $now->utc()->toIso8601String()],
                 'wait_deadline' => isset($params['timeout'])
-                    ? $now->add($params['timeout']['unit'], $params['timeout']['amount'])->utc()
+                    ? $this->clock->offset($now, $params['timeout']['amount'], $params['timeout']['unit'])
                     : null,
             ],
             // Anchored dates arrive with WF-1e (AURIC-159).
@@ -262,6 +263,13 @@ class AdvanceWorkflowRun
             return $node['next'];
         }
 
+        // wake_at is the due time of the steps after a wait, kept until the next wait.
+        if ($run->wake_at !== null && $this->clock->late($run->wake_at)) {
+            $run->log($node['id'], WorkflowStepResult::Skipped, WorkflowReason::Late, $channel, $effectKey);
+
+            return $node['next'];
+        }
+
         $guard = $this->guardrail($run, $channel, $case);
 
         if ($guard === WorkflowReason::Unsubscribed) {
@@ -282,6 +290,18 @@ class AdvanceWorkflowRun
 
         $missing = $handler->missingFacts($params, $case);
         $send = $run->definition->mode === WorkflowMode::Automatic && $missing === [];
+        $sendable = $send && $channel !== null ? $this->clock->sendable(now()) : null;
+
+        if ($sendable?->isFuture()) {
+            $this->guarded($run, $owner, $node['id'])->update([
+                'status' => WorkflowRunStatus::Waiting,
+                'wake_at' => $sendable,
+                'lease_owner' => null,
+                'leased_until' => null,
+            ]);
+
+            return null;
+        }
 
         if ($this->dry) {
             $run->log($node['id'], $send ? WorkflowStepResult::Sent : WorkflowStepResult::Draft, $missing === [] ? null : WorkflowReason::MissingFacts, $channel, $effectKey);
