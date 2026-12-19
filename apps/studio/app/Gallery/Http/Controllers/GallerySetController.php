@@ -44,7 +44,7 @@ class GallerySetController extends Controller
 
         $set->update($validated);
 
-        return back();
+        return isset($validated['access']) ? back()->with('status', __('gallery.access_saved')) : back();
     }
 
     public function reorder(Request $request, Gallery $gallery): RedirectResponse

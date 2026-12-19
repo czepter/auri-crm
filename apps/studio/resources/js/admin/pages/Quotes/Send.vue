@@ -57,7 +57,6 @@ function send({ subject, message }: { subject: string; message: EditorDocument }
     {
       onStart: () => (processing.value = true),
       onFinish: () => (processing.value = false),
-      onSuccess: () => router.visit(back()),
       onError: (errors) => toast.error(errors.quote),
     },
   )

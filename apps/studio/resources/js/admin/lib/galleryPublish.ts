@@ -36,3 +36,11 @@ export function stateKey(state: PublishState): 'draft' | 'withdrawn' | 'online' 
 
   return state.withdrawn ? 'withdrawn' : 'online'
 }
+
+export function shareNotice(state: PublishState): 'empty' | 'draft' | 'withdrawn' | null {
+  if (state.assets === 0) return 'empty'
+
+  const key = stateKey(state)
+
+  return key === 'online' ? null : key
+}

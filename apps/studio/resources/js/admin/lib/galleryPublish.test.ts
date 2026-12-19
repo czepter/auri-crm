@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { publishLabelKey, showPublish, showWithdraw, stateKey } from './galleryPublish'
+import { publishLabelKey, shareNotice, showPublish, showWithdraw, stateKey } from './galleryPublish'
 
 describe('publishLabelKey', () => {
   it('offers Veröffentlichen before a first version exists', () => {
@@ -62,5 +62,18 @@ describe('stateKey', () => {
     expect(stateKey({ deviates: true, withdrawn: false, published: null, assets: 3 })).toBe('draft')
     expect(stateKey({ deviates: true, withdrawn: false, published: 1, assets: 3 })).toBe('online')
     expect(stateKey({ deviates: false, withdrawn: true, published: 1, assets: 3 })).toBe('withdrawn')
+  })
+})
+
+describe('shareNotice', () => {
+  it('flags a gallery without images before anything else', () => {
+    expect(shareNotice({ deviates: true, withdrawn: false, published: null, assets: 0 })).toBe('empty')
+    expect(shareNotice({ deviates: false, withdrawn: false, published: 1, assets: 0 })).toBe('empty')
+  })
+
+  it('flags a draft and a withdrawn gallery, not an online one', () => {
+    expect(shareNotice({ deviates: true, withdrawn: false, published: null, assets: 3 })).toBe('draft')
+    expect(shareNotice({ deviates: false, withdrawn: true, published: 1, assets: 3 })).toBe('withdrawn')
+    expect(shareNotice({ deviates: false, withdrawn: false, published: 1, assets: 3 })).toBeNull()
   })
 })

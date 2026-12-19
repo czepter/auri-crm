@@ -48,6 +48,11 @@ return [
 
     'mail_password' => 'Passwort: :password',
 
+    'mail_sent' => 'E-Mail gesendet.',
+    'published' => 'Galerie veröffentlicht.',
+    'withdrawn' => 'Galerie zurückgenommen.',
+    'access_saved' => 'Sichtbarkeit gespeichert.',
+
     /*
     |--------------------------------------------------------------------------
     | Pre-release

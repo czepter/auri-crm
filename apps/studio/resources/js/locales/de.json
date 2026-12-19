@@ -2521,6 +2521,11 @@
     "generate": "Erzeugen",
     "pasteField": "Zum Einfügen",
     "copyAll": "Alles kopieren",
+    "shareNotice": {
+      "empty": "Entwurf ohne Bilder. Der Link öffnet nicht.",
+      "draft": "Entwurf. Der Link öffnet erst nach dem Veröffentlichen.",
+      "withdrawn": "Zurückgenommen. Der Link öffnet nicht."
+    },
     "resend": "Erneut senden",
     "qr": "QR-Code",
     "qrDownload": "QR-Code laden",
@@ -2528,6 +2533,7 @@
     "reopen": "Wieder freigeben",
     "withdraw": "Zurücknehmen",
     "withdrawTitle": "Galerie zurücknehmen",
+    "withdrawBody": "Gäste können die Galerie nicht mehr öffnen. Link und Bilder bleiben, es geht keine E-Mail raus.",
     "preview": "Vorschau",
     "more": "Mehr",
     "copyLink": "Direktlink kopieren",
@@ -2571,8 +2577,13 @@
     "moveTo": "Verschieben nach",
     "openLive": "Galerie ansehen",
     "parts": "Teile",
-    "size": "Größe",
+    "size": "Datenmenge",
     "state": "Stand",
+    "buildStatus": {
+      "building": "Wird erstellt",
+      "ready": "Bereit",
+      "failed": "Fehlgeschlagen"
+    },
     "noBuilds": "Noch nichts vorbereitet.",
     "emailGate": "E-Mail-Bestätigung",
     "home": "Startseite",
