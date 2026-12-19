@@ -261,6 +261,7 @@ class StudioSettings extends Model
             'payments_stripe_live_publishable_key' => 'encrypted',
             'payments_stripe_live_secret_key' => 'encrypted',
             'payments_reminders_enabled' => 'boolean',
+            'workflows_paused' => 'boolean',
             'mail_clients_enabled' => 'boolean',
             'mail_defaults' => 'array',
             'mail_header_name' => 'boolean',
