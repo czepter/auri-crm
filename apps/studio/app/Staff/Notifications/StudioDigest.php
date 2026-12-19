@@ -41,6 +41,8 @@ class StudioDigest extends Notification implements Transactional
 
         $message->action('Im Studio ansehen', url('/benachrichtigungen'));
 
+        $message->viewData['address'] = 'du';
+
         return $this->appendStudioMailIdentity($message);
     }
 }

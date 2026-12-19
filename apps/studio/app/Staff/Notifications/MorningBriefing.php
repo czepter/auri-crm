@@ -43,6 +43,8 @@ class MorningBriefing extends Notification
 
         $message->action('Zur Übersicht', url('/uebersicht'));
 
+        $message->viewData['address'] = 'du';
+
         return $this->appendStudioMailIdentity($message);
     }
 }
