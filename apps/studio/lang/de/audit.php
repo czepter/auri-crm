@@ -96,6 +96,7 @@ return [
     'portal.account.email_changed' => 'Portal: E-Mail geändert',
     'portal.account.sessions_ended' => 'Portal: Sitzungen beendet',
     'portal.gallery.gate_rotated' => 'Galerie-Zugang erneuert',
+    'portal.gallery_link_issued' => 'Galerie-Link gesendet',
     'portal.invitation_issued' => 'Portal-Einladung gesendet',
     'portal.link_consumed' => 'Portal-Link geöffnet',
     'portal.link_issued' => 'Portal-Link gesendet',

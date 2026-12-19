@@ -35,7 +35,7 @@ final class StudioExportTables
     public const EXCLUDED = [
         'Zugangsdaten' => [
             'api_tokens', 'client_accesses', 'contact_email_changes', 'gallery_download_links',
-            'gallery_email_verifications', 'oauth_clients', 'personal_access_tokens',
+            'gallery_email_verifications', 'invoice_access_links', 'oauth_clients', 'personal_access_tokens',
             'staff_invitations', 'staff_passkeys', 'user_email_changes', 'user_email_verifications', 'users',
         ],
         'Betriebsdaten' => [
