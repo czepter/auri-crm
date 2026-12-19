@@ -13,7 +13,7 @@ Unterschiede zu Prod, sonst ist die Datei identisch:
 | Studio-Image | `ghcr.io/.../studio:${VERSION}` | gebaut von `admin` (`docker/app/Dockerfile`, Stage `app`), Tag `auri-studio-preview:${SOURCE_COMMIT}` |
 | Übrige Studio-Services | dasselbe GHCR-Image | dasselbe lokale Tag, `pull_policy: never`, kein eigener Build |
 | Gallery | `ghcr.io/.../gallery:${VERSION}` | gebaut aus `docker/gallery/Dockerfile`, Stage `gallery` |
-| Mail | `MAIL_URL` | Default `smtp://mailpit:1025`, Mailpit als eigener Service mit Domain und Login |
+| Mail | `MAIL_URL` | fest `smtp://mailpit:1025`, nicht überschreibbar; Mailpit als eigener Service mit Domain und Login |
 | IMAP-Abruf | `MAIL_INBOUND_IMAP_*` | entfernt; `mail:poll-inbound` meldet dann „nichts zu tun“ |
 | Sentry | `STUDIO_SENTRY_DSN`, `GALLERY_SENTRY_DSN` | Default leer, das SDK bleibt inaktiv |
 | Key-Value-Store | `redis:8-alpine` | `valkey/valkey:9-alpine`, siehe unten |
@@ -45,11 +45,16 @@ Von Hand zu setzen, Werte stehen nie im Repo:
 | `MAIL_FROM_ADDRESS` | Absender der Mails, die in Mailpit landen |
 
 Optional: `STRIPE_WEBHOOK_SECRET` (leer lehnt `/stripe/webhook` jede
-Anfrage ab), `MAIL_URL` (nur um Mailpit zu ersetzen), `MAIL_FROM_NAME`,
+Anfrage ab), `MAIL_FROM_NAME`,
 `MAIL_SUPPORT_ADDRESS`, `MAIL_INBOUND_DOMAIN`, `MAIL_INBOUND_AUTHSERV_ID`,
 `MAIL_INBOUND_SIGNING_SECRET`, `MAIL_INBOUND_MAX_BYTES`, `RELEASE_LOG_URL`,
 `POSTGRES_DB`, `AWS_BUCKET`. Die beiden Sentry-DSNs bleiben leer, damit
 Fehler aus Previews nicht in den Prod-Projekten landen.
+
+`MAIL_URL` ist absichtlich keine Variable. Ein Preview oder eine Demo
+verschickt nie an echte Adressen, auch nicht nach einer Änderung in Coolify.
+Steht `MAIL_URL` aus einer älteren Version noch in den Variablen der
+Resource, wirkt es nicht mehr und kann gelöscht werden.
 
 Login für die Mailpit-Oberfläche: Benutzer und Passwort stehen in Coolify
 als `SERVICE_USER_MAILPIT` und `SERVICE_PASSWORD_MAILPIT`. SMTP auf Port
