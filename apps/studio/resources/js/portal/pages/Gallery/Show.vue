@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { router, useForm, usePage } from '@inertiajs/vue3'
 import GalleryGates from '@/portal/components/GalleryGates.vue'
 import type { VisitOptions } from '@inertiajs/core'
 import GalleryIntro from '@/portal/components/GalleryIntro.vue'
 import GalleryLightbox from '@/portal/components/GalleryLightbox.vue'
+import GallerySlideshow from '@/portal/components/GallerySlideshow.vue'
 import GalleryPrivateSheet from '@/portal/components/GalleryPrivateSheet.vue'
 import PortalBack from '@/portal/components/PortalBack.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
@@ -168,6 +169,8 @@ onBeforeUnmount(() => {
 // The lightbox, by index into `shown`. Null is closed.
 const openAt = ref<number | null>(null)
 
+const slideshow = ref<{ index: number; from: 'grid' | 'single' } | null>(null)
+
 // G-02 (#230): which selection the grid is showing. Filtered here rather
 // than on the read route — the version's asset list is already in these
 // props, so a round trip would buy nothing but a wait.
@@ -209,6 +212,30 @@ const shown = computed(() =>
 watch(bar, (entries) => {
   if (!entries.some((s) => s.id === active.value)) active.value = ALL
 })
+
+const slideshowLabel = computed(() =>
+  active.value === ALL ? t('gallery.everything') : (bar.value.find((s) => s.id === active.value)?.label ?? ''),
+)
+
+function endSlideshow(index: number) {
+  const from = slideshow.value?.from
+
+  if (from === 'single') {
+    openAt.value = index
+    slideshow.value = null
+
+    return
+  }
+
+  slideshow.value = null
+
+  nextTick(() => {
+    const tile = [...document.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.dataset.key === shown.value[index]?.key)
+
+    tile?.scrollIntoView({ block: 'center' })
+    tile?.focus()
+  })
+}
 
 const introLines = computed(() => introRows(props.offers))
 const introOpen = ref(false)
@@ -330,6 +357,14 @@ function onPrivate() {
   return applyPrivate(toChange(chosen.value, isPrivate.value, true), true)
 }
 
+function privateFromView(key: string) {
+  if (isPrivate.value.has(key)) return applyPrivate([key], false)
+  if (!sheetPending()) return applyPrivate([key], true)
+
+  selected.value = new Set([key])
+  sheetOpen.value = true
+}
+
 function confirmSheet() {
   markSheetSeen()
   sheetOpen.value = false
@@ -449,6 +484,13 @@ function isHeart(key: string) {
   return props.lists ? props.lists.some((l) => l.keys.includes(key)) : hearts.value.has(key)
 }
 
+// The heart alone, without the named lists: what heart() toggles.
+function isFavourite(key: string) {
+  if (pending.value.has(key)) return pending.value.get(key)!
+
+  return props.lists ? !!props.lists.find((l) => l.id === 'herz')?.keys.includes(key) : hearts.value.has(key)
+}
+
 function setHeart(key: string, on: boolean) {
   const next = new Set(hearts.value)
   on ? next.add(key) : next.delete(key)
@@ -483,7 +525,7 @@ function noteHeart(text: string) {
 }
 
 async function heart(key: string) {
-  const server = isHeart(key)
+  const server = isFavourite(key)
   const want = !server
 
   if (want) {
@@ -685,6 +727,11 @@ const COVER_INPUT = [
           {{ $t('gallery.select') }}
         </Button>
 
+        <Button v-if="shown.length" class="min-h-11 max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="slideshow = { index: 0, from: 'grid' }">
+          <svg viewBox="0 0 24 24" class="fill-current"><path d="M8 5v14l11-7z" /></svg>
+          {{ $t('gallery.slideshow') }}
+        </Button>
+
         <Button v-if="offers.share" class="max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="shareGallery">
           {{ shareNote ?? $t('gallery.share') }}
         </Button>
@@ -719,15 +766,17 @@ const COVER_INPUT = [
           v-for="(asset, index) in shown"
           :key="asset.key"
           :data-loaded="loaded.has(asset.key)"
-          class="group relative block select-none overflow-hidden [-webkit-touch-callout:none] rounded-[10px] bg-muted max-[760px]:rounded-md [&_img]:block [&_img]:size-full [&_img]:object-cover"
+          :data-key="asset.key"
+          tabindex="0"
+          class="group relative block select-none overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring [-webkit-touch-callout:none] rounded-[10px] bg-muted max-[760px]:rounded-md [&_img]:block [&_img]:size-full [&_img]:object-cover"
           :class="[selecting ? 'cursor-pointer' : 'cursor-zoom-in', rows && 'max-[760px]:[aspect-ratio:1!important] max-[760px]:[flex:none!important] max-[760px]:[max-width:none!important]']"
           :style="tileStyle(asset)"
-          :role="selecting ? 'checkbox' : undefined"
-          :tabindex="selecting ? 0 : undefined"
+          :role="selecting ? 'checkbox' : 'button'"
           :aria-checked="selecting ? selected.has(asset.key) : undefined"
-          :aria-label="selecting ? $t('gallery.selectImage', { at: index + 1, of: shown.length }) : undefined"
+          :aria-label="$t(selecting ? 'gallery.selectImage' : 'gallery.position', { at: index + 1, of: shown.length })"
           @click="tileClick(index, asset.key)"
-          @keydown.space.prevent="selecting && toggleSelect(asset.key)"
+          @keydown.enter.self.prevent="tileClick(index, asset.key)"
+          @keydown.space.self.prevent="tileClick(index, asset.key)"
           @pointerdown="pressStart($event, asset.key)"
           @pointermove="pressMove"
           @pointerup="press.cancel"
@@ -821,6 +870,24 @@ const COVER_INPUT = [
         :offers="offers"
         :share-url="shareUrl"
         :unhiding="active === HIDDEN"
+        :hearted="isFavourite"
+        :private-keys="lists ? isPrivate : null"
+        :paused="sheetOpen"
+        @favorite="heart"
+        @private="privateFromView"
+        @slideshow="(i) => { openAt = null; slideshow = { index: i, from: 'single' } }"
+      />
+
+      <GallerySlideshow
+        v-if="slideshow"
+        v-model:index="slideshow.index"
+        :assets="shown"
+        :title="gallery.title"
+        :label="slideshowLabel"
+        :favorites="offers.lists"
+        :hearted="isFavourite"
+        @favorite="heart"
+        @end="endSlideshow"
       />
 
       <GalleryIntro v-if="introOpen" :rows="introLines" @done="introDone" />
@@ -940,7 +1007,7 @@ const COVER_INPUT = [
       <div role="status" aria-live="polite" data-tokens>
         <p
           v-if="toast"
-          class="fixed bottom-24 left-1/2 z-40 m-0 flex -translate-x-1/2 items-center gap-4 rounded-full bg-[rgba(12,10,9,.9)] py-2 pr-2 pl-4 text-small font-semibold whitespace-nowrap text-white"
+          class="fixed bottom-24 left-1/2 z-60 m-0 flex -translate-x-1/2 items-center gap-4 rounded-full bg-[rgba(12,10,9,.9)] py-2 pr-2 pl-4 text-small font-semibold whitespace-nowrap text-white"
         >
           {{ toast.text }}
           <button v-if="toast.undo" class="min-h-11 min-w-11 cursor-pointer rounded-full border-0 bg-transparent px-4 text-small font-semibold text-action" type="button" @click="undoPrivate">{{ $t('common.undo') }}</button>

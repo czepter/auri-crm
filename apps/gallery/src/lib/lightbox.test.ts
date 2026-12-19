@@ -16,6 +16,20 @@ describe('keyIntent', () => {
     expect(keyIntent('ArrowRight', true)).toBeNull()
   })
 
+  it('favorites on f and F', () => {
+    expect(keyIntent('f', false)).toBe('favorite')
+    expect(keyIntent('F', false)).toBe('favorite')
+  })
+
+  it('leaves f to the comment field while it has focus', () => {
+    expect(keyIntent('f', true)).toBeNull()
+  })
+
+  it('leaves held ctrl, meta or alt to the browser', () => {
+    expect(keyIntent('f', false, true)).toBeNull()
+    expect(keyIntent('ArrowRight', false, true)).toBeNull()
+  })
+
   it('ignores every other key', () => {
     expect(keyIntent('a', false)).toBeNull()
   })
