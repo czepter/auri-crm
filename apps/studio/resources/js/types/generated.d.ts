@@ -685,6 +685,7 @@ href: string,
 count: number | null,
 reorderable: boolean,
 tag: string | null,
+description: string | null,
 }[],
 }[],
 };

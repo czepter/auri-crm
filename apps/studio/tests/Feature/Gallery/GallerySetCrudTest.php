@@ -42,6 +42,34 @@ it('renames a set', function () {
     expect($this->highlights->fresh()->name)->toBe('Beste');
 });
 
+it('keeps a description of up to 500 characters with its line breaks', function () {
+    $description = str_repeat('ä', 497)."\nab";
+
+    $this->patch("/galerien/{$this->gallery->public_id}/sets/{$this->highlights->public_id}", ['name' => 'Highlights', 'description' => $description])
+        ->assertSessionHasNoErrors();
+
+    expect($this->highlights->fresh()->description)->toBe($description);
+});
+
+it('refuses a description of 501 characters', function () {
+    $this->post("/galerien/{$this->gallery->public_id}/sets", ['name' => 'Feier', 'description' => str_repeat('a', 501)])
+        ->assertSessionHasErrors(['description' => 'Höchstens 500 Zeichen.']);
+    $this->patch("/galerien/{$this->gallery->public_id}/sets/{$this->highlights->public_id}", ['name' => 'Highlights', 'description' => str_repeat('a', 501)])
+        ->assertSessionHasErrors(['description' => 'Höchstens 500 Zeichen.']);
+
+    expect($this->gallery->sets()->count())->toBe(1)
+        ->and($this->highlights->fresh()->description)->toBeNull();
+});
+
+it('clears a description sent empty', function () {
+    $this->highlights->update(['description' => 'Vorher']);
+
+    $this->patch("/galerien/{$this->gallery->public_id}/sets/{$this->highlights->public_id}", ['name' => 'Highlights', 'description' => ''])
+        ->assertSessionHasNoErrors();
+
+    expect($this->highlights->fresh()->description)->toBeNull();
+});
+
 it('changes a set\'s sort rule', function () {
     $this->patch("/galerien/{$this->gallery->public_id}/sets/{$this->highlights->public_id}", [
         'sort_key' => 'filename',

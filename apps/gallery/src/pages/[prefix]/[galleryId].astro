@@ -455,6 +455,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
           }
 
           {gallery.locked && <p class="lockednote">Gesperrt</p>}
+          {activeSet?.description && <p class="setdesc">{activeSet.description}</p>}
 
           <main class="wall" id="raster">
             {assets.map((asset, i) => (

@@ -150,7 +150,7 @@ class GalleryReadController extends Controller
             'downloadPin' => $gallery->requiresDownloadPin(),
             'downloadAfterPayment' => $gallery->download_rule === 'after_payment' && ! GalleryDownloadGate::allows($gallery),
             'sets' => $gallery->sets()->where('access', GallerySet::GUESTS)->get()
-                ->map(fn (GallerySet $set) => ['id' => $set->public_id, 'name' => $set->name])
+                ->map(fn (GallerySet $set) => ['id' => $set->public_id, 'name' => $set->name, 'description' => $set->description])
                 ->values(),
         ];
     }

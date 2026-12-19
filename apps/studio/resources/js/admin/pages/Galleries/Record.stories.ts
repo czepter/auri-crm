@@ -81,6 +81,7 @@ const nav: App.Gallery.Data.GalleryNavData = {
         count: set.count,
         tag: set.access === 'guests' ? 'galleryRecord.guestsTag' : null,
         reorderable: true,
+        description: null,
       })),
     },
     { key: 'gestaltung', label: 'galleryRecord.tab.gestaltung', href: '/galerien/g-rahn/gestaltung', count: null, countTo: null, children: [] },

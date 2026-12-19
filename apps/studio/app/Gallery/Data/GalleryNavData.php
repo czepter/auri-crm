@@ -25,7 +25,7 @@ use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 class GalleryNavData extends Data
 {
     /**
-     * @param  list<array{key: string, label: string, href: string, count: int|null, countTo: int|null, children: list<array{key: string, label: string, translate: bool, href: string, count: int|null, reorderable: bool, tag: string|null}>}>  $tabs
+     * @param  list<array{key: string, label: string, href: string, count: int|null, countTo: int|null, children: list<array{key: string, label: string, translate: bool, href: string, count: int|null, reorderable: bool, tag: string|null, description: string|null}>}>  $tabs
      */
     public function __construct(
         public ?string $cover,
@@ -80,7 +80,7 @@ class GalleryNavData extends Data
 
     /**
      * @param  Collection<int, GallerySet>  $sets
-     * @return list<array{key: string, label: string, translate: bool, href: string, count: int|null, reorderable: bool, tag: string|null}>
+     * @return list<array{key: string, label: string, translate: bool, href: string, count: int|null, reorderable: bool, tag: string|null, description: string|null}>
      */
     private static function sets(Gallery $gallery, Collection $sets): array
     {
@@ -96,6 +96,7 @@ class GalleryNavData extends Data
             'count' => (int) $set->assets_count,
             'reorderable' => true,
             'tag' => $set->isForGuests() ? 'galleryRecord.guestsTag' : null,
+            'description' => $set->description,
         ])->all();
 
         // Erst ab dem zweiten Set: bei einem stünde dort dasselbe zweimal.
@@ -104,7 +105,7 @@ class GalleryNavData extends Data
         }
 
         return [
-            ['key' => 'alle', 'label' => 'gallery.all', 'translate' => true, 'href' => $base, 'count' => null, 'reorderable' => false, 'tag' => null],
+            ['key' => 'alle', 'label' => 'gallery.all', 'translate' => true, 'href' => $base, 'count' => null, 'reorderable' => false, 'tag' => null, 'description' => null],
             ...$rows,
         ];
     }

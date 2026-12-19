@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Ellipsis, GripVertical, Pencil, Plus, Trash2 } from
 import { Button } from '@/ui/button'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
+import { Textarea } from '@/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -53,13 +54,18 @@ const editorOpen = ref(false)
 const editing = ref<SetRow | null>(null)
 const nameInput = useTemplateRef<InstanceType<typeof Input>>('nameInput')
 const addButton = useTemplateRef<InstanceType<typeof Button>>('addButton')
-const form = useForm({ name: '' })
+const form = useForm({ name: '', description: '' })
+const DESCRIPTION_MAX = 500
+// Zeichen wie Laravels max (mb_strlen), nicht UTF-16-Einheiten wie .length.
+const descriptionLength = computed(() => Array.from(form.description).length)
+const descriptionTooLong = computed(() => descriptionLength.value > DESCRIPTION_MAX)
 let returnTo: string | null = null
 
 function openEditor(set: SetRow | null) {
   editing.value = set
   returnTo = set?.key ?? null
   form.name = set?.label ?? ''
+  form.description = set?.description ?? ''
   form.clearErrors()
   editorOpen.value = true
 }
@@ -243,7 +249,7 @@ function remove() {
         <DialogHeader>
           <DialogTitle>{{ editing ? $t('galleryRecord.editSet') : $t('galleryRecord.newSet') }}</DialogTitle>
         </DialogHeader>
-        <DialogBody>
+        <DialogBody class="flex flex-col gap-4">
           <Field v-slot="{ id }" :label="$t('galleryRecord.setName')" :error="form.errors.name">
             <Input
               :id="id"
@@ -256,9 +262,26 @@ function remove() {
               :aria-describedby="form.errors.name ? `${id}-error` : undefined"
             />
           </Field>
+          <Field
+            v-slot="{ id }"
+            :label="$t('galleryRecord.setDescription')"
+            :error="form.errors.description || (descriptionTooLong ? $t('galleryRecord.setDescriptionTooLong') : undefined)"
+          >
+            <Textarea
+              :id="id"
+              v-model="form.description"
+              rows="4"
+              :aria-invalid="descriptionTooLong || form.errors.description ? true : undefined"
+              :aria-describedby="`${id}-hint ${id}-error`"
+            />
+            <div class="flex justify-between gap-4 text-small text-faint">
+              <span :id="`${id}-hint`">{{ $t('galleryRecord.setDescriptionHint') }}</span>
+              <span class="tabular-nums" :class="descriptionTooLong && 'text-destructive'">{{ descriptionLength }}/{{ DESCRIPTION_MAX }}</span>
+            </div>
+          </Field>
         </DialogBody>
         <DialogFooter>
-          <Button type="submit" :disabled="form.processing">{{ $t('common.save') }}</Button>
+          <Button type="submit" :disabled="form.processing || descriptionTooLong">{{ $t('common.save') }}</Button>
           <DialogClose as-child>
             <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
           </DialogClose>
