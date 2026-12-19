@@ -6,10 +6,12 @@ use App\Crm\Actions\AdvanceLeadStage;
 use App\Crm\Actions\NotifyStudio;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Models\Contact;
+use App\Notifications\NotificationService;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteAcceptance;
 use App\Quotes\Models\QuoteItem;
+use App\Quotes\Notifications\QuoteAcceptanceConfirmation;
 use App\Quotes\Notifications\Studio\QuoteAccepted;
 use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
@@ -44,6 +46,7 @@ class AcceptQuote
     public function __construct(
         private readonly NotifyStudio $notifyStudio,
         private readonly AdvanceLeadStage $leads,
+        private readonly NotificationService $notifications,
     ) {}
 
     /**
@@ -133,6 +136,12 @@ class AcceptQuote
         // rolled back. The early returns above never reach here, so a doubled
         // request announces the acceptance once.
         ($this->notifyStudio)(new QuoteAccepted($accepted));
+
+        // Only a yes the client typed themselves: staff and the API record
+        // one the client gave elsewhere, and writing back would be noise.
+        if (in_array($via, ['deep_link', 'sign_in', 'share_link'], true) && filled($contact->email)) {
+            $this->notifications->send($contact, new QuoteAcceptanceConfirmation($accepted));
+        }
 
         return $accepted;
     }

@@ -12,15 +12,18 @@ use App\Quotes\Actions\ReviseQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteAcceptance;
+use App\Quotes\Notifications\QuoteAcceptanceConfirmation;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
     useSurface(Surface::PORTAL);
     Cache::store('redis')->flush();
+    Notification::fake();
     StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
 });
 
@@ -55,6 +58,7 @@ it('refuses an acceptance without a typed name', function () {
 
     expect($quote->fresh()->status)->toBe(QuoteStatus::Sent)
         ->and(QuoteAcceptance::count())->toBe(0);
+    Notification::assertNothingSent();
 });
 
 it('logs a signed-in acceptance with ip, agent, name and version', function () {
@@ -118,6 +122,7 @@ it('logs a yes recorded by staff without a name', function () {
     expect($row->via)->toBe('staff')
         ->and($row->signature_name)->toBeNull()
         ->and($row->ip)->toBeNull();
+    Notification::assertNotSentTo($quote->recipientContact, QuoteAcceptanceConfirmation::class);
 });
 
 it('writes one row for a doubled accept', function () {
@@ -127,6 +132,7 @@ it('writes one row for a doubled accept', function () {
     $this->actingAs($contact, 'portal')->post(acceptUrl($case), ['signature' => 'Anna Beispiel'])->assertRedirect();
 
     expect(QuoteAcceptance::count())->toBe(1);
+    Notification::assertSentToTimes($contact, QuoteAcceptanceConfirmation::class, 1);
 });
 
 it('hands the acceptance log to the admin quote page', function () {
@@ -152,3 +158,23 @@ it('hands the acceptance log to the admin quote page', function () {
             'via' => 'sign_in',
         ]);
 });
+
+it('confirms an acceptance by mail, addressed in the studio\'s register', function (string $register, string $denial) {
+    StudioSettings::query()->update(['client_register' => $register]);
+    Cache::store('redis')->flush();
+    [$contact, $case, $quote] = acceptableQuote();
+
+    $this->actingAs($contact, 'portal')->post(acceptUrl($case), ['signature' => 'Anna Beispiel'])->assertRedirect();
+
+    Notification::assertSentToTimes($contact, QuoteAcceptanceConfirmation::class, 1);
+
+    $mail = (new QuoteAcceptanceConfirmation($quote->fresh()))->toMail($contact);
+    $text = implode("\n", [...$mail->introLines, $mail->subject]);
+
+    expect($text)->toContain($denial)->toContain('AN-2026-7')
+        ->and($mail->actionUrl)->toBeNull()
+        ->and($mail->render()->toHtml())->not->toContain('/link')->not->toContain('/zugang')->not->toContain(config('portal.url'));
+})->with([
+    'du' => ['informal', 'Das warst du nicht?'],
+    'sie' => ['formal', 'Das waren Sie nicht?'],
+]);
