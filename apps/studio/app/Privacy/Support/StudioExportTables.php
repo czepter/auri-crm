@@ -43,7 +43,7 @@ final class StudioExportTables
             'audit_logs', 'automation_runs', 'credit_note_drafts', 'document_views', 'download_events', 'gallery_former_addresses',
             'gallery_grid_prefs', 'gallery_views', 'idempotency_keys', 'in_app_notifications', 'invoice_drafts', 'multipart_uploads',
             'notification_preferences', 'quote_number_counters', 'recent_views', 'stripe_events', 'studio_exports',
-            'workflow_run_logs', 'workflow_runs', 'zip_build_parts', 'zip_build_waiters', 'zip_builds',
+            'workflow_events', 'workflow_run_logs', 'workflow_runs', 'zip_build_parts', 'zip_build_waiters', 'zip_builds',
         ],
         'Einstellungen und Vorlagen' => [
             'automation_rules', 'catalog_items', 'document_templates', 'form_fields', 'form_templates',

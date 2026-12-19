@@ -4,6 +4,7 @@ use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
 use App\Automation\Console\Commands\SeedDefaultAutomationRulesCommand;
 use App\Automation\Console\Commands\SweepDateOffsetAutomationRulesCommand;
 use App\Automation\Console\Commands\TickWorkflowRunsCommand;
+use App\Automation\Jobs\DispatchWorkflowEvents;
 use App\Crm\Console\Commands\SyncExternalCalendarsCommand;
 use App\Engagement\Console\Commands\PollInboundMailbox;
 use App\Gallery\Console\Commands\ImportLegacyGalleriesCommand;
@@ -112,6 +113,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // AURIC-158: wakes due runs. Safe on several instances (SKIP LOCKED);
         // withoutOverlapping only keeps a slow pass from stacking processes.
         $schedule->command(TickWorkflowRunsCommand::class)->everyMinute()->withoutOverlapping();
+
+        // AURIC-161: delivers outbox events whose queued dispatch was lost.
+        $schedule->job(new DispatchWorkflowEvents)->everyMinute();
     })
     ->withMiddleware(function (Middleware $middleware) {
         // Every deployed surface sits behind a reverse proxy that terminates

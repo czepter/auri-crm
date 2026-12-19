@@ -7,6 +7,8 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Engagement\Models\Thread;
 use App\Engagement\Notifications\Studio\ClientMessagePosted;
+use App\Enums\WorkflowEventType;
+use App\Models\WorkflowEvent;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -31,7 +33,13 @@ class StartThread
 
             $thread->participants()->create(['contact_id' => $contact->id]);
 
-            return [$thread, $thread->messages()->create(['contact_id' => $contact->id, 'body' => $body])];
+            $message = $thread->messages()->create(['contact_id' => $contact->id, 'body' => $body]);
+
+            if ($project !== null) {
+                WorkflowEvent::record(WorkflowEventType::MessageReceived, $project->id, ['message' => $message->public_id]);
+            }
+
+            return [$thread, $message];
         });
 
         // Outside the transaction, same rule PostMessage's own note gives.
