@@ -1024,7 +1024,11 @@ Route::middleware('audience:staff')->group(function () {
         Route::post('/rechnungen', [InvoiceController::class, 'store'])->name('invoices.store');
         Route::post('/rechnungen/vorschau', [InvoiceController::class, 'preview'])->name('invoices.preview');
         Route::post('/rechnungen/entwuerfe', [InvoiceController::class, 'storeDraft'])->name('invoice-drafts.store');
-        Route::get('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'showDraft'])->name('invoice-drafts.show');
+        Route::get('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'showDraft'])
+            ->missing(fn (Request $request) => ($invoice = cache("invoice-draft-issued:{$request->route('draft')}"))
+                ? redirect("/rechnungen/{$invoice}/versenden")
+                : abort(404))
+            ->name('invoice-drafts.show');
         Route::put('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'updateDraft'])->name('invoice-drafts.update');
         Route::delete('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'destroyDraft'])->name('invoice-drafts.destroy');
         Route::get('/rechnungen/hochladen', [InvoiceImportController::class, 'create'])->name('invoices.import.create');

@@ -53,6 +53,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
+use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -344,7 +345,11 @@ class InvoiceController extends Controller
             $request->user('staff'),
         );
 
-        $draft?->delete();
+        if ($draft !== null) {
+            // The live update from the issue lands after the delete; the tab still on the draft URL reloads it.
+            cache()->put("invoice-draft-issued:{$draft->public_id}", $invoice->public_id, now()->addMinutes(10));
+            $draft->delete();
+        }
 
         return redirect("/rechnungen/{$invoice->public_id}/versenden");
     }
@@ -602,6 +607,14 @@ class InvoiceController extends Controller
         if ($invoice->sent_at === null) {
             $invoice->update(['sent_at' => now()]);
         }
+
+        AuditLogger::record(
+            event: 'payments.invoice.sent',
+            actor: $request->user('staff'),
+            context: ['number' => $invoice->number],
+            subject: $invoice->public_id,
+            projectId: $invoice->case_id,
+        );
 
         return redirect('/rechnungen');
     }
