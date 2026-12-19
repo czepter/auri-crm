@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Automation\Enums;
+
+use App\Crm\Enums\HasLabel;
+
+/** The reason_code on a run log entry; label() is its reason_text. */
+enum WorkflowReason: string implements HasLabel
+{
+    case ModeOff = 'mode_off';
+    case ModePaused = 'mode_paused';
+    case StudioPaused = 'studio_paused';
+    case MissingFacts = 'missing_facts';
+    case NoRecipient = 'no_recipient';
+    case NoConsent = 'no_consent';
+    case Unsubscribed = 'unsubscribed';
+    case CaseClosed = 'case_closed';
+    case CustomerReplied = 'customer_replied';
+    case ConditionUnknown = 'condition_unknown';
+    case WaitUnsupported = 'wait_unsupported';
+    case ActionUnavailable = 'action_unavailable';
+    case NodeMissing = 'node_missing';
+    case Interrupted = 'interrupted';
+    case StepFailed = 'step_failed';
+    case TooManyFailures = 'too_many_failures';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::ModeOff => 'Workflow aus',
+            self::ModePaused => 'Workflow pausiert',
+            self::StudioPaused => 'Alle Workflows pausiert',
+            self::MissingFacts => 'Angaben fehlen',
+            self::NoRecipient => 'Kein Empfänger',
+            self::NoConsent => 'Keine Einwilligung',
+            self::Unsubscribed => 'Abgemeldet',
+            self::CaseClosed => 'Fall geschlossen',
+            self::CustomerReplied => 'Kunde hat geantwortet',
+            self::ConditionUnknown => 'Bedingung nicht prüfbar',
+            self::WaitUnsupported => 'Warten nicht möglich',
+            self::ActionUnavailable => 'Aktion nicht verfügbar',
+            self::NodeMissing => 'Schritt fehlt',
+            self::Interrupted => 'Abgebrochen',
+            self::StepFailed => 'Fehler',
+            self::TooManyFailures => 'Wiederholt fehlgeschlagen',
+        };
+    }
+}

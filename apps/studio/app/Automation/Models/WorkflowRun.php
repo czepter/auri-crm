@@ -2,7 +2,9 @@
 
 namespace App\Automation\Models;
 
+use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
+use App\Automation\Enums\WorkflowStepResult;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
@@ -34,6 +36,7 @@ class WorkflowRun extends Model
             'wake_at' => 'immutable_datetime',
             'wait_event' => 'array',
             'wait_deadline' => 'immutable_datetime',
+            'leased_until' => 'immutable_datetime',
         ];
     }
 
@@ -55,5 +58,30 @@ class WorkflowRun extends Model
     public function logs(): HasMany
     {
         return $this->hasMany(WorkflowRunLog::class);
+    }
+
+    /** The idempotency reference of an action node: the same on every retry, unique per studio. */
+    public function effectKey(string $nodeId): string
+    {
+        return "{$this->public_id}:{$nodeId}";
+    }
+
+    public function log(
+        string $nodeId,
+        WorkflowStepResult $result,
+        ?WorkflowReason $reason = null,
+        ?string $channel = null,
+        ?string $effectKey = null,
+    ): WorkflowRunLog {
+        return $this->logs()->create([
+            'node_id' => $nodeId,
+            'occurred_at' => now(),
+            'result' => $result,
+            'reason_code' => $reason?->value,
+            'reason_text' => $reason?->label(),
+            'channel' => $channel,
+            'effect_key' => $effectKey,
+            'version' => $this->version->version,
+        ]);
     }
 }

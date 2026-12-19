@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Automation\Listeners\FireAutomationRulesForEvent;
+use App\Automation\Support\WorkflowActions;
 use App\Catalog\Models\Package;
 use App\Contracts\Events\ContractSigned;
 use App\Contracts\Listeners\BookOnContractSigned;
@@ -115,6 +116,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(S3Client::class, fn () => Storage::disk('s3')->getClient());
 
         $this->app->singleton(CrmVocabulary::class);
+        $this->app->singleton(WorkflowActions::class);
 
         // #565: each module's blocks of the merge-field array, gathered by
         // DocumentMergeData. The order is the order of the blocks.
