@@ -3,12 +3,14 @@
 namespace App\Portal\Http\Controllers;
 
 use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientDeepLink;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
 use App\Portal\Notifications\DeepLinkRenewed;
 use App\Portal\Screens\DeepLinkDestination;
+use App\Portal\Support\ReturnTo;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,6 +42,10 @@ class DeepLinkController extends Controller
                 : $request->session()->forget('portal_renew_link');
 
             return Inertia::location('/link/abgelaufen');
+        }
+
+        if ($this->invoiceLinkTooOld($link)) {
+            return Inertia::location($this->signedInAs($request, $link) ? DeepLinkDestination::path($link) : '/anmelden'.ReturnTo::query(DeepLinkDestination::path($link)));
         }
 
         $this->signIn($request, $link);
@@ -137,5 +143,25 @@ class DeepLinkController extends Controller
         $session->put('portal_scope_case', $link->case->public_id);
         $session->put('portal_session_via', 'deep_link');
         $session->put('portal_deep_link', $link->id);
+
+        match ($link->target) {
+            DeepLinkTarget::Gallery => $session->put('portal_scope_gallery', $link->target_id),
+            DeepLinkTarget::Invoice => $session->put('portal_scope_invoice', $link->target_id),
+            default => null,
+        };
+    }
+
+    /** An invoice link opens the invoice without a sign-in for a few days only; after that the sign-in comes first. */
+    private function invoiceLinkTooOld(ClientDeepLink $link): bool
+    {
+        return $link->target === DeepLinkTarget::Invoice
+            && $link->created_at->addDays(StudioSettings::current()->portal_invoice_link_days)->isPast();
+    }
+
+    private function signedInAs(Request $request, ClientDeepLink $link): bool
+    {
+        return Auth::guard('portal')->id() === $link->contact_id
+            && $request->session()->get('portal_scope_case') === null
+            && $request->session()->get('portal_preview') !== true;
     }
 }
