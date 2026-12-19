@@ -29,6 +29,7 @@ use App\Crm\Support\CaseMergeData;
 use App\Crm\Support\CrmVocabulary;
 use App\Documents\Contracts\MergeDataProvider;
 use App\Documents\Models\DocumentTemplate;
+use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryMergeData;
 use App\Models\StudioSettings;
@@ -243,6 +244,13 @@ class AppServiceProvider extends ServiceProvider
         Shoot::saved(function (Shoot $shoot) {
             if ($shoot->wasChanged('date')) {
                 app(RescheduleAnchoredTasks::class)($shoot->case);
+
+                // For WF-1g (AURIC-162), which moves waits anchored on the date.
+                WorkflowEvent::record(WorkflowEventType::ShootRescheduled, $shoot->case_id, [
+                    'shoot' => $shoot->public_id,
+                    'from' => $shoot->getOriginal('date')?->toDateString(),
+                    'to' => $shoot->date?->toDateString(),
+                ]);
             }
         });
 

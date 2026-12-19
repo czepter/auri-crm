@@ -11,6 +11,7 @@ use App\Automation\Models\WorkflowRun;
 use App\Crm\Actions\AdvanceLeadStage;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Lead;
+use App\Crm\Models\Shoot;
 use App\Enums\WorkflowEventType;
 use App\Models\WorkflowEvent;
 use App\Support\SilentWrite;
@@ -135,6 +136,17 @@ it('stops every open run with its reason when the case closes, and drops them wi
     $other->delete();
 
     expect($definition->runs()->whereIn('status', [WorkflowRunStatus::Running, WorkflowRunStatus::Waiting])->count())->toBe(0);
+});
+
+it('records a moved shoot date for the runs anchored on it', function () {
+    $shoot = Shoot::factory()->create(['date' => '2027-06-12']);
+
+    $shoot->update(['date' => '2027-07-03']);
+
+    expect(WorkflowEvent::query()->sole())
+        ->type->toBe(WorkflowEventType::ShootRescheduled)
+        ->case_id->toBe($shoot->case_id)
+        ->payload->toMatchArray(['from' => '2027-06-12', 'to' => '2027-07-03']);
 });
 
 it('keeps an event whose delivery failed for the next pass', function () {

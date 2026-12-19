@@ -11,6 +11,7 @@ enum WorkflowEventType: string
     case PaymentReceived = 'payment_received';
     case QuestionnaireSubmitted = 'questionnaire_submitted';
     case ShootStatusChanged = 'shoot_status_changed';
+    case ShootRescheduled = 'shoot_rescheduled';
     case GalleryPublished = 'gallery_published';
     case MessageReceived = 'message_received';
     case StudioReplied = 'studio_replied';
