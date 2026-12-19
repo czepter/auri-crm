@@ -7,6 +7,7 @@ import { isPrerelease, signUpForPrerelease, type PrereleaseSignupResult } from '
 import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, nameFromEmail, requestCode, signinTitle } from '../../lib/guest'
 import { requestDownloadLink, type DownloadLinkResult } from '../../lib/download'
 import { tileStyle } from '../../lib/tile'
+import { SLIDE_MS } from '../../lib/slideshow'
 import { gateTitle } from '../../lib/home'
 import { INTRO_TEXT, introRows } from '../../lib/intro'
 import { assetsOf, pickSet, type GuestSet } from '../../lib/sets'
@@ -443,6 +444,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
               <div class="bar">
                 <span class="who"><b>{gallery.title}</b>{gallery.downloadAfterPayment && ' · Download nach Zahlung'}</span>
                 {guestPass === null && (can.favorites || can.comments) && <button class="txtbtn" type="button" data-signin-open aria-controls="anmelden">Anmelden</button>}
+                {assets.length > 0 && <button class="txtbtn" type="button" data-slideshow-start><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Diashow</button>}
                 {can.share && <button class="txtbtn" type="button" data-share><span data-share-label>Teilen</span></button>}
                 {gallery.downloads && assets.length > 0 && (
                   <a class="barbtn solid" href={downloadUrl} data-download-open aria-controls="herunterladen">
@@ -450,6 +452,15 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                     Herunterladen
                   </a>
                 )}
+              </div>
+            )
+          }
+
+          {
+            gallery.draft && assets.length > 0 && (
+              <div class="bar">
+                <span class="who"><b>{gallery.title}</b></span>
+                <button class="txtbtn" type="button" data-slideshow-start><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Diashow</button>
               </div>
             )
           }
@@ -508,10 +519,13 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                 Zurück zum Raster
               </button>
               <span class="lbpos" data-lb-pos />
-              <button type="button" class="txtbtn" data-lb-close>
-                Schließen
-                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
-              </button>
+              <div class="lbend">
+                {assets.length > 0 && <button type="button" class="txtbtn" data-lb-slideshow><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Diashow</button>}
+                <button type="button" class="txtbtn" data-lb-close>
+                  Schließen
+                  <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                </button>
+              </div>
             </header>
 
             <div class="lbmain">
@@ -606,6 +620,52 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
               ))}
             </nav>
           </div>
+
+          {
+            assets.length > 0 && (
+              <div class="ss" id="slideshow" role="dialog" aria-modal="true" aria-label="Diashow" tabindex="-1" hidden>
+                <img class="ssimg" data-ss-img sizes="100vw" alt="" />
+                <img class="ssimg" data-ss-img sizes="100vw" alt="" />
+
+                <div class="sstop">
+                  <span data-ss-pos aria-live="polite" aria-atomic="true" />
+                  <button type="button" class="sspill" data-ss-end>
+                    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                    Beenden
+                  </button>
+                </div>
+
+                <div class="ssbot">
+                  <div class="ssbar" role="progressbar" aria-label="Zeit bis zum nächsten Bild" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-ss-progress>
+                    <div data-ss-fill />
+                  </div>
+
+                  <div class="ssrow">
+                    <span class="sslabel">{activeSet?.name ?? 'Alle Bilder'} · {SLIDE_MS / 1000} Sekunden pro Bild</span>
+
+                    <div class="ssmid">
+                      <button type="button" class="ssround" data-ss-prev aria-label="Vorheriges Bild">
+                        <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
+                      </button>
+                      <button type="button" class="ssround main" data-ss-toggle aria-label="Pause">
+                        <svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
+                      </button>
+                      <button type="button" class="ssround" data-ss-next aria-label="Nächstes Bild">
+                        <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+                      </button>
+                    </div>
+
+                    {!gallery.draft && can.favorites && guestPass !== null && (
+                      <button type="button" class="sspill ssfav" data-ss-favorite aria-pressed="false">
+                        <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
+                        Favorit
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          }
 
           {
             // Ohne bestätigte Adresse gibt es Herz und Kommentar nicht: eine
@@ -885,12 +945,14 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
           <script>
             import { initLightbox } from '../../lib/lightbox'
             import type { LightboxData } from '../../lib/lightbox'
+            import { initSlideshow } from '../../lib/slideshow'
             import { browserStorage, introPending, markIntroSeen, type IntroRow } from '../../lib/intro'
             import { initShare } from '../../lib/share'
 
-            initLightbox((window as unknown as { __lightboxData: LightboxData }).__lightboxData)
-
+            const lightboxData = (window as unknown as { __lightboxData: LightboxData }).__lightboxData
             const page = (window as unknown as { __pageData: { shareUrl: string; title: string; introRef: string; introOn: boolean; introLines: IntroRow[] } }).__pageData
+
+            initSlideshow(lightboxData, initLightbox(lightboxData), page.title)
             initShare(page.shareUrl, page.title)
 
             const intro = document.getElementById('intro')
