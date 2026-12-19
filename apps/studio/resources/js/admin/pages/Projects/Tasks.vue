@@ -183,6 +183,8 @@ function reopen(row: App.Crm.Data.TaskRowData) {
                 <span v-if="row.description" class="block text-small whitespace-pre-line text-ink-2">{{ row.description }}</span>
               </span>
               <Link v-if="row.threadId" class="text-small" :href="`/posteingang?unterhaltung=${row.threadId}`">{{ $t('tasks.thread') }}</Link>
+              <Link v-if="row.galleryListUrl" class="text-small" :href="row.galleryListUrl">{{ $t('tasks.galleryList') }}</Link>
+              <Button v-if="row.galleryListAcceptUrl" type="button" variant="outline" @click="router.post(row.galleryListAcceptUrl, {}, { preserveScroll: true })">{{ $t('galleryRecord.listAccept') }}</Button>
               <span class="text-small text-ink-2">{{ row.audienceLabel }}</span>
               <span v-if="row.shootLabel" class="text-small text-faint">{{ row.shootLabel }}</span>
               <span v-if="row.isBlocked" class="text-small text-faint">{{

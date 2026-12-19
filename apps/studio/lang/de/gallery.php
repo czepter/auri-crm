@@ -43,6 +43,7 @@ return [
     'home_redirect_scheme' => 'Nur http- und https-Adressen',
     'home_redirect_self' => 'Zeigt auf :host selbst',
     'favorites_task' => 'Auswahl bearbeiten: :title',
+    'album_sent_task' => 'Album-Auswahl gesendet: :count Bilder',
     'prerelease_suffix' => 'Vorabversion',
     'deleted_note' => 'Galerie „:title“ gelöscht. Favoriten und Kommentare: :path',
 

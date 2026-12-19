@@ -37,7 +37,7 @@ const task = (id: string, projectId: string, projectName: string, title: string,
   assigneeName: 'Christian Zepter',
   contactId: null,
   contactName: null,
-  threadId: null,
+  threadId: null, galleryListUrl: null, galleryListAcceptUrl: null,
 })
 
 const lead = (id: string, name: string, waitingDays: number): App.Crm.Data.LeadQueueRowData => ({

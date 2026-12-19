@@ -32,6 +32,7 @@ const gallery = {
   downloadInvoiceId: null,
   downloadSizes: ['original', 'web'] as ('original' | 'web')[],
   expiryReminder: false,
+  albumLimit: null,
   invoices: [{ id: 'inv1', number: 'R-2026-004', status: 'open' }],
   followsPlan: false,
   deviates: false,
@@ -107,7 +108,10 @@ const meta = {
       { version: 1, publishedAt: '2026-09-19', assetCount: 168 },
     ],
     builds: [{ id: 'b-1', size: 'web', status: 'ready', parts: 1, bytes: 1_840_000_000 }],
-    lists: [{ id: 'l-1', name: 'Eltern Rahn', owner: 'jana.rahn@posteo.de', count: 42 }],
+    lists: [
+      { id: 'l-1', name: 'Eltern Rahn', owner: 'jana.rahn@posteo.de', count: 42, isAlbum: false, status: 'draft', albumCount: null, sentAt: null, sentBy: null, acceptedAt: null, acceptedBy: null },
+      { id: 'l-2', name: 'Album', owner: 'Jana Rahn', count: 54, isAlbum: true, status: 'sent', albumCount: 54, sentAt: '2026-10-03T20:14:00+02:00', sentBy: 'Jana Rahn', acceptedAt: null, acceptedBy: null },
+    ],
     activity: {
       counts: { favorites: 3, comments: 1, hidden: 1, downloads: 1 },
       events: [

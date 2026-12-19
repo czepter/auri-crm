@@ -7,6 +7,7 @@ use App\Concerns\HasPublicId;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Support\TaskAnchors;
 use App\Engagement\Models\Thread;
+use App\Gallery\Models\GalleryList;
 use App\Models\User;
 use Database\Factories\Crm\TaskFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -43,6 +44,7 @@ class Task extends Model
         'task_template_id',
         'thread_id',
         'depends_on_task_id',
+        'gallery_list_id',
     ];
 
     protected function casts(): array
@@ -105,6 +107,12 @@ class Task extends Model
     public function thread(): BelongsTo
     {
         return $this->belongsTo(Thread::class);
+    }
+
+    /** AURIC-134: the album selection whose sending made this task. */
+    public function galleryList(): BelongsTo
+    {
+        return $this->belongsTo(GalleryList::class);
     }
 
     public function shoot(): BelongsTo

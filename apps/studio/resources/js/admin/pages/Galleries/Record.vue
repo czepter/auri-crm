@@ -30,7 +30,7 @@ import GalleryNav from '@/admin/components/gallery/GalleryNav.vue'
 import { publishLabelKey, showPublish as showPublishRule, shareNotice as shareNoticeRule, showWithdraw as showWithdrawRule, stateKey } from '@/admin/lib/galleryPublish'
 import { xsrfHeader } from '@/admin/lib/multipartUpload'
 import Images from '@/admin/pages/Galleries/panes/Images.vue'
-import Activity, { type ActivityData } from '@/admin/pages/Galleries/panes/Activity.vue'
+import Activity, { type ActivityData, type GalleryListRow } from '@/admin/pages/Galleries/panes/Activity.vue'
 import Settings from '@/admin/pages/Galleries/panes/Settings.vue'
 import Chip from '@/ui/page/Chip.vue'
 import { shortDate } from '@/admin/lib/dates'
@@ -63,6 +63,7 @@ const props = withDefaults(defineProps<{
     downloadInvoiceId: string | null
     downloadSizes: ('original' | 'web')[]
     expiryReminder: boolean
+    albumLimit: number | null
     invoices: { id: string; number: string; status: string }[]
     followsPlan: boolean
     deviates: boolean
@@ -99,7 +100,7 @@ const props = withDefaults(defineProps<{
   assets?: { id: string; key: string; setId: string; src: string; filename: string; width: number; height: number; isCover: boolean; private?: boolean }[]
   versions?: { version: number; publishedAt: string | null; assetCount: number }[]
   builds?: { id: string; size: string; status: string; parts: number; bytes: number }[]
-  lists?: { id: string; name: string | null; owner: string | null; count: number }[]
+  lists?: GalleryListRow[]
   activity?: ActivityData
   favoriteKeys?: string[] | null
   failedAssets?: { publicId: string; filename: string; error: string }[]

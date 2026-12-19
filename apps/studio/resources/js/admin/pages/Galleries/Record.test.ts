@@ -73,6 +73,7 @@ const gallery = {
   downloadInvoiceId: null,
   downloadSizes: ['original', 'web'] as ('original' | 'web')[],
   expiryReminder: false,
+  albumLimit: null,
   invoices: [{ id: 'inv1', number: 'R-2026-004', status: 'open' }],
   deviates: true,
   withdrawn: false,

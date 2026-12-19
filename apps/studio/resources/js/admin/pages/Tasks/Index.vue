@@ -208,6 +208,13 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
               <dt class="text-ink-2">{{ $t('tasks.thread') }}</dt>
               <dd><Link :href="`/posteingang?unterhaltung=${selected.threadId}`">{{ selected.title }}</Link></dd>
             </template>
+            <template v-if="selected.galleryListUrl">
+              <dt class="text-ink-2">{{ $t('tasks.galleryList') }}</dt>
+              <dd class="flex items-center gap-4">
+                <Link :href="selected.galleryListUrl">{{ $t('tasks.galleryListOpen') }}</Link>
+                <Button v-if="selected.galleryListAcceptUrl" type="button" variant="outline" @click="router.post(selected.galleryListAcceptUrl, {}, { preserveScroll: true })">{{ $t('galleryRecord.listAccept') }}</Button>
+              </dd>
+            </template>
             <template v-if="selected.contactId">
               <dt class="text-ink-2">{{ $t('leads.contact') }}</dt>
               <dd><Link :href="`/kontakte/${selected.contactId}`">{{ selected.contactName }}</Link></dd>

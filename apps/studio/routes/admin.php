@@ -49,6 +49,7 @@ use App\Gallery\Http\Controllers\GalleryAssetController;
 use App\Gallery\Http\Controllers\GalleryFavoritesTaskController;
 use App\Gallery\Http\Controllers\GalleryIndexController;
 use App\Gallery\Http\Controllers\GalleryLightroomExportController;
+use App\Gallery\Http\Controllers\GalleryListAcceptController;
 use App\Gallery\Http\Controllers\GalleryPrereleaseController;
 use App\Gallery\Http\Controllers\GalleryPresetController;
 use App\Gallery\Http\Controllers\GalleryPreviewController;
@@ -909,6 +910,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('galleries.comments.reply');
         Route::post('/galerien/{gallery}/favoriten-aufgabe', [GalleryFavoritesTaskController::class, 'store'])
             ->name('galleries.favorites-task');
+        Route::post('/galerien/{gallery}/listen/{list}/uebernehmen', [GalleryListAcceptController::class, 'store'])
+            ->name('galleries.lists.accept');
         Route::post('/galerien/{gallery}/duplizieren', [GalleryRecordController::class, 'duplicate'])
             ->name('galleries.duplicate');
         Route::post('/galerien/{gallery}/kopie-fortsetzen', [GalleryRecordController::class, 'resumeCopy'])
