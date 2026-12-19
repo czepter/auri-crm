@@ -5,6 +5,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceAccessLink;
 use App\Payments\Models\PaymentInstallment;
@@ -135,6 +136,70 @@ it('starts a checkout for this invoice\'s own rate and for no other', function (
     $this->post("/rechnung/{$token}/zahlen/{$invoice->installments->first()->public_id}")
         ->assertRedirect('https://checkout.stripe.com/c/pay/cs_test_1');
     $this->assertGuest('portal');
+
+    $params = $fake->requests[0]['params'];
+    expect($params['success_url'])->toBe(url('/rechnung/zurueck').'?status=success&session_id={CHECKOUT_SESSION_ID}')
+        ->and($params['cancel_url'])->toBe(url('/rechnung/zurueck').'?status=cancelled')
+        ->and(json_encode($params))->not->toContain($token);
+});
+
+/** @return array{0: Invoice, 1: string, 2: PaymentInstallment} */
+function payingInvoice(): array
+{
+    [, $invoice, $token] = linkedInvoice();
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_publishable_key' => 'pk_test_abc123',
+        'payments_stripe_test_secret_key' => 'sk_test_abc123',
+    ]);
+    Cache::store('redis')->flush();
+
+    $installment = $invoice->installments->first();
+    $installment->update(['stripe_checkout_session_id' => 'cs_test_1']);
+
+    return [$invoice, $token, $installment];
+}
+
+function stripeSession(string $paymentStatus): array
+{
+    return ['status' => 200, 'body' => ['id' => 'cs_test_1', 'object' => 'checkout.session', 'status' => 'complete', 'payment_status' => $paymentStatus, 'amount_total' => 100000, 'mode' => 'payment', 'payment_intent' => 'pi_test_1']];
+}
+
+it('returns from Stripe to the invoice page it started from, and confirms the payment', function () {
+    [$invoice, $token, $installment] = payingInvoice();
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 'cs_test_1', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_1', 'status' => 'open', 'payment_status' => 'unpaid', 'amount_total' => 100000, 'mode' => 'payment']],
+        stripeSession('paid'),
+    ]));
+    $installment->update(['stripe_checkout_session_id' => null]);
+
+    $this->post("/rechnung/{$token}/zahlen/{$installment->public_id}");
+    $this->get('/rechnung/zurueck?status=success&session_id=cs_test_1')->assertRedirect("/rechnung/{$token}");
+
+    expect($installment->fresh()->status)->toBe(PaymentInstallmentStatus::Paid);
+});
+
+it('returns to the portal invoice when the session does not know the link', function () {
+    [$invoice, , $installment] = payingInvoice();
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession('paid')]));
+
+    $this->get('/rechnung/zurueck?status=success&session_id=cs_test_1')
+        ->assertRedirect("/projekte/{$invoice->case->public_id}/zahlungen/{$invoice->public_id}");
+
+    expect($installment->fresh()->status)->toBe(PaymentInstallmentStatus::Paid);
+});
+
+it('returns a cancelled payment to the link, or to the start page without one', function () {
+    [, $token, $installment] = payingInvoice();
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 'cs_test_1', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_1', 'status' => 'open', 'payment_status' => 'unpaid', 'amount_total' => 100000, 'mode' => 'payment']],
+    ]));
+
+    $this->get('/rechnung/zurueck?status=cancelled')->assertRedirect('/');
+
+    $this->post("/rechnung/{$token}/zahlen/{$installment->public_id}");
+    $this->get('/rechnung/zurueck?status=cancelled')->assertRedirect("/rechnung/{$token}");
 });
 
 it('404s the checkout while Stripe is off', function () {

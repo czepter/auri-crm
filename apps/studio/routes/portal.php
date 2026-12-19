@@ -73,6 +73,7 @@ Route::middleware('portal.maintenance')->group(function () {
     // The invoice mail's link: reusable while it is fresh, opens that one
     // invoice and starts no session (InvoiceLinkController).
     Route::middleware('throttle:60,1')->group(function () {
+        Route::get('/rechnung/zurueck', [InvoiceLinkController::class, 'back'])->name('portal.invoice-link.back');
         Route::get('/rechnung/{token}', [InvoiceLinkController::class, 'show'])->name('portal.invoice-link.show');
         Route::post('/rechnung/{token}/zahlen/{installment}', [InvoiceLinkController::class, 'pay'])->name('portal.invoice-link.pay');
         Route::get('/rechnung/{token}/pdf', [InvoiceLinkController::class, 'pdf'])->name('portal.invoice-link.pdf');
