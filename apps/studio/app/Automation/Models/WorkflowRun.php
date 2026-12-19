@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Automation\Models;
+
+use App\Automation\Enums\WorkflowRunStatus;
+use App\Concerns\BelongsToTenant;
+use App\Concerns\HasPublicId;
+use App\Crm\Models\ClientCase;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class WorkflowRun extends Model
+{
+    use BelongsToTenant;
+    use HasPublicId;
+
+    protected $fillable = [
+        'workflow_definition_id',
+        'workflow_version_id',
+        'case_id',
+        'status',
+        'current_node_id',
+        'wake_at',
+        'wait_event',
+        'wait_deadline',
+        'dedupe_key',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'status' => WorkflowRunStatus::class,
+            'wake_at' => 'immutable_datetime',
+            'wait_event' => 'array',
+            'wait_deadline' => 'immutable_datetime',
+        ];
+    }
+
+    public function definition(): BelongsTo
+    {
+        return $this->belongsTo(WorkflowDefinition::class, 'workflow_definition_id');
+    }
+
+    public function version(): BelongsTo
+    {
+        return $this->belongsTo(WorkflowVersion::class, 'workflow_version_id');
+    }
+
+    public function case(): BelongsTo
+    {
+        return $this->belongsTo(ClientCase::class, 'case_id');
+    }
+
+    public function logs(): HasMany
+    {
+        return $this->hasMany(WorkflowRunLog::class);
+    }
+}
