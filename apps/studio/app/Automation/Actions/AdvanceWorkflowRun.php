@@ -20,6 +20,7 @@ use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -41,6 +42,11 @@ class AdvanceWorkflowRun
     /** Claims of an expired lease (a crash, or a RetryableStepFailure) before the run fails. */
     public const MAX_FAILURES = 3;
 
+    private bool $dry = false;
+
+    /** @var (Closure(string): void)|null */
+    private ?Closure $trace = null;
+
     public function __construct(
         private readonly WorkflowActions $actions,
         private readonly WorkflowConditions $conditions,
@@ -48,6 +54,22 @@ class AdvanceWorkflowRun
         private readonly NotificationService $notifications,
         private readonly StudioAudience $audience,
     ) {}
+
+    /**
+     * A copy for SimulateWorkflow: it logs what an action would do instead
+     * of running its handler, notifies nobody, and reports every node it
+     * enters to $trace.
+     *
+     * @param  Closure(string): void  $trace
+     */
+    public function dryRun(Closure $trace): self
+    {
+        $dry = clone $this;
+        $dry->dry = true;
+        $dry->trace = $trace;
+
+        return $dry;
+    }
 
     public function __invoke(WorkflowRun $run): WorkflowRun
     {
@@ -113,6 +135,8 @@ class AdvanceWorkflowRun
                 return;
             }
 
+            $this->trace?->__invoke($node['id']);
+
             if ($case->isClosed()) {
                 $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::CaseClosed);
 
@@ -166,6 +190,10 @@ class AdvanceWorkflowRun
     private function fail(WorkflowRun $run, string $owner, string $nodeId, WorkflowReason $reason): null
     {
         $this->finish($run, $owner, $nodeId, WorkflowRunStatus::Failed, $reason);
+
+        if ($this->dry) {
+            return null;
+        }
 
         $name = $run->definition->name;
         $notice = new AutomationReminder(
@@ -254,6 +282,12 @@ class AdvanceWorkflowRun
 
         $missing = $handler->missingFacts($params, $case);
         $send = $run->definition->mode === WorkflowMode::Automatic && $missing === [];
+
+        if ($this->dry) {
+            $run->log($node['id'], $send ? WorkflowStepResult::Sent : WorkflowStepResult::Draft, $missing === [] ? null : WorkflowReason::MissingFacts, $channel, $effectKey);
+
+            return $node['next'];
+        }
 
         if ($this->guarded($run, $owner, $node['id'])->whereNull('effect_node_id')->update(['effect_node_id' => $node['id']]) !== 1) {
             return null;
