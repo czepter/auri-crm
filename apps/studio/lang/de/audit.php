@@ -119,6 +119,7 @@ return [
     'quote.created' => 'Angebot angelegt',
     'quote.deleted' => 'Angebot gelöscht',
     'quote.duplicated' => 'Angebot dupliziert',
+    'quote.expired' => 'Angebot abgelaufen',
     'quote.revised' => 'Angebot überarbeitet',
     'quote.sent' => 'Angebot gesendet',
     'quote.file_attached' => 'Datei zum Angebot hochgeladen',
