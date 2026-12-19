@@ -80,13 +80,13 @@ class GalleryVersion extends Model
         ));
     }
 
-    /** Das Titelbild, außer ein Gast dürfte das Bild selbst nicht sehen. */
+    /** Das Titelbild; sieht ein Gast es nicht, sein erstes Bild. Ein Schlüssel außerhalb der Fassung bleibt. */
     public function coverKeyFor(bool $client): ?string
     {
         $hidden = ! $client && $this->cover_key !== null
             && $this->sees($this->cover_key, true) && ! $this->sees($this->cover_key, false);
 
-        return $hidden ? null : $this->cover_key;
+        return $hidden ? ($this->assetsFor(false)[0]['key'] ?? null) : $this->cover_key;
     }
 
     public function sees(string $key, bool $client): bool

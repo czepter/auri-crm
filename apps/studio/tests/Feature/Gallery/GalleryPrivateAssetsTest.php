@@ -101,14 +101,14 @@ describe('guests', function () {
             ->assertInertia(fn ($page) => $page->where('guests.marks', 1)->where('guests.visible', 1)->where('guests.total', 2)->has('assets', 2));
     });
 
-    it('keep a private cover off the page', function () {
+    it('get their first picture as cover when the chosen one is private', function () {
         $gallery = privateGallery();
         $version = $gallery->currentVersion;
         $version->forceFill(['cover_key' => HIDDEN_KEY])->save();
         makePrivate($gallery);
         useSurface(Surface::API);
 
-        $this->getJson("/api/galleries/{$gallery->public_id}")->assertJsonPath('gallery.cover.key', null);
+        $this->getJson("/api/galleries/{$gallery->public_id}")->assertJsonPath('gallery.cover.key', SHOWN_KEY);
     });
 });
 
