@@ -97,7 +97,7 @@ class GalleryPasswordController extends Controller
             'project' => $isClient ? ['id' => $gallery->case->public_id, 'name' => $gallery->case->name] : null,
             'unlocked' => $unlocked,
             'design' => GalleryDesign::resolve($version?->design ?? $gallery->design),
-            'coverImage' => $gallery->coverFor($version?->cover_key),
+            'coverImage' => $gallery->coverFor($version === null || $isClient ? $version?->cover_key : $gallery->homeCoverKey($version)),
             // A button for something the gallery does not offer is a 403 with
             // extra steps — the routes already refuse it (gallery.feature:),
             // this is so the screen never draws it.
@@ -120,6 +120,10 @@ class GalleryPasswordController extends Controller
                 'url' => $payUrl,
             ],
             'unbilled' => $unbilled === null ? null : ['amount' => $unbilled->remaining(), 'dueOn' => $unbilled->due_on->format('Y-m-d')],
+            // AURIC-137: ob es hinter der Anmeldung mehr gibt, nie wie viel. Auch
+            // ein leeres Set zählt, sonst verriete „Die Bilder folgen“ den Inhalt.
+            'signinUrl' => ! $isClient && $version !== null && $gallery->view_mode !== 'locked'
+                && $gallery->sets()->where('access', '!=', GallerySet::GUESTS)->exists() ? $gallery->signinUrl() : null,
             'setName' => $set?->name,
             'shareUrl' => $gallery->publicUrl().($set?->isForGuests() ? '?set='.$set->public_id : ''),
             // Null while locked, and null for a gallery nobody has published

@@ -109,6 +109,59 @@ describe('portal', function () {
             ->assertInertia(fn ($page) => $page->has('assets', 2)->where('offers.hide', true));
     });
 
+    it('hints a guest at the sign-in when part of the gallery sits behind it', function () {
+        $gallery = audienceGallery();
+
+        $response = test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page
+            ->has('assets', 1)
+            ->where('signinUrl', $gallery->signinUrl())
+            ->where('coverImage.key', OPEN));
+
+        expect($response->getContent())->not->toContain('private.jpg')->not->toContain('Familie');
+    });
+
+    it('asks a guest to sign in when every set sits behind it', function () {
+        $gallery = audienceGallery();
+        $gallery->sets()->update(['access' => GallerySet::INTERNAL]);
+
+        $response = test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page
+            ->has('assets', 0)
+            ->where('signinUrl', $gallery->signinUrl())
+            ->where('coverImage.key', null));
+
+        expect($response->getContent())->not->toContain('.jpg')->not->toContain('Familie')->not->toContain('Feier');
+    });
+
+    it('asks a guest to sign in over an empty restricted set, and promises pictures without one', function () {
+        $gallery = Gallery::factory()->create();
+        $gallery->sets()->delete();
+        $gallery->publish();
+
+        test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page->has('assets', 0)->where('signinUrl', null));
+
+        GallerySet::factory()->create(['gallery_id' => $gallery->id, 'name' => 'Familie', 'position' => 1, 'access' => GallerySet::INTERNAL]);
+
+        test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page->has('assets', 0)->where('signinUrl', $gallery->signinUrl()));
+    });
+
+    it('leaves the sign-in out for a project contact', function () {
+        $gallery = audienceGallery();
+
+        test()->actingAs(clientOf($gallery), 'portal')->get("/galerien/{$gallery->public_id}")
+            ->assertInertia(fn ($page) => $page->has('assets', 2)->where('signinUrl', null));
+    });
+
+    it('leaves the sign-in out when every set is open, and on a locked gallery', function () {
+        $gallery = audienceGallery(['view_mode' => 'locked']);
+
+        test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page->has('assets', 0)->where('signinUrl', null));
+
+        $gallery->update(['view_mode' => 'none']);
+        $gallery->sets()->update(['access' => GallerySet::GUESTS]);
+
+        test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page->has('assets', 2)->where('signinUrl', null));
+    });
+
     it('answers a set link for a set guests may not see with 404', function () {
         $gallery = audienceGallery();
         $private = $gallery->sets()->where('name', 'Familie')->first();
