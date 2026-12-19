@@ -294,12 +294,12 @@ function remove() {
     <AlertDialogContent @close-auto-focus.prevent="focusRow(returnTo)">
       <AlertDialogHeader>
         <AlertDialogTitle>
-          {{ removing?.count ? $t('galleryRecord.removeSetTarget', removing.count) : $t('galleryRecord.removeSet', { name: removing?.label ?? '' }) }}
+          {{ $t('galleryRecord.removeSet', { name: removing?.label ?? '' }) }}
         </AlertDialogTitle>
       </AlertDialogHeader>
 
       <AlertDialogBody v-if="removing?.count">
-        <Field v-slot="{ id }" :label="$t('galleryRecord.moveTo')" :hint="$t('galleryRecord.removeSetMoves', removing.count)">
+        <Field v-slot="{ id }" :label="$t('galleryRecord.removeSetTarget', removing.count)" :hint="$t('galleryRecord.removeSetMoves', removing.count)">
           <Select v-model="target">
             <SelectTrigger :id="id" class="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
