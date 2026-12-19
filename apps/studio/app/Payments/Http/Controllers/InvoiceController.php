@@ -347,7 +347,11 @@ class InvoiceController extends Controller
             $request->user('staff'),
         );
 
-        $draft?->delete();
+        if ($draft !== null) {
+            // The live update from the issue lands after the delete; the tab still on the draft URL reloads it.
+            cache()->put("invoice-draft-issued:{$draft->public_id}", $invoice->public_id, now()->addMinutes(10));
+            $draft->delete();
+        }
 
         return redirect("/rechnungen/{$invoice->public_id}/versenden");
     }

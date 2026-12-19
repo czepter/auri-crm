@@ -30,6 +30,8 @@ return [
     'payments.invoice.sent' => 'Rechnung gesendet',
     'payment_plan.created' => 'Zahlungsplan angelegt',
     'payment_plan.updated' => 'Zahlungsplan geändert',
+    'payments.invoice.issued' => 'Rechnung ausgestellt',
+    'payments.invoice.sent' => 'Rechnung gesendet',
     'payment_installment.paid' => 'Zahlung erhalten',
     'shoot.status_changed' => 'Shooting-Status: :to',
     'shoot.primary_designated' => 'Haupttermin festgelegt',

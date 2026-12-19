@@ -19,6 +19,7 @@ return [
     'invoice' => 'Rechnung',
     'previewNumber' => 'Entwurf',
     'previewRecipient' => 'Empfänger',
+    'invoice' => 'Rechnung',
     'pdfUnavailable' => 'PDF-Anhang nicht verfügbar',
     'invoiceStatus' => [
         'open' => 'Offen',

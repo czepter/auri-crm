@@ -79,3 +79,23 @@ it('keeps a staff member from issuing with a draft of a project they cannot see'
 
     expect(InvoiceDraft::count())->toBe(1)->and(Invoice::count())->toBe(0);
 });
+
+it('sends a reload of an issued draft on to the invoice instead of a 404', function () {
+    Storage::fake('s3');
+    Bus::fake();
+
+    $admin = $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $draft = InvoiceDraft::create(['payload' => []]);
+
+    $admin->post('/rechnungen', [
+        'draft_id' => $draft->public_id,
+        'contact' => ['name' => 'Jonas Gast'],
+        'due_on' => '2026-12-01',
+        'items' => [['title' => 'Abzüge', 'quantity' => 1, 'unit_price' => 2_000]],
+    ])->assertRedirect();
+
+    $admin->get("/rechnungen/entwuerfe/{$draft->public_id}")
+        ->assertRedirect('/rechnungen/'.Invoice::sole()->public_id.'/versenden');
+
+    $admin->get('/rechnungen/entwuerfe/unbekannt')->assertNotFound();
+});

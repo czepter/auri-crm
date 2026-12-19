@@ -174,3 +174,22 @@ it('blocks the send instead of failing when the store refuses the PDF', function
     Notification::assertNothingSent();
     expect($invoice->fresh()->sent_at)->toBeNull();
 });
+
+it('starts the compose subject with the word Rechnung when no template is chosen', function () {
+    $invoice = app(IssueInvoice::class)(invoiceablePlan());
+
+    $this->actingAs(staffMember(), 'staff')->get("/rechnungen/{$invoice->public_id}/versenden")
+        ->assertOk()->assertInertia(fn ($page) => $page->where('subject', "Rechnung {$invoice->number}"));
+});
+
+it('shows the issue and every send in the project activity', function () {
+    Notification::fake();
+
+    $invoice = mailableInvoice();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => "Rechnung {$invoice->number}"]);
+
+    expect(collect(CaseActivity::for($invoice->case))->pluck('label')->all())
+        ->toContain('Rechnung ausgestellt', 'Rechnung gesendet');
+});
