@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
@@ -164,6 +164,13 @@ const payload = computed(() => {
 const form = useForm({})
 const errors = computed(() => form.errors as Record<string, string | undefined>)
 const hasFreeRows = computed(() => draft.value.rows.some((row) => !row.installmentId))
+
+// Issuing deletes this draft, and its audit event makes this tab reload its
+// own URL while the POST is still on its way to the send page: a 404 (AURIC-78).
+const stopLive = router.on('live', (event) => {
+  if (form.processing) event.preventDefault()
+})
+onUnmounted(stopLive)
 
 function submit() {
   form.transform(() => ({ ...payload.value, draft_id: props.draft?.id })).post('/rechnungen')
