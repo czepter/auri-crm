@@ -105,7 +105,7 @@ it('404s the accept-quote route the same way a route that does not exist would, 
 
     $missing = $this->actingAs($contact, 'portal')->get('/this-route-does-not-exist-xyz');
 
-    $response = $this->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/angebot/annehmen");
+    $response = $this->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel']);
 
     $response->assertNotFound();
     expect($response->status())->toBe($missing->status());
@@ -186,7 +186,7 @@ it('accepts once the studio switches accept-quotes on', function () {
     $project->attachContact($contact, CaseContactRole::Primary);
 
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertRedirect();
 
     expect($quote->fresh()->status)->toBe(QuoteStatus::Accepted);

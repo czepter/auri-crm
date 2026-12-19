@@ -50,7 +50,7 @@ it('404s the share link for an unknown token', function () {
 it('accepts a quote through its share link, crediting the recipient contact', function () {
     $quote = sharedSentQuote();
 
-    $this->post("/angebot/{$quote->share_token}/teilen/annehmen")->assertRedirect();
+    $this->post("/angebot/{$quote->share_token}/teilen/annehmen", ['signature' => 'Anna Beispiel'])->assertRedirect();
 
     $quote->refresh();
 
@@ -63,7 +63,7 @@ it('accepts a quote through its share link, crediting the recipient contact', fu
 it('404s an accept attempt for a quote with no recipient contact set', function () {
     $quote = sharedSentQuote(['recipient_contact_id' => null]);
 
-    $this->post("/angebot/{$quote->share_token}/teilen/annehmen")->assertNotFound();
+    $this->post("/angebot/{$quote->share_token}/teilen/annehmen", ['signature' => 'Anna Beispiel'])->assertNotFound();
 
     expect($quote->fresh()->status)->toBe(QuoteStatus::Sent);
 });
@@ -72,7 +72,7 @@ it('404s an accept attempt while the studio has accept_quotes switched off', fun
     StudioSettings::query()->update(['portal_accept_quotes_enabled' => false]);
     $quote = sharedSentQuote();
 
-    $this->post("/angebot/{$quote->share_token}/teilen/annehmen")->assertNotFound();
+    $this->post("/angebot/{$quote->share_token}/teilen/annehmen", ['signature' => 'Anna Beispiel'])->assertNotFound();
 
     expect($quote->fresh()->status)->toBe(QuoteStatus::Sent);
 });

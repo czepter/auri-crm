@@ -31,7 +31,7 @@ class QuoteTimeline
         }
 
         if ($quote->accepted_at !== null) {
-            $entries[] = TimelineEntryData::at('accepted', $quote->accepted_at);
+            $entries[] = TimelineEntryData::at('accepted', $quote->accepted_at, id: 'accepted');
         }
 
         $contact = $quote->status === QuoteStatus::Sent ? $quote->case->primaryContact() : null;

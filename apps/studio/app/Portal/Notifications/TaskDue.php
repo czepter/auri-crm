@@ -3,6 +3,7 @@
 namespace App\Portal\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
+use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\Task;
@@ -25,6 +26,7 @@ class TaskDue extends Notification
 
     public function __construct(
         private readonly Task $task,
+        private readonly ?IssuedDeepLink $link = null,
     ) {}
 
     /** @return list<string> */
@@ -39,7 +41,11 @@ class TaskDue extends Notification
             ->subject($this->task->title)
             ->greeting('Hallo,')
             ->line("Offen zu {$this->task->case->name}: {$this->task->title}.")
-            ->action('Im Kundenbereich öffnen', $this->target());
+            ->action('Im Kundenbereich öffnen', $this->link?->url ?? $this->target());
+
+        if ($this->link !== null) {
+            $message->line($this->link->validityLine());
+        }
 
         if ($notifiable instanceof Contact) {
             $message->line(
@@ -51,18 +57,23 @@ class TaskDue extends Notification
         return $this->appendStudioMailIdentity($message);
     }
 
+    /** The questionnaire a reminder leads to, when the project has exactly one shared. */
+    public static function soleQuestionnaire(Task $task): ?FormInstance
+    {
+        $questionnaires = FormInstance::query()
+            ->where('case_id', $task->case_id)
+            ->shared()
+            ->get();
+
+        return $questionnaires->count() === 1 ? $questionnaires->first() : null;
+    }
+
     private function target(): string
     {
         $project = $this->task->case;
         $base = config('portal.url')."/projekte/{$project->public_id}";
+        $questionnaire = self::soleQuestionnaire($this->task);
 
-        $questionnaires = FormInstance::query()
-            ->where('case_id', $project->id)
-            ->shared()
-            ->get();
-
-        return $questionnaires->count() === 1
-            ? "{$base}/fragebogen/{$questionnaires->first()->public_id}"
-            : $base;
+        return $questionnaire === null ? $base : "{$base}/fragebogen/{$questionnaire->public_id}";
     }
 }

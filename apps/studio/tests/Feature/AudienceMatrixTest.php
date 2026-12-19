@@ -150,6 +150,10 @@ const PUBLIC_ROUTES = [
     // of a dead link, answered identically whatever the token.
     'portal' => [
         'anmelden', '{fallbackPlaceholder}', 'zugang/{token}', 'zugang/{token}/neu', 'branding/logo', 'branding/kontakt', 'impressum', 'rechtstexte/{text}', 'abmelden/{contact}',
+        // link/* is the mail button's way in (AURIC-131): the token rides in the
+        // URL fragment and is the whole credential, spent into a session by the
+        // POST — same reason zugang/{token} carries no audience.
+        'link', 'link/abgelaufen', 'link/neu',
         // The quote share link — reusable, unlike zugang/{token} above, but
         // the same shape otherwise: share_token in the path is the whole
         // credential, checked by QuoteShareController's own lookup rather

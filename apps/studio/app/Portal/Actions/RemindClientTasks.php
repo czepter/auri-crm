@@ -2,6 +2,8 @@
 
 namespace App\Portal\Actions;
 
+use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\Task;
 use App\Models\StudioSettings;
@@ -15,6 +17,7 @@ class RemindClientTasks
     public function __construct(
         private readonly NotificationService $notifications,
         private readonly ClientAudience $clients,
+        private readonly IssueClientDeepLink $issueLink,
     ) {}
 
     /**
@@ -52,8 +55,14 @@ class RemindClientTasks
                 continue;
             }
 
+            $questionnaire = TaskDue::soleQuestionnaire($task);
+
             foreach ($recipients as $contact) {
-                $this->notifications->send($contact, new TaskDue($task));
+                $link = $questionnaire === null
+                    ? null
+                    : ($this->issueLink)($contact, $task->case, DeepLinkTarget::Questionnaire, $questionnaire->public_id);
+
+                $this->notifications->send($contact, new TaskDue($task, $link));
             }
 
             $task->forceFill([

@@ -20,6 +20,7 @@ class MergeContacts
         'tasks.contact_id',
         'quotes.accepted_by_contact_id',
         'quotes.recipient_contact_id',
+        'quote_acceptances.contact_id',
         'messages.contact_id',
         'asset_favorites.contact_id',
         'private_assets.contact_id',
@@ -53,6 +54,7 @@ class MergeContacts
     /** Portal access is revoked, never transferred. */
     public const REVOKED = [
         'client_accesses.contact_id',
+        'client_deep_links.contact_id',
         'contact_email_changes.contact_id',
     ];
 

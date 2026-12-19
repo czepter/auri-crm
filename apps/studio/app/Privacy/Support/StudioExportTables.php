@@ -23,6 +23,7 @@ final class StudioExportTables
         'leads' => 'projekte.csv',
         'messages' => 'nachrichten.json',
         'payment_installments' => 'rechnungen/',
+        'quote_acceptances' => 'angebote/',
         'quote_items' => 'angebote/',
         'quote_payment_stages' => 'angebote/',
         'quotes' => 'angebote/',
@@ -34,7 +35,7 @@ final class StudioExportTables
     /** Grund => Tabellen. */
     public const EXCLUDED = [
         'Zugangsdaten' => [
-            'api_tokens', 'client_accesses', 'contact_email_changes', 'gallery_download_links',
+            'api_tokens', 'client_accesses', 'client_deep_links', 'contact_email_changes', 'gallery_download_links',
             'gallery_email_verifications', 'oauth_clients', 'personal_access_tokens',
             'staff_invitations', 'staff_passkeys', 'user_email_changes', 'user_email_verifications', 'users',
         ],

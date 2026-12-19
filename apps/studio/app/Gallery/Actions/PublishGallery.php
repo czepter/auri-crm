@@ -2,6 +2,8 @@
 
 namespace App\Gallery\Actions;
 
+use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Notifications\GalleryPrereleasePublished;
@@ -21,7 +23,10 @@ use Illuminate\Validation\ValidationException;
  */
 class PublishGallery
 {
-    public function __construct(private readonly NotificationService $notifications) {}
+    public function __construct(
+        private readonly NotificationService $notifications,
+        private readonly IssueClientDeepLink $issueLink,
+    ) {}
 
     /** Publishes, records it and mails the project's primary contact when a subject is given. */
     public function announce(Gallery $gallery, ?User $actor, ?string $subject = null, ?string $message = null, bool $withPassword = false): ?GalleryVersion
@@ -38,7 +43,9 @@ class PublishGallery
         $contact = $gallery->case?->primaryContact();
 
         if (filled($subject) && filled($contact?->email)) {
-            $this->notifications->send($contact, new GalleryPublished($gallery, $subject, $message, $withPassword ? $gallery->view_password : null));
+            $link = $gallery->case === null ? null : ($this->issueLink)($contact, $gallery->case, DeepLinkTarget::Gallery, $gallery->public_id);
+
+            $this->notifications->send($contact, new GalleryPublished($gallery, $subject, $message, $withPassword ? $gallery->view_password : null, $link));
         }
 
         return $version;

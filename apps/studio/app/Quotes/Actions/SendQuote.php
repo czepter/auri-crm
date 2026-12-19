@@ -2,6 +2,8 @@
 
 namespace App\Quotes\Actions;
 
+use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\NotificationService;
@@ -26,6 +28,7 @@ class SendQuote
     public function __construct(
         private readonly MarkQuoteSent $mark,
         private readonly NotificationService $notifications,
+        private readonly IssueClientDeepLink $issueLink,
     ) {}
 
     /**
@@ -81,6 +84,8 @@ class SendQuote
             return;
         }
 
-        $this->notifications->send($contact, new QuoteSent($quote, $subject, $message));
+        $link = ($this->issueLink)($contact, $quote->case, DeepLinkTarget::Quote);
+
+        $this->notifications->send($contact, new QuoteSent($quote, $subject, $message, $link));
     }
 }

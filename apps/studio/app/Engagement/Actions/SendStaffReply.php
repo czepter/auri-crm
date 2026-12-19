@@ -2,6 +2,10 @@
 
 namespace App\Engagement\Actions;
 
+use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Data\IssuedDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
+use App\Crm\Models\Contact;
 use App\Engagement\Models\Message;
 use App\Engagement\Notifications\StaffReplyPosted;
 use App\Engagement\Support\InboundAddress;
@@ -30,6 +34,7 @@ class SendStaffReply
 {
     public function __construct(
         private readonly NotificationService $notifications,
+        private readonly IssueClientDeepLink $issueLink,
     ) {}
 
     public function __invoke(Message $message): void
@@ -56,7 +61,7 @@ class SendStaffReply
 
         try {
             foreach ($recipients as $contact) {
-                $this->notifications->send($contact, new StaffReplyPosted($message, $replyTo));
+                $this->notifications->send($contact, new StaffReplyPosted($message, $replyTo, $this->link($message, $contact)));
             }
 
             $message->forceFill(['delivery_state' => 'sent'])->save();
@@ -68,5 +73,15 @@ class SendStaffReply
 
             report($e);
         }
+    }
+
+    /** Only a thread that names a booking the contact is on has somewhere to lead. */
+    private function link(Message $message, Contact $contact): ?IssuedDeepLink
+    {
+        $case = $message->thread->case;
+
+        return $case !== null && $case->contacts()->whereKey($contact->id)->exists()
+            ? ($this->issueLink)($contact, $case, DeepLinkTarget::Message)
+            : null;
     }
 }

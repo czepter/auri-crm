@@ -5,6 +5,7 @@ namespace App\Privacy\Actions;
 use App\Catalog\Models\ServiceSuggestion;
 use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormAnswer;
 use App\Documents\Models\LegacyDocument;
@@ -19,6 +20,7 @@ use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
 use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
+use App\Quotes\Models\QuoteAcceptance;
 
 /**
  * X-04's read half: everything the studio holds about one Contact, walked
@@ -134,6 +136,29 @@ class ExportContactDsgvoData
                 ->map(fn (GalleryView $view) => [
                     'gallery' => $view->gallery?->public_id,
                     'viewed_on' => $view->viewed_on?->toDateString(),
+                ])->all(),
+            'client_deep_links' => ClientDeepLink::query()
+                ->where('contact_id', $contact->id)
+                ->get()
+                ->map(fn (ClientDeepLink $link) => [
+                    'id' => $link->public_id,
+                    'target' => $link->target->value,
+                    'expires_at' => $link->expires_at?->toIso8601String(),
+                    'revoked_at' => $link->revoked_at?->toIso8601String(),
+                    'last_used_at' => $link->last_used_at?->toIso8601String(),
+                    'created_at' => $link->created_at?->toIso8601String(),
+                ])->all(),
+            'quote_acceptances' => QuoteAcceptance::query()
+                ->where('contact_id', $contact->id)
+                ->get()
+                ->map(fn (QuoteAcceptance $acceptance) => [
+                    'quote_number' => $acceptance->quote_number,
+                    'revision' => $acceptance->revision,
+                    'accepted_at' => $acceptance->accepted_at->toIso8601String(),
+                    'signature_name' => $acceptance->signature_name,
+                    'via' => $acceptance->via,
+                    'ip' => $acceptance->ip,
+                    'user_agent' => $acceptance->user_agent,
                 ])->all(),
             'client_accesses' => ClientAccess::query()
                 ->where('contact_id', $contact->id)
