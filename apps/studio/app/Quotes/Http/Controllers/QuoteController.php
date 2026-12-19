@@ -31,6 +31,7 @@ use App\Quotes\Actions\MarkQuoteSent;
 use App\Quotes\Actions\RenderQuotePdf;
 use App\Quotes\Actions\SendQuote;
 use App\Quotes\Actions\UpdateQuote;
+use App\Quotes\Data\QuoteAcceptanceData;
 use App\Quotes\Data\QuoteData;
 use App\Quotes\Data\QuoteRowData;
 use App\Quotes\Enums\PricingMode;
@@ -110,6 +111,7 @@ class QuoteController extends Controller
                 'recipientName' => LiveUpdate::live($quote->case->primaryContact()?->name),
                 'views' => [],
                 'timeline' => [],
+                'acceptances' => [],
                 'canManageImport' => LiveUpdate::live($viewer->can('manageContracts', $quote->case)),
             ]);
         }
@@ -132,6 +134,7 @@ class QuoteController extends Controller
             'recipientName' => LiveUpdate::live($quote->recipientContact?->name),
             'views' => LiveUpdate::live($quote->views()->latest('viewed_at')->get()->map(DocumentViewData::fromModel(...))),
             'timeline' => LiveUpdate::live((new QuoteTimeline)($quote)),
+            'acceptances' => LiveUpdate::live($quote->acceptances()->latest('accepted_at')->latest('id')->get()->map(QuoteAcceptanceData::fromModel(...))),
         ]);
     }
 

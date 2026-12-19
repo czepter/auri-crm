@@ -468,6 +468,7 @@ namespace Enums {
 export type BookedVia = 'manual' | 'contract' | 'quote';
 export type CaptureChannel = 'phone' | 'email' | 'in_person' | 'web_form' | 'portal' | 'other';
 export type CaseContactRole = 'primary' | 'partner' | 'payer' | 'planner' | 'vendor';
+export type DeepLinkTarget = 'quote' | 'questionnaire' | 'message' | 'invoice' | 'gallery';
 export type DueAnchor = 'stage' | 'shoot';
 export type FormFieldType = 'text' | 'short_text' | 'boolean' | 'select' | 'date' | 'time' | 'name_list' | 'group_photos' | 'file' | 'section';
 export type LeadOutcome = 'lost' | 'declined' | 'closed';
@@ -1103,6 +1104,15 @@ order: boolean,
 }
 namespace Quotes {
 namespace Data {
+export type QuoteAcceptanceData = {
+at: string,
+ip: string | null,
+userAgent: string | null,
+signature: string | null,
+number: string,
+revision: number,
+via: string,
+};
 export type QuoteData = {
 id: string,
 predecessorId: string | null,

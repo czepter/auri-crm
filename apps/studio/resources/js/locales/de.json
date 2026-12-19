@@ -1128,6 +1128,9 @@
   },
   "quotes": {
     "paperKind": "Angebot",
+    "acceptance": "Annahme",
+    "acceptanceVersion": "Version {revision} · {number}",
+    "acceptanceVia": { "deep_link": "Mail-Link", "sign_in": "Anmeldung", "share_link": "Teilen-Link", "staff": "Studio", "api": "API" },
     "title": "Angebot",
     "create": "Neues Angebot",
     "validUntil": "Gültig bis",

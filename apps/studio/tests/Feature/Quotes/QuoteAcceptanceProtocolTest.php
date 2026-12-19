@@ -128,3 +128,27 @@ it('writes one row for a doubled accept', function () {
 
     expect(QuoteAcceptance::count())->toBe(1);
 });
+
+it('hands the acceptance log to the admin quote page', function () {
+    [$contact, $case, $quote] = acceptableQuote();
+    $this->actingAs($contact, 'portal')
+        ->withHeader('User-Agent', 'TestBrowser/1.0')
+        ->post(acceptUrl($case), ['signature' => 'Anna Beispiel']);
+
+    useSurface(Surface::ADMIN);
+    auth('portal')->logout();
+
+    $props = $this->actingAs(User::factory()->withMfa()->create(['role' => StaffRole::Admin]), 'staff')
+        ->get("/angebote/{$quote->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['acceptances'])->toHaveCount(1)
+        ->and($props['acceptances'][0])->toMatchArray([
+            'signature' => 'Anna Beispiel',
+            'userAgent' => 'TestBrowser/1.0',
+            'number' => 'AN-2026-7',
+            'revision' => 1,
+            'via' => 'sign_in',
+        ]);
+});
