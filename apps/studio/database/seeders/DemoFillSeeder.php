@@ -52,13 +52,31 @@ use Illuminate\Support\Facades\DB;
  */
 class DemoFillSeeder extends Seeder
 {
-    private const MEIER_SENT = '2026-05-10 10:00';
+    private function meierSent(): Carbon
+    {
+        return now()->subDays(170)->setTime(10, 0);
+    }
 
-    private const MEIER_ACCEPTED = '2026-05-12 14:00';
+    private function meierAccepted(): Carbon
+    {
+        return now()->subDays(168)->setTime(14, 0);
+    }
 
-    private const MEIER_DEPOSIT_DUE = '2026-05-19';
+    private function meierDepositDue(): string
+    {
+        return today()->subDays(161)->toDateString();
+    }
 
-    private const MEIER_DEPOSIT_PAID = '2026-05-18';
+    private function meierDepositPaid(): string
+    {
+        return today()->subDays(162)->toDateString();
+    }
+
+    // Scheduled and not invoiced: the wedding is +5 days, this lands after it.
+    private function meierFinalDue(): string
+    {
+        return today()->addDays(15)->toDateString();
+    }
 
     public function run(): void
     {
@@ -89,10 +107,6 @@ class DemoFillSeeder extends Seeder
     private function repairDemoDates(ClientCase $meier): void
     {
         $meier->galleries()->where('title', 'like', 'Meier & Kowalski%Hochzeit')->update(['title' => 'Verlobungsshooting']);
-        $meier->shoots()->where('label', 'After-Wedding-Shooting')->update(['date' => '2027-06-26']);
-
-        $anni = ClientCase::query()->where('name', 'like', 'Annika Reuter%')->first();
-        $anni?->shoots()->where('is_primary', true)->where('date', '<', '2027-01-01')->update(['date' => '2027-05-29']);
 
         $primary = $meier->primaryContact();
         if ($primary !== null && $primary->name === 'Meier & Kowalski') {
@@ -104,15 +118,17 @@ class DemoFillSeeder extends Seeder
     /** Quote, booking, deposit and both deliveries in the order they happened. */
     private function repairMeierTimeline(ClientCase $meier): void
     {
-        $accepted = Carbon::parse(self::MEIER_ACCEPTED);
+        $accepted = $this->meierAccepted();
+
+        $meier->lead()->update(['captured_at' => $this->meierSent()->subDays(2)]);
 
         $installment = $meier->paymentPlan?->installments()->orderBy('sort_order')->first();
 
         if ($installment !== null) {
-            DB::table('payment_installments')->where('id', $installment->id)->update(['due_on' => self::MEIER_DEPOSIT_DUE]);
+            DB::table('payment_installments')->where('id', $installment->id)->update(['due_on' => $this->meierDepositDue()]);
 
             if ($installment->paid_on !== null) {
-                DB::table('payment_installments')->where('id', $installment->id)->update(['paid_on' => self::MEIER_DEPOSIT_PAID]);
+                DB::table('payment_installments')->where('id', $installment->id)->update(['paid_on' => $this->meierDepositPaid()]);
             }
         }
 
@@ -133,10 +149,11 @@ class DemoFillSeeder extends Seeder
             $context = json_decode($log->context, true) ?: [];
 
             $at = match (true) {
-                $log->event === 'quote.sent' => Carbon::parse(self::MEIER_SENT),
+                $log->event === 'lead.captured' => $this->meierSent()->subDays(2),
+                $log->event === 'quote.sent' => $this->meierSent(),
                 in_array($log->event, ['quote.accepted', 'project.booked'], true) => $accepted,
                 $log->event === 'payment_plan.created' => $accepted->copy()->addHour(),
-                $log->event === 'payment_installment.paid' => Carbon::parse(self::MEIER_DEPOSIT_PAID.' 09:00'),
+                $log->event === 'payment_installment.paid' => Carbon::parse($this->meierDepositPaid().' 09:00'),
                 $log->event === 'shoot.status_changed' && ($context['to'] ?? null) === 'delivered' => $delivered[$log->subject] ?? null,
                 default => null,
             };
@@ -356,7 +373,7 @@ class DemoFillSeeder extends Seeder
         $quote->refresh();
 
         if ($quote->status === QuoteStatus::Sent && $project->booked_at !== null) {
-            app(AcceptQuote::class)($quote, $project->primaryContact(), null, at: Carbon::parse(self::MEIER_ACCEPTED));
+            app(AcceptQuote::class)($quote, $project->primaryContact(), null, at: $this->meierAccepted());
             $quote->refresh();
         }
 
@@ -365,7 +382,7 @@ class DemoFillSeeder extends Seeder
 
     /**
      * Meier & Kowalski's quote is both lines (3.950 € net, 4.700,50 € gross),
-     * sent 10.05. and accepted 12.05.2026, with its 30/70 stages. A sent or
+     * sent 170 and accepted 168 days ago, with its 30/70 stages. A sent or
      * accepted quote is immutable at model level, so totals and dates are
      * repaired with plain queries.
      */
@@ -387,17 +404,16 @@ class DemoFillSeeder extends Seeder
             ...$totals,
             ...Quote::computeVat($totals['net'], $items),
             ...($quote->status === QuoteStatus::Accepted ? [
-                'sent_at' => Carbon::parse(self::MEIER_SENT),
-                'accepted_at' => Carbon::parse(self::MEIER_ACCEPTED),
+                'sent_at' => $this->meierSent(),
+                'accepted_at' => $this->meierAccepted(),
             ] : []),
         ]);
 
         if ($quote->status === QuoteStatus::Accepted) {
-            $stamp = Carbon::parse(self::MEIER_ACCEPTED);
+            $stamp = $this->meierAccepted();
 
             $project->lead()->update(['stage_entered_at' => $stamp]);
             ClientCase::query()->whereKey($project->id)->whereNotNull('booked_at')->update(['booked_at' => $stamp]);
-            $project->shoots()->where('is_primary', true)->where('date', '<', '2027-01-01')->update(['date' => '2027-06-12']);
         }
 
         if ($quote->paymentStages()->doesntExist()) {
@@ -406,7 +422,7 @@ class DemoFillSeeder extends Seeder
         }
     }
 
-    /** Anzahlung 30 % due a week after the acceptance, the rest a week before the wedding. */
+    /** Anzahlung 30 % due a week after the acceptance, the rest ten days after the wedding. */
     private function seedPaymentPlan(ClientCase $project, User $actor): void
     {
         $quote = Quote::query()->where('case_id', $project->id)->where('status', QuoteStatus::Accepted)->latest('id')->firstOrFail()->refresh();
@@ -416,13 +432,20 @@ class DemoFillSeeder extends Seeder
             return;
         }
 
-        $plan = app(CreatePaymentPlan::class)($project, $quote->gross(), [self::MEIER_DEPOSIT_DUE, '2027-06-05']);
+        $plan = app(CreatePaymentPlan::class)($project, $quote->gross(), [$this->meierDepositDue(), $this->meierFinalDue()]);
 
-        $issue = app(IssueInvoice::class);
-        $deposit = $issue($plan->installments()->orderBy('sort_order')->firstOrFail(), $actor);
+        // The number's year follows the clock, so the issue happens on the day it is dated.
+        $previous = Carbon::getTestNow();
+        Carbon::setTestNow($this->meierAccepted()->addMinutes(30));
+
+        try {
+            $deposit = app(IssueInvoice::class)($plan->installments()->orderBy('sort_order')->firstOrFail(), $actor);
+        } finally {
+            Carbon::setTestNow($previous);
+        }
 
         app(MarkInstallmentPaid::class)(
-            $deposit->installments()->firstOrFail(), SettledVia::Transfer, self::MEIER_DEPOSIT_PAID, 'Überweisung Anzahlung', $actor,
+            $deposit->installments()->firstOrFail(), SettledVia::Transfer, $this->meierDepositPaid(), 'Überweisung Anzahlung', $actor,
         );
 
         // The client's thread about it reads as written today.
@@ -528,12 +551,20 @@ class DemoFillSeeder extends Seeder
             return;
         }
 
-        $invoice = app(IssueInvoice::class)->positions($project->primaryContact(), $project, [
-            ['title' => 'Anzahlung Hochzeitsreportage', 'quantity' => 1, 'unit_price' => 80000],
-        ], now()->subDays(40)->toDateString(), [], $actor);
+        // Dated between the Meier deposit and DemoContentSeeder's first invoice, so numbers follow dates.
+        $previous = Carbon::getTestNow();
+        Carbon::setTestNow(now()->subDays(167));
+
+        try {
+            $invoice = app(IssueInvoice::class)->positions($project->primaryContact(), $project, [
+                ['title' => 'Anzahlung Hochzeitsreportage', 'quantity' => 1, 'unit_price' => 80000],
+            ], now()->addDays(7)->toDateString(), [], $actor);
+        } finally {
+            Carbon::setTestNow($previous);
+        }
 
         $paid = app(MarkInstallmentPaid::class)(
-            $invoice->installments()->firstOrFail(), SettledVia::Transfer, now()->subDays(35)->toDateString(), 'Überweisung Anzahlung', $actor,
+            $invoice->installments()->firstOrFail(), SettledVia::Transfer, now()->subDays(155)->toDateString(), 'Überweisung Anzahlung', $actor,
         );
 
         app(IssueCreditNote::class)($invoice->refresh(), (int) $paid->amount / 2, 'Termin verschoben, halbe Anzahlung erstattet', $actor);
@@ -582,7 +613,7 @@ class DemoFillSeeder extends Seeder
                 [$actor, 'Anthrazit ist notiert.', 2],
             ]],
             [$sophie, $sophie->primaryContact(), 'Terminverschiebung', [
-                [$sophie->primaryContact(), 'Hallo, wir müssten den Hochzeitstermin eventuell verschieben. Habt ihr im Oktober noch ein Wochenende frei?', 0],
+                [$sophie->primaryContact(), 'Hallo, wir müssten den Hochzeitstermin eventuell verschieben. Habt ihr ein Wochenende später noch frei?', 0],
             ]],
         ] as [$project, $contact, $subject, $lines]) {
             if (Thread::query()->where('case_id', $project->id)->where('subject', $subject)->exists()) {
