@@ -132,6 +132,7 @@ class GalleryPasswordController extends Controller
             // heart as soon as a client is signed in. A guest keeps the
             // heart — which is the same thing, a list without a name.
             'lists' => $isClient ? $this->lists($gallery, $version) : null,
+            'album' => $isClient && $gallery->allows('favorites', true) ? $this->album($gallery) : null,
             // G-02 (#230): the filter bar counts a guest's hearts, which are
             // AssetFavorite rows on this session rather than a list of their
             // own. Null for a client — theirs is the unnamed list above.
@@ -220,24 +221,68 @@ class GalleryPasswordController extends Controller
      */
     private function lists(Gallery $gallery, ?GalleryVersion $version): array
     {
-        $known = collect($version?->assets ?? [])->pluck('key');
-
-        return $this->visitor->lists($gallery)->map(function (GalleryList $list) use ($version, $known) {
-            $keys = $list->items->pluck('asset_key')->intersect($known)->values();
+        return $this->withAlbum($gallery)->map(function (GalleryList $list) use ($version) {
+            $keys = $list->knownKeys();
 
             return [
-                // The heart answers to "herz" rather than to its own id, so
-                // the tile menu works before the row behind it exists.
-                'id' => $list->name === null ? 'herz' : $list->public_id,
-                'listId' => $list->public_id,
+                // The heart answers to "herz" and the album to "album" rather
+                // than to their own ids, so the tile menu works before the
+                // row behind either exists.
+                'id' => $list->name === null ? 'herz' : ($list->is_album ? 'album' : $list->public_id),
+                'listId' => $list->public_id ?? 'album',
                 'name' => $list->name,
                 'keys' => $keys->all(),
                 'covers' => $version === null ? [] : $keys->take(8)
                     ->map(fn (string $key) => "/galerie-bilder/{$version->public_id}/{$key}")
                     ->values()->all(),
-                'changedAt' => $list->updated_at->toIso8601String(),
+                'changedAt' => $list->updated_at?->toIso8601String(),
+                'locked' => $list->isLocked(),
             ];
         })->all();
+    }
+
+    /**
+     * AURIC-134: the album selection and its counter, for the grid and the
+     * single view alike. count is the server's, so two devices read the same
+     * number; limit is null on a gallery without a package value, and then
+     * the screen shows the count alone.
+     *
+     * @return array<string, mixed>
+     */
+    private function album(Gallery $gallery): array
+    {
+        $album = $this->withAlbum($gallery)->firstWhere('is_album', true);
+
+        return [
+            'count' => $album->pictureCount(),
+            'limit' => $gallery->album_limit,
+            'status' => $album->status(),
+            'sentAt' => $album->sent_at?->toIso8601String(),
+            'acceptedAt' => $album->accepted_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * The client's lists with the album in second place, unsaved until the
+     * first picture lands on it, so a page view writes nothing.
+     *
+     * @return Collection<int, GalleryList>
+     */
+    private function withAlbum(Gallery $gallery): Collection
+    {
+        $lists = $this->visitor->lists($gallery)->each->setRelation('gallery', $gallery);
+
+        if ($lists->contains('is_album', true)) {
+            return $lists;
+        }
+
+        $album = new GalleryList(['gallery_id' => $gallery->id, 'name' => GalleryList::ALBUM, 'is_album' => true]);
+        $album->setRelation('gallery', $gallery)->setRelation('items', collect());
+
+        return $lists->splice(0, $lists->isNotEmpty() && $lists->first()->name === null ? 1 : 0)
+            ->push($album)
+            ->concat($lists)
+            ->values();
     }
 
     /**

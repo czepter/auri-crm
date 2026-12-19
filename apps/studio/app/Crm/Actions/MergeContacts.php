@@ -26,6 +26,7 @@ class MergeContacts
         'asset_comments.contact_id',
         'inbound_messages.contact_id',
         'gallery_lists.contact_id',
+        'gallery_lists.sent_by_contact_id',
         'gallery_views.contact_id',
         'form_instance_files.contact_id',
         'invoices.contact_id',

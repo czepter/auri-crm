@@ -9384,6 +9384,14 @@
                                                     "null"
                                                 ]
                                             },
+                                            "album_limit": {
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ],
+                                                "minimum": 1,
+                                                "maximum": 9999
+                                            },
                                             "items": {
                                                 "type": "array",
                                                 "items": {
@@ -9602,6 +9610,14 @@
                                                     "string",
                                                     "null"
                                                 ]
+                                            },
+                                            "album_limit": {
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ],
+                                                "minimum": 1,
+                                                "maximum": 9999
                                             },
                                             "items": {
                                                 "type": "array",
@@ -14592,6 +14608,14 @@
                             "string",
                             "null"
                         ]
+                    },
+                    "album_limit": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 9999
                     },
                     "items": {
                         "type": "array",

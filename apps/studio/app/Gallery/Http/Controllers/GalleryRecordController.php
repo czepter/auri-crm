@@ -215,6 +215,7 @@ class GalleryRecordController extends Controller
                 'downloadInvoiceId' => $gallery->downloadInvoice?->public_id,
                 'downloadSizes' => $gallery->download_sizes,
                 'expiryReminder' => $gallery->expiry_reminder,
+                'albumLimit' => $gallery->album_limit,
                 'followsPlan' => GalleryDownloadGate::followsPlan($gallery),
                 'invoices' => $gallery->case_id === null ? [] : Invoice::query()
                     ->where('case_id', $gallery->case_id)
@@ -315,15 +316,24 @@ class GalleryRecordController extends Controller
             // Lists carry their owner: gallery_lists.contact_id is set and not
             // nullable, so the sheet shows the person and their selections
             // rather than a heap of nameless picks.
-            'lists' => $this->inArea(['einstellungen'], $bereich, fn () => GalleryList::query()
+            'lists' => $this->inArea(['aktivitaet'], $bereich, fn () => GalleryList::query()
                 ->where('gallery_id', $gallery->id)
-                ->with(['contact', 'items'])
+                ->with(['contact', 'items', 'sentBy', 'acceptedBy'])
                 ->get()
+                ->each->setRelation('gallery', $gallery)
                 ->map(fn (GalleryList $list) => [
                     'id' => $list->public_id,
                     'name' => $list->name,
                     'owner' => $list->contact?->name,
                     'count' => $list->items->count(),
+                    // AURIC-134: who moved the album selection on, and when.
+                    'isAlbum' => $list->is_album,
+                    'status' => $list->status(),
+                    'albumCount' => $list->is_album ? $list->pictureCount() : null,
+                    'sentAt' => $list->sent_at?->toIso8601String(),
+                    'sentBy' => $list->sentBy?->name,
+                    'acceptedAt' => $list->accepted_at?->toIso8601String(),
+                    'acceptedBy' => $list->acceptedBy?->name,
                 ])->all()),
             'activity' => $this->inArea(['aktivitaet'], $bereich, fn () => app(GalleryActivity::class)($gallery, $version)),
             // Aus der Aktivität verlinkt: nur die Bilder, die jemand markiert hat.
@@ -394,6 +404,7 @@ class GalleryRecordController extends Controller
             'download_sizes' => ['sometimes', 'array', 'min:1'],
             'download_sizes.*' => ['string', Rule::enum(ZipBuildSize::class)],
             'expiry_reminder' => ['sometimes', 'boolean'],
+            'album_limit' => ['nullable', 'integer', 'min:1', 'max:9999'],
             'lists_enabled' => ['sometimes', 'boolean'],
             'comments_enabled' => ['sometimes', 'boolean'],
             ...GalleryPermissions::rules(),
@@ -424,7 +435,7 @@ class GalleryRecordController extends Controller
 
         $fields = array_intersect_key($validated, array_flip([
             'slug', 'expires_at', 'external_url', 'external_password', 'info', 'downloads_enabled', 'lists_enabled', 'comments_enabled', 'intro_enabled',
-            'view_mode', 'watermark_text', 'download_rule', 'expiry_reminder', 'listed_on_home', 'home_pinned',
+            'view_mode', 'watermark_text', 'download_rule', 'expiry_reminder', 'listed_on_home', 'home_pinned', 'album_limit',
         ]));
 
         if ($request->has('project_type_id')) {

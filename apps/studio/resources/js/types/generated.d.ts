@@ -70,6 +70,7 @@ requestedCount: number,
 bookedCount: number,
 showcaseCount: number,
 galleryPresetId: string | null,
+albumLimit: number | null,
 };
 export type PackageItemData = {
 id: string,
@@ -431,6 +432,8 @@ assigneeName: string | null,
 contactId: string | null,
 contactName: string | null,
 threadId: string | null,
+galleryListUrl: string | null,
+galleryListAcceptUrl: string | null,
 };
 export type TaskTemplateData = {
 id: string,

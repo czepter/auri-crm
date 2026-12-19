@@ -3,6 +3,7 @@
 namespace App\Portal\Http\Controllers;
 
 use App\Gallery\Actions\NotifyStudioOfEngagement;
+use App\Gallery\Actions\SendGalleryList;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
@@ -48,20 +49,24 @@ class GalleryController extends Controller
         return back();
     }
 
+    /** The album keeps its name: it is what the studio's task and counter call it. */
     public function renameList(Request $request, string $gallery, string $list): RedirectResponse
     {
-        $this->ownList($this->find($gallery), $list)
-            ->update($request->validate(['name' => ['required', 'string', 'max:60']]));
+        $found = $this->ownList($this->find($gallery), $list);
+
+        abort_if($found->is_album, 404);
+
+        $found->update($request->validate(['name' => ['required', 'string', 'max:60']]));
 
         return back();
     }
 
-    /** The unnamed list is the heart; deleting it would be deleting a control, not a list. */
+    /** The unnamed list is the heart; deleting it would be deleting a control, not a list. Same for the album. */
     public function destroyList(string $gallery, string $list): RedirectResponse
     {
         $found = $this->ownList($this->find($gallery), $list);
 
-        abort_if($found->name === null, 404);
+        abort_if($found->name === null || $found->is_album, 404);
 
         $found->delete();
 
@@ -80,9 +85,13 @@ class GalleryController extends Controller
 
         abort_unless($this->hasAsset($found, $key), 404);
 
-        $target = $list === 'herz'
-            ? GalleryList::unnamedFor($found, auth('portal')->user())
-            : $this->ownList($found, $list);
+        $target = match ($list) {
+            'herz' => GalleryList::unnamedFor($found, auth('portal')->user()),
+            'album' => GalleryList::albumFor($found, auth('portal')->user()),
+            default => $this->ownList($found, $list),
+        };
+
+        abort_if($target->isLocked(), 409);
 
         $existing = $target->items()->where('asset_key', $key)->first();
 
@@ -114,6 +123,16 @@ class GalleryController extends Controller
                 ($this->notifyStudio)(new AssetFavorited($found, $mark));
             }
         }
+
+        return back();
+    }
+
+    /** AURIC-134: the album selection goes to the studio. Over the limit is allowed; the studio sorts out extra pages. */
+    public function sendList(string $gallery, SendGalleryList $send): RedirectResponse
+    {
+        $found = $this->find($gallery);
+
+        $send(GalleryList::albumFor($found, auth('portal')->user()), auth('portal')->user());
 
         return back();
     }

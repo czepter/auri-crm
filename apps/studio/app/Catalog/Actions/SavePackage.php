@@ -33,6 +33,7 @@ class SavePackage
                 Rule::exists('project_types', 'key')->where('is_active', true),
             ],
             'gallery_preset_id' => ['nullable', 'string', Rule::exists('gallery_presets', 'public_id')],
+            'album_limit' => ['nullable', 'integer', 'min:1', 'max:9999'],
             'items' => ['array'],
             'items.*.title' => ['required', 'string', 'max:255'],
             'items.*.description' => ['nullable', 'string', 'max:2000'],
@@ -69,6 +70,7 @@ class SavePackage
                 'portal_price_mode' => true,
                 'portal_requires_date' => true,
                 'project_type_key' => true,
+                'album_limit' => true,
             ]),
         ])->save();
 

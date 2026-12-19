@@ -213,6 +213,8 @@ Route::middleware('portal.maintenance')->group(function () {
                     ->name('portal.galleries.lists.destroy');
                 Route::post('/listen/{list}/bild', [PortalGalleryController::class, 'toggleItem'])
                     ->name('portal.galleries.lists.toggle');
+                Route::post('/listen/album/senden', [PortalGalleryController::class, 'sendList'])
+                    ->name('portal.galleries.lists.send');
             });
         });
 

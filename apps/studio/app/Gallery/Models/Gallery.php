@@ -59,7 +59,7 @@ class Gallery extends Model
         'permissions', 'intro_enabled',
         'view_mode', 'watermark_text', 'download_rule', 'download_invoice_id', 'download_sizes', 'expiry_reminder',
         'gallery_preset_id', 'copy_source_id', 'copy_total', 'copy_asset_ids',
-        'listed_on_home', 'home_pinned', 'project_type_id',
+        'listed_on_home', 'home_pinned', 'project_type_id', 'album_limit',
     ];
 
     protected $attributes = [
