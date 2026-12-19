@@ -1,0 +1,53 @@
+<?php
+
+namespace App\Automation\Support;
+
+use App\Crm\Enums\StageAnchor;
+use App\Crm\Enums\StagePipeline;
+use App\Crm\Enums\TaskAudience;
+use App\Crm\Models\ClientCase;
+use App\Crm\Support\CrmVocabulary;
+use App\Models\StudioSettings;
+use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Quotes\Enums\QuoteStatus;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+
+/**
+ * The date a relative_date wait counts from, on the studio's wall clock.
+ * A date column is the start of that day in the studio's zone, a timestamp
+ * keeps its time. null when the case has no such date: an open quote, rate,
+ * task or gallery is what carries one, and recurring dates, campaigns and
+ * vouchers have no model yet.
+ */
+class WorkflowAnchors
+{
+    public function __construct(private readonly CrmVocabulary $stages) {}
+
+    public function date(string $anchor, ClientCase $case): ?CarbonImmutable
+    {
+        $value = match ($anchor) {
+            'inquiry_captured' => $case->lead?->captured_at,
+            'quote_valid_until' => $case->quotes()->where('status', QuoteStatus::Sent)->whereNotNull('valid_until')->first()?->valid_until?->toDateString(),
+            'installment_due' => $case->paymentPlan?->installments()
+                ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Invoiced])
+                ->whereNotNull('due_on')
+                ->min('due_on'),
+            'questionnaire_due' => $case->tasks()->open()->where('audience', TaskAudience::Client)->whereNotNull('due_on')->min('due_on'),
+            'shoot_date' => $case->shoots()->uncancelled()->whereNotNull('date')->reorder()->orderByDesc('is_primary')->orderBy('date')->first()?->date?->toDateString(),
+            'delivered' => $case->primaryShoot()
+                ->where('status', $this->stages->anchored(StagePipeline::Project, StageAnchor::Delivered)?->key)
+                ->first()?->status_entered_at,
+            'gallery_expiry' => $case->galleries()->whereNotNull('expires_at')->orderBy('expires_at')->first()?->expires_at,
+            default => null,
+        };
+
+        $zone = StudioSettings::current()->localTimezone();
+
+        return match (true) {
+            $value === null => null,
+            $value instanceof CarbonInterface => CarbonImmutable::instance($value)->setTimezone($zone),
+            default => CarbonImmutable::parse($value, $zone),
+        };
+    }
+}

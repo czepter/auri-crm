@@ -18,6 +18,7 @@ enum WorkflowReason: string implements HasLabel
     case CustomerReplied = 'customer_replied';
     case ConditionUnknown = 'condition_unknown';
     case WaitUnsupported = 'wait_unsupported';
+    case AnchorMissing = 'anchor_missing';
     case ActionUnavailable = 'action_unavailable';
     case NodeMissing = 'node_missing';
     case Interrupted = 'interrupted';
@@ -39,6 +40,7 @@ enum WorkflowReason: string implements HasLabel
             self::CustomerReplied => 'Kunde hat geantwortet',
             self::ConditionUnknown => 'Bedingung nicht prüfbar',
             self::WaitUnsupported => 'Warten nicht möglich',
+            self::AnchorMissing => 'Datum fehlt',
             self::ActionUnavailable => 'Aktion nicht verfügbar',
             self::NodeMissing => 'Schritt fehlt',
             self::Interrupted => 'Abgebrochen',

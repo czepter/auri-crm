@@ -11,6 +11,7 @@ use App\Automation\Models\WorkflowRunLog;
 use App\Automation\Notifications\AutomationReminder;
 use App\Automation\Support\RetryableStepFailure;
 use App\Automation\Support\WorkflowActions;
+use App\Automation\Support\WorkflowAnchors;
 use App\Automation\Support\WorkflowClock;
 use App\Automation\Support\WorkflowConditions;
 use App\Automation\Support\WorkflowStep;
@@ -54,6 +55,7 @@ class AdvanceWorkflowRun
         private readonly NotificationService $notifications,
         private readonly StudioAudience $audience,
         private readonly WorkflowClock $clock,
+        private readonly WorkflowAnchors $anchors,
     ) {}
 
     /**
@@ -148,7 +150,7 @@ class AdvanceWorkflowRun
                 'trigger' => $node['next'],
                 'action' => $this->action($run, $owner, $node, $case),
                 'branch' => $this->branch($run, $owner, $node, $case),
-                'wait' => $this->wait($run, $owner, $node),
+                'wait' => $this->wait($run, $owner, $node, $case),
                 'end' => $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Done),
             };
 
@@ -221,21 +223,38 @@ class AdvanceWorkflowRun
         return $holds ? $node['then'] : $node['else'];
     }
 
-    /** @param  array<string, mixed>  $node */
-    private function wait(WorkflowRun $run, string $owner, array $node): null
+    /**
+     * A relative date already past is still written as wake_at: the next
+     * tick wakes the run at once, and the steps after it go out or are
+     * skipped as late by the studio's grace, as after an outage.
+     *
+     * @param  array<string, mixed>  $node
+     */
+    private function wait(WorkflowRun $run, string $owner, array $node, ClientCase $case): null
     {
         $params = $node['params'];
         $now = now();
 
+        $anchor = $params['kind'] === 'relative_date' ? $this->anchors->date($params['anchor'], $case) : null;
+
+        if ($params['kind'] === 'relative_date' && $anchor === null) {
+            return $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::AnchorMissing);
+        }
+
         $until = match ($params['kind']) {
-            'duration' => ['wake_at' => $this->clock->offset($now, $params['amount'], $params['unit'])],
+            'duration' => ['wake_at' => $this->clock->offset($now, $params['amount'], $params['unit'], $params['time'] ?? null)],
+            'relative_date' => ['wake_at' => $this->clock->offset(
+                $anchor,
+                $params['direction'] === 'before' ? -$params['amount'] : $params['amount'],
+                $params['unit'],
+                $params['time'] ?? null,
+            )],
             'event' => [
                 'wait_event' => ['event' => $params['event'], 'since' => $now->utc()->toIso8601String()],
                 'wait_deadline' => isset($params['timeout'])
                     ? $this->clock->offset($now, $params['timeout']['amount'], $params['timeout']['unit'])
                     : null,
             ],
-            // Anchored dates arrive with WF-1e (AURIC-159).
             default => null,
         };
 
