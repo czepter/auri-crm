@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { router, useForm, usePage } from '@inertiajs/vue3'
 import GalleryGates from '@/portal/components/GalleryGates.vue'
 import type { VisitOptions } from '@inertiajs/core'
 import GalleryIntro from '@/portal/components/GalleryIntro.vue'
 import GalleryLightbox from '@/portal/components/GalleryLightbox.vue'
+import GallerySlideshow from '@/portal/components/GallerySlideshow.vue'
 import PortalBack from '@/portal/components/PortalBack.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
 import PortalImage from '@/portal/components/PortalImage.vue'
@@ -163,6 +164,8 @@ onBeforeUnmount(() => {
 // The lightbox, by index into `shown`. Null is closed.
 const openAt = ref<number | null>(null)
 
+const slideshow = ref<{ index: number; from: 'grid' | 'single' } | null>(null)
+
 // G-02 (#230): which selection the grid is showing. Filtered here rather
 // than on the read route — the version's asset list is already in these
 // props, so a round trip would buy nothing but a wait.
@@ -192,6 +195,30 @@ const shown = computed(() =>
 watch(bar, (entries) => {
   if (!entries.some((s) => s.id === active.value)) active.value = ALL
 })
+
+const slideshowLabel = computed(() =>
+  active.value === ALL ? t('gallery.everything') : (bar.value.find((s) => s.id === active.value)?.label ?? ''),
+)
+
+function endSlideshow(index: number) {
+  const from = slideshow.value?.from
+
+  if (from === 'single') {
+    openAt.value = index
+    slideshow.value = null
+
+    return
+  }
+
+  slideshow.value = null
+
+  nextTick(() => {
+    const tile = [...document.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.dataset.key === shown.value[index]?.key)
+
+    tile?.scrollIntoView({ block: 'center' })
+    tile?.focus()
+  })
+}
 
 const introLines = computed(() => introRows(props.offers))
 const introOpen = ref(false)
@@ -339,6 +366,13 @@ function isHeart(key: string) {
   return props.lists ? props.lists.some((l) => l.keys.includes(key)) : hearts.value.has(key)
 }
 
+// The heart alone, without the named lists: what heart() toggles.
+function isFavourite(key: string) {
+  if (pending.value.has(key)) return pending.value.get(key)!
+
+  return props.lists ? !!props.lists.find((l) => l.id === 'herz')?.keys.includes(key) : hearts.value.has(key)
+}
+
 function setHeart(key: string, on: boolean) {
   const next = new Set(hearts.value)
   on ? next.add(key) : next.delete(key)
@@ -373,7 +407,7 @@ function noteHeart(text: string) {
 }
 
 async function heart(key: string) {
-  const server = isHeart(key)
+  const server = isFavourite(key)
   const want = !server
 
   if (want) {
@@ -566,6 +600,11 @@ const COVER_INPUT = [
           </Button>
         </span>
 
+        <Button v-if="shown.length" class="max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="slideshow = { index: 0, from: 'grid' }">
+          <svg viewBox="0 0 24 24" class="fill-current"><path d="M8 5v14l11-7z" /></svg>
+          {{ $t('gallery.slideshow') }}
+        </Button>
+
         <Button v-if="offers.share" class="max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="shareGallery">
           {{ shareNote ?? $t('gallery.share') }}
         </Button>
@@ -595,10 +634,16 @@ const COVER_INPUT = [
           v-for="(asset, index) in shown"
           :key="asset.key"
           :data-loaded="loaded.has(asset.key)"
-          class="group relative block cursor-zoom-in select-none overflow-hidden [-webkit-touch-callout:none] rounded-[10px] bg-muted max-[760px]:rounded-md [&_img]:block [&_img]:size-full [&_img]:object-cover"
+          :data-key="asset.key"
+          tabindex="0"
+          role="button"
+          :aria-label="$t('gallery.position', { at: index + 1, of: shown.length })"
+          class="group relative block cursor-zoom-in select-none overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring [-webkit-touch-callout:none] rounded-[10px] bg-muted max-[760px]:rounded-md [&_img]:block [&_img]:size-full [&_img]:object-cover"
           :class="rows && 'max-[760px]:[aspect-ratio:1!important] max-[760px]:[flex:none!important] max-[760px]:[max-width:none!important]'"
           :style="tileStyle(asset)"
           @click="openTile(index)"
+          @keydown.enter.self.prevent="openTile(index)"
+          @keydown.space.self.prevent="openTile(index)"
           @pointerdown="pressStart($event, asset.key)"
           @pointermove="pressMove"
           @pointerup="press.cancel"
@@ -678,6 +723,21 @@ const COVER_INPUT = [
         :offers="offers"
         :share-url="shareUrl"
         :unhiding="active === HIDDEN"
+        :hearted="isFavourite"
+        @favorite="heart"
+        @slideshow="(i) => { openAt = null; slideshow = { index: i, from: 'single' } }"
+      />
+
+      <GallerySlideshow
+        v-if="slideshow"
+        v-model:index="slideshow.index"
+        :assets="shown"
+        :title="gallery.title"
+        :label="slideshowLabel"
+        :favorites="offers.lists"
+        :hearted="isFavourite"
+        @favorite="heart"
+        @end="endSlideshow"
       />
 
       <GalleryIntro v-if="introOpen" :rows="introLines" @done="introDone" />
