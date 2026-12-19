@@ -6,6 +6,8 @@ use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
 use App\Crm\Notifications\Studio\TasksDue;
+use App\Models\StudioSettings;
+use App\Models\User;
 use App\Notifications\Enums\NotificationMode;
 use App\Notifications\Support\NotificationPreferences;
 use App\Staff\Actions\BuildMorningBriefing;
@@ -76,4 +78,12 @@ it('keeps the scan mail off the desk of somebody reading the briefing', function
     app(RemindDueTasks::class)();
 
     Notification::assertNotSentTo($user, TasksDue::class, fn ($notification, $channels) => in_array('mail', $channels, true));
+});
+
+it('says du to staff in the button subcopy while the studio says Sie to clients', function () {
+    StudioSettings::current()->update(['client_register' => 'formal']);
+
+    $html = (string) (new MorningBriefing(['Heute' => ['Eine Aufgabe']]))->toMail(User::factory()->create())->render();
+
+    expect($html)->toContain('öffne diesen Link')->not->toContain('öffnen Sie');
 });

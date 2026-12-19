@@ -73,6 +73,8 @@ abstract class StudioEventNotification extends Notification implements AboutCase
 
         $message->action('Ansehen', url($this->url()));
 
+        $message->viewData['address'] = 'du';
+
         return $this->appendStudioMailIdentity($message);
     }
 

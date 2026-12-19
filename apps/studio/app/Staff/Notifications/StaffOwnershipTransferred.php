@@ -41,6 +41,8 @@ class StaffOwnershipTransferred extends Notification implements Transactional
             : $message
                 ->line("Du hast {$this->to->name} die Inhaberschaft für {$studio} übertragen und bist jetzt {$this->from->role->label()}.");
 
+        $message->viewData['address'] = 'du';
+
         return $this->appendStudioMailIdentity($message);
     }
 }
