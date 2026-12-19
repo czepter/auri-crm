@@ -20,6 +20,7 @@ class MergeContacts
         'tasks.contact_id',
         'quotes.accepted_by_contact_id',
         'quotes.recipient_contact_id',
+        'quote_acceptances.contact_id',
         'messages.contact_id',
         'asset_favorites.contact_id',
         'private_assets.contact_id',

@@ -159,6 +159,9 @@ class QuoteController extends Controller
             (string) $request->ip(),
             $validated['hours'] ?? null,
             $validated['items'] ?? [],
+            signature: $validated['signature'],
+            userAgent: $request->userAgent(),
+            via: session('portal_session_via') === 'deep_link' ? 'deep_link' : 'sign_in',
         );
 
         $book($found);

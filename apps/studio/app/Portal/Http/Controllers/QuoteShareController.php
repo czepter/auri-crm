@@ -107,6 +107,9 @@ class QuoteShareController extends Controller
             (string) $request->ip(),
             $validated['hours'] ?? null,
             $validated['items'] ?? [],
+            signature: $validated['signature'],
+            userAgent: $request->userAgent(),
+            via: 'share_link',
         );
 
         $book($quote->case);
