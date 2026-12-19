@@ -8,6 +8,20 @@ import { ChoiceGroup } from '@/ui/choice-group'
 import { FILTERS, filterEvents, groupByDay, type ActivityEvent, type ActivityFilter, type Photo } from '@/admin/lib/galleryActivity'
 import { shortDate } from '@/admin/lib/dates'
 
+export interface GalleryListRow {
+  id: string
+  name: string | null
+  owner: string | null
+  count: number
+  isAlbum: boolean
+  status: 'draft' | 'sent' | 'accepted'
+  albumCount: number | null
+  sentAt: string | null
+  sentBy: string | null
+  acceptedAt: string | null
+  acceptedBy: string | null
+}
+
 export interface ActivityData {
   counts: { favorites: number; comments: number; hidden: number; downloads: number }
   events: ActivityEvent[]
@@ -20,7 +34,7 @@ const props = defineProps<{
   galleryId: string
   activity: ActivityData
   builds: { id: string; size: string; status: string; parts: number; bytes: number }[]
-  lists: { id: string; name: string | null; owner: string | null; count: number }[]
+  lists: GalleryListRow[]
   versions: { version: number; publishedAt: string | null; assetCount: number }[]
 }>()
 
@@ -41,6 +55,10 @@ function day(iso: string) {
 
 function megabytes(bytes: number) {
   return `${Math.round(bytes / 1_000_000)} MB`
+}
+
+function accept(id: string) {
+  router.post(`/galerien/${props.galleryId}/listen/${id}/uebernehmen`, {}, { preserveScroll: true })
 }
 
 function restore(id: string) {
@@ -148,10 +166,13 @@ function createTask() {
       <template v-if="lists.length">
         <h2 class="mt-8">{{ $t('galleryRecord.settingsNav.listen') }}</h2>
         <div>
-          <div v-for="list in lists" :key="list.id" class="flex items-baseline gap-2 py-2 border-t border-rule first:border-t-0">
+          <div v-for="list in lists" :id="`liste-${list.id}`" :key="list.id" class="flex flex-wrap items-baseline gap-2 py-2 border-t border-rule first:border-t-0">
             <span class="text-small font-semibold ">{{ list.name ?? $t('gallery.heart') }}</span>
             <span class="w-14 flex-none text-small text-ink-2">{{ list.owner ?? $t('galleryRecord.guest') }}</span>
-            <span class="ml-auto text-small whitespace-nowrap text-ink-2">{{ $t('contacts.assetCount', list.count) }}</span>
+            <span v-if="list.status === 'sent'" class="text-small text-ink-2">{{ $t('galleryRecord.listSent', { date: day(list.sentAt!), who: list.sentBy ?? '—' }) }}</span>
+            <span v-else-if="list.status === 'accepted'" class="text-small text-ink-2">{{ $t('galleryRecord.listAccepted', { date: day(list.acceptedAt!), who: list.acceptedBy ?? '—' }) }}</span>
+            <span class="ml-auto text-small whitespace-nowrap text-ink-2">{{ $t('contacts.assetCount', list.albumCount ?? list.count) }}</span>
+            <Button v-if="list.status === 'sent'" type="button" variant="outline" @click="accept(list.id)">{{ $t('galleryRecord.listAccept') }}</Button>
           </div>
         </div>
       </template>

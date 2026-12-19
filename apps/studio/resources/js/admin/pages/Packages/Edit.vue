@@ -57,6 +57,7 @@ const form = useForm({
   portal_requires_date: props.package.portalRequiresDate,
   project_type_key: props.package.projectTypeKey ?? '',
   gallery_preset_id: props.package.galleryPresetId ?? NO_PRESET,
+  album_limit: props.package.albumLimit === null ? '' : String(props.package.albumLimit),
   items: props.package.items.map(
     (item): PackageItemRow => ({
       id: item.id,
@@ -116,6 +117,7 @@ function save() {
       ...data,
       project_type_key: data.project_type_key || null,
       gallery_preset_id: data.gallery_preset_id === NO_PRESET ? null : data.gallery_preset_id,
+      album_limit: data.album_limit === '' ? null : Number(data.album_limit),
       items: data.items.map((item) => ({
         title: item.title,
         description: item.description || null,
@@ -270,6 +272,10 @@ watch(() => form.data(), autosave, { deep: true })
           <Link v-if="form.gallery_preset_id !== NO_PRESET" class="mt-2 inline-block text-small" :href="`/galerien?einstellungen=vorlagen&vorlage=${form.gallery_preset_id}`">
             {{ $t('packages.openPreset') }}
           </Link>
+
+          <Field id="album-limit" class="mt-4" :label="$t('packages.albumLimit')" :error="form.errors.album_limit">
+            <Input id="album-limit" v-model="form.album_limit" class="w-[120px]" type="number" min="1" inputmode="numeric" />
+          </Field>
         </div>
         </div>
 

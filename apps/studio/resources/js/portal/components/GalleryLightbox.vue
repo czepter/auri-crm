@@ -4,6 +4,7 @@ import { router } from '@inertiajs/vue3'
 import { srcSet, STAGE_WIDTHS } from '@/portal/lib/images'
 import { favoriteSync, keyIntent, stepIndex, swipeIntent } from '@/portal/lib/lightbox'
 import { shareLink } from '@/portal/lib/share'
+import { albumLabel } from '@/portal/lib/galleryAlbum'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
@@ -11,7 +12,7 @@ import { Input } from '@/ui/input'
 
 type Asset = { key: string; width: number | null; height: number | null; src: string }
 type Comment = { key: string; body: string; author: string; own: boolean; createdAt: string }
-type List = { id: string; name: string | null; keys: string[] }
+type List = { id: string; name: string | null; keys: string[]; locked?: boolean }
 
 const props = defineProps<{
   galleryId: string
@@ -20,6 +21,8 @@ const props = defineProps<{
   // G-01 (#229): two roles, one screen. A guest gets the heart; a signed-in
   // client gets their lists — null is the guest.
   lists: List[] | null
+  // AURIC-134: the same counter the grid's bar shows. Absent for a guest.
+  album?: { count: number; limit: number | null } | null
   offers: { downloads: boolean; original: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
   shareUrl: string
   // Ausgeblendete Bilder zeigt nur der eigene Eintrag der Leiste; dort heißt die Aktion Einblenden.
@@ -400,6 +403,7 @@ function time(iso: string) {
       <aside
         class="flex min-h-0 flex-col gap-4 py-4 max-[860px]:max-h-[38svh] max-[860px]:border-t max-[860px]:border-border max-[860px]:pt-4"
       >
+        <span v-if="offers.lists && album" data-testid="album-counter" class="text-small font-semibold tabular-nums text-muted-foreground">{{ albumLabel(album, t) }}</span>
         <div class="flex flex-wrap items-start gap-8">
           <!-- A client sees their lists behind one button; a guest sees the
                heart. Same place, same gesture, one menu instead of a toggle. -->
@@ -418,6 +422,7 @@ function time(iso: string) {
               <label v-for="list in lists" :key="list.id" class="flex cursor-pointer items-center gap-2 rounded-[var(--r-sm)] px-2 py-2 text-small  font-semibold text-foreground hover:bg-[rgba(255,255,255,.06)]">
                 <Checkbox
                   :model-value="list.keys.includes(asset.key)"
+                  :disabled="list.locked"
                   @update:model-value="toggleList(list)"
                 />
                 {{ list.name ?? $t('gallery.heart') }}

@@ -48,6 +48,7 @@ const gallery = {
   downloadInvoiceId: null,
   downloadSizes: ['original', 'web'] as ('original' | 'web')[],
   expiryReminder: false,
+  albumLimit: null,
   invoices: [{ id: 'inv1', number: 'R-2026-004', status: 'open' }],
   followsPlan: false,
 }
@@ -66,7 +67,7 @@ describe('Settings', () => {
   it('folds the rare settings into details that show their value', async () => {
     const html = await render({ ...base, settingsSection: 'zugang', gallery: { ...gallery, categoryId: 'c1' } })
 
-    expect(html.match(/<details/g)).toHaveLength(5)
+    expect(html.match(/<details/g)).toHaveLength(6)
     expect(html).not.toContain('<details open')
     expect(html).toContain(de.galleryRecord.slugHint)
     expect(html).toMatch(/Kategorie<\/span>.*Hochzeit/)
