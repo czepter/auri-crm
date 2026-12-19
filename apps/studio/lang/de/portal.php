@@ -20,6 +20,9 @@ return [
     // same thing to whoever is holding the link.
     'link_dead' => 'Dieser Link gilt nicht mehr. Bitte einen neuen anfordern.',
 
+    // AURIC-122: the answer to "Neuen Link senden", the same for every token.
+    'link_renewed' => 'Der neue Link ist unterwegs.',
+
     // Q-07: App\Quotes\Actions\AcceptQuote's own re-check, named separately
     // rather than one shared message — a client who watches a quote go
     // through a revision is owed a different sentence than one who simply

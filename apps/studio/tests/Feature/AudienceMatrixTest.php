@@ -146,9 +146,10 @@ const PUBLIC_ROUTES = [
     // client can see, including one it has not signed into yet.
     // abmelden/{contact} is T-11's unsubscribe: reached from a mail already
     // delivered, with the contact's own public_id as the whole credential,
-    // same shape as zugang/{token}.
+    // same shape as zugang/{token}. zugang/{token}/neu is AURIC-122's renewal
+    // of a dead link, answered identically whatever the token.
     'portal' => [
-        'anmelden', '{fallbackPlaceholder}', 'zugang/{token}', 'branding/logo', 'branding/kontakt', 'impressum', 'rechtstexte/{text}', 'abmelden/{contact}',
+        'anmelden', '{fallbackPlaceholder}', 'zugang/{token}', 'zugang/{token}/neu', 'branding/logo', 'branding/kontakt', 'impressum', 'rechtstexte/{text}', 'abmelden/{contact}',
         // The quote share link — reusable, unlike zugang/{token} above, but
         // the same shape otherwise: share_token in the path is the whole
         // credential, checked by QuoteShareController's own lookup rather
