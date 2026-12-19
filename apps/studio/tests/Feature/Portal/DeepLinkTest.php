@@ -8,8 +8,10 @@ use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Models\AuditLog;
 use App\Portal\Notifications\DeepLinkRenewed;
+use App\Quotes\Actions\SendQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Notifications\QuoteSent;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -225,4 +227,27 @@ it('lets an expired link end nothing that is already open', function () {
     $this->travel(40)->days();
 
     $this->get("/projekte/{$case->public_id}")->assertOk();
+});
+
+it('mails a quote with a deep link whose date is the stored one', function () {
+    Notification::fake();
+    [$contact, $case] = linkedCase();
+    $quote = Quote::factory()->for($case, 'case')->create(['valid_until' => now()->addDays(5)->toDateString()]);
+
+    app(SendQuote::class)($quote);
+
+    $mail = null;
+    Notification::assertSentTo($contact, QuoteSent::class, function (QuoteSent $sent) use ($contact, &$mail) {
+        $mail = $sent->toMail($contact);
+
+        return true;
+    });
+
+    $link = ClientDeepLink::query()->sole();
+    $body = (string) $mail->render();
+
+    expect($mail->actionUrl)->toContain('/link#')
+        ->and($body)->toContain("Der Link gilt bis {$link->expires_at->format('d.m.Y')}.")
+        ->and($body)->toContain('Das Angebot ist gültig bis '.now()->addDays(5)->format('d.m.Y'))
+        ->and(AuditLog::query()->where('context', 'like', '%'.linkToken($mail->actionUrl).'%')->exists())->toBeFalse();
 });

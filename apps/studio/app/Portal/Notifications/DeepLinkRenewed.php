@@ -43,7 +43,7 @@ class DeepLinkRenewed extends Notification implements IgnoresClientMailSwitch, T
             ->greeting("Hallo {$this->contact->name},")
             ->line("hier ist der neue Link {$to}.")
             ->action($button, $this->link->url)
-            ->line("Der Link gilt bis {$this->link->expiresAt->format('d.m.Y')}.");
+            ->line($this->link->validityLine());
 
         return $this->appendStudioMailIdentity($message);
     }

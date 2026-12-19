@@ -2,6 +2,7 @@
 
 namespace App\Quotes\Notifications;
 
+use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Support\CaseMergeData;
 use App\Documents\Support\DocumentMergeData;
@@ -44,6 +45,7 @@ class QuoteSent extends Notification
         private readonly Quote $quote,
         private readonly ?string $customSubject = null,
         private readonly ?string $customMessage = null,
+        private readonly ?IssuedDeepLink $link = null,
     ) {}
 
     /** @return array<string, mixed> */
@@ -125,7 +127,11 @@ class QuoteSent extends Notification
         // surface, and the mail queue re-renders this on the worker, which is
         // admin too. url() would put the studio's host in front of a route
         // only the portal serves.
-        if ($this->quote->case->portal_visible) {
+        // Issued by SendQuote, not here: toMail() runs again on the queue
+        // worker and in previews, and each run would mint another token.
+        if ($this->link !== null) {
+            $message->action('Angebot ansehen', $this->link->url)->line($this->link->validityLine());
+        } elseif ($this->quote->case->portal_visible) {
             $message->action(
                 'Angebot ansehen',
                 config('portal.url')."/projekte/{$this->quote->case->public_id}/angebot"
