@@ -3,6 +3,7 @@
 namespace App\Payments\Models;
 
 use App\Concerns\BelongsToTenant;
+use App\Models\StudioSettings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -26,7 +27,7 @@ class InvoiceAccessLink extends Model
 
     public function isFresh(): bool
     {
-        return $this->created_at->addDays((int) config('portal.invoice_link_days'))->isFuture();
+        return $this->created_at->addDays((int) StudioSettings::current()->portal_invoice_link_days)->isFuture();
     }
 
     public static function hash(string $token): string

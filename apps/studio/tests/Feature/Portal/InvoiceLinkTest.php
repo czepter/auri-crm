@@ -81,7 +81,7 @@ it('sends an old link through the sign-in to the same invoice', function () {
 
 it('honours the configured age limit', function () {
     [$project, $invoice, $token] = linkedInvoice();
-    config(['portal.invoice_link_days' => 3]);
+    StudioSettings::current()->update(['portal_invoice_link_days' => 3]);
 
     $this->travel(2)->days();
     $this->get("/rechnung/{$token}")->assertOk();

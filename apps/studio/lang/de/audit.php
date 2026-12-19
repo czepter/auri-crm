@@ -275,6 +275,7 @@ return [
         'portal_accept_quotes_enabled' => 'Portal: Angebote annehmen',
         'portal_sign_contracts_enabled' => 'Portal: Verträge unterschreiben',
         'portal_payment_status_enabled' => 'Portal: Zahlungsstand',
+        'portal_invoice_link_days' => 'Portal: Rechnungslink ohne Anmeldung',
         'portal_maintenance_enabled' => 'Portal: Wartung',
         'portal_maintenance_message' => 'Portal: Wartungstext',
         'portal_legal_impressum_url' => 'Impressum-Link',

@@ -25,7 +25,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * The invoice mail's own link: the token opens this one invoice, its PDF and
  * its payment, and starts no portal session. Once it is older than
- * portal.invoice_link_days it sends the client through the sign-in instead.
+ * the studio's portal_invoice_link_days it sends the client through the sign-in instead.
  */
 class InvoiceLinkController extends Controller
 {

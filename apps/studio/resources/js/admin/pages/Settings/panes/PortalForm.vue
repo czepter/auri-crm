@@ -7,6 +7,7 @@ import { Textarea } from '@/ui/textarea'
 import { Checkbox } from '@/ui/checkbox'
 import { Label } from '@/ui/label'
 import { Field } from '@/ui/field'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import Chip from '@/ui/page/Chip.vue'
 
@@ -23,6 +24,7 @@ const form = useForm({
   portal_maintenance_message: props.settings.maintenanceMessage ?? '',
   portal_accept_quotes_enabled: props.settings.acceptQuotesEnabled,
   portal_payment_status_enabled: props.settings.paymentStatusEnabled,
+  portal_invoice_link_days: props.settings.invoiceLinkDays,
   portal_offers_enabled: props.settings.offersEnabled,
   portal_messaging_mode: props.settings.messagingMode,
   portal_welcome_inquiry: props.settings.welcomeInquiry ?? '',
@@ -108,6 +110,18 @@ defineExpose({ form, submit })
         </div>
       </div>
       <span class="text-small  text-faint">{{ $t('portalSettings.perContactHint') }}</span>
+      <Field
+        v-if="form.portal_payment_status_enabled"
+        id="d-invoice-link-days"
+        class="mt-4 max-w-[240px]"
+        :label="$t('portalSettings.invoiceLinkDaysLabel')"
+        :error="form.errors.portal_invoice_link_days"
+      >
+        <InputGroup>
+          <InputGroupInput id="d-invoice-link-days" v-model.number="form.portal_invoice_link_days" class="tabular-nums" type="number" min="1" max="365" />
+          <InputGroupAddon align="inline-end">{{ $t('common.unitDays') }}</InputGroupAddon>
+        </InputGroup>
+      </Field>
     </FormSection>
 
     <!-- P-04 (#223) made a thread without a booking possible, which is a
