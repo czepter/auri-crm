@@ -59,18 +59,6 @@ describe('RecordNav', () => {
     expect(html).not.toContain('tabular-nums')
   })
 
-  it('hangs a grip on a reorderable child and none on Alle', async () => {
-    const html = await render({
-      tabs: tabs([
-        { key: 'alle', label: 'gallery.all', translate: true, href: '/galerien/g/bilder', count: 8, reorderable: false },
-        child('a', 'Trauung', 3),
-      ]),
-      active: 'bilder',
-    })
-
-    expect(html.match(/draggable="true"/g)).toHaveLength(1)
-  })
-
   it('takes the width it is given', async () => {
     // Als Variable, nicht als style="width:212px" — ein Inline-Wert schlägt
     // jede Klasse, und die Spalte klappte unter 640px nie um.

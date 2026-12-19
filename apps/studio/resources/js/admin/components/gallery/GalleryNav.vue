@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { Link, router, useForm } from '@inertiajs/vue3'
+import { ArrowDown, ArrowUp, Ellipsis, GripVertical, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
-import { HoldToConfirm } from '@/ui/hold-to-confirm'
-import { computed, ref, watch } from 'vue'
-import { Link } from '@inertiajs/vue3'
+import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
+import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import {
   AlertDialog,
   AlertDialogBody,
@@ -15,111 +18,134 @@ import {
   AlertDialogTitle,
 } from '@/ui/alert-dialog'
 import RecordNav from '@/admin/components/crm/RecordNav.vue'
+import { moveRow } from '@/admin/lib/rows'
 
 /*
  * Die Galerie füllt zwei Dinge in RecordNav, die ein Projekt nicht hat: das
- * Titelbild über den Einträgen, und an den Sets das Umbenennen und Löschen.
- *
- * Das Ziehen macht RecordNav selbst — es sortiert die Liste. Umbenennen und
- * Löschen bleiben hier, weil ein Lösch-Dialog mit Ziel-Set nichts ist, was
- * ein Projekt je brauchte.
+ * Titelbild über den Einträgen, und unter Bilder einen eigenen Abschnitt
+ * Sets, deren Aktionen hinter „⋯“ liegen, nicht dauerhaft neben dem Namen.
  */
 
 const props = defineProps<{
   nav: App.Gallery.Data.GalleryNavData
   area: string
   activeSetId: string | null
-  error: { id: string; message: string } | null
   galleryId: string
 }>()
 
-const emit = defineEmits<{
-  create: [string]
-  rename: [{ id: string; name: string }]
-  remove: [{ id: string; targetSetId: string | null }]
-  reorder: [string[]]
-}>()
+const base = computed(() => `/galerien/${props.galleryId}/sets`)
+const bilder = computed(() => props.nav.tabs.find((tab) => tab.key === 'bilder'))
+const sets = computed(() => bilder.value?.children.filter((child) => child.reorderable) ?? [])
+const tabs = computed(() => props.nav.tabs.map((tab) => (tab.key === 'bilder' ? { ...tab, children: tab.children.filter((child) => !child.reorderable) } : tab)))
 
-const sets = computed(() => props.nav.tabs.find((tab) => tab.key === 'bilder')?.children.filter((child) => child.reorderable) ?? [])
+type SetRow = (typeof sets.value)[number]
 
-const editing = ref<string | null>(null)
-const draft = ref('')
-const adding = ref(false)
-
-function startRename(key: string, name: string) {
-  adding.value = false
-  editing.value = key
-  draft.value = name
+// Der Fokus kehrt an die Zeile zurück, nicht an den Menüpunkt, der den
+// Dialog geöffnet hat: der ist mit dem Menü verschwunden.
+function focusRow(key: string | null) {
+  nextTick(() => {
+    const target = key === null ? null : document.querySelector<HTMLElement>(`[data-set-actions="${key}"]`)
+    ;(target ?? addButton.value?.$el as HTMLElement | undefined)?.focus()
+  })
 }
 
-function commitRename(key: string, name: string) {
-  if (draft.value === '' || draft.value === name) {
-    editing.value = null
+const editorOpen = ref(false)
+const editing = ref<SetRow | null>(null)
+const nameInput = useTemplateRef<InstanceType<typeof Input>>('nameInput')
+const addButton = useTemplateRef<InstanceType<typeof Button>>('addButton')
+const form = useForm({ name: '' })
+let returnTo: string | null = null
 
-    return
+function openEditor(set: SetRow | null) {
+  editing.value = set
+  returnTo = set?.key ?? null
+  form.name = set?.label ?? ''
+  form.clearErrors()
+  editorOpen.value = true
+}
+
+function focusName(event: Event) {
+  event.preventDefault()
+  const input = (nameInput.value?.$el as HTMLInputElement | undefined)
+  input?.focus()
+  input?.select()
+}
+
+function save() {
+  const options = {
+    preserveScroll: true,
+    preserveState: true,
+    onSuccess: () => {
+      returnTo = sets.value.find((set) => set.label === form.name)?.key ?? returnTo
+      editorOpen.value = false
+    },
   }
 
-  emit('rename', { id: key, name: draft.value })
+  if (editing.value === null) form.post(base.value, options)
+  else form.patch(`${base.value}/${editing.value.key}`, options)
 }
 
-function startAdd() {
-  editing.value = null
-  draft.value = ''
-  adding.value = true
+function move(index: number, by: -1 | 1) {
+  router.patch(`${base.value}/reihenfolge`, { order: moveRow(sets.value.map((set) => set.key), index, index + by) }, { preserveScroll: true, preserveState: true })
 }
 
-function commitCreate() {
-  if (draft.value === '') {
-    adding.value = false
+const dragging = ref<string | null>(null)
 
-    return
+function dragStart(event: DragEvent, key: string) {
+  dragging.value = key
+  const row = (event.currentTarget as HTMLElement).closest('li')
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    if (row) event.dataTransfer.setDragImage(row, 12, 12)
   }
-
-  emit('create', draft.value)
 }
 
-// Eine Zeile verlässt den Bearbeitungszustand erst, wenn der Server den neuen
-// Namen zurückgeschickt hat. Ein 422 lässt sie mit ihrer Meldung offen.
-watch(
-  () => sets.value,
-  (rows) => {
-    if (editing.value !== null && rows.some((row) => row.key === editing.value && row.label === draft.value)) {
-      editing.value = null
-    }
+function drop(key: string) {
+  const keys = sets.value.map((set) => set.key)
+  const from = dragging.value === null ? -1 : keys.indexOf(dragging.value)
 
-    if (adding.value && rows.some((row) => row.label === draft.value)) {
-      adding.value = false
-      draft.value = ''
-    }
-  },
-)
+  dragging.value = null
+  if (from === -1 || keys[from] === key) return
 
-// Kept apart from the open state: AlertDialogAction closes the dialog before
-// its @click runs, so a set cleared on close is already null in confirmRemove().
-const removing = ref<{ id: string; name: string } | null>(null)
-const confirmingRemove = ref(false)
-const removeTarget = ref('')
+  router.patch(`${base.value}/reihenfolge`, { order: moveRow(keys, from, keys.indexOf(key)) }, { preserveScroll: true, preserveState: true })
+}
 
-const DELETE_PICTURES = '__delete__'
+const removeOpen = ref(false)
+const removing = ref<SetRow | null>(null)
+const target = ref('')
+const others = computed(() => sets.value.filter((set) => set.key !== removing.value?.key))
+const deleting = ref(false)
 
-function confirmRemove() {
-  if (removing.value === null || removeTarget.value === '') return
+function openRemove(set: SetRow) {
+  removing.value = set
+  returnTo = set.key
+  target.value = sets.value.find((other) => other.key !== set.key)?.key ?? ''
+  removeOpen.value = true
+}
 
-  emit('remove', {
-    id: removing.value.id,
-    targetSetId: removeTarget.value === DELETE_PICTURES ? null : removeTarget.value,
+// Auch ein leeres Set nennt ein Ziel: ohne eines fielen Bilder still aus
+// dem Entwurf, und der Server nimmt keins ohne an.
+function remove() {
+  if (removing.value === null) return
+
+  const gone = removing.value.key
+  deleting.value = true
+  router.delete(`${base.value}/${gone}`, {
+    data: { target_set_id: target.value },
+    preserveScroll: true,
+    preserveState: true,
+    onSuccess: () => {
+      returnTo = target.value
+      removeOpen.value = false
+      if (props.activeSetId === gone) router.visit(`/galerien/${props.galleryId}/bilder/${target.value}`, { preserveScroll: true })
+    },
+    onFinish: () => (deleting.value = false),
   })
 }
 </script>
 
 <template>
-  <RecordNav
-    :tabs="nav.tabs"
-    :active="area"
-    :active-child="activeSetId ?? (area === 'bilder' ? 'alle' : null)"
-    :width="212"
-    @reorder="(order) => emit('reorder', order)"
-  >
+  <RecordNav :tabs="tabs" :active="area" :active-child="activeSetId ?? (area === 'bilder' ? 'alle' : null)" :width="240">
     <!-- Das Titelbild ist kein Bereich, sondern das Gesicht des Datensatzes.
          Ein leerer Zustand steht hier nicht: das erste Bild wird Titelbild
          und beim Löschen rückt das nächste nach, also fehlt es nur, wenn es
@@ -134,72 +160,134 @@ function confirmRemove() {
       </Link>
     </template>
 
-    <template #child-actions="{ child }">
-      <div v-if="editing === child.key" class="flex-1 px-2 py-1" @click.stop>
-        <Input
-          v-model="draft"
-          class="h-6 text-small"
-          type="text"
-          autofocus
-          @blur="commitRename(child.key, child.label)"
-          @keyup.enter="commitRename(child.key, child.label)"
-          @keyup.esc="editing = null"
-        />
-        <p v-if="error?.id === child.key" class="mt-1 text-small text-destructive">{{ error.message }}</p>
-      </div>
+    <template #tab-append="{ tab }">
+      <section v-if="tab.key === 'bilder'" class="mt-2 mb-4 flex flex-col gap-1 max-[640px]:order-1 max-[640px]:w-full" aria-labelledby="gallery-sets">
+        <div class="flex items-center justify-between gap-2 pl-2">
+          <h2 id="gallery-sets" class="m-0 text-small font-semibold text-ink-2">{{ $t('galleryRecord.sets') }}</h2>
+          <Button ref="addButton" variant="ghost" type="button" class="h-6 gap-1" @click="openEditor(null)">
+            <Plus />{{ $t('galleryRecord.addSet') }}
+          </Button>
+        </div>
 
-      <template v-else-if="child.reorderable">
-        <button
-          class="hidden cursor-pointer border-0 bg-transparent pr-1 text-small text-faint group-hover:inline"
-          type="button"
-          @click.stop="startRename(child.key, child.label)"
-        >
-          {{ $t('common.rename') }}
-        </button>
-        <button
-          class="hidden cursor-pointer border-0 bg-transparent pr-2 text-small text-faint group-hover:inline"
-          type="button"
-          @click.stop="removing = { id: child.key, name: child.label }; confirmingRemove = true"
-        >
-          {{ $t('common.remove') }}
-        </button>
-      </template>
-    </template>
+        <ul class="m-0 flex list-none flex-col gap-px p-0">
+          <li
+            v-for="(set, index) in sets"
+            :key="set.key"
+            class="flex items-center rounded-md"
+            :class="[set.key === activeSetId && 'bg-muted font-semibold', dragging === set.key && 'opacity-50']"
+            @dragover.prevent
+            @drop="drop(set.key)"
+          >
+            <!-- Nur die Maus zieht hier; die Tastatur nimmt „Nach oben“ und
+                 „Nach unten“ im Menü, also ist der Griff kein Tabstopp. -->
+            <span
+              class="flex size-6 flex-none cursor-grab items-center justify-center text-faint hover:text-ink-2 active:cursor-grabbing"
+              draggable="true"
+              aria-hidden="true"
+              @dragstart="dragStart($event, set.key)"
+              @dragend="dragging = null"
+            >
+              <GripVertical class="size-4" />
+            </span>
 
-    <template #children-append>
-      <div v-if="adding" class="px-2 py-1">
-        <Input v-model="draft" class="h-6 text-small" type="text" autofocus @blur="commitCreate" @keyup.enter="commitCreate" @keyup.esc="adding = false" />
-        <p v-if="error?.id === 'new'" class="mt-1 text-small text-destructive">{{ error.message }}</p>
-      </div>
-      <Button v-else class="self-start" variant="outline" type="button" @click="startAdd">
-        {{ $t('galleryRecord.addSet') }}
-      </Button>
+            <Link
+              class="flex min-h-6 min-w-0 flex-1 items-center gap-1 rounded-[4px] text-small text-foreground no-underline"
+              :href="set.href"
+              :title="set.label"
+              :aria-current="set.key === activeSetId ? 'page' : undefined"
+            >
+              <span class="truncate">{{ set.label }}</span>
+              <span class="flex-none tabular-nums text-ink-2">({{ set.count ?? 0 }})</span>
+              <span v-if="set.tag" class="ml-auto flex-none pl-2 text-faint">{{ $t(set.tag) }}</span>
+            </Link>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  type="button"
+                  class="size-6 flex-none rounded-[4px] hover:bg-sunk-2"
+                  :data-set-actions="set.key"
+                  :aria-label="$t('galleryRecord.setActions', { name: set.label })"
+                >
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" class="w-[208px]">
+                <DropdownMenuItem @select="openEditor(set)"><Pencil class="size-4" />{{ $t('galleryRecord.editSet') }}</DropdownMenuItem>
+                <DropdownMenuItem :disabled="index === 0" @select="move(index, -1)"><ArrowUp class="size-4" />{{ $t('galleryRecord.moveSetUp') }}</DropdownMenuItem>
+                <DropdownMenuItem :disabled="index === sets.length - 1" @select="move(index, 1)"><ArrowDown class="size-4" />{{ $t('galleryRecord.moveSetDown') }}</DropdownMenuItem>
+                <!-- scale-ok: hairline -->
+                <div role="separator" class="my-1 h-px bg-border" />
+                <DropdownMenuItem
+                  class="text-destructive"
+                  :disabled="sets.length === 1"
+                  :aria-describedby="sets.length === 1 ? `last-set-${set.key}` : undefined"
+                  @select="openRemove(set)"
+                >
+                  <Trash2 class="size-4" />{{ $t('galleryRecord.deleteSetAction') }}
+                </DropdownMenuItem>
+                <p v-if="sets.length === 1" :id="`last-set-${set.key}`" class="m-0 px-2 pb-2 text-small text-ink-2">{{ $t('galleryRecord.lastSet') }}</p>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </li>
+        </ul>
+      </section>
     </template>
   </RecordNav>
 
-  <AlertDialog v-model:open="confirmingRemove">
-    <AlertDialogContent>
+  <Dialog v-model:open="editorOpen">
+    <DialogContent @open-auto-focus="focusName" @close-auto-focus.prevent="focusRow(returnTo)">
+      <form class="contents" novalidate @submit.prevent="save">
+        <DialogHeader>
+          <DialogTitle>{{ editing ? $t('galleryRecord.editSet') : $t('galleryRecord.newSet') }}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <Field v-slot="{ id }" :label="$t('galleryRecord.setName')" :error="form.errors.name">
+            <Input
+              :id="id"
+              ref="nameInput"
+              v-model="form.name"
+              type="text"
+              maxlength="80"
+              autocomplete="off"
+              :aria-invalid="form.errors.name ? true : undefined"
+              :aria-describedby="form.errors.name ? `${id}-error` : undefined"
+            />
+          </Field>
+        </DialogBody>
+        <DialogFooter>
+          <Button type="submit" :disabled="form.processing">{{ $t('common.save') }}</Button>
+          <DialogClose as-child>
+            <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
+          </DialogClose>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
+
+  <AlertDialog v-model:open="removeOpen">
+    <AlertDialogContent @close-auto-focus.prevent="focusRow(returnTo)">
       <AlertDialogHeader>
-        <AlertDialogTitle>{{ $t('galleryRecord.removeSet', { name: removing?.name ?? '' }) }}</AlertDialogTitle>
+        <AlertDialogTitle>
+          {{ removing?.count ? $t('galleryRecord.removeSetTarget', removing.count) : $t('galleryRecord.removeSet', { name: removing?.label ?? '' }) }}
+        </AlertDialogTitle>
       </AlertDialogHeader>
 
-      <AlertDialogBody>
-        <!-- Der leere Wert ist ein echter Platzhalter, keine Wahl: die
-             zerstörende Möglichkeit darf nie die sein, die feuert, weil
-             jemand bestätigt hat, ohne das Feld anzufassen. -->
-        <Select v-model="removeTarget">
-          <SelectTrigger class="w-full"><SelectValue :placeholder="$t('galleryRecord.moveTo')" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="target in sets.filter((row) => row.key !== removing?.id)" :key="target.key" :value="target.key">
-              {{ target.label }}
-            </SelectItem>
-            <SelectItem :value="DELETE_PICTURES">{{ $t('galleryRecord.removeSetPictures') }}</SelectItem>
-          </SelectContent>
-        </Select>
+      <AlertDialogBody v-if="removing?.count">
+        <Field v-slot="{ id }" :label="$t('galleryRecord.moveTo')" :hint="$t('galleryRecord.removeSetMoves', removing.count)">
+          <Select v-model="target">
+            <SelectTrigger :id="id" class="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="other in others" :key="other.key" :value="other.key">{{ other.label }}</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
       </AlertDialogBody>
 
       <AlertDialogFooter>
-        <HoldToConfirm tone="destructive" :disabled="removeTarget === ''" @confirm="confirmingRemove = false; confirmRemove()">{{ $t('galleryRecord.deleteSet') }}</HoldToConfirm>
+        <Button type="button" tone="destructive" :disabled="deleting || target === ''" @click="remove">{{ $t('galleryRecord.deleteSet') }}</Button>
         <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
       </AlertDialogFooter>
     </AlertDialogContent>
