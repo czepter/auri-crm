@@ -6,6 +6,7 @@ use App\Gallery\Http\Controllers\DownloadZipPartController;
 use App\Gallery\Http\Controllers\GalleryDownloadController;
 use App\Gallery\Http\Controllers\GalleryEngagementController;
 use App\Gallery\Http\Controllers\GalleryImageController;
+use App\Gallery\Http\Controllers\GalleryImageDownloadController;
 use App\Gallery\Http\Controllers\GalleryPasswordController;
 use App\Portal\Http\Controllers\AccountController;
 use App\Portal\Http\Controllers\BrandingController;
@@ -358,6 +359,9 @@ Route::prefix('galerien/{gallery}')->group(function () {
         // who has not yet cleared the PIN has no business requesting or
         // spending an email-verification link either.
         Route::middleware('gallery.gate:download')->group(function () {
+            Route::get('/download/bild', GalleryImageDownloadController::class)
+                ->middleware('gallery.gate:email')
+                ->name('gallery.download.image');
             Route::post('/download/email', [GalleryDownloadController::class, 'requestEmail'])
                 ->name('gallery.download.email.request');
             Route::get('/download/email/{token}', [GalleryDownloadController::class, 'verifyEmail'])

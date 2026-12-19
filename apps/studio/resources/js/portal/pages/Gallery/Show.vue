@@ -51,7 +51,7 @@ const props = defineProps<{
   unlocked: boolean
   design: GalleryDesign
   coverImage: { key: string | null; focal: { x: number; y: number } | null }
-  offers: { downloads: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
+  offers: { downloads: boolean; original: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
   intro: boolean
   locked: boolean
   downloadAfterPayment: boolean
@@ -248,9 +248,10 @@ function resetDownload() {
   downloading.value = false
 }
 
-function openList(list: List, key: string) {
-  active.value = list.listId
-  openAt.value = visible(props.assets ?? [], list.keys).findIndex((a) => a.key === key)
+// The whole gallery, not just the list: the lightbox counts and pages through every picture.
+function openList(key: string) {
+  active.value = ALL
+  openAt.value = (props.assets ?? []).findIndex((a) => a.key === key)
 }
 
 // ---- the couple's own half ----
@@ -603,7 +604,7 @@ const COVER_INPUT = [
             :class="isHeart(asset.key) ? '[&_svg]:fill-current' : '[&_svg]:fill-none'"
             data-list-menu
             type="button"
-            :aria-label="$t('gallery.favorite')"
+            :aria-label="$t('gallery.listImage', { at: index + 1, of: shown.length })"
             :aria-expanded="menu === asset.key"
             @click.stop="menu = menu === asset.key ? null : asset.key"
           >
@@ -615,7 +616,8 @@ const COVER_INPUT = [
             class="absolute top-2.5 right-2.5 z-4 grid size-11 cursor-pointer place-items-center rounded-full border-0 bg-[rgba(12,10,9,.55)] text-white backdrop-blur-[8px] [&_svg]:size-5 [&_svg]:stroke-current [&_svg]:stroke-[1.5] [&_svg]:transition-transform [&_svg]:duration-150 motion-reduce:[&_svg]:transition-none"
             :class="[isHeart(asset.key) ? '[&_svg]:fill-current' : '[&_svg]:fill-none', bursting === asset.key && '[&_svg]:scale-125']"
             type="button"
-            :aria-label="isHeart(asset.key) ? $t('gallery.unfavorite') : $t('gallery.favorite')"
+            :aria-label="$t('gallery.favoriteImage', { at: index + 1, of: shown.length })"
+            :aria-pressed="isHeart(asset.key)"
             @click.stop="heart(asset.key)"
           >
             <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
@@ -702,7 +704,7 @@ const COVER_INPUT = [
                 v-for="(src, index) in list.covers"
                 :key="src"
                 type="button"
-                @click="openList(list, list.keys[index])"
+                @click="openList(list.keys[index])"
               >
                 <img :src="`${src}?w=400&fmt=jpeg`" alt="" loading="lazy" />
               </button>

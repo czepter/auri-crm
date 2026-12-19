@@ -267,9 +267,7 @@ class GalleryRecordController extends Controller
                 'assets' => $sets->sum('assets_count'),
                 'expiresAt' => $gallery->expires_at?->format('Y-m-d'),
                 'marked' => $version === null ? 0 : AssetFavorite::query()->where('gallery_version_id', $version->id)->count(),
-                'downloaded' => $version === null ? 0 : DownloadEvent::query()
-                    ->whereIn('zip_build_id', ZipBuild::query()->where('gallery_version_id', $version->id)->select('id'))
-                    ->count(),
+                'downloaded' => $version === null ? 0 : DownloadEvent::query()->where('gallery_version_id', $version->id)->count(),
                 'viewed' => GalleryView::query()->where('gallery_id', $gallery->id)->count(),
             ]),
             'sets' => LiveUpdate::live($sets->map(fn ($set) => [

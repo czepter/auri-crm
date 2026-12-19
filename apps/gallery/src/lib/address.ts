@@ -29,3 +29,14 @@ export async function legacyRedirect(
 
   return new Response(null, { status: 302, headers: { Location: `/${path}${suffix}${url.search}` } })
 }
+
+/** Where a guest goes when the address shows no gallery: the new address, `/` when there is none, null when the gate stays. */
+export async function unlockedRedirect(apiBase: string, reference: string, requestId: string, url: URL, basePath: string): Promise<Response | null> {
+  const moved = await legacyRedirect(apiBase, reference, requestId, url)
+
+  if (moved.status === 404) {
+    return new Response(null, { status: 302, headers: { Location: '/' } })
+  }
+
+  return moved.headers.get('Location') === `${basePath}${url.search}` ? null : moved
+}

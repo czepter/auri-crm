@@ -13,6 +13,7 @@ use App\Gallery\Http\Controllers\GalleryGuestController;
 use App\Gallery\Http\Controllers\GalleryHomeController;
 use App\Gallery\Http\Controllers\GalleryHomeCoverController;
 use App\Gallery\Http\Controllers\GalleryImageController;
+use App\Gallery\Http\Controllers\GalleryImageDownloadController;
 use App\Gallery\Http\Controllers\GalleryPassController;
 use App\Gallery\Http\Controllers\GalleryPrereleaseSignupController;
 use App\Gallery\Http\Controllers\GalleryReadController;
@@ -136,6 +137,11 @@ Route::middleware('gallery.pass')->group(function () {
 Route::middleware(['gallery.pass', 'gallery.feature:downloads'])
     ->post('/galleries/{gallery}/download/link', [GalleryDownloadOfferController::class, 'store'])
     ->name('api.galleries.download.link');
+
+// Ein Bild im Original aus der Großansicht, mit denselben Toren.
+Route::middleware(['gallery.pass', 'gallery.feature:downloads'])
+    ->post('/galleries/{gallery}/download/bild', GalleryImageDownloadController::class)
+    ->name('api.galleries.download.image');
 
 // Der Link aus der Mail öffnet allein mit seinem Token, ohne Ansichtspasswort
 // und ohne PIN; der Pfad liegt neben /download/, damit er nicht auf die

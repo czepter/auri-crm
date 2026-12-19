@@ -1,5 +1,6 @@
 import { imageUrl, srcSet, type GalleryAsset } from './images'
 import { fetchFavorites, toggleFavorite } from './favorites'
+import { downloadImage } from './imageDownload'
 import { fetchComments, postComment, type GalleryComment } from './comments'
 
 /**
@@ -31,6 +32,9 @@ export interface LightboxData {
   pass: string | null
   /** Der Gastpass. Ohne ihn antwortet die api auf Herz und Kommentar 403. */
   guestPass: string | null
+  ref: string
+  downloadUrl: string
+  downloadPin: boolean
 }
 
 const STAGE_WIDTH = 1600
@@ -56,7 +60,7 @@ export function stepIndex(index: number, delta: number, length: number): number 
   return (index + delta + length) % length
 }
 
-export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass }: LightboxData): void {
+export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref, downloadUrl, downloadPin }: LightboxData): void {
   const interactive = versionPublicId !== null
   const root = document.getElementById('lightbox')
   if (!root || assets.length === 0) return
@@ -68,6 +72,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   const thumbs = Array.from(root.querySelectorAll<HTMLAnchorElement>('[data-lb-thumb]'))
   const commentsList = root.querySelector<HTMLElement>('[data-lb-comments]')
   const commentInput = root.querySelector<HTMLInputElement>('[data-lb-comment-input]')
+  const commentStatus = root.querySelector<HTMLElement>('[data-lb-comment-status]')
   if (!img || !pos) return
 
   let index = 0
@@ -97,7 +102,11 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
 
   /** The same mark, on the wall — a guest should see what they picked without opening each one. */
   const renderTileHearts = (): void => {
-    tileHearts.forEach((button, i) => button.classList.toggle('on', favorited.has(assets[i].key)))
+    tileHearts.forEach((button, i) => {
+      const on = favorited.has(assets[i].key)
+      button.classList.toggle('on', on)
+      button.setAttribute('aria-pressed', String(on))
+    })
   }
 
   const flip = (i: number): void => {
@@ -157,6 +166,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
     // postComment reads the key at send time, so a draft that outlives the
     // picture it was typed under would file against the next one.
     if (commentInput) commentInput.value = ''
+    if (commentStatus) commentStatus.textContent = ''
     render()
     root.classList.add('open')
     document.body.style.overflow = 'hidden'
@@ -206,8 +216,42 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   if (interactive) {
     favBtn?.addEventListener('click', () => flip(index))
 
-    commentInput?.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return
+    const pinForm = root.querySelector<HTMLFormElement>('[data-lb-pin-form]')
+    const pinInput = pinForm?.querySelector<HTMLInputElement>('input')
+    const pinError = pinForm?.querySelector<HTMLElement>('[data-lb-pin-error]')
+    let knownPin: string | null = null
+
+    const save = (pin: string | null): void => {
+      void downloadImage(apiBase, ref, assets[index].key, pass, guestPass, pin).then((result) => {
+        if (result === 'refused') location.href = downloadUrl
+        if (result === 'saved') {
+          knownPin = pin
+          if (pinForm) pinForm.hidden = true
+        }
+        if (result === 'pin') {
+          if (pinForm) pinForm.hidden = false
+          if (pinError) pinError.hidden = false
+          pinInput?.focus()
+        }
+      })
+    }
+
+    root.querySelector('[data-lb-download]')?.addEventListener('click', () => {
+      if (!downloadPin || knownPin !== null) return save(knownPin)
+
+      if (pinForm) pinForm.hidden = false
+      if (pinError) pinError.hidden = true
+      pinInput?.focus()
+    })
+
+    pinForm?.addEventListener('submit', (event) => {
+      event.preventDefault()
+      if (pinError) pinError.hidden = true
+      save(pinInput?.value.trim() ?? '')
+    })
+
+    commentInput?.form?.addEventListener('submit', (event) => {
+      event.preventDefault()
       const body = commentInput.value.trim()
       if (body === '') return
 
@@ -216,6 +260,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
         .then((comment) => {
           if (comment) {
             commentInput.value = ''
+            if (commentStatus) commentStatus.textContent = 'Gesendet'
             loadComments()
           }
         })

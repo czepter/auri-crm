@@ -242,3 +242,51 @@ it('does not point an ambiguous old slug at either gallery', function () {
 
     test()->getJson('/api/gallery-address/afterwedding')->assertNotFound();
 });
+
+it('points an address the gallery moved away from at its current one', function () {
+    useSurface(Surface::API);
+    $gallery = Gallery::factory()->create(['prefix' => 'meier', 'title' => 'Afterwedding']);
+    $gallery->publish();
+
+    $gallery->update(['slug' => 'feier']);
+    $gallery->forceFill(['prefix' => 'meier-schulz'])->save();
+
+    test()->getJson('/api/gallery-address/meier~afterwedding')->assertOk()->assertExactJson(['path' => 'meier-schulz/feier']);
+    test()->getJson('/api/gallery-address/meier~feier')->assertOk()->assertExactJson(['path' => 'meier-schulz/feier']);
+    test()->getJson('/api/gallery-address/meier~nie-gewesen')->assertNotFound();
+});
+
+it('answers a current address only when a guest has something behind it', function () {
+    useSurface(Surface::API);
+    Gallery::factory()->create(['prefix' => 'meier', 'title' => 'Entwurf']);
+    $locked = Gallery::factory()->create(['prefix' => 'meier', 'title' => 'Gesperrt']);
+    $locked->rotateViewPassword('geheim');
+    $live = Gallery::factory()->create(['prefix' => 'meier', 'title' => 'Fertig']);
+    $live->publish();
+    $gone = Gallery::factory()->create(['prefix' => 'meier', 'title' => 'Zurueck']);
+    $gone->publish();
+    $gone->forceFill(['unpublished_at' => now()])->save();
+
+    test()->getJson('/api/gallery-address/meier~fertig')->assertOk()->assertExactJson(['path' => 'meier/fertig']);
+    test()->getJson('/api/gallery-address/meier~gesperrt')->assertOk()->assertExactJson(['path' => 'meier/gesperrt']);
+    test()->getJson('/api/gallery-address/meier~entwurf')->assertNotFound();
+    test()->getJson('/api/gallery-address/meier~zurueck')->assertNotFound();
+});
+
+it('stops redirecting an old address once another gallery or the same one holds it again', function () {
+    useSurface(Surface::API);
+    $gallery = Gallery::factory()->create(['prefix' => 'meier', 'title' => 'Afterwedding']);
+    $gallery->update(['slug' => 'feier']);
+
+    $other = Gallery::factory()->create(['prefix' => 'meier', 'title' => 'Afterwedding']);
+
+    expect($other->slug)->toBe('afterwedding');
+    test()->getJson('/api/gallery-address/meier~afterwedding')->assertNotFound();
+
+    $other->update(['slug' => 'anders']);
+    $gallery->publish();
+    $gallery->update(['slug' => 'afterwedding']);
+
+    test()->getJson('/api/gallery-address/meier~feier')->assertOk()->assertExactJson(['path' => 'meier/afterwedding']);
+    test()->getJson('/api/gallery-address/meier~afterwedding')->assertOk()->assertExactJson(['path' => 'meier/afterwedding']);
+});
