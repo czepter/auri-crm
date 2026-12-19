@@ -4,6 +4,7 @@ namespace App\Notifications\Jobs;
 
 use App\Notifications\Contracts\ReportsDeliveryFailure;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Notifications\Notification;
@@ -25,7 +26,9 @@ use Throwable;
  * dispatched, and going back through it would write the in-app row a second
  * time.
  */
-class SendMailNotification implements ShouldQueue
+// The payload can carry a live portal link (the token is in its URL), and the
+// queue's store is not a place for credentials in the clear.
+class SendMailNotification implements ShouldBeEncrypted, ShouldQueue
 {
     use Dispatchable;
     use InteractsWithQueue;

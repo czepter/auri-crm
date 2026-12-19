@@ -27,7 +27,7 @@ class AuditLogController extends Controller
     private const PER_PAGE = 50;
 
     /** One pair per client visit; reachable through the event filter. */
-    private const NOISE = ['portal.link_issued', 'portal.link_consumed'];
+    private const NOISE = ['portal.link_issued', 'portal.link_consumed', 'portal.deep_link_used'];
 
     /** Hidden until asked for: every sign-in of every staff member. */
     private const LOGINS = ['staff.login.succeeded', 'staff.login.mfa_required'];

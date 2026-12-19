@@ -87,6 +87,7 @@ const props = defineProps<{
   connected: { id: string; name: string; role: string | null }[]
   portalAccessRevokedAt: string | null
   canRevokePortalAccess: boolean
+  usableDeepLinks: number
   canSendPortalAccess: boolean
   dsgvoErasedAt: string | null
   canManageDsgvo: boolean
@@ -133,6 +134,10 @@ const form = useForm({
 // minus a browser chrome nobody could style or translate.
 function revokePortalAccess() {
   router.post(`/kontakte/${props.contact.id}/portal-zugang/widerruf`)
+}
+
+function revokeDeepLinks() {
+  router.post(`/kontakte/${props.contact.id}/mail-links/sperren`)
 }
 
 // Irreversible, and named as such — the same worded-to-the-scope guard
@@ -755,6 +760,15 @@ function eraseDsgvoData() {
                     @click="router.visit(`/kontakte/${contact.id}/portal-zugang/senden`)"
                   >
                     {{ $t('contacts.sendPortalAccess') }}
+                  </Button>
+
+                  <Button
+                    v-if="canRevokePortalAccess && usableDeepLinks > 0"
+                    type="button"
+                    variant="secondary"
+                    @click="revokeDeepLinks"
+                  >
+                    {{ $t('contacts.revokeDeepLinks') }}
                   </Button>
 
                   <AlertDialog v-if="canRevokePortalAccess && !portalAccessRevokedAt">

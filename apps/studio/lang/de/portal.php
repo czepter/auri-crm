@@ -22,6 +22,7 @@ return [
 
     // AURIC-122: the answer to "Neuen Link senden", the same for every token.
     'link_renewed' => 'Der neue Link ist unterwegs.',
+    'link_renew_limited' => 'Gerade erst gesendet. Bitte später noch einmal.',
 
     // Q-07: App\Quotes\Actions\AcceptQuote's own re-check, named separately
     // rather than one shared message — a client who watches a quote go
@@ -36,6 +37,7 @@ return [
     'quote_hours_out_of_range' => 'Die gewählte Stundenzahl liegt außerhalb des Angebots.',
     'quote_item_not_selectable' => 'Diese Auswahl gehört nicht zum Angebot.',
     'quote_terms_required' => 'Bitte die AGB akzeptieren.',
+    'quote_signature_required' => 'Bitte mit vollem Namen unterschreiben.',
 
     // P-03 (#222): the line UpdateCaseDetails writes into the thread. A
     // change to a wedding date that lives only in a diff is how a

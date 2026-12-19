@@ -2,6 +2,7 @@
 
 namespace App\Quotes\Notifications;
 
+use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\Contact;
 use App\Documents\Support\MailDefaults;
 use App\Models\StudioSettings;
@@ -16,6 +17,7 @@ class QuoteFollowUp extends Notification
         private readonly Quote $quote,
         private readonly string $customSubject,
         private readonly string $customMessage,
+        private readonly ?IssuedDeepLink $link = null,
     ) {}
 
     /** @return array{subject: string, message: string} */
@@ -60,7 +62,9 @@ class QuoteFollowUp extends Notification
             $message->line($paragraph);
         }
 
-        if ($this->quote->case->portal_visible) {
+        if ($this->link !== null) {
+            $message->action('Angebot ansehen', $this->link->url)->line($this->link->validityLine());
+        } elseif ($this->quote->case->portal_visible) {
             $message->action('Angebot ansehen', config('portal.url')."/projekte/{$this->quote->case->public_id}/angebot");
         }
 

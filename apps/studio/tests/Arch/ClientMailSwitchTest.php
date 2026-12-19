@@ -3,6 +3,7 @@
 use App\Automation\Notifications\AutomationReminder;
 use App\Contracts\Notifications\ContractSent;
 use App\Contracts\Notifications\Studio\ContractSigned;
+use App\Crm\Notifications\QuestionnaireShared;
 use App\Crm\Notifications\Studio\InquiryReceived;
 use App\Crm\Notifications\Studio\LeadStalled;
 use App\Crm\Notifications\Studio\TasksDue;
@@ -72,6 +73,7 @@ $mayWait = [
     StudioDeletionReminder::class,
     QuoteFollowUp::class,
     QuoteSent::class,
+    QuestionnaireShared::class,
     QuoteAccepted::class,
     MorningBriefing::class,
     StaffOwnershipTransferred::class,

@@ -24,6 +24,7 @@ use App\Privacy\Support\StudioExportTables;
 use App\Quotes\Actions\ImportQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteAcceptance;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Settings\Enums\StudioExportKind;
 use App\Support\GotenbergClient;
@@ -79,7 +80,8 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     Storage::disk('s3')->put('credit-notes/gutschrift.pdf', '%PDF-credit');
     $note->update(['pdf_path' => 'credit-notes/gutschrift.pdf']);
 
-    Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'number' => 'AN-2026-7', 'sent_at' => now(), 'net' => 100_000, 'vat_amount' => 19_000]);
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'number' => 'AN-2026-7', 'sent_at' => now(), 'net' => 100_000, 'vat_amount' => 19_000]);
+    QuoteAcceptance::create(['quote_id' => $quote->id, 'accepted_at' => now(), 'signature_name' => 'Anna Beispiel', 'quote_number' => 'AN-2026-7', 'revision' => 1, 'via' => 'sign_in']);
     Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft]);
     $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->once()->andReturn('%PDF-quote');
 
@@ -102,6 +104,7 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     expect($names)->toBe([
         'angebote/'.now()->year.'/angebot-AN-2026-7.pdf',
         'angebote/angebote.csv',
+        'angebote/annahmen.csv',
         'dokumente/dokumente.csv',
         'gutschriften/'.$note->issued_at->year.'/gutschrift-'.$note->number.'.pdf',
         'gutschriften/gutschriften.csv',
@@ -118,7 +121,8 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
         ->and($zip->getFromName('vertraege/vertraege.csv'))->toContain('V-2019-1;21.06.2019;1850,00')
         ->and($zip->getFromName('kontakte.csv'))->toContain($project->contacts()->first()->name)
         ->and($zip->getFromName('projekte.csv'))->toContain($project->name)
-        ->and($zip->getFromName('angebote/angebote.csv'))->toContain('AN-2026-7;')->toContain('1190,00');
+        ->and($zip->getFromName('angebote/angebote.csv'))->toContain('AN-2026-7;')->toContain('1190,00')
+        ->and($zip->getFromName('angebote/annahmen.csv'))->toContain('AN-2026-7;1;')->toContain('Anna Beispiel');
 
     $rows = array_map(fn ($line) => str_getcsv($line, ';'), explode("\n", trim(ltrim($zip->getFromName('rechnungen/rechnungen.csv'), "\u{FEFF}"))));
     expect($rows[0])->toBe(['Nummer', 'Datum', 'Betrag', 'Kontakt'])
