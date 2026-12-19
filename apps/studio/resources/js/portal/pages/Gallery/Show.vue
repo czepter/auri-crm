@@ -936,16 +936,16 @@ const COVER_INPUT = [
 
       <GalleryPrivateSheet v-if="sheetOpen" :count="toChange(chosen, isPrivate, true).length" @confirm="confirmSheet" @cancel="sheetOpen = false" />
 
-      <p
-        v-if="toast"
-        role="status"
-        aria-live="polite"
-        data-tokens
-        class="fixed bottom-24 left-1/2 z-40 flex -translate-x-1/2 items-center gap-4 rounded-full bg-[rgba(12,10,9,.9)] py-2 pr-2 pl-4 text-small font-semibold whitespace-nowrap text-white"
-      >
-        {{ toast.text }}
-        <button v-if="toast.undo" class="min-h-11 min-w-11 cursor-pointer rounded-full border-0 bg-transparent px-4 text-small font-semibold text-action" type="button" @click="undoPrivate">{{ $t('common.undo') }}</button>
-      </p>
+      <!-- Die Live-Region steht vor ihrem Text; erst dann sagt ein Screenreader ihn an. -->
+      <div role="status" aria-live="polite" data-tokens>
+        <p
+          v-if="toast"
+          class="fixed bottom-24 left-1/2 z-40 m-0 flex -translate-x-1/2 items-center gap-4 rounded-full bg-[rgba(12,10,9,.9)] py-2 pr-2 pl-4 text-small font-semibold whitespace-nowrap text-white"
+        >
+          {{ toast.text }}
+          <button v-if="toast.undo" class="min-h-11 min-w-11 cursor-pointer rounded-full border-0 bg-transparent px-4 text-small font-semibold text-action" type="button" @click="undoPrivate">{{ $t('common.undo') }}</button>
+        </p>
+      </div>
 
       <p
         v-if="heartNote"
