@@ -12,7 +12,9 @@ use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
 use App\Crm\Support\CrmVocabulary;
 use App\Crm\Support\StageHistory;
+use App\Enums\WorkflowEventType;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Support\AuditLogger;
 use Carbon\CarbonInterface;
 use DomainException;
@@ -173,6 +175,8 @@ class AdvanceLeadStage
                 projectId: $lead->case_id,
                 occurredAt: $lostAt,
             );
+
+            WorkflowEvent::record(WorkflowEventType::CaseClosed, $lead->case_id);
         });
 
         LeadLost::dispatch($lead, $reason);

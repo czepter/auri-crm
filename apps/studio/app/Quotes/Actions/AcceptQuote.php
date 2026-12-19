@@ -6,6 +6,8 @@ use App\Crm\Actions\AdvanceLeadStage;
 use App\Crm\Actions\NotifyStudio;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Models\Contact;
+use App\Enums\WorkflowEventType;
+use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -128,6 +130,8 @@ class AcceptQuote
             );
 
             $this->leads->reach($quote->case->lead, StageAnchor::QuoteAccepted, at: $at);
+
+            WorkflowEvent::record(WorkflowEventType::QuoteAccepted, $quote->case_id, ['quote' => $quote->public_id]);
         });
 
         $accepted = $quote->fresh();

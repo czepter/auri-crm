@@ -9,7 +9,9 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\FormInstanceFile;
+use App\Enums\WorkflowEventType;
 use App\Http\Controllers\Controller;
+use App\Models\WorkflowEvent;
 use App\Portal\Notifications\Studio\QuestionnaireSubmitted;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
@@ -127,6 +129,8 @@ class QuestionnaireController extends Controller
                 subject: $instance->public_id,
                 projectId: $instance->case_id,
             );
+
+            WorkflowEvent::record(WorkflowEventType::QuestionnaireSubmitted, $instance->case_id, ['questionnaire' => $instance->public_id]);
 
             // T-11. On any change, not only on the last one: a questionnaire
             // has no "handed in" state, so the studio is told the answers

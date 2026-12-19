@@ -4,12 +4,14 @@ namespace App\Gallery\Actions;
 
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Enums\DeepLinkTarget;
+use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Notifications\GalleryPrereleasePublished;
 use App\Gallery\Notifications\GalleryPublished;
 use App\Gallery\Support\DraftDeviation;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
@@ -39,6 +41,10 @@ class PublishGallery
             context: ['version' => $version?->version],
             subject: $gallery->public_id,
         );
+
+        if ($gallery->case_id !== null) {
+            WorkflowEvent::record(WorkflowEventType::GalleryPublished, $gallery->case_id, ['gallery' => $gallery->public_id]);
+        }
 
         $contact = $gallery->case?->primaryContact();
 

@@ -2,7 +2,9 @@
 
 namespace App\Payments\Actions;
 
+use App\Enums\WorkflowEventType;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Events\InstallmentPaid;
@@ -88,6 +90,10 @@ class MarkInstallmentPaid
                 subject: $installment->public_id,
                 projectId: $installment->case()?->id,
             );
+
+            if ($status === PaymentInstallmentStatus::Paid && ! $installment->invoice?->isImported() && $installment->case() !== null) {
+                WorkflowEvent::record(WorkflowEventType::PaymentReceived, $installment->case()->id, ['installment' => $installment->public_id]);
+            }
 
             return true;
         });

@@ -675,6 +675,7 @@ export type AbsenceCategory = 'unavailable' | 'holiday' | 'other';
 export type Capability = 'manage_leads' | 'manage_contacts' | 'view_all_cases' | 'book_project' | 'manage_shoots' | 'manage_crew' | 'manage_tasks' | 'manage_notes' | 'manage_messages' | 'manage_staff' | 'manage_packages' | 'manage_portal_access' | 'manage_quotes' | 'manage_contracts' | 'manage_settings' | 'manage_form_templates' | 'manage_dsgvo';
 export type ContractMode = 'always' | 'on_demand' | 'off';
 export type StaffRole = 'admin' | 'manager' | 'contributor' | 'reader';
+export type WorkflowEventType = 'inquiry_received' | 'quote_sent' | 'quote_accepted' | 'payment_received' | 'questionnaire_submitted' | 'shoot_status_changed' | 'shoot_rescheduled' | 'gallery_published' | 'message_received' | 'studio_replied' | 'task_completed' | 'case_closed';
 }
 namespace Gallery {
 namespace Data {

@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Automation\Jobs\DispatchWorkflowEvents;
 use App\Automation\Listeners\FireAutomationRulesForEvent;
 use App\Automation\Support\WorkflowActions;
 use App\Catalog\Models\Package;
@@ -28,9 +29,11 @@ use App\Crm\Support\CaseMergeData;
 use App\Crm\Support\CrmVocabulary;
 use App\Documents\Contracts\MergeDataProvider;
 use App\Documents\Models\DocumentTemplate;
+use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryMergeData;
 use App\Models\StudioSettings;
+use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
 use App\Notifications\Support\StudioMailFooter;
@@ -241,6 +244,13 @@ class AppServiceProvider extends ServiceProvider
         Shoot::saved(function (Shoot $shoot) {
             if ($shoot->wasChanged('date')) {
                 app(RescheduleAnchoredTasks::class)($shoot->case);
+
+                // For WF-1g (AURIC-162), which moves waits anchored on the date.
+                WorkflowEvent::record(WorkflowEventType::ShootRescheduled, $shoot->case_id, [
+                    'shoot' => $shoot->public_id,
+                    'from' => $shoot->getOriginal('date')?->toDateString(),
+                    'to' => $shoot->date?->toDateString(),
+                ]);
             }
         });
 
@@ -258,6 +268,9 @@ class AppServiceProvider extends ServiceProvider
         // per event class — an AutomationRule's own event_class column is
         // what names the subscription. See the listener's own docblock.
         Event::listen('*', FireAutomationRulesForEvent::class);
+
+        // AURIC-161: an outbox row is delivered once the change that wrote it commits.
+        WorkflowEvent::created(fn () => DispatchWorkflowEvents::dispatch()->afterCommit());
 
         // The Gate resolves users from the *default* guard, which ships as
         // `web`, while every staff session lives on `staff`. Left alone, every

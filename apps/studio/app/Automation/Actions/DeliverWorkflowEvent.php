@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Automation\Actions;
+
+use App\Automation\Enums\WorkflowMode;
+use App\Automation\Enums\WorkflowReason;
+use App\Automation\Enums\WorkflowRunStatus;
+use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Models\WorkflowRun;
+use App\Automation\Models\WorkflowVersion;
+use App\Automation\Support\WorkflowConditions;
+use App\Enums\WorkflowEventType;
+use App\Models\WorkflowEvent;
+
+/**
+ * Hands one outbox event to the engine: it wakes the runs of its case
+ * waiting for it, starts a run of every published workflow it triggers, or
+ * stops every open run when the case closed.
+ *
+ * Safe to repeat. A run's dedupe_key is the event id, and a wake or stop is
+ * a compare-and-swap, so an event delivered again after a crash starts,
+ * wakes and stops nothing twice. A started run whose first advance never
+ * came is picked up by RecoverWorkflowRuns.
+ */
+class DeliverWorkflowEvent
+{
+    public function __construct(
+        private readonly AdvanceWorkflowRun $advance,
+        private readonly WakeWorkflowRun $wake,
+        private readonly StopWorkflowRun $stop,
+        private readonly WorkflowConditions $conditions,
+    ) {}
+
+    public function __invoke(WorkflowEvent $event): void
+    {
+        if ($event->type === WorkflowEventType::CaseClosed) {
+            $this->openRuns($event)->each(fn (WorkflowRun $run) => ($this->stop)($run, WorkflowReason::CaseClosed));
+        } else {
+            // Before starting: a run this event starts must not be woken by it.
+            $this->wakeWaiting($event);
+            $this->start($event);
+        }
+
+        $event->forceFill(['dispatched_at' => now()])->save();
+    }
+
+    private function openRuns(WorkflowEvent $event)
+    {
+        return WorkflowRun::query()
+            ->where('case_id', $event->case_id)
+            ->whereIn('status', [WorkflowRunStatus::Running, WorkflowRunStatus::Waiting])
+            ->get();
+    }
+
+    /** A wait counts only events that happened after it began. */
+    private function wakeWaiting(WorkflowEvent $event): void
+    {
+        WorkflowRun::query()
+            ->where('case_id', $event->case_id)
+            ->where('status', WorkflowRunStatus::Waiting)
+            ->where('wait_event->event', $event->type->waitEvent())
+            ->whereRaw("(wait_event->>'since')::timestamptz <= ?", [$event->occurred_at])
+            ->get()
+            ->each(fn (WorkflowRun $run) => ($this->wake)($run, 'on_event'));
+    }
+
+    private function start(WorkflowEvent $event): void
+    {
+        $case = $event->case;
+
+        if ($case->isClosed()) {
+            return;
+        }
+
+        $trigger = json_encode([['type' => 'trigger', 'params' => ['kind' => 'event', 'event' => $event->type->value]]]);
+
+        $versions = WorkflowVersion::query()
+            ->where('status', WorkflowVersionStatus::Published)
+            ->whereRaw("graph->'nodes' @> ?::jsonb", [$trigger])
+            ->whereHas('definition', fn ($query) => $query->where('mode', '!=', WorkflowMode::Off))
+            ->orderByDesc('version')
+            ->get()
+            ->unique('workflow_definition_id');
+
+        foreach ($versions as $version) {
+            $node = collect($version->graph['nodes'])->firstWhere('type', 'trigger');
+
+            // A filter that cannot be answered starts nothing, the same way a branch stops instead of guessing.
+            if ($this->conditions->holds('all', $node['params']['filters'], $case) !== true) {
+                continue;
+            }
+
+            $run = WorkflowRun::query()->createOrFirst(
+                [
+                    'workflow_definition_id' => $version->workflow_definition_id,
+                    'case_id' => $case->id,
+                    'dedupe_key' => $event->public_id,
+                ],
+                [
+                    'workflow_version_id' => $version->id,
+                    'status' => WorkflowRunStatus::Running,
+                    'current_node_id' => $node['id'],
+                ],
+            );
+
+            if ($run->wasRecentlyCreated) {
+                ($this->advance)($run);
+            }
+        }
+    }
+}

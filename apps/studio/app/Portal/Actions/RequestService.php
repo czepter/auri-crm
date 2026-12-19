@@ -14,6 +14,8 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Crm\Support\CrmVocabulary;
+use App\Enums\WorkflowEventType;
+use App\Models\WorkflowEvent;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 
@@ -99,6 +101,7 @@ class RequestService
             );
 
             LeadCaptured::dispatch($lead);
+            WorkflowEvent::record(WorkflowEventType::InquiryReceived, $project->id);
 
             return $project;
         });
