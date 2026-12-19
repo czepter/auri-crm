@@ -10,7 +10,7 @@ use App\Notifications\NotificationService;
 use App\Notifications\Transports\InAppTransport;
 use App\Portal\Notifications\ClientAccessLink;
 use App\Settings\Actions\UpdateStudioSetting;
-use Illuminate\Auth\Notifications\ResetPassword;
+use App\Staff\Notifications\StaffPasswordReset;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Events\NotificationSent;
@@ -127,7 +127,7 @@ it('queues the framework password-reset mail too, the one send that never reache
     $user->sendPasswordResetNotification('token');
 
     Queue::assertPushedOn('mail', SendMailNotification::class, function (SendMailNotification $job) use ($user) {
-        return $job->notifiable->is($user) && $job->notification instanceof ResetPassword;
+        return $job->notifiable->is($user) && $job->notification instanceof StaffPasswordReset;
     });
 });
 

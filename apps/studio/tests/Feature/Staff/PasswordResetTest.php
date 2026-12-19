@@ -1,7 +1,7 @@
 <?php
 
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
+use App\Staff\Notifications\StaffPasswordReset;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
@@ -14,7 +14,7 @@ it('sends a reset link', function () {
 
     $this->post('/passwort/vergessen', ['email' => $user->email])->assertRedirect();
 
-    Notification::assertSentTo($user, ResetPassword::class);
+    Notification::assertSentTo($user, StaffPasswordReset::class);
 });
 
 it('answers the same for an address with no account', function () {
@@ -110,4 +110,15 @@ it('rejects a weak password', function () {
         'password' => 'kurz',
         'password_confirmation' => 'kurz',
     ])->assertSessionHasErrors('password');
+});
+
+it('writes the reset mail in German with the reset link', function () {
+    $user = User::factory()->create();
+
+    $html = (string) (new StaffPasswordReset('tok'))->toMail($user)->render();
+
+    expect($html)->toContain('Neues Passwort festlegen')
+        ->toContain('öffne diesen Link')
+        ->toContain('/passwort/neu/tok')
+        ->not->toContain('Reset Password');
 });

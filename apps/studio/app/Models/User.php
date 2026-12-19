@@ -9,7 +9,7 @@ use App\Enums\StaffRole;
 use App\Notifications\Jobs\SendMailNotification;
 use App\Notifications\Models\InAppNotification;
 use App\Staff\Models\Passkey;
-use Illuminate\Auth\Notifications\ResetPassword;
+use App\Staff\Notifications\StaffPasswordReset;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
@@ -145,7 +145,7 @@ class User extends Authenticatable
      */
     public function sendPasswordResetNotification($token): void
     {
-        SendMailNotification::dispatch($this, new ResetPassword($token));
+        SendMailNotification::dispatch($this, new StaffPasswordReset($token));
     }
 
     /** T-11's inbox: what the in_app transport wrote for this person. */
