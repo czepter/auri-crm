@@ -528,7 +528,7 @@ function time(iso: string) {
             v-model="draft"
             :readonly="sending"
             :aria-busy="sending"
-            class="min-h-12 pr-12 transition-opacity"
+            class="pr-10 transition-opacity"
             :class="sending && 'opacity-60'"
             type="text"
             :aria-label="$t('gallery.commentLabel')"
@@ -537,7 +537,7 @@ function time(iso: string) {
           <button
             type="submit"
             :class="FOCUS"
-            class="absolute top-1/2 right-1 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-foreground text-background hover:bg-action disabled:cursor-default disabled:opacity-40 disabled:hover:bg-foreground [&_svg]:size-[18px] [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-2 [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+            class="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-foreground text-background hover:bg-action disabled:cursor-default disabled:opacity-40 disabled:hover:bg-foreground [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-2 [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
             :aria-label="$t('gallery.send')"
             :disabled="sending || draft.trim() === ''"
           >
