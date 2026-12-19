@@ -194,6 +194,7 @@ final class WriteTools
                     'case' => $schema->string()->description('The case public id')->required(),
                     'body' => $schema->string()->max(5000)->required(),
                     'occurred_at' => $schema->string()->nullable()->description('When what the note is about happened, for one written up later. ISO 8601 or YYYY-MM-DD, never in the future.'),
+                    'settled' => $schema->boolean()->description('The note records a call or meeting that settled the matter. Stops open follow-ups of the project\'s workflows like a customer reply.'),
                 ],
                 silent: false,
             ),

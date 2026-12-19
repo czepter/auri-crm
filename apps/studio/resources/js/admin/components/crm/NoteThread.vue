@@ -3,7 +3,9 @@ import { computed, ref } from "vue";
 import { useForm, usePage } from "@inertiajs/vue3";
 import { Check, X } from "lucide-vue-next";
 import { Button } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
 import { DatePicker } from "@/ui/date-picker";
+import { Label } from "@/ui/label";
 import { Textarea } from "@/ui/textarea";
 import CappedList from "@/admin/components/crm/CappedList.vue";
 import Composer from "@/admin/components/crm/Composer.vue";
@@ -42,8 +44,9 @@ function timeOf(iso: string | null) {
 }
 
 // Empty is the moment it is written. Filled when the call it records
-// happened earlier — the thread sorts on it.
-const note = useForm({ body: "", occurred_at: "" });
+// happened earlier — the thread sorts on it. settled stops the case's open
+// workflow follow-ups like a customer reply (AURIC-141).
+const note = useForm({ body: "", occurred_at: "", settled: false });
 
 function send() {
     if (!note.body.trim()) return;
@@ -100,6 +103,10 @@ function destroy(note: string) {
                     {{ $t('project.noteOccurredAt') }}
                     <DatePicker v-model="note.occurred_at" size="sm" />
                 </label>
+                <div class="mt-2 flex items-center gap-2">
+                    <Checkbox id="note-settled" v-model="note.settled" />
+                    <Label variant="inline" for="note-settled">{{ $t('project.noteSettled') }}</Label>
+                </div>
             </details>
 
             <p

@@ -11,6 +11,8 @@ use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowRun;
 use App\Crm\Models\ClientCase;
+use App\Enums\WorkflowEventType;
+use App\Models\WorkflowEvent;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Date;
@@ -26,7 +28,10 @@ use Illuminate\Support\Str;
  */
 class SimulateWorkflow
 {
-    public function __construct(private readonly AdvanceWorkflowRun $advance) {}
+    public function __construct(
+        private readonly AdvanceWorkflowRun $advance,
+        private readonly StopFollowUps $stopFollowUps,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $graph  a graph that passes validate()
@@ -69,7 +74,13 @@ class SimulateWorkflow
                     $pending = $pending->reject(fn (array $other) => $other === $event)->values();
                     Date::setTestNow($event['at']);
 
-                    if (($run->wait_event['event'] ?? null) === $event['event']) {
+                    if ($event['event'] === 'customer_replied') {
+                        WorkflowEvent::create(['case_id' => $case->id, 'type' => WorkflowEventType::MessageReceived, 'payload' => [], 'occurred_at' => now()]);
+                        ($this->stopFollowUps)($run, WorkflowReason::CustomerReplied);
+                        $run->refresh();
+                    }
+
+                    if ($run->status === WorkflowRunStatus::Waiting && ($run->wait_event['event'] ?? null) === $event['event']) {
                         $wake($run, 'on_event');
                     }
 
