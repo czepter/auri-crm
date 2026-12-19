@@ -39,7 +39,8 @@ it('publishes and mails the dialog\'s subject and message', function () {
         $mail = $notification->toMail($this->contact);
 
         return $mail->subject === 'Eure Galerie'
-            && $mail->actionUrl === $this->gallery->publicUrl()
+            && $mail->actionText === 'Bilder ansehen'
+            && $mail->actionUrl === rtrim((string) config('portal.url'), '/').'/anmelden?ziel='.rawurlencode("/galerien/{$this->gallery->public_id}")
             && str_contains((string) $mail->render(), 'eure Bilder sind da.');
     });
 });
