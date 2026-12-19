@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Staff\Notifications;
+namespace App\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Notifications\Contracts\IgnoresClientMailSwitch;

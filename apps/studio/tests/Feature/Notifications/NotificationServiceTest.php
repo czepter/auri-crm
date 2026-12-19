@@ -10,7 +10,7 @@ use App\Notifications\NotificationService;
 use App\Notifications\Transports\InAppTransport;
 use App\Portal\Notifications\ClientAccessLink;
 use App\Settings\Actions\UpdateStudioSetting;
-use App\Staff\Notifications\StaffPasswordReset;
+use App\Notifications\StaffPasswordReset;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Events\NotificationSent;

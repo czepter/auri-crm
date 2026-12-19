@@ -1,7 +1,7 @@
 <?php
 
 use App\Models\User;
-use App\Staff\Notifications\StaffPasswordReset;
+use App\Notifications\StaffPasswordReset;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
