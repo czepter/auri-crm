@@ -3,6 +3,7 @@
 use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
 use App\Automation\Console\Commands\SeedDefaultAutomationRulesCommand;
 use App\Automation\Console\Commands\SweepDateOffsetAutomationRulesCommand;
+use App\Automation\Console\Commands\TickWorkflowRunsCommand;
 use App\Crm\Console\Commands\SyncExternalCalendarsCommand;
 use App\Engagement\Console\Commands\PollInboundMailbox;
 use App\Gallery\Console\Commands\ImportLegacyGalleriesCommand;
@@ -77,6 +78,7 @@ return Application::configure(basePath: dirname(__DIR__))
         DeleteDueStudio::class,
         EraseExpiredInquiries::class,
         SyncExternalCalendarsCommand::class,
+        TickWorkflowRunsCommand::class,
     ])
     ->withSchedule(function (Schedule $schedule) {
         // G-01a's one lifecycle rule (issue #50) — see the command's own
@@ -106,6 +108,10 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // AURIC-157: a run whose worker died stays leased until this picks it up.
         $schedule->command(RecoverWorkflowRunsCommand::class)->everyMinute()->withoutOverlapping();
+
+        // AURIC-158: wakes due runs. Safe on several instances (SKIP LOCKED);
+        // withoutOverlapping only keeps a slow pass from stacking processes.
+        $schedule->command(TickWorkflowRunsCommand::class)->everyMinute()->withoutOverlapping();
     })
     ->withMiddleware(function (Middleware $middleware) {
         // Every deployed surface sits behind a reverse proxy that terminates

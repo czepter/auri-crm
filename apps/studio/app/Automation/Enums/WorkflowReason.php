@@ -23,6 +23,7 @@ enum WorkflowReason: string implements HasLabel
     case Interrupted = 'interrupted';
     case StepFailed = 'step_failed';
     case TooManyFailures = 'too_many_failures';
+    case Late = 'late';
 
     public function label(): string
     {
@@ -43,6 +44,7 @@ enum WorkflowReason: string implements HasLabel
             self::Interrupted => 'Abgebrochen',
             self::StepFailed => 'Fehler',
             self::TooManyFailures => 'Wiederholt fehlgeschlagen',
+            self::Late => 'Verspätet',
         };
     }
 }
