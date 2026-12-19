@@ -43,6 +43,10 @@ export type AutomationOffsetDirection = 'before' | 'after';
 export type AutomationRecipient = 'client' | 'crew' | 'studio';
 export type AutomationRunStatus = 'pending' | 'sent' | 'failed' | 'skipped' | 'awaiting_approval';
 export type AutomationTriggerType = 'event' | 'date_offset';
+export type WorkflowMode = 'off' | 'draft' | 'automatic' | 'paused';
+export type WorkflowRunStatus = 'running' | 'waiting' | 'done' | 'stopped' | 'failed';
+export type WorkflowStepResult = 'sent' | 'draft' | 'skipped' | 'stopped' | 'failed';
+export type WorkflowVersionStatus = 'draft' | 'published' | 'archived';
 }
 }
 namespace Catalog {
