@@ -6,7 +6,9 @@ use App\Concerns\AppliesStudioMailIdentity;
 use App\Models\StaffInvitation;
 use App\Models\StudioSettings;
 use App\Notifications\Contracts\IgnoresClientMailSwitch;
+use App\Notifications\Contracts\ReportsDeliveryFailure;
 use App\Notifications\Contracts\Transactional;
+use App\Support\LiveUpdate;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -18,7 +20,7 @@ use Illuminate\Notifications\Notification;
  * T-11: Transactional — the invited person is waiting on this link right
  * now, so no preference and no quiet-hours window ever holds it back.
  */
-class StaffInvited extends Notification implements IgnoresClientMailSwitch, Transactional
+class StaffInvited extends Notification implements IgnoresClientMailSwitch, ReportsDeliveryFailure, Transactional
 {
     use AppliesStudioMailIdentity;
 
@@ -26,6 +28,18 @@ class StaffInvited extends Notification implements IgnoresClientMailSwitch, Tran
         private readonly StaffInvitation $invitation,
         private readonly string $url,
     ) {}
+
+    public function deliveryFailed(): void
+    {
+        // Matched on the token: after a resend or a copied link, a late
+        // failure belongs to a link nobody holds any more.
+        StaffInvitation::query()
+            ->whereKey($this->invitation->getKey())
+            ->where('token_hash', StaffInvitation::hash(basename($this->url)))
+            ->update(['delivery_failed_at' => now()]);
+
+        LiveUpdate::publish();
+    }
 
     /** @return list<string> */
     public function via(object $notifiable): array

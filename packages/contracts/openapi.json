@@ -4908,98 +4908,28 @@
                                                     "type": "string",
                                                     "const": "overview"
                                                 },
-                                                "galleries": {
-                                                    "anyOf": [
-                                                        {
-                                                            "type": "array",
-                                                            "items": {
-                                                                "type": "string"
-                                                            },
-                                                            "minItems": 0,
-                                                            "maxItems": 0
-                                                        },
-                                                        {
-                                                            "type": "array",
-                                                            "prefixItems": [
-                                                                {
-                                                                    "type": "object",
-                                                                    "properties": {
-                                                                        "title": {
-                                                                            "type": [
-                                                                                "string",
-                                                                                "null"
-                                                                            ]
-                                                                        },
-                                                                        "date": {
-                                                                            "type": [
-                                                                                "string",
-                                                                                "null"
-                                                                            ]
-                                                                        },
-                                                                        "category": {
-                                                                            "type": [
-                                                                                "string",
-                                                                                "null"
-                                                                            ]
-                                                                        },
-                                                                        "path": {
-                                                                            "type": "string"
-                                                                        },
-                                                                        "version": {
-                                                                            "type": "string"
-                                                                        },
-                                                                        "cover": {
-                                                                            "type": "boolean"
-                                                                        },
-                                                                        "protected": {
-                                                                            "type": "boolean"
-                                                                        },
-                                                                        "focal": {
-                                                                            "type": [
-                                                                                "object",
-                                                                                "null"
-                                                                            ],
-                                                                            "properties": {
-                                                                                "x": {
-                                                                                    "type": [
-                                                                                        "integer",
-                                                                                        "null"
-                                                                                    ]
-                                                                                },
-                                                                                "y": {
-                                                                                    "type": [
-                                                                                        "integer",
-                                                                                        "null"
-                                                                                    ]
-                                                                                }
-                                                                            },
-                                                                            "required": [
-                                                                                "x",
-                                                                                "y"
-                                                                            ]
-                                                                        }
-                                                                    },
-                                                                    "required": [
-                                                                        "title",
-                                                                        "date",
-                                                                        "category",
-                                                                        "path",
-                                                                        "version",
-                                                                        "cover",
-                                                                        "protected",
-                                                                        "focal"
-                                                                    ]
-                                                                }
-                                                            ],
-                                                            "minItems": 1,
-                                                            "maxItems": 1
+                                                "studio": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "name": {
+                                                            "type": "string"
                                                         }
+                                                    },
+                                                    "required": [
+                                                        "name"
+                                                    ]
+                                                },
+                                                "title": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
                                                     ]
                                                 }
                                             },
                                             "required": [
                                                 "mode",
-                                                "galleries"
+                                                "studio",
+                                                "title"
                                             ]
                                         },
                                         {
@@ -5150,6 +5080,113 @@
                                     },
                                     "required": [
                                         "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                ""
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/galleries/{gallery}/download/bild": {
+            "post": {
+                "operationId": "galleries.download.image",
+                "tags": [
+                    "GalleryImageDownload"
+                ],
+                "parameters": [
+                    {
+                        "name": "gallery",
+                        "in": "path",
+                        "required": true,
+                        "description": "The gallery public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/octet-stream": {
+                                "schema": {
+                                    "type": "string",
+                                    "format": "binary"
+                                }
+                            }
+                        },
+                        "headers": {
+                            "Transfer-Encoding": {
+                                "required": true,
+                                "schema": {
+                                    "type": "string",
+                                    "enum": [
+                                        "chunked"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "const": "Dieser Code stimmt nicht."
+                                        },
+                                        "errors": {
+                                            "type": "object",
+                                            "properties": {
+                                                "pin": {
+                                                    "type": "array",
+                                                    "prefixItems": [
+                                                        {
+                                                            "type": "string",
+                                                            "const": "Dieser Code stimmt nicht."
+                                                        }
+                                                    ],
+                                                    "minItems": 1,
+                                                    "maxItems": 1
+                                                }
+                                            },
+                                            "required": [
+                                                "pin"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "errors"
                                     ]
                                 }
                             }

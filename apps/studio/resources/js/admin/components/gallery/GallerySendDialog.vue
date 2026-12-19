@@ -17,6 +17,7 @@ const props = defineProps<{
   gallery: { id: string; title: string | null; url: string; viewPassword: string | null; downloadPin: string | null; mailMessage?: string | null }
   recipient: { name: string; email: string } | null
   publishable: boolean
+  notice: 'empty' | 'draft' | 'withdrawn' | null
 }>()
 const open = defineModel<boolean>('open', { required: true })
 const tab = defineModel<'mail' | 'link'>('tab', { required: true })
@@ -71,6 +72,7 @@ function rotatePassword() {
       </DialogHeader>
 
       <DialogBody class="flex flex-col gap-4">
+        <p v-if="notice" class="m-0 text-small text-destructive" role="alert">{{ $t(`galleryRecord.shareNotice.${notice}`) }}</p>
         <p v-for="line in errors" :key="line" class="text-small text-destructive" role="alert">{{ line }}</p>
 
         <ChoiceGroup
@@ -121,13 +123,13 @@ function rotatePassword() {
 
       <DialogFooter>
         <template v-if="recipient && tab === 'mail'">
-          <Button class="ml-auto" type="button" :state="processing ? 'loading' : 'idle'" @click="sendMail">
+          <Button class="ml-auto" type="button" :disabled="notice === 'empty'" :state="processing ? 'loading' : 'idle'" @click="sendMail">
             {{ publishable ? $t('galleryRecord.sendAndPublish') : $t('sendMail.submit') }}
           </Button>
           <Button v-if="publishable" type="button" variant="secondary" :disabled="processing" @click="post({})">{{ $t('galleryRecord.publishSilently') }}</Button>
         </template>
         <template v-else>
-          <CopyButton :value="pasteText" :label="$t('galleryRecord.copyAll')" variant="default" />
+          <CopyButton :value="pasteText" :label="$t('galleryRecord.copyAll')" variant="default" :disabled="notice === 'empty'" />
           <Button v-if="publishable" type="button" variant="secondary" :disabled="processing" @click="post({})">{{ $t('galleryRecord.publish') }}</Button>
         </template>
         <DialogClose as-child>

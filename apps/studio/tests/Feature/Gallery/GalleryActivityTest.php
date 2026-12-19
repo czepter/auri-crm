@@ -9,6 +9,7 @@ use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\AssetHide;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryView;
 use App\Media\Models\Asset;
 use App\Models\User;
@@ -52,6 +53,13 @@ it('counts what the first 50 rows would not show and merges one timeline', funct
         ->and(collect($data['events'])->firstWhere('type', 'views')['count'])->toBe(2)
         ->and(collect($data['events'])->firstWhere('type', 'comment')['photo']['n'])->toBe(2)
         ->and(json_encode($data['events']))->not->toContain('guest_identifier');
+});
+
+it('names the guest who marked a favourite', function () {
+    $guest = GalleryGuest::create(['gallery_id' => $this->gallery->id, 'email' => 'g@example.test', 'name' => 'TEST Gast', 'identifier' => GalleryGuest::identifierFor($this->gallery, 'g@example.test')]);
+    AssetFavorite::factory()->create(['gallery_version_id' => $this->version->id, 'asset_key' => 'galleries/g/a.jpg', 'guest_identifier' => $guest->identifier]);
+
+    expect(collect(activity($this->gallery)['events'])->firstWhere('type', 'favorites')['who'])->toBe('TEST Gast');
 });
 
 it('opens one task per gallery for the favourites until it is done', function () {

@@ -8,7 +8,7 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'password_wrong' => 'Dieser Link und dieses Passwort gehören nicht zusammen.',
+    'password_wrong' => 'Link oder Passwort stimmt nicht. Prüfe den Link aus der Mail.',
     'pin_wrong' => 'Dieser Code stimmt nicht.',
 
     'storage_unreachable' => 'Speicher nicht erreichbar. Später erneut versuchen.',
@@ -47,6 +47,11 @@ return [
     'deleted_note' => 'Galerie „:title“ gelöscht. Favoriten und Kommentare: :path',
 
     'mail_password' => 'Passwort: :password',
+
+    'mail_sent' => 'E-Mail gesendet.',
+    'published' => 'Galerie veröffentlicht.',
+    'withdrawn' => 'Galerie zurückgenommen.',
+    'access_saved' => 'Sichtbarkeit gespeichert.',
 
     /*
     |--------------------------------------------------------------------------

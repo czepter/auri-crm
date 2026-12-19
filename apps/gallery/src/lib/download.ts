@@ -67,5 +67,7 @@ export async function readDownloadLink(
 export function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1).replace('.', ',')} GB`
 
-  return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`
+  if (bytes < 1024 ** 2) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+
+  return `${Math.round(bytes / 1024 ** 2)} MB`
 }

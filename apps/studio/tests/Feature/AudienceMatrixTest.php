@@ -134,7 +134,7 @@ const PUBLIC_ROUTES = [
         'api/galleries/{gallery}/entwurf-bilder/{key}',
         // Der Download des Gastes: Ansichtspass und PIN als Credentials, der
         // Mail-Link über sein Token, die Teile über die Signatur.
-        'api/galleries/{gallery}/download/link', 'api/galleries/{gallery}/download-mail/{token}',
+        'api/galleries/{gallery}/download/link', 'api/galleries/{gallery}/download/bild', 'api/galleries/{gallery}/download-mail/{token}',
         'api/galleries/{gallery}/download/{zipBuildPart}/{guestId}',
     ],
 
@@ -199,7 +199,7 @@ const PUBLIC_ROUTES = [
         // G-03 (#231): queues the archive. Behind the same two gates as the
         // screen that offers it, neither of which reads as `audience:`.
         'galerien/{gallery}/download/vorbereiten',
-        'galerien/{gallery}/download/email', 'galerien/{gallery}/download/email/{token}',
+        'galerien/{gallery}/download/bild', 'galerien/{gallery}/download/email', 'galerien/{gallery}/download/email/{token}',
         // G-11's delivery endpoint carries its own two-layer check —
         // `gallery.gate:download` plus `signed` — neither of which reads as
         // `audience:` to this test, same as every other gallery route above.

@@ -30,7 +30,8 @@ class GalleryHomeController extends Controller
     {
         $settings = StudioSettings::current();
 
-        $payload = match ($settings->gallery_home_mode) {
+        // An address lookup is a gate asking for its heading, whatever the home page does.
+        $payload = match ($request->has('adresse') ? 'overview' : $settings->gallery_home_mode) {
             'redirect' => ['mode' => 'redirect', 'url' => $settings->gallery_home_redirect_url],
             'overview' => $this->overview($request, $settings),
             default => ['mode' => 'none'],
@@ -47,11 +48,12 @@ class GalleryHomeController extends Controller
         if (is_string($address)) {
             [$prefix, $slug] = array_pad(explode('/', $address, 2), 2, '');
 
-            $gallery = Gallery::query()->listedOnHome()->where('prefix', $prefix)->where('slug', $slug)->first();
+            $gallery = Gallery::query()->whereNull('unpublished_at')->where('prefix', $prefix)->where('slug', $slug)->with('currentVersion')->first();
 
             return [
                 'mode' => 'overview',
-                'galleries' => $gallery === null ? [] : [$this->tile($gallery)],
+                'studio' => ['name' => $settings->display_name ?? config('app.name')],
+                'title' => $gallery === null ? null : ($gallery->currentVersion?->title ?? $gallery->title),
             ];
         }
 

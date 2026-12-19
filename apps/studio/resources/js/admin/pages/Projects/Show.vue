@@ -115,9 +115,8 @@ const callHref = computed(() => paymentCall(props.header.paymentPlan, props.head
 const sendHref = computed(() => sendQuoteHref(props.quote, props.header.canManageQuotes));
 const createQuote = computed(() => !props.header.isBooked && props.header.canManageQuotes && !props.quote);
 const addShoot = computed(() => props.header.isBooked && props.header.canManageShoots && !props.shoots.length);
-const addGallery = computed(
-    () => props.header.isBooked && props.header.canManageShoots && !step.value && !addShoot.value && !props.header.galleries.length && !!galleriesHref.value,
-);
+const canAddGallery = computed(() => props.header.isBooked && props.header.canManageShoots);
+const addGallery = computed(() => canAddGallery.value && !step.value && !addShoot.value && !props.header.galleries.length && !!galleriesHref.value);
 const delivered = computed(() => props.shoots.every((shoot) => shoot.isCancelled || !stepRows([shoot]).length));
 const completeNow = computed(
     () =>
@@ -357,7 +356,8 @@ function complete(row: App.Crm.Data.TaskRowData) {
             <template #left>
                 <ProjectQueue :groups="header.queue" @update:rows="reachable = $event" />
             </template>
-            <template v-if="phaseItems.length" #menu>
+            <template v-if="phaseItems.length || canAddGallery" #menu>
+                <DropdownMenuItem v-if="canAddGallery" @select="createGallery">{{ $t("galleries.create") }}</DropdownMenuItem>
                 <DropdownMenuItem v-for="option in phaseItems" :key="option.value" @select="movePhase(option.value)">
                     {{ $t("project.switchTo", { stage: option.label }) }}
                 </DropdownMenuItem>
@@ -415,6 +415,9 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             class="inline-flex min-h-10 items-center text-body font-semibold text-ring no-underline hover:underline"
                             :href="`${base}/shootings`"
                         >{{ $t("project.showAll") }}</Link>
+                        <Button v-if="canAddGallery && !header.galleries.length && !addGallery" variant="secondary" type="button" @click="createGallery">
+                            {{ $t("galleries.create") }}
+                        </Button>
                         <Button v-if="header.canManageShoots" variant="secondary" as-child>
                             <Link :href="`${base}/shootings`">+ {{ $t("project.shootAdd") }}</Link>
                         </Button>

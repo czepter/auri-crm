@@ -167,19 +167,33 @@ it('treats a non-string category as no filter', function () {
     expect(homeTitles('?kategorie[]=x'))->toBe(['Ohne']);
 });
 
-it('answers the gate lookup only for a listed gallery in overview mode', function () {
-    $gallery = listedGallery('Geheimtitel');
-    $gallery->rotateViewPassword('pw');
-    $unlisted = listedGallery('Verborgen', ['listed_on_home' => false]);
+it('answers the gate lookup with the title of a gallery that is not listed, in every home mode', function () {
+    $unlisted = listedGallery('Verborgen', ['listed_on_home' => false], ['title' => 'Fassung']);
     $unlisted->rotateViewPassword('pw');
+    $address = "/api/gallery-home?adresse={$unlisted->prefix}/{$unlisted->slug}";
 
-    $address = fn (Gallery $g) => "/api/gallery-home?adresse={$g->prefix}/{$g->slug}";
+    foreach (['none', 'redirect', 'overview'] as $mode) {
+        homeMode($mode, ['gallery_home_redirect_url' => 'https://example.test']);
 
-    test()->getJson($address($gallery))->assertJsonCount(1, 'galleries')->assertJsonPath('galleries.0.title', 'Geheimtitel');
-    expect(test()->getJson($address($unlisted))->json('galleries'))->toBe([]);
+        test()->getJson($address)->assertJsonPath('title', 'Fassung')->assertJsonMissingPath('galleries');
+    }
+});
 
-    homeMode('redirect', ['gallery_home_redirect_url' => 'https://example.test']);
-    expect(test()->getJson($address($gallery))->getContent())->not->toContain('Geheimtitel');
+it('falls back to the gallery title before a first version exists', function () {
+    $draft = Gallery::factory()->create(['title' => 'Entwurf']);
+
+    test()->getJson("/api/gallery-home?adresse={$draft->prefix}/{$draft->slug}")->assertJsonPath('title', 'Entwurf');
+});
+
+it('names the studio and no title for a withdrawn or unknown gate address', function () {
+    $withdrawn = listedGallery('Zurückgenommen');
+    $withdrawn->forceFill(['unpublished_at' => now()])->save();
+
+    foreach (["{$withdrawn->prefix}/{$withdrawn->slug}", 'x/gibt-es-nicht'] as $address) {
+        test()->getJson("/api/gallery-home?adresse={$address}")
+            ->assertJsonPath('title', null)
+            ->assertJsonPath('studio.name', fn ($name) => is_string($name) && $name !== '');
+    }
 });
 
 it('carries no tiles in none and redirect mode and is never cached', function () {

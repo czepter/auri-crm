@@ -16,6 +16,7 @@ use App\Gallery\Support\GalleryDownloadGate;
 use App\Gallery\Support\GallerySecretGate;
 use App\Gallery\Support\GalleryVisitor;
 use App\Http\Controllers\Controller;
+use App\Media\Enums\ZipBuildSize;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -98,6 +99,7 @@ class GalleryPasswordController extends Controller
             // this is so the screen never draws it.
             'offers' => [
                 'downloads' => GalleryDownloadGate::allows($gallery) && $visible->isNotEmpty(),
+                'original' => GalleryDownloadGate::allowsSize($gallery, ZipBuildSize::Original),
                 'lists' => $gallery->allows('favorites', $isClient),
                 'comments' => $gallery->allows('comments', $isClient),
                 'hide' => $gallery->allows('hide', $isClient),
@@ -173,7 +175,7 @@ class GalleryPasswordController extends Controller
         if ($requiresPassword) {
             $validated = $request->validate(['password' => ['required', 'string']]);
 
-            $granted = $gate->attempt($request->ip(), $gallery, $model === null ? null : $model->checkViewPassword(...), $validated['password']);
+            $granted = $gate->attempt($request->ip(), $gallery, $model === null ? null : $model->checkViewPassword(...), trim($validated['password']));
 
             if (! $granted || $model === null) {
                 return back()->withErrors(['password' => __('gallery.password_wrong')]);

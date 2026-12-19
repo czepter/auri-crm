@@ -85,6 +85,19 @@ it('serves the whole object as a plain 200 when there is no Range header', funct
     expect($response->streamedContent())->toBe($bytes);
 });
 
+it('names the file after the gallery and numbers only a split archive', function () {
+    $bytes = str_repeat('x', 100);
+    ['gallery' => $gallery, 'zipBuild' => $zipBuild, 'url' => $url] = readyDownload($bytes);
+    $gallery->update(['title' => 'Hochzeit Müller']);
+    app()->instance(S3Client::class, zipPartGetObjectMock($bytes));
+
+    $this->get($url)->assertHeader('Content-Disposition', 'attachment; filename="hochzeit-mueller.zip"');
+
+    ZipBuildPart::factory()->for($zipBuild)->create(['part_number' => 2, 'byte_size' => 1]);
+
+    $this->get($url)->assertHeader('Content-Disposition', 'attachment; filename="hochzeit-mueller-teil-1.zip"');
+});
+
 it('returns 206 and exactly the requested slice for a Range: bytes=0-99 request', function () {
     $bytes = str_repeat('abcdefghij', 100); // 1000 bytes, predictable content
     ['url' => $url] = readyDownload($bytes);
