@@ -69,7 +69,7 @@ it('puts the view password in the mail only when asked', function (bool $include
     Notification::assertSentTo($this->contact, fn (GalleryPublished $notification) => str_contains((string) $notification->toMail($this->contact)->render(), 'Wiese-4821') === $expected);
 })->with([[true, true], [false, false]]);
 
-it('mints a link that signs the client in and lands in the gallery', function () {
+it('mints a link scoped to the gallery, which signs nobody into the portal', function () {
     Notification::fake();
     $this->post("/galerien/{$this->gallery->public_id}/veroeffentlichen", ['subject' => 'Eure Galerie', 'message' => 'Hallo']);
 
@@ -80,14 +80,14 @@ it('mints a link that signs the client in and lands in the gallery', function ()
         return true;
     });
 
-    expect(ClientAccess::query()->live()->where('contact_id', $this->contact->id)->count())->toBe(1);
+    expect(ClientAccess::query()->live()->where('contact_id', $this->contact->id)->where('gallery_id', $this->gallery->id)->count())->toBe(1);
 
     auth('staff')->logout();
     useSurface(Surface::PORTAL);
     $this->get(parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY))
         ->assertRedirect("/galerien/{$this->gallery->public_id}");
 
-    expect(auth('portal')->id())->toBe($this->contact->id);
+    $this->assertGuest('portal');
 });
 
 it('mints no link for a contact whose portal access is revoked', function () {

@@ -57,6 +57,7 @@ class PublishGallery
 
         ClientAccess::create([
             'contact_id' => $contact->id,
+            'gallery_id' => $gallery->id,
             'token_hash' => ClientAccess::hash($token),
             'expires_at' => now()->addDays(ClientAccess::INVITATION_VALID_FOR_DAYS),
         ]);

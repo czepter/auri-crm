@@ -41,7 +41,7 @@ class GalleryController extends Controller
 
         GalleryList::create([
             'gallery_id' => $found->id,
-            'contact_id' => auth('portal')->id(),
+            'contact_id' => $this->visitor->client($found)->id,
             'name' => $request->validate(['name' => ['required', 'string', 'max:60']])['name'],
         ]);
 
@@ -81,7 +81,7 @@ class GalleryController extends Controller
         abort_unless($this->hasAsset($found, $key), 404);
 
         $target = $list === 'herz'
-            ? GalleryList::unnamedFor($found, auth('portal')->user())
+            ? GalleryList::unnamedFor($found, $this->visitor->client($found))
             : $this->ownList($found, $list);
 
         $existing = $target->items()->where('asset_key', $key)->first();
@@ -90,7 +90,7 @@ class GalleryController extends Controller
             $existing->delete();
 
             if ($target->name === null) {
-                AssetFavorite::query()->where($this->heartMark($found, $key))->delete();
+                AssetFavorite::query()->where($this->heartMark($found, $key, $target->contact_id))->delete();
             }
 
             return back();
@@ -106,7 +106,7 @@ class GalleryController extends Controller
         // the heart is a list item only for the client's own screen.
         if ($target->name === null) {
             $mark = AssetFavorite::query()->firstOrCreate(
-                $this->heartMark($found, $key),
+                $this->heartMark($found, $key, $target->contact_id),
                 ['contact_id' => $target->contact_id],
             );
 
@@ -124,12 +124,12 @@ class GalleryController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function heartMark(Gallery $gallery, string $key): array
+    private function heartMark(Gallery $gallery, string $key, int $contactId): array
     {
         return [
             'gallery_version_id' => $gallery->currentVersion->id,
             'asset_key' => $key,
-            'guest_identifier' => 'client-'.auth('portal')->id(),
+            'guest_identifier' => 'client-'.$contactId,
         ];
     }
 

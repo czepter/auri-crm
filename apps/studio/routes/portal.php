@@ -96,6 +96,24 @@ Route::middleware('portal.maintenance')->group(function () {
     Route::get(CrewDayLink::PATH, [ShootDayController::class, 'crew'])
         ->middleware('signed:relative')->name(CrewDayLink::ROUTE);
 
+    // P-06 (#225): what the couple may do to their own gallery. Actions
+    // only — the screen they belong to is the gallery itself, one page
+    // for both audiences (GalleryPasswordController). Every one is a
+    // 404 for anybody who is not the client of this gallery. Outside
+    // `audience:portal` because a gallery mail link grants this gallery
+    // without a portal session; GalleryVisitor is the check.
+    Route::prefix('/galerien/{gallery}/eure-auswahl')->group(function () {
+        Route::middleware('gallery.feature:lists')->group(function () {
+            Route::post('/listen', [PortalGalleryController::class, 'storeList'])->name('portal.galleries.lists.store');
+            Route::patch('/listen/{list}', [PortalGalleryController::class, 'renameList'])
+                ->name('portal.galleries.lists.rename');
+            Route::delete('/listen/{list}', [PortalGalleryController::class, 'destroyList'])
+                ->name('portal.galleries.lists.destroy');
+            Route::post('/listen/{list}/bild', [PortalGalleryController::class, 'toggleItem'])
+                ->name('portal.galleries.lists.toggle');
+        });
+    });
+
     Route::middleware('audience:portal')->group(function () {
         Route::post('/abmelden', [MagicLinkController::class, 'destroy'])->name('portal.logout');
 
@@ -209,22 +227,6 @@ Route::middleware('portal.maintenance')->group(function () {
             ->name('portal.account.sessions.end');
         Route::post('/einstellungen/datenschutz', [AccountController::class, 'requestDsgvo'])
             ->name('portal.account.dsgvo');
-
-        // P-06 (#225): what the couple may do to their own gallery. Actions
-        // only — the screen they belong to is the gallery itself, one page
-        // for both audiences (GalleryPasswordController). Every one is a
-        // 404 for anybody who is not the client of this gallery.
-        Route::prefix('/galerien/{gallery}/eure-auswahl')->group(function () {
-            Route::middleware('gallery.feature:lists')->group(function () {
-                Route::post('/listen', [PortalGalleryController::class, 'storeList'])->name('portal.galleries.lists.store');
-                Route::patch('/listen/{list}', [PortalGalleryController::class, 'renameList'])
-                    ->name('portal.galleries.lists.rename');
-                Route::delete('/listen/{list}', [PortalGalleryController::class, 'destroyList'])
-                    ->name('portal.galleries.lists.destroy');
-                Route::post('/listen/{list}/bild', [PortalGalleryController::class, 'toggleItem'])
-                    ->name('portal.galleries.lists.toggle');
-            });
-        });
 
         // E-06, gated by T-08's own "messaging" switch (default off) — the
         // whole mailbox, GET and POST alike, the same full-screen shape

@@ -62,7 +62,7 @@ class GalleryEngagementController extends Controller
                 ->with('contact')
                 ->orderBy('created_at')
                 ->get()
-                ->map($this->row(...))
+                ->map(fn (AssetComment $comment) => $this->row($comment, $gallery))
                 ->values(),
         ])->header('Cache-Control', 'no-store');
     }
@@ -124,11 +124,11 @@ class GalleryEngagementController extends Controller
         // The exact shape index() returns, so the rail can append it without
         // a reload — a row that came back missing its author rendered as a
         // nameless comment until the next fetch.
-        return response()->json(['comment' => $this->row($comment)], 201);
+        return response()->json(['comment' => $this->row($comment, $gallery)], 201);
     }
 
     /** @return array<string, mixed> */
-    private function row(AssetComment $comment): array
+    private function row(AssetComment $comment, Gallery $gallery): array
     {
         return [
             'key' => $comment->asset_key,
@@ -138,7 +138,7 @@ class GalleryEngagementController extends Controller
             'author' => $comment->user_id !== null
                 ? StudioSettings::current()->display_name
                 : ($comment->contact?->name ?? __('gallery.guest')),
-            'own' => $comment->contact_id !== null && $comment->contact_id === auth('portal')->id(),
+            'own' => $comment->contact_id !== null && $comment->contact_id === $this->visitor->client($gallery)?->id,
             'createdAt' => $comment->created_at->toIso8601String(),
         ];
     }

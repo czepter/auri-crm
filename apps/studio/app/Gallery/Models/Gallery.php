@@ -11,6 +11,7 @@ use App\Crm\Models\Shoot;
 use App\Gallery\Support\GalleryPermissions;
 use App\Gallery\Support\GallerySettings;
 use App\Gallery\Support\GallerySlug;
+use App\Gallery\Support\GalleryVisitor;
 use App\Media\Models\Asset;
 use App\Media\Models\MultipartUpload;
 use App\Payments\Models\Invoice;
@@ -536,7 +537,7 @@ class Gallery extends Model
      */
     private function refuseClient(): void
     {
-        abort_if(auth('portal')->check() || auth('api')->user() instanceof Contact, 403);
+        abort_if(auth('portal')->check() || app(GalleryVisitor::class)->isClient($this) || auth('api')->user() instanceof Contact, 403);
     }
 
     /**

@@ -320,13 +320,7 @@ class GalleryDownloadController extends Controller
     /** Die Adresse eines angemeldeten Kunden dieser Galerie, sonst null. */
     private function clientEmail(Gallery $gallery): ?string
     {
-        $contact = auth('portal')->user();
-
-        return $contact !== null
-            && $gallery->case_id !== null
-            && $contact->visibleProjects()->whereKey($gallery->case_id)->exists()
-                ? $contact->email
-                : null;
+        return app(GalleryVisitor::class)->client($gallery)?->email;
     }
 
     private function requester(Request $request, Gallery $gallery): string
