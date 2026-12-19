@@ -1,8 +1,8 @@
 <?php
 
+use App\Crm\Support\CaseActivity;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
-use App\Crm\Support\CaseActivity;
 use App\Enums\StaffRole;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Notifications\InvoiceSent;
