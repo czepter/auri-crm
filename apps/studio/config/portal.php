@@ -18,4 +18,6 @@ $url = rtrim((string) env('PORTAL_URL', env('APP_URL', 'http://localhost')), '/'
 // link composed onto it resolves relative to the page it sits on.
 return [
     'url' => preg_match('#^https?://#', $url) ? $url : "https://{$url}",
+
+    'invoice_link_days' => (int) env('PORTAL_INVOICE_LINK_DAYS', 7),
 ];

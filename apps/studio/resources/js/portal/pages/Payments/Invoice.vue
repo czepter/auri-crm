@@ -31,13 +31,18 @@ const props = defineProps<{
     creditNotes: { id: string; number: string; amount: number; issuedOn: string; hasDocument: boolean }[]
   }
   payInstallmentId: string | null
+  urlBase: string | null
 }>()
 
 const paying = ref(false)
 
 function payNow() {
   paying.value = true
-  router.post(`/projekte/${props.project.id}/zahlungen/${props.payInstallmentId}/jetzt-zahlen`, {}, {
+  const url = props.urlBase
+    ? `${props.urlBase}/zahlen/${props.payInstallmentId}`
+    : `/projekte/${props.project.id}/zahlungen/${props.payInstallmentId}/jetzt-zahlen`
+
+  router.post(url, {}, {
     onFinish: () => (paying.value = false),
   })
 }
@@ -49,7 +54,7 @@ function payNow() {
 
     <PortalWrap class="pb-12">
       <section class="pt-[var(--band)]">
-        <PortalBack :href="`/projekte/${project.id}/zahlungen`" />
+        <PortalBack v-if="!urlBase" :href="`/projekte/${project.id}/zahlungen`" />
         <p class="animate-rise motion-reduce:animate-none mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ project.name }}</p>
         <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ $t('portal.invoiceTitle', { number: invoice.number }) }}
@@ -76,7 +81,7 @@ function payNow() {
           >
             <component
               :is="note.hasDocument ? 'a' : 'span'"
-              :href="note.hasDocument ? `/projekte/${project.id}/zahlungen/${invoice.id}/gutschrift/${note.id}` : undefined"
+              :href="note.hasDocument ? `${urlBase ?? `/projekte/${project.id}/zahlungen/${invoice.id}`}/gutschrift/${note.id}` : undefined"
               :target="note.hasDocument ? '_blank' : undefined"
               class="text-muted-foreground"
               :class="note.hasDocument && 'hover:text-foreground'"
@@ -89,7 +94,7 @@ function payNow() {
           <a
             v-if="invoice.hasDocument"
             class="text-small whitespace-nowrap text-muted-foreground hover:text-foreground"
-            :href="`/projekte/${project.id}/zahlungen/${invoice.id}/rechnung`"
+            :href="urlBase ? `${urlBase}/pdf` : `/projekte/${project.id}/zahlungen/${invoice.id}/rechnung`"
             target="_blank"
           >{{ $t('portal.invoiceDownload', { number: invoice.number }) }}</a>
 

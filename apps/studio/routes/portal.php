@@ -15,6 +15,7 @@ use App\Portal\Http\Controllers\ContractController;
 use App\Portal\Http\Controllers\GalleryController as PortalGalleryController;
 use App\Portal\Http\Controllers\HomeController;
 use App\Portal\Http\Controllers\ImpressumController;
+use App\Portal\Http\Controllers\InvoiceLinkController;
 use App\Portal\Http\Controllers\LegalTextController;
 use App\Portal\Http\Controllers\MagicLinkController;
 use App\Portal\Http\Controllers\MailboxController;
@@ -68,6 +69,15 @@ Route::middleware('portal.maintenance')->group(function () {
         ->name('portal.quotes.share.accept');
     Route::post('/angebot/{quote:share_token}/teilen/gesehen', [QuoteShareController::class, 'viewed'])
         ->middleware('throttle:30,1')->name('portal.quotes.share.viewed');
+
+    // The invoice mail's link: reusable while it is fresh, opens that one
+    // invoice and starts no session (InvoiceLinkController).
+    Route::middleware('throttle:60,1')->group(function () {
+        Route::get('/rechnung/{token}', [InvoiceLinkController::class, 'show'])->name('portal.invoice-link.show');
+        Route::post('/rechnung/{token}/zahlen/{installment}', [InvoiceLinkController::class, 'pay'])->name('portal.invoice-link.pay');
+        Route::get('/rechnung/{token}/pdf', [InvoiceLinkController::class, 'pdf'])->name('portal.invoice-link.pdf');
+        Route::get('/rechnung/{token}/gutschrift/{creditNote}', [InvoiceLinkController::class, 'creditNote'])->name('portal.invoice-link.credit-note');
+    });
 
     // Same credential shape as the quote link above, for a questionnaire the
     // studio has shared (form_instances.shared_at).
