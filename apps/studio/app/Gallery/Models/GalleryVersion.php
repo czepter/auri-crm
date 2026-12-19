@@ -80,10 +80,13 @@ class GalleryVersion extends Model
         ));
     }
 
-    /** Das Titelbild, wenn diese Zielgruppe es sieht. */
+    /** Das Titelbild, außer ein Gast dürfte das Bild selbst nicht sehen. */
     public function coverKeyFor(bool $client): ?string
     {
-        return $client || ($this->cover_key !== null && $this->sees($this->cover_key, false)) ? $this->cover_key : null;
+        $hidden = ! $client && $this->cover_key !== null
+            && $this->sees($this->cover_key, true) && ! $this->sees($this->cover_key, false);
+
+        return $hidden ? null : $this->cover_key;
     }
 
     public function sees(string $key, bool $client): bool
