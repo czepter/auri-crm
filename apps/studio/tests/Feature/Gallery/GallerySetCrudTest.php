@@ -16,7 +16,8 @@ beforeEach(function () {
 });
 
 it('adds a set behind the last one', function () {
-    $this->post("/galerien/{$this->gallery->public_id}/sets", ['name' => 'Feier'])->assertRedirect();
+    $this->post("/galerien/{$this->gallery->public_id}/sets", ['name' => 'Feier'])
+        ->assertRedirect()->assertSessionHas('status', 'Set gespeichert');
 
     expect($this->gallery->sets()->pluck('name')->all())->toBe(['Highlights', 'Feier'])
         ->and($this->gallery->sets()->where('name', 'Feier')->first()->position)->toBe(1);
@@ -24,12 +25,19 @@ it('adds a set behind the last one', function () {
 
 it('refuses a name the gallery already carries', function () {
     $this->post("/galerien/{$this->gallery->public_id}/sets", ['name' => 'Highlights'])
-        ->assertSessionHasErrors('name');
+        ->assertSessionHasErrors(['name' => 'Ein Set mit diesem Namen gibt es schon.']);
+});
+
+it('refuses to rename a set to nothing', function () {
+    $this->patch("/galerien/{$this->gallery->public_id}/sets/{$this->highlights->public_id}", ['name' => ''])
+        ->assertSessionHasErrors(['name' => 'Gib dem Set einen Namen.']);
+
+    expect($this->highlights->fresh()->name)->toBe('Highlights');
 });
 
 it('renames a set', function () {
     $this->patch("/galerien/{$this->gallery->public_id}/sets/{$this->highlights->public_id}", ['name' => 'Beste'])
-        ->assertRedirect();
+        ->assertRedirect()->assertSessionHas('status', 'Set gespeichert');
 
     expect($this->highlights->fresh()->name)->toBe('Beste');
 });
@@ -77,45 +85,35 @@ it('moves the pictures of a deleted set into the named target', function () {
         ->and(GallerySet::whereKey($feier->id)->exists())->toBeFalse();
 });
 
-// R23: no SoftDeletes anywhere in this schema exists precisely so a
-// published version can still resolve its keys through Asset rows — a
-// destructive set delete must not defeat that by hard-deleting the rows
-// cascadeOnDelete would otherwise take with it.
-it('moves the pictures to the remaining set and marks them removed instead of hard-deleting, when no target is named', function () {
+// Without a target the pictures would have to leave the draft; the dialog
+// always names one, so the endpoint does not offer the other way.
+it('refuses to delete a set without a target', function () {
     $feier = GallerySet::factory()->for($this->gallery)->create(['name' => 'Feier', 'position' => 1]);
     $asset = Asset::factory()->create(['gallery_id' => $this->gallery->id, 'gallery_set_id' => $feier->id]);
 
-    $this->delete("/galerien/{$this->gallery->public_id}/sets/{$feier->public_id}")->assertRedirect();
+    $this->delete("/galerien/{$this->gallery->public_id}/sets/{$feier->public_id}")
+        ->assertSessionHasErrors('target_set_id');
 
-    expect($asset->fresh()->gallery_set_id)->toBe($this->highlights->id)
-        ->and($asset->fresh()->removed_from_draft_at)->not->toBeNull()
-        ->and(GallerySet::whereKey($feier->id)->exists())->toBeFalse();
+    expect($asset->fresh()->gallery_set_id)->toBe($feier->id)
+        ->and($asset->fresh()->removed_from_draft_at)->toBeNull();
 });
 
-// The scenario Important 2 named: a published version's ZIP must still
-// resolve a picture whose set gets deleted with "Bilder mit löschen" later.
-it('keeps a published version resolvable after its set is deleted with its pictures', function () {
+it('keeps a moved cover and a published version when a set is deleted', function () {
     $feier = GallerySet::factory()->for($this->gallery)->create(['name' => 'Feier', 'position' => 1]);
-    Asset::factory()->create([
+    $asset = Asset::factory()->create([
         'gallery_id' => $this->gallery->id, 'gallery_set_id' => $feier->id,
         'key' => 'galleries/g/a.jpg', 'filename' => 'a.jpg',
     ]);
+    $this->gallery->update(['cover_asset_id' => $asset->id]);
     $this->post("/galerien/{$this->gallery->public_id}/veroeffentlichen");
 
-    $this->delete("/galerien/{$this->gallery->public_id}/sets/{$feier->public_id}")->assertRedirect();
+    $this->delete("/galerien/{$this->gallery->public_id}/sets/{$feier->public_id}", [
+        'target_set_id' => $this->highlights->public_id,
+    ])->assertRedirect();
 
-    expect($this->gallery->fresh()->currentVersion->assets)->toHaveCount(1)
-        ->and(Asset::where('key', 'galleries/g/a.jpg')->exists())->toBeTrue();
-});
-
-it('drops the cover when its set is deleted without a target', function () {
-    $feier = GallerySet::factory()->for($this->gallery)->create(['name' => 'Feier', 'position' => 1]);
-    $asset = Asset::factory()->create(['gallery_id' => $this->gallery->id, 'gallery_set_id' => $feier->id]);
-    $this->gallery->update(['cover_asset_id' => $asset->id]);
-
-    $this->delete("/galerien/{$this->gallery->public_id}/sets/{$feier->public_id}")->assertRedirect();
-
-    expect($this->gallery->fresh()->cover_asset_id)->toBeNull();
+    expect($this->gallery->fresh()->cover_asset_id)->toBe($asset->id)
+        ->and($asset->fresh()->removed_from_draft_at)->toBeNull()
+        ->and($this->gallery->fresh()->currentVersion->assets)->toHaveCount(1);
 });
 
 it('refuses to delete the last set', function () {

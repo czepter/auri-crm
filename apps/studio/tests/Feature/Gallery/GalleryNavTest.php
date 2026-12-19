@@ -70,7 +70,7 @@ it('hangs the sets under the pictures and hides Alle until the second', function
 
     $children = tab(nav($this->gallery), 'bilder')['children'];
     expect($children)->toHaveCount(1)
-        ->and($children[0])->toMatchArray(['label' => $this->highlights->name, 'translate' => false, 'count' => null]);
+        ->and($children[0])->toMatchArray(['label' => $this->highlights->name, 'translate' => false, 'count' => 1]);
 
     $trauung = GallerySet::factory()->for($this->gallery)->create(['name' => 'Trauung', 'position' => 1]);
     picture($this->gallery, $trauung, 'b.jpg');

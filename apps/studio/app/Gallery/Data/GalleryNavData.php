@@ -93,7 +93,7 @@ class GalleryNavData extends Data
             'label' => $set->name,
             'translate' => false,
             'href' => "{$base}/{$set->public_id}",
-            'count' => null,
+            'count' => (int) $set->assets_count,
             'reorderable' => true,
             'tag' => $set->isForGuests() ? 'galleryRecord.guestsTag' : null,
         ])->all();

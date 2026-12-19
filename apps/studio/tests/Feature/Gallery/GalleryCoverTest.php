@@ -70,14 +70,3 @@ it('promotes the next picture when the cover is deleted', function () {
 
     expect($this->gallery->fresh()->cover_asset_id)->toBe($next->id);
 });
-
-it('promotes the next picture when the set holding the cover goes', function () {
-    $feier = GallerySet::factory()->for($this->gallery)->create(['name' => 'Feier', 'position' => 1]);
-    $cover = put($this->gallery, $feier, 'a.jpg');
-    $survivor = put($this->gallery, $this->highlights, 'b.jpg');
-    $this->gallery->update(['cover_asset_id' => $cover->id]);
-
-    $this->delete("/galerien/{$this->gallery->public_id}/sets/{$feier->public_id}")->assertRedirect();
-
-    expect($this->gallery->fresh()->cover_asset_id)->toBe($survivor->id);
-});
