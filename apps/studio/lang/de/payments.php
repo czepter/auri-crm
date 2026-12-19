@@ -16,6 +16,7 @@ return [
     'invoiceOnePlan' => 'Raten eines Zahlungsplans wählen',
     'finalTakesNoPositions' => 'Endrechnung ohne weitere Positionen',
     'issuedBeforeLatest' => 'Frühestens :date',
+    'invoice' => 'Rechnung',
     'previewNumber' => 'Entwurf',
     'previewRecipient' => 'Empfänger',
     'pdfUnavailable' => 'PDF-Anhang nicht verfügbar',
