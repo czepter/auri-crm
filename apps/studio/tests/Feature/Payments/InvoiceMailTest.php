@@ -4,6 +4,7 @@ use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Enums\StaffRole;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Models\InvoiceAccessLink;
 use App\Payments\Notifications\InvoiceSent;
 use App\Payments\Support\PdfFilename;
 use App\Settings\Actions\UpdateStudioSetting;
@@ -97,6 +98,25 @@ it('attaches the PDF to the mail and stamps sent_at once', function () {
 
     expect($invoice->fresh()->sent_at->equalTo($sentAt))->toBeTrue();
 });
+
+it('puts the invoice\'s own link into the mail button, and none where the client may not see payments', function (bool $enabled) {
+    Notification::fake();
+    $invoice = mailableInvoice();
+    $invoice->case->update(['portal_visible' => true]);
+    app(UpdateStudioSetting::class)('portal_payment_status_enabled', $enabled, null);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => 'Rechnung']);
+
+    Notification::assertSentTo($invoice->case->primaryContact(), InvoiceSent::class, function (InvoiceSent $notification, array $channels, $notifiable) use ($enabled) {
+        $url = $notification->toMail($notifiable)->actionUrl;
+
+        return $enabled
+            ? preg_match('#/rechnung/[0-9a-f]{64}$#', $url) === 1
+            : $url === null;
+    });
+    expect(InvoiceAccessLink::query()->count())->toBe($enabled ? 1 : 0);
+})->with([true, false]);
 
 it('starts the compose screen from the studio’s own wording, merge fields resolved', function () {
     mailDefault('invoice_sent', 'Rechnung {{ invoice.number }} von {{ studio.name }}', 'Hallo {{ contact.name }}, anbei {{ invoice.gross }}, fällig am {{ invoice.dueOn }}.');

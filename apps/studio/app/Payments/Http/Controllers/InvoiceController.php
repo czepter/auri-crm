@@ -36,6 +36,7 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteDraft;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\InvoiceAccessLink;
 use App\Payments\Models\InvoiceDraft;
 use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
@@ -48,6 +49,7 @@ use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\PdfFilename;
 use App\Payments\Support\StoredPdf;
+use App\Portal\Support\PortalSettings;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
@@ -596,7 +598,9 @@ class InvoiceController extends Controller
         }
 
         foreach ($this->recipients($invoice) as $contact) {
-            $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null));
+            $url = $invoice->case?->portal_visible && app(PortalSettings::class)->paymentStatusEnabled($contact) ? InvoiceAccessLink::issue($invoice) : null;
+
+            $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null, $url));
         }
 
         if ($invoice->sent_at === null) {

@@ -4,10 +4,12 @@ namespace App\Payments\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Concerns\WritesComposedMail;
+use App\Crm\Models\Contact;
 use App\Documents\Support\MailDefaults;
 use App\Payments\Concerns\AttachesInvoicePdf;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceMergeData;
+use App\Portal\Support\PortalSettings;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Number;
@@ -18,8 +20,9 @@ use Illuminate\Support\Number;
  *
  * The PDF travels with the mail. A § 14 UStG invoice is a document the client
  * keeps, and a link into a portal they may never sign into is not delivery of
- * it. The button is the portal page all the same, and only where the project
- * is portal_visible — the route is a 404 for every other one.
+ * it. The button is the invoice page all the same, and only where the project
+ * is portal_visible and the client may see payments — the route is a 404 for
+ * every other one.
  */
 class InvoiceSent extends Notification
 {
@@ -31,6 +34,7 @@ class InvoiceSent extends Notification
         private readonly Invoice $invoice,
         private readonly string $subject,
         private readonly ?string $body,
+        private readonly ?string $url = null,
     ) {}
 
     /** @return list<string> */
@@ -73,10 +77,10 @@ class InvoiceSent extends Notification
             $dueOn === null ? '' : ', zahlbar bis '.$dueOn->format('d.m.Y'),
         ));
 
-        if ($project?->portal_visible) {
+        if ($project?->portal_visible && (! $notifiable instanceof Contact || app(PortalSettings::class)->paymentStatusEnabled($notifiable))) {
             $message->action(
                 'Rechnung ansehen',
-                config('portal.url')."/projekte/{$project->public_id}/zahlungen/{$this->invoice->public_id}",
+                $this->url ?? config('portal.url')."/projekte/{$project->public_id}/zahlungen/{$this->invoice->public_id}",
             );
         }
 
