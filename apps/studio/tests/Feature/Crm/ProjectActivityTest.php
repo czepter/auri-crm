@@ -45,6 +45,14 @@ it('names the phase a lead moved to', function () {
     expect(CaseActivity::for($project)[0]['label'])->toBe('Phase: Angebot');
 });
 
+it('shows an issued invoice like a sent quote', function () {
+    $project = ClientCase::factory()->create();
+
+    AuditLogger::record('payments.invoice.issued', null, ['number' => 'RE-2026-2'], null, $project->id);
+
+    expect(CaseActivity::for($project)[0]['label'])->toBe('Rechnung ausgestellt');
+});
+
 it('drops an event with no label rather than showing its key', function () {
     $project = ClientCase::factory()->create();
 

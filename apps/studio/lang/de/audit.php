@@ -92,6 +92,7 @@ return [
     'payments.invoice.import_updated' => 'Hochgeladene Rechnung geändert',
     'payments.invoice.imported' => 'Rechnung hochgeladen',
     'payments.invoice.issued' => 'Rechnung ausgestellt',
+    'payments.invoice.sent' => 'Rechnung gesendet',
     'portal.account.dsgvo_requested' => 'Datenschutz-Anfrage gestellt',
     'portal.account.email_changed' => 'Portal: E-Mail geändert',
     'portal.account.sessions_ended' => 'Portal: Sitzungen beendet',
