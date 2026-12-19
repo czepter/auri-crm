@@ -20,6 +20,7 @@ use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
 use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
+use App\Quotes\Models\QuoteAcceptance;
 
 /**
  * X-04's read half: everything the studio holds about one Contact, walked
@@ -146,6 +147,18 @@ class ExportContactDsgvoData
                     'revoked_at' => $link->revoked_at?->toIso8601String(),
                     'last_used_at' => $link->last_used_at?->toIso8601String(),
                     'created_at' => $link->created_at?->toIso8601String(),
+                ])->all(),
+            'quote_acceptances' => QuoteAcceptance::query()
+                ->where('contact_id', $contact->id)
+                ->get()
+                ->map(fn (QuoteAcceptance $acceptance) => [
+                    'quote_number' => $acceptance->quote_number,
+                    'revision' => $acceptance->revision,
+                    'accepted_at' => $acceptance->accepted_at->toIso8601String(),
+                    'signature_name' => $acceptance->signature_name,
+                    'via' => $acceptance->via,
+                    'ip' => $acceptance->ip,
+                    'user_agent' => $acceptance->user_agent,
                 ])->all(),
             'client_accesses' => ClientAccess::query()
                 ->where('contact_id', $contact->id)
