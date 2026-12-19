@@ -177,6 +177,18 @@ describe('api', function () {
             ->assertJsonPath('gallery.sets.0.name', 'Trauung');
     });
 
+    it('serves each guest set with its description, or null without one', function () {
+        $gallery = audienceGallery();
+        GallerySet::factory()->create(['gallery_id' => $gallery->id, 'name' => 'Highlights', 'position' => 2, 'access' => GallerySet::GUESTS]);
+        $gallery->sets()->where('name', 'Feier')->update(['description' => "Ab 18 Uhr im Garten.\nDanke an alle."]);
+
+        $this->getJson("/api/galleries/{$gallery->public_id}")
+            ->assertOk()
+            ->assertJsonCount(2, 'gallery.sets')
+            ->assertJsonPath('gallery.sets.0.description', "Ab 18 Uhr im Garten.\nDanke an alle.")
+            ->assertJsonPath('gallery.sets.1.description', null);
+    });
+
     it('refuses an internal image, a heart and a comment to a guest', function () {
         $gallery = audienceGallery(['permissions' => ['guest' => ['comments' => true]]]);
         $version = $gallery->currentVersion;

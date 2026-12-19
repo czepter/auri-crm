@@ -54,6 +54,7 @@ return [
     'access_saved' => 'Sichtbarkeit gespeichert.',
     'set_saved' => 'Set gespeichert',
     'set_name_required' => 'Gib dem Set einen Namen.',
+    'set_description_max' => 'Höchstens 500 Zeichen.',
     'set_name_taken' => 'Ein Set mit diesem Namen gibt es schon.',
 
     /*

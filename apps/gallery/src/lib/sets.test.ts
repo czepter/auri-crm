@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { assetsOf, pickSet } from './sets'
 
-const sets = [{ id: 's1', name: 'Trauung' }]
+const sets = [{ id: 's1', name: 'Trauung', description: null }]
 const assets = [
   { key: 'a', set: 'Trauung', width: 1, height: 1 },
   { key: 'b', set: 'Feier', width: 1, height: 1 },

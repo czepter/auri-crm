@@ -21,10 +21,12 @@ class GallerySetController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:80', Rule::unique('gallery_sets', 'name')
                 ->where('gallery_id', $gallery->id)],
+            'description' => ['nullable', 'string', 'max:500'],
         ], self::nameMessages());
 
         $gallery->sets()->create([
             'name' => $validated['name'],
+            'description' => $validated['description'] ?? null,
             'position' => 1 + (int) $gallery->sets()->max('position'),
         ]);
 
@@ -37,6 +39,7 @@ class GallerySetController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:80', Rule::unique('gallery_sets', 'name')
                 ->where('gallery_id', $gallery->id)->ignore($set->id)],
+            'description' => ['sometimes', 'nullable', 'string', 'max:500'],
             'sort_key' => ['sometimes', Rule::in(['taken_at', 'filename'])],
             'sort_dir' => ['sometimes', Rule::in(['asc', 'desc'])],
             'access' => ['sometimes', Rule::in([GallerySet::INTERNAL, GallerySet::GUESTS])],
@@ -107,6 +110,7 @@ class GallerySetController extends Controller
         return [
             'name.required' => __('gallery.set_name_required'),
             'name.unique' => __('gallery.set_name_taken'),
+            'description.max' => __('gallery.set_description_max'),
         ];
     }
 }
