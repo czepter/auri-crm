@@ -179,3 +179,50 @@ it('does not renew a link whose address has changed', function () {
 
     Notification::assertNothingSent();
 });
+
+it('keeps a deep-link session on its own project', function () {
+    [$contact, $case] = linkedCase();
+    $other = ClientCase::factory()->create(['portal_visible' => true]);
+    $other->attachContact($contact, CaseContactRole::Primary);
+    openLink(app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url);
+
+    $this->get("/projekte/{$other->public_id}")->assertNotFound();
+    $this->get("/projekte/{$case->public_id}")->assertOk();
+    $this->get('/')->assertRedirect("/projekte/{$case->public_id}");
+
+    $this->get('/einstellungen')->assertRedirect('/anmelden?ziel='.rawurlencode('/einstellungen'));
+    expect(auth('portal')->check())->toBeFalse();
+});
+
+it('leaves a full sign-in alone when a link opens', function () {
+    [$contact, $case] = linkedCase();
+    $this->actingAs($contact, 'portal')->withSession(['portal_session_started_at' => now()->timestamp]);
+
+    openLink(app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url);
+
+    expect(session('portal_scope_case'))->toBeNull();
+    $this->get('/einstellungen')->assertOk();
+});
+
+it('ends an open deep-link session on the next click when the address changes or the studio revokes', function (string $reason) {
+    [$contact, $case] = linkedCase();
+    openLink(app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url);
+    $this->get("/projekte/{$case->public_id}")->assertOk();
+
+    match ($reason) {
+        'address changed' => $contact->forceFill(['email' => 'neu@beispiel.de'])->save(),
+        'links revoked' => ClientDeepLink::query()->update(['revoked_at' => now()]),
+    };
+
+    $this->get("/projekte/{$case->public_id}")->assertRedirect();
+    expect(auth('portal')->check())->toBeFalse();
+})->with(['address changed', 'links revoked']);
+
+it('lets an expired link end nothing that is already open', function () {
+    [$contact, $case] = linkedCase();
+    openLink(app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url);
+
+    $this->travel(40)->days();
+
+    $this->get("/projekte/{$case->public_id}")->assertOk();
+});

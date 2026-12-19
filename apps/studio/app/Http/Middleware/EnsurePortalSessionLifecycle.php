@@ -2,7 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
+use App\Gallery\Models\Gallery;
+use App\Portal\Support\ReturnTo;
 use App\Support\Surface;
 use Carbon\Carbon;
 use Closure;
@@ -34,12 +37,29 @@ class EnsurePortalSessionLifecycle
         // next request from it is turned away here, exactly as a
         // portal_visible flip or a detached contact already takes effect on
         // the next click rather than the next login (HomeController).
-        if ($this->accessWasRevoked($guard->id()) || $this->sessionWasEnded($request, $guard->id())) {
-            $guard->logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
+        if ($this->accessWasRevoked($guard->id()) || $this->sessionWasEnded($request, $guard->id()) || $this->deepLinkWasEnded($request)) {
+            $this->endSession($request);
 
             return $next($request);
+        }
+
+        $scope = $request->session()->get('portal_scope_case');
+
+        if ($scope !== null) {
+            // A session a mail link opened is for that one project. Changing
+            // the address or ending sessions needs a real sign-in, or a
+            // forwarded mail could take the account over.
+            if ($request->routeIs('portal.account.*')) {
+                $this->endSession($request);
+
+                return redirect('/anmelden'.ReturnTo::query('/einstellungen'));
+            }
+
+            $this->refuseOtherProjects($request, $scope);
+
+            if ($request->routeIs('portal.home')) {
+                return redirect("/projekte/{$scope}");
+            }
         }
 
         // P-09 (#228): a preview session reads and nothing else. A studio
@@ -53,6 +73,39 @@ class EnsurePortalSessionLifecycle
         }
 
         return $next($request);
+    }
+
+    private function endSession(Request $request): void
+    {
+        Auth::guard(Surface::PORTAL)->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+    }
+
+    /**
+     * A deep-link session follows its link: revoked by the studio or sent to
+     * an address the contact no longer has, it ends on the next click. Time
+     * running out does not end a session already open.
+     */
+    private function deepLinkWasEnded(Request $request): bool
+    {
+        $id = $request->session()->get('portal_deep_link');
+
+        return $id !== null && ! ClientDeepLink::query()->find($id)?->isStillAddressed();
+    }
+
+    private function refuseOtherProjects(Request $request, string $scope): void
+    {
+        $case = $request->route('case');
+        $gallery = $request->route('gallery');
+
+        abort_if(is_string($case) && $case !== $scope, 404);
+
+        if ($gallery !== null) {
+            $gallery = $gallery instanceof Gallery ? $gallery : Gallery::findByReference($gallery);
+
+            abort_if($gallery !== null && $gallery->case?->public_id !== $scope, 404);
+        }
     }
 
     /**
