@@ -3,6 +3,7 @@
 namespace App\Engagement\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
+use App\Crm\Data\IssuedDeepLink;
 use App\Engagement\Models\Message;
 use App\Notifications\Contracts\Transactional;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -36,6 +37,7 @@ class StaffReplyPosted extends Notification implements Transactional
         private readonly Message $message,
         /** E-12's `t.<thread>.<hmac>@…` address, once that story lands. Null until then. */
         private readonly ?string $replyTo = null,
+        private readonly ?IssuedDeepLink $link = null,
     ) {}
 
     /** @return list<string> */
@@ -49,6 +51,10 @@ class StaffReplyPosted extends Notification implements Transactional
         $mail = (new MailMessage)
             ->subject($this->message->thread->subject)
             ->line($this->message->body);
+
+        if ($this->link !== null) {
+            $mail->action('Im Kundenbereich lesen', $this->link->url)->line($this->link->validityLine());
+        }
 
         $mail = $this->appendStudioMailIdentity($mail);
 

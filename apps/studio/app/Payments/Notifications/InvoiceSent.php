@@ -4,6 +4,7 @@ namespace App\Payments\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Concerns\WritesComposedMail;
+use App\Crm\Data\IssuedDeepLink;
 use App\Documents\Support\MailDefaults;
 use App\Payments\Concerns\AttachesInvoicePdf;
 use App\Payments\Models\Invoice;
@@ -31,6 +32,7 @@ class InvoiceSent extends Notification
         private readonly Invoice $invoice,
         private readonly string $subject,
         private readonly ?string $body,
+        private readonly ?IssuedDeepLink $link = null,
     ) {}
 
     /** @return list<string> */
@@ -73,7 +75,9 @@ class InvoiceSent extends Notification
             $dueOn === null ? '' : ', zahlbar bis '.$dueOn->format('d.m.Y'),
         ));
 
-        if ($project?->portal_visible) {
+        if ($this->link !== null) {
+            $message->action('Rechnung ansehen', $this->link->url)->line($this->link->validityLine());
+        } elseif ($project?->portal_visible) {
             $message->action(
                 'Rechnung ansehen',
                 config('portal.url')."/projekte/{$project->public_id}/zahlungen/{$this->invoice->public_id}",

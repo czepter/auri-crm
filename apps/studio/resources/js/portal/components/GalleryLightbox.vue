@@ -9,7 +9,7 @@ import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { Input } from '@/ui/input'
 
-type Asset = { key: string; width: number | null; height: number | null; src: string; private?: boolean }
+type Asset = { key: string; width: number | null; height: number | null; src: string }
 type Comment = { key: string; body: string; author: string; own: boolean; createdAt: string }
 type List = { id: string; name: string | null; keys: string[]; limit?: number | null }
 
@@ -25,15 +25,18 @@ const props = defineProps<{
   // Ausgeblendete Bilder zeigt nur der eigene Eintrag der Leiste; dort heißt die Aktion Einblenden.
   unhiding: boolean
   hearted: (key: string) => boolean
+  // AURIC-133: nur der Kunde stellt privat; null ist der Gast.
+  privateKeys?: Set<string> | null
+  // Ein Dialog darüber (Privat-Sheet) hat die Tasten.
+  paused?: boolean
 }>()
 
-const emit = defineEmits<{ favorite: [key: string]; slideshow: [index: number] }>()
+const emit = defineEmits<{ favorite: [key: string]; private: [key: string]; slideshow: [index: number] }>()
 
 const open = defineModel<number | null>({ required: true })
 const { t } = useI18n()
 const shareNote = ref<string | null>(null)
 
-const privateOverride = ref(new Map<string, boolean>())
 const comments = ref<Comment[]>([])
 const draft = ref('')
 const listsOpen = ref(false)
@@ -61,10 +64,10 @@ const listButton = computed<'album' | 'menu' | null>(() => {
 
   return namedLists.value.length ? 'menu' : null
 })
-const privateOffered = computed(() => typeof asset.value?.private === 'boolean')
+const privateOffered = computed(() => props.privateKeys != null)
 
 function isPrivate(item: Asset) {
-  return privateOverride.value.get(item.key) ?? item.private === true
+  return props.privateKeys?.has(item.key) ?? false
 }
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring'
@@ -113,18 +116,8 @@ function toggleList(list: List) {
   )
 }
 
-async function togglePrivate() {
-  const current = asset.value
-
-  if (!current || typeof current.private !== 'boolean') return
-
-  try {
-    const response = await post('/privat', { key: current.key })
-
-    if (response.ok) privateOverride.value = new Map(privateOverride.value).set(current.key, (await response.json()).private)
-  } catch {
-    // the old state stays
-  }
+function togglePrivate() {
+  if (asset.value) emit('private', asset.value.key)
 }
 
 async function sendComment() {
@@ -214,6 +207,7 @@ function swipeEnd(event: PointerEvent) {
 }
 
 function onKey(event: KeyboardEvent) {
+  if (props.paused) return
   if (open.value === null) return
 
   if (event.key === 'Tab') return trapFocus(event)
@@ -468,7 +462,7 @@ function time(iso: string) {
           @click="togglePrivate"
         >
           <svg viewBox="0 0 24 24"><path d="M4 4l16 16M10 6.2A9 9 0 0121 12a9 9 0 01-3 3.5M6.5 7.5A9 9 0 003 12c1.5 3.5 5 6 9 6 1.1 0 2.1-.2 3-.5" /></svg>
-          {{ $t('gallery.private') }}
+          {{ $t('gallery.privateAction') }}
         </button>
       </div>
       </div>

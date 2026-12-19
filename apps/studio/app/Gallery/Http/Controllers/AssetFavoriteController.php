@@ -47,6 +47,7 @@ class AssetFavoriteController extends Controller
             : AssetFavorite::query()
                 ->where('gallery_version_id', $galleryVersion->id)
                 ->where('guest_identifier', $me->identifier)
+                ->whereIn('asset_key', array_column($galleryVersion->assetsFor(false), 'key'))
                 ->pluck('asset_key');
 
         return response()->json(['favorited' => $keys->values()]);

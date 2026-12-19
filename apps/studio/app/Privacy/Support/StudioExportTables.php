@@ -23,6 +23,7 @@ final class StudioExportTables
         'leads' => 'projekte.csv',
         'messages' => 'nachrichten.json',
         'payment_installments' => 'rechnungen/',
+        'quote_acceptances' => 'angebote/',
         'quote_items' => 'angebote/',
         'quote_payment_stages' => 'angebote/',
         'quotes' => 'angebote/',
@@ -34,7 +35,7 @@ final class StudioExportTables
     /** Grund => Tabellen. */
     public const EXCLUDED = [
         'Zugangsdaten' => [
-            'api_tokens', 'client_accesses', 'contact_email_changes', 'gallery_download_links',
+            'api_tokens', 'client_accesses', 'client_deep_links', 'contact_email_changes', 'gallery_download_links',
             'gallery_email_verifications', 'oauth_clients', 'personal_access_tokens',
             'staff_invitations', 'staff_passkeys', 'user_email_changes', 'user_email_verifications', 'users',
         ],
@@ -56,7 +57,7 @@ final class StudioExportTables
             'absences', 'asset_comments', 'asset_favorites', 'asset_hides', 'contract_signatures', 'contract_signers',
             'contracts', 'crew_assignments', 'dsgvo_requests', 'form_answers', 'form_instance_fields',
             'form_instance_files', 'form_instances', 'gallery_guests', 'gallery_list_items', 'gallery_lists',
-            'gallery_prerelease_signups', 'internal_notes', 'payment_plans', 'project_fields',
+            'gallery_prerelease_signups', 'internal_notes', 'payment_plans', 'private_assets', 'project_fields',
             'service_suggestions', 'shot_list_items', 'tasks', 'thread_participants', 'timeline_entries',
         ],
     ];

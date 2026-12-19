@@ -31,6 +31,7 @@ use App\Portal\Models\ClientAccess;
 use App\Quotes\Actions\ImportQuote;
 use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteAcceptance;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -127,6 +128,8 @@ it('exports and erases the address, comments and favorites of a contact on a sha
     $version = GalleryVersion::factory()->for(Gallery::factory()->for($project, 'case'))->create();
     AssetComment::factory()->for($version)->create(['contact_id' => $contact->id, 'body' => 'Bitte in Farbe']);
     AssetFavorite::factory()->for($version)->create(['contact_id' => $contact->id]);
+    $quote = Quote::factory()->for($project, 'case')->create();
+    QuoteAcceptance::create(['quote_id' => $quote->id, 'contact_id' => $contact->id, 'accepted_at' => now(), 'ip' => '203.0.113.7', 'user_agent' => 'TestBrowser/1.0', 'signature_name' => 'Lena Meier', 'quote_number' => 'AN-1', 'revision' => 1, 'via' => 'sign_in']);
 
     $data = json_decode(
         $this->actingAs($this->owner, 'staff')->get("/kontakte/{$contact->public_id}/dsgvo/export")->getContent(),
@@ -136,7 +139,8 @@ it('exports and erases the address, comments and favorites of a contact on a sha
     expect($data['contact']['city'])->toBe('Jena')
         ->and($data['projects'][0]['type'])->toBe($project->type->key)
         ->and($data['asset_comments'][0]['body'])->toBe('Bitte in Farbe')
-        ->and($data['asset_favorites'])->toHaveCount(1);
+        ->and($data['asset_favorites'])->toHaveCount(1)
+        ->and($data['quote_acceptances'][0])->toMatchArray(['quote_number' => 'AN-1', 'signature_name' => 'Lena Meier', 'ip' => '203.0.113.7']);
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen");
 
@@ -146,6 +150,10 @@ it('exports and erases the address, comments and favorites of a contact on a sha
         ->and($contact->city)->toBeNull()
         ->and(AssetComment::query()->exists())->toBeFalse()
         ->and(AssetFavorite::query()->exists())->toBeFalse();
+
+    $acceptance = QuoteAcceptance::query()->sole();
+    expect([$acceptance->ip, $acceptance->user_agent, $acceptance->signature_name])->toBe([null, null, null])
+        ->and($acceptance->quote_number)->toBe('AN-1');
 });
 
 it('records one audit event naming only the opaque public_id, never PII', function () {

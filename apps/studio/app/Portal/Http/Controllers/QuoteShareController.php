@@ -94,8 +94,12 @@ class QuoteShareController extends Controller
             'hours' => ['nullable', 'integer', 'min:0'],
             'items' => ['array'],
             'items.*' => ['string'],
+            'signature' => ['required', 'string', 'max:255'],
             'terms' => Rule::when(LegalTexts::attachedUrls() !== [], ['accepted']),
-        ], ['terms.accepted' => __('portal.quote_terms_required')]);
+        ], [
+            'terms.accepted' => __('portal.quote_terms_required'),
+            'signature.required' => __('portal.quote_signature_required'),
+        ]);
 
         $accept(
             $quote,
@@ -103,6 +107,9 @@ class QuoteShareController extends Controller
             (string) $request->ip(),
             $validated['hours'] ?? null,
             $validated['items'] ?? [],
+            signature: $validated['signature'],
+            userAgent: $request->userAgent(),
+            via: 'share_link',
         );
 
         $book($quote->case);

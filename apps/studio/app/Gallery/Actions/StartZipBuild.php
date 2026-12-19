@@ -13,6 +13,7 @@ use App\Media\Enums\ZipBuildSize;
 use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\ZipBuild;
 use App\Media\Models\ZipBuildWaiter;
+use Illuminate\Support\Str;
 
 /**
  * "Bilder vorbereiten", für Portal und Betrachter gleich. Reuses a Ready build
@@ -57,8 +58,11 @@ class StartZipBuild
         $running = $build->exists && $build->status === ZipBuildStatus::Building
             && $build->updated_at->gt(now()->subSeconds(config('horizon.defaults.supervisor-media-zip.timeout')));
 
+        $attempt = null;
+
         if (! $running) {
-            $build->fill(['status' => ZipBuildStatus::Building, 'error' => null])->save();
+            $attempt = Str::lower((string) Str::ulid());
+            $build->fill(['status' => ZipBuildStatus::Building, 'error' => null, 'attempt' => $attempt])->save();
             $build->parts()->delete();
         }
 
@@ -70,7 +74,7 @@ class StartZipBuild
         }
 
         if (! $running) {
-            BuildZip::dispatch($build);
+            BuildZip::dispatch($build, $attempt);
         }
     }
 

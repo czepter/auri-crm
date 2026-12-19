@@ -10,7 +10,7 @@ vi.mock('@inertiajs/vue3', async (importOriginal) => ({
   usePage: () => ({ props: { portalBranding: { displayName: 'Studio' } } }),
 }))
 
-const assets = ['a', 'b', 'c'].map((key) => ({ key, width: 300, height: 200, src: `/galerie-bilder/v1/${key}` }))
+const assets = ['a', 'b', 'c'].map((key) => ({ key, width: 300, height: 200, src: `/galerie-bilder/v1/${key}`, private: key === 'c' }))
 
 function mountShow(lists: { id: string; listId: string; name: string | null; keys: string[]; covers: string[]; changedAt: string }[] | null, extra: Record<string, unknown> = {}) {
   const root = document.createElement('div')
@@ -22,6 +22,7 @@ function mountShow(lists: { id: string; listId: string; name: string | null; key
         gallery: { id: 'g1', title: 'Hochzeit', date: null, venue: null, expiresAt: null, url: 'https://x.test/g' },
         project: null,
         unlocked: true,
+        preview: false,
         design: { cover: 'zentriert', type: 'serif', colour: 'dunkel', size: 'mittel', spacing: 'normal', flow: 'zeilen' },
         coverImage: { key: null, focal: null },
         offers: { downloads: false, original: false, lists: true, comments: false, hide: false, share: false },
@@ -128,6 +129,22 @@ describe('Gallery/Show', () => {
     expect(banner.tagName).toBe('A')
     expect(banner.getAttribute('href')).toBe('/projekte/p1/zahlungen/r1')
     expect(banner.textContent!.trim().replace(/\s/g, ' ')).toBe('Download nach Zahlung · Schlussrechnung offen · 3.290,50 € →')
+  })
+
+  it('labels a private picture and offers the filter only to those who have one', () => {
+    const root = mountShow(null)
+
+    expect(root.querySelectorAll('.sr-only')).toHaveLength(1)
+    expect(root.querySelector('.sr-only')!.textContent).toBe('privat')
+    expect(root.textContent).toContain('Privat')
+  })
+
+  it('says how many pictures guests see and links the preview', () => {
+    const lists = [{ id: 'herz', listId: 'l1', name: null, keys: [], covers: [], changedAt: '2026-12-01T10:00:00Z' }]
+    const root = mountShow(lists, { guests: { views: 0, marks: 0, comments: 0, visible: 2, total: 3 } })
+
+    expect(root.textContent).toContain('Gäste sehen 2 von 3 Bildern')
+    expect(root.querySelector<HTMLAnchorElement>('a[href$="?vorschau=gaeste"]')).not.toBeNull()
   })
 
   it('draws no banner without an open invoice', () => {

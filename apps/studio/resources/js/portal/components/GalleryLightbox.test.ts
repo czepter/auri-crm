@@ -105,6 +105,7 @@ function mountBox(props: Record<string, unknown> = {}) {
         unhiding: false,
         hearted: () => false,
         onFavorite: (key: string) => (events.favorite = [...(events.favorite ?? []), key]),
+        onPrivate: (key: string) => (events.private = [...(events.private ?? []), key]),
         ...props,
       }),
   })
@@ -117,15 +118,29 @@ function mountBox(props: Record<string, unknown> = {}) {
 const privateButton = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Privat')
 
 describe('GalleryLightbox single view', () => {
-  it('offers Privat only when the picture carries the flag', async () => {
+  it('offers Privat only to the client and hands the toggle up', async () => {
     mountBox()
     await nextTick()
     expect(privateButton()).toBeUndefined()
 
     document.body.innerHTML = ''
-    mountBox({ assets: [{ ...assets[0], private: true }] })
+    const events = mountBox({ privateKeys: new Set(['a']) })
     await nextTick()
     expect(privateButton()?.getAttribute('aria-pressed')).toBe('true')
+
+    privateButton()?.click()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p' }))
+    expect(events.private).toEqual(['a', 'a'])
+  })
+
+  it('leaves the keys to a dialog on top', async () => {
+    document.body.innerHTML = ''
+    const events = mountBox({ privateKeys: new Set(), paused: true })
+    await nextTick()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p' }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }))
+    expect(events.private).toBeUndefined()
+    expect(events.favorite).toBeUndefined()
   })
 
   it('shows the album counter only when a list has a limit', async () => {

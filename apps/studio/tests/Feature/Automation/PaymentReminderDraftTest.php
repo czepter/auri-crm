@@ -3,11 +3,14 @@
 use App\Automation\Models\AutomationRun;
 use App\Automation\Notifications\AutomationReminder;
 use App\Crm\Enums\CaseContactRole;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
+use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
@@ -107,6 +110,42 @@ it('attaches the invoice PDF when the reminder draft is sent', function () {
         ->post('/posteingang/entwuerfe/'.AutomationRun::sole()->public_id.'/versenden', ['subject' => 'Erinnerung', 'message' => 'Text']);
 
     Notification::assertSentTo($contacts[0], AutomationReminder::class, fn (AutomationReminder $mail) => count($mail->toMail($contacts[0])->rawAttachments) === 1);
+});
+
+it('swaps the payments address for the invoice link in the mail only', function () {
+    Notification::fake();
+    [$project, $installment, $contacts] = draftedReminder();
+    StudioSettings::current()->update(['portal_payment_status_enabled' => true]);
+
+    $invoice = Invoice::create(['number' => 'RE-2026-0002', 'issued_at' => now(), 'contact_id' => $contacts[0]->id, 'case_id' => $project->id]);
+    $installment->update(['invoice_id' => $invoice->id]);
+    $message = "Bitte zahlen:\n\n".config('portal.url')."/projekte/{$project->public_id}/zahlungen";
+
+    $this->actingAs(staffMember(StaffRole::Manager), 'staff')
+        ->post('/posteingang/entwuerfe/'.AutomationRun::sole()->public_id.'/versenden', ['subject' => 'Erinnerung', 'message' => $message]);
+
+    Notification::assertSentTo($contacts[0], AutomationReminder::class, function (AutomationReminder $mail) use ($contacts, $message) {
+        $html = implode(' ', array_map('strval', $mail->toMail($contacts[0])->introLines));
+
+        return preg_match('#/link\#[0-9a-f]{64}#', $html) === 1
+            && ! str_contains($html, '/zahlungen')
+            && $mail->body() === $message;
+    });
+    expect(ClientDeepLink::where('target', DeepLinkTarget::Invoice->value)->where('target_id', $invoice->public_id)->count())->toBe(1);
+});
+
+it('leaves the payments address while the client may not see payments', function () {
+    Notification::fake();
+    [$project, $installment, $contacts] = draftedReminder();
+    StudioSettings::current()->update(['portal_payment_status_enabled' => false]);
+
+    $invoice = Invoice::create(['number' => 'RE-2026-0003', 'issued_at' => now(), 'contact_id' => $contacts[0]->id, 'case_id' => $project->id]);
+    $installment->update(['invoice_id' => $invoice->id]);
+
+    $this->actingAs(staffMember(StaffRole::Manager), 'staff')
+        ->post('/posteingang/entwuerfe/'.AutomationRun::sole()->public_id.'/versenden', ['subject' => 'Erinnerung', 'message' => config('portal.url')."/projekte/{$project->public_id}/zahlungen"]);
+
+    expect(ClientDeepLink::count())->toBe(0);
 });
 
 it('rolls the rule column back with drafts that belong to no rule present', function () {
