@@ -8,10 +8,13 @@ use App\Gallery\Http\Controllers\GalleryEngagementController;
 use App\Gallery\Http\Controllers\GalleryImageController;
 use App\Gallery\Http\Controllers\GalleryImageDownloadController;
 use App\Gallery\Http\Controllers\GalleryPasswordController;
+use App\Gallery\Http\Controllers\PrivateAssetController;
+use App\Http\Middleware\WithholdReferrerAndCache;
 use App\Portal\Http\Controllers\AccountController;
 use App\Portal\Http\Controllers\BrandingController;
 use App\Portal\Http\Controllers\CaseController;
 use App\Portal\Http\Controllers\ContractController;
+use App\Portal\Http\Controllers\DeepLinkController;
 use App\Portal\Http\Controllers\GalleryController as PortalGalleryController;
 use App\Portal\Http\Controllers\HomeController;
 use App\Portal\Http\Controllers\ImpressumController;
@@ -53,6 +56,16 @@ Route::middleware('portal.maintenance')->group(function () {
     // showed one client another's portal.
     Route::get('/zugang/{token}', [MagicLinkController::class, 'consume'])->name('portal.access');
     Route::post('/zugang/{token}/neu', [MagicLinkController::class, 'renew'])->name('portal.access.renew');
+
+    // The mail button's way in. The token travels in the URL fragment and
+    // only ever reaches the server in a POST body, so none of these answers
+    // may be cached or leak their address in a Referer.
+    Route::middleware(WithholdReferrerAndCache::class)->group(function () {
+        Route::get('/link', [DeepLinkController::class, 'show'])->name('portal.deep-link');
+        Route::post('/link', [DeepLinkController::class, 'redeem'])->middleware('throttle:30,1')->name('portal.deep-link.redeem');
+        Route::get('/link/abgelaufen', [DeepLinkController::class, 'expired'])->name('portal.deep-link.expired');
+        Route::post('/link/neu', [DeepLinkController::class, 'renew'])->middleware('throttle:30,1')->name('portal.deep-link.renew');
+    });
 
     // The "abgespecktes Portal" a quote's share link opens — no session, no
     // portal_visible, no contact required. share_token in the path is the
@@ -334,6 +347,8 @@ Route::prefix('galerien/{gallery}')->group(function () {
         Route::post('/ausblenden', [AssetHideController::class, 'toggle'])
             ->middleware('gallery.feature:hide')
             ->name('gallery.hide.toggle');
+        Route::post('/privat', [PrivateAssetController::class, 'update'])
+            ->name('gallery.private.update');
     });
 
     // The download gates (mockups 11, 12) — reachable only once the view

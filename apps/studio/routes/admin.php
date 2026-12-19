@@ -272,6 +272,8 @@ Route::middleware('audience:staff')->group(function () {
 
         Route::post('/kontakte/{contact}/portal-zugang/widerruf', [ContactController::class, 'revokePortalAccess'])
             ->name('contacts.portal-access.revoke');
+        Route::post('/kontakte/{contact}/mail-links/sperren', [ContactController::class, 'revokeDeepLinks'])
+            ->name('contacts.deep-links.revoke');
         Route::get('/kontakte/{contact}/portal-zugang/senden', [ContactController::class, 'composePortalAccess'])
             ->name('contacts.portal-access.compose');
         Route::post('/kontakte/{contact}/portal-zugang/versenden', [ContactController::class, 'sendPortalAccess'])

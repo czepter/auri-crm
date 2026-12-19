@@ -5,11 +5,11 @@ const t = (key: string, values: Record<string, unknown>) => `${key}:${JSON.strin
 
 describe('albumLabel', () => {
   it('names count and limit when the gallery has one', () => {
-    expect(albumLabel({ count: 53, limit: 60 }, t)).toBe('gallery.albumCounter:{"count":53,"limit":60}')
+    expect(albumLabel({ count: 53, limit: 60 }, t)).toBe('gallery.albumCount:{"count":53,"limit":60}')
   })
 
   it('shows the count alone without a package value', () => {
-    expect(albumLabel({ count: 53, limit: null }, t)).toBe('gallery.albumCount:{"count":53}')
+    expect(albumLabel({ count: 53, limit: null }, t)).toBe('gallery.albumSize:{"count":53}')
   })
 })
 

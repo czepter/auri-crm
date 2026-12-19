@@ -19,6 +19,7 @@ use App\Gallery\Models\GalleryPreset;
 use App\Gallery\Models\GallerySet;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Models\GalleryView;
+use App\Gallery\Models\PrivateAsset;
 use App\Gallery\Support\DraftDeviation;
 use App\Gallery\Support\GalleryActivity;
 use App\Gallery\Support\GalleryDesign;
@@ -124,6 +125,8 @@ class GalleryRecordController extends Controller
         $sets = $gallery->sets()
             ->withCount(['assets' => fn ($query) => $query->inDraft()])
             ->get();
+
+        $private = PrivateAsset::query()->where('gallery_id', $gallery->id)->pluck('asset_key');
 
         // Same order Gallery::draftAssets() produces — sets by position,
         // each set by its own rule — so Alle in the pictures pane reads the
@@ -283,6 +286,7 @@ class GalleryRecordController extends Controller
             ])->all()),
             'assets' => $this->inArea(['bilder', 'gestaltung'], $bereich, fn () => $assets()->map(fn (Asset $asset) => [
                 'id' => $asset->public_id,
+                'private' => $private->contains($asset->key),
                 'key' => $asset->key,
                 'setId' => $asset->set->public_id,
                 'filename' => $asset->filename,

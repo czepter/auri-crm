@@ -2,9 +2,8 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { srcSet, STAGE_WIDTHS } from '@/portal/lib/images'
-import { favoriteSync, keyIntent, stepIndex, swipeIntent } from '@/portal/lib/lightbox'
+import { albumOf, keyIntent, stepIndex, swipeIntent } from '@/portal/lib/lightbox'
 import { shareLink } from '@/portal/lib/share'
-import { albumLabel } from '@/portal/lib/galleryAlbum'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
@@ -12,7 +11,7 @@ import { Input } from '@/ui/input'
 
 type Asset = { key: string; width: number | null; height: number | null; src: string }
 type Comment = { key: string; body: string; author: string; own: boolean; createdAt: string }
-type List = { id: string; name: string | null; keys: string[]; locked?: boolean }
+type List = { id: string; name: string | null; keys: string[]; limit?: number | null; locked?: boolean }
 
 const props = defineProps<{
   galleryId: string
@@ -21,25 +20,28 @@ const props = defineProps<{
   // G-01 (#229): two roles, one screen. A guest gets the heart; a signed-in
   // client gets their lists — null is the guest.
   lists: List[] | null
-  // AURIC-134: the same counter the grid's bar shows. Absent for a guest.
-  album?: { count: number; limit: number | null } | null
   offers: { downloads: boolean; original: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
   shareUrl: string
   // Ausgeblendete Bilder zeigt nur der eigene Eintrag der Leiste; dort heißt die Aktion Einblenden.
   unhiding: boolean
+  hearted: (key: string) => boolean
+  // AURIC-133: nur der Kunde stellt privat; null ist der Gast.
+  privateKeys?: Set<string> | null
+  // Ein Dialog darüber (Privat-Sheet) hat die Tasten.
+  paused?: boolean
 }>()
+
+const emit = defineEmits<{ favorite: [key: string]; private: [key: string]; slideshow: [index: number] }>()
 
 const open = defineModel<number | null>({ required: true })
 const { t } = useI18n()
 const shareNote = ref<string | null>(null)
 
-const favorited = ref(new Set<string>())
 const comments = ref<Comment[]>([])
 const draft = ref('')
 const listsOpen = ref(false)
 const sending = ref(false)
 const sent = ref(false)
-const bursting = ref(false)
 const stageLoaded = ref(false)
 const lastIndex = ref(0)
 const root = ref<HTMLElement | null>(null)
@@ -50,14 +52,34 @@ const strip = ref<HTMLElement | null>(null)
 const at = computed(() => open.value ?? lastIndex.value)
 const asset = computed(() => props.assets[at.value] ?? null)
 const forAsset = computed(() => comments.value.filter((c) => c.key === asset.value?.key))
-const isFavorite = computed(() => (asset.value ? favorited.value.has(asset.value.key) : false))
 const base = computed(() => `/galerien/${props.galleryId}`)
 
-// The mockup's own label: the button says how many lists this picture is on,
-// not "Favorit" — for a client the heart was never one list.
-const onLists = computed(() =>
-  asset.value === null ? [] : (props.lists ?? []).filter((l) => l.keys.includes(asset.value!.key)),
-)
+const album = computed(() => albumOf(props.lists))
+const namedLists = computed(() => (props.lists ?? []).filter((l) => l.name !== null))
+const onAlbum = computed(() => (asset.value && album.value ? album.value.keys.includes(asset.value.key) : false))
+const onNamedList = computed(() => (asset.value ? namedLists.value.some((l) => l.keys.includes(asset.value!.key)) : false))
+const listButton = computed<'album' | 'menu' | null>(() => {
+  if (props.lists === null || !props.offers.lists) return null
+  if (album.value) return 'album'
+
+  return namedLists.value.length ? 'menu' : null
+})
+const privateOffered = computed(() => props.privateKeys != null)
+
+function isPrivate(item: Asset) {
+  return props.privateKeys?.has(item.key) ?? false
+}
+
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring'
+const TOGGLE = `inline-flex min-h-13 min-w-0 flex-[0_1_200px] cursor-pointer items-center justify-center gap-2 rounded-md border bg-transparent p-0 text-small font-semibold hover:text-foreground [&_svg]:size-5 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round] ${FOCUS}`
+const PRESSED = 'border-action text-action [&_svg]:fill-current'
+const IDLE = 'border-border text-muted-foreground [&_svg]:fill-none'
+
+function thumbLabel(item: Asset, index: number) {
+  return [t('gallery.thumb', { n: index + 1 }), props.hearted(item.key) && t('gallery.favorite'), isPrivate(item) && t('gallery.private')]
+    .filter(Boolean)
+    .join(', ')
+}
 
 async function load() {
   const response = await fetch(`${base.value}/beteiligung`, { headers: { Accept: 'application/json' } })
@@ -65,7 +87,6 @@ async function load() {
   if (!response.ok) return
 
   const body = await response.json()
-  favorited.value = new Set<string>(body.favorited)
   comments.value = body.comments
 }
 
@@ -83,41 +104,6 @@ async function post(path: string, payload: Record<string, string>) {
   })
 }
 
-function setFavorite(key: string, on: boolean) {
-  const next = new Set(favorited.value)
-  on ? next.add(key) : next.delete(key)
-  favorited.value = next
-}
-
-const syncFavorite = favoriteSync(async (key) => {
-  try {
-    const response = await post('/favorit', { key })
-
-    return response.ok ? (await response.json()).favorited : null
-  } catch {
-    return null
-  }
-})
-
-async function toggleFavorite() {
-  if (!asset.value) return
-
-  const key = asset.value.key
-  const server = favorited.value.has(key)
-  const want = !server
-
-  setFavorite(key, want)
-
-  if (want) {
-    bursting.value = true
-    setTimeout(() => (bursting.value = false), 180)
-  }
-
-  const settled = await syncFavorite(key, want, server)
-
-  if (settled !== null) setFavorite(key, settled)
-}
-
 // The same checkbox set the grid tile opens, so a picture lands on a list
 // from wherever the client happens to be looking at it.
 function toggleList(list: List) {
@@ -126,8 +112,12 @@ function toggleList(list: List) {
   router.post(
     `${base.value}/eure-auswahl/listen/${list.id}/bild`,
     { key: asset.value.key },
-    { preserveScroll: true, preserveState: false },
+    { preserveScroll: true, preserveState: true },
   )
+}
+
+function togglePrivate() {
+  if (asset.value) emit('private', asset.value.key)
 }
 
 async function sendComment() {
@@ -217,6 +207,7 @@ function swipeEnd(event: PointerEvent) {
 }
 
 function onKey(event: KeyboardEvent) {
+  if (props.paused) return
   if (open.value === null) return
 
   if (event.key === 'Tab') return trapFocus(event)
@@ -225,7 +216,7 @@ function onKey(event: KeyboardEvent) {
   // has no matches() — and an arrow key inside a field belongs to the field.
   const target = event.target as Element | null
   const typing = typeof target?.matches === 'function' && target.matches('input, textarea, select')
-  const intent = keyIntent(event.key, typing)
+  const intent = keyIntent(event.key, typing, event.ctrlKey || event.metaKey || event.altKey)
 
   if (intent === 'close') {
     if (listsOpen.value) listsOpen.value = false
@@ -233,6 +224,10 @@ function onKey(event: KeyboardEvent) {
   }
   if (intent === 'prev') step(-1)
   if (intent === 'next') step(1)
+  if (intent === 'favorite' && props.offers.lists && asset.value) emit('favorite', asset.value.key)
+  if (intent === 'list' && listButton.value === 'album') toggleList(album.value!)
+  if (intent === 'list' && listButton.value === 'menu') listsOpen.value = !listsOpen.value
+  if (intent === 'private' && privateOffered.value) togglePrivate()
 }
 
 function preload(index: number) {
@@ -336,40 +331,52 @@ function time(iso: string) {
     tabindex="-1"
     class="fixed inset-0 z-50 flex flex-col bg-background outline-none"
   >
-    <header class="flex items-center justify-between gap-4 px-8 py-4">
+    <header class="flex flex-wrap items-center justify-between gap-4 px-8 py-4">
       <button
         type="button"
-        class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-3.5 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+        class="inline-flex min-h-11 cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+        :class="FOCUS"
         @click="open = null"
       >
-        <svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
-        {{ $t('gallery.backToGrid') }}
+        <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
+        {{ $t('gallery.toGallery') }}
       </button>
-      <span class="text-small  font-normal tabular-nums text-muted-foreground">{{ $t('gallery.position', { at: at + 1, of: assets.length }) }}</span>
-      <button
-        type="button"
-        class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-3.5 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
-        @click="open = null"
-      >
-        {{ $t('common.close') }}
-        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
-      </button>
+      <span aria-live="polite" aria-atomic="true" class="text-small font-normal tabular-nums text-muted-foreground">{{ $t('gallery.position', { at: at + 1, of: assets.length }) }}</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-line-hover bg-transparent px-4 py-2 text-small font-semibold text-foreground hover:border-foreground [&_svg]:size-4 [&_svg]:flex-none [&_svg]:fill-current"
+          :class="FOCUS"
+          @click="emit('slideshow', at)"
+        >
+          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+          {{ $t('gallery.slideshow') }}
+        </button>
+        <span
+          v-if="album"
+          class="inline-flex min-h-11 items-center rounded-full border border-border px-4 py-2 text-small font-semibold tabular-nums text-muted-foreground"
+        >
+          {{ $t('gallery.albumCount', { count: album.keys.length, limit: album.limit }) }}
+        </span>
+      </div>
     </header>
 
     <div
       class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] grid-rows-[minmax(0,1fr)] gap-8 px-8 max-[860px]:grid-cols-[minmax(0,1fr)] max-[860px]:grid-rows-[minmax(0,1fr)_auto]"
     >
+      <div class="flex min-h-0 flex-col gap-4">
       <!-- mt-4 is tokens.css .stage's own margin, which this stage never asked
            for and has always had: two files spell the same name. -->
       <div
-        class="relative mt-4 grid min-h-0 touch-pan-y grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center [&>img]:col-start-1 [&>img]:row-start-1 [&>img]:block [&>img]:size-full [&>img]:object-contain"
+        class="relative mt-4 grid min-h-0 flex-1 touch-pan-y grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center [&>img]:col-start-1 [&>img]:row-start-1 [&>img]:block [&>img]:size-full [&>img]:object-contain"
         @pointerdown="swipeStart"
         @pointerup="swipeEnd"
         @pointercancel="swipeFrom = null"
       >
         <button
           type="button"
-          class="absolute top-1/2 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-[rgba(255,255,255,.08)] text-foreground hover:bg-[rgba(255,255,255,.16)] max-[860px]:bg-[rgba(255,255,255,.14)] [&_svg]:size-5 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round] left-0"
+          class="absolute top-1/2 z-1 grid size-13 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-[rgba(255,255,255,.14)] text-foreground hover:bg-[rgba(255,255,255,.24)] [&_svg]:size-6 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round] left-0"
+          :class="FOCUS"
           :title="$t('gallery.previous')"
           :aria-label="$t('gallery.previous')"
           @click="step(-1)"
@@ -389,7 +396,8 @@ function time(iso: string) {
         />
         <button
           type="button"
-          class="absolute top-1/2 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-[rgba(255,255,255,.08)] text-foreground hover:bg-[rgba(255,255,255,.16)] max-[860px]:bg-[rgba(255,255,255,.14)] [&_svg]:size-5 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round] right-0"
+          class="absolute top-1/2 z-1 grid size-13 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-[rgba(255,255,255,.14)] text-foreground hover:bg-[rgba(255,255,255,.24)] [&_svg]:size-6 [&_svg]:stroke-[1.6] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round] right-0"
+          :class="FOCUS"
           :title="$t('gallery.next')"
           :aria-label="$t('gallery.next')"
           @click="step(1)"
@@ -398,51 +406,76 @@ function time(iso: string) {
         </button>
       </div>
 
+      <div class="flex justify-center gap-4">
+        <button
+          v-if="offers.lists"
+          type="button"
+          :class="[TOGGLE, hearted(asset.key) ? PRESSED : IDLE]"
+          :aria-pressed="hearted(asset.key)"
+          @click="emit('favorite', asset.key)"
+        >
+          <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
+          {{ $t('gallery.favorite') }}
+        </button>
+
+        <button
+          v-if="listButton === 'album'"
+          type="button"
+          :class="[TOGGLE, onAlbum ? PRESSED : IDLE]"
+          :aria-pressed="onAlbum"
+          :disabled="album!.locked"
+          @click="toggleList(album!)"
+        >
+          <svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>
+          {{ onAlbum ? $t('gallery.inAlbum') : $t('gallery.toAlbum') }}
+        </button>
+
+        <div v-else-if="listButton === 'menu'" ref="listsRoot" class="relative flex min-w-0 flex-[0_1_200px]">
+          <button
+            type="button"
+            :class="[TOGGLE, 'flex-1', onNamedList ? PRESSED : IDLE]"
+            :aria-pressed="onNamedList"
+            :aria-expanded="listsOpen"
+            aria-haspopup="true"
+            @click="listsOpen = !listsOpen"
+          >
+            <svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>
+            {{ $t('gallery.toList') }}
+          </button>
+
+          <div v-if="listsOpen" class="absolute bottom-full left-0 z-5 mb-2 w-[216px] rounded-md border border-line-hover bg-muted p-2">
+            <label v-for="list in namedLists" :key="list.id" class="flex cursor-pointer items-center gap-2 rounded-[var(--r-sm)] px-2 py-2 text-small font-semibold text-foreground hover:bg-[rgba(255,255,255,.06)]">
+              <Checkbox
+                :model-value="list.keys.includes(asset.key)"
+                :disabled="list.locked"
+                @update:model-value="toggleList(list)"
+              />
+              {{ list.name }}
+              <span class="ml-auto text-small tabular-nums text-muted-foreground">{{ list.keys.length }}</span>
+            </label>
+          </div>
+        </div>
+
+        <button
+          v-if="privateOffered"
+          type="button"
+          :class="[TOGGLE, isPrivate(asset) ? PRESSED : IDLE]"
+          :aria-pressed="isPrivate(asset)"
+          @click="togglePrivate"
+        >
+          <svg viewBox="0 0 24 24"><path d="M4 4l16 16M10 6.2A9 9 0 0121 12a9 9 0 01-3 3.5M6.5 7.5A9 9 0 003 12c1.5 3.5 5 6 9 6 1.1 0 2.1-.2 3-.5" /></svg>
+          {{ $t('gallery.privateAction') }}
+        </button>
+      </div>
+      </div>
+
       <!-- At phone width this becomes a drawer under the picture: the
            actions stay in thumb reach without covering the photograph. -->
       <aside
         class="flex min-h-0 flex-col gap-4 py-4 max-[860px]:max-h-[38svh] max-[860px]:border-t max-[860px]:border-border max-[860px]:pt-4"
       >
-        <span v-if="offers.lists && album" data-testid="album-counter" class="text-small font-semibold tabular-nums text-muted-foreground">{{ albumLabel(album, t) }}</span>
         <div class="flex flex-wrap items-start gap-8">
-          <!-- A client sees their lists behind one button; a guest sees the
-               heart. Same place, same gesture, one menu instead of a toggle. -->
-          <div v-if="offers.lists && lists?.length" ref="listsRoot" class="relative">
-            <button
-              type="button"
-              class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
-              :class="onLists.length ? 'text-action [&_svg]:fill-current' : 'text-muted-foreground [&_svg]:fill-none'"
-              @click="listsOpen = !listsOpen"
-            >
-              <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
-              {{ onLists.length ? $t('gallery.onLists', onLists.length) : $t('gallery.addToList') }}
-            </button>
-
-            <div v-if="listsOpen" class="absolute top-7 left-0 z-5 w-[216px] rounded-md border border-line-hover bg-muted p-2">
-              <label v-for="list in lists" :key="list.id" class="flex cursor-pointer items-center gap-2 rounded-[var(--r-sm)] px-2 py-2 text-small  font-semibold text-foreground hover:bg-[rgba(255,255,255,.06)]">
-                <Checkbox
-                  :model-value="list.keys.includes(asset.key)"
-                  :disabled="list.locked"
-                  @update:model-value="toggleList(list)"
-                />
-                {{ list.name ?? $t('gallery.heart') }}
-                <span class="ml-auto text-small tabular-nums text-muted-foreground">{{ list.keys.length }}</span>
-              </label>
-            </div>
-          </div>
-
-          <button
-            v-else-if="offers.lists"
-            type="button"
-            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:transition-transform [&_svg]:duration-200 motion-reduce:[&_svg]:transition-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
-            :class="[isFavorite ? 'text-action [&_svg]:fill-current' : 'text-muted-foreground [&_svg]:fill-none', bursting && '[&_svg]:scale-125']"
-            @click="toggleFavorite"
-          >
-            <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
-            {{ isFavorite ? $t('gallery.unfavorite') : $t('gallery.favorite') }}
-          </button>
-
-          <a v-if="offers.downloads && offers.original" class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]" :href="`${base}/download/bild?key=${encodeURIComponent(asset.key)}`" download>
+          <a v-if="offers.downloads && offers.original" class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]" :class="FOCUS" :href="`${base}/download/bild?key=${encodeURIComponent(asset.key)}`" download>
             <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
             {{ $t('gallery.download') }}
           </a>
@@ -450,7 +483,8 @@ function time(iso: string) {
           <button
             v-if="offers.hide"
             type="button"
-            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+            :class="FOCUS"
             @click="hide"
           >
             <svg viewBox="0 0 24 24"><path d="M4 4l16 16M10 6.2A9 9 0 0121 12a9 9 0 01-3 3.5M6.5 7.5A9 9 0 003 12c1.5 3.5 5 6 9 6 1.1 0 2.1-.2 3-.5" /></svg>
@@ -460,7 +494,8 @@ function time(iso: string) {
           <button
             v-if="offers.share"
             type="button"
-            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small  font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+            class="inline-flex cursor-pointer items-center gap-2 border-0 bg-none p-0 text-small font-semibold text-muted-foreground no-underline hover:text-foreground [&_svg]:size-4 [&_svg]:stroke-[1.5] [&_svg]:flex-none [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+            :class="FOCUS"
             @click="share"
           >
             <svg viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 13v7h14v-7" /></svg>
@@ -490,18 +525,26 @@ function time(iso: string) {
           </p>
         </TransitionGroup>
 
-        <form v-if="offers.comments" class="flex items-center gap-2" @submit.prevent="sendComment">
+        <form v-if="offers.comments" class="relative" @submit.prevent="sendComment">
           <Input
             v-model="draft"
             :readonly="sending"
             :aria-busy="sending"
-            class="transition-opacity"
+            class="pr-12 transition-opacity"
             :class="sending && 'opacity-60'"
             type="text"
             :aria-label="$t('gallery.commentLabel')"
             :placeholder="$t('gallery.commentPlaceholder')"
           />
-          <Button type="submit" variant="portal-ghost" :disabled="sending || draft.trim() === ''">{{ $t('gallery.send') }}</Button>
+          <button
+            type="submit"
+            :class="FOCUS"
+            class="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-foreground text-background hover:bg-action disabled:cursor-default disabled:opacity-40 disabled:hover:bg-foreground [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-2 [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+            :aria-label="$t('gallery.send')"
+            :disabled="sending || draft.trim() === ''"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+          </button>
         </form>
         <p role="status" class="text-small text-muted-foreground">{{ sent ? $t('gallery.commentSent') : '' }}</p>
       </aside>
@@ -509,16 +552,20 @@ function time(iso: string) {
 
     <nav
       ref="strip"
-      class="flex gap-2 overflow-x-auto px-8 py-4 [&_button]:size-16 [&_button]:flex-none [&_button]:cursor-pointer [&_button]:overflow-hidden [&_button]:rounded-[var(--r-sm)] [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:opacity-45 [&_img]:block [&_img]:size-full [&_img]:object-cover"
+      class="flex gap-2 overflow-x-auto px-8 py-4 [&_button]:relative [&_button]:size-16 [&_button]:flex-none [&_button]:cursor-pointer [&_button]:overflow-hidden [&_button]:rounded-[var(--r-sm)] [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:opacity-45 [&_img]:block [&_img]:size-full [&_img]:object-cover"
     >
       <button
         v-for="(thumb, index) in assets"
         :key="thumb.key"
         type="button"
-        :class="index === at && 'opacity-100!'"
+        :class="[FOCUS, index === at ? 'opacity-100! ring-2 ring-action' : isPrivate(thumb) && 'opacity-25!']"
+        :aria-label="thumbLabel(thumb, index)"
+        :aria-current="index === at ? 'true' : undefined"
         @click="open = index"
       >
         <img :src="`${thumb.src}?w=400&fmt=jpeg`" alt="" loading="lazy" />
+        <svg v-if="hearted(thumb.key)" aria-hidden="true" viewBox="0 0 24 24" class="absolute right-1 bottom-1 size-4 fill-current stroke-none text-action"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
+        <svg v-if="isPrivate(thumb)" aria-hidden="true" viewBox="0 0 24 24" class="absolute top-1 left-1 size-4 fill-none stroke-foreground stroke-2"><path d="M4 4l16 16M10 6.2A9 9 0 0121 12a9 9 0 01-3 3.5M6.5 7.5A9 9 0 003 12c1.5 3.5 5 6 9 6 1.1 0 2.1-.2 3-.5" /></svg>
       </button>
     </nav>
   </div>

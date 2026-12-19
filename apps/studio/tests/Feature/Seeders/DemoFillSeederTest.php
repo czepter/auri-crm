@@ -8,6 +8,8 @@ use App\Documents\Models\DocumentTemplate;
 use App\Engagement\Models\Message;
 use App\Models\Absence;
 use App\Models\StudioClosure;
+use App\Models\StudioSettings;
+use App\Models\User;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Quotes\Models\Quote;
@@ -15,8 +17,17 @@ use App\Reporting\Support\QuoteAcceptanceRate;
 use Database\Seeders\DemoCrmSeeder;
 use Database\Seeders\DemoFillSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 
 uses(RefreshDatabase::class);
+
+// The global hook marks onboarding done; the seeder skips a studio that is, so the
+// demo identity (VAT id, needed to issue invoices) is only written from the open state.
+beforeEach(function () {
+    User::factory()->create();
+    StudioSettings::query()->update(['onboarding_completed_at' => null]);
+    Cache::store('redis')->flush();
+});
 
 it('adds demo content once and changes nothing on a second run', function () {
     $this->seed(DemoCrmSeeder::class);

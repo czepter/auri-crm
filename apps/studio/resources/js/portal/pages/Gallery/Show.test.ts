@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createApp, h, nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import de from '@/locales/de.json'
 import Show from './Show.vue'
 
@@ -10,7 +10,7 @@ vi.mock('@inertiajs/vue3', async (importOriginal) => ({
   usePage: () => ({ props: { portalBranding: { displayName: 'Studio' } } }),
 }))
 
-const assets = ['a', 'b', 'c'].map((key) => ({ key, width: 300, height: 200, src: `/galerie-bilder/v1/${key}` }))
+const assets = ['a', 'b', 'c'].map((key) => ({ key, width: 300, height: 200, src: `/galerie-bilder/v1/${key}`, private: key === 'c' }))
 
 function mountShow(lists: { id: string; listId: string; name: string | null; keys: string[]; covers: string[]; changedAt: string }[] | null, extra: Record<string, unknown> = {}) {
   const root = document.createElement('div')
@@ -22,6 +22,7 @@ function mountShow(lists: { id: string; listId: string; name: string | null; key
         gallery: { id: 'g1', title: 'Hochzeit', date: null, venue: null, expiresAt: null, url: 'https://x.test/g' },
         project: null,
         unlocked: true,
+        preview: false,
         design: { cover: 'zentriert', type: 'serif', colour: 'dunkel', size: 'mittel', spacing: 'normal', flow: 'zeilen' },
         coverImage: { key: null, focal: null },
         offers: { downloads: false, original: false, lists: true, comments: false, hide: false, share: false },
@@ -50,6 +51,10 @@ function mountShow(lists: { id: string; listId: string; name: string | null; key
 }
 
 describe('Gallery/Show', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+  })
+
   it('names every heart by its picture and reports whether it is pressed', () => {
     const root = mountShow(null)
     const hearts = [...root.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')]
@@ -73,6 +78,51 @@ describe('Gallery/Show', () => {
     expect(document.body.textContent).toContain('2 von 3')
   })
 
+  it('plays the grid from its first picture', async () => {
+    const root = mountShow(null)
+    const play = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Diashow')!
+    play.click()
+    await nextTick()
+
+    expect(document.body.querySelector('[role="dialog"][aria-label="Diashow"]')).not.toBeNull()
+    expect(document.body.querySelector('[aria-live="polite"]')!.textContent).toBe('Hochzeit · Bild 1 von 3')
+  })
+
+  it('returns to the single view on the last shown picture', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 404 })))
+    const root = mountShow(null)
+    root.querySelector<HTMLElement>('[data-key="b"]')!.click()
+    await nextTick()
+
+    const start = [...document.body.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'Diashow')!
+    ;(start as HTMLButtonElement).click()
+    await nextTick()
+    await nextTick()
+
+    const end = [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Beenden')!
+    end.click()
+    await nextTick()
+    await nextTick()
+
+    expect(document.body.querySelector('[role="dialog"][aria-label="Diashow"]')).toBeNull()
+    expect(document.body.textContent).toContain('Bild 2 von 3')
+  })
+
+  it('presses Favorit only for the heart, not for a named list', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 404 })))
+    const lists = [
+      { id: 'herz', listId: 'l1', name: null, keys: ['b'], covers: [], changedAt: '2026-12-01T10:00:00Z' },
+      { id: 'l2', listId: 'l2', name: 'Eltern', keys: ['a'], covers: [], changedAt: '2026-12-01T10:00:00Z' },
+    ]
+    const root = mountShow(lists)
+    root.querySelector<HTMLElement>('[data-key="a"]')!.click()
+    await nextTick()
+
+    const favorite = [...root.querySelectorAll('[role="dialog"] button[aria-pressed]')].find((b) => b.textContent?.trim() === 'Favorit')!
+
+    expect(favorite.getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('links the open invoice from a banner that is a real link', () => {
     const root = mountShow(null, { payUrl: '/projekte/p1/zahlungen/r1', openInvoice: { amount: 329050, url: '/projekte/p1/zahlungen/r1' } })
     const banner = root.querySelector<HTMLAnchorElement>('[data-testid="invoice-banner"]')!
@@ -80,6 +130,22 @@ describe('Gallery/Show', () => {
     expect(banner.tagName).toBe('A')
     expect(banner.getAttribute('href')).toBe('/projekte/p1/zahlungen/r1')
     expect(banner.textContent!.trim().replace(/\s/g, ' ')).toBe('Download nach Zahlung · Schlussrechnung offen · 3.290,50 € →')
+  })
+
+  it('labels a private picture and offers the filter only to those who have one', () => {
+    const root = mountShow(null)
+
+    expect(root.querySelectorAll('.sr-only')).toHaveLength(1)
+    expect(root.querySelector('.sr-only')!.textContent).toBe('privat')
+    expect(root.textContent).toContain('Privat')
+  })
+
+  it('says how many pictures guests see and links the preview', () => {
+    const lists = [{ id: 'herz', listId: 'l1', name: null, keys: [], covers: [], changedAt: '2026-12-01T10:00:00Z' }]
+    const root = mountShow(lists, { guests: { views: 0, marks: 0, comments: 0, visible: 2, total: 3 } })
+
+    expect(root.textContent).toContain('Gäste sehen 2 von 3 Bildern')
+    expect(root.querySelector<HTMLAnchorElement>('a[href$="?vorschau=gaeste"]')).not.toBeNull()
   })
 
   it('draws no banner without an open invoice', () => {

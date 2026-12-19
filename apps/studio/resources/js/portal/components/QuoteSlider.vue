@@ -13,11 +13,13 @@ import { useI18n } from 'vue-i18n'
 import { formatEuros } from '@/lib/money'
 import { applyDiscount, quoteDiscount, spread } from '@/lib/quoteTotals'
 import PortalChip from '@/portal/components/PortalChip.vue'
+import PortalField from '@/portal/components/PortalField.vue'
 import ValueFlash from '@/portal/components/ValueFlash.vue'
 import { dayDate, daysUntil } from '@/portal/lib/dates'
 import { splitStages } from '@/portal/lib/paymentStages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
+import { Input } from '@/ui/input'
 import { Label } from '@/ui/label'
 
 type Item = App.Quotes.Data.QuoteItemData
@@ -59,7 +61,7 @@ const attached = computed(() => usePage().props.portalQuoteLegal as { agb?: stri
 const agbUrl = computed(() => attached.value?.agb ?? null)
 const widerrufUrl = computed(() => attached.value?.widerruf ?? null)
 
-const form = useForm({ terms: false })
+const form = useForm({ terms: false, signature: '' })
 const rejection = computed(() => {
   const errors = form.errors as Record<string, string>
   return errors.quote ?? errors.hours ?? errors.terms
@@ -313,6 +315,13 @@ function accept() {
 
         <p v-if="!canAccept && !expired" class="mt-4 text-body text-muted-foreground">{{ $t('portal.quoteAwaiting') }}</p>
         <template v-else-if="canAccept">
+          <div class="mt-4 grid gap-2">
+            <PortalField :label="$t('portal.signature')">
+              <Input v-model="form.signature" type="text" required maxlength="255" autocomplete="name" :placeholder="$t('portal.signaturePlaceholder')" />
+            </PortalField>
+            <p v-if="form.errors.signature" class="text-small text-destructive">{{ form.errors.signature }}</p>
+          </div>
+
           <div
             v-if="agbUrl || widerrufUrl"
             class="mt-4 flex items-start gap-2 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-6 [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
@@ -331,7 +340,7 @@ function accept() {
             variant="portal"
             type="button"
             :state="form.processing ? 'loading' : 'idle'"
-            :disabled="form.processing || ((agbUrl !== null || widerrufUrl !== null) && !form.terms)"
+            :disabled="form.processing || !form.signature.trim() || ((agbUrl !== null || widerrufUrl !== null) && !form.terms)"
             @click="accept"
           >
             {{ $t('portal.quoteAccept') }}

@@ -75,6 +75,7 @@ class MagicLinkController extends Controller
         // P-05 (#224): what "sign out on every device" measures a session
         // against — see EnsureAudience::sessionWasEnded().
         $request->session()->put('portal_session_started_at', now()->timestamp);
+        $request->session()->put('portal_session_via', 'sign_in');
 
         // P-09 (#228): a studio member looking at what a client sees. Marked
         // on the session, refused every write by EnsureAudience, and worn as

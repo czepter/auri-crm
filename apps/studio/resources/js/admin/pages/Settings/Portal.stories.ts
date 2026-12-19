@@ -61,6 +61,7 @@ export const settings: App.Settings.Data.PortalSettingsData = {
   legalFamilies: { impressum: null, datenschutz: null, agb: null, widerruf: null },
   acceptQuotesEnabled: true,
   paymentStatusEnabled: true,
+  invoiceLinkDays: 7,
   offersEnabled: true,
   messagingMode: 'booking',
   clientRegister: 'formal',

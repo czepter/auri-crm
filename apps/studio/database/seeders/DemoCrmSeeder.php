@@ -6,6 +6,7 @@ use App\Automation\Actions\FireAutomationRule;
 use App\Automation\Models\AutomationRule;
 use App\Crm\Actions\AdvanceShootStatus;
 use App\Crm\Actions\BookCase;
+use App\Crm\Enums\CaptureChannel;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadSource;
 use App\Crm\Enums\LeadStage;
@@ -24,6 +25,8 @@ use App\Crm\Support\CrmVocabulary;
 use App\Engagement\Actions\StartThread;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GallerySet;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Quotes\Actions\CreateQuote;
 use App\Quotes\Enums\QuoteStatus;
@@ -40,33 +43,47 @@ use Illuminate\Support\Str;
  * designed from.
  *
  * Three rows are load-bearing rather than decorative: two projects share
- * 2026-06-14 so the derived conflict flag appears on both, one portrait lead
- * has no date so "Termin offen" renders, and one has been silent for eight days
- * so the stale colouring shows.
+ * a shoot date (+90 days) so the derived conflict flag appears on both, one
+ * portrait lead has no date so "Termin offen" renders, and one has been silent
+ * for eight days so the stale colouring shows.
  *
  * Built through the models rather than with raw inserts, so the seeder keeps
  * proving the schema works.
  */
 class DemoCrmSeeder extends Seeder
 {
-    /** name, partner, type, date, stage, days in stage, source, venue, city */
+    /** name, partner, type, days until the shoot, stage, days in stage, source, venue, city */
     private const CAST = [
-        ['Sarah Brandt', 'Tim Erdmann', 'wedding', '2026-09-05', 'new', 0, 'referral', 'Hof Eggers', 'Winsen'],
-        ['Familie Osterhoff', null, 'portrait', '2026-03-14', 'new', 1, 'website', 'Studio', null],
-        ['Nina Kaltenbach', 'Ruben Adler', 'wedding', '2026-06-14', 'new', 1, 'instagram', 'Gut Basthorst', 'Basthorst'],
-        ['Charlotte Vehse', 'Paul Rieck', 'wedding', '2026-08-22', 'contacted', 8, 'website', 'Schloss Reinbek', 'Reinbek'],
+        ['Sarah Brandt', 'Tim Erdmann', 'wedding', 170, 'new', 0, 'referral', 'Hof Eggers', 'Winsen'],
+        ['Familie Osterhoff', null, 'portrait', 60, 'new', 1, 'website', 'Studio', null],
+        ['Nina Kaltenbach', 'Ruben Adler', 'wedding', 90, 'new', 1, 'instagram', 'Gut Basthorst', 'Basthorst'],
+        ['Charlotte Vehse', 'Paul Rieck', 'wedding', 140, 'contacted', 8, 'website', 'Schloss Reinbek', 'Reinbek'],
         ['Mira Sundermann', null, 'portrait', null, 'contacted', 4, 'referral', null, null],
-        ['Jasmin Petersen', 'Kolja Petersen', 'wedding', '2026-07-11', 'contacted', 2, 'referral', 'Landhaus Scherrer', 'Hamburg'],
-        ['Annika Reuter', 'Finn Sölter', 'wedding', '2027-05-29', 'quote_sent', 3, 'wedding_fair', 'Elbspeicher', 'Hamburg'],
-        ['Lea Hoffmann', 'Jonas Behr', 'wedding', '2026-10-03', 'quote_sent', 6, 'instagram', 'Gut Wulksfelde', 'Tangstedt'],
-        ['Marie Ahrens', 'David Kroll', 'wedding', '2026-07-25', 'quote_accepted', 1, 'referral', 'Kaispeicher', 'Hamburg'],
-        ['Sophie Lang', 'Erik Voss', 'wedding', '2026-09-19', 'quote_accepted', 2, 'website', 'Gut Basthorst', 'Basthorst'],
-        ['Meier & Kowalski', null, 'wedding', '2027-06-12', 'booked', 12, 'referral', 'Gut Basthorst', 'Basthorst'],
+        ['Jasmin Petersen', 'Kolja Petersen', 'wedding', 90, 'contacted', 2, 'referral', 'Landhaus Scherrer', 'Hamburg'],
+        ['Annika Reuter', 'Finn Sölter', 'wedding', 160, 'quote_sent', 3, 'wedding_fair', 'Elbspeicher', 'Hamburg'],
+        ['Lea Hoffmann', 'Jonas Behr', 'wedding', 120, 'quote_sent', 6, 'instagram', 'Gut Wulksfelde', 'Tangstedt'],
+        ['Marie Ahrens', 'David Kroll', 'wedding', 110, 'quote_accepted', 6, 'referral', 'Kaispeicher', 'Hamburg'],
+        ['Sophie Lang', 'Erik Voss', 'wedding', 130, 'quote_accepted', 20, 'website', 'Gut Basthorst', 'Basthorst'],
+        ['Meier & Kowalski', null, 'wedding', 5, 'booked', 12, 'referral', 'Gut Basthorst', 'Basthorst'],
+    ];
+
+    private const INQUIRY = [
+        'Sarah Brandt' => 'Wir heiraten auf dem Hof und suchen jemanden für den ganzen Tag.',
+        'Familie Osterhoff' => 'Wir möchten Familienbilder im Studio, gern mit den Großeltern.',
+        'Nina Kaltenbach' => 'Hochzeit in Basthorst, Reportage ohne gestellte Posen. Habt ihr den Termin frei?',
+        'Charlotte Vehse' => 'Wir feiern im Schloss Reinbek und brauchen ein Angebot für Trauung und Feier.',
+        'Mira Sundermann' => 'Ich suche Portraits für meine Bewerbung, einen Termin habe ich noch nicht.',
+        'Jasmin Petersen' => 'Eine Freundin hat euch empfohlen. Wir heiraten im Landhaus Scherrer.',
+        'Annika Reuter' => 'Wir heiraten im Elbspeicher und möchten Verlobungs- und Hochzeitsbilder.',
+        'Lea Hoffmann' => 'Gut Wulksfelde. Zwei Fotografen wären uns wichtig.',
+        'Marie Ahrens' => 'Kaispeicher, Hochzeit mit 80 Gästen. Wir würden gern buchen.',
+        'Sophie Lang' => 'Wir brauchen ein Angebot für unsere Hochzeit in Basthorst.',
+        'Meier & Kowalski' => 'Wir heiraten bald in Basthorst und suchen einen Fotografen für den Tag.',
     ];
 
     public function run(): void
     {
-        $staff = User::query()->first() ?? User::factory()->create();
+        $staff = User::query()->firstOrFail();
 
         // Before anything else: RequireStudioOnboarding gates the entire
         // admin surface on this, so a demo database that skips it opens on
@@ -112,15 +129,20 @@ class DemoCrmSeeder extends Seeder
             Shoot::create([
                 'case_id' => $project->id,
                 'kind' => $projectType === ProjectType::Wedding ? 'Hochzeitstag' : 'Portrait',
-                'date' => $date,
+                'date' => $date === null ? null : today()->addDays($date)->toDateString(),
                 'venue_name' => $venue,
                 'venue_city' => $city,
                 'is_primary' => true,
                 'sort_order' => 0,
             ]);
 
-            $lead = Lead::factory()->for($project, 'case')->atStage(LeadStage::from($stage), $daysAgo)->create([
+            $lead = Lead::create([
+                'case_id' => $project->id,
                 'source' => LeadSource::from($source),
+                'stage' => LeadStage::from($stage),
+                'stage_entered_at' => now()->subDays($daysAgo),
+                'inquiry_text' => self::INQUIRY[$name],
+                'captured_via' => CaptureChannel::Phone,
                 'captured_by_id' => $staff->id,
                 'captured_at' => now()->subDays($daysAgo),
             ]);
@@ -180,15 +202,13 @@ class DemoCrmSeeder extends Seeder
      * keeps proving the resolver's own cache-bust and audit-row guarantees
      * rather than writing around them.
      *
-     * Guarded the same way DatabaseSeeder guards its own call into this
-     * class: db:seed against production is exactly the command someone runs
-     * once against the wrong environment, and this method skipping stays
-     * true even if DemoCrmSeeder is ever invoked some other way than through
-     * DatabaseSeeder.
+     * Skips a studio that has finished onboarding, so a real install is never
+     * overwritten with the demo identity; the callers' own guards decide
+     * whether this seeder runs at all.
      */
     private function seedStudioOnboarding(User $actor): void
     {
-        if (app()->isProduction()) {
+        if (StudioSettings::query()->firstOrFail()->onboardingCompleted()) {
             return;
         }
 
@@ -298,7 +318,7 @@ class DemoCrmSeeder extends Seeder
             'case_id' => $project->id,
             'kind' => 'Portrait',
             'label' => 'After-Wedding-Shooting',
-            'date' => '2027-06-26',
+            'date' => now()->addDays(40)->format('Y-m-d'),
             'sort_order' => 3,
         ]);
 
@@ -419,10 +439,12 @@ class DemoCrmSeeder extends Seeder
         ]);
         $referrerProject->primaryContact()?->update(['phone' => '+49 40 5550104']);
 
-        Gallery::factory()->for($project, 'case')->create([
+        $gallery = Gallery::create([
+            'case_id' => $project->id,
             'title' => 'Verlobungsshooting',
             'expires_at' => now()->addDays(12),
         ]);
+        $gallery->sets()->update(['access' => GallerySet::GUESTS]);
     }
 
     /**

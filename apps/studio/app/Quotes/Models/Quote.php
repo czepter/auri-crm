@@ -229,6 +229,11 @@ class Quote extends Model
         return $this->hasOne(self::class, 'predecessor_id');
     }
 
+    public function acceptances(): HasMany
+    {
+        return $this->hasMany(QuoteAcceptance::class);
+    }
+
     /** The portal contact who accepted this quote — App\Quotes\Actions\AcceptQuote's own write. Null until then. */
     public function acceptedBy(): BelongsTo
     {

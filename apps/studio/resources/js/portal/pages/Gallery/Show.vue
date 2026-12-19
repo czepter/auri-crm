@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { router, useForm, usePage } from '@inertiajs/vue3'
 import GalleryGates from '@/portal/components/GalleryGates.vue'
 import type { VisitOptions } from '@inertiajs/core'
 import GalleryIntro from '@/portal/components/GalleryIntro.vue'
 import GalleryLightbox from '@/portal/components/GalleryLightbox.vue'
+import GallerySlideshow from '@/portal/components/GallerySlideshow.vue'
+import GalleryPrivateSheet from '@/portal/components/GalleryPrivateSheet.vue'
 import PortalBack from '@/portal/components/PortalBack.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
 import PortalImage from '@/portal/components/PortalImage.vue'
 import { dayDate, daysUntil } from '@/portal/lib/dates'
 import { formatEuros } from '@/lib/money'
 import { introPending, introRows, markIntroSeen } from '@/portal/lib/galleryIntro'
-import { ALL, countOf, HIDDEN, selections, visible, withHidden } from '@/portal/lib/gallerySelections'
+import { ALL, countOf, HIDDEN, selections, visible, withHidden, withPrivate } from '@/portal/lib/gallerySelections'
+import { markSheetSeen, setPrivate, sheetPending, toChange } from '@/portal/lib/privateAssets'
 import { shareLink } from '@/portal/lib/share'
 import { longPress, hideOnScroll } from '@/portal/lib/gestures'
 import { GRID_WIDTHS, srcSet } from '@/portal/lib/images'
@@ -39,7 +42,7 @@ import {
 import { albumLabel, albumOver } from '@/portal/lib/galleryAlbum'
 
 type Branding = { displayName: string | null }
-type Asset = { key: string; width: number | null; height: number | null; src: string }
+type Asset = { key: string; width: number | null; height: number | null; src: string; private?: boolean }
 type List = {
   id: string
   listId: string
@@ -63,6 +66,8 @@ const props = defineProps<{
   // Set for the couple only; it is what mounts the portal shell.
   project: { id: string; name: string } | null
   unlocked: boolean
+  // Der Kunde sieht serverseitig, was ein Gast sieht.
+  preview: boolean
   design: GalleryDesign
   coverImage: { key: string | null; focal: { x: number; y: number } | null }
   offers: { downloads: boolean; original: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
@@ -90,7 +95,7 @@ const props = defineProps<{
   // lightbox ever opens. Null for a client, whose hearts are a list.
   favorited: string[] | null
   gates: { viewPassword: string | null; downloadPin: string | null; emailVerification: boolean } | null
-  guests: { views: number; marks: number; comments: number } | null
+  guests: { views: number; marks: number; comments: number; visible: number; total: number } | null
 }>()
 
 const base = computed(() => `/galerien/${props.gallery.id}`)
@@ -112,12 +117,12 @@ let swallowClick = false
 let pressKey: string | null = null
 
 const press = longPress(() => {
-  menu.value = pressKey
+  if (pressKey) startSelecting(pressKey)
   swallowClick = true
 })
 
 function pressStart(event: PointerEvent, key: string) {
-  if (event.pointerType !== 'touch' || !(props.offers.lists && hasNamedLists.value)) return
+  if (event.pointerType !== 'touch' || !props.lists || selecting.value) return
 
   pressKey = key
   press.start(event.clientX, event.clientY)
@@ -135,14 +140,15 @@ function menuClick(event: Event) {
   event.preventDefault()
 }
 
-function openTile(index: number) {
+function tileClick(index: number, key: string) {
   if (swallowClick) {
     swallowClick = false
 
     return
   }
 
-  openAt.value = index
+  if (selecting.value) toggleSelect(key)
+  else openAt.value = index
 }
 
 // Header: on a phone the filter bar leaves on the way down and returns on the way up.
@@ -180,21 +186,35 @@ onBeforeUnmount(() => {
 // The lightbox, by index into `shown`. Null is closed.
 const openAt = ref<number | null>(null)
 
+const slideshow = ref<{ index: number; from: 'grid' | 'single' } | null>(null)
+
 // G-02 (#230): which selection the grid is showing. Filtered here rather
 // than on the read route — the version's asset list is already in these
 // props, so a round trip would buy nothing but a wait.
 const { t } = useI18n()
 const active = ref(ALL)
 
+function privateOf() {
+  return new Set([...(props.assets ?? []), ...props.hiddenAssets].filter((a) => a.private).map((a) => a.key))
+}
+
+const isPrivate = ref(privateOf())
+
+watch(() => [props.assets, props.hiddenAssets], () => (isPrivate.value = privateOf()))
+
 const bar = computed(() =>
-  withHidden(
-    selections(
-      props.lists?.map((l) => ({ listId: l.listId, name: l.name, keys: l.keys })) ?? null,
-      props.favorited,
-      { all: t('gallery.all'), heart: t('gallery.heart') },
+  withPrivate(
+    withHidden(
+      selections(
+        props.lists?.map((l) => ({ listId: l.listId, name: l.name, keys: l.keys })) ?? null,
+        props.favorited,
+        { all: t('gallery.all'), heart: t('gallery.heart') },
+      ),
+      props.offers.hide ? props.hiddenAssets.map((a) => a.key) : [],
+      t('gallery.hidden'),
     ),
-    props.offers.hide ? props.hiddenAssets.map((a) => a.key) : [],
-    t('gallery.hidden'),
+    (props.assets ?? []).filter((a) => isPrivate.value.has(a.key)).map((a) => a.key),
+    t('gallery.privateAction'),
   ),
 )
 
@@ -209,6 +229,30 @@ const shown = computed(() =>
 watch(bar, (entries) => {
   if (!entries.some((s) => s.id === active.value)) active.value = ALL
 })
+
+const slideshowLabel = computed(() =>
+  active.value === ALL ? t('gallery.everything') : (bar.value.find((s) => s.id === active.value)?.label ?? ''),
+)
+
+function endSlideshow(index: number) {
+  const from = slideshow.value?.from
+
+  if (from === 'single') {
+    openAt.value = index
+    slideshow.value = null
+
+    return
+  }
+
+  slideshow.value = null
+
+  nextTick(() => {
+    const tile = [...document.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.dataset.key === shown.value[index]?.key)
+
+    tile?.scrollIntoView({ block: 'center' })
+    tile?.focus()
+  })
+}
 
 const introLines = computed(() => introRows(props.offers))
 const introOpen = ref(false)
@@ -270,6 +314,107 @@ function resetDownload() {
 function openList(key: string) {
   active.value = ALL
   openAt.value = (props.assets ?? []).findIndex((a) => a.key === key)
+}
+
+// ---- Auswahl: mehrere Bilder auf einmal ----
+
+const selecting = ref(false)
+const selected = ref(new Set<string>())
+const chosen = computed(() => [...selected.value])
+const allPrivate = computed(() => chosen.value.length > 0 && chosen.value.every((key) => isPrivate.value.has(key)))
+const sheetOpen = ref(false)
+const listPicker = ref(false)
+const toast = ref<{ text: string; undo: string[] | null } | null>(null)
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+
+function startSelecting(key?: string) {
+  menu.value = null
+  selecting.value = true
+  selected.value = new Set(key ? [key] : [])
+}
+
+function stopSelecting() {
+  selecting.value = false
+  listPicker.value = false
+  selected.value = new Set()
+}
+
+function toggleSelect(key: string) {
+  const next = new Set(selected.value)
+  next.has(key) ? next.delete(key) : next.add(key)
+  selected.value = next
+}
+
+function selectAll() {
+  selected.value = new Set(shown.value.map((a) => a.key))
+}
+
+function showToast(text: string, undo: string[] | null = null) {
+  toast.value = { text, undo }
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => (toast.value = null), 6000)
+}
+
+async function applyPrivate(keys: string[], on: boolean) {
+  const result = await setPrivate(base.value, keys, on)
+
+  if (result === null) return showToast(t('gallery.privateFailed'))
+
+  isPrivate.value = new Set(result.private)
+  stopSelecting()
+  router.reload({ only: ['assets', 'hiddenAssets', 'guests'] })
+
+  if (on && result.changed.length) showToast(t('gallery.privateDone', result.changed.length), result.changed)
+}
+
+function onPrivate() {
+  if (allPrivate.value) return applyPrivate(chosen.value, false)
+  if (sheetPending()) return void (sheetOpen.value = true)
+
+  return applyPrivate(toChange(chosen.value, isPrivate.value, true), true)
+}
+
+function privateFromView(key: string) {
+  if (isPrivate.value.has(key)) return applyPrivate([key], false)
+  if (!sheetPending()) return applyPrivate([key], true)
+
+  selected.value = new Set([key])
+  sheetOpen.value = true
+}
+
+function confirmSheet() {
+  markSheetSeen()
+  sheetOpen.value = false
+  applyPrivate(toChange(chosen.value, isPrivate.value, true), true)
+}
+
+function undoPrivate() {
+  const keys = toast.value?.undo
+  toast.value = null
+
+  if (keys) applyPrivate(keys, false)
+}
+
+// Die Listen-Route kennt nur das einzelne Bild; mehrere gehen nacheinander.
+function toggleAll(list: Pick<List, 'id'>, keys: string[]) {
+  return keys.reduce(
+    (done, key) => done.then(() => new Promise<void>((resolve) => toggle(list, key, { preserveState: true, onFinish: () => resolve() }))),
+    Promise.resolve(),
+  )
+}
+
+async function favoriteSelected() {
+  const hearts = props.lists?.find((l) => l.name === null)?.keys ?? []
+  const allOn = chosen.value.every((key) => hearts.includes(key))
+
+  await toggleAll({ id: 'herz' }, allOn ? chosen.value : chosen.value.filter((key) => !hearts.includes(key)))
+  noteHeart(t(allOn ? 'gallery.favoriteRemoved' : 'gallery.favoriteSaved'))
+  stopSelecting()
+}
+
+async function addSelectedTo(list: List) {
+  await toggleAll(list, chosen.value.filter((key) => !list.keys.includes(key)))
+  stopSelecting()
 }
 
 // ---- the couple's own half ----
@@ -360,6 +505,13 @@ function isHeart(key: string) {
   return props.lists ? props.lists.some((l) => l.keys.includes(key)) : hearts.value.has(key)
 }
 
+// The heart alone, without the named lists: what heart() toggles.
+function isFavourite(key: string) {
+  if (pending.value.has(key)) return pending.value.get(key)!
+
+  return props.lists ? !!props.lists.find((l) => l.id === 'herz')?.keys.includes(key) : hearts.value.has(key)
+}
+
 function setHeart(key: string, on: boolean) {
   const next = new Set(hearts.value)
   on ? next.add(key) : next.delete(key)
@@ -394,7 +546,7 @@ function noteHeart(text: string) {
 }
 
 async function heart(key: string) {
-  const server = isHeart(key)
+  const server = isFavourite(key)
   const want = !server
 
   if (want) {
@@ -454,6 +606,11 @@ const COVER_INPUT = [
        and this element is the theme root that has to paint its own
        background — the portal's <html> is themed "portal" (gallery.css). -->
   <div class="block min-h-screen bg-background text-foreground" :class="project && 'max-[760px]:pb-[calc(56px+env(safe-area-inset-bottom))]'" v-bind="designAttrs(design)">
+    <div v-if="preview" data-tokens class="sticky top-0 z-30 flex items-center justify-between gap-4 bg-foreground px-4 text-small font-semibold text-background">
+      {{ $t('gallery.previewBar') }}
+      <a class="inline-flex min-h-11 items-center text-inherit underline" :href="base">{{ $t('common.close') }}</a>
+    </div>
+
     <header
       :data-gcover="unlocked ? design.cover : 'zentriert'"
       class="relative grid place-items-center overflow-hidden before:absolute before:inset-0 before:z-1 before:content-['']"
@@ -589,6 +746,15 @@ const COVER_INPUT = [
 
         <span v-if="offers.lists && album" data-testid="album-counter" class="text-body font-semibold tabular-nums whitespace-nowrap">{{ albumLabel(album, t) }}</span>
 
+        <Button v-if="lists && shown.length" class="min-h-11 max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="startSelecting()">
+          {{ $t('gallery.select') }}
+        </Button>
+
+        <Button v-if="shown.length" class="min-h-11 max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="slideshow = { index: 0, from: 'grid' }">
+          <svg viewBox="0 0 24 24" class="fill-current"><path d="M8 5v14l11-7z" /></svg>
+          {{ $t('gallery.slideshow') }}
+        </Button>
+
         <Button v-if="offers.share" class="max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="shareGallery">
           {{ shareNote ?? $t('gallery.share') }}
         </Button>
@@ -601,6 +767,11 @@ const COVER_INPUT = [
           {{ $t('gallery.payInvoice') }}
         </Button>
       </div>
+
+      <p v-if="lists && guests && isPrivate.size" class="m-0 mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-4 px-8 pt-4 text-small text-muted-foreground max-[760px]:px-4">
+        {{ $t('gallery.guestsSee', { visible: guests.visible, total: guests.total }) }}
+        <a class="inline-flex min-h-11 items-center font-semibold text-action" :href="`${base}?vorschau=gaeste`">{{ $t('gallery.guestPreview') }}</a>
+      </p>
 
       <!-- Justified rows: basis and grow follow the aspect ratio, so every row
            fills the width at one height. `columns` left ragged holes at the
@@ -618,22 +789,43 @@ const COVER_INPUT = [
           v-for="(asset, index) in shown"
           :key="asset.key"
           :data-loaded="loaded.has(asset.key)"
-          class="group relative block cursor-zoom-in select-none overflow-hidden [-webkit-touch-callout:none] rounded-[10px] bg-muted max-[760px]:rounded-md [&_img]:block [&_img]:size-full [&_img]:object-cover"
-          :class="rows && 'max-[760px]:[aspect-ratio:1!important] max-[760px]:[flex:none!important] max-[760px]:[max-width:none!important]'"
+          :data-key="asset.key"
+          tabindex="0"
+          class="group relative block select-none overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring [-webkit-touch-callout:none] rounded-[10px] bg-muted max-[760px]:rounded-md [&_img]:block [&_img]:size-full [&_img]:object-cover"
+          :class="[selecting ? 'cursor-pointer' : 'cursor-zoom-in', rows && 'max-[760px]:[aspect-ratio:1!important] max-[760px]:[flex:none!important] max-[760px]:[max-width:none!important]']"
           :style="tileStyle(asset)"
-          @click="openTile(index)"
+          :role="selecting ? 'checkbox' : 'button'"
+          :aria-checked="selecting ? selected.has(asset.key) : undefined"
+          :aria-label="$t(selecting ? 'gallery.selectImage' : 'gallery.position', { at: index + 1, of: shown.length })"
+          @click="tileClick(index, asset.key)"
+          @keydown.enter.self.prevent="tileClick(index, asset.key)"
+          @keydown.space.self.prevent="tileClick(index, asset.key)"
           @pointerdown="pressStart($event, asset.key)"
           @pointermove="pressMove"
           @pointerup="press.cancel"
           @pointercancel="press.cancel"
-          @contextmenu="offers.lists && hasNamedLists && $event.preventDefault()"
+          @contextmenu="lists && $event.preventDefault()"
         >
           <span aria-hidden="true" class="pointer-events-none absolute inset-0 animate-pulse bg-foreground/5 transition-opacity duration-300 group-data-[loaded=true]:animate-none group-data-[loaded=true]:opacity-0 motion-reduce:animate-none" />
 
           <!-- The list menu replaces the single heart as soon as a client is
                signed in; a guest never sees it. -->
+          <span v-if="isPrivate.has(asset.key)" aria-hidden="true" class="pointer-events-none absolute inset-0 z-2 bg-background/50" />
+          <span v-if="isPrivate.has(asset.key)" class="absolute top-2 left-2 z-3 grid size-8 place-items-center rounded-full bg-[rgba(12,10,9,.72)] text-white [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.5]">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z" /></svg>
+            <span class="sr-only">{{ $t('gallery.private') }}</span>
+          </span>
+          <span
+            v-if="selecting"
+            aria-hidden="true"
+            class="pointer-events-none absolute top-2 right-2 z-4 grid size-8 place-items-center rounded-full border-2 border-white text-white [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-2"
+            :class="selected.has(asset.key) ? 'bg-action' : 'bg-[rgba(12,10,9,.4)]'"
+          >
+            <svg v-if="selected.has(asset.key)" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" /></svg>
+          </span>
+
           <button
-            v-if="offers.lists && hasNamedLists"
+            v-if="!selecting && offers.lists && hasNamedLists"
             class="absolute top-2.5 right-2.5 z-4 grid size-11 cursor-pointer place-items-center rounded-full border-0 bg-[rgba(12,10,9,.55)] text-white backdrop-blur-[8px] [&_svg]:size-5 [&_svg]:stroke-current [&_svg]:stroke-[1.5]"
             :class="isHeart(asset.key) ? '[&_svg]:fill-current' : '[&_svg]:fill-none'"
             data-list-menu
@@ -646,7 +838,7 @@ const COVER_INPUT = [
           </button>
 
           <button
-            v-else-if="offers.lists"
+            v-else-if="!selecting && offers.lists"
             class="absolute top-2.5 right-2.5 z-4 grid size-11 cursor-pointer place-items-center rounded-full border-0 bg-[rgba(12,10,9,.55)] text-white backdrop-blur-[8px] [&_svg]:size-5 [&_svg]:stroke-current [&_svg]:stroke-[1.5] [&_svg]:transition-transform [&_svg]:duration-150 motion-reduce:[&_svg]:transition-none"
             :class="[isHeart(asset.key) ? '[&_svg]:fill-current' : '[&_svg]:fill-none', bursting === asset.key && '[&_svg]:scale-125']"
             type="button"
@@ -699,10 +891,27 @@ const COVER_INPUT = [
         :title="gallery.title"
         :assets="shown"
         :lists="lists"
-        :album="album"
         :offers="offers"
         :share-url="shareUrl"
         :unhiding="active === HIDDEN"
+        :hearted="isFavourite"
+        :private-keys="lists ? isPrivate : null"
+        :paused="sheetOpen"
+        @favorite="heart"
+        @private="privateFromView"
+        @slideshow="(i) => { openAt = null; slideshow = { index: i, from: 'single' } }"
+      />
+
+      <GallerySlideshow
+        v-if="slideshow"
+        v-model:index="slideshow.index"
+        :assets="shown"
+        :title="gallery.title"
+        :label="slideshowLabel"
+        :favorites="offers.lists"
+        :hearted="isFavourite"
+        @favorite="heart"
+        @end="endSlideshow"
       />
 
       <GalleryIntro v-if="introOpen" :rows="introLines" @done="introDone" />
@@ -806,6 +1015,54 @@ const COVER_INPUT = [
         <span>{{ studioName }}</span>
         <a href="/impressum">{{ $t('portal.footerImpressum') }}</a>
       </footer>
+
+      <header v-if="selecting" data-tokens class="fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-4 border-b border-border bg-[var(--bg)] px-4 py-2">
+        <button class="min-h-11 min-w-11 cursor-pointer border-0 bg-transparent p-0 text-body font-semibold text-foreground" type="button" @click="stopSelecting">{{ $t('common.cancel') }}</button>
+        <span class="text-body font-semibold tabular-nums text-foreground">{{ $t('gallery.selectedCount', chosen.length) }}</span>
+        <button class="min-h-11 min-w-11 cursor-pointer border-0 bg-transparent p-0 text-body font-semibold text-action" type="button" @click="selectAll">{{ $t('gallery.all') }}</button>
+      </header>
+
+      <div v-if="selecting" data-tokens class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-[var(--bg)] pb-[env(safe-area-inset-bottom)]">
+        <div v-if="listPicker" class="flex flex-col border-b border-border px-4 py-2">
+          <button
+            v-for="list in lists?.filter((l) => l.name !== null)"
+            :key="list.id"
+            class="min-h-11 cursor-pointer border-0 bg-transparent p-0 text-left text-body text-foreground"
+            type="button"
+            @click="addSelectedTo(list)"
+          >
+            {{ list.name }}
+          </button>
+        </div>
+
+        <div class="flex items-stretch justify-around px-2 py-2 [&_button]:flex [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:flex-1 [&_button]:cursor-pointer [&_button]:flex-col [&_button]:items-center [&_button]:justify-center [&_button]:gap-1 [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-small [&_button]:font-semibold [&_button]:text-foreground [&_button:disabled]:opacity-40 [&_svg]:size-5 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.5]">
+          <button v-if="offers.lists" type="button" :disabled="!chosen.length" @click="favoriteSelected">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
+            {{ $t('gallery.favorite') }}
+          </button>
+          <button v-if="offers.lists && hasNamedLists" type="button" :disabled="!chosen.length" :aria-expanded="listPicker" @click="listPicker = !listPicker">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9" /></svg>
+            {{ $t('gallery.toList') }}
+          </button>
+          <button type="button" :disabled="!chosen.length" @click="onPrivate">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z" /></svg>
+            {{ allPrivate ? $t('gallery.makeVisible') : $t('gallery.privateAction') }}
+          </button>
+        </div>
+      </div>
+
+      <GalleryPrivateSheet v-if="sheetOpen" :count="toChange(chosen, isPrivate, true).length" @confirm="confirmSheet" @cancel="sheetOpen = false" />
+
+      <!-- Die Live-Region steht vor ihrem Text; erst dann sagt ein Screenreader ihn an. -->
+      <div role="status" aria-live="polite" data-tokens>
+        <p
+          v-if="toast"
+          class="fixed bottom-24 left-1/2 z-60 m-0 flex -translate-x-1/2 items-center gap-4 rounded-full bg-[rgba(12,10,9,.9)] py-2 pr-2 pl-4 text-small font-semibold whitespace-nowrap text-white"
+        >
+          {{ toast.text }}
+          <button v-if="toast.undo" class="min-h-11 min-w-11 cursor-pointer rounded-full border-0 bg-transparent px-4 text-small font-semibold text-action" type="button" @click="undoPrivate">{{ $t('common.undo') }}</button>
+        </p>
+      </div>
 
       <p
         v-if="heartNote"

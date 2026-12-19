@@ -341,6 +341,7 @@ class ContactController extends Controller
             'portalLogins' => LiveUpdate::live($this->portalLogins($contact)),
             'portalAccessRevokedAt' => LiveUpdate::live($contact->portal_access_revoked_at?->toIso8601String()),
             'canRevokePortalAccess' => LiveUpdate::live($user?->can('revokePortalAccess', $contact) ?? false),
+            'usableDeepLinks' => LiveUpdate::live($contact->deepLinks()->whereNull('revoked_at')->where('expires_at', '>', now())->count()),
             'canSendPortalAccess' => LiveUpdate::live(filled($contact->email) && ($user?->can('sendPortalAccess', $contact) ?? false)),
             'dsgvoErasedAt' => LiveUpdate::live($contact->dsgvo_erased_at?->toIso8601String()),
             'canManageDsgvo' => LiveUpdate::live($user?->can('eraseDsgvoData', $contact) ?? false),
@@ -586,6 +587,22 @@ class ContactController extends Controller
         AuditLogger::record(
             event: 'contact.portal_access_revoked',
             actor: auth('staff')->user(),
+            subject: $contact->public_id,
+        );
+
+        return back();
+    }
+
+    public function revokeDeepLinks(Contact $contact): RedirectResponse
+    {
+        $this->authorize('revokePortalAccess', $contact);
+
+        $revoked = $contact->deepLinks()->whereNull('revoked_at')->update(['revoked_at' => now()]);
+
+        AuditLogger::record(
+            event: 'portal.deep_links_revoked',
+            actor: auth('staff')->user(),
+            context: ['count' => $revoked],
             subject: $contact->public_id,
         );
 

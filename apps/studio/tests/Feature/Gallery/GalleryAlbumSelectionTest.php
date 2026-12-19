@@ -55,7 +55,7 @@ it('counts the album from the server on every view, over the limit included', fu
 
     $props = props("/galerien/{$gallery->public_id}");
     expect($props['album']['count'])->toBe(3)
-        ->and(collect($props['lists'])->firstWhere('id', 'album')['keys'])->toHaveCount(3);
+        ->and(collect($props['lists'])->firstWhere('id', 'album'))->keys->toHaveCount(3)->limit->toBe(2);
 });
 
 it('shows only the count when the gallery has no package value', function () {
