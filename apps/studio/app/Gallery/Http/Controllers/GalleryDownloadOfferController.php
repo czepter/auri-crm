@@ -90,7 +90,7 @@ class GalleryDownloadOfferController extends Controller
 
         // Das Titelbild hinter der Seite. Eine gesperrte Galerie zeigt
         // auch auf der Galerieseite kein Bild.
-        $coverKey = $gallery->view_mode === 'locked' ? null : $gallery->homeCoverKey($version);
+        $coverKey = $gallery->view_mode === 'locked' ? null : ($version->coverKeyFor(false) ?? $keys->first());
 
         $parts = $build->parts()->orderBy('part_number')->get();
 

@@ -111,6 +111,7 @@ describe('portal', function () {
 
     it('hints a guest at the sign-in when part of the gallery sits behind it', function () {
         $gallery = audienceGallery();
+        $gallery->currentVersion->update(['cover_key' => PRIVATE_KEY]);
 
         $response = test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page
             ->has('assets', 1)

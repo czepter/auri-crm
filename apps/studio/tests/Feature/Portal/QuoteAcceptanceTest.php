@@ -98,7 +98,7 @@ it('accepts a sent, still-valid quote, recording accepted_at, accepted_ip and th
 
     $this->actingAs($contact, 'portal')
         ->from("/projekte/{$project->public_id}/angebot")
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertRedirect();
 
     $quote->refresh();
@@ -121,12 +121,12 @@ it('requires the AGB ticked once the studio attaches them', function () {
     $project->attachContact($contact, CaseContactRole::Primary);
 
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertSessionHasErrors(['terms' => 'Bitte die AGB akzeptieren.']);
     expect($quote->fresh()->status)->toBe(QuoteStatus::Sent);
 
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['terms' => true])
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['terms' => true, 'signature' => 'Anna Beispiel'])
         ->assertSessionHasNoErrors();
     expect($quote->fresh()->status)->toBe(QuoteStatus::Accepted);
 });
@@ -139,7 +139,7 @@ it('leaves the AGB tick out while they are not attached', function () {
     $project->attachContact($contact, CaseContactRole::Primary);
 
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertSessionHasNoErrors();
     expect($quote->fresh()->status)->toBe(QuoteStatus::Accepted);
 });
@@ -150,10 +150,10 @@ it('is idempotent: a double submit accepts once', function () {
     $contact = Contact::factory()->create();
     $project->attachContact($contact, CaseContactRole::Primary);
 
-    $this->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/angebot/annehmen")->assertRedirect();
+    $this->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])->assertRedirect();
     $firstAcceptedAt = $quote->fresh()->accepted_at;
 
-    $this->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/angebot/annehmen")->assertRedirect();
+    $this->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])->assertRedirect();
 
     expect($quote->fresh()->accepted_at->eq($firstAcceptedAt))->toBeTrue()
         ->and(AuditLog::where('event', 'quote.accepted')->count())->toBe(1);
@@ -182,7 +182,7 @@ it('rejects acceptance of a quote superseded after it was rendered, even though 
 
     // The same tab submits against the quote it already rendered.
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertSessionHasErrors(['quote' => 'Dieses Angebot wurde bereits durch eine neuere Version ersetzt.']);
 
     expect($quote->fresh()->status)->toBe(QuoteStatus::Superseded)
@@ -204,7 +204,7 @@ it('rejects acceptance of a quote that expired after it was rendered, even thoug
     $this->travelTo(now()->addDays(3));
 
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertSessionHasErrors(['quote' => 'Dieses Angebot ist nicht mehr gültig.']);
 
     expect($quote->fresh()->status)->toBe(QuoteStatus::Sent)
@@ -240,7 +240,7 @@ it('404s an accept attempt for a contact not on the project', function () {
     $contact = Contact::factory()->create();
 
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertNotFound();
 
     expect($quote->fresh()->status)->toBe(QuoteStatus::Sent);
@@ -253,7 +253,7 @@ it('404s an accept attempt for a project the studio has not made portal_visible'
     $project->attachContact($contact, CaseContactRole::Primary);
 
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertNotFound();
 
     expect($quote->fresh()->status)->toBe(QuoteStatus::Sent);
@@ -265,7 +265,7 @@ it('404s an accept attempt when the project has no sent quote at all', function 
     $project->attachContact($contact, CaseContactRole::Primary);
 
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertNotFound();
 });
 
@@ -300,7 +300,7 @@ it('accepts a sent quote on a booked project without booking it again', function
     $project->attachContact($contact, CaseContactRole::Primary);
 
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertRedirect();
 
     expect($quote->fresh()->status)->toBe(QuoteStatus::Accepted)

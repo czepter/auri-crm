@@ -37,6 +37,7 @@ const props = defineProps<{
   recipientName: string | null
   views: App.Documents.Data.DocumentViewData[]
   timeline: App.Documents.Data.TimelineEntryData[]
+  acceptances: App.Quotes.Data.QuoteAcceptanceData[]
   vatSettings: VatSettings
   canManageImport?: boolean
 }>()
@@ -50,6 +51,10 @@ const workspace = ref<InstanceType<typeof QuoteWorkspace>>()
 const stand = computed(() => quoteStand(quote.value, t))
 
 const gross = computed(() => grossTotal(quote.value))
+
+function when(iso: string) {
+  return new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
 </script>
 
 <template>
@@ -154,6 +159,20 @@ const gross = computed(() => grossTotal(quote.value))
                     <summary class="cursor-pointer text-small text-ink-2">{{ $t('documentViews.title') }}</summary>
                     <DocumentViews :views="views" />
                   </details>
+                  <section v-else-if="entry.id === 'accepted' && acceptances.length" class="mt-2">
+                    <h3 class="m-0 text-small font-semibold">{{ $t('quotes.acceptance') }}</h3>
+                    <ul class="m-0 mt-2 flex list-none flex-col gap-2 p-0 text-small">
+                      <li v-for="acceptance in acceptances" :key="acceptance.at" class="border-b border-border pb-2 last:border-b-0">
+                        <div>
+                          <span class="font-semibold">{{ when(acceptance.at) }}</span>
+                          <span v-if="acceptance.signature"> · {{ acceptance.signature }}</span>
+                        </div>
+                        <div class="text-ink-2">{{ $t('quotes.acceptanceVersion', { revision: acceptance.revision, number: acceptance.number }) }} · {{ $t(`quotes.acceptanceVia.${acceptance.via}`) }}</div>
+                        <div v-if="acceptance.ip" class="text-ink-2">{{ acceptance.ip }}</div>
+                        <div v-if="acceptance.userAgent" class="break-all text-ink-2">{{ acceptance.userAgent }}</div>
+                      </li>
+                    </ul>
+                  </section>
                 </template>
               </DocumentTimeline>
             </template>

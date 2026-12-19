@@ -24,6 +24,7 @@ interface AssetRow {
   filename: string
   src: string
   isCover: boolean
+  private?: boolean
 }
 
 interface SetRow {
@@ -404,6 +405,10 @@ onUnmounted(() => {
                 alt=""
                 loading="lazy"
               />
+              <span v-if="asset.private" class="absolute top-2 left-2 grid size-8 place-items-center rounded-full bg-[rgba(25,25,25,0.7)] text-paper [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.5]">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z" /></svg>
+                <span class="sr-only">{{ $t('galleryRecord.private') }}</span>
+              </span>
               <span
                 v-if="asset.isCover || activeSetId === null"
                 class="absolute inset-x-0 bottom-0 block truncate rounded-b-md bg-[rgba(25,25,25,0.7)] p-2 text-small  text-paper"

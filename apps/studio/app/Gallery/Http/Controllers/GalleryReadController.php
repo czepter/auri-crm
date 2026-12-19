@@ -113,7 +113,7 @@ class GalleryReadController extends Controller
                 'title' => $version->title,
                 'draft' => false,
                 'design' => GalleryDesign::resolve($version->design),
-                'cover' => $gallery->coverFor($gallery->homeCoverKey($version)),
+                'cover' => $gallery->coverFor($version->coverKeyFor(false)),
                 'image_pass' => $gallery->requiresViewPassword() ? $viewPass->issueForImages($gallery) : null,
                 ...$this->audience($gallery),
                 'version' => [

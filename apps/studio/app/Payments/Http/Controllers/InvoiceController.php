@@ -7,8 +7,10 @@ use App\Catalog\Data\PackageData;
 use App\Catalog\Models\CatalogItem;
 use App\Catalog\Models\Package;
 use App\Crm\Actions\CreateContact;
+use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Data\CaseSuggestionData;
 use App\Crm\Data\ContactSuggestionData;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
@@ -53,6 +55,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
+use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -581,7 +584,7 @@ class InvoiceController extends Controller
      * mail goes. `sent_at` records the first one and is not moved by a
      * second — it answers when the client was told, not how often.
      */
-    public function send(Request $request, Invoice $invoice, NotificationService $notifications): RedirectResponse
+    public function send(Request $request, Invoice $invoice, NotificationService $notifications, IssueClientDeepLink $issueLink): RedirectResponse
     {
         self::authorizeProject($invoice->case);
         abort_if($invoice->isImported(), 404);
@@ -596,12 +599,22 @@ class InvoiceController extends Controller
         }
 
         foreach ($this->recipients($invoice) as $contact) {
-            $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null));
+            $link = $invoice->case === null ? null : $issueLink($contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id);
+
+            $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null, $link));
         }
 
         if ($invoice->sent_at === null) {
             $invoice->update(['sent_at' => now()]);
         }
+
+        AuditLogger::record(
+            event: 'payments.invoice.sent',
+            actor: $request->user('staff'),
+            context: ['number' => $invoice->number],
+            subject: $invoice->public_id,
+            projectId: $invoice->case_id,
+        );
 
         return redirect('/rechnungen');
     }

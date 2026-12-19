@@ -6,15 +6,19 @@ use App\Crm\Actions\AdvanceLeadStage;
 use App\Crm\Actions\NotifyStudio;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Models\Contact;
+use App\Notifications\NotificationService;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteAcceptance;
 use App\Quotes\Models\QuoteItem;
+use App\Quotes\Notifications\QuoteAcceptanceConfirmation;
 use App\Quotes\Notifications\Studio\QuoteAccepted;
 use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
 use App\Support\AuditLogger;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -42,12 +46,15 @@ class AcceptQuote
     public function __construct(
         private readonly NotifyStudio $notifyStudio,
         private readonly AdvanceLeadStage $leads,
+        private readonly NotificationService $notifications,
     ) {}
 
     /**
      * @param  list<string>  $selectedItemIds  public_ids of the blocks the client switched on
      * @param  ?string  $ip  null when staff record a yes given by mail or phone
      * @param  ?CarbonInterface  $at  when the yes was given, for one entered after the fact
+     * @param  ?string  $signature  the name the client typed; null for a yes recorded by staff or the API
+     * @param  string  $via  deep_link | sign_in | share_link | staff | api
      */
     public function __invoke(
         Quote $quote,
@@ -56,6 +63,9 @@ class AcceptQuote
         ?int $hours = null,
         array $selectedItemIds = [],
         ?CarbonInterface $at = null,
+        ?string $signature = null,
+        ?string $userAgent = null,
+        string $via = 'staff',
     ): Quote {
         abort_if($quote->isImported(), 404);
 
@@ -77,13 +87,27 @@ class AcceptQuote
             ? $this->configuration($quote, $hours, $selectedItemIds)
             : [];
 
-        DB::transaction(function () use ($quote, $contact, $ip, $configuration, $at) {
+        DB::transaction(function () use ($quote, $contact, $ip, $configuration, $at, $signature, $userAgent, $via) {
+            $acceptedAt = $at ?? now();
+
             $quote->update([
                 'status' => QuoteStatus::Accepted,
-                'accepted_at' => $at ?? now(),
+                'accepted_at' => $acceptedAt,
                 'accepted_ip' => $ip,
                 'accepted_by_contact_id' => $contact->id,
                 ...$configuration['quote'] ?? [],
+            ]);
+
+            QuoteAcceptance::create([
+                'quote_id' => $quote->id,
+                'contact_id' => $contact->id,
+                'accepted_at' => $acceptedAt,
+                'ip' => $ip,
+                'user_agent' => $userAgent === null ? null : Str::limit($userAgent, 512, ''),
+                'signature_name' => $signature,
+                'quote_number' => (string) $quote->number,
+                'revision' => $this->revision($quote),
+                'via' => $via,
             ]);
 
             // Written after the quote, inside the same transaction: what the
@@ -113,7 +137,24 @@ class AcceptQuote
         // request announces the acceptance once.
         ($this->notifyStudio)(new QuoteAccepted($accepted));
 
+        // Only a yes the client typed themselves: staff and the API record
+        // one the client gave elsewhere, and writing back would be noise.
+        if (in_array($via, ['deep_link', 'sign_in', 'share_link'], true) && filled($contact->email)) {
+            $this->notifications->send($contact, new QuoteAcceptanceConfirmation($accepted));
+        }
+
         return $accepted;
+    }
+
+    private function revision(Quote $quote): int
+    {
+        $revision = 1;
+
+        for ($previous = $quote->predecessor; $previous !== null; $previous = $previous->predecessor) {
+            $revision++;
+        }
+
+        return $revision;
     }
 
     /**

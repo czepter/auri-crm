@@ -15,6 +15,7 @@ use App\Media\Services\MultipartZipUploader;
 use App\Media\Support\ZipBuildMember;
 use App\Media\Support\ZipVolumePlanner;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -51,11 +52,11 @@ class BuildGalleryZip
 
     public function __construct(private readonly MultipartUploadGateway $gateway) {}
 
-    public function __invoke(ZipBuild $zipBuild, int $splitThresholdBytes = self::SPLIT_THRESHOLD_BYTES): void
+    public function __invoke(ZipBuild $zipBuild, int $splitThresholdBytes = self::SPLIT_THRESHOLD_BYTES, ?string $attempt = null): void
     {
-        if ($zipBuild->status !== ZipBuildStatus::Building) {
-            // Already concluded (Ready) or already being (re)built by
-            // another attempt — never redo finished or in-flight work.
+        // Already concluded (Ready), made Stale, or already being (re)built by
+        // another attempt — never redo finished or in-flight work.
+        if (! $this->whileCurrent($zipBuild, $attempt, fn () => null)) {
             return;
         }
 
@@ -72,10 +73,18 @@ class BuildGalleryZip
 
         try {
             foreach ($volumes as $index => $volumeMembers) {
-                $this->buildVolume($zipBuild, $disk, $volumeMembers, $index + 1);
+                if (! $this->buildVolume($zipBuild, $disk, $volumeMembers, $index + 1, $attempt)) {
+                    return;
+                }
             }
 
-            $zipBuild->update(['status' => ZipBuildStatus::Ready, 'error' => null]);
+            $ready = $this->whileCurrent($zipBuild, $attempt, fn (ZipBuild $row) => $row->update(['status' => ZipBuildStatus::Ready, 'error' => null]));
+
+            if (! $ready) {
+                return;
+            }
+
+            $zipBuild->refresh();
 
             // Hier wird die Tatsache wahr, also geht hier die Nachricht raus.
             // Ein Bau über 14 GB dauert Minuten — niemand sitzt so lange vor
@@ -88,10 +97,10 @@ class BuildGalleryZip
             // quarantine/). Add one if abandoned ZIP builds prove to
             // accumulate; a Failed row is never served, so this is a storage
             // leak, not a correctness problem.
-            $zipBuild->update([
+            $this->whileCurrent($zipBuild, $attempt, fn (ZipBuild $row) => $row->update([
                 'status' => ZipBuildStatus::Failed,
                 'error' => Str::limit($e->getMessage(), 2000, ''),
-            ]);
+            ]));
 
             throw $e;
         }
@@ -100,17 +109,40 @@ class BuildGalleryZip
     /**
      * @param  list<ZipBuildMember>  $members
      */
-    private function buildVolume(ZipBuild $zipBuild, FilesystemAdapter $disk, array $members, int $partNumber): void
+    private function buildVolume(ZipBuild $zipBuild, FilesystemAdapter $disk, array $members, int $partNumber, ?string $attempt): bool
     {
-        $key = $this->partKey($zipBuild, $partNumber);
+        $key = $this->partKey($zipBuild, $partNumber, $attempt);
         $bytes = $this->stream($key, fn (ZipStream $zip) => $this->addMembers($zip, $disk, $members));
 
-        ZipBuildPart::create([
+        return $this->whileCurrent($zipBuild, $attempt, fn () => ZipBuildPart::create([
             'zip_build_id' => $zipBuild->id,
             'part_number' => $partNumber,
             'key' => $key,
             'byte_size' => $bytes,
-        ]);
+        ]));
+    }
+
+    /**
+     * Runs $write only while the row is still Building on this attempt, under
+     * a row lock. SetAssetsPrivate makes a running build Stale, and its
+     * archive must not turn Ready afterwards. A job queued before attempts
+     * existed ($attempt null) only checks the status.
+     *
+     * @param  callable(ZipBuild): mixed  $write
+     */
+    private function whileCurrent(ZipBuild $zipBuild, ?string $attempt, callable $write): bool
+    {
+        return DB::transaction(function () use ($zipBuild, $attempt, $write) {
+            $row = ZipBuild::query()->lockForUpdate()->find($zipBuild->id);
+
+            if ($row === null || $row->status !== ZipBuildStatus::Building || ($attempt !== null && $row->attempt !== $attempt)) {
+                return false;
+            }
+
+            $write($row);
+
+            return true;
+        });
     }
 
     /**
@@ -242,10 +274,11 @@ class BuildGalleryZip
     }
 
     /** Partitioned by project and gallery, per G-01a's reserved layout — everything a gallery owns sits under one prefix. */
-    private function partKey(ZipBuild $zipBuild, int $partNumber): string
+    private function partKey(ZipBuild $zipBuild, int $partNumber, ?string $attempt): string
     {
         $gallery = $zipBuild->galleryVersion->gallery;
+        $attempt = $attempt === null ? '' : "{$attempt}/";
 
-        return "galleries/{$zipBuild->tenant_id}/{$gallery->public_id}/zips/{$zipBuild->public_id}/part-{$partNumber}.zip";
+        return "galleries/{$zipBuild->tenant_id}/{$gallery->public_id}/zips/{$zipBuild->public_id}/{$attempt}part-{$partNumber}.zip";
     }
 }

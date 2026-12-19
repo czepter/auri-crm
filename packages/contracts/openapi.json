@@ -4315,12 +4315,7 @@
                                                         "null"
                                                     ],
                                                     "properties": {
-                                                        "key": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
+                                                        "key": {},
                                                         "focal": {
                                                             "type": [
                                                                 "object",

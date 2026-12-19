@@ -10,6 +10,7 @@ use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GallerySet;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Models\GalleryView;
+use App\Gallery\Models\PrivateAsset;
 use App\Gallery\Support\GalleryAccessSession;
 use App\Gallery\Support\GalleryDesign;
 use App\Gallery\Support\GalleryDownloadGate;
@@ -65,8 +66,14 @@ class GalleryPasswordController extends Controller
             $this->countView($request, $gallery);
         }
 
-        $isClient = $this->visitor->isClient($gallery);
+        // "So sehen es Gäste": der Kunde sieht serverseitig, was ein Gast sieht.
+        $preview = $this->visitor->isClient($gallery) && $request->query('vorschau') === 'gaeste';
+        $isClient = $this->visitor->isClient($gallery) && ! $preview;
         $contact = $isClient ? $this->visitor->client($gallery) : null;
+        $privateKeys = $isClient && $version !== null
+            ? PrivateAsset::query()->where('gallery_id', $gallery->id)->pluck('asset_key')
+            : collect();
+        $guestKeys = $isClient && $version !== null ? collect($version->assetsFor(false))->pluck('key') : null;
 
         $hiddenKeys = $contact === null || $version === null ? collect() : AssetHide::query()
             ->where('gallery_id', $gallery->id)
@@ -96,8 +103,9 @@ class GalleryPasswordController extends Controller
             // only; a guest on a forwarded link has no booking to go back to.
             'project' => $isClient ? ['id' => $gallery->case->public_id, 'name' => $gallery->case->name] : null,
             'unlocked' => $unlocked,
+            'preview' => $preview,
             'design' => GalleryDesign::resolve($version?->design ?? $gallery->design),
-            'coverImage' => $gallery->coverFor($version === null || $isClient ? $version?->cover_key : $gallery->homeCoverKey($version)),
+            'coverImage' => $gallery->coverFor($version?->coverKeyFor($isClient)),
             // A button for something the gallery does not offer is a 403 with
             // extra steps — the routes already refuse it (gallery.feature:),
             // this is so the screen never draws it.
@@ -130,8 +138,8 @@ class GalleryPasswordController extends Controller
             // yet — an unlocked gate over an empty gallery is a real state,
             // not an error, so the screen says so rather than 404ing a link
             // the studio has already sent out.
-            'assets' => $version === null ? null : $this->assets($version, $visible->reject(fn ($asset) => $hiddenKeys->contains($asset['key']))),
-            'hiddenAssets' => $version === null ? [] : $this->assets($version, $visible->filter(fn ($asset) => $hiddenKeys->contains($asset['key']))),
+            'assets' => $version === null ? null : $this->assets($version, $visible->reject(fn ($asset) => $hiddenKeys->contains($asset['key'])), $privateKeys),
+            'hiddenAssets' => $version === null ? [] : $this->assets($version, $visible->filter(fn ($asset) => $hiddenKeys->contains($asset['key'])), $privateKeys),
             // P-06 (#225): on the tile, a list menu replaces the single
             // heart as soon as a client is signed in. A guest keeps the
             // heart — which is the same thing, a list without a name.
@@ -142,6 +150,7 @@ class GalleryPasswordController extends Controller
             'favorited' => $isClient || $version === null ? null : AssetFavorite::query()
                 ->where('gallery_version_id', $version->id)
                 ->where('guest_identifier', $this->visitor->guestId())
+                ->whereIn('asset_key', array_column($version->assetsFor(false), 'key'))
                 ->pluck('asset_key')
                 ->all(),
             // Everything below belongs to the couple alone. Absent for a
@@ -155,8 +164,10 @@ class GalleryPasswordController extends Controller
             ] : null,
             'guests' => $isClient && $version !== null ? [
                 'views' => (int) $gallery->view_count,
-                'marks' => AssetFavorite::query()->where('gallery_version_id', $version->id)->count(),
-                'comments' => AssetComment::query()->where('gallery_version_id', $version->id)->count(),
+                'visible' => $guestKeys->count(),
+                'total' => count($version->assetsFor(true)),
+                'marks' => AssetFavorite::query()->where('gallery_version_id', $version->id)->whereIn('asset_key', $guestKeys)->count(),
+                'comments' => AssetComment::query()->where('gallery_version_id', $version->id)->whereIn('asset_key', $guestKeys)->count(),
             ] : null,
         ]);
     }
@@ -288,11 +299,12 @@ class GalleryPasswordController extends Controller
      * this page lives in this session, and an <img> on another host would not
      * carry it.
      */
-    private function assets(GalleryVersion $version, Collection $assets): array
+    private function assets(GalleryVersion $version, Collection $assets, Collection $private): array
     {
         return $assets
             ->map(fn (array $asset) => [
                 'key' => $asset['key'],
+                'private' => $private->contains($asset['key']),
                 'width' => $asset['width'] ?? null,
                 'height' => $asset['height'] ?? null,
                 'src' => "/galerie-bilder/{$version->public_id}/{$asset['key']}",

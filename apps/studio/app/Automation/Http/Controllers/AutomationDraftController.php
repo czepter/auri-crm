@@ -12,6 +12,7 @@ use App\Http\Controllers\Controller;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\MailPreview;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Notifications\PaymentReminder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -59,11 +60,12 @@ class AutomationDraftController extends Controller
 
         abort_if($claimed === 0, 404);
 
-        $invoice = $automationRun->anchorable instanceof PaymentInstallment ? $automationRun->anchorable->invoice : null;
+        $installment = $automationRun->anchorable instanceof PaymentInstallment ? $automationRun->anchorable : null;
 
         try {
             foreach ($automationRun->contacts() as $contact) {
-                $notifications->send($contact, new AutomationReminder($validated['subject'], $validated['message'], $invoice));
+                $mailBody = $installment === null ? null : (new PaymentReminder($installment))->withInvoiceLink($validated['message'], $contact);
+                $notifications->send($contact, new AutomationReminder($validated['subject'], $validated['message'], $installment?->invoice, $mailBody));
             }
         } catch (Throwable $e) {
             $automationRun->update(['status' => AutomationRunStatus::Failed, 'error' => $e->getMessage()]);

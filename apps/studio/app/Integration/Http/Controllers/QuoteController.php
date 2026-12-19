@@ -140,6 +140,7 @@ class QuoteController extends Controller
             $validated['hours'] ?? null,
             $validated['items'] ?? [],
             at: $this->date($validated['accepted_at'] ?? null),
+            via: 'api',
         );
 
         return $this->answer($quote);

@@ -4,6 +4,7 @@ namespace App\Gallery\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Concerns\WritesComposedMail;
+use App\Crm\Data\IssuedDeepLink;
 use App\Gallery\Models\Gallery;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -23,6 +24,7 @@ class GalleryPublished extends Notification
         private readonly string $subject,
         private readonly ?string $body,
         private readonly ?string $password = null,
+        private readonly ?IssuedDeepLink $link = null,
     ) {}
 
     /** @return list<string> */
@@ -41,7 +43,11 @@ class GalleryPublished extends Notification
 
         // AURIC-122: the couple's own gallery in the portal, signed in, rather
         // than the guest address they hand out.
-        $message->action('Bilder ansehen', $this->gallery->signinUrl());
+        if ($this->link !== null) {
+            $message->action('Bilder ansehen', $this->link->url)->line($this->link->validityLine());
+        } else {
+            $message->action('Bilder ansehen', $this->gallery->signinUrl());
+        }
 
         return $this->appendStudioMailIdentity($this->appendUnsubscribe($message, $notifiable));
     }

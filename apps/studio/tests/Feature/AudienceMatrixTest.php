@@ -150,6 +150,10 @@ const PUBLIC_ROUTES = [
     // of a dead link, answered identically whatever the token.
     'portal' => [
         'anmelden', '{fallbackPlaceholder}', 'zugang/{token}', 'zugang/{token}/neu', 'branding/logo', 'branding/kontakt', 'impressum', 'rechtstexte/{text}', 'abmelden/{contact}',
+        // link/* is the mail button's way in (AURIC-131): the token rides in the
+        // URL fragment and is the whole credential, spent into a session by the
+        // POST — same reason zugang/{token} carries no audience.
+        'link', 'link/abgelaufen', 'link/neu',
         // The quote share link — reusable, unlike zugang/{token} above, but
         // the same shape otherwise: share_token in the path is the whole
         // credential, checked by QuoteShareController's own lookup rather
@@ -184,7 +188,7 @@ const PUBLIC_ROUTES = [
         // behind `gallery.gate:view` — which does not read as `audience:` to
         // this test any more than the routes below do.
         'galerien/{gallery}/beteiligung', 'galerien/{gallery}/favorit',
-        'galerien/{gallery}/kommentar', 'galerien/{gallery}/ausblenden',
+        'galerien/{gallery}/kommentar', 'galerien/{gallery}/ausblenden', 'galerien/{gallery}/privat',
         // P-08 (#227): the image bytes, bound on the version and gated by
         // its parent gallery's own `gallery.gate:view` — same story as the
         // routes below, and the reason they moved off the api surface at

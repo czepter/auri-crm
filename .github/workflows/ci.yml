@@ -51,6 +51,13 @@ jobs:
           esac
           echo "OK: $HEAD -> $BASE"
 
+  preview-compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the preview Compose file against Coolify's parser rules
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo php:8.5-cli php docker/app/check-coolify-compose.php docker-compose.coolify.preview.yml
+
   changes:
     runs-on: ubuntu-latest
     outputs:

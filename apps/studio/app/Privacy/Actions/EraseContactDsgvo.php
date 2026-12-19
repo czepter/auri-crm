@@ -5,6 +5,7 @@ namespace App\Privacy\Actions;
 use App\Automation\Models\AutomationRun;
 use App\Catalog\Models\ServiceSuggestion;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\FormInstanceFile;
@@ -31,6 +32,7 @@ use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteAcceptance;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -94,6 +96,9 @@ class EraseContactDsgvo
             AssetFavorite::where('contact_id', $contact->id)->delete();
             GalleryView::where('contact_id', $contact->id)->delete();
             ClientAccess::where('contact_id', $contact->id)->delete();
+            ClientDeepLink::where('contact_id', $contact->id)->delete();
+            // Time, version and way stay as evidence of the contract; only what identifies the person goes.
+            QuoteAcceptance::where('contact_id', $contact->id)->update(['ip' => null, 'user_agent' => null, 'signature_name' => null]);
 
             // Der Satz, den jemand über diese Person geschrieben hat, ist
             // personenbezogen wie jede Notiz zu ihr.

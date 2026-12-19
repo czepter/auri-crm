@@ -17,7 +17,7 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: [] }>()
 
 const NONE = 'none'
-const OCCASIONS = ['quote_sent', 'quote_follow_up', 'invoice_sent', 'payment_reminder', 'credit_note_sent'] as const
+const OCCASIONS = ['quote_sent', 'quote_follow_up', 'invoice_sent', 'payment_reminder', 'credit_note_sent', 'quote_accepted'] as const
 
 const form = useForm({
   mail_reply_to: props.settings.mailReplyTo ?? '',
