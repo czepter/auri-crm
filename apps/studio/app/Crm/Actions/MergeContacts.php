@@ -22,6 +22,7 @@ class MergeContacts
         'quotes.recipient_contact_id',
         'messages.contact_id',
         'asset_favorites.contact_id',
+        'private_assets.contact_id',
         'form_answers.contact_id',
         'asset_comments.contact_id',
         'inbound_messages.contact_id',
