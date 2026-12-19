@@ -5,6 +5,7 @@ namespace App\Portal\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Portal\Actions\ConsumeClientAccess;
 use App\Portal\Actions\RequestClientAccess;
+use App\Portal\Support\ReturnTo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -13,9 +14,14 @@ use Inertia\Response;
 
 class MagicLinkController extends Controller
 {
-    public function create(): Response
+    public function create(Request $request): Response
     {
-        return Inertia::render('Login');
+        return Inertia::render('Login', [
+            'returnTo' => ReturnTo::sanitize($request->query(ReturnTo::PARAM)),
+            // AURIC-122: set for one request after a dead link, so the page
+            // offers a new one instead of asking for the address.
+            'renewToken' => $request->session()->get('renew_token'),
+        ]);
     }
 
     /**
@@ -30,17 +36,28 @@ class MagicLinkController extends Controller
             'email' => ['required', 'email', 'max:255'],
         ]);
 
-        $issue($validated['email'], $request->ip());
+        $issue($validated['email'], $request->ip(), ReturnTo::sanitize($request->input(ReturnTo::PARAM)));
 
         return back()->with('status', __('portal.link_sent'));
+    }
+
+    /** Same uniform answer as store(): whether the dead token was ever real is not this response's to say. */
+    public function renew(Request $request, string $token, RequestClientAccess $issue): RedirectResponse
+    {
+        $returnTo = ReturnTo::sanitize($request->input(ReturnTo::PARAM));
+
+        $issue->renew($token, $request->ip(), $returnTo);
+
+        return redirect('/anmelden'.ReturnTo::query($returnTo))->with('status', __('portal.link_renewed'));
     }
 
     public function consume(Request $request, string $token, ConsumeClientAccess $consume): RedirectResponse
     {
         $access = $consume($token, $request->ip());
+        $returnTo = ReturnTo::sanitize($request->query(ReturnTo::PARAM));
 
         if ($access === null) {
-            return redirect('/anmelden')->with('status', __('portal.link_dead'));
+            return redirect('/anmelden'.ReturnTo::query($returnTo))->with('renew_token', $token);
         }
 
         // Whatever session this browser was holding is not this link's. Kept
@@ -66,7 +83,7 @@ class MagicLinkController extends Controller
             $request->session()->put('portal_preview', true);
         }
 
-        return redirect('/');
+        return redirect($returnTo ?? '/');
     }
 
     /** P-09 (#228): ends a preview, touching none of the client's own sessions. */

@@ -51,7 +51,7 @@ it('ends a live portal session on the very next request, without a re-login', fu
     revokeFromAdmin($contact);
 
     // The same "already open" session gets nothing on its next click.
-    $this->get("/projekte/{$project->public_id}")->assertRedirect('/anmelden');
+    $this->get("/projekte/{$project->public_id}")->assertRedirect('/anmelden?ziel='.rawurlencode("/projekte/{$project->public_id}"));
     expect(auth('portal')->check())->toBeFalse();
 });
 
@@ -66,8 +66,8 @@ it("removes every one of a contact's projects from the switcher once revoked", f
 
     revokeFromAdmin($contact);
 
-    $this->get("/projekte/{$projectA->public_id}")->assertRedirect('/anmelden');
-    $this->get("/projekte/{$projectB->public_id}")->assertRedirect('/anmelden');
+    $this->get("/projekte/{$projectA->public_id}")->assertRedirect('/anmelden?ziel='.rawurlencode("/projekte/{$projectA->public_id}"));
+    $this->get("/projekte/{$projectB->public_id}")->assertRedirect('/anmelden?ziel='.rawurlencode("/projekte/{$projectB->public_id}"));
 });
 
 it('leaves an unconsumed magic link dead once its contact is revoked', function () {

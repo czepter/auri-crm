@@ -6,6 +6,7 @@ use App\Crm\Models\Contact;
 use App\Notifications\NotificationService;
 use App\Portal\Models\ClientAccess;
 use App\Portal\Notifications\ClientAccessLink;
+use App\Portal\Support\ReturnTo;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
@@ -51,7 +52,7 @@ class RequestClientAccess
         private readonly NotificationService $notifications,
     ) {}
 
-    public function __invoke(string $email, ?string $ip): void
+    public function __invoke(string $email, ?string $ip, ?string $returnTo = null): void
     {
         $startedAt = microtime(true);
 
@@ -67,13 +68,28 @@ class RequestClientAccess
         $contact = Contact::query()->whereNotNull('email')->where('email', $email)->first();
 
         if ($contact !== null && $withinLimits) {
-            $this->issue($contact, $token, $ip);
+            $this->issue($contact, $token, $ip, $returnTo);
         }
 
         $this->holdTheFloor($startedAt);
     }
 
-    private function issue(Contact $contact, string $token, ?string $ip): void
+    /**
+     * AURIC-122: a dead link asks for its successor without the address
+     * being typed — it goes to whoever the dead one was sent to. A preview
+     * link never renews, it would mail the client a studio member's click.
+     */
+    public function renew(string $deadToken, ?string $ip, ?string $returnTo = null): void
+    {
+        $email = ClientAccess::query()
+            ->whereNull('preview_by_id')
+            ->where('token_hash', ClientAccess::hash($deadToken))
+            ->first()?->contact?->email;
+
+        $this($email ?? '', $ip, $returnTo);
+    }
+
+    private function issue(Contact $contact, string $token, ?string $ip, ?string $returnTo): void
     {
         $access = ClientAccess::create([
             'contact_id' => $contact->id,
@@ -88,7 +104,7 @@ class RequestClientAccess
         // did.
         $this->notifications->send(
             Notification::route('mail', $contact->email),
-            new ClientAccessLink($contact, url("/zugang/{$token}")),
+            new ClientAccessLink($contact, url("/zugang/{$token}").ReturnTo::query($returnTo)),
         );
 
         // One row per issued link. The token is not in it: an audit log that

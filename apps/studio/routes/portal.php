@@ -52,6 +52,7 @@ Route::middleware('portal.maintenance')->group(function () {
     // previewing a second client kept seeing the first, and a shared browser
     // showed one client another's portal.
     Route::get('/zugang/{token}', [MagicLinkController::class, 'consume'])->name('portal.access');
+    Route::post('/zugang/{token}/neu', [MagicLinkController::class, 'renew'])->name('portal.access.renew');
 
     // The "abgespecktes Portal" a quote's share link opens — no session, no
     // portal_visible, no contact required. share_token in the path is the

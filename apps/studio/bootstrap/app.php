@@ -29,6 +29,7 @@ use App\Migration\Console\Commands\CutoverSnapshotCommand;
 use App\Models\StudioSettings;
 use App\Notifications\Console\Commands\BuildMailTemplatesCommand;
 use App\Payments\Console\Commands\DetectOverdueInstallmentsCommand;
+use App\Portal\Support\ReturnTo;
 use App\Privacy\Console\Commands\DeleteDueStudio;
 use App\Privacy\Console\Commands\EraseExpiredInquiries;
 use App\Staff\Console\Commands\RemindOnboardingCommand;
@@ -130,6 +131,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->redirectGuestsTo('/login');
         $middleware->redirectUsersTo(fn (Request $request) => match (true) {
+            // AURIC-122: a signed-in client following a mail link to /anmelden?ziel=…
+            $request->is('anmelden') => ReturnTo::sanitize($request->query(ReturnTo::PARAM)) ?? '/',
             ! $request->is('einrichtung') => '/',
             ! StudioSettings::current()->onboardingCompleted() => '/einrichtung/studio',
             default => '/',
