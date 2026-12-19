@@ -12,7 +12,7 @@ vi.mock('@inertiajs/vue3', async (importOriginal) => ({
 
 const assets = ['a', 'b', 'c'].map((key) => ({ key, width: 300, height: 200, src: `/galerie-bilder/v1/${key}` }))
 
-function mountShow(lists: { id: string; listId: string; name: string | null; keys: string[]; covers: string[]; changedAt: string }[] | null) {
+function mountShow(lists: { id: string; listId: string; name: string | null; keys: string[]; covers: string[]; changedAt: string }[] | null, extra: Record<string, unknown> = {}) {
   const root = document.createElement('div')
   document.body.appendChild(root)
 
@@ -30,6 +30,7 @@ function mountShow(lists: { id: string; listId: string; name: string | null; key
         downloadAfterPayment: false,
         payUrl: null,
         unbilled: null,
+        openInvoice: null,
         setName: null,
         shareUrl: 'https://x.test/g',
         assets,
@@ -38,6 +39,7 @@ function mountShow(lists: { id: string; listId: string; name: string | null; key
         favorited: lists ? null : ['b'],
         gates: null,
         guests: null,
+        ...extra,
       }),
   })
     .use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
@@ -68,5 +70,18 @@ describe('Gallery/Show', () => {
     await nextTick()
 
     expect(document.body.textContent).toContain('2 von 3')
+  })
+
+  it('links the open invoice from a banner that is a real link', () => {
+    const root = mountShow(null, { payUrl: '/projekte/p1/zahlungen/r1', openInvoice: { amount: 329050, url: '/projekte/p1/zahlungen/r1' } })
+    const banner = root.querySelector<HTMLAnchorElement>('[data-testid="invoice-banner"]')!
+
+    expect(banner.tagName).toBe('A')
+    expect(banner.getAttribute('href')).toBe('/projekte/p1/zahlungen/r1')
+    expect(banner.textContent!.trim().replace(/\s/g, ' ')).toBe('Download nach Zahlung · Schlussrechnung offen · 3.290,50 € →')
+  })
+
+  it('draws no banner without an open invoice', () => {
+    expect(mountShow(null).querySelector('[data-testid="invoice-banner"]')).toBeNull()
   })
 })

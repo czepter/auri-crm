@@ -78,6 +78,7 @@ class GalleryPasswordController extends Controller
             ->when($gallery->view_mode === 'locked', fn ($assets) => collect());
 
         $unbilled = $isClient ? GalleryDownloadGate::unbilled($gallery) : null;
+        $payUrl = $isClient ? GalleryDownloadGate::payUrl($gallery) : null;
 
         return Inertia::render('Gallery/Show', [
             'gallery' => [
@@ -108,7 +109,13 @@ class GalleryPasswordController extends Controller
             'intro' => $gallery->intro_enabled,
             'locked' => $gallery->view_mode === 'locked',
             'downloadAfterPayment' => $gallery->download_rule === 'after_payment' && ! GalleryDownloadGate::allows($gallery),
-            'payUrl' => $isClient ? GalleryDownloadGate::payUrl($gallery) : null,
+            'payUrl' => $payUrl,
+            // AURIC-122: what the banner above the grid names; null whenever
+            // there is no invoice to link to.
+            'openInvoice' => $payUrl === null ? null : [
+                'amount' => (int) GalleryDownloadGate::invoiceToPay($gallery)->installments->sum(fn ($row) => $row->remaining()),
+                'url' => $payUrl,
+            ],
             'unbilled' => $unbilled === null ? null : ['amount' => $unbilled->remaining(), 'dueOn' => $unbilled->due_on->format('Y-m-d')],
             'setName' => $set?->name,
             'shareUrl' => $gallery->publicUrl().($set?->isForGuests() ? '?set='.$set->public_id : ''),

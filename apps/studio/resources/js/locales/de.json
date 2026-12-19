@@ -2304,6 +2304,7 @@
     "onlineUntil": "online bis {date}",
     "downloadAfterPayment": "Download nach Zahlung",
     "payInvoice": "Rechnung bezahlen",
+    "invoiceOpenBanner": "Download nach Zahlung · Schlussrechnung offen · {amount} →",
     "locked": "Gesperrt",
     "onlineDays": "Noch heute|Noch ein Tag|Noch {count} Tage",
     "notPublished": "Diese Galerie ist noch nicht veröffentlicht.",

@@ -59,6 +59,7 @@ const props = defineProps<{
   payUrl: string | null
   // Die offene Rate, für die es noch keine Rechnung gibt.
   unbilled: { amount: number; dueOn: string } | null
+  openInvoice: { amount: number; url: string } | null
   setName: string | null
   shareUrl: string
   assets: Asset[] | null
@@ -516,6 +517,16 @@ const COVER_INPUT = [
     </header>
 
     <template v-if="unlocked">
+      <div v-if="openInvoice" class="mx-auto max-w-[1240px] px-8 pt-4 max-[760px]:px-4">
+        <a
+          data-testid="invoice-banner"
+          class="flex items-center rounded-md border border-border px-4 py-3 text-body font-semibold text-foreground no-underline hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
+          :href="openInvoice.url"
+        >
+          {{ $t('gallery.invoiceOpenBanner', { amount: formatEuros(openInvoice.amount) }) }}
+        </a>
+      </div>
+
       <div
         class="sticky top-0 z-10 mx-auto flex max-w-[1240px] items-center justify-between gap-8 border-b border-border bg-[var(--bg)] px-8 py-4 max-[760px]:flex-wrap max-[760px]:gap-4 max-[760px]:px-4 transition-transform duration-300 ease-[cubic-bezier(.23,1,.32,1)] motion-reduce:transition-none"
         :class="barHidden && 'max-[760px]:-translate-y-full'"
@@ -563,7 +574,7 @@ const COVER_INPUT = [
           <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
           {{ $t('gallery.download') }}
         </Button>
-        <Button v-else-if="payUrl" class="max-[760px]:ml-auto max-[760px]:shrink-0" as="a" variant="portal" :href="payUrl">
+        <Button v-else-if="payUrl" class="max-[760px]:ml-auto max-[760px]:shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring" as="a" variant="portal" :href="payUrl">
           {{ $t('gallery.payInvoice') }}
         </Button>
       </div>
