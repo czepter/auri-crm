@@ -1,0 +1,1290 @@
+{
+  "1 Anfrage": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "inquiry_received",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Anfrage",
+          "body": "Hallo {Vorname}, danke für deine Anfrage.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Antwort mit Angebot oder Rückruf",
+          "due_in_days": 1
+        },
+        "next": "n4"
+      },
+      {
+        "id": "n4",
+        "type": "action",
+        "params": {
+          "kind": "notify_team",
+          "text": "Neue Anfrage: {Fall-Link}"
+        },
+        "next": "n5"
+      },
+      {
+        "id": "n5",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "customer_replied",
+          "timeout": {
+            "amount": 1,
+            "unit": "days"
+          }
+        },
+        "on_event": "n6",
+        "on_timeout": "n7"
+      },
+      {
+        "id": "n6",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n7",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Termin am {Wunschtermin}",
+          "body": "Hallo {Vorname}, Nachfrage 1.\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "n8"
+      },
+      {
+        "id": "n8",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "customer_replied",
+          "timeout": {
+            "amount": 3,
+            "unit": "days"
+          }
+        },
+        "on_event": "n9",
+        "on_timeout": "n10"
+      },
+      {
+        "id": "n9",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n10",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Termin am {Wunschtermin}",
+          "body": "Hallo {Vorname}, Nachfrage 2.\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "n11"
+      },
+      {
+        "id": "n11",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "customer_replied",
+          "timeout": {
+            "amount": 10,
+            "unit": "days"
+          }
+        },
+        "on_event": "n12",
+        "on_timeout": "n13"
+      },
+      {
+        "id": "n12",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n13",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Termin am {Wunschtermin}",
+          "body": "Hallo {Vorname}, Nachfrage 3.\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "n14"
+      },
+      {
+        "id": "n14",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "customer_replied",
+          "timeout": {
+            "amount": 20,
+            "unit": "days"
+          }
+        },
+        "on_event": "n15",
+        "on_timeout": "n16"
+      },
+      {
+        "id": "n15",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n16",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Termin am {Wunschtermin}",
+          "body": "Hallo {Vorname}, Nachfrage 4.\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "n17"
+      },
+      {
+        "id": "n17",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "2 Angebot": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "quote_sent",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 3,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "quote_valid_until",
+          "time": "09:00"
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "quote_accepted",
+              "is": false
+            }
+          ]
+        },
+        "then": "n4",
+        "else": "n10"
+      },
+      {
+        "id": "n4",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Angebot",
+          "body": "Hallo {Vorname}, dein Angebot gilt noch drei Tage: {Angebot-Link}\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "n5"
+      },
+      {
+        "id": "n5",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 0,
+          "unit": "days",
+          "direction": "after",
+          "anchor": "quote_valid_until",
+          "time": "09:00"
+        },
+        "next": "n6"
+      },
+      {
+        "id": "n6",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "quote_accepted",
+              "is": false
+            }
+          ]
+        },
+        "then": "n7",
+        "else": "n9"
+      },
+      {
+        "id": "n7",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Nachfassen oder schließen",
+          "due_in_days": 0
+        },
+        "next": "n8"
+      },
+      {
+        "id": "n8",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n9",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n10",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "3 Buchung": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "quote_accepted",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Danke für deine Buchung",
+          "body": "Hallo {Vorname}, dein Zahlungsplan steht im Portal: {Portal-Link}\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Projekt als gebucht markieren",
+          "due_in_days": 0
+        },
+        "next": "n4"
+      },
+      {
+        "id": "n4",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Vertrag prüfen",
+          "due_in_days": 2
+        },
+        "next": "n5"
+      },
+      {
+        "id": "n5",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "4 Fragebogen": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "quote_accepted",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 6,
+          "unit": "weeks",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "action",
+        "params": {
+          "kind": "release_questionnaire"
+        },
+        "next": "n4"
+      },
+      {
+        "id": "n4",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "questionnaire_submitted",
+          "timeout": {
+            "amount": 7,
+            "unit": "days"
+          }
+        },
+        "on_event": "n5",
+        "on_timeout": "n7"
+      },
+      {
+        "id": "n5",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Antworten prüfen",
+          "due_in_days": 1
+        },
+        "next": "n6"
+      },
+      {
+        "id": "n6",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n7",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Fragebogen",
+          "body": "Hallo {Vorname}, der Fragebogen wartet: {Fragebogen-Link}\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n8"
+      },
+      {
+        "id": "n8",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "questionnaire_submitted",
+          "timeout": {
+            "amount": 14,
+            "unit": "days"
+          }
+        },
+        "on_event": "n9",
+        "on_timeout": "n11"
+      },
+      {
+        "id": "n9",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Antworten prüfen",
+          "due_in_days": 1
+        },
+        "next": "n10"
+      },
+      {
+        "id": "n10",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n11",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "5 Vorbereitung vor dem Shooting": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "shoot_scheduled",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 14,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Location und Ablauf klären",
+          "due_in_days": 0
+        },
+        "next": "n4"
+      },
+      {
+        "id": "n4",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 7,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "n5"
+      },
+      {
+        "id": "n5",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Eine Woche noch",
+          "body": "Hallo {Vorname}, am {Shooting-Datum} ist es soweit.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n6"
+      },
+      {
+        "id": "n6",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 3,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "n7"
+      },
+      {
+        "id": "n7",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Ausrüstung packen",
+          "due_in_days": 0
+        },
+        "next": "n8"
+      },
+      {
+        "id": "n8",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 1,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "n9"
+      },
+      {
+        "id": "n9",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "appointment_exists",
+              "is": true
+            }
+          ]
+        },
+        "then": "n10",
+        "else": "n12"
+      },
+      {
+        "id": "n10",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Bis morgen",
+          "body": "Hallo {Vorname}, bis morgen.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n11"
+      },
+      {
+        "id": "n11",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n12",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "6 Nach dem Shooting": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "shoot_completed",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 1,
+          "unit": "days"
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Danke",
+          "body": "Hallo {Vorname}, danke für den schönen Tag.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n4"
+      },
+      {
+        "id": "n4",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 2,
+          "unit": "days"
+        },
+        "next": "n5"
+      },
+      {
+        "id": "n5",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Vorschau liefern",
+          "due_in_days": 1
+        },
+        "next": "n6"
+      },
+      {
+        "id": "n6",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 18,
+          "unit": "days"
+        },
+        "next": "n7"
+      },
+      {
+        "id": "n7",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Zwischenstand",
+          "body": "Hallo {Vorname}, wir sind mitten in der Auswahl.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n8"
+      },
+      {
+        "id": "n8",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 3,
+          "unit": "weeks"
+        },
+        "next": "n9"
+      },
+      {
+        "id": "n9",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Galerie liefern",
+          "due_in_days": 3
+        },
+        "next": "n10"
+      },
+      {
+        "id": "n10",
+        "type": "action",
+        "params": {
+          "kind": "notify_team",
+          "text": "Galerie überfällig: {Fall-Link}"
+        },
+        "next": "n11"
+      },
+      {
+        "id": "n11",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "7 Lieferung und Folgegeschäft": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "gallery_published",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Galerie",
+          "body": "Hallo {Vorname}, deine Galerie ist da: {Galerie-Link}\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 7,
+          "unit": "days"
+        },
+        "next": "n4"
+      },
+      {
+        "id": "n4",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "review_marked",
+              "is": true
+            }
+          ]
+        },
+        "then": "n5",
+        "else": "n7"
+      },
+      {
+        "id": "n5",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Eine Bitte",
+          "body": "Hallo {Vorname}, magst du uns bewerten?\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n6"
+      },
+      {
+        "id": "n6",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n7",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "8 Zahlungen": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "installment_created",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 3,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "installment_due",
+          "time": "09:00"
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "payment_open",
+              "is": true
+            }
+          ]
+        },
+        "then": "n4",
+        "else": "n14"
+      },
+      {
+        "id": "n4",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Rate fällig am {Fälligkeit}",
+          "body": "Hallo {Vorname}, die Rate von {Betrag} ist am {Fälligkeit} fällig.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n5"
+      },
+      {
+        "id": "n5",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "payment_received",
+          "timeout": {
+            "amount": 4,
+            "unit": "days"
+          }
+        },
+        "on_event": "n6",
+        "on_timeout": "n8"
+      },
+      {
+        "id": "n6",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Zahlung erhalten",
+          "body": "Hallo {Vorname}, danke für deine Zahlung.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n7"
+      },
+      {
+        "id": "n7",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n8",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Überfällige Rate klären",
+          "due_in_days": 1
+        },
+        "next": "n9"
+      },
+      {
+        "id": "n9",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 3,
+          "unit": "days"
+        },
+        "next": "n10"
+      },
+      {
+        "id": "n10",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "payment_open",
+              "is": true
+            }
+          ]
+        },
+        "then": "n11",
+        "else": "n13"
+      },
+      {
+        "id": "n11",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Rate offen",
+          "body": "Hallo {Vorname}, die Rate von {Betrag} ist noch offen.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "n12"
+      },
+      {
+        "id": "n12",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n13",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n14",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "9 Offene Kundennachrichten": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "message_received",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "studio_replied",
+          "timeout": {
+            "amount": 24,
+            "unit": "hours"
+          }
+        },
+        "on_event": "n3",
+        "on_timeout": "n4"
+      },
+      {
+        "id": "n3",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n4",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Nachricht beantworten",
+          "due_in_days": 0
+        },
+        "next": "n5"
+      },
+      {
+        "id": "n5",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "10 Hochzeitstag": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "yearly",
+          "anchor": "wedding_date",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 7,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "recurring_date",
+          "time": "09:00"
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "care_mail_allowed",
+              "is": true
+            }
+          ]
+        },
+        "then": "n4",
+        "else": "n12"
+      },
+      {
+        "id": "n4",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "first_occurrence",
+              "is": true
+            }
+          ]
+        },
+        "then": "n5",
+        "else": "n10"
+      },
+      {
+        "id": "n5",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "sales_opt_in",
+              "is": true
+            }
+          ]
+        },
+        "then": "n6",
+        "else": "n8"
+      },
+      {
+        "id": "n6",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Alles Gute zum Hochzeitstag",
+          "body": "Hallo {Vorname}, alles Gute. Lust auf ein Paarshooting?\n\n{Abmelde-Link}",
+          "stop_on_reply": false
+        },
+        "next": "n7"
+      },
+      {
+        "id": "n7",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n8",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Alles Gute zum Hochzeitstag",
+          "body": "Hallo {Vorname}, alles Gute.\n\n{Abmelde-Link}",
+          "stop_on_reply": false
+        },
+        "next": "n9"
+      },
+      {
+        "id": "n9",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n10",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Alles Gute zum Hochzeitstag",
+          "body": "Hallo {Vorname}, alles Gute.\n\n{Abmelde-Link}",
+          "stop_on_reply": false
+        },
+        "next": "n11"
+      },
+      {
+        "id": "n11",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n12",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "11 Kinder und Familie": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "yearly",
+          "anchor": "birth_date",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 4,
+          "unit": "weeks",
+          "direction": "before",
+          "anchor": "recurring_date",
+          "time": "09:00"
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "first_occurrence",
+              "is": true
+            }
+          ]
+        },
+        "then": "n4",
+        "else": "n6"
+      },
+      {
+        "id": "n4",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Familienshooting anbieten",
+          "due_in_days": 0
+        },
+        "next": "n5"
+      },
+      {
+        "id": "n5",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "n6",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Jahresfoto anbieten",
+          "due_in_days": 0
+        },
+        "next": "n7"
+      },
+      {
+        "id": "n7",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "12 Shooting-Jahrestag": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "shoot_completed",
+          "filters": [
+            {
+              "condition": "project_type",
+              "values": [
+                "Paar",
+                "Familie"
+              ]
+            }
+          ]
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 11,
+          "unit": "months"
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Wiederholung anbieten",
+          "due_in_days": 0
+        },
+        "next": "n4"
+      },
+      {
+        "id": "n4",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "13 Saison und Aktionen": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "campaign_created",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 6,
+          "unit": "weeks",
+          "direction": "before",
+          "anchor": "campaign_date",
+          "time": "09:00"
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Kundenliste für die Aktion prüfen",
+          "due_in_days": 3
+        },
+        "next": "n4"
+      },
+      {
+        "id": "n4",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "14 Studio intern": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "schedule",
+          "every": "quarter"
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Alte Galerien prüfen",
+          "due_in_days": 7
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  }
+}
