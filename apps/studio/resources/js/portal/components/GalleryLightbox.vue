@@ -528,7 +528,7 @@ function time(iso: string) {
             v-model="draft"
             :readonly="sending"
             :aria-busy="sending"
-            class="pr-10 transition-opacity"
+            class="pr-12 transition-opacity"
             :class="sending && 'opacity-60'"
             type="text"
             :aria-label="$t('gallery.commentLabel')"
