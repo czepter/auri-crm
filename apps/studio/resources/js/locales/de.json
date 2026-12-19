@@ -1946,6 +1946,7 @@
     "capabilitiesSection": "Freigaben",
     "acceptQuotesEnabledLabel": "Angebote annehmen",
     "paymentStatusEnabledLabel": "Zahlungsstatus einsehen",
+    "invoiceLinkDaysLabel": "Rechnungslink ohne Anmeldung",
     "offersEnabledLabel": "Weitere Leistungen anbieten",
     "contactTitle": "Kontakt",
     "contactPreviewHint": "So sehen deine Kunden ihren Kontakt im Portal.",

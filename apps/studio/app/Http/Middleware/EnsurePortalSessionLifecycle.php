@@ -6,6 +6,7 @@ use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
+use App\Payments\Models\PaymentInstallment;
 use App\Portal\Support\ReturnTo;
 use App\Support\Surface;
 use Carbon\Carbon;
@@ -56,6 +57,14 @@ class EnsurePortalSessionLifecycle
                 return redirect('/anmelden'.ReturnTo::query('/einstellungen'));
             }
 
+            if (! $this->withinNarrowScope($request)) {
+                $this->endSession($request);
+
+                abort_unless($request->isMethod('GET'), 404);
+
+                return redirect('/anmelden'.ReturnTo::query($request->getRequestUri()));
+            }
+
             $this->refuseOtherProjects($request, $scope);
 
             if ($request->routeIs('portal.home')) {
@@ -95,18 +104,58 @@ class EnsurePortalSessionLifecycle
         return $id !== null && ! ClientDeepLink::query()->find($id)?->isStillAddressed();
     }
 
+    /**
+     * A gallery link opens that gallery, an invoice link that invoice and
+     * paying it; the rest of the project is for a real sign-in.
+     */
+    private function withinNarrowScope(Request $request): bool
+    {
+        $session = $request->session();
+        $gallery = $session->get('portal_scope_gallery');
+        $invoice = $session->get('portal_scope_invoice');
+
+        if ($gallery === null && $invoice === null) {
+            return true;
+        }
+
+        if ($request->routeIs('portal.logout', 'portal.deep-link*', 'portal.login*', 'portal.branding.*', 'portal.legal-text', 'portal.impressum')) {
+            return true;
+        }
+
+        if ($gallery !== null) {
+            return $request->routeIs('gallery.*', 'portal.gallery.*', 'portal.galleries.*') && $this->routeGallery($request)?->public_id === $gallery;
+        }
+
+        if (! $request->routeIs('portal.payments.*')) {
+            return false;
+        }
+
+        $route = $request->route();
+
+        return match (true) {
+            $request->routeIs('portal.payments.show') => true,
+            $request->routeIs('portal.payments.checkout') => PaymentInstallment::query()
+                ->where('public_id', $route->originalParameter('installment'))
+                ->whereHas('invoice', fn ($query) => $query->where('public_id', $invoice))
+                ->exists(),
+            default => $route->originalParameter('invoice') === $invoice,
+        };
+    }
+
+    private function routeGallery(Request $request): ?Gallery
+    {
+        $gallery = $request->route('gallery') ?? ($request->route('galleryVersion') instanceof GalleryVersion ? $request->route('galleryVersion')->gallery : null);
+
+        return $gallery === null || $gallery instanceof Gallery ? $gallery : Gallery::findByReference($gallery);
+    }
+
     private function refuseOtherProjects(Request $request, string $scope): void
     {
         $case = $request->route('case');
-        $gallery = $request->route('gallery') ?? ($request->route('galleryVersion') instanceof GalleryVersion ? $request->route('galleryVersion')->gallery : null);
+        $gallery = $this->routeGallery($request);
 
         abort_if(is_string($case) && $case !== $scope, 404);
-
-        if ($gallery !== null) {
-            $gallery = $gallery instanceof Gallery ? $gallery : Gallery::findByReference($gallery);
-
-            abort_if($gallery !== null && $gallery->case?->public_id !== $scope, 404);
-        }
+        abort_if($gallery !== null && $gallery->case?->public_id !== $scope, 404);
     }
 
     /**

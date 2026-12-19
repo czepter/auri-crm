@@ -27,6 +27,18 @@ it('hands every portal setting to the settings screen, every capability switch o
         ->toHaveKey('messagingMode', 'off');
 });
 
+it('saves how long the invoice link opens without a sign-in', function () {
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch('/einstellungen/portal', ['portal_invoice_link_days' => 14])
+        ->assertRedirect();
+
+    expect(StudioSettings::query()->sole()->portal_invoice_link_days)->toBe(14);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch('/einstellungen/portal', ['portal_invoice_link_days' => 0])
+        ->assertSessionHasErrors('portal_invoice_link_days');
+});
+
 it('updates the maintenance switch, its message and the welcome text, and audits the owner', function () {
     $owner = staffMember(StaffRole::Admin);
 

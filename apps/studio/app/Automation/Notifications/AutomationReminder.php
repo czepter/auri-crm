@@ -25,6 +25,8 @@ class AutomationReminder extends Notification
         private readonly string $subject,
         private readonly string $body,
         private readonly ?Invoice $invoice = null,
+        // Only the mail carries an invoice link token; the in-app copy keeps the plain body.
+        private readonly ?string $mailBody = null,
     ) {}
 
     /** @return list<string> */
@@ -37,7 +39,7 @@ class AutomationReminder extends Notification
     {
         $message = (new MailMessage)->subject($this->subject);
 
-        foreach (preg_split('/\n{2,}/', trim($this->body)) as $paragraph) {
+        foreach (preg_split('/\n{2,}/', trim($this->mailBody ?? $this->body)) as $paragraph) {
             $message->line(new HtmlString(nl2br(e($paragraph))));
         }
 

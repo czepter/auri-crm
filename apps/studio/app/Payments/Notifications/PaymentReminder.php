@@ -2,11 +2,14 @@
 
 namespace App\Payments\Notifications;
 
+use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\Contact;
 use App\Crm\Support\CaseMergeData;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MailDefaults;
 use App\Payments\Models\PaymentInstallment;
+use App\Portal\Support\PortalSettings;
 use Illuminate\Support\Number;
 
 /**
@@ -22,6 +25,31 @@ class PaymentReminder
     public function __construct(
         private readonly PaymentInstallment $installment,
     ) {}
+
+    /**
+     * AURIC-122: at sending, the payments address in the draft becomes a deep
+     * link to the invoice, so a reminder opens without a sign-in.
+     */
+    public function withInvoiceLink(string $body, Contact $contact): string
+    {
+        $invoice = $this->installment->invoice;
+        $project = $this->installment->plan->case;
+
+        if ($invoice === null || ! $project->portal_visible || ! app(PortalSettings::class)->paymentStatusEnabled($contact)) {
+            return $body;
+        }
+
+        $pattern = '#'.preg_quote(self::paymentsUrl($project->public_id), '#').'(?![\w/-])#';
+
+        return preg_match($pattern, $body) === 1
+            ? preg_replace($pattern, app(IssueClientDeepLink::class)($contact, $project, DeepLinkTarget::Invoice, $invoice->public_id)->url, $body)
+            : $body;
+    }
+
+    private static function paymentsUrl(string $project): string
+    {
+        return config('portal.url')."/projekte/{$project}/zahlungen";
+    }
 
     /** @return array{subject: string, body: string} */
     public function draft(Contact $contact): array
@@ -48,7 +76,7 @@ class PaymentReminder
             'subject' => $default['subject'] ?? "Offene Rate zu {$project->name}",
             'body' => ($default['message'] ?? "Hallo,\n\nDie Rate über {$amount} war am {$dueOn} fällig.")
                 // Where "Jetzt zahlen" lives with Stripe on, and the bank details without.
-                ."\n\n".config('portal.url')."/projekte/{$project->public_id}/zahlungen",
+                ."\n\n".self::paymentsUrl($project->public_id),
         ];
     }
 }
