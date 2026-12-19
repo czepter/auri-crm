@@ -6,7 +6,11 @@ use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
+use App\Crm\Models\FormInstance;
+use App\Crm\Notifications\QuestionnaireShared;
+use App\Enums\StaffRole;
 use App\Models\AuditLog;
+use App\Models\User;
 use App\Portal\Notifications\DeepLinkRenewed;
 use App\Quotes\Actions\SendQuote;
 use App\Quotes\Enums\QuoteStatus;
@@ -250,4 +254,18 @@ it('mails a quote with a deep link whose date is the stored one', function () {
         ->and($body)->toContain("Der Link gilt bis {$link->expires_at->format('d.m.Y')}.")
         ->and($body)->toContain('Das Angebot ist gültig bis '.now()->addDays(5)->format('d.m.Y'))
         ->and(AuditLog::query()->where('context', 'like', '%'.linkToken($mail->actionUrl).'%')->exists())->toBeFalse();
+});
+
+it('mails a shared questionnaire once, with a deep link to it', function () {
+    Notification::fake();
+    [$contact, $case] = linkedCase();
+    useSurface(Surface::ADMIN);
+    $form = FormInstance::factory()->for($case, 'case')->create();
+    $staff = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+
+    $this->actingAs($staff, 'staff')->post("/frageboegen/{$form->public_id}/freigeben", ['shared' => true]);
+    $this->actingAs($staff, 'staff')->post("/frageboegen/{$form->public_id}/freigeben", ['shared' => true]);
+
+    Notification::assertSentToTimes($contact, QuestionnaireShared::class, 1);
+    expect(ClientDeepLink::query()->sole()->target_id)->toBe($form->public_id);
 });
