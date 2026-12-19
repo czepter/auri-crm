@@ -174,8 +174,10 @@ whose `db:cutover-restore` command exists for exactly this.
    the four web services come up behind their healthchecks.
 5. Visit `/einrichtung` on the admin domain and complete first-run setup —
    see "First-run setup" below. No seeder runs in a deploy, and
-   `DemoCrmSeeder` is guarded off in production anyway. Everyone after the
-   first arrives by invitation.
+   `db:seed` is guarded off in production anyway. The demo dataset needs
+   `DEMO_SEED=true`, which only the preview file reads, see
+   `docs/preview-deployments.md`. Everyone after the first arrives by
+   invitation.
 6. TOTP enrollment is optional, at `/auth/mfa/enroll` on the admin domain —
    nothing blocks the dashboard for staff who skip it.
 
