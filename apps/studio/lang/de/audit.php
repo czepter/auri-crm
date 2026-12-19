@@ -36,6 +36,8 @@ return [
     'form_template.deleted' => 'Fragebogen-Vorlage gelöscht',
     'form_template.updated' => 'Fragebogen-Vorlage geändert',
     'gallery.asset_restored' => 'Ausgeblendetes Foto zurückgeholt',
+    'gallery.assets_private' => 'Bilder privat gemacht',
+    'gallery.assets_public' => 'Bilder wieder sichtbar gemacht',
     'gallery.created' => 'Galerie angelegt',
     'gallery.deleted' => 'Galerie gelöscht',
     'gallery.duplicated' => 'Galerie dupliziert',

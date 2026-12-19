@@ -21,13 +21,13 @@ class BuildZip implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public function __construct(public readonly ZipBuild $zipBuild)
+    public function __construct(public readonly ZipBuild $zipBuild, public readonly ?string $attempt = null)
     {
         $this->onQueue('media.zip');
     }
 
     public function handle(BuildGalleryZip $build): void
     {
-        $build($this->zipBuild);
+        $build($this->zipBuild, attempt: $this->attempt);
     }
 }

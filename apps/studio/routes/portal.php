@@ -8,6 +8,7 @@ use App\Gallery\Http\Controllers\GalleryEngagementController;
 use App\Gallery\Http\Controllers\GalleryImageController;
 use App\Gallery\Http\Controllers\GalleryImageDownloadController;
 use App\Gallery\Http\Controllers\GalleryPasswordController;
+use App\Gallery\Http\Controllers\PrivateAssetController;
 use App\Portal\Http\Controllers\AccountController;
 use App\Portal\Http\Controllers\BrandingController;
 use App\Portal\Http\Controllers\CaseController;
@@ -332,6 +333,8 @@ Route::prefix('galerien/{gallery}')->group(function () {
         Route::post('/ausblenden', [AssetHideController::class, 'toggle'])
             ->middleware('gallery.feature:hide')
             ->name('gallery.hide.toggle');
+        Route::post('/privat', [PrivateAssetController::class, 'update'])
+            ->name('gallery.private.update');
     });
 
     // The download gates (mockups 11, 12) — reachable only once the view
