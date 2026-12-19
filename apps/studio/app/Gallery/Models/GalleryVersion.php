@@ -46,6 +46,7 @@ class GalleryVersion extends Model
      * Zugang "guests". Ein Set wird nach der Veröffentlichung umbenannt,
      * also gilt set_id und "set" trägt den heutigen Namen. Ein Bild ohne
      * bekanntes Set (ältere Fassung, gelöschtes Set) bleibt sichtbar.
+     * Private Bilder (PrivateAsset) sehen Gäste nie.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -64,6 +65,9 @@ class GalleryVersion extends Model
             return $assets;
         }
 
+        $private = PrivateAsset::query()->where('gallery_id', $this->gallery_id)->pluck('asset_key')->all();
+        $assets = array_filter($assets, fn (array $asset) => ! in_array($asset['key'], $private, true));
+
         $internal = $sets->where('access', GallerySet::INTERNAL);
         $internalIds = $internal->pluck('public_id')->all();
         $internalNames = $internal->pluck('name')->all();
@@ -74,6 +78,12 @@ class GalleryVersion extends Model
                 ? ! in_array($asset['set_id'], $internalIds, true)
                 : ! in_array($asset['set'] ?? null, $internalNames, true),
         ));
+    }
+
+    /** Das Titelbild, wenn diese Zielgruppe es sieht. */
+    public function coverKeyFor(bool $client): ?string
+    {
+        return $client || ($this->cover_key !== null && $this->sees($this->cover_key, false)) ? $this->cover_key : null;
     }
 
     public function sees(string $key, bool $client): bool
