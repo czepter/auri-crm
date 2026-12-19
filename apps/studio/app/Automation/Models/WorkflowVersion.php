@@ -7,6 +7,7 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A published version is frozen by the workflow_versions_freeze_published
@@ -32,5 +33,10 @@ class WorkflowVersion extends Model
     public function definition(): BelongsTo
     {
         return $this->belongsTo(WorkflowDefinition::class, 'workflow_definition_id');
+    }
+
+    public function runs(): HasMany
+    {
+        return $this->hasMany(WorkflowRun::class);
     }
 }

@@ -1,0 +1,138 @@
+<?php
+
+namespace App\Automation\Support;
+
+/**
+ * The structural half of resources/js/lib/workflow/validate.ts, with its
+ * codes and messages: what the interpreter needs to walk a graph without
+ * looping or losing its place. Publishing runs in PHP and the production
+ * image has no Node, so the zod parameter checks stay with the editor and API.
+ */
+class WorkflowGraphCheck
+{
+    private const EDGES = ['next', 'then', 'else', 'on_event', 'on_timeout'];
+
+    /**
+     * @param  array<string, mixed>  $graph
+     * @return list<array{node_id: ?string, code: string, message: string}>
+     */
+    public function errors(array $graph): array
+    {
+        if (($graph['schema_version'] ?? null) !== 1 || ! array_is_list($graph['nodes'] ?? null) || $graph['nodes'] === []) {
+            return [$this->error(null, 'invalid_shape', 'Unbekannte Form des Workflows.')];
+        }
+
+        $errors = [];
+        $byId = [];
+
+        foreach ($graph['nodes'] as $node) {
+            if (! is_string($node['id'] ?? null) || ! in_array($node['type'] ?? null, ['trigger', 'action', 'wait', 'branch', 'end'], true)) {
+                return [$this->error(null, 'invalid_shape', 'Unbekannte Form eines Schritts.')];
+            }
+
+            if (isset($byId[$node['id']])) {
+                $errors[] = $this->error($node['id'], 'duplicate_id', 'Die ID kommt mehrfach vor.');
+            }
+
+            $byId[$node['id']] = $node;
+        }
+
+        $triggers = array_values(array_filter($graph['nodes'], fn (array $node) => $node['type'] === 'trigger'));
+
+        if ($triggers === []) {
+            $errors[] = $this->error(null, 'trigger_missing', 'Der Workflow braucht einen Auslöser.');
+        }
+
+        foreach (array_slice($triggers, 1) as $extra) {
+            $errors[] = $this->error($extra['id'], 'trigger_multiple', 'Nur ein Auslöser ist erlaubt.');
+        }
+
+        $incoming = [];
+
+        foreach ($graph['nodes'] as $node) {
+            foreach (self::EDGES as $edge) {
+                $target = $node[$edge] ?? null;
+
+                if ($target === null) {
+                    continue;
+                }
+
+                if (! in_array($edge, $this->expectedEdges($node), true)) {
+                    $errors[] = $this->error($node['id'], 'edge_unexpected', "„{$edge}“ passt nicht zu diesem Schritt.");
+                } elseif (! isset($byId[$target])) {
+                    $errors[] = $this->error($node['id'], 'edge_target_unknown', "„{$edge}“ zeigt auf einen Schritt, den es nicht gibt.");
+                } else {
+                    $incoming[$target] = ($incoming[$target] ?? 0) + 1;
+                }
+            }
+        }
+
+        foreach ($incoming as $target => $count) {
+            if ($count > 1) {
+                $errors[] = $this->error((string) $target, 'branches_merge', 'Zweige dürfen nicht zusammenlaufen.');
+            }
+        }
+
+        if ($triggers === []) {
+            return $errors;
+        }
+
+        $reached = [];
+        $onPath = [];
+        $walk = function (array $node) use (&$walk, &$reached, &$onPath, &$errors, $byId) {
+            if (isset($onPath[$node['id']])) {
+                $errors[] = $this->error($node['id'], 'cycle', 'Der Ablauf führt im Kreis.');
+
+                return;
+            }
+
+            if (isset($reached[$node['id']])) {
+                return;
+            }
+
+            $reached[$node['id']] = $onPath[$node['id']] = true;
+            $edges = $this->expectedEdges($node);
+
+            if (array_filter($edges, fn (string $edge) => ! isset($byId[$node[$edge] ?? null])) !== []) {
+                $errors[] = $this->error($node['id'], 'path_not_ending', 'Dieser Zweig endet nicht. Füge „Ende“ hinzu.');
+            }
+
+            foreach ($edges as $edge) {
+                if (isset($byId[$node[$edge] ?? null])) {
+                    $walk($byId[$node[$edge]]);
+                }
+            }
+
+            unset($onPath[$node['id']]);
+        };
+        $walk($triggers[0]);
+
+        foreach (array_keys($byId) as $id) {
+            if (! isset($reached[$id])) {
+                $errors[] = $this->error((string) $id, 'unreachable', 'Dieser Schritt wird nie erreicht.');
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * @param  array<string, mixed>  $node
+     * @return list<string>
+     */
+    private function expectedEdges(array $node): array
+    {
+        return match ($node['type']) {
+            'end' => [],
+            'branch' => ['then', 'else'],
+            'wait' => ($node['params']['kind'] ?? null) === 'event' ? ['on_event', 'on_timeout'] : ['next'],
+            default => ['next'],
+        };
+    }
+
+    /** @return array{node_id: ?string, code: string, message: string} */
+    private function error(?string $nodeId, string $code, string $message): array
+    {
+        return ['node_id' => $nodeId, 'code' => $code, 'message' => $message];
+    }
+}
