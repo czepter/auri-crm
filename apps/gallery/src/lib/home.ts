@@ -23,7 +23,7 @@ export interface HomeOverview {
   galleries: HomeTile[]
 }
 
-export type HomePayload = { mode: 'none' } | { mode: 'redirect'; url: string } | HomeOverview | { mode: 'overview'; galleries: HomeTile[]; studio?: { name: string } }
+export type HomePayload = { mode: 'none' } | { mode: 'redirect'; url: string } | HomeOverview | { mode: 'overview'; title: string | null; studio: { name: string } }
 
 export interface HomeResult {
   status: number
@@ -81,7 +81,7 @@ export function tileParts(tile: HomeTile): string[] {
 export function gateTitle(payload: HomePayload | null): string | null {
   if (payload === null || payload.mode !== 'overview') return null
 
-  return payload.galleries.length === 1 ? payload.galleries[0].title : (payload.studio?.name ?? null)
+  return ('title' in payload ? payload.title : null) ?? payload.studio.name
 }
 
 export function moreHref(overview: Pick<HomeOverview, 'more' | 'category'>, page: number): string | null {
