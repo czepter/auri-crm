@@ -37,7 +37,7 @@ export interface LightboxData {
   downloadPin: boolean
 }
 
-const STAGE_WIDTH = 1600
+export const STAGE_WIDTH = 1600
 
 export type KeyIntent = 'close' | 'prev' | 'next' | null
 
@@ -60,10 +60,20 @@ export function stepIndex(index: number, delta: number, length: number): number 
   return (index + delta + length) % length
 }
 
-export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref, downloadUrl, downloadPin }: LightboxData): void {
+export interface LightboxHandle {
+  open(index: number): void
+  close(): void
+  index(): number
+  isFavorite(index: number): boolean
+  toggleFavorite(index: number): void
+  /** Fires whenever the favorite set is re-rendered, from either side. */
+  onFavorites(listener: () => void): void
+}
+
+export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref, downloadUrl, downloadPin }: LightboxData): LightboxHandle | null {
   const interactive = versionPublicId !== null
   const root = document.getElementById('lightbox')
-  if (!root || assets.length === 0) return
+  if (!root || assets.length === 0) return null
 
   const img = root.querySelector<HTMLImageElement>('[data-lb-img]')
   const pos = root.querySelector<HTMLElement>('[data-lb-pos]')
@@ -73,7 +83,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   const commentsList = root.querySelector<HTMLElement>('[data-lb-comments]')
   const commentInput = root.querySelector<HTMLInputElement>('[data-lb-comment-input]')
   const commentStatus = root.querySelector<HTMLElement>('[data-lb-comment-status]')
-  if (!img || !pos) return
+  if (!img || !pos) return null
 
   let index = 0
   let favorited = new Set<string>()
@@ -91,6 +101,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   }
 
   const tileHearts = new Map<number, HTMLButtonElement>()
+  const favoriteListeners: Array<() => void> = []
 
   const renderFavorite = (): void => {
     if (!favBtn || !favLabel) return
@@ -107,6 +118,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
       button.classList.toggle('on', on)
       button.setAttribute('aria-pressed', String(on))
     })
+    favoriteListeners.forEach((listener) => listener())
   }
 
   const flip = (i: number): void => {
@@ -287,4 +299,17 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
     if (intent === 'prev') step(-1)
     if (intent === 'next') step(1)
   })
+
+  return {
+    open,
+    close,
+    index: () => index,
+    isFavorite: (i) => favorited.has(assets[i].key),
+    toggleFavorite: (i) => {
+      if (interactive) flip(i)
+    },
+    onFavorites: (listener) => {
+      favoriteListeners.push(listener)
+    },
+  }
 }
