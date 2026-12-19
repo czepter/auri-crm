@@ -2,6 +2,7 @@
 
 namespace App\Gallery\Actions;
 
+use App\Crm\Models\Contact;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Notifications\GalleryPrereleasePublished;
@@ -9,6 +10,8 @@ use App\Gallery\Notifications\GalleryPublished;
 use App\Gallery\Support\DraftDeviation;
 use App\Models\User;
 use App\Notifications\NotificationService;
+use App\Portal\Models\ClientAccess;
+use App\Portal\Support\ReturnTo;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -38,10 +41,34 @@ class PublishGallery
         $contact = $gallery->case?->primaryContact();
 
         if (filled($subject) && filled($contact?->email)) {
-            $this->notifications->send($contact, new GalleryPublished($gallery, $subject, $message, $withPassword ? $gallery->view_password : null));
+            $this->notifications->send($contact, new GalleryPublished($gallery, $subject, $message, $withPassword ? $gallery->view_password : null, $this->signInUrl($gallery, $contact, $actor)));
         }
 
         return $version;
+    }
+
+    private function signInUrl(Gallery $gallery, Contact $contact, ?User $actor): ?string
+    {
+        if ($contact->portal_access_revoked_at !== null) {
+            return null;
+        }
+
+        $token = bin2hex(random_bytes(32));
+
+        ClientAccess::create([
+            'contact_id' => $contact->id,
+            'token_hash' => ClientAccess::hash($token),
+            'expires_at' => now()->addDays(ClientAccess::INVITATION_VALID_FOR_DAYS),
+        ]);
+
+        AuditLogger::record(
+            event: 'portal.gallery_link_issued',
+            actor: $actor,
+            context: ['contact' => $contact->public_id],
+            subject: $gallery->public_id,
+        );
+
+        return rtrim((string) config('portal.url'), '/')."/zugang/{$token}".ReturnTo::query("/galerien/{$gallery->public_id}");
     }
 
     public function __invoke(Gallery $gallery): ?GalleryVersion

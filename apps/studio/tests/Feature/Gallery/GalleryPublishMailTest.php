@@ -8,6 +8,8 @@ use App\Gallery\Models\GallerySet;
 use App\Gallery\Notifications\GalleryPublished;
 use App\Media\Models\Asset;
 use App\Models\User;
+use App\Portal\Models\ClientAccess;
+use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 
@@ -40,7 +42,7 @@ it('publishes and mails the dialog\'s subject and message', function () {
 
         return $mail->subject === 'Eure Galerie'
             && $mail->actionText === 'Bilder ansehen'
-            && $mail->actionUrl === rtrim((string) config('portal.url'), '/').'/anmelden?ziel='.rawurlencode("/galerien/{$this->gallery->public_id}")
+            && preg_match('#/zugang/[0-9a-f]{64}\?ziel='.preg_quote(rawurlencode("/galerien/{$this->gallery->public_id}"), '#').'$#', $mail->actionUrl) === 1
             && str_contains((string) $mail->render(), 'eure Bilder sind da.');
     });
 });
@@ -66,3 +68,34 @@ it('puts the view password in the mail only when asked', function (bool $include
 
     Notification::assertSentTo($this->contact, fn (GalleryPublished $notification) => str_contains((string) $notification->toMail($this->contact)->render(), 'Wiese-4821') === $expected);
 })->with([[true, true], [false, false]]);
+
+it('mints a link that signs the client in and lands in the gallery', function () {
+    Notification::fake();
+    $this->post("/galerien/{$this->gallery->public_id}/veroeffentlichen", ['subject' => 'Eure Galerie', 'message' => 'Hallo']);
+
+    $url = null;
+    Notification::assertSentTo($this->contact, function (GalleryPublished $notification) use (&$url) {
+        $url = $notification->toMail($this->contact)->actionUrl;
+
+        return true;
+    });
+
+    expect(ClientAccess::query()->live()->where('contact_id', $this->contact->id)->count())->toBe(1);
+
+    auth('staff')->logout();
+    useSurface(Surface::PORTAL);
+    $this->get(parse_url($url, PHP_URL_PATH).'?'.parse_url($url, PHP_URL_QUERY))
+        ->assertRedirect("/galerien/{$this->gallery->public_id}");
+
+    expect(auth('portal')->id())->toBe($this->contact->id);
+});
+
+it('mints no link for a contact whose portal access is revoked', function () {
+    Notification::fake();
+    $this->contact->forceFill(['portal_access_revoked_at' => now()])->save();
+
+    $this->post("/galerien/{$this->gallery->public_id}/veroeffentlichen", ['subject' => 'Eure Galerie', 'message' => 'Hallo']);
+
+    expect(ClientAccess::query()->count())->toBe(0);
+    Notification::assertSentTo($this->contact, fn (GalleryPublished $n) => str_contains($n->toMail($this->contact)->actionUrl, '/anmelden?ziel='));
+});
