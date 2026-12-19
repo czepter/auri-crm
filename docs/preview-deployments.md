@@ -17,7 +17,6 @@ Unterschiede zu Prod, sonst ist die Datei identisch:
 | IMAP-Abruf | `MAIL_INBOUND_IMAP_*` | entfernt; `mail:poll-inbound` meldet dann „nichts zu tun“ |
 | Sentry | `STUDIO_SENTRY_DSN`, `GALLERY_SENTRY_DSN` | Default leer, das SDK bleibt inaktiv |
 | Key-Value-Store | `redis:8-alpine` | `valkey/valkey:9-alpine`, siehe unten |
-| Zugangsdaten | von Coolify erzeugt | fest in der Datei, siehe unten |
 
 Ein Preview hat eigenes Postgres, Valkey, RustFS und Mailpit in eigenen Named
 Volumes. Es sieht keine Prod-Daten und verschickt keine echten Mails.
@@ -34,22 +33,20 @@ die Jobs aus dem Lauf erst nach dem Commit ankommen.
 
 ## Zugangsdaten
 
-Jedes Preview hat dieselben festen Zugangsdaten:
+Mit Demo-Daten:
 
 | Dienst | Benutzer | Passwort |
 |---|---|---|
-| Admin (mit Demo-Daten) | `christian@nordlicht.test` (Owner), `nina@nordlicht.test` | `password` |
+| Admin | `christian@nordlicht.test` (Owner), `nina@nordlicht.test` | `password` |
 | Galerie „Hochzeit Merle und Ole“ | | `demo` |
-| Mailpit-Oberfläche | `mailpit` | `password` |
-| RustFS | `studio` | `studio-media-secret` |
-| Postgres | `studio` | `studio` |
-| Valkey | | `studio` |
 
-SMTP auf Port 1025 hat keinen Login. `APP_KEY` und die Mercure-Schlüssel
-erzeugt Coolify weiter je Resource.
+Login für die Mailpit-Oberfläche: Benutzer und Passwort stehen in Coolify
+als `SERVICE_USER_MAILPIT` und `SERVICE_PASSWORD_MAILPIT`. SMTP auf Port
+1025 bleibt ohne Login, die App verschickt ohne Zugangsdaten.
 
-Postgres übernimmt Benutzer und Passwort nur beim Anlegen des Volumes. Eine
-Resource, die vorher mit erzeugten Werten lief, braucht neue Volumes.
+Postgres, Valkey und RustFS bleiben bei den von Coolify erzeugten Werten.
+Postgres übernimmt Benutzer und Passwort nur beim Anlegen des Volumes; feste
+Werte in der Datei sperren jede bestehende Resource aus.
 
 Lokal:
 
@@ -93,8 +90,8 @@ Resource, wirkt es nicht mehr und kann gelöscht werden.
 `SOURCE_COMMIT` liefert Coolify. Fehlt es, heißen die Images `...:local`
 und `APP_VERSION` ist `preview-local`.
 
-Die übrigen Magic Variables (`SERVICE_FQDN_*`, `SERVICE_URL_*`,
-`SERVICE_PASSWORD_64_*`, `SERVICE_REALBASE64_*`) stehen genau wie in Prod und
+Die Magic Variables (`SERVICE_FQDN_*`, `SERVICE_URL_*`, `SERVICE_USER_*`,
+`SERVICE_PASSWORD_*`, `SERVICE_REALBASE64_*`) stehen genau wie in Prod und
 werden von Coolify je Resource erzeugt. Nicht von Hand setzen, nicht in der
 Datei ändern; `docker/app/check-coolify-compose.php` prüft die Regeln dazu
 auch für diese Datei:
