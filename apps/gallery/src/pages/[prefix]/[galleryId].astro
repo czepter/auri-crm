@@ -597,7 +597,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                               ) : (
                                 <form class="writeform" data-lb-comment-form>
                                   <input type="text" data-lb-comment-input aria-label="Kommentar" placeholder="Kommentar schreiben …" />
-                                  <button class="barbtn solid" type="submit">Senden</button>
+                                  <button class="sendbtn" type="submit" aria-label="Senden"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg></button>
                                 </form>
                                 <p class="cstatus" role="status" data-lb-comment-status />
                               )

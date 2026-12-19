@@ -48,7 +48,7 @@ describe('GalleryLightbox comments', () => {
     field.dispatchEvent(new Event('input'))
     await nextTick()
 
-    const send = [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Senden')!
+    const send = [...document.body.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Senden')!
     send.click()
     await vi.waitFor(() => expect(posted).toEqual(['Schön']))
     await vi.waitFor(() => expect(field.value).toBe(''))

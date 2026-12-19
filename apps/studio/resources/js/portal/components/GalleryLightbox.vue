@@ -523,18 +523,26 @@ function time(iso: string) {
           </p>
         </TransitionGroup>
 
-        <form v-if="offers.comments" class="flex items-center gap-2" @submit.prevent="sendComment">
+        <form v-if="offers.comments" class="relative" @submit.prevent="sendComment">
           <Input
             v-model="draft"
             :readonly="sending"
             :aria-busy="sending"
-            class="transition-opacity"
+            class="min-h-12 pr-12 transition-opacity"
             :class="sending && 'opacity-60'"
             type="text"
             :aria-label="$t('gallery.commentLabel')"
             :placeholder="$t('gallery.commentPlaceholder')"
           />
-          <Button type="submit" variant="portal-ghost" :class="FOCUS" :disabled="sending || draft.trim() === ''">{{ $t('gallery.send') }}</Button>
+          <button
+            type="submit"
+            :class="FOCUS"
+            class="absolute top-1/2 right-1 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-foreground text-background hover:bg-action disabled:cursor-default disabled:opacity-40 disabled:hover:bg-foreground [&_svg]:size-[18px] [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-2 [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+            :aria-label="$t('gallery.send')"
+            :disabled="sending || draft.trim() === ''"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+          </button>
         </form>
         <p role="status" class="text-small text-muted-foreground">{{ sent ? $t('gallery.commentSent') : '' }}</p>
       </aside>
