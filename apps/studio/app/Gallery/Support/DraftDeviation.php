@@ -22,8 +22,8 @@ class DraftDeviation
             return true;
         }
 
-        $draft = $gallery->draftAssets()->map(fn (array $entry) => "{$entry['set']}/{$entry['key']}")->all();
-        $published = collect($version->assets)->map(fn (array $entry) => ($entry['set'] ?? '')."/{$entry['key']}")->all();
+        $draft = $gallery->draftAssets()->map(fn (array $entry) => "{$entry['set_id']}/{$entry['key']}")->all();
+        $published = collect($version->assets)->map(fn (array $entry) => ($entry['set_id'] ?? $entry['set'] ?? '')."/{$entry['key']}")->all();
 
         return $draft !== $published
             || $gallery->title !== $version->title

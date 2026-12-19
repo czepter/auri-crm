@@ -49,10 +49,10 @@ it('withdraws for guests and confirms it', function () {
     $this->getJson("/api/galleries/{$this->gallery->public_id}")->assertNotFound();
 });
 
-it('confirms a set visibility change but not a rename', function () {
+it('confirms a set visibility change and a rename', function () {
     $this->patch("/galerien/{$this->gallery->public_id}/sets/{$this->set->public_id}", ['access' => 'guests'])
         ->assertSessionHas('status', __('gallery.access_saved'));
 
     $this->patch("/galerien/{$this->gallery->public_id}/sets/{$this->set->public_id}", ['name' => 'Neu'])
-        ->assertSessionMissing('status');
+        ->assertSessionHas('status', __('gallery.set_saved'));
 });

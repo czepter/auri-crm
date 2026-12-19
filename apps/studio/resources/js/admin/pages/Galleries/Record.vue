@@ -318,35 +318,6 @@ function applyPreset() {
   })
 }
 
-const setError = ref<{ id: string; message: string } | null>(null)
-
-function createSet(name: string) {
-  setError.value = null
-  router.post(`/galerien/${props.gallery.id}/sets`, { name }, {
-    preserveScroll: true,
-    onError: (errors) => { if (errors.name) setError.value = { id: 'new', message: errors.name } },
-  })
-}
-
-function renameSet({ id, name }: { id: string; name: string }) {
-  setError.value = null
-  router.patch(`/galerien/${props.gallery.id}/sets/${id}`, { name }, {
-    preserveScroll: true,
-    onError: (errors) => { if (errors.name) setError.value = { id, message: errors.name } },
-  })
-}
-
-function removeSet({ id, targetSetId }: { id: string; targetSetId: string | null }) {
-  router.delete(`/galerien/${props.gallery.id}/sets/${id}`, {
-    data: { target_set_id: targetSetId },
-    preserveScroll: true,
-  })
-}
-
-function reorderSets(order: string[]) {
-  router.patch(`/galerien/${props.gallery.id}/sets/reihenfolge`, { order }, { preserveScroll: true })
-}
-
 const design = useForm({ design: complete(props.gallery.design) })
 
 function saveDesign() {
@@ -563,12 +534,7 @@ function saveFocal(focal: { x: number; y: number }) {
           :nav="nav"
           :area="area"
           :active-set-id="activeSetId"
-          :error="setError"
           :gallery-id="gallery.id"
-          @create="createSet"
-          @rename="renameSet"
-          @remove="removeSet"
-          @reorder="reorderSets"
         />
 
         <div v-if="tab === 'bilder'" class="flex min-w-0 flex-1 flex-col min-[1280px]:flex-row">

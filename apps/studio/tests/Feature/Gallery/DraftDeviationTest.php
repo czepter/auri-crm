@@ -37,3 +37,14 @@ it('still sees an actual design change as a deviation', function () {
 
     expect(DraftDeviation::of($gallery->fresh()))->toBeTrue();
 });
+
+it('does not see a renamed set as a deviation, since guests read the name live', function () {
+    $gallery = Gallery::factory()->create();
+    $set = GallerySet::where('gallery_id', $gallery->id)->first();
+    Asset::factory()->create(['gallery_id' => $gallery->id, 'gallery_set_id' => $set->id, 'key' => 'galleries/g/a.jpg']);
+    $gallery->fresh()->publish();
+
+    $set->update(['name' => 'Trauung']);
+
+    expect(DraftDeviation::of($gallery->fresh()))->toBeFalse();
+});

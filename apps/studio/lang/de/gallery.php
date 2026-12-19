@@ -28,7 +28,7 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'last_set' => 'Die Galerie braucht ein Set.',
+    'last_set' => 'Eine Galerie braucht mindestens ein Set.',
 
     /*
     |--------------------------------------------------------------------------
@@ -52,6 +52,9 @@ return [
     'published' => 'Galerie veröffentlicht.',
     'withdrawn' => 'Galerie zurückgenommen.',
     'access_saved' => 'Sichtbarkeit gespeichert.',
+    'set_saved' => 'Set gespeichert',
+    'set_name_required' => 'Gib dem Set einen Namen.',
+    'set_name_taken' => 'Ein Set mit diesem Namen gibt es schon.',
 
     /*
     |--------------------------------------------------------------------------

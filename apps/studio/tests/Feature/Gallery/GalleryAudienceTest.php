@@ -164,6 +164,19 @@ describe('api', function () {
             ->assertJsonCount(1, 'gallery.sets');
     });
 
+    it('keeps a published gallery filtered and assigned after its sets are renamed', function () {
+        $gallery = audienceGallery();
+        $gallery->sets()->where('name', 'Familie')->update(['name' => 'Familie privat']);
+        $gallery->sets()->where('name', 'Feier')->update(['name' => 'Trauung']);
+
+        $this->getJson("/api/galleries/{$gallery->public_id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'gallery.version.assets')
+            ->assertJsonPath('gallery.version.assets.0.key', OPEN)
+            ->assertJsonPath('gallery.version.assets.0.set', 'Trauung')
+            ->assertJsonPath('gallery.sets.0.name', 'Trauung');
+    });
+
     it('refuses an internal image, a heart and a comment to a guest', function () {
         $gallery = audienceGallery(['permissions' => ['guest' => ['comments' => true]]]);
         $version = $gallery->currentVersion;
