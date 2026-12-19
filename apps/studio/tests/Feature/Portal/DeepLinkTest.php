@@ -269,3 +269,25 @@ it('mails a shared questionnaire once, with a deep link to it', function () {
     Notification::assertSentToTimes($contact, QuestionnaireShared::class, 1);
     expect(ClientDeepLink::query()->sole()->target_id)->toBe($form->public_id);
 });
+
+it('lets the studio block a contact\'s mail links, ending their open session', function () {
+    [$contact, $case] = linkedCase();
+    $url = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url;
+    openLink($url);
+    $this->get("/projekte/{$case->public_id}")->assertOk();
+
+    useSurface(Surface::ADMIN);
+    $staff = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $this->actingAs($staff, 'staff')->post("/kontakte/{$contact->public_id}/mail-links/sperren")->assertRedirect();
+    useSurface(Surface::PORTAL);
+
+    expect(AuditLog::query()->where('event', 'portal.deep_links_revoked')->sole()->context['count'])->toBe(1);
+
+    $this->get("/projekte/{$case->public_id}")->assertRedirect();
+    expect(auth('portal')->check())->toBeFalse();
+
+    app('auth')->forgetGuards();
+    $this->flushSession();
+    openLink($url)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+    expect(auth('portal')->check())->toBeFalse();
+});

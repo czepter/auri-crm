@@ -188,6 +188,7 @@
     "portalAccessActive": "Aktiv",
     "portalAccessRevoked": "Widerrufen am {date}",
     "revokePortalAccess": "Portal-Zugang widerrufen",
+    "revokeDeepLinks": "Mail-Links sperren",
     "sendPortalAccess": "Zugang senden",
     "revokePortalAccessConfirm": "Portal-Zugang für {name} widerrufen? Beendet laufende Sitzungen und den Zugriff auf alle Projekte.",
     "dsgvo": "DSGVO",

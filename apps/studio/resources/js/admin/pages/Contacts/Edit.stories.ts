@@ -55,6 +55,7 @@ const meta = {
     connected: [{ id: 'c2', name: 'Tom Brandt', role: 'partner' }],
     portalAccessRevokedAt: null,
     canRevokePortalAccess: true,
+    usableDeepLinks: 2,
     canSendPortalAccess: true,
     dsgvoErasedAt: null,
     canManageDsgvo: true,
