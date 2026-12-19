@@ -123,6 +123,7 @@ function tone(value: number) {
   return value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 }
 
+const vsPrior = computed(() => (props.filters.period === '6m' ? 'reports.vsPriorPeriod' : 'reports.vsPrior'))
 const revenueDelta = computed(() => delta(props.revenue.revenue, props.revenuePrior.revenue))
 const acceptanceDelta = computed(() =>
   props.acceptanceRate === null || props.acceptanceRatePrior === null
@@ -256,14 +257,14 @@ const forecastFill = 'repeating-linear-gradient(45deg, var(--line-hover) 0 2px, 
               v-if="acceptanceRate !== null"
               :label="$t('reports.acceptanceRate')"
               :value="`${acceptanceRate} %`"
-              :delta="acceptanceDelta === null ? undefined : $t('reports.vsPriorPoints', { delta: signed(acceptanceDelta) })"
+              :delta="acceptanceDelta === null ? undefined : $t(`${vsPrior}Points`, { delta: signed(acceptanceDelta) })"
               :tone="acceptanceDelta === null ? undefined : tone(acceptanceDelta)"
             />
             <ReportKpi
               v-if="revenue.revenue"
               :label="$t('reports.revenue')"
               :value="formatEurosRounded(revenue.revenue)"
-              :delta="revenueDelta === null ? undefined : $t('reports.vsPrior', { delta: signed(revenueDelta) })"
+              :delta="revenueDelta === null ? undefined : $t(vsPrior, { delta: signed(revenueDelta) })"
               :tone="revenueDelta === null ? undefined : tone(revenueDelta)"
             />
             <ReportKpi

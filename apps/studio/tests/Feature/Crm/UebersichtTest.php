@@ -17,6 +17,7 @@ use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryView;
 use App\Models\Absence;
 use App\Models\User;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Enums\QuoteStatus;
@@ -342,4 +343,16 @@ it('counts only what the viewer may open', function () {
     expect($props['pipeline']['total'])->toBe(0)
         ->and($props['activity'])->toBeEmpty()
         ->and(collect($props['projects'])->pluck('rows')->flatten()->all())->toBeEmpty();
+});
+
+it('counts invoice instalments outside any plan and only what is still owed', function () {
+    $project = ClientCase::factory()->create();
+    $invoice = Invoice::create(['number' => 'RE-1', 'issued_at' => now(), 'case_id' => $project->id]);
+    PaymentInstallment::factory()->create(['payment_plan_id' => null, 'invoice_id' => $invoice->id, 'amount' => 100000, 'paid_amount' => 40000, 'due_on' => now()->subDays(2)->toDateString()]);
+
+    $payments = props('/')['payments'];
+
+    expect($payments['open'])->toBe(60000)
+        ->and($payments['overdue'])->toBe(60000)
+        ->and($payments['instalments'])->toBe(1);
 });

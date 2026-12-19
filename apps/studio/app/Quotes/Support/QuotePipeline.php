@@ -28,6 +28,7 @@ class QuotePipeline
             ->where('created_at', '<=', $at);
 
         return (int) Quote::query()
+            ->own()
             ->with('items')
             ->whereIn('case_id', $projects)
             ->whereIn('public_id', $by('quote.created')->whereNotNull('subject')->select('subject'))

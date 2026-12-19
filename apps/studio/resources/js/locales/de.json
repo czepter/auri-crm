@@ -869,6 +869,8 @@
     "acceptanceRate": "Angebote angenommen",
     "vsPrior": "{delta} % zum Vorjahr",
     "vsPriorPoints": "{delta} Punkte zum Vorjahr",
+    "vsPriorPeriod": "{delta} % zum Vorzeitraum",
+    "vsPriorPeriodPoints": "{delta} Punkte zum Vorzeitraum",
     "revenue": "Umsatz brutto",
     "averagePerProject": "Ø je Auftrag",
     "bookedProjects": "{count} gebucht",

@@ -24,6 +24,7 @@ use App\Support\LiveUpdate;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -190,10 +191,9 @@ class DashboardController extends Controller
      */
     private function payments(User $viewer): array
     {
-        $mine = fn ($query) => $query->whereHas(
-            'plan',
-            fn ($query) => $query->whereIn('case_id', $this->visible($viewer)),
-        );
+        $mine = fn ($query) => $query->where(fn ($query) => $query
+            ->whereHas('plan', fn ($plan) => $plan->whereIn('case_id', $this->visible($viewer)))
+            ->orWhereHas('invoice', fn ($invoice) => $invoice->whereIn('case_id', $this->visible($viewer))));
 
         $scheduled = PaymentInstallment::query()
             ->whereIn('status', PaymentInstallmentStatus::open())
@@ -204,13 +204,13 @@ class DashboardController extends Controller
         $next = (clone $scheduled)->whereDate('due_on', '>=', now()->toDateString())->orderBy('due_on')->first();
 
         return [
-            'open' => (int) (clone $scheduled)->sum('amount'),
-            'overdue' => (int) (clone $late)->sum('amount'),
+            'open' => (int) (clone $scheduled)->sum(DB::raw('greatest(0, amount - coalesce(paid_amount, 0))')),
+            'overdue' => (int) (clone $late)->sum(DB::raw('greatest(0, amount - coalesce(paid_amount, 0))')),
             'overdueInstalments' => (clone $late)->count(),
             'instalments' => PaymentInstallment::query()->tap($mine)->count(),
             'overdueSinceDays' => $oldest === null ? null : (int) Carbon::parse($oldest)->startOfDay()->diffInDays(today()),
             'nextDueOn' => $next === null ? null : Carbon::parse($next->due_on)->format('Y-m-d'),
-            'nextAmount' => $next?->amount,
+            'nextAmount' => $next?->remaining(),
         ];
     }
 

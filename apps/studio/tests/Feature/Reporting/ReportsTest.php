@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\LeadSource;
 use App\Crm\Enums\LeadStage;
 use App\Crm\Enums\ProjectType;
@@ -15,6 +16,8 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
 use App\Reporting\Enums\ReportPeriod;
 use App\Reporting\Support\BookingFunnel;
 use App\Reporting\Support\CashFlowForecast;
@@ -207,6 +210,31 @@ it('forecasts twelve months and every unpaid installment lands in exactly one bu
     $total = $forecast['overdue'] + collect($forecast['months'])->sum('due');
 
     expect($forecast['months'])->toHaveCount(12)->and($total)->toBe(90_000);
+});
+
+it('forecasts only what is still owed on a part-paid installment', function () {
+    $plan = PaymentPlan::factory()->create(['total' => 100_000]);
+    PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'amount' => 100_000,
+        'paid_amount' => 40_000,
+        'due_on' => now()->subMonths(2),
+    ]);
+
+    expect(CashFlowForecast::build()['overdue'])->toBe(60_000);
+});
+
+it('counts open quotes only on unbooked, open projects', function () {
+    $open = ClientCase::factory()->create();
+    $booked = ClientCase::factory()->create();
+    markBooked($booked);
+    $make = fn (ClientCase $case, array $extra = []) => Quote::factory()->for($case, 'case')
+        ->create(['status' => QuoteStatus::Sent, 'valid_until' => now()->addDays(3), ...$extra]);
+
+    $make($open);
+    $make($booked);
+    $make(ClientCase::factory()->create(['closed_at' => now(), 'close_reason' => 'Budget', 'close_outcome' => LeadOutcome::Lost]));
+
+    expect(CashFlowForecast::build()['quotes'])->toBe(1);
 });
 
 // --- the screen ---------------------------------------------------------
