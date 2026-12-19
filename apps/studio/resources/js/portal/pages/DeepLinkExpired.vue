@@ -7,7 +7,7 @@ import PortalShell from '@/portal/components/PortalShell.vue'
 import PortalWrap from '@/portal/components/PortalWrap.vue'
 import { Button } from '@/ui/button'
 
-defineProps<{ maskedEmail: string | null }>()
+defineProps<{ maskedEmail: string | null; address: 'du' | 'sie' | 'ihr' | null }>()
 
 const form = useForm<{ link?: string }>({})
 const status = computed(() => usePage().props.flash.status)
@@ -22,7 +22,7 @@ const status = computed(() => usePage().props.flash.status)
         <p v-if="status" class="rounded-md bg-sunk p-6 text-body">{{ status }}</p>
 
         <form v-else-if="maskedEmail" class="grid gap-6" @submit.prevent="form.post('/link/neu')">
-          <p class="text-body">{{ $t('portal.linkExpiredTo', { email: maskedEmail }) }}</p>
+          <p class="text-body">{{ $t(`portal.linkExpiredTo.${address ?? 'du'}`, { email: maskedEmail }) }}</p>
           <span v-if="form.errors.link" class="text-small text-destructive">{{ form.errors.link }}</span>
 
           <Button class="justify-self-start" variant="portal" type="submit" :state="form.processing ? 'loading' : 'idle'" :disabled="form.processing">

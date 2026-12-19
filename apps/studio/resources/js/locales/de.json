@@ -2006,7 +2006,11 @@
     "sendLink": "Link anfordern",
     "renewLink": "Neuen Link senden",
     "linkGone": "Dieser Link gilt nicht mehr.",
-    "linkExpiredTo": "Dieser Link ist abgelaufen. Ein neuer geht an {email}.",
+    "linkExpiredTo": {
+      "du": "Dieser Link ist abgelaufen. Wir schicken dir einen neuen an {email}.",
+      "sie": "Dieser Link ist abgelaufen. Wir schicken Ihnen einen neuen an {email}.",
+      "ihr": "Dieser Link ist abgelaufen. Wir schicken euch einen neuen an {email}."
+    },
     "signIn": "Anmelden",
     "linkExpired": "Der Link ist abgelaufen. Wir schicken euch einen neuen.",
     "linkExpiredPictures": "Der Link ist abgelaufen. Wir schicken euch einen neuen, er führt direkt zu euren Bildern.",

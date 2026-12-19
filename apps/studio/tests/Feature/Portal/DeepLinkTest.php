@@ -145,7 +145,9 @@ it('offers an expired link a new one to the masked address and lands on the same
     openLink($url)->assertStatus(409)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
     expect(auth('portal')->check())->toBeFalse();
 
-    $this->withHeader('X-Inertia', 'true')->get('/link/abgelaufen')->assertJsonPath('props.maskedEmail', 'an…@beispiel.de');
+    $this->withHeader('X-Inertia', 'true')->get('/link/abgelaufen')
+        ->assertJsonPath('props.maskedEmail', 'an…@beispiel.de')
+        ->assertJsonPath('props.address', 'sie');
 
     $this->post('/link/neu')->assertRedirect('/link/abgelaufen')->assertSessionHas('status');
     Notification::assertSentTimes(DeepLinkRenewed::class, 1);
@@ -195,6 +197,9 @@ it('keeps a deep-link session on its own project', function () {
     $this->get("/projekte/{$other->public_id}")->assertNotFound();
     $this->get("/projekte/{$case->public_id}")->assertOk();
     $this->get('/')->assertRedirect("/projekte/{$case->public_id}");
+
+    $this->get('/e-mail-bestaetigen/unbekannt');
+    expect(auth('portal')->check())->toBeTrue();
 
     $this->get('/einstellungen')->assertRedirect('/anmelden?ziel='.rawurlencode('/einstellungen'));
     expect(auth('portal')->check())->toBeFalse();

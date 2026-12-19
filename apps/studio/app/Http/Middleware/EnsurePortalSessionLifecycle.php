@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryVersion;
 use App\Portal\Support\ReturnTo;
 use App\Support\Surface;
 use Carbon\Carbon;
@@ -49,7 +50,7 @@ class EnsurePortalSessionLifecycle
             // A session a mail link opened is for that one project. Changing
             // the address or ending sessions needs a real sign-in, or a
             // forwarded mail could take the account over.
-            if ($request->routeIs('portal.account.*')) {
+            if ($request->routeIs('portal.account.*') && ! $request->routeIs('portal.account.email.confirm')) {
                 $this->endSession($request);
 
                 return redirect('/anmelden'.ReturnTo::query('/einstellungen'));
@@ -97,7 +98,7 @@ class EnsurePortalSessionLifecycle
     private function refuseOtherProjects(Request $request, string $scope): void
     {
         $case = $request->route('case');
-        $gallery = $request->route('gallery');
+        $gallery = $request->route('gallery') ?? ($request->route('galleryVersion') instanceof GalleryVersion ? $request->route('galleryVersion')->gallery : null);
 
         abort_if(is_string($case) && $case !== $scope, 404);
 

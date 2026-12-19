@@ -5,6 +5,7 @@ namespace App\Portal\Http\Controllers;
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Models\ClientDeepLink;
 use App\Http\Controllers\Controller;
+use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
 use App\Portal\Notifications\DeepLinkRenewed;
 use App\Portal\Screens\DeepLinkDestination;
@@ -57,9 +58,12 @@ class DeepLinkController extends Controller
 
     public function expired(Request $request): Response
     {
-        $email = $this->renewable($request)?->contact->email;
+        $link = $this->renewable($request);
 
-        return Inertia::render('DeepLinkExpired', ['maskedEmail' => $email === null ? null : $this->mask($email)]);
+        return Inertia::render('DeepLinkExpired', [
+            'maskedEmail' => $link === null ? null : $this->mask($link->contact->email),
+            'address' => $link === null ? null : StudioSettings::current()->clientAddress($link->case->contacts()->count()),
+        ]);
     }
 
     public function renew(Request $request, IssueClientDeepLink $issue, NotificationService $notifications): RedirectResponse
