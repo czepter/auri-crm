@@ -3,7 +3,9 @@
 use App\Automation\Models\AutomationRun;
 use App\Automation\Notifications\AutomationReminder;
 use App\Crm\Enums\CaseContactRole;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\Shoot;
@@ -11,7 +13,6 @@ use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
-use App\Payments\Models\InvoiceAccessLink;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -126,11 +127,11 @@ it('swaps the payments address for the invoice link in the mail only', function 
     Notification::assertSentTo($contacts[0], AutomationReminder::class, function (AutomationReminder $mail) use ($contacts, $message) {
         $html = implode(' ', array_map('strval', $mail->toMail($contacts[0])->introLines));
 
-        return preg_match('#/rechnung/[0-9a-f]{64}#', $html) === 1
+        return preg_match('#/link\#[0-9a-f]{64}#', $html) === 1
             && ! str_contains($html, '/zahlungen')
             && $mail->body() === $message;
     });
-    expect(InvoiceAccessLink::where('invoice_id', $invoice->id)->count())->toBe(1);
+    expect(ClientDeepLink::where('target', DeepLinkTarget::Invoice->value)->where('target_id', $invoice->public_id)->count())->toBe(1);
 });
 
 it('leaves the payments address while the client may not see payments', function () {
@@ -144,7 +145,7 @@ it('leaves the payments address while the client may not see payments', function
     $this->actingAs(staffMember(StaffRole::Manager), 'staff')
         ->post('/posteingang/entwuerfe/'.AutomationRun::sole()->public_id.'/versenden', ['subject' => 'Erinnerung', 'message' => config('portal.url')."/projekte/{$project->public_id}/zahlungen"]);
 
-    expect(InvoiceAccessLink::count())->toBe(0);
+    expect(ClientDeepLink::count())->toBe(0);
 });
 
 it('rolls the rule column back with drafts that belong to no rule present', function () {

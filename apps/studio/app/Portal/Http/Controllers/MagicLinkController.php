@@ -2,11 +2,9 @@
 
 namespace App\Portal\Http\Controllers;
 
-use App\Gallery\Support\GalleryVisitor;
 use App\Http\Controllers\Controller;
 use App\Portal\Actions\ConsumeClientAccess;
 use App\Portal\Actions\RequestClientAccess;
-use App\Portal\Models\ClientAccess;
 use App\Portal\Support\ReturnTo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -62,10 +60,6 @@ class MagicLinkController extends Controller
             return redirect('/anmelden'.ReturnTo::query($returnTo))->with('renew_token', $token);
         }
 
-        if ($access->gallery_id !== null) {
-            return $this->enterGallery($request, $access);
-        }
-
         // Whatever session this browser was holding is not this link's. Kept
         // it would carry the previous contact's `portal_preview` flag into a
         // real client's session.
@@ -91,25 +85,6 @@ class MagicLinkController extends Controller
         }
 
         return redirect($returnTo ?? '/');
-    }
-
-    /** A gallery link opens that gallery and nothing else: no login, only a grant in the session. */
-    private function enterGallery(Request $request, ClientAccess $access): RedirectResponse
-    {
-        $path = "/galerien/{$access->gallery->public_id}";
-
-        if (Auth::guard('portal')->id() === $access->contact_id) {
-            return redirect($path);
-        }
-
-        $request->session()->invalidate();
-        $request->session()->regenerate();
-        $request->session()->put(GalleryVisitor::grantKey($access->gallery), [
-            'contact' => $access->contact_id,
-            'at' => now()->timestamp,
-        ]);
-
-        return redirect($path);
     }
 
     /** P-09 (#228): ends a preview, touching none of the client's own sessions. */

@@ -5,15 +5,13 @@ namespace App\Portal\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\Contact;
-use App\Gallery\Models\Gallery;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One magic link. Contact-scoped, single use, and short-lived. With a gallery
- * it opens that gallery only and starts no portal session.
+ * One magic link. Contact-scoped, single use, and short-lived.
  *
  * The same shape StaffInvitation established — token stored as a hash,
  * compared, never read back — with fifteen minutes instead of seven days and a
@@ -37,7 +35,7 @@ class ClientAccess extends Model
      */
     public const INVITATION_VALID_FOR_DAYS = 7;
 
-    protected $fillable = ['contact_id', 'token_hash', 'expires_at', 'requested_ip', 'preview_by_id', 'gallery_id'];
+    protected $fillable = ['contact_id', 'token_hash', 'expires_at', 'requested_ip', 'preview_by_id'];
 
     protected $hidden = ['token_hash'];
 
@@ -52,11 +50,6 @@ class ClientAccess extends Model
     public function contact(): BelongsTo
     {
         return $this->belongsTo(Contact::class);
-    }
-
-    public function gallery(): BelongsTo
-    {
-        return $this->belongsTo(Gallery::class);
     }
 
     /**

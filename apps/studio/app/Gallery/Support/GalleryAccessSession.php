@@ -53,7 +53,16 @@ class GalleryAccessSession
     {
         return ! $gallery->requiresViewPassword()
             || $this->has($gallery, self::VIEW, $gallery->view_password_version)
-            || app(GalleryVisitor::class)->isClient($gallery);
+            || $this->belongsToSignedInClient($gallery);
+    }
+
+    private function belongsToSignedInClient(Gallery $gallery): bool
+    {
+        $contact = auth('portal')->user();
+
+        return $contact !== null
+            && $gallery->case_id !== null
+            && $contact->visibleProjects()->whereKey($gallery->case_id)->exists();
     }
 
     /** The address an already-granted email claim verified, or null. */

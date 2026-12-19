@@ -46,7 +46,6 @@ class ConsumeClientAccess
                 context: [
                     'contact' => $access->contact->public_id,
                     'ip' => $ip,
-                    ...$access->gallery_id !== null ? ['gallery' => $access->gallery->public_id] : [],
                     ...$access->isPreview() ? ['staff' => $access->previewBy?->public_id] : [],
                 ],
                 subject: $access->public_id,

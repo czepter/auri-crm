@@ -163,12 +163,6 @@ const PUBLIC_ROUTES = [
         // Grund wie die Positionsbilder daneben — share_token im Pfad ist
         // der ganze Zugriffsschutz. Der Index laesst keinen Dateinamen raten.
         'angebot/{quote}/teilen/schaufenster/{index}',
-        // P-06's list actions: the gallery's client, by session or by a gallery
-        // mail link's grant, decided by GalleryVisitor (404 for anyone else).
-        'galerien/{gallery}/eure-auswahl/listen', 'galerien/{gallery}/eure-auswahl/listen/{list}', 'galerien/{gallery}/eure-auswahl/listen/{list}/bild',
-        // The invoice mail's link: the token is the whole credential and
-        // InvoiceLinkController the only check; it starts no session.
-        'rechnung/zurueck', 'rechnung/{token}', 'rechnung/{token}/zahlen/{installment}', 'rechnung/{token}/pdf', 'rechnung/{token}/gutschrift/{creditNote}',
         // The questionnaire share link: same shape as the quote link above,
         // share_token in the path is the whole credential and the lookup in
         // QuestionnaireController::findShared() the only check.

@@ -18,7 +18,6 @@ use App\Portal\Http\Controllers\DeepLinkController;
 use App\Portal\Http\Controllers\GalleryController as PortalGalleryController;
 use App\Portal\Http\Controllers\HomeController;
 use App\Portal\Http\Controllers\ImpressumController;
-use App\Portal\Http\Controllers\InvoiceLinkController;
 use App\Portal\Http\Controllers\LegalTextController;
 use App\Portal\Http\Controllers\MagicLinkController;
 use App\Portal\Http\Controllers\MailboxController;
@@ -83,16 +82,6 @@ Route::middleware('portal.maintenance')->group(function () {
     Route::post('/angebot/{quote:share_token}/teilen/gesehen', [QuoteShareController::class, 'viewed'])
         ->middleware('throttle:30,1')->name('portal.quotes.share.viewed');
 
-    // The invoice mail's link: reusable while it is fresh, opens that one
-    // invoice and starts no session (InvoiceLinkController).
-    Route::middleware('throttle:60,1')->group(function () {
-        Route::get('/rechnung/zurueck', [InvoiceLinkController::class, 'back'])->name('portal.invoice-link.back');
-        Route::get('/rechnung/{token}', [InvoiceLinkController::class, 'show'])->name('portal.invoice-link.show');
-        Route::post('/rechnung/{token}/zahlen/{installment}', [InvoiceLinkController::class, 'pay'])->name('portal.invoice-link.pay');
-        Route::get('/rechnung/{token}/pdf', [InvoiceLinkController::class, 'pdf'])->name('portal.invoice-link.pdf');
-        Route::get('/rechnung/{token}/gutschrift/{creditNote}', [InvoiceLinkController::class, 'creditNote'])->name('portal.invoice-link.credit-note');
-    });
-
     // Same credential shape as the quote link above, for a questionnaire the
     // studio has shared (form_instances.shared_at).
     Route::get('/fragebogen/{token}', [QuestionnaireController::class, 'showShared'])
@@ -109,24 +98,6 @@ Route::middleware('portal.maintenance')->group(function () {
     // Crew are staff and hold no portal session; the signature is the credential.
     Route::get(CrewDayLink::PATH, [ShootDayController::class, 'crew'])
         ->middleware('signed:relative')->name(CrewDayLink::ROUTE);
-
-    // P-06 (#225): what the couple may do to their own gallery. Actions
-    // only — the screen they belong to is the gallery itself, one page
-    // for both audiences (GalleryPasswordController). Every one is a
-    // 404 for anybody who is not the client of this gallery. Outside
-    // `audience:portal` because a gallery mail link grants this gallery
-    // without a portal session; GalleryVisitor is the check.
-    Route::prefix('/galerien/{gallery}/eure-auswahl')->group(function () {
-        Route::middleware('gallery.feature:lists')->group(function () {
-            Route::post('/listen', [PortalGalleryController::class, 'storeList'])->name('portal.galleries.lists.store');
-            Route::patch('/listen/{list}', [PortalGalleryController::class, 'renameList'])
-                ->name('portal.galleries.lists.rename');
-            Route::delete('/listen/{list}', [PortalGalleryController::class, 'destroyList'])
-                ->name('portal.galleries.lists.destroy');
-            Route::post('/listen/{list}/bild', [PortalGalleryController::class, 'toggleItem'])
-                ->name('portal.galleries.lists.toggle');
-        });
-    });
 
     Route::middleware('audience:portal')->group(function () {
         Route::post('/abmelden', [MagicLinkController::class, 'destroy'])->name('portal.logout');
@@ -241,6 +212,22 @@ Route::middleware('portal.maintenance')->group(function () {
             ->name('portal.account.sessions.end');
         Route::post('/einstellungen/datenschutz', [AccountController::class, 'requestDsgvo'])
             ->name('portal.account.dsgvo');
+
+        // P-06 (#225): what the couple may do to their own gallery. Actions
+        // only — the screen they belong to is the gallery itself, one page
+        // for both audiences (GalleryPasswordController). Every one is a
+        // 404 for anybody who is not the client of this gallery.
+        Route::prefix('/galerien/{gallery}/eure-auswahl')->group(function () {
+            Route::middleware('gallery.feature:lists')->group(function () {
+                Route::post('/listen', [PortalGalleryController::class, 'storeList'])->name('portal.galleries.lists.store');
+                Route::patch('/listen/{list}', [PortalGalleryController::class, 'renameList'])
+                    ->name('portal.galleries.lists.rename');
+                Route::delete('/listen/{list}', [PortalGalleryController::class, 'destroyList'])
+                    ->name('portal.galleries.lists.destroy');
+                Route::post('/listen/{list}/bild', [PortalGalleryController::class, 'toggleItem'])
+                    ->name('portal.galleries.lists.toggle');
+            });
+        });
 
         // E-06, gated by T-08's own "messaging" switch (default off) — the
         // whole mailbox, GET and POST alike, the same full-screen shape

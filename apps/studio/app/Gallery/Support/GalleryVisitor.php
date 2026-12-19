@@ -44,35 +44,13 @@ class GalleryVisitor
      */
     public function client(Gallery $gallery): ?Contact
     {
-        if ($gallery->case_id === null) {
+        $contact = auth('portal')->user();
+
+        if ($contact === null || $gallery->case_id === null) {
             return null;
         }
 
-        foreach ([auth('portal')->user(), $this->granted($gallery)] as $contact) {
-            if ($contact?->visibleProjects()->whereKey($gallery->case_id)->exists()) {
-                return $contact;
-            }
-        }
-
-        return null;
-    }
-
-    public static function grantKey(Gallery $gallery): string
-    {
-        return "gallery_client.{$gallery->public_id}";
-    }
-
-    /**
-     * The contact a gallery mail link let in, without a portal session. Ends
-     * with the same revocation and "überall abmelden" the session does, see
-     * EnsurePortalSessionLifecycle.
-     */
-    private function granted(Gallery $gallery): ?Contact
-    {
-        $grant = $this->request->hasSession() ? $this->request->session()->get(self::grantKey($gallery)) : null;
-        $contact = is_array($grant) ? Contact::query()->whereNull('portal_access_revoked_at')->find($grant['contact']) : null;
-
-        return $contact !== null && ($contact->sessions_valid_from === null || $grant['at'] >= $contact->sessions_valid_from->timestamp)
+        return $contact->visibleProjects()->whereKey($gallery->case_id)->exists()
             ? $contact
             : null;
     }

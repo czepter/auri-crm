@@ -2,11 +2,12 @@
 
 namespace App\Payments\Notifications;
 
+use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\Contact;
 use App\Crm\Support\CaseMergeData;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MailDefaults;
-use App\Payments\Models\InvoiceAccessLink;
 use App\Payments\Models\PaymentInstallment;
 use App\Portal\Support\PortalSettings;
 use Illuminate\Support\Number;
@@ -26,8 +27,8 @@ class PaymentReminder
     ) {}
 
     /**
-     * AURIC-122: at sending, the payments address in the draft becomes the
-     * invoice's own link, so a fresh reminder opens without a sign-in.
+     * AURIC-122: at sending, the payments address in the draft becomes a deep
+     * link to the invoice, so a reminder opens without a sign-in.
      */
     public function withInvoiceLink(string $body, Contact $contact): string
     {
@@ -41,7 +42,7 @@ class PaymentReminder
         $pattern = '#'.preg_quote(self::paymentsUrl($project->public_id), '#').'(?![\w/-])#';
 
         return preg_match($pattern, $body) === 1
-            ? preg_replace($pattern, InvoiceAccessLink::issue($invoice), $body)
+            ? preg_replace($pattern, app(IssueClientDeepLink::class)($contact, $project, DeepLinkTarget::Invoice, $invoice->public_id)->url, $body)
             : $body;
     }
 

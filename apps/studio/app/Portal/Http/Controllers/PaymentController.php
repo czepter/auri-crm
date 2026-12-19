@@ -119,22 +119,13 @@ class PaymentController extends Controller
 
         $record($request, $row, 'portal');
 
+        $document = InvoiceDocument::forInvoice($row, $mergeData->forInvoice($row));
+        $open = $row->installments->first(fn (PaymentInstallment $one) => in_array($one->status, PaymentInstallmentStatus::open(), true));
+
         return Inertia::render('Payments/Invoice', [
             'contact' => ['name' => $contact->name],
             'showSwitcher' => $contact->visibleProjects()->count() > 1,
             'project' => ['id' => $found->public_id, 'name' => $found->name],
-            'urlBase' => null,
-            ...self::invoiceProps($row, $mergeData),
-        ]);
-    }
-
-    /** What the invoice page shows, whether a portal session or the mail's own link opened it. */
-    public static function invoiceProps(Invoice $row, InvoiceMergeData $mergeData): array
-    {
-        $document = InvoiceDocument::forInvoice($row, $mergeData->forInvoice($row));
-        $open = $row->installments->first(fn (PaymentInstallment $one) => in_array($one->status, PaymentInstallmentStatus::open(), true));
-
-        return [
             'invoice' => [
                 'id' => $row->public_id,
                 'number' => $row->number,
@@ -156,7 +147,7 @@ class PaymentController extends Controller
             // #408: a cancelled invoice stays readable and loses the button.
             // #480: the button charges the earliest rate still open on it.
             'payInstallmentId' => (bool) StudioSettings::current()->payments_stripe_enabled && ! $row->isCancelled() ? $open?->public_id : null,
-        ];
+        ]);
     }
 
     /**
