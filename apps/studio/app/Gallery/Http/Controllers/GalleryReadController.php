@@ -113,7 +113,7 @@ class GalleryReadController extends Controller
                 'title' => $version->title,
                 'draft' => false,
                 'design' => GalleryDesign::resolve($version->design),
-                'cover' => $gallery->coverFor($version->cover_key),
+                'cover' => $gallery->coverFor($gallery->homeCoverKey($version)),
                 'image_pass' => $gallery->requiresViewPassword() ? $viewPass->issueForImages($gallery) : null,
                 ...$this->audience($gallery),
                 'version' => [
@@ -152,6 +152,10 @@ class GalleryReadController extends Controller
             'sets' => $gallery->sets()->where('access', GallerySet::GUESTS)->get()
                 ->map(fn (GallerySet $set) => ['id' => $set->public_id, 'name' => $set->name, 'description' => $set->description])
                 ->values(),
+            // AURIC-130: ob es hinter der Anmeldung mehr gibt, nie wie viel. Auch
+            // ein leeres Set zählt, sonst verriete „Die Bilder folgen“ den Inhalt.
+            'restricted' => $gallery->sets()->where('access', '!=', GallerySet::GUESTS)->exists(),
+            'signinUrl' => $gallery->signinUrl(),
         ];
     }
 

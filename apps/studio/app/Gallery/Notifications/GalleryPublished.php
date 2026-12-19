@@ -5,7 +5,6 @@ namespace App\Gallery\Notifications;
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Concerns\WritesComposedMail;
 use App\Gallery\Models\Gallery;
-use App\Portal\Support\ReturnTo;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -42,7 +41,7 @@ class GalleryPublished extends Notification
 
         // AURIC-122: the couple's own gallery in the portal, signed in, rather
         // than the guest address they hand out.
-        $message->action('Bilder ansehen', rtrim((string) config('portal.url'), '/').'/anmelden'.ReturnTo::query("/galerien/{$this->gallery->public_id}"));
+        $message->action('Bilder ansehen', $this->gallery->signinUrl());
 
         return $this->appendStudioMailIdentity($this->appendUnsubscribe($message, $notifiable));
     }

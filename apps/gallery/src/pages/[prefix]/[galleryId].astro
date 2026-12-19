@@ -9,7 +9,7 @@ import { requestDownloadLink, type DownloadLinkResult } from '../../lib/download
 import { tileStyle } from '../../lib/tile'
 import { gateTitle } from '../../lib/home'
 import { INTRO_TEXT, introRows } from '../../lib/intro'
-import { assetsOf, pickSet, type GuestSet } from '../../lib/sets'
+import { assetsOf, pickSet, reachOf, type GuestSet } from '../../lib/sets'
 import { designAttrs, GATE_DESIGN, objectPosition, type GalleryCover, type GalleryDesign } from '../../lib/design'
 import '../../styles/app.css'
 
@@ -69,6 +69,8 @@ interface PublishedGallery {
   downloadPin: boolean
   downloadAfterPayment: boolean
   sets: GuestSet[]
+  restricted: boolean
+  signinUrl: string
   version: {
     public_id: string | null
     version: number | null
@@ -307,6 +309,7 @@ if (gallery === null && !locked && !unpublished && !prerelease) {
 const picked = gallery ? pickSet(gallery.sets, Astro.url.searchParams.get('set')) : { set: null, missing: false }
 const activeSet = picked.set
 const assets = gallery ? assetsOf(gallery.version.assets, activeSet) : []
+const reach = gallery && !gallery.draft ? reachOf(gallery.restricted, gallery.version.assets.length, gallery.locked) : 'all'
 const can = gallery?.permissions ?? { favorites: false, comments: false, hide: false, share: false }
 const introLines = introRows(can)
 const shareUrl = `${Astro.url.origin}${basePath}${activeSet ? `?set=${activeSet.id}` : ''}`
@@ -428,12 +431,16 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             )}
             <div class="covertext">
               <h1 class="display">{gallery.title}</h1>
-              <p class="meta">{activeSet ? `${activeSet.name} · ` : ''}{assets.length} Bilder</p>
+              <p class="meta">{reach === 'signin' ? 'Melde dich an, um die Bilder zu sehen.' : `${activeSet ? `${activeSet.name} · ` : ''}${assets.length} Bilder`}</p>
             </div>
-            <a class="scrollcue" href="#raster">
-              Bilder ansehen
-              <svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
-            </a>
+            {reach === 'signin' ? (
+              <a class="scrollcue" href={gallery.signinUrl}>Anmelden</a>
+            ) : (
+              <a class="scrollcue" href="#raster">
+                Bilder ansehen
+                <svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+              </a>
+            )}
           </header>
 
           {
@@ -442,7 +449,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             !gallery.draft && (
               <div class="bar">
                 <span class="who"><b>{gallery.title}</b>{gallery.downloadAfterPayment && ' · Download nach Zahlung'}</span>
-                {guestPass === null && (can.favorites || can.comments) && <button class="txtbtn" type="button" data-signin-open aria-controls="anmelden">Anmelden</button>}
+                {reach !== 'signin' && guestPass === null && (can.favorites || can.comments) && <button class="txtbtn" type="button" data-signin-open aria-controls="anmelden">Anmelden</button>}
                 {can.share && <button class="txtbtn" type="button" data-share><span data-share-label>Teilen</span></button>}
                 {gallery.downloads && assets.length > 0 && (
                   <a class="barbtn solid" href={downloadUrl} data-download-open aria-controls="herunterladen">
@@ -455,6 +462,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
           }
 
           {gallery.locked && <p class="lockednote">Gesperrt</p>}
+          {reach === 'more' && <p class="lockednote">Weitere Bilder siehst du nach der Anmeldung. <a href={gallery.signinUrl}>Anmelden</a></p>}
           {activeSet?.description && <p class="setdesc">{activeSet.description}</p>}
 
           <main class="wall" id="raster">
@@ -491,7 +499,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             ))}
           </main>
 
-          {assets.length === 0 && !gallery.locked && <p class="lockednote">Die Bilder folgen. Wir melden uns, sobald sie da sind.</p>}
+          {assets.length === 0 && !gallery.locked && !gallery.restricted && <p class="lockednote">Die Bilder folgen. Wir melden uns, sobald sie da sind.</p>}
 
           {
             // Mockup galerie-lightbox.html. Rendered once, server-side, from
@@ -842,7 +850,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             <span>{gallery.title}</span>
             {
               guestName === null ? (
-                <span>{assets.length} Bilder</span>
+                reach !== 'signin' && <span>{assets.length} Bilder</span>
               ) : (
                 <span class="who">
                   Angemeldet als <b>{guestName}</b>

@@ -14,6 +14,7 @@ use App\Gallery\Support\GallerySlug;
 use App\Media\Models\Asset;
 use App\Media\Models\MultipartUpload;
 use App\Payments\Models\Invoice;
+use App\Portal\Support\ReturnTo;
 use Carbon\CarbonImmutable;
 use Database\Factories\Gallery\GalleryFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -206,6 +207,12 @@ class Gallery extends Model
     public function publicUrl(): string
     {
         return rtrim((string) config('services.gallery.url'), '/').'/'.$this->prefix.'/'.$this->slug;
+    }
+
+    /** Die Portal-Anmeldung, die nach dem Magic Link auf dieser Galerie landet. */
+    public function signinUrl(): string
+    {
+        return rtrim((string) config('portal.url'), '/').'/anmelden'.ReturnTo::query("/galerien/{$this->public_id}");
     }
 
     /**

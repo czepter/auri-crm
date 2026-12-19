@@ -10,6 +10,7 @@ use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\AssetHide;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GallerySet;
+use App\Gallery\Models\GalleryVersion;
 use App\Media\Enums\AssetStatus;
 use App\Media\Enums\ZipBuildScope;
 use App\Media\Enums\ZipBuildSize;
@@ -210,6 +211,59 @@ describe('api', function () {
             'guest_pass' => $pass, 'asset_key' => OPEN, 'body' => 'x',
         ])->assertForbidden();
         $this->postJson("/api/gallery-versions/{$version->public_id}/favorites/".OPEN, ['guest_pass' => $pass])->assertForbidden();
+    });
+
+    // AURIC-130: ob hinter der Anmeldung mehr liegt, nie was oder wie viel.
+    it('says there is more behind the sign-in, and nothing about it', function () {
+        $gallery = audienceGallery();
+        $gallery->update(['cover_asset_id' => Asset::where('key', PRIVATE_KEY)->value('id')]);
+        $gallery->currentVersion->update(['cover_key' => PRIVATE_KEY]);
+
+        $response = $this->getJson("/api/galleries/{$gallery->public_id}")
+            ->assertOk()
+            ->assertJsonPath('gallery.restricted', true)
+            ->assertJsonPath('gallery.signinUrl', config('portal.url').'/anmelden?ziel='.rawurlencode("/galerien/{$gallery->public_id}"))
+            ->assertJsonPath('gallery.cover.key', OPEN)
+            ->assertJsonCount(1, 'gallery.version.assets');
+
+        expect($response->getContent())->not->toContain('private.jpg')->not->toContain('Familie');
+    });
+
+    it('flags a gallery whose pictures all sit behind the sign-in', function () {
+        $gallery = audienceGallery();
+        $gallery->sets()->update(['access' => GallerySet::INTERNAL]);
+
+        $response = $this->getJson("/api/galleries/{$gallery->public_id}")
+            ->assertOk()
+            ->assertJsonPath('gallery.restricted', true)
+            ->assertJsonCount(0, 'gallery.version.assets')
+            ->assertJsonCount(0, 'gallery.sets');
+
+        expect($response->getContent())->not->toContain('.jpg');
+    });
+
+    it('does not flag a gallery whose sets are all open', function () {
+        $gallery = audienceGallery();
+        $gallery->sets()->update(['access' => GallerySet::GUESTS]);
+
+        $this->getJson("/api/galleries/{$gallery->public_id}")
+            ->assertOk()
+            ->assertJsonPath('gallery.restricted', false)
+            ->assertJsonCount(2, 'gallery.version.assets');
+    });
+
+    it('flags an empty gallery with a restricted set, and not one without', function () {
+        $gallery = Gallery::factory()->create();
+        GalleryVersion::factory()->for($gallery)->create();
+
+        $this->getJson("/api/galleries/{$gallery->public_id}")->assertOk()->assertJsonPath('gallery.restricted', false);
+
+        GallerySet::factory()->create(['gallery_id' => $gallery->id, 'name' => 'Familie', 'position' => 1, 'access' => GallerySet::INTERNAL]);
+
+        $this->getJson("/api/galleries/{$gallery->public_id}")
+            ->assertOk()
+            ->assertJsonPath('gallery.restricted', true)
+            ->assertJsonCount(0, 'gallery.version.assets');
     });
 });
 
