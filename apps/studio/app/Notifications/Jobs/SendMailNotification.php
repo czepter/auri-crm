@@ -2,6 +2,7 @@
 
 namespace App\Notifications\Jobs;
 
+use App\Notifications\Contracts\ReportsDeliveryFailure;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -9,6 +10,7 @@ use Illuminate\Notifications\Notification;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
+use Throwable;
 
 /**
  * Every outgoing mail, on the `mail` queue. MailTransport used to hand the
@@ -40,5 +42,12 @@ class SendMailNotification implements ShouldQueue
     public function handle(): void
     {
         NotificationFacade::sendNow($this->notifiable, $this->notification, ['mail']);
+    }
+
+    public function failed(Throwable $exception): void
+    {
+        if ($this->notification instanceof ReportsDeliveryFailure) {
+            $this->notification->deliveryFailed();
+        }
     }
 }

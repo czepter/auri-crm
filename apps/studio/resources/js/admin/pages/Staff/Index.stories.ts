@@ -49,6 +49,7 @@ const meta = {
         name: 'Jonas Reincke',
         roleLabel: 'Mitwirkender',
         expiresOn: '19.09.2026',
+        deliveryFailed: false,
       },
     ],
     roles,
@@ -66,4 +67,20 @@ export const Besetzt: Story = {}
 export const EinePerson: Story = {
   parameters: { page: { soloStudio: true } },
   args: { staff: [christian], invitations: [] },
+}
+
+/** Die Mail ging nicht raus: die Einladung bleibt, mit Meldung und Link. */
+export const NichtZugestellt: Story = {
+  args: {
+    invitations: [
+      {
+        id: 'i1',
+        email: 'jonas@atelier-nordlicht.de',
+        name: 'Jonas Reincke',
+        roleLabel: 'Mitwirkender',
+        expiresOn: '19.09.2026',
+        deliveryFailed: true,
+      },
+    ],
+  },
 }
