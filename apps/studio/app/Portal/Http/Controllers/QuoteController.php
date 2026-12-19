@@ -144,10 +144,14 @@ class QuoteController extends Controller
             'hours' => ['nullable', 'integer', 'min:0'],
             'items' => ['array'],
             'items.*' => ['string'],
+            'signature' => ['required', 'string', 'max:255'],
             // The acceptance stands in for a contract, so the AGB are part of
             // it wherever the studio attaches any.
             'terms' => Rule::when(LegalTexts::attachedUrls() !== [], ['accepted']),
-        ], ['terms.accepted' => __('portal.quote_terms_required')]);
+        ], [
+            'terms.accepted' => __('portal.quote_terms_required'),
+            'signature.required' => __('portal.quote_signature_required'),
+        ]);
 
         $accept(
             $found->latestQuote,

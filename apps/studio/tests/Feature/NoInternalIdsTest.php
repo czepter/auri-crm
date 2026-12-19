@@ -249,7 +249,7 @@ it('never puts an integer identifier into the portal quote screen once accepted,
     // The URL itself names the project by public id, never by its integer
     // primary key — this is the request that writes the acceptance.
     $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/angebot/annehmen")
+        ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
         ->assertRedirect();
 
     $props = $this->actingAs($contact, 'portal')

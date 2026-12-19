@@ -2146,6 +2146,8 @@
     "quoteTitle": "Angebot",
     "quoteExpired": "Die Gültigkeit dieses Angebots ist abgelaufen.",
     "quoteAccept": "Angebot annehmen",
+    "signature": "Unterschrift",
+    "signaturePlaceholder": "Vor- und Nachname",
     "quoteTermsAnd": "und",
     "quoteTerms": "akzeptiert",
     "quoteAccepted": "Angenommen am {date}",
