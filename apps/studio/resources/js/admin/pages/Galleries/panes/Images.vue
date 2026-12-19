@@ -318,7 +318,7 @@ onUnmounted(() => {
       {{ $t('media.dropHere') }}
     </div>
 
-    <div class="mb-4 flex items-center gap-2">
+    <div class="mb-4 flex flex-wrap items-center gap-2">
       <h2 class="m-0 text-title  font-semibold ">
         {{ activeSet === null ? $t('gallery.all') : activeSet.name }}
       </h2>
@@ -327,7 +327,7 @@ onUnmounted(() => {
         {{ $t('galleryRecord.activity.onlyFavorites') }} ×
       </Link>
       <span v-if="pendingShown.length > 0" class="text-small text-ink-2">{{ $t('media.pendingCount', pendingShown.length) }}</span>
-      <div class="ml-auto flex items-center gap-2 text-small text-ink-2">
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-2 text-small text-ink-2">
         <template v-if="activeSet !== null">
           <ChoiceGroup
             :model-value="activeSet.access"

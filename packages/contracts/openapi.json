@@ -5508,11 +5508,18 @@
                                                                     },
                                                                     "name": {
                                                                         "type": "string"
+                                                                    },
+                                                                    "description": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
                                                                     }
                                                                 },
                                                                 "required": [
                                                                     "id",
-                                                                    "name"
+                                                                    "name",
+                                                                    "description"
                                                                 ]
                                                             }
                                                         },
@@ -5715,11 +5722,18 @@
                                                                     },
                                                                     "name": {
                                                                         "type": "string"
+                                                                    },
+                                                                    "description": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ]
                                                                     }
                                                                 },
                                                                 "required": [
                                                                     "id",
-                                                                    "name"
+                                                                    "name",
+                                                                    "description"
                                                                 ]
                                                             }
                                                         },

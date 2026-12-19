@@ -3,6 +3,7 @@ import type { GalleryAsset } from './images'
 export interface GuestSet {
   id: string
   name: string
+  description: string | null
 }
 
 /** `?set=` nennt ein Set; unbekannt oder nicht für Gäste ist ein eigener Fall, kein leeres Raster. */
