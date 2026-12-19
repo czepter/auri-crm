@@ -17,6 +17,7 @@ use App\Gallery\Support\GallerySecretGate;
 use App\Gallery\Support\GalleryVisitor;
 use App\Http\Controllers\Controller;
 use App\Media\Enums\ZipBuildSize;
+use App\Portal\Support\PortalSettings;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -78,7 +79,9 @@ class GalleryPasswordController extends Controller
             ->when($gallery->view_mode === 'locked', fn ($assets) => collect());
 
         $unbilled = $isClient ? GalleryDownloadGate::unbilled($gallery) : null;
-        $payUrl = $isClient ? GalleryDownloadGate::payUrl($gallery) : null;
+        // The invoice page sits behind portal.capability:payment_status; a link
+        // there with the switch off is a 404.
+        $payUrl = $isClient && app(PortalSettings::class)->paymentStatusEnabled($contact) ? GalleryDownloadGate::payUrl($gallery) : null;
 
         return Inertia::render('Gallery/Show', [
             'gallery' => [

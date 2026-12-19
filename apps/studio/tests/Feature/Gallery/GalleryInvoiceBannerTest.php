@@ -6,6 +6,7 @@ use App\Crm\Models\Contact;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GallerySet;
 use App\Media\Models\Asset;
+use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
@@ -15,7 +16,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-beforeEach(fn () => useSurface(Surface::PORTAL));
+beforeEach(function () {
+    useSurface(Surface::PORTAL);
+    StudioSettings::current()->forceFill(['portal_payment_status_enabled' => true])->save();
+    StudioSettings::forgetCurrent();
+});
 
 /** @return array{0: Gallery, 1: Contact, 2: Invoice} */
 function galleryWithOpenInvoice(string $rule): array
@@ -58,4 +63,14 @@ it('shows no banner to a guest or when downloads are open', function () {
 
     [$open, $client] = galleryWithOpenInvoice('open');
     expect($this->actingAs($client, 'portal')->get("/galerien/{$open->public_id}")->viewData('page')['props']['openInvoice'])->toBeNull();
+});
+
+it('links no invoice while the portal hides payments', function () {
+    StudioSettings::current()->forceFill(['portal_payment_status_enabled' => false])->save();
+    StudioSettings::forgetCurrent();
+    [$gallery, $contact] = galleryWithOpenInvoice('after_payment');
+
+    $props = $this->actingAs($contact, 'portal')->get("/galerien/{$gallery->public_id}")->viewData('page')['props'];
+
+    expect($props['openInvoice'])->toBeNull()->and($props['payUrl'])->toBeNull();
 });
