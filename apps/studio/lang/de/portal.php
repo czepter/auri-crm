@@ -22,6 +22,7 @@ return [
 
     // AURIC-122: the answer to "Neuen Link senden", the same for every token.
     'link_renewed' => 'Der neue Link ist unterwegs.',
+    'link_renew_limited' => 'Gerade erst gesendet. Bitte später noch einmal.',
 
     // Q-07: App\Quotes\Actions\AcceptQuote's own re-check, named separately
     // rather than one shared message — a client who watches a quote go

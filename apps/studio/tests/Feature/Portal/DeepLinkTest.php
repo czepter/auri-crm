@@ -7,10 +7,12 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Models\AuditLog;
+use App\Portal\Notifications\DeepLinkRenewed;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
@@ -112,4 +114,68 @@ it('gives every other target thirty days', function () {
     $issued = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Message);
 
     expect($issued->expiresAt->diffInSeconds(now()->addDays(30), true))->toBeLessThan(5);
+});
+
+/** The link in the one DeepLinkRenewed mail sent so far. */
+function renewedUrl(Contact $contact): string
+{
+    $url = null;
+
+    Notification::assertSentTo($contact, DeepLinkRenewed::class, function (DeepLinkRenewed $mail) use ($contact, &$url) {
+        $url = $mail->toMail($contact)->actionUrl;
+
+        return true;
+    });
+
+    return $url;
+}
+
+it('offers an expired link a new one to the masked address and lands on the same place', function () {
+    Notification::fake();
+    [$contact, $case] = linkedCase();
+    $url = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url;
+
+    $this->travel(31)->days();
+    openLink($url)->assertStatus(409)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+    expect(auth('portal')->check())->toBeFalse();
+
+    $this->withHeader('X-Inertia', 'true')->get('/link/abgelaufen')->assertJsonPath('props.maskedEmail', 'an…@beispiel.de');
+
+    $this->post('/link/neu')->assertRedirect('/link/abgelaufen')->assertSessionHas('status');
+    Notification::assertSentTimes(DeepLinkRenewed::class, 1);
+
+    openLink(renewedUrl($contact))->assertStatus(409)->assertHeader('X-Inertia-Location', "/projekte/{$case->public_id}/angebot");
+});
+
+it('sends one renewal a minute and five an hour per address', function () {
+    Notification::fake();
+    [$contact, $case] = linkedCase();
+
+    foreach (range(1, 6) as $round) {
+        $url = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Message)->url;
+        ClientDeepLink::query()->update(['expires_at' => now()->subMinute()]);
+        openLink($url);
+
+        $this->post('/link/neu');
+        $this->post('/link/neu')->assertSessionHasErrors('link');
+
+        $this->travel(61)->seconds();
+    }
+
+    Notification::assertSentTimes(DeepLinkRenewed::class, 5);
+});
+
+it('does not renew a link whose address has changed', function () {
+    Notification::fake();
+    [$contact, $case] = linkedCase();
+    $url = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url;
+
+    $contact->forceFill(['email' => 'neu@beispiel.de'])->save();
+    ClientDeepLink::query()->update(['expires_at' => now()->subMinute()]);
+
+    openLink($url)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+    $this->withHeader('X-Inertia', 'true')->get('/link/abgelaufen')->assertJsonPath('props.maskedEmail', null);
+    $this->post('/link/neu')->assertRedirect('/link/abgelaufen');
+
+    Notification::assertNothingSent();
 });

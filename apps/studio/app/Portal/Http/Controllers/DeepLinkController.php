@@ -2,12 +2,17 @@
 
 namespace App\Portal\Http\Controllers;
 
+use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Models\ClientDeepLink;
 use App\Http\Controllers\Controller;
+use App\Notifications\NotificationService;
+use App\Portal\Notifications\DeepLinkRenewed;
 use App\Portal\Screens\DeepLinkDestination;
 use App\Support\AuditLogger;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as BaseResponse;
@@ -29,6 +34,10 @@ class DeepLinkController extends Controller
         $link = ClientDeepLink::forToken($token);
 
         if ($link === null || ! $link->isUsable()) {
+            $link?->isRenewable()
+                ? $request->session()->put('portal_renew_link', $link->id)
+                : $request->session()->forget('portal_renew_link');
+
             return Inertia::location('/link/abgelaufen');
         }
 
@@ -46,9 +55,59 @@ class DeepLinkController extends Controller
         return Inertia::location(DeepLinkDestination::path($link));
     }
 
-    public function expired(): Response
+    public function expired(Request $request): Response
     {
-        return Inertia::render('DeepLinkExpired');
+        $email = $this->renewable($request)?->contact->email;
+
+        return Inertia::render('DeepLinkExpired', ['maskedEmail' => $email === null ? null : $this->mask($email)]);
+    }
+
+    public function renew(Request $request, IssueClientDeepLink $issue, NotificationService $notifications): RedirectResponse
+    {
+        $link = $this->renewable($request);
+
+        if ($link === null) {
+            return redirect('/link/abgelaufen');
+        }
+
+        $contact = $link->contact;
+        $perLink = "deep-link-renew:{$link->public_id}";
+        $perAddress = "deep-link-renew-mail:{$link->email_hash}";
+
+        if (RateLimiter::tooManyAttempts($perLink, 1) || RateLimiter::tooManyAttempts($perAddress, 5)) {
+            return redirect('/link/abgelaufen')->withErrors(['link' => __('portal.link_renew_limited')]);
+        }
+
+        RateLimiter::hit($perLink, 60);
+        RateLimiter::hit($perAddress, 3600);
+
+        $fresh = $issue($contact, $link->case, $link->target, $link->target_id);
+
+        $notifications->send($contact, new DeepLinkRenewed($contact, $link->target, $fresh));
+
+        AuditLogger::record(
+            event: 'portal.deep_link_renewed',
+            context: ['contact' => $contact->public_id, 'ip' => $request->ip()],
+            subject: $link->public_id,
+            projectId: $link->case_id,
+        );
+
+        return redirect('/link/abgelaufen')->with('status', __('portal.link_renewed'));
+    }
+
+    private function renewable(Request $request): ?ClientDeepLink
+    {
+        $link = ClientDeepLink::query()->find($request->session()->get('portal_renew_link'));
+
+        return $link?->isRenewable() ? $link : null;
+    }
+
+    /** "an…@beispiel.de": enough to recognise the address, too little to harvest one. */
+    private function mask(string $email): string
+    {
+        [$local, $domain] = explode('@', $email, 2) + [1 => ''];
+
+        return mb_substr($local, 0, 2).'…@'.$domain;
     }
 
     private function signIn(Request $request, ClientDeepLink $link): void

@@ -64,6 +64,7 @@ Route::middleware('portal.maintenance')->group(function () {
         Route::get('/link', [DeepLinkController::class, 'show'])->name('portal.deep-link');
         Route::post('/link', [DeepLinkController::class, 'redeem'])->middleware('throttle:30,1')->name('portal.deep-link.redeem');
         Route::get('/link/abgelaufen', [DeepLinkController::class, 'expired'])->name('portal.deep-link.expired');
+        Route::post('/link/neu', [DeepLinkController::class, 'renew'])->middleware('throttle:30,1')->name('portal.deep-link.renew');
     });
 
     // The "abgespecktes Portal" a quote's share link opens — no session, no
