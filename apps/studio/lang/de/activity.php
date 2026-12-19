@@ -26,6 +26,8 @@ return [
     'project.portal_hidden' => 'Portal verborgen',
     'project.completed' => 'Projekt abgeschlossen',
     'project.reopened' => 'Projekt wieder geöffnet',
+    'payments.invoice.issued' => 'Rechnung ausgestellt',
+    'payments.invoice.sent' => 'Rechnung gesendet',
     'payment_plan.created' => 'Zahlungsplan angelegt',
     'payment_plan.updated' => 'Zahlungsplan geändert',
     'payment_installment.paid' => 'Zahlung erhalten',

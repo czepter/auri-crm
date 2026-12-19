@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Support\CaseActivity;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Enums\StaffRole;
@@ -117,6 +118,19 @@ it('puts the invoice\'s own link into the mail button, and none where the client
     });
     expect(InvoiceAccessLink::query()->count())->toBe($enabled ? 1 : 0);
 })->with([true, false]);
+
+it('puts each send into the project timeline', function () {
+    Notification::fake();
+
+    $invoice = mailableInvoice();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => "Rechnung {$invoice->number}"])
+        ->assertRedirect('/rechnungen');
+
+    expect(collect(CaseActivity::for($invoice->case))->pluck('label'))
+        ->toContain('Rechnung gesendet');
+});
 
 it('starts the compose screen from the studio’s own wording, merge fields resolved', function () {
     mailDefault('invoice_sent', 'Rechnung {{ invoice.number }} von {{ studio.name }}', 'Hallo {{ contact.name }}, anbei {{ invoice.gross }}, fällig am {{ invoice.dueOn }}.');

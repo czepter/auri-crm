@@ -55,6 +55,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
+use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -606,6 +607,14 @@ class InvoiceController extends Controller
         if ($invoice->sent_at === null) {
             $invoice->update(['sent_at' => now()]);
         }
+
+        AuditLogger::record(
+            event: 'payments.invoice.sent',
+            actor: $request->user('staff'),
+            context: ['number' => $invoice->number],
+            subject: $invoice->public_id,
+            projectId: $invoice->case_id,
+        );
 
         return redirect('/rechnungen');
     }
