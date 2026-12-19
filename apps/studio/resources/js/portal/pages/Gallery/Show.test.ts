@@ -38,6 +38,7 @@ function mountShow(lists: { id: string; listId: string; name: string | null; key
         assets,
         hiddenAssets: [],
         lists,
+        album: null,
         favorited: lists ? null : ['b'],
         gates: null,
         guests: null,

@@ -28,6 +28,18 @@ import { CopyButton } from '@/ui/copy-button'
 import { HoldToConfirm } from '@/ui/hold-to-confirm'
 import { Input } from '@/ui/input'
 import { Label } from '@/ui/label'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/ui/alert-dialog'
+import { albumLabel, albumOver } from '@/portal/lib/galleryAlbum'
 
 type Branding = { displayName: string | null }
 type Asset = { key: string; width: number | null; height: number | null; src: string; private?: boolean }
@@ -37,8 +49,10 @@ type List = {
   name: string | null
   keys: string[]
   covers: string[]
-  changedAt: string
+  changedAt: string | null
+  locked?: boolean
 }
+type Album = { count: number; limit: number | null; status: 'draft' | 'sent' | 'accepted'; sentAt: string | null; acceptedAt: string | null }
 
 const props = defineProps<{
   gallery: {
@@ -76,6 +90,9 @@ const props = defineProps<{
   // same thing as an unnamed list; they have no link of their own to share
   // and no gates to read.
   lists: List[] | null
+  // AURIC-134: the album selection's counter and status, from the server so
+  // two devices read the same number. limit null: count only.
+  album: Album | null
   // A guest's own hearts, so the filter bar can count them before the
   // lightbox ever opens. Null for a client, whose hearts are a list.
   favorited: string[] | null
@@ -424,6 +441,10 @@ function remove(list: List) {
   router.delete(`${actions.value}/listen/${list.listId}`, { preserveScroll: true })
 }
 
+function sendAlbum() {
+  router.post(`${actions.value}/listen/album/senden`, {}, { preserveScroll: true })
+}
+
 function onList(list: List, key: string) {
   return list.keys.includes(key)
 }
@@ -732,6 +753,8 @@ const COVER_INPUT = [
           </Button>
         </span>
 
+        <span v-if="offers.lists && album" data-testid="album-counter" class="text-body font-semibold tabular-nums whitespace-nowrap">{{ albumLabel(album, t) }}</span>
+
         <Button v-if="lists && shown.length" class="min-h-11 max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="startSelecting()">
           {{ $t('gallery.select') }}
         </Button>
@@ -844,6 +867,7 @@ const COVER_INPUT = [
             <label v-for="list in lists" :key="list.id" class="flex cursor-pointer items-center gap-2 rounded-[var(--r-sm)] px-2 py-2 text-small  font-semibold text-foreground hover:bg-[rgba(255,255,255,.06)]">
               <Checkbox
                 :model-value="onList(list, asset.key)"
+                :disabled="list.locked"
                 @update:model-value="toggle(list, asset.key)"
               />
               {{ list.name ?? $t('gallery.heart') }}
@@ -923,11 +947,37 @@ const COVER_INPUT = [
               <span class="text-small  font-normal text-muted-foreground flex-1">
                 {{ $t('gallery.ofCount', { picked: list.keys.length, total: assets?.length ?? 0 }) }}
               </span>
-              <template v-if="list.name !== null">
+              <template v-if="list.name !== null && list.id !== 'album'">
                 <button type="button" @click="rename(list)">{{ $t('gallery.renameList') }}</button>
                 <HoldToConfirm variant="ghost" class="hover:text-destructive!" @confirm="remove(list)">
                   {{ $t('common.remove') }}
                 </HoldToConfirm>
+              </template>
+            </div>
+
+            <div v-if="list.id === 'album' && album" class="mb-4 flex flex-wrap items-center gap-4 text-small text-muted-foreground">
+              <template v-if="album.status === 'accepted'">
+                <span>{{ $t('gallery.albumAccepted', { date: dayDate(album.acceptedAt!) }) }}</span>
+                <Button v-if="messaging" as="a" variant="portal-ghost" href="/nachrichten">{{ $t('gallery.albumRequestChange') }}</Button>
+              </template>
+              <template v-else>
+                <span v-if="album.status === 'sent'">{{ $t('gallery.albumSent', { date: dayDate(album.sentAt!) }) }}</span>
+                <span v-if="albumOver(album)" class="text-due">{{ $t('gallery.albumOver', { over: albumOver(album) }) }}</span>
+                <AlertDialog v-if="album.status === 'draft' && album.count">
+                  <AlertDialogTrigger as-child>
+                    <Button variant="portal" type="button">{{ $t('gallery.albumSend') }}</Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>{{ $t('gallery.albumSendTitle', { count: album.count }) }}</AlertDialogTitle>
+                      <AlertDialogDescription>{{ $t('gallery.albumSendBody') }}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>{{ $t('gallery.albumSendCancel') }}</AlertDialogCancel>
+                      <AlertDialogAction @click="sendAlbum">{{ $t('gallery.albumSendAction', { count: album.count }) }}</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
               </template>
             </div>
 

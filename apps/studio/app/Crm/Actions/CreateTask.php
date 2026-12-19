@@ -59,6 +59,7 @@ class CreateTask
             'depends_on_task_id' => $predecessor?->id,
             'assignee_id' => AssignTask::userId($validated['assignee'] ?? null),
             'thread_id' => $validated['thread_id'] ?? null,
+            'gallery_list_id' => $validated['gallery_list_id'] ?? null,
         ]);
     }
 

@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Gallery\Actions;
+
+use App\Crm\Actions\CreateTask;
+use App\Crm\Enums\TaskAudience;
+use App\Crm\Models\Contact;
+use App\Gallery\Models\GalleryList;
+use App\Support\AuditLogger;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * AURIC-134: the couple hands their album selection to the studio. The studio
+ * gets a task with the count; sending twice is the same click twice.
+ */
+class SendGalleryList
+{
+    public function __construct(private readonly CreateTask $createTask) {}
+
+    public function __invoke(GalleryList $list, Contact $contact): GalleryList
+    {
+        abort_unless($list->is_album, 404);
+        abort_if($list->isLocked(), 409);
+
+        if ($list->sent_at !== null) {
+            return $list;
+        }
+
+        return DB::transaction(function () use ($list, $contact) {
+            $list->update(['sent_at' => now(), 'sent_by_contact_id' => $contact->id]);
+
+            $this->createTask->forCase($list->gallery->case, [
+                'title' => __('gallery.album_sent_task', ['count' => $list->pictureCount()]),
+                'audience' => TaskAudience::Internal->value,
+                'gallery_list_id' => $list->id,
+            ]);
+
+            AuditLogger::record(
+                event: 'gallery.list.sent',
+                actor: null,
+                context: ['contact' => $contact->public_id, 'count' => $list->pictureCount()],
+                subject: $list->public_id,
+            );
+
+            return $list;
+        });
+    }
+}

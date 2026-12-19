@@ -11,7 +11,7 @@ import { Input } from '@/ui/input'
 
 type Asset = { key: string; width: number | null; height: number | null; src: string }
 type Comment = { key: string; body: string; author: string; own: boolean; createdAt: string }
-type List = { id: string; name: string | null; keys: string[]; limit?: number | null }
+type List = { id: string; name: string | null; keys: string[]; limit?: number | null; locked?: boolean }
 
 const props = defineProps<{
   galleryId: string
@@ -423,6 +423,7 @@ function time(iso: string) {
           type="button"
           :class="[TOGGLE, onAlbum ? PRESSED : IDLE]"
           :aria-pressed="onAlbum"
+          :disabled="album!.locked"
           @click="toggleList(album!)"
         >
           <svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>
@@ -446,6 +447,7 @@ function time(iso: string) {
             <label v-for="list in namedLists" :key="list.id" class="flex cursor-pointer items-center gap-2 rounded-[var(--r-sm)] px-2 py-2 text-small font-semibold text-foreground hover:bg-[rgba(255,255,255,.06)]">
               <Checkbox
                 :model-value="list.keys.includes(asset.key)"
+                :disabled="list.locked"
                 @update:model-value="toggleList(list)"
               />
               {{ list.name }}

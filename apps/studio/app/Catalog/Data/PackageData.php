@@ -29,6 +29,7 @@ class PackageData extends Data
         public int $bookedCount = 0,
         public int $showcaseCount = 0,
         public ?string $galleryPresetId = null,
+        public ?int $albumLimit = null,
     ) {}
 
     public static function fromModel(Package $package): self
@@ -62,6 +63,7 @@ class PackageData extends Data
             showcaseCount: count($package->showcasePaths()),
             // Nur wo geladen (Editor, Api): die Listen brauchen es nicht und lüden es pro Zeile nach.
             galleryPresetId: $package->relationLoaded('galleryPreset') ? $package->galleryPreset?->public_id : null,
+            albumLimit: $package->album_limit,
         );
     }
 }

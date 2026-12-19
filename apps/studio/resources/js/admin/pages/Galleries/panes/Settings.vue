@@ -46,6 +46,7 @@ const props = defineProps<{
     downloadInvoiceId: string | null
     downloadSizes: ('original' | 'web')[]
     expiryReminder: boolean
+    albumLimit: number | null
     invoices: { id: string; number: string; status: string }[]
     followsPlan: boolean
     listedOnHome: boolean
@@ -170,6 +171,14 @@ function setReminder(on: boolean) {
   reminder.patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
 }
 
+const album = useForm({ album_limit: props.gallery.albumLimit === null ? '' : String(props.gallery.albumLimit) })
+
+function saveAlbum() {
+  album
+    .transform((data) => ({ album_limit: data.album_limit === '' ? null : Number(data.album_limit) }))
+    .patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
+}
+
 const onOff = (value: boolean) => t(value ? 'galleryPresets.on' : 'galleryPresets.off')
 
 const categoryName = computed(() => props.gallery.categories.find((row) => row.id === category.project_type_id)?.name ?? t('galleryRecord.categoryNone'))
@@ -277,6 +286,11 @@ function day(iso: string | null) {
           </SelectContent>
         </Select>
         <p v-if="category.errors.project_type_id" class="mt-2 text-small  text-destructive">{{ category.errors.project_type_id }}</p>
+      </GalleryFold>
+
+      <GalleryFold v-if="!gallery.isExternal" :label="$t('galleryRecord.albumLimit')" :value="album.album_limit || '—'" :error="!!album.errors.album_limit">
+        <Input id="gallery-album-limit" v-model="album.album_limit" class="w-[120px]" type="number" min="1" inputmode="numeric" :aria-label="$t('galleryRecord.albumLimit')" @blur="saveAlbum" />
+        <p v-if="album.errors.album_limit" class="mt-2 text-small  text-destructive">{{ album.errors.album_limit }}</p>
       </GalleryFold>
 
       <template v-if="!gallery.isExternal">

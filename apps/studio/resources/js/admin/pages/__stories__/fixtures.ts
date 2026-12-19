@@ -158,7 +158,7 @@ function task(row: Partial<App.Crm.Data.TaskRowData> & Pick<App.Crm.Data.TaskRow
         assigneeName: null,
         contactId: null,
         contactName: null,
-        threadId: null,
+        threadId: null, galleryListUrl: null, galleryListAcceptUrl: null,
         ...row,
     }
 }
@@ -361,7 +361,7 @@ export const catalogPackages: App.Catalog.Data.PackageData[] = [
         price: 300000,
         requestedCount: 0,
         bookedCount: 0,
-        showcaseCount: 0, galleryPresetId: null,
+        showcaseCount: 0, galleryPresetId: null, albumLimit: null,
     },
 ]
 
