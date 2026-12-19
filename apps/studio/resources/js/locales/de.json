@@ -1591,7 +1591,8 @@
       "quote_follow_up": "Nachfassen",
       "invoice_sent": "Rechnung senden",
       "payment_reminder": "Zahlungserinnerung",
-      "credit_note_sent": "Gutschrift senden"
+      "credit_note_sent": "Gutschrift senden",
+      "quote_accepted": "Angebot angenommen"
     },
     "mailSignatureFieldLabel": "Text",
     "mailDeliveryLabel": "Versand",

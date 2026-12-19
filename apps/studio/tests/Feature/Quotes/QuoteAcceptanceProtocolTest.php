@@ -178,3 +178,24 @@ it('confirms an acceptance by mail, addressed in the studio\'s register', functi
     'du' => ['informal', 'Das warst du nicht?'],
     'sie' => ['formal', 'Das waren Sie nicht?'],
 ]);
+
+it('keeps the denial line and drops the closing sentence in the built-in mail', function () {
+    [$contact, , $quote] = acceptableQuote();
+
+    $mail = (new QuoteAcceptanceConfirmation($quote->forceFill(['accepted_at' => now()])))->toMail($contact);
+    $text = implode("\n", $mail->introLines);
+
+    expect($text)->not->toContain('Wir freuen uns')->toContain('Das waren Sie nicht?');
+});
+
+it('takes subject and text from the mail editor but always keeps the denial line', function () {
+    [$contact, , $quote] = acceptableQuote();
+    mailDefault('quote_accepted', 'Danke für {{ quote.number }}', 'Hallo {{ contact.name }}, eigener Text.');
+
+    $mail = (new QuoteAcceptanceConfirmation($quote->forceFill(['accepted_at' => now()])))->toMail($contact);
+    $text = implode("\n", $mail->introLines);
+
+    expect($mail->subject)->toBe('Danke für AN-2026-7')
+        ->and($text)->toContain('eigener Text.')->not->toContain('angenommen')
+        ->and($text)->toContain('Das waren Sie nicht?');
+});

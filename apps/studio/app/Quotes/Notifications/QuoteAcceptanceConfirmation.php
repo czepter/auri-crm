@@ -3,6 +3,8 @@
 namespace App\Quotes\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
+use App\Crm\Concerns\WritesComposedMail;
+use App\Documents\Support\MailDefaults;
 use App\Models\StudioSettings;
 use App\Notifications\Contracts\IgnoresClientMailSwitch;
 use App\Notifications\Contracts\Transactional;
@@ -19,6 +21,7 @@ use Illuminate\Notifications\Notification;
 class QuoteAcceptanceConfirmation extends Notification implements IgnoresClientMailSwitch, Transactional
 {
     use AppliesStudioMailIdentity;
+    use WritesComposedMail;
 
     public function __construct(private readonly Quote $quote) {}
 
@@ -50,12 +53,15 @@ class QuoteAcceptanceConfirmation extends Notification implements IgnoresClientM
             ],
         ][$settings->clientAddress($this->quote->case->contacts()->count())];
 
-        $message = (new MailMessage)
-            ->subject("Angebot {$number} angenommen")
-            ->greeting("Hallo {$notifiable->name},")
-            ->line($accepted)
-            ->line($denial)
-            ->line('Wir freuen uns auf die Zusammenarbeit.');
+        $default = MailDefaults::resolve('quote_accepted', QuoteSent::mergeData($this->quote));
+
+        $message = $this->composedMail(
+            $default['subject'] ?? "Angebot {$number} angenommen",
+            $default['message'] ?? "Hallo {$notifiable->name},\n\n{$accepted}",
+        );
+
+        // The notice exists to flag acceptances the contact did not make; a template must not drop it.
+        $message->line($denial);
 
         return $this->appendStudioMailIdentity($message);
     }
