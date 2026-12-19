@@ -2,6 +2,7 @@
 
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
+use App\Crm\Support\CaseActivity;
 use App\Enums\StaffRole;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Notifications\InvoiceSent;
@@ -96,6 +97,19 @@ it('attaches the PDF to the mail and stamps sent_at once', function () {
         ->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => 'Nochmal']);
 
     expect($invoice->fresh()->sent_at->equalTo($sentAt))->toBeTrue();
+});
+
+it('puts each send into the project timeline', function () {
+    Notification::fake();
+
+    $invoice = mailableInvoice();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => "Rechnung {$invoice->number}"])
+        ->assertRedirect('/rechnungen');
+
+    expect(collect(CaseActivity::for($invoice->case))->pluck('label'))
+        ->toContain('Rechnung gesendet');
 });
 
 it('starts the compose screen from the studio’s own wording, merge fields resolved', function () {
