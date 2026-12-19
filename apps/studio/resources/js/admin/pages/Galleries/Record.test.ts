@@ -1,3 +1,5 @@
+// @vitest-environment happy-dom
+// reka-ui 2.12 reads document.activeElement when a force-mounted menu renders, SSR included.
 import { describe, expect, it, vi } from 'vitest'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
