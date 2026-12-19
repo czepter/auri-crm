@@ -1,0 +1,418 @@
+# PR- und Branch-Previews auf Coolify, siehe docs/preview-deployments.md.
+# Abgeleitet von docker-compose.coolify.yml. Unterschiede: Images werden auf
+# dem Server gebaut statt aus GHCR gezogen, Mail geht an Mailpit, kein
+# IMAP-Abruf, Sentry-DSNs leer, Valkey statt Redis. Nur admin baut das Studio-Image; die anderen
+# Studio-Services nutzen dasselbe Tag und dürfen es nie pullen.
+#
+# MAIL_URL steht fest auf smtp://mailpit:1025 und ist keine Coolify-Variable:
+# Ein Preview oder eine Demo enthält echte Kundenadressen, und kein Wert aus
+# der Coolify-Oberfläche darf ihre Mails an einen externen SMTP leiten.
+
+services:
+  # Reihenfolge mit Absicht: Coolify vergibt eine Domain beim ersten Verweis
+  # in der Datei, und ein Verweis ohne Port speichert sie ohne Port. Jeder
+  # Service steht deshalb vor den Services, die auf ihn verweisen. Einzige
+  # Ausnahme ist admin: admin und api verweisen aufeinander.
+  rustfs:
+    image: rustfs/rustfs:1.0.0-rc.1
+    restart: unless-stopped
+    expose:
+      - "9000"
+    environment:
+      SERVICE_URL_RUSTFS_9000:
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSKEY}
+      RUSTFS_SECRET_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      RUSTFS_OBS_LOGGER_LEVEL: error
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - rustfsdata:/data
+    command: ["/data"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rustfs-init:
+    image: amazon/aws-cli:2.42.3
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://rustfs:9000
+      AWS_BUCKET: ${AWS_BUCKET:-studio}
+    entrypoint: >
+      sh -c 'aws s3api head-bucket --bucket "$$AWS_BUCKET" || aws s3api create-bucket --bucket "$$AWS_BUCKET"'
+    depends_on:
+      rustfs:
+        condition: service_healthy
+
+  api:
+    image: auri-studio-preview:${SOURCE_COMMIT:-local}
+    pull_policy: never
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      SERVICE_URL_API_8080:
+      APP_SURFACE: api
+      APP_URL: ${SERVICE_FQDN_API}
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
+      DB_DATABASE: ${POSTGRES_DB:-studio}
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      AWS_BUCKET: ${AWS_BUCKET:-studio}
+      AWS_ENDPOINT: ${SERVICE_URL_RUSTFS}
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
+      MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
+      ADMIN_URL: ${SERVICE_FQDN_ADMIN}
+      MAIL_URL: smtp://mailpit:1025
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
+      MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS}
+      MAIL_INBOUND_DOMAIN: ${MAIL_INBOUND_DOMAIN}
+      MAIL_INBOUND_AUTHSERV_ID: ${MAIL_INBOUND_AUTHSERV_ID}
+      MAIL_INBOUND_MAX_BYTES: ${MAIL_INBOUND_MAX_BYTES:-26214400}
+      MAIL_INBOUND_SIGNING_SECRET: ${MAIL_INBOUND_SIGNING_SECRET}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/up"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rustfs-init:
+        condition: service_completed_successfully
+
+  gallery:
+    build:
+      context: .
+      dockerfile: docker/gallery/Dockerfile
+      target: gallery
+    image: auri-gallery-preview:${SOURCE_COMMIT:-local}
+    restart: unless-stopped
+    expose:
+      - "4321"
+    environment:
+      SERVICE_URL_GALLERY_4321:
+      API_URL: http://api:8080
+      PUBLIC_API_URL: ${SERVICE_URL_API}
+      SENTRY_DSN: ${GALLERY_SENTRY_DSN:-}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4321/').then(()=>process.exit(0),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 6
+    depends_on:
+      api:
+        condition: service_healthy
+
+  portal:
+    image: auri-studio-preview:${SOURCE_COMMIT:-local}
+    pull_policy: never
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      SERVICE_URL_PORTAL_8080:
+      APP_SURFACE: portal
+      MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
+      MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
+      CADDY_SERVER_EXTRA_DIRECTIVES: import /etc/frankenphp/mercure.caddy
+      MERCURE_SUBSCRIBER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCURESUB}
+      APP_URL: ${SERVICE_FQDN_PORTAL}
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
+      DB_DATABASE: ${POSTGRES_DB:-studio}
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      AWS_BUCKET: ${AWS_BUCKET:-studio}
+      AWS_ENDPOINT: ${SERVICE_URL_RUSTFS}
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      GALLERY_URL: ${SERVICE_URL_GALLERY}
+      MAIL_URL: smtp://mailpit:1025
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
+      MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/up"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rustfs-init:
+        condition: service_completed_successfully
+
+  admin:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+      target: app
+      args:
+        APP_VERSION: preview-${SOURCE_COMMIT:-local}
+        SENTRY_RELEASE: ${SOURCE_COMMIT:-local}
+    image: auri-studio-preview:${SOURCE_COMMIT:-local}
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      SERVICE_URL_ADMIN_8080:
+      APP_SURFACE: admin
+      APP_URL: ${SERVICE_FQDN_ADMIN}
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
+      DB_DATABASE: ${POSTGRES_DB:-studio}
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      AWS_BUCKET: ${AWS_BUCKET:-studio}
+      AWS_ENDPOINT: ${SERVICE_URL_RUSTFS}
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      PORTAL_URL: ${SERVICE_FQDN_PORTAL}
+      GALLERY_URL: ${SERVICE_URL_GALLERY}
+      API_URL: ${SERVICE_FQDN_API}
+      MAIL_URL: smtp://mailpit:1025
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
+      MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS}
+      MAIL_INBOUND_DOMAIN: ${MAIL_INBOUND_DOMAIN}
+      MAIL_INBOUND_AUTHSERV_ID: ${MAIL_INBOUND_AUTHSERV_ID}
+      MAIL_INBOUND_MAX_BYTES: ${MAIL_INBOUND_MAX_BYTES:-26214400}
+      MAIL_INBOUND_SIGNING_SECRET: ${MAIL_INBOUND_SIGNING_SECRET}
+      RELEASE_LOG_URL: ${RELEASE_LOG_URL:-https://uew53y9iuh4kievlxtcshuyc.coolify3.czpt.de}
+      CADDY_SERVER_EXTRA_DIRECTIVES: import /etc/frankenphp/mercure.caddy
+      MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
+      MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
+      MERCURE_SUBSCRIBER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCURESUB}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/up"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rustfs-init:
+        condition: service_completed_successfully
+
+  horizon:
+    image: auri-studio-preview:${SOURCE_COMMIT:-local}
+    pull_policy: never
+    restart: unless-stopped
+    command: php artisan horizon
+    stop_grace_period: 60s
+    mem_limit: 1g
+    environment:
+      APP_SURFACE: admin
+      APP_URL: ${SERVICE_FQDN_ADMIN}
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
+      DB_DATABASE: ${POSTGRES_DB:-studio}
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      AWS_BUCKET: ${AWS_BUCKET:-studio}
+      AWS_ENDPOINT: http://rustfs:9000
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      GALLERY_URL: ${SERVICE_URL_GALLERY}
+      PORTAL_URL: ${SERVICE_FQDN_PORTAL}
+      MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
+      MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
+      MAIL_URL: smtp://mailpit:1025
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
+      MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS}
+      MAIL_INBOUND_DOMAIN: ${MAIL_INBOUND_DOMAIN}
+      MAIL_INBOUND_AUTHSERV_ID: ${MAIL_INBOUND_AUTHSERV_ID}
+      MAIL_INBOUND_MAX_BYTES: ${MAIL_INBOUND_MAX_BYTES:-26214400}
+      MAIL_INBOUND_SIGNING_SECRET: ${MAIL_INBOUND_SIGNING_SECRET}
+    healthcheck:
+      test: ["CMD", "php", "artisan", "horizon:status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rustfs-init:
+        condition: service_completed_successfully
+
+  scheduler:
+    image: auri-studio-preview:${SOURCE_COMMIT:-local}
+    pull_policy: never
+    restart: unless-stopped
+    command: php artisan schedule:work
+    healthcheck:
+      disable: true
+    environment:
+      APP_SURFACE: admin
+      APP_URL: ${SERVICE_FQDN_ADMIN}
+      PORTAL_URL: ${SERVICE_FQDN_PORTAL}
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
+      DB_DATABASE: ${POSTGRES_DB:-studio}
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      AWS_BUCKET: ${AWS_BUCKET:-studio}
+      AWS_ENDPOINT: http://rustfs:9000
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      MAIL_URL: smtp://mailpit:1025
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
+      MAIL_SUPPORT_ADDRESS: ${MAIL_SUPPORT_ADDRESS}
+      MAIL_INBOUND_DOMAIN: ${MAIL_INBOUND_DOMAIN}
+      MAIL_INBOUND_AUTHSERV_ID: ${MAIL_INBOUND_AUTHSERV_ID}
+      MAIL_INBOUND_MAX_BYTES: ${MAIL_INBOUND_MAX_BYTES:-26214400}
+      MAIL_INBOUND_SIGNING_SECRET: ${MAIL_INBOUND_SIGNING_SECRET}
+      RELEASE_LOG_URL: ${RELEASE_LOG_URL:-https://uew53y9iuh4kievlxtcshuyc.coolify3.czpt.de}
+      MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
+      MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rustfs-init:
+        condition: service_completed_successfully
+
+  migrate:
+    image: auri-studio-preview:${SOURCE_COMMIT:-local}
+    pull_policy: never
+    restart: "no"
+    command: php artisan migrate --force --isolated
+    environment:
+      APP_SURFACE: admin
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
+      DB_DATABASE: ${POSTGRES_DB:-studio}
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-studio}
+      POSTGRES_USER: ${SERVICE_USER_POSTGRES}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: valkey/valkey:9-alpine
+    restart: unless-stopped
+    command: valkey-server --appendonly yes --requirepass ${SERVICE_PASSWORD_REDIS}
+    environment:
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "valkey-cli --no-auth-warning -a $${REDIS_PASSWORD} ping | grep -q PONG",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    restart: unless-stopped
+    environment:
+      CHROMIUM_MAX_CONCURRENCY: "2"
+      CHROMIUM_MAX_QUEUE_SIZE: "8"
+      CHROMIUM_RESTART_AFTER: "10"
+      LIBREOFFICE_DISABLE_ROUTES: "true"
+      PDFENGINES_DISABLE_ROUTES: "true"
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  mailpit:
+    image: axllent/mailpit
+    restart: unless-stopped
+    # MP_UI_AUTH braucht "user:passwort" in einem Wert, Coolify erzeugt
+    # SERVICE_* aber nur als ganzen Wert; deshalb erst im Container verbunden.
+    entrypoint:
+      [
+        "sh",
+        "-c",
+        'MP_UI_AUTH="$$MAILPIT_USER:$$MAILPIT_PASSWORD" exec /mailpit',
+      ]
+    expose:
+      - "8025"
+      - "1025"
+    environment:
+      SERVICE_URL_MAILPIT_8025:
+      MAILPIT_USER: ${SERVICE_USER_MAILPIT}
+      MAILPIT_PASSWORD: ${SERVICE_PASSWORD_MAILPIT}
+
+volumes:
+  pgdata:
+  redisdata:
+  rustfsdata:

@@ -35,6 +35,7 @@ use App\Quotes\Console\Commands\ExpireQuotesCommand;
 use App\Staff\Console\Commands\RemindOnboardingCommand;
 use App\Staff\Console\Commands\SendStudioDigestsCommand;
 use App\Support\Surface;
+use Aws\Exception\AwsException;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -162,6 +163,16 @@ return Application::configure(basePath: dirname(__DIR__))
         // config/sentry.php). Queued job failures go through the same
         // report() call, via Illuminate\Queue\Worker.
         SentryIntegration::handles($exceptions);
+
+        // Rendering does not stop reporting: the storage failure still
+        // reaches GlitchTip, the browser just gets a 503 it can show.
+        $exceptions->render(function (AwsException $exception, Request $request) {
+            if (! $request->expectsJson()) {
+                return null;
+            }
+
+            return response()->json(['message' => __('gallery.storage_unreachable')], 503);
+        });
 
         /*
          * The two closed doors a client actually meets, on the surface they

@@ -18,6 +18,17 @@ it('404s a gallery nobody has published yet', function () {
     $this->getJson("/api/galleries/{$gallery->public_id}")->assertNotFound();
 });
 
+it('tells a guest with the right password that the gallery is not published yet, nobody else', function () {
+    $gallery = Gallery::factory()->create();
+    $gallery->rotateViewPassword('geheim');
+
+    $this->getJson("/api/galleries/{$gallery->public_id}")->assertNotFound();
+
+    $pass = $this->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'geheim'])->json('pass');
+
+    $this->withToken($pass)->getJson("/api/galleries/{$gallery->public_id}")->assertStatus(409)->assertJson(['state' => 'unpublished']);
+});
+
 it('404s an external gallery, which owns no version to serve', function () {
     $gallery = Gallery::factory()->create(['is_external' => true, 'external_url' => 'https://legacy.example/g/1']);
 

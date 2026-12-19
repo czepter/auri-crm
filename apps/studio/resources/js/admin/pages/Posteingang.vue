@@ -121,11 +121,11 @@ function send() {
   })
 }
 
-function close(id: string) {
-  const url = `/posteingang/unterhaltung/${id}/erledigt`
+function close(thread: { id: string; state: string; subject: string }) {
+  const url = `/posteingang/unterhaltung/${thread.id}/erledigt`
 
-  if (props.open?.state === 'erledigt') router.post(url, {}, { preserveScroll: true })
-  else postWithUndo(url, url, { done: t('common.done'), undo: t('common.undo') }, {}, { reopen: true })
+  if (thread.state === 'erledigt') router.post(url, {}, { preserveScroll: true })
+  else postWithUndo(url, url, { done: t('common.done'), undo: t('common.undo'), subject: thread.subject }, {}, { reopen: true })
 }
 
 function show(id: string) {
@@ -195,7 +195,7 @@ function receivedAt(iso: string) {
                 :project="open.projectId"
                 :thread="open.id"
               />
-              <Button variant="secondary" type="button" @click="close(open.id)">
+              <Button variant="secondary" type="button" @click="close(open)">
                 {{ open.state === 'erledigt' ? $t('inbox.reopen') : $t('inbox.done') }}
               </Button>
             </div>

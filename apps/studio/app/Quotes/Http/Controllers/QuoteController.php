@@ -207,7 +207,7 @@ class QuoteController extends Controller
 
         $followUp($quote, auth('staff')->user(), $validated['subject'], $validated['message']);
 
-        return redirect("/anfragen/{$quote->case->public_id}");
+        return redirect("/anfragen/{$quote->case->public_id}")->with('status', __('quotes.followed_up'));
     }
 
     /** The Übersicht's wizard: the project or inquiry first, then the workspace its Angebote tab shows. */
@@ -441,7 +441,7 @@ class QuoteController extends Controller
 
         $send($quote, auth('staff')->user(), null, $validated['subject'] ?? null, $validated['message'] ?? null);
 
-        return redirect("/auftraege/{$quote->case->public_id}");
+        return redirect("/auftraege/{$quote->case->public_id}")->with('status', __('quotes.sent'));
     }
 
     /**

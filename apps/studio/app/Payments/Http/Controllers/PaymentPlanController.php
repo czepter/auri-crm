@@ -5,6 +5,7 @@ namespace App\Payments\Http\Controllers;
 use App\Crm\Models\ClientCase;
 use App\Http\Controllers\Controller;
 use App\Payments\Actions\CreatePaymentPlan;
+use App\Payments\Actions\CreatePaymentPlanFromQuote;
 use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Actions\UpdatePaymentPlan;
 use App\Payments\Models\PaymentPlan;
@@ -28,6 +29,23 @@ class PaymentPlanController extends Controller
         ]);
 
         $create($case, $validated['total'], collect($validated['installments'])->pluck('due_on')->all());
+
+        return back();
+    }
+
+    /**
+     * AURIC-90: the plan booking would have made, for a project booked before
+     * its quote carried stages. Like booking, it issues no invoice.
+     */
+    public function fromQuote(ClientCase $case, CreatePaymentPlanFromQuote $create): RedirectResponse
+    {
+        $this->authorize('managePaymentPlan', $case);
+
+        abort_unless($case->isBooked(), 404);
+
+        if ($create($case) === null && ! $case->paymentPlan()->exists()) {
+            return back()->withErrors(['paymentPlan' => __('payments.noQuoteStages')]);
+        }
 
         return back();
     }

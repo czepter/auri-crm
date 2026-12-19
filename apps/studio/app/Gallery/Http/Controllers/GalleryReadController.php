@@ -102,6 +102,9 @@ class GalleryReadController extends Controller
 
         $version = $gallery->currentVersion;
 
+        // Only somebody who got past a password hears that there is nothing to
+        // look at yet; a gallery without one stays indistinguishable from none.
+        abort_if($version === null && $gallery->requiresViewPassword(), response()->json(['state' => 'unpublished'], 409));
         abort_if($version === null, 404);
 
         return response()->json([

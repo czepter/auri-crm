@@ -47,7 +47,8 @@ class GalleryPassController extends Controller
             return response()->json(['pass' => $pass->issue($model)]);
         }
 
-        $password = $request->validate(['password' => ['required', 'string']])['password'];
+        // Laravel's TrimStrings leaves every `password` field alone.
+        $password = trim($request->validate(['password' => ['required', 'string']])['password']);
 
         // R44: no IP here, every guest arrives as the SSR container. Keyed on
         // the resolved id so slug and public_id share one counter.

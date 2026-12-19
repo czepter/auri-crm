@@ -392,6 +392,10 @@ Route::middleware('audience:staff')->group(function () {
 
         Route::get('/team', [InvitationController::class, 'index'])->name('staff.index');
         Route::post('/team/einladungen', [InvitationController::class, 'store'])->name('staff.invite');
+        Route::post('/team/einladungen/{invitation}/erneut', [InvitationController::class, 'resend'])
+            ->name('staff.invitation.resend');
+        Route::post('/team/einladungen/{invitation}/link', [InvitationController::class, 'link'])
+            ->name('staff.invitation.link');
         Route::delete('/team/einladungen/{invitation}', [InvitationController::class, 'destroy'])
             ->name('staff.invitation.destroy');
         Route::post('/team/{user}/inhaber', [OwnershipController::class, 'update'])->name('staff.ownership');
@@ -993,6 +997,8 @@ Route::middleware('audience:staff')->group(function () {
         // note in CaseHeaderData::fromCase.
         Route::post('/auftraege/{case}/zahlungsplan', [PaymentPlanController::class, 'store'])
             ->name('payment-plans.store');
+        Route::post('/auftraege/{case}/zahlungsplan/aus-angebot', [PaymentPlanController::class, 'fromQuote'])
+            ->name('payment-plans.from-quote');
         Route::patch('/zahlungsplaene/{paymentPlan}', [PaymentPlanController::class, 'update'])
             ->name('payment-plans.update');
 

@@ -33,6 +33,7 @@ class StaffInvitation extends Model
         'token_hash',
         'expires_at',
         'accepted_at',
+        'delivery_failed_at',
         'invited_by_id',
     ];
 
@@ -44,6 +45,7 @@ class StaffInvitation extends Model
             'role' => StaffRole::class,
             'expires_at' => 'immutable_datetime',
             'accepted_at' => 'immutable_datetime',
+            'delivery_failed_at' => 'immutable_datetime',
         ];
     }
 

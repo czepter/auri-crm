@@ -115,9 +115,8 @@ const callHref = computed(() => paymentCall(props.header.paymentPlan, props.head
 const sendHref = computed(() => sendQuoteHref(props.quote, props.header.canManageQuotes));
 const createQuote = computed(() => !props.header.isBooked && props.header.canManageQuotes && !props.quote);
 const addShoot = computed(() => props.header.isBooked && props.header.canManageShoots && !props.shoots.length);
-const addGallery = computed(
-    () => props.header.isBooked && props.header.canManageShoots && !step.value && !addShoot.value && !props.header.galleries.length && !!galleriesHref.value,
-);
+const canAddGallery = computed(() => props.header.isBooked && props.header.canManageShoots);
+const addGallery = computed(() => canAddGallery.value && !step.value && !addShoot.value && !props.header.galleries.length && !!galleriesHref.value);
 const delivered = computed(() => props.shoots.every((shoot) => shoot.isCancelled || !stepRows([shoot]).length));
 const completeNow = computed(
     () =>
@@ -152,6 +151,12 @@ function euro(minor: string | number | null) {
 }
 
 const phaseItems = computed(() => props.stages.filter((option) => option.value !== props.stage));
+
+const planFromQuote = useForm<{ paymentPlan?: never }>({});
+
+function createPlan() {
+    planFromQuote.post(`${base.value}/zahlungsplan/aus-angebot`, { preserveScroll: true });
+}
 
 function issueRate(id: string) {
     router.post(`/raten/${id}/rechnung`, {}, { preserveScroll: true });
@@ -351,7 +356,8 @@ function complete(row: App.Crm.Data.TaskRowData) {
             <template #left>
                 <ProjectQueue :groups="header.queue" @update:rows="reachable = $event" />
             </template>
-            <template v-if="phaseItems.length" #menu>
+            <template v-if="phaseItems.length || canAddGallery" #menu>
+                <DropdownMenuItem v-if="canAddGallery" @select="createGallery">{{ $t("galleries.create") }}</DropdownMenuItem>
                 <DropdownMenuItem v-for="option in phaseItems" :key="option.value" @select="movePhase(option.value)">
                     {{ $t("project.switchTo", { stage: option.label }) }}
                 </DropdownMenuItem>
@@ -409,6 +415,9 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             class="inline-flex min-h-10 items-center text-body font-semibold text-ring no-underline hover:underline"
                             :href="`${base}/shootings`"
                         >{{ $t("project.showAll") }}</Link>
+                        <Button v-if="canAddGallery && !header.galleries.length && !addGallery" variant="secondary" type="button" @click="createGallery">
+                            {{ $t("galleries.create") }}
+                        </Button>
                         <Button v-if="header.canManageShoots" variant="secondary" as-child>
                             <Link :href="`${base}/shootings`">+ {{ $t("project.shootAdd") }}</Link>
                         </Button>
@@ -526,6 +535,13 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             </Button>
                             <span v-else />
                         </div>
+                    </Panel>
+
+                    <Panel v-else-if="header.canCreatePaymentPlan" :title="$t('dashboard.payments')">
+                        <Button variant="secondary" type="button" :disabled="planFromQuote.processing" @click="createPlan">
+                            {{ $t("payments.create") }}
+                        </Button>
+                        <p v-if="planFromQuote.errors.paymentPlan" class="mt-2 mb-0 text-small text-destructive">{{ planFromQuote.errors.paymentPlan }}</p>
                     </Panel>
 
                 </div>

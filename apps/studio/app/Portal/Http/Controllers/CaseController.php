@@ -218,9 +218,9 @@ class CaseController extends Controller
                 'kind' => 'quote',
                 'href' => "/projekte/{$found->public_id}/angebot",
                 'dueOn' => $found->latestQuote->valid_until?->format('Y-m-d'),
-                'acceptedOn' => ($found->latestQuote->accepted_at ?? $found->booked_at)?->format('Y-m-d'),
+                'acceptedOn' => $found->latestQuote->status === QuoteStatus::Accepted ? $found->latestQuote->accepted_at?->format('Y-m-d') : null,
                 'amount' => $found->latestQuote->gross(),
-                'settled' => $found->latestQuote->status === QuoteStatus::Accepted || $found->latestQuote->accepted_at !== null || $found->isBooked(),
+                'settled' => $found->latestQuote->status === QuoteStatus::Accepted,
             ];
         }
 

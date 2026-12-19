@@ -63,6 +63,7 @@ class CaseHeaderData extends Data
         public bool $canManageContracts,
         public bool $canGenerateContract,
         public bool $canManagePaymentPlan,
+        public bool $canCreatePaymentPlan,
         // #418: the one condition the "Zahlungsplan abwickeln" link hangs
         // off, beside the plan's own settled_at.
         public bool $primaryShootCancelled,
@@ -112,6 +113,9 @@ class CaseHeaderData extends Data
                 && ! self::hasContract($project)
                 && ($user?->can('manageContracts', $project) ?? false),
             canManagePaymentPlan: $user?->can('managePaymentPlan', $project) ?? false,
+            canCreatePaymentPlan: $project->isBooked()
+                && $project->paymentPlan === null
+                && ($user?->can('managePaymentPlan', $project) ?? false),
             primaryShootCancelled: $project->primaryShoot?->isCancelled() ?? false,
             canManageForms: $user?->can('manageForms', $project) ?? false,
             outcomeLabel: $project->closeLabel(),
@@ -123,7 +127,7 @@ class CaseHeaderData extends Data
             // Anfrage is no tab of a project: the overview is the inquiry's own
             // page carried on. Aufgaben has its own screen and tab.
             tabs: ! $project->isBooked() && $project->lead !== null ? self::leadTabs($project) : self::projectTabs($project),
-            track: app(ReadStageTrack::class)($position),
+            track: app(ReadStageTrack::class)($position, $project->quotes()->where('status', QuoteStatus::Accepted)->exists()),
             queue: $user === null || ! $queue ? [] : app(OpenCases::class)->queue($user, $project),
             people: $project->contacts->map(CasePersonData::fromContact(...))->all(),
             paymentPlan: $project->paymentPlan

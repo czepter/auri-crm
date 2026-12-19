@@ -25,9 +25,13 @@ class GalleryPublicationController extends Controller
             'include_password' => ['sometimes', 'boolean'],
         ]);
 
-        $publish->announce($gallery, auth('staff')->user(), $validated['subject'] ?? null, $validated['message'] ?? null, $request->boolean('include_password'));
+        $subject = $validated['subject'] ?? null;
 
-        return back();
+        $publish->announce($gallery, auth('staff')->user(), $subject, $validated['message'] ?? null, $request->boolean('include_password'));
+
+        $mailed = filled($subject) && filled($gallery->case?->primaryContact()?->email);
+
+        return back()->with('status', __($mailed ? 'gallery.mail_sent' : 'gallery.published'));
     }
 
     public function destroy(Gallery $gallery, WithdrawGallery $withdraw): RedirectResponse
@@ -36,6 +40,6 @@ class GalleryPublicationController extends Controller
 
         $withdraw($gallery, auth('staff')->user());
 
-        return back();
+        return back()->with('status', __('gallery.withdrawn'));
     }
 }

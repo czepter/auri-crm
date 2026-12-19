@@ -31,7 +31,7 @@ class GalleryRowData extends Data
             projectName: $gallery->case?->name,
             projectType: $gallery->case?->type?->key,
             projectTypeLabel: $gallery->case?->type?->name,
-            assetCount: $gallery->asset_count,
+            assetCount: $gallery->currentVersion === null ? $gallery->asset_count : count($gallery->currentVersion->assets ?? []),
             version: $gallery->currentVersion?->version,
             expiresAt: $gallery->expires_at?->format('Y-m-d'),
             cover: $gallery->coverAsset === null ? null : "/galerien/{$gallery->public_id}/bilder/{$gallery->coverAsset->public_id}/vorschau?w=400&fmt=jpeg",

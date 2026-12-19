@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nameFromEmail } from './guest'
+import { nameFromEmail, signinTitle } from './guest'
 
 describe('nameFromEmail', () => {
   it('makes a name out of the part before the at sign', () => {
@@ -16,5 +16,13 @@ describe('nameFromEmail', () => {
   it('answers with nothing where there is nothing to suggest', () => {
     expect(nameFromEmail('1987@example.com')).toBe('')
     expect(nameFromEmail('')).toBe('')
+  })
+})
+
+describe('signinTitle', () => {
+  it('names only what the guest rights allow', () => {
+    expect(signinTitle({ favorites: true, comments: true })).toBe('Markieren und kommentieren')
+    expect(signinTitle({ favorites: true, comments: false })).toBe('Markieren')
+    expect(signinTitle({ favorites: false, comments: true })).toBe('Kommentieren')
   })
 })

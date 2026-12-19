@@ -5,6 +5,7 @@ import { Link } from '@inertiajs/vue3'
 import PortalChip from '@/portal/components/PortalChip.vue'
 import PortalDot from '@/portal/components/PortalDot.vue'
 import PortalFooter from '@/portal/components/PortalFooter.vue'
+import PortalImage from '@/portal/components/PortalImage.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
 import PortalLabel from '@/portal/components/PortalLabel.vue'
 import PortalOffers from '@/portal/components/PortalOffers.vue'
@@ -207,7 +208,7 @@ function documentNote(document: Document) {
       <section v-if="project.gallery" :class="BAND">
         <div class="mb-6 flex items-baseline justify-between gap-4">
           <PortalLabel>{{ $t('portal.imagesTitle') }}</PortalLabel>
-          <a class="text-small text-action" :href="`/galerien/${project.gallery.id}`">{{ $t('portal.viewAll') }}</a>
+          <a class="inline-flex min-h-6 items-center text-small text-action" :href="`/galerien/${project.gallery.id}`">{{ $t('portal.viewAll') }}</a>
         </div>
         <div class="mb-6 grid grid-cols-[1.5fr_1fr_1fr_1.3fr] gap-1 max-[820px]:grid-cols-2">
           <a
@@ -216,10 +217,10 @@ function documentNote(document: Document) {
             class="block overflow-hidden bg-sunk"
             :href="`/galerien/${project.gallery.id}`"
           >
-            <img
+            <PortalImage
               class="h-[290px] w-full object-cover max-[820px]:h-[170px]"
               :src="`${src}?w=800&fmt=jpeg`"
-              alt=""
+              :alt="project.gallery.title ?? undefined"
               loading="lazy"
             />
           </a>

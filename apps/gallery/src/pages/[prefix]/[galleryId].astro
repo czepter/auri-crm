@@ -1,10 +1,10 @@
 ---
 import { draftImageBase, FORMATS, imageUrl, passGate, previewGate, srcSet, versionImageBase, type GalleryAsset } from '../../lib/images'
-import { galleryRef } from '../../lib/address'
+import { galleryRef, unlockedRedirect } from '../../lib/address'
 import { callApi } from '../../lib/apiClient'
 import { buyPass, passCookieName, PASS_MAX_AGE_SECONDS } from '../../lib/viewPass'
 import { isPrerelease, signUpForPrerelease, type PrereleaseSignupResult } from '../../lib/prerelease'
-import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, nameFromEmail, requestCode } from '../../lib/guest'
+import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, nameFromEmail, requestCode, signinTitle } from '../../lib/guest'
 import { requestDownloadLink, type DownloadLinkResult } from '../../lib/download'
 import { tileStyle } from '../../lib/tile'
 import { gateTitle } from '../../lib/home'
@@ -36,6 +36,7 @@ const guestCookie = guestCookieName(ref)
 // Zwei Cookies: der Pass bleibt undurchsichtig und signiert, der Name steht
 // daneben, damit die Fußzeile ihn ohne Rückfrage zeigen kann.
 const guestNameCookie = `${guestCookie}_wer`
+const guestMailCookie = `${guestCookie}_mail`
 
 // R40: pre-release's own shape — title and public_id, nothing a picture,
 // a count or a cover could answer, because GalleryReadController never
@@ -93,6 +94,7 @@ let signupStatus: PrereleaseSignupResult | null = null
 // Markierung ohne Absender wäre auf dem nächsten Gerät verloren.
 let guestPass = Astro.cookies.get(guestCookie)?.value ?? null
 let guestName = Astro.cookies.get(guestNameCookie)?.value ?? null
+let guestEmail = Astro.cookies.get(guestMailCookie)?.value ?? null
 // Die Adresse, an die gerade ein Code ging: sie füllt das Codeformular und
 // später das Adressfeld vor.
 let pendingEmail: string | null = null
@@ -105,7 +107,7 @@ let downloadResult: DownloadLinkResult | null = null
 let downloadEmail = ''
 let downloadSize = ''
 
-function rememberGuest(identity: { name: string; pass: string }) {
+function rememberGuest(identity: { name: string; email: string; pass: string }) {
   const options = {
     path: basePath,
     httpOnly: true,
@@ -116,8 +118,10 @@ function rememberGuest(identity: { name: string; pass: string }) {
 
   guestPass = identity.pass
   guestName = identity.name
+  guestEmail = identity.email
   Astro.cookies.set(guestCookie, identity.pass, options)
   Astro.cookies.set(guestNameCookie, identity.name, options)
+  Astro.cookies.set(guestMailCookie, identity.email, options)
 }
 
 // R44: this render's own timestamp, carried as a hidden field on the
@@ -164,6 +168,8 @@ if (Astro.request.method === 'POST') {
       codeWrong = true
     } else {
       rememberGuest(identity)
+
+      return Astro.redirect(`${basePath}${Astro.url.search}`, 303)
     }
   } else if (intent === 'herunterladen') {
     downloadEmail = String(form.get('download_email') ?? '')
@@ -182,8 +188,10 @@ if (Astro.request.method === 'POST') {
     // der Nächste am geteilten Rechner die Markierungen von vorher.
     Astro.cookies.delete(guestCookie, { path: basePath })
     Astro.cookies.delete(guestNameCookie, { path: basePath })
+    Astro.cookies.delete(guestMailCookie, { path: basePath })
     guestPass = null
     guestName = null
+    guestEmail = null
   } else if (form.has('email')) {
     const submittedAt = Number(form.get('rendered_at') ?? NaN)
     const elapsed = Number.isFinite(submittedAt) ? Math.floor((Date.now() - submittedAt) / 1000) : null
@@ -210,6 +218,9 @@ if (Astro.request.method === 'POST') {
         secure: import.meta.env.PROD,
         maxAge: PASS_MAX_AGE_SECONDS,
       })
+
+      // Post, redirect, get: a reload must not ask to send the password again.
+      return Astro.redirect(`${basePath}${Astro.url.search}`, 303)
     }
   }
 }
@@ -270,17 +281,25 @@ const gallery = prerelease ? null : (result as PublishedGallery | null)
 // Locked and missing answer the same way on purpose (see GalleryPassController):
 // what this page can tell them apart by is only whether a pass ever worked.
 const locked = gallery === null && !prerelease && response.status === 404
+// 409 only comes back to a guest the password already let in.
+const unpublished = response.status === 409
+
+if (locked && Astro.request.method === 'GET') {
+  const redirect = await unlockedRedirect(apiBase, ref, requestId, Astro.url, basePath)
+
+  if (redirect !== null) return redirect
+}
 
 let gateHeading = 'Galerie'
 
-if (locked) {
+if (locked || unpublished) {
   const listed = await callApi(apiBase, `/api/gallery-home?adresse=${encodeURIComponent(`${prefix}/${slug}`)}`, requestId, {
     headers: { Accept: 'application/json' },
   })
   gateHeading = gateTitle(listed.ok ? await listed.json() : null) ?? gateHeading
 }
 
-if (gallery === null && !locked && !prerelease) {
+if (gallery === null && !locked && !unpublished && !prerelease) {
   Astro.response.status = 502
 }
 
@@ -332,7 +351,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   <input id="pw" name="password" type="password" autocomplete="off" required />
                 </div>
 
-                {wrongPassword && <p class="err">Dieser Link und dieses Passwort gehören nicht zusammen.</p>}
+                {wrongPassword && <p class="err">Link oder Passwort stimmt nicht. Prüfe den Link aus der Mail.</p>}
 
                 <button class="btn" type="submit">
                   Galerie öffnen
@@ -342,6 +361,13 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
 
               <p class="hint">Steht in der Mail mit dem Link.</p>
             </div>
+          </div>
+        </section>
+      ) : unpublished ? (
+        <section class="gate">
+          <div class="lock">
+            <h1 class="display">{gateHeading}</h1>
+            <p class="meta">Noch nicht freigegeben.</p>
           </div>
         </section>
       ) : prereleaseGallery ? (
@@ -418,7 +444,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                 <span class="who"><b>{gallery.title}</b>{gallery.downloadAfterPayment && ' · Download nach Zahlung'}</span>
                 {guestPass === null && (can.favorites || can.comments) && <button class="txtbtn" type="button" data-signin-open aria-controls="anmelden">Anmelden</button>}
                 {can.share && <button class="txtbtn" type="button" data-share><span data-share-label>Teilen</span></button>}
-                {gallery.downloads && (
+                {gallery.downloads && assets.length > 0 && (
                   <a class="barbtn solid" href={downloadUrl} data-download-open aria-controls="herunterladen">
                     <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
                     Herunterladen
@@ -455,7 +481,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   // R31: no GalleryVersion means no AssetFavoriteController
                   // to toggle against — the draft grid is view-only.
                   !gallery.draft && can.favorites && guestPass !== null && (
-                    <button class="fav" type="button" data-fav aria-label="Favorit">
+                    <button class="fav" type="button" data-fav aria-label={`Bild ${i + 1} von ${assets.length} als Favorit markieren`} aria-pressed="false">
                       <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
                     </button>
                   )
@@ -463,6 +489,8 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
               </a>
             ))}
           </main>
+
+          {assets.length === 0 && !gallery.locked && <p class="lockednote">Die Bilder folgen. Wir melden uns, sobald sie da sind.</p>}
 
           {
             // Mockup galerie-lightbox.html. Rendered once, server-side, from
@@ -514,11 +542,11 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                           </button>
                         )}
 
-                        {gallery.downloads && (
-                          <a class="act" href={downloadUrl}>
+                        {gallery.downloads && assets.length > 0 && gallery.downloadSizes.includes('original') && (
+                          <button type="button" class="act" data-lb-download>
                             <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
                             Herunterladen
-                          </a>
+                          </button>
                         )}
 
                         {can.share && (
@@ -529,6 +557,17 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                         )}
                       </div>
 
+                      {gallery.downloads && gallery.downloadPin && (
+                        <form class="pinform" data-lb-pin-form hidden>
+                          <div class="field">
+                            <label for="lb-pin">Download-Code</label>
+                            <input id="lb-pin" type="text" inputmode="numeric" autocomplete="off" required />
+                            <p class="err" data-lb-pin-error hidden>Dieser Code stimmt nicht.</p>
+                          </div>
+                          <button class="barbtn solid" type="submit">Herunterladen</button>
+                        </form>
+                      )}
+
                       {can.comments && (
                         <>
                           <div class="cmts" data-lb-comments />
@@ -538,7 +577,11 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                               guestPass === null ? (
                                 <a href="#anmelden">Zum Kommentieren anmelden</a>
                               ) : (
-                                <input type="text" data-lb-comment-input placeholder="Kommentar schreiben …" />
+                                <form class="writeform" data-lb-comment-form>
+                                  <input type="text" data-lb-comment-input aria-label="Kommentar" placeholder="Kommentar schreiben …" />
+                                  <button class="barbtn solid" type="submit">Senden</button>
+                                </form>
+                                <p class="cstatus" role="status" data-lb-comment-status />
                               )
                             }
                           </div>
@@ -570,7 +613,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             !gallery.draft && guestPass === null && (can.favorites || can.comments) && (
               <section class="signin" id="anmelden" aria-labelledby="anmelden-titel" hidden={!codeSent && !tooManyCodes}>
                 <div class="sheethead">
-                  <h2 id="anmelden-titel">Markieren und kommentieren</h2>
+                  <h2 id="anmelden-titel">{signinTitle(can)}</h2>
                   <a class="close" href={basePath} aria-label="Schließen" data-sheet-close>
                     <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
                   </a>
@@ -649,7 +692,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                       {gallery.downloadSizes.length === 1 && <input type="hidden" name="size" value={gallery.downloadSizes[0]} />}
                       <div class="field">
                         <label for="herunterladen-email">E-Mail</label>
-                        <input id="herunterladen-email" type="email" name="download_email" autocomplete="email" value={downloadEmail} required />
+                        <input id="herunterladen-email" type="email" name="download_email" autocomplete="email" value={downloadEmail || guestEmail || ''} required />
                       </div>
                       {gallery.downloadPin && (
                         <div class="field">
@@ -827,13 +870,15 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             versionPublicId: gallery.draft ? null : gallery.version.public_id,
             pass,
             guestPass,
+            downloadUrl,
+            downloadPin: gallery.downloadPin,
             shareUrl,
             title: gallery.title,
             introRef: ref,
             introOn: gallery.intro && !gallery.draft,
             introLines,
           }}>
-            window.__lightboxData = { assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass }
+            window.__lightboxData = { assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref: introRef, downloadUrl, downloadPin }
             window.__pageData = { shareUrl, title, introRef, introOn, introLines }
           </script>
           <script>

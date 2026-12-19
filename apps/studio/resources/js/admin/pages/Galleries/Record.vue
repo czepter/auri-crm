@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 import { router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
@@ -26,7 +27,7 @@ import GalleryQrDialog from '@/admin/components/gallery/GalleryQrDialog.vue'
 import type { Permissions } from '@/admin/lib/galleryPermissions'
 import GallerySendDialog from '@/admin/components/gallery/GallerySendDialog.vue'
 import GalleryNav from '@/admin/components/gallery/GalleryNav.vue'
-import { publishLabelKey, showPublish as showPublishRule, showWithdraw as showWithdrawRule, stateKey } from '@/admin/lib/galleryPublish'
+import { publishLabelKey, showPublish as showPublishRule, shareNotice as shareNoticeRule, showWithdraw as showWithdrawRule, stateKey } from '@/admin/lib/galleryPublish'
 import { xsrfHeader } from '@/admin/lib/multipartUpload'
 import Images from '@/admin/pages/Galleries/panes/Images.vue'
 import Activity, { type ActivityData } from '@/admin/pages/Galleries/panes/Activity.vue'
@@ -144,6 +145,7 @@ const stateWord = computed(() => {
     : t('galleryRecord.stateOnlineUntil', { date: shortDate(props.figures.expiresAt) })
 })
 const stateTone = computed(() => ({ online: 'text-ok', withdrawn: 'text-ink-2', draft: 'text-ink-2' })[stateKey(publishState.value)])
+const shareNotice = computed(() => shareNoticeRule(publishState.value))
 const publishLabel = computed(() => publishLabelKey(publishState.value))
 const showPublish = computed(() => props.gallery.canPublish && showPublishRule(publishState.value))
 const showWithdraw = computed(() => props.gallery.canPublish && showWithdrawRule(publishState.value))
@@ -171,7 +173,10 @@ function duplicate() {
 const withdrawing = ref(false)
 
 function withdraw() {
-  router.delete(`/galerien/${props.gallery.id}/veroeffentlichung`, { preserveScroll: true })
+  router.delete(`/galerien/${props.gallery.id}/veroeffentlichung`, {
+    preserveScroll: true,
+    onError: (bag) => toast.error(Object.values(bag)[0] ?? t('galleryRecord.actionFailed')),
+  })
 }
 
 // R39: only offerable before the first publish — the same state the
@@ -434,6 +439,7 @@ function saveFocal(focal: { x: number; y: number }) {
         :gallery="gallery"
         :recipient="gallery.recipient"
         :publishable="showPublish"
+        :notice="shareNotice"
       />
       <GalleryQrDialog v-model:open="showingQr" :gallery="gallery" />
 
@@ -442,8 +448,9 @@ function saveFocal(focal: { x: number; y: number }) {
           <AlertDialogHeader>
             <AlertDialogTitle>{{ $t('galleryRecord.withdrawTitle') }}</AlertDialogTitle>
           </AlertDialogHeader>
+          <AlertDialogBody>{{ $t('galleryRecord.withdrawBody') }}</AlertDialogBody>
           <AlertDialogFooter>
-            <HoldToConfirm tone="destructive" @confirm="withdrawing = false; withdraw()">{{ $t('galleryRecord.withdraw') }}</HoldToConfirm>
+            <Button type="button" tone="destructive" @click="withdrawing = false; withdraw()">{{ $t('galleryRecord.withdraw') }}</Button>
             <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>

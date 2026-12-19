@@ -2,11 +2,13 @@
 
 namespace App\Quotes\Actions;
 
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteSent;
 use Carbon\CarbonInterface;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The state change this whole sprint hangs off, and the first caller of
@@ -40,6 +42,12 @@ class SendQuote
         ?string $message = null,
     ): Quote {
         abort_if($quote->isImported(), 404);
+
+        // WithholdClientMail would drop the mail silently after the quote is
+        // already marked sent, so the switch is checked before any state change.
+        if (! StudioSettings::current()->mail_clients_enabled) {
+            throw ValidationException::withMessages(['quote' => __('quotes.clientMailOff')]);
+        }
 
         ($this->mark)($quote, 'mail', $actor, $at);
 

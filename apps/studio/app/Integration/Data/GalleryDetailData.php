@@ -7,7 +7,6 @@ use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryView;
 use App\Media\Models\DownloadEvent;
-use App\Media\Models\ZipBuild;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -66,9 +65,7 @@ class GalleryDetailData extends Data
             listsEnabled: $gallery->lists_enabled,
             commentsEnabled: $gallery->comments_enabled,
             favoriteCount: $version === null ? 0 : AssetFavorite::query()->where('gallery_version_id', $version->id)->count(),
-            downloadCount: $version === null ? 0 : DownloadEvent::query()
-                ->whereIn('zip_build_id', ZipBuild::query()->where('gallery_version_id', $version->id)->select('id'))
-                ->count(),
+            downloadCount: $version === null ? 0 : DownloadEvent::query()->where('gallery_version_id', $version->id)->count(),
             commentCount: $version === null ? 0 : AssetComment::query()->where('gallery_version_id', $version->id)->count(),
             viewCount: GalleryView::query()->where('gallery_id', $gallery->id)->count(),
         );

@@ -11,12 +11,14 @@ return [
     'cancelNotInvoiced' => 'Nur eine gestellte Rechnung lässt sich stornieren',
     'cancelledNotIssuable' => 'Stornierte Rate',
     'alreadyInvoiced' => 'Rate bereits gestellt',
+    'noQuoteStages' => 'Kein angenommenes Angebot mit Raten',
     'undoRefused' => 'Zahlung lässt sich nicht zurücknehmen',
     'invoiceOnePlan' => 'Raten eines Zahlungsplans wählen',
     'finalTakesNoPositions' => 'Endrechnung ohne weitere Positionen',
     'issuedBeforeLatest' => 'Frühestens :date',
     'previewNumber' => 'Entwurf',
     'previewRecipient' => 'Empfänger',
+    'pdfUnavailable' => 'PDF-Anhang nicht verfügbar',
     'invoiceStatus' => [
         'open' => 'Offen',
         'partial' => 'Teilzahlung',
@@ -50,4 +52,5 @@ return [
     'importCreditNoteCancelled' => 'Die Rechnung ist storniert.',
     'fileTwice' => 'Diese Datei ist schon hochgeladen.',
     'fileExists' => 'Dieses Dokument hat bereits eine Datei.',
+    'draftSaved' => 'Entwurf gespeichert.',
 ];

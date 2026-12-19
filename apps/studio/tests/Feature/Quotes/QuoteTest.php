@@ -869,6 +869,26 @@ describe('Q-06: sending a quote', function () {
         expect($quote->fresh()->status)->toBe(QuoteStatus::Sent);
     });
 
+    it('refuses to send while client mail is switched off, leaving the quote a draft, and still allows marking it sent', function () {
+        app(UpdateStudioSetting::class)('mail_clients_enabled', false);
+        $project = ClientCase::factory()->create();
+        $quote = Quote::factory()->for($project, 'case')->create();
+        QuoteItem::factory()->for($quote)->create();
+
+        $this->actingAs(quoteOwner(), 'staff')
+            ->post("/angebote/{$quote->public_id}/versenden")
+            ->assertSessionHasErrors(['quote' => 'E-Mails an Kunden sind ausgeschaltet.']);
+
+        expect($quote->fresh()->status)->toBe(QuoteStatus::Draft)
+            ->and(AuditLog::where('event', 'quote.sent')->exists())->toBeFalse();
+
+        $this->actingAs(quoteOwner(), 'staff')
+            ->post("/angebote/{$quote->public_id}/versendet")
+            ->assertRedirect();
+
+        expect($quote->fresh()->status)->toBe(QuoteStatus::Sent);
+    });
+
     it('opens the compose screen for a draft quote, carrying the recipient it would mail', function () {
         $contact = Contact::factory()->create(['name' => 'Lena Brandt', 'email' => 'lena@example.test']);
         $project = ClientCase::factory()->create();

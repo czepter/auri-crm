@@ -39,10 +39,18 @@ it('groups booked projects by what the day asks of them', function () {
 });
 
 it('shows the inquiry done and the project at its booked step', function () {
-    $steps = collect(app(ReadStageTrack::class)(new CasePositionData(source: 'lead', value: 'booked', label: 'Gebucht')));
+    $steps = collect(app(ReadStageTrack::class)(new CasePositionData(source: 'lead', value: 'booked', label: 'Gebucht'), quoteAccepted: true));
 
     expect($steps->where('state', 'done')->pluck('key')->all())
         ->toBe(['new', 'contacted', 'quote_sent', 'quote_accepted'])
         ->and($steps->firstWhere('state', 'current'))->toMatchArray(['key' => 'booked', 'pipeline' => 'project'])
         ->and($steps->pluck('key')->last())->toBe('completed');
+});
+
+it('leaves the quote-accepted step open when the project was booked without an accepted quote', function () {
+    $steps = collect(app(ReadStageTrack::class)(new CasePositionData(source: 'shoot', value: 'prep', label: 'Vorbereitung'), quoteAccepted: false));
+
+    expect($steps->firstWhere('key', 'quote_accepted')['state'])->toBe('todo')
+        ->and($steps->where('state', 'done')->pluck('key')->all())->toBe(['new', 'contacted', 'quote_sent', 'booked'])
+        ->and($steps->firstWhere('state', 'current')['key'])->toBe('prep');
 });

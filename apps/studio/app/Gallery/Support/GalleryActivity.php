@@ -7,11 +7,12 @@ use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\AssetHide;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Models\GalleryView;
+use App\Media\Enums\ZipBuildSize;
 use App\Media\Models\Asset;
 use App\Media\Models\DownloadEvent;
-use App\Media\Models\ZipBuild;
 use Illuminate\Support\Collection;
 
 /**
@@ -52,7 +53,10 @@ class GalleryActivity
         $photo = fn (string $key): ?array => isset($assets[$key], $numbers[$key])
             ? ['n' => $numbers[$key] + 1, 'src' => "/galerien/{$gallery->public_id}/bilder/{$assets[$key]->public_id}/vorschau?w=200&fmt=jpeg"]
             : null;
+        $guests = GalleryGuest::query()->where('gallery_id', $gallery->id)->pluck('name', 'identifier');
         $downloads = $version === null ? collect() : $this->downloads($version);
+        $files = Asset::query()->where('gallery_id', $gallery->id)->whereIn('key', $downloads->pluck('asset_key')->filter())->pluck('filename', 'key');
+        $guests = GalleryGuest::query()->where('gallery_id', $gallery->id)->whereIn('identifier', $downloads->whereNotNull('asset_key')->pluck('requester_identifier'))->pluck('name', 'identifier');
         $views = GalleryView::query()
             ->where('gallery_id', $gallery->id)
             ->selectRaw('viewed_on, count(*) as total')
@@ -65,13 +69,13 @@ class GalleryActivity
             ->merge($comments->map(fn (AssetComment $comment) => ($p = $photo($comment->asset_key)) === null ? null : [
                 'type' => 'comment', 'at' => $comment->created_at->toIso8601String(),
                 'id' => $comment->public_id, 'studio' => $comment->user_id !== null,
-                'who' => $comment->user?->name ?? $comment->contact?->name, 'photo' => $p, 'text' => $comment->body,
+                'who' => $comment->user?->name ?? $comment->contact?->name ?? $guests[$comment->guest_identifier] ?? null, 'photo' => $p, 'text' => $comment->body,
             ]))
             ->merge($favorites
                 ->groupBy(fn (AssetFavorite $favorite) => ($favorite->contact_id ?? $favorite->guest_identifier).'|'.$favorite->created_at->format('Y-m-d'))
                 ->map(fn (Collection $group) => [
                     'type' => 'favorites', 'at' => $group->max('created_at')->toIso8601String(),
-                    'who' => $group->first()->contact?->name,
+                    'who' => $group->first()->contact?->name ?? $guests[$group->first()->guest_identifier] ?? null,
                     'photos' => $group->map(fn (AssetFavorite $favorite) => $photo($favorite->asset_key))->filter()->sortBy('n')->values()->all(),
                 ])
                 ->filter(fn (array $event) => $event['photos'] !== []))
@@ -79,9 +83,13 @@ class GalleryActivity
                 'type' => 'hide', 'at' => $hide->created_at->toIso8601String(),
                 'id' => $hide->public_id, 'who' => $hide->contact->name, 'photo' => $p,
             ]))
-            ->merge($downloads->map(fn (DownloadEvent $event) => [
+            ->merge($downloads->map(fn (DownloadEvent $event) => $event->asset_key === null ? [
                 'type' => 'download', 'at' => $event->request_date->toIso8601String(),
                 'what' => $event->zipBuild?->galleryList?->name, 'size' => $event->zipBuild?->size->value,
+            ] : [
+                'type' => 'download', 'at' => $event->created_at->toIso8601String(),
+                'what' => collect([$guests[$event->requester_identifier] ?? null, $files[$event->asset_key] ?? $event->asset_key])->filter()->implode(' · '),
+                'size' => ZipBuildSize::Original->value,
             ]))
             ->merge($views->map(fn (GalleryView $view) => [
                 'type' => 'views', 'at' => $view->viewed_on->toIso8601String(), 'count' => (int) $view->total,
@@ -131,7 +139,7 @@ class GalleryActivity
     private function downloadQuery(GalleryVersion $version)
     {
         return DownloadEvent::query()
-            ->whereIn('zip_build_id', ZipBuild::query()->where('gallery_version_id', $version->id)->select('id'));
+            ->where('gallery_version_id', $version->id);
     }
 
     /** @return Collection<int, DownloadEvent> */

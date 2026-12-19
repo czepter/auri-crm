@@ -9,6 +9,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteFollowUp;
 use App\Support\AuditLogger;
 use DomainException;
+use Illuminate\Validation\ValidationException;
 
 class FollowUpQuote
 {
@@ -25,7 +26,7 @@ class FollowUpQuote
         $contact = $quote->case->primaryContact();
 
         if ($contact === null || blank($contact->email)) {
-            return;
+            throw ValidationException::withMessages(['quote' => __('quotes.followUpNoContact')]);
         }
 
         $this->notifications->send($contact, new QuoteFollowUp($quote, $subject, $message));

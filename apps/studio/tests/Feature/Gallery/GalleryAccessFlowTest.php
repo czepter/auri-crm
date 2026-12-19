@@ -35,7 +35,12 @@ it('shows the gallery unlocked when no password is set', function () {
 
     $props = props("/galerien/{$gallery->public_id}");
 
-    expect($props['unlocked'])->toBeTrue();
+    expect($props['unlocked'])->toBeTrue()
+        ->and($props['offers']['original'])->toBeTrue();
+
+    $gallery->forceFill(['download_sizes' => ['web']])->save();
+
+    expect(props("/galerien/{$gallery->public_id}")['offers']['original'])->toBeFalse();
 });
 
 it('asks for a password before unlocking a guarded gallery', function () {
@@ -62,6 +67,19 @@ it('unlocks on the right password and stays unlocked on the next request', funct
     $gallery->rotateViewPassword('basthorst2026');
 
     $this->post("/galerien/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])
+        ->assertRedirect("/galerien/{$gallery->public_id}");
+
+    expect(props("/galerien/{$gallery->public_id}")['unlocked'])->toBeTrue();
+});
+
+it('ignores spaces around the password but not its case', function () {
+    $gallery = Gallery::factory()->create();
+    $gallery->rotateViewPassword('Basthorst2026');
+
+    $this->post("/galerien/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])
+        ->assertSessionHasErrors('password');
+
+    $this->post("/galerien/{$gallery->public_id}/passwort", ['password' => "  Basthorst2026 \n"])
         ->assertRedirect("/galerien/{$gallery->public_id}");
 
     expect(props("/galerien/{$gallery->public_id}")['unlocked'])->toBeTrue();

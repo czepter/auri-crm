@@ -5,6 +5,7 @@ namespace App\Gallery\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Crm\Models\ProjectType;
 use App\Crm\Models\Shoot;
 use App\Gallery\Support\GalleryPermissions;
@@ -173,6 +174,16 @@ class Gallery extends Model
         return static::query()->where('prefix', $prefix)->where('slug', $slug)->first();
     }
 
+    /** The gallery that once lived at this address, or null when it never did or the address is taken again. */
+    public static function findByFormerAddress(string $prefix, string $slug): ?self
+    {
+        if (static::findByAddress($prefix, $slug) !== null) {
+            return null;
+        }
+
+        return GalleryFormerAddress::query()->where('prefix', $prefix)->where('slug', $slug)->first()?->gallery;
+    }
+
     /** The slug of a link sent before prefixes existed, or null when two galleries share it. */
     public static function findByLegacySlug(string $slug): ?self
     {
@@ -338,7 +349,7 @@ class Gallery extends Model
         return match (true) {
             $this->isWithdrawn() => 'withdrawn',
             $this->expires_at?->isPast() === true => 'expired',
-            $this->is_external || $this->currentVersion !== null => 'published',
+            $this->is_external || ! empty($this->currentVersion?->assets) => 'published',
             $this->isInPrerelease() => 'prerelease',
             default => 'draft',
         };
@@ -482,6 +493,8 @@ class Gallery extends Model
      */
     public function rotateViewPassword(?string $password): void
     {
+        $this->refuseClient();
+
         $this->forceFill([
             'view_password' => $password,
             'view_password_version' => $this->view_password_version + 1,
@@ -491,6 +504,8 @@ class Gallery extends Model
     /** Same shape as rotateViewPassword(), for the independent download gate. */
     public function rotateDownloadPin(?string $pin): void
     {
+        $this->refuseClient();
+
         $this->forceFill([
             'download_pin' => $pin,
             'download_pin_version' => $this->download_pin_version + 1,
@@ -505,10 +520,22 @@ class Gallery extends Model
      */
     public function rotateEmailVerification(bool $required): void
     {
+        $this->refuseClient();
+
         $this->forceFill([
             'requires_verified_email' => $required,
             'email_verification_version' => $this->email_verification_version + 1,
         ])->save();
+    }
+
+    /**
+     * AURIC-60: the gates are the studio's alone. Checked here rather than at
+     * a route so that no caller acting for a contact, portal session or API
+     * token, can change one.
+     */
+    private function refuseClient(): void
+    {
+        abort_if(auth('portal')->check() || auth('api')->user() instanceof Contact, 403);
     }
 
     /**
@@ -572,6 +599,18 @@ class Gallery extends Model
                 // Across tenants too: the address carries no tenant.
                 fn (string $candidate) => static::query()->withoutGlobalScope('tenant')
                     ->where('prefix', $gallery->prefix)->where('slug', $candidate)->exists(),
+            );
+        });
+
+        static::updated(function (Gallery $gallery) {
+            if (! $gallery->wasChanged(['prefix', 'slug'])) {
+                return;
+            }
+
+            GalleryFormerAddress::query()->where('prefix', $gallery->prefix)->where('slug', $gallery->slug)->delete();
+            GalleryFormerAddress::query()->updateOrCreate(
+                ['prefix' => $gallery->getOriginal('prefix'), 'slug' => $gallery->getOriginal('slug')],
+                ['gallery_id' => $gallery->id],
             );
         });
 

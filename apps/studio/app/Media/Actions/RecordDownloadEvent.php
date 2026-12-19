@@ -22,4 +22,15 @@ class RecordDownloadEvent
             'request_date' => now()->toDateString(),
         ]);
     }
+
+    public function image(int $galleryVersionId, string $assetKey, string $requesterIdentifier, ?string $ip): DownloadEvent
+    {
+        return DownloadEvent::create([
+            'gallery_version_id' => $galleryVersionId,
+            'asset_key' => $assetKey,
+            'requester_identifier' => $requesterIdentifier,
+            'ip' => $ip,
+            'request_date' => now()->toDateString(),
+        ]);
+    }
 }
