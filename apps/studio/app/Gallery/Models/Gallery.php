@@ -301,6 +301,7 @@ class Gallery extends Model
                 ->map(fn (Asset $asset) => [
                     'key' => $asset->key,
                     'set' => $set->name,
+                    'set_id' => $set->public_id,
                     'width' => $asset->width,
                     'height' => $asset->height,
                 ]))

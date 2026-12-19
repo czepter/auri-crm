@@ -43,24 +43,36 @@ class GalleryVersion extends Model
 
     /**
      * Die Bilder, die diese Zielgruppe sieht: Gäste nur aus Sets mit
-     * Zugang "guests". Ein Bild ohne bekanntes Set (ältere Fassung) bleibt
-     * sichtbar.
+     * Zugang "guests". Ein Set wird nach der Veröffentlichung umbenannt,
+     * also gilt set_id und "set" trägt den heutigen Namen. Ein Bild ohne
+     * bekanntes Set (ältere Fassung, gelöschtes Set) bleibt sichtbar.
      *
      * @return array<int, array<string, mixed>>
      */
     public function assetsFor(bool $client): array
     {
-        $assets = $this->assets ?? [];
+        $sets = $this->gallery->sets()->get(['public_id', 'name', 'access']);
+        $byId = $sets->keyBy('public_id');
+
+        $assets = array_map(function (array $asset) use ($byId) {
+            $set = $byId->get($asset['set_id'] ?? '');
+
+            return $set === null ? $asset : [...$asset, 'set' => $set->name];
+        }, $this->assets ?? []);
 
         if ($client) {
             return $assets;
         }
 
-        $internal = $this->gallery->sets()->where('access', GallerySet::INTERNAL)->pluck('name')->all();
+        $internal = $sets->where('access', GallerySet::INTERNAL);
+        $internalIds = $internal->pluck('public_id')->all();
+        $internalNames = $internal->pluck('name')->all();
 
         return array_values(array_filter(
             $assets,
-            fn (array $asset) => ! in_array($asset['set'] ?? null, $internal, true),
+            fn (array $asset) => isset($asset['set_id'])
+                ? ! in_array($asset['set_id'], $internalIds, true)
+                : ! in_array($asset['set'] ?? null, $internalNames, true),
         ));
     }
 
