@@ -22,8 +22,8 @@ services:
       SERVICE_URL_RUSTFS_9000:
       RUSTFS_ADDRESS: ":9000"
       RUSTFS_VOLUMES: /data
-      RUSTFS_ACCESS_KEY: studio
-      RUSTFS_SECRET_KEY: studio-media-secret
+      RUSTFS_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSKEY}
+      RUSTFS_SECRET_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
       RUSTFS_OBS_LOGGER_LEVEL: error
       RUSTFS_CONSOLE_ENABLE: "false"
     volumes:
@@ -39,8 +39,8 @@ services:
     image: amazon/aws-cli:2.42.3
     restart: "no"
     environment:
-      AWS_ACCESS_KEY_ID: studio
-      AWS_SECRET_ACCESS_KEY: studio-media-secret
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
       AWS_DEFAULT_REGION: us-east-1
       AWS_ENDPOINT_URL: http://rustfs:9000
       AWS_BUCKET: ${AWS_BUCKET:-studio}
@@ -63,14 +63,14 @@ services:
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
       SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
       DB_DATABASE: ${POSTGRES_DB:-studio}
-      DB_USERNAME: studio
-      DB_PASSWORD: studio
-      REDIS_PASSWORD: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
       AWS_BUCKET: ${AWS_BUCKET:-studio}
       AWS_ENDPOINT: ${SERVICE_URL_RUSTFS}
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
-      AWS_ACCESS_KEY_ID: studio
-      AWS_SECRET_ACCESS_KEY: studio-media-secret
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
       MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
@@ -150,14 +150,14 @@ services:
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
       SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
       DB_DATABASE: ${POSTGRES_DB:-studio}
-      DB_USERNAME: studio
-      DB_PASSWORD: studio
-      REDIS_PASSWORD: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
       AWS_BUCKET: ${AWS_BUCKET:-studio}
       AWS_ENDPOINT: ${SERVICE_URL_RUSTFS}
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
-      AWS_ACCESS_KEY_ID: studio
-      AWS_SECRET_ACCESS_KEY: studio-media-secret
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
       MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
@@ -200,14 +200,14 @@ services:
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
       SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
       DB_DATABASE: ${POSTGRES_DB:-studio}
-      DB_USERNAME: studio
-      DB_PASSWORD: studio
-      REDIS_PASSWORD: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
       AWS_BUCKET: ${AWS_BUCKET:-studio}
       AWS_ENDPOINT: ${SERVICE_URL_RUSTFS}
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
-      AWS_ACCESS_KEY_ID: studio
-      AWS_SECRET_ACCESS_KEY: studio-media-secret
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
       API_URL: ${SERVICE_FQDN_API}
@@ -255,14 +255,14 @@ services:
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
       SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
       DB_DATABASE: ${POSTGRES_DB:-studio}
-      DB_USERNAME: studio
-      DB_PASSWORD: studio
-      REDIS_PASSWORD: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
       AWS_BUCKET: ${AWS_BUCKET:-studio}
       AWS_ENDPOINT: http://rustfs:9000
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
-      AWS_ACCESS_KEY_ID: studio
-      AWS_SECRET_ACCESS_KEY: studio-media-secret
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
@@ -306,14 +306,14 @@ services:
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
       SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
       DB_DATABASE: ${POSTGRES_DB:-studio}
-      DB_USERNAME: studio
-      DB_PASSWORD: studio
-      REDIS_PASSWORD: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
       AWS_BUCKET: ${AWS_BUCKET:-studio}
       AWS_ENDPOINT: http://rustfs:9000
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
-      AWS_ACCESS_KEY_ID: studio
-      AWS_SECRET_ACCESS_KEY: studio-media-secret
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
       MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
@@ -347,9 +347,9 @@ services:
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
       SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
       DB_DATABASE: ${POSTGRES_DB:-studio}
-      DB_USERNAME: studio
-      DB_PASSWORD: studio
-      REDIS_PASSWORD: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
     depends_on:
       postgres:
         condition: service_healthy
@@ -367,14 +367,14 @@ services:
       SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
       DEMO_SEED: ${DEMO_SEED:-false}
       DB_DATABASE: ${POSTGRES_DB:-studio}
-      DB_USERNAME: studio
-      DB_PASSWORD: studio
-      REDIS_PASSWORD: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
       AWS_BUCKET: ${AWS_BUCKET:-studio}
       AWS_ENDPOINT: http://rustfs:9000
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
-      AWS_ACCESS_KEY_ID: studio
-      AWS_SECRET_ACCESS_KEY: studio-media-secret
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
       MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
@@ -393,8 +393,8 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-studio}
-      POSTGRES_USER: studio
-      POSTGRES_PASSWORD: studio
+      POSTGRES_USER: ${SERVICE_USER_POSTGRES}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
@@ -406,9 +406,9 @@ services:
   redis:
     image: valkey/valkey:9-alpine
     restart: unless-stopped
-    command: valkey-server --appendonly yes --requirepass studio
+    command: valkey-server --appendonly yes --requirepass ${SERVICE_PASSWORD_REDIS}
     environment:
-      REDIS_PASSWORD: studio
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
     volumes:
       - redisdata:/data
     healthcheck:
@@ -453,8 +453,8 @@ services:
       - "1025"
     environment:
       SERVICE_URL_MAILPIT_8025:
-      MAILPIT_USER: mailpit
-      MAILPIT_PASSWORD: password
+      MAILPIT_USER: ${SERVICE_USER_MAILPIT}
+      MAILPIT_PASSWORD: ${SERVICE_PASSWORD_MAILPIT}
 
 volumes:
   pgdata:
