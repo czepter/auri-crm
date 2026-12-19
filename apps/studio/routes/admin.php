@@ -63,6 +63,7 @@ use App\Integration\Http\Controllers\OAuthAuthorizationController;
 use App\Integration\Http\Controllers\OAuthClientRegistrationController;
 use App\Integration\Http\Controllers\OAuthMetadataController;
 use App\Integration\Http\Controllers\OAuthTokenController;
+use App\Integration\Http\Controllers\StudioIntegrationController;
 use App\Media\Http\Controllers\FailedAssetController;
 use App\Media\Http\Controllers\MultipartUploadController;
 use App\Media\Http\Controllers\UploadPrecheckController;
@@ -500,6 +501,13 @@ Route::middleware('audience:staff')->group(function () {
             ->name('settings.export.archive.download');
 
         Route::get('/einstellungen/protokoll', [AuditLogController::class, 'index'])->name('settings.audit-log');
+
+        // AURIC-172: status for every staff role and the workflow editor;
+        // writes 404 without ManageSettings (StudioIntegrationController).
+        Route::get('/integrationen/status', [StudioIntegrationController::class, 'status'])->name('integrations.status');
+        Route::put('/einstellungen/integrationen/{kind}', [StudioIntegrationController::class, 'update'])->name('settings.integrations.update');
+        Route::post('/einstellungen/integrationen/{kind}/test', [StudioIntegrationController::class, 'test'])->name('settings.integrations.test');
+        Route::delete('/einstellungen/integrationen/{kind}', [StudioIntegrationController::class, 'destroy'])->name('settings.integrations.destroy');
 
         Route::get('/einstellungen/aufbewahrung', [RetentionController::class, 'show'])->name('settings.retention');
         Route::patch('/einstellungen/aufbewahrung', [RetentionController::class, 'update'])->name('settings.retention.update');

@@ -931,6 +931,10 @@ note: string | null,
 isTransit: boolean,
 };
 }
+namespace Enums {
+export type IntegrationKind = 'ai' | 'whatsapp_zernio';
+export type IntegrationStatus = 'off' | 'connected' | 'error';
+}
 }
 namespace Media {
 namespace Data {

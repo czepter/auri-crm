@@ -13190,6 +13190,47 @@
                 }
             }
         },
+        "/integrations/status": {
+            "get": {
+                "operationId": "integrations.status",
+                "tags": [
+                    "StudioIntegration"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "configured": {
+                                                    "type": "boolean"
+                                                },
+                                                "integrations": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                }
+                                            },
+                                            "required": [
+                                                "configured",
+                                                "integrations"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/studio-settings": {
             "get": {
                 "operationId": "studio-settings.show",

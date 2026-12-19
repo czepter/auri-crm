@@ -37,7 +37,7 @@ final class StudioExportTables
         'Zugangsdaten' => [
             'api_tokens', 'client_accesses', 'client_deep_links', 'contact_email_changes', 'gallery_download_links',
             'gallery_email_verifications', 'oauth_clients', 'personal_access_tokens',
-            'staff_invitations', 'staff_passkeys', 'user_email_changes', 'user_email_verifications', 'users',
+            'staff_invitations', 'staff_passkeys', 'studio_integrations', 'user_email_changes', 'user_email_verifications', 'users',
         ],
         'Betriebsdaten' => [
             'audit_logs', 'automation_runs', 'credit_note_drafts', 'document_views', 'download_events', 'gallery_former_addresses',
