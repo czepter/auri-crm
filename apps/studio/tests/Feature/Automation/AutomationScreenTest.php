@@ -63,13 +63,18 @@ it('saves an event rule, which carries no anchor', function () {
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
         ->patch("/einstellungen/automationen/{$rule->public_id}", [
             'name' => 'Buchungsbestätigung',
+            'anchor' => null,
+            'offset_days' => 0,
+            'direction' => 'before',
             'recipient_type' => 'client',
             'condition' => null,
             'notification_subject' => 'Ihre Buchung ist bestätigt',
             'notification_body' => 'Wir freuen uns.',
             'is_active' => true,
+            'previewed' => true,
         ])
-        ->assertRedirect();
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
 
     expect($rule->fresh()->notification_body)->toBe('Wir freuen uns.')
         ->and($rule->fresh()->anchor)->toBeNull();

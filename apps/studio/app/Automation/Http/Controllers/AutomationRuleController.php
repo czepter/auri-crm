@@ -241,9 +241,9 @@ class AutomationRuleController extends Controller
 
         return $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'anchor' => [Rule::requiredIf($dated), Rule::enum(AutomationAnchor::class)],
-            'offset_days' => [Rule::requiredIf($dated), 'integer', 'between:0,365'],
-            'direction' => [Rule::requiredIf($dated), Rule::enum(AutomationOffsetDirection::class), function (string $attribute, mixed $value, \Closure $fail) use ($request) {
+            'anchor' => ['nullable', Rule::requiredIf($dated), Rule::enum(AutomationAnchor::class)],
+            'offset_days' => ['nullable', Rule::requiredIf($dated), 'integer', 'between:0,365'],
+            'direction' => ['nullable', Rule::requiredIf($dated), Rule::enum(AutomationOffsetDirection::class), function (string $attribute, mixed $value, \Closure $fail) use ($request) {
                 $anchor = AutomationAnchor::tryFrom((string) $request->input('anchor'));
 
                 if ($anchor && ! $anchor->canBefore() && $value === AutomationOffsetDirection::Before->value && (int) $request->input('offset_days') > 0) {

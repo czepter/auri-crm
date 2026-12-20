@@ -5,6 +5,7 @@ import { useDebounceFn, useElementSize } from '@vueuse/core'
 import { Link, router, useForm, usePage } from '@inertiajs/vue3'
 import { Plus, X } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
 import PageHead from '@/ui/page/PageHead.vue'
@@ -58,6 +59,10 @@ const form = useForm({
   is_active: props.rule.isActive,
 })
 
+const ruleErrors = computed(() => Object.entries(form.errors)
+  .filter(([field]) => !['name', 'notification_subject', 'notification_body'].includes(field))
+  .map(([, message]) => message))
+
 const anchor = computed(() => (dated.value ? form.anchor : props.rule.anchor))
 const fields = computed(() => props.mergeFields.filter((f) => !f.needsPayment || anchor.value === 'installment_due'))
 
@@ -110,6 +115,7 @@ function addRestriction(key: string, value: string) {
 function save(previewed = false) {
   form.transform((data) => ({ ...data, previewed })).patch(`/einstellungen/automationen/${props.rule.id}`, {
     preserveScroll: true,
+    onSuccess: () => toast.success(t('common.saved')),
     onError: () => nextTick(focusError),
     onFinish: () => (sample.value = null),
   })
@@ -463,7 +469,7 @@ function chipTone(status: string): ChipTone {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            <p v-if="form.errors.offset_days" class="mt-2 text-small text-destructive" role="alert">{{ form.errors.offset_days }}</p>
+            <p v-for="message in ruleErrors" :key="message" class="mt-2 text-small text-destructive" role="alert">{{ message }}</p>
 
             <div class="mt-8 mb-2 flex max-w-[700px] items-center justify-between">
               <span class="text-small  font-semibold text-foreground">{{ $t('automations.messageSection') }}</span>
