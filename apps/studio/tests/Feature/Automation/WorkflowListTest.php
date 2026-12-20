@@ -93,8 +93,7 @@ it('writes the newer standard and publishes it in one request', function () {
     $templates = app(WorkflowTemplates::class);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")
-        ->assertRedirect()
-        ->assertSessionHas('status', 'Änderungen übernommen. Der Workflow läuft ab jetzt mit der neuen Version.');
+        ->assertRedirect();
 
     expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->count())->toBe(0)
         ->and($workflow->refresh()->published->version)->toBe(2)

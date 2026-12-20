@@ -51,7 +51,7 @@ class WorkflowTemplateController extends Controller
 
         AuditLogger::record(event: 'workflow.published', actor: auth('staff')->user(), context: ['version' => $version->version, 'standard' => true], subject: $workflowDefinition->public_id);
 
-        return back()->with('status', __('settings.workflow_standard_applied'));
+        return back();
     }
 
     public function destroy(WorkflowDefinition $workflowDefinition): RedirectResponse
