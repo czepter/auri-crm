@@ -1,7 +1,7 @@
 {
   "key": "anfrage",
   "name": "Anfrage",
-  "version": 6,
+  "version": 7,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -191,18 +191,8 @@
             }
           ]
         },
-        "then": "konflikt_pruefen",
+        "then": "eingang_konflikt",
         "else": "eingang_belegt"
-      },
-      {
-        "id": "konflikt_pruefen",
-        "type": "action",
-        "params": {
-          "kind": "task",
-          "title": "Möglichen Terminkonflikt prüfen",
-          "due_in_days": 0
-        },
-        "next": "eingang_konflikt"
       },
       {
         "id": "eingang_konflikt",
