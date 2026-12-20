@@ -51,6 +51,8 @@ return [
     'fields' => ['subject' => 'Betreff', 'body' => 'Text', 'project' => 'Projekt', 'anchor' => 'Anker', 'project_type' => 'Projekttyp'],
     'test_mail_sent' => 'Testmail an :email gesendet.',
     'preview_missing' => 'Vorschau nicht bestätigt',
+    'workflows_paused' => 'Alle Workflows pausiert.',
+    'workflows_resumed' => 'Workflows laufen wieder.',
     'merge_groups' => [
         'project' => 'Projekt',
         'inquiry' => 'Anfrage',

@@ -34,7 +34,7 @@ const groups = computed(() => {
 const paused = (rule: App.Automation.Data.AutomationRuleData) => !rule.isActive || (rule.recipient === 'client' && !rule.previewed)
 const modeLabel = (rule: App.Automation.Data.AutomationRuleData) => {
   if (rule.lastRunFailed) return 'automations.error'
-  if (paused(rule)) return 'automations.modes.paused'
+  if (props.workflowsPaused || paused(rule)) return 'automations.modes.paused'
 
   return rule.recipient === 'client' ? 'automations.modes.draft' : 'automations.modes.automatic'
 }
@@ -107,7 +107,7 @@ const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workf
                   </span>
                   <Link v-if="rule.drafts > 0" class="relative z-10 inline-flex min-h-11 items-center text-foreground underline underline-offset-2" href="/posteingang">{{ $t('automations.draftsOpen', rule.drafts) }}</Link>
                   <Chip
-                    :tone="rule.lastRunFailed ? 'danger' : paused(rule) ? 'neutral' : 'success'"
+                    :tone="rule.lastRunFailed ? 'danger' : workflowsPaused || paused(rule) ? 'neutral' : 'success'"
                   >{{ $t(modeLabel(rule)) }}</Chip>
                 </div>
               </div>

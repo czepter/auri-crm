@@ -14,7 +14,8 @@ it('lets the owner set a mode and the pause switch and audits both', function ()
     $owner = staffMember(StaffRole::Admin);
 
     $this->actingAs($owner, 'staff')->patch("/einstellungen/workflows/{$workflow->public_id}", ['mode' => 'automatic'])->assertRedirect();
-    $this->actingAs($owner, 'staff')->patch('/einstellungen/workflows/pause', ['paused' => true])->assertRedirect();
+    $this->actingAs($owner, 'staff')->patch('/einstellungen/workflows/pause', ['paused' => true])
+        ->assertRedirect()->assertSessionHas('status', 'Alle Workflows pausiert.');
 
     expect($workflow->refresh()->mode)->toBe(WorkflowMode::Automatic)
         ->and(StudioSettings::current()->workflows_paused)->toBeTrue()
