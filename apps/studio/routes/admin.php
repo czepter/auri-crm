@@ -2,6 +2,7 @@
 
 use App\Automation\Http\Controllers\AutomationDraftController;
 use App\Automation\Http\Controllers\AutomationRuleController;
+use App\Automation\Http\Controllers\CampaignController;
 use App\Automation\Http\Controllers\CaseWorkflowLogController;
 use App\Automation\Http\Controllers\WorkflowDraftController;
 use App\Automation\Http\Controllers\WorkflowEditorController;
@@ -556,6 +557,12 @@ Route::middleware('audience:staff')->group(function () {
             ->name('studio-closures.update');
         Route::delete('/schliesszeiten/{studioClosure}', [StudioClosureController::class, 'destroy'])
             ->name('studio-closures.destroy');
+        Route::get('/aktionen', [CampaignController::class, 'index'])
+            ->name('campaigns.index');
+        Route::post('/aktionen', [CampaignController::class, 'store'])
+            ->name('campaigns.store');
+        Route::delete('/aktionen/{campaign}', [CampaignController::class, 'destroy'])
+            ->name('campaigns.destroy');
 
         // E-14: die Fläche, die es zu E-08 nicht gab — Regeln entstanden bis
         // hierhin nur über das Seed-Kommando.

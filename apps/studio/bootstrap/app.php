@@ -2,6 +2,7 @@
 
 use App\Automation\Console\Commands\ActivateWaveOneWorkflowsCommand;
 use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
+use App\Automation\Console\Commands\RunStudioWorkflowsCommand;
 use App\Automation\Console\Commands\SeedDefaultAutomationRulesCommand;
 use App\Automation\Console\Commands\StartYearlyWorkflowsCommand;
 use App\Automation\Console\Commands\SweepDateOffsetAutomationRulesCommand;
@@ -90,6 +91,7 @@ return Application::configure(basePath: dirname(__DIR__))
         SyncExternalCalendarsCommand::class,
         TickWorkflowRunsCommand::class,
         StartYearlyWorkflowsCommand::class,
+        RunStudioWorkflowsCommand::class,
         ActivateWaveOneWorkflowsCommand::class,
         WorkflowDraftStatsCommand::class,
         SendTelegramBundlesCommand::class,
@@ -130,6 +132,15 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // AURIC-150: today's yearly runs, on the studio's calendar day.
         $schedule->command(StartYearlyWorkflowsCommand::class)
+            ->dailyAt('05:30')
+            ->timezone(rescue(
+                fn () => StudioSettings::current()->localTimezone(),
+                config('app.timezone'),
+                report: false,
+            ));
+
+        // AURIC-151: the studio's own quarterly, yearly and campaign tasks.
+        $schedule->command(RunStudioWorkflowsCommand::class)
             ->dailyAt('05:30')
             ->timezone(rescue(
                 fn () => StudioSettings::current()->localTimezone(),
