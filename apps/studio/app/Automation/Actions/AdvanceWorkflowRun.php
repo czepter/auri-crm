@@ -395,23 +395,16 @@ class AdvanceWorkflowRun
     private function answersReply(WorkflowRun $run, string $nodeId): bool
     {
         $nodes = $run->version->graph['nodes'];
+        $parents = collect($nodes)->filter(fn (array $node) => in_array($nodeId, array_filter([
+            $node['next'] ?? null, $node['then'] ?? null, $node['else'] ?? null, $node['on_event'] ?? null, $node['on_timeout'] ?? null,
+            $node['free'] ?? null, $node['booked'] ?? null, $node['short_notice'] ?? null,
+        ]), true));
 
-        while (true) {
-            $parent = collect($nodes)->first(fn (array $node) => in_array($nodeId, array_filter([
-                $node['next'] ?? null, $node['then'] ?? null, $node['else'] ?? null, $node['on_event'] ?? null, $node['on_timeout'] ?? null,
-                $node['free'] ?? null, $node['booked'] ?? null, $node['short_notice'] ?? null,
-            ]), true));
-
-            if ($parent === null) {
-                return false;
-            }
-
-            if ($parent['type'] === 'wait' && ($parent['params']['event'] ?? null) === 'customer_replied' && ($parent['on_event'] ?? null) === $nodeId) {
-                return true;
-            }
-
-            $nodeId = $parent['id'];
-        }
+        // A join shared with other paths exists without the reply, so every parent has to answer it.
+        return $parents->isNotEmpty() && $parents->every(
+            fn (array $parent) => ($parent['type'] === 'wait' && ($parent['params']['event'] ?? null) === 'customer_replied' && ($parent['on_event'] ?? null) === $nodeId)
+                || $this->answersReply($run, $parent['id']),
+        );
     }
 
     /**

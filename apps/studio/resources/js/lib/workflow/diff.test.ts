@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { graphChanges } from './diff'
+import { graphChanges, groupChanges } from './diff'
 import type { WorkflowGraph } from './graph'
 
 const graph = (nodes: unknown[]) => ({ schema_version: 1, nodes }) as WorkflowGraph
@@ -19,4 +19,22 @@ it('lists added, changed and removed blocks and ignores key order', () => {
   ])
 
   expect(graphChanges(from, to).map(({ change, node }) => `${change}:${node.id}`)).toEqual(['changed:w', 'added:m', 'removed:n'])
+})
+
+it('groups changes by kind, added before changed before removed, one node per group staying a line', () => {
+  const mail = (id: string) => ({ id, type: 'action', params: { kind: 'message', channel: 'mail', subject: '', body: '' } })
+  const note = { id: 'n', type: 'action', params: { kind: 'note', text: 'x' } }
+  const groups = groupChanges([
+    { change: 'removed', node: mail('a') },
+    { change: 'removed', node: mail('b') },
+    { change: 'changed', node: note },
+    { change: 'added', node: mail('c') },
+    { change: 'removed', node: mail('d') },
+  ] as Parameters<typeof groupChanges>[0])
+
+  expect(groups.map(({ change, kind, nodes }) => [change, kind, nodes.map((n) => n.id)])).toEqual([
+    ['added', 'message_mail', ['c']],
+    ['changed', 'note', ['n']],
+    ['removed', 'message_mail', ['a', 'b', 'd']],
+  ])
 })

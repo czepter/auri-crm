@@ -181,3 +181,16 @@ it('reads every graph shape ever published', function (array $graph) {
     ->flatMap(fn (string $file) => json_decode(file_get_contents($file), true))
     ->map(fn (array $graph) => [$graph])
     ->all());
+
+it('lets branches merge but not loop', function () {
+    $end = ['id' => 'e', 'type' => 'end', 'params' => []];
+    $note = fn (string $id, string $next) => ['id' => $id, 'type' => 'action', 'params' => ['kind' => 'note', 'text' => $id], 'next' => $next];
+    $graph = fn (array $nodes) => ['schema_version' => 1, 'nodes' => [
+        ['id' => 't', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'inquiry_received', 'filters' => []], 'next' => 'b'],
+        ['id' => 'b', 'type' => 'branch', 'params' => ['match' => 'all', 'rules' => []], 'then' => 'x', 'else' => 'y'],
+        ...$nodes,
+    ]];
+
+    expect(app(WorkflowGraphCheck::class)->errors($graph([$note('x', 'j'), $note('y', 'j'), $note('j', 'e'), $end])))->toBe([])
+        ->and(array_column(app(WorkflowGraphCheck::class)->errors($graph([$note('x', 'y'), $note('y', 'x'), $end])), 'code'))->toContain('cycle');
+});

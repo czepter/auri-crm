@@ -268,7 +268,7 @@ it('reads the share of drafts sent unchanged per workflow', function () {
     waveOneTick('2027-03-02 08:00');
 
     WorkflowDraft::where('node_id', 'eingang_offen')->update(['status' => 'sent', 'sent_unchanged' => true, 'decided_at' => now()]);
-    WorkflowDraft::where('node_id', 'nachfrage_1_offen')->update(['status' => 'sent', 'sent_unchanged' => false, 'decided_at' => now()]);
+    WorkflowDraft::where('node_id', 'nachfrage_1')->update(['status' => 'sent', 'sent_unchanged' => false, 'decided_at' => now()]);
 
     test()->artisan('workflows:draft-stats')
         ->expectsTable(['Workflow', 'Sent', 'Unchanged', 'Share'], [['anfrage', 2, 1, '50 %']])

@@ -202,6 +202,16 @@ it('runs the inquiry follow-ups on days 1, 4, 14 and 34', function () {
     ]);
 });
 
+it('joins the short-notice branch into the same follow-ups', function () {
+    StudioSettings::current()->forceFill(['short_notice_days' => 21])->save();
+    StudioSettings::forgetCurrent();
+
+    [$status, $steps] = simulateTemplate('anfrage', templateCase(), '2027-09-01 08:00');
+
+    expect($status)->toBe(WorkflowRunStatus::Done)
+        ->and(array_column($steps, 0))->toBe(['start', 'datum', 'kalender', 'eingang_kurz', 'antwort', 'warten_1', 'nachfrage_1', 'warten_4', 'nachfrage_4', 'warten_14', 'nachfrage_14', 'warten_34', 'nachfrage_34', 'ende']);
+});
+
 it('stops the inquiry follow-ups on a reply', function () {
     [$status, $steps] = simulateTemplate('anfrage', templateCase(), '2027-03-01 08:00', [['at' => '2027-03-03 12:00', 'event' => 'customer_replied']]);
 

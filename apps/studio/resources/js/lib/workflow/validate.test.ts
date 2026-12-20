@@ -36,7 +36,6 @@ const cases: [ErrorCode, (g: Raw) => void, StudioContext?][] = [
   ['trigger_multiple', (g) => g.nodes.push({ ...node(g, 't'), id: 't2' })],
   ['edge_target_unknown', (g) => (node(g, 'n').next = 'nirgends')],
   ['edge_unexpected', (g) => (node(g, 'w').next = 'e3')],
-  ['branches_merge', (g) => (node(g, 'b').else = 'e3')],
   ['cycle', (g) => (node(g, 'n').next = 'm')],
   ['unreachable', (g) => g.nodes.push({ id: 'lose', type: 'end', params: {} })],
   ['path_not_ending', (g) => delete node(g, 'n').next],
@@ -51,6 +50,13 @@ const cases: [ErrorCode, (g: Raw) => void, StudioContext?][] = [
 describe('validate', () => {
   it('accepts a valid graph', () => {
     expect(validate(base(), studio)).toEqual([])
+  })
+
+  it('lets branches merge', () => {
+    const graph = base()
+    node(graph, 'b').else = 'n'
+    graph.nodes = graph.nodes.filter((n) => n.id !== 'e2')
+    expect(validate(graph, studio)).toEqual([])
   })
 
   it('has a case for every error code', () => {
