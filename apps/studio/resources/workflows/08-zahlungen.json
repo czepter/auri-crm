@@ -1,0 +1,165 @@
+{
+  "key": "zahlungen",
+  "name": "Zahlungen",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "installment_created",
+          "filters": []
+        },
+        "next": "vor_faelligkeit"
+      },
+      {
+        "id": "vor_faelligkeit",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 3,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "installment_due",
+          "time": "09:00"
+        },
+        "next": "offen"
+      },
+      {
+        "id": "offen",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "payment_open",
+              "is": true
+            }
+          ]
+        },
+        "then": "erinnerung",
+        "else": "nichts_offen"
+      },
+      {
+        "id": "erinnerung",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Rate fällig am {Fälligkeit}",
+          "body": "Hallo {Vorname},\n\nam {Fälligkeit} ist die nächste Rate über {Betrag} fällig.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "bezahlt"
+      },
+      {
+        "id": "bezahlt",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "payment_received",
+          "timeout": {
+            "amount": 4,
+            "unit": "days"
+          }
+        },
+        "on_event": "bestaetigung",
+        "on_timeout": "klaeren"
+      },
+      {
+        "id": "bestaetigung",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Zahlung erhalten",
+          "body": "Hallo {Vorname},\n\ndeine Zahlung ist angekommen, danke.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "klaeren",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Überfällige Rate klären",
+          "due_in_days": 0
+        },
+        "next": "nach_aufgabe"
+      },
+      {
+        "id": "nach_aufgabe",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 3,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "noch_offen"
+      },
+      {
+        "id": "noch_offen",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "payment_open",
+              "is": true
+            }
+          ]
+        },
+        "then": "ueberfaellig",
+        "else": "bezahlt_spaet"
+      },
+      {
+        "id": "ueberfaellig",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Offene Rate",
+          "body": "Hallo {Vorname},\n\ndie Rate über {Betrag} ist bei uns noch nicht eingegangen.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "erinnert"
+      },
+      {
+        "id": "erinnert",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "bezahlt_spaet",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "nichts_offen",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {
+    "erinnerung": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nam {Fälligkeit} ist die nächste Rate über {Betrag} fällig.\n\n{Signatur}"
+    },
+    "bestaetigung": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nIhre Zahlung ist angekommen, danke.\n\n{Signatur}"
+    },
+    "ueberfaellig": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\ndie Rate über {Betrag} ist bei uns noch nicht eingegangen.\n\n{Signatur}"
+    }
+  }
+}

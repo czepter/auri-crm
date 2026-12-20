@@ -1,0 +1,132 @@
+{
+  "key": "fragebogen",
+  "name": "Fragebogen",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "quote_accepted",
+          "filters": []
+        },
+        "next": "freigabe"
+      },
+      {
+        "id": "freigabe",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 6,
+          "unit": "weeks",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "freigeben"
+      },
+      {
+        "id": "freigeben",
+        "type": "action",
+        "params": {
+          "kind": "release_questionnaire"
+        },
+        "next": "ausgefuellt"
+      },
+      {
+        "id": "ausgefuellt",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "questionnaire_submitted",
+          "timeout": {
+            "amount": 7,
+            "unit": "days"
+          }
+        },
+        "on_event": "pruefen",
+        "on_timeout": "erinnerung"
+      },
+      {
+        "id": "pruefen",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Fragebogen prüfen",
+          "due_in_days": 1
+        },
+        "next": "geprueft"
+      },
+      {
+        "id": "geprueft",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "erinnerung",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Fragebogen",
+          "body": "Hallo {Vorname},\n\ndein Fragebogen ist noch offen: {Fragebogen-Link}\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "ausgefuellt_spaet"
+      },
+      {
+        "id": "ausgefuellt_spaet",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "questionnaire_submitted",
+          "timeout": {
+            "amount": 14,
+            "unit": "days"
+          }
+        },
+        "on_event": "pruefen_spaet",
+        "on_timeout": "nachfassen"
+      },
+      {
+        "id": "pruefen_spaet",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Fragebogen prüfen",
+          "due_in_days": 1
+        },
+        "next": "geprueft_spaet"
+      },
+      {
+        "id": "geprueft_spaet",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "nachfassen",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Fragebogen nachfassen",
+          "due_in_days": 0
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {
+    "erinnerung": {
+      "subject": "Ihr Fragebogen",
+      "body": "Guten Tag {Vorname} {Nachname},\n\nIhr Fragebogen ist noch offen: {Fragebogen-Link}\n\n{Signatur}"
+    }
+  }
+}

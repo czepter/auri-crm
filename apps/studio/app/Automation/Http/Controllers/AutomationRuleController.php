@@ -14,6 +14,7 @@ use App\Automation\Enums\AutomationTriggerType;
 use App\Automation\Models\AutomationRule;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Notifications\AutomationReminder;
+use App\Automation\Support\WorkflowTemplates;
 use App\Catalog\Support\InquiryMergeData;
 use App\Concerns\AuthorizesStaffSettings;
 use App\Crm\Events\LeadCaptured;
@@ -53,9 +54,10 @@ class AutomationRuleController extends Controller
 {
     use AuthorizesStaffSettings;
 
-    public function index(): Response
+    public function index(WorkflowTemplates $workflowTemplates): Response
     {
         $this->authorizeSettings();
+        $templates = array_column($workflowTemplates->all(), 'version', 'key');
 
         return Inertia::render('Settings/Automations', [
             'rules' => LiveUpdate::live(AutomationRuleData::collect(
@@ -65,7 +67,13 @@ class AutomationRuleController extends Controller
             // die Spalte "letzter Lauf" liest, liest sie auf dieser Uhr.
             'timezone' => LiveUpdate::live(StudioSettings::current()->localTimezone()),
             'workflows' => WorkflowDefinition::query()->orderBy('name')->get()
-                ->map(fn (WorkflowDefinition $workflow) => ['id' => $workflow->public_id, 'name' => $workflow->name, 'mode' => $workflow->mode->value])
+                ->map(fn (WorkflowDefinition $workflow) => [
+                    'id' => $workflow->public_id,
+                    'name' => $workflow->name,
+                    'mode' => $workflow->mode->value,
+                    'resettable' => $workflow->source_template_key !== null,
+                    'templateUpdated' => $workflow->source_template_version < ($templates[$workflow->source_template_key] ?? 0),
+                ])
                 ->all(),
             'workflowsPaused' => StudioSettings::current()->workflows_paused,
             'canManageWorkflows' => auth('staff')->user()?->role === StaffRole::Admin,

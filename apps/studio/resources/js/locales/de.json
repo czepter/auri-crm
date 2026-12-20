@@ -1259,6 +1259,10 @@
     "title": "Automationen",
     "workflows": "Workflows",
     "pauseAll": "Alle Workflows pausieren",
+    "workflowActions": "Aktionen für {name}",
+    "duplicate": "Duplizieren",
+    "reset": "Auf Standard zurücksetzen",
+    "templateUpdated": "Standard wurde aktualisiert",
     "modes": {
       "off": "Aus",
       "draft": "Entwurf",

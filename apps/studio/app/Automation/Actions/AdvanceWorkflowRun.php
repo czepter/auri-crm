@@ -245,6 +245,8 @@ class AdvanceWorkflowRun
             'duration' => ['wake_at' => $this->clock->offset($now, $params['amount'], $params['unit'], $params['time'] ?? null)],
             'relative_date' => ['wake_at' => $wake, 'wait_anchor' => $params['anchor']],
             'event' => [
+                // The due time of an earlier wait would read as this wait's timer to the tick.
+                'wake_at' => null,
                 'wait_event' => ['event' => $params['event'], 'since' => $now->utc()->toIso8601String()],
                 'wait_deadline' => isset($params['timeout'])
                     ? $this->clock->offset($now, $params['timeout']['amount'], $params['timeout']['unit'])

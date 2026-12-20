@@ -1,0 +1,35 @@
+{
+  "key": "studio-intern-preise",
+  "name": "Studio intern: Preise",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "schedule",
+          "every": "year"
+        },
+        "next": "preise"
+      },
+      {
+        "id": "preise",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Preise und Angebotsvorlagen prüfen",
+          "due_in_days": 14
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {}
+}

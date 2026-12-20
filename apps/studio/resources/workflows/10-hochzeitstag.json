@@ -1,0 +1,145 @@
+{
+  "key": "hochzeitstag",
+  "name": "Hochzeitstag",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "yearly",
+          "anchor": "wedding_date",
+          "filters": []
+        },
+        "next": "woche_vorher"
+      },
+      {
+        "id": "woche_vorher",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 7,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "recurring_date",
+          "time": "09:00"
+        },
+        "next": "pflege"
+      },
+      {
+        "id": "pflege",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "care_mail_allowed",
+              "is": true
+            }
+          ]
+        },
+        "then": "erstes_jahr",
+        "else": "keine_pflege"
+      },
+      {
+        "id": "erstes_jahr",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "first_occurrence",
+              "is": true
+            }
+          ]
+        },
+        "then": "opt_in",
+        "else": "glueckwunsch"
+      },
+      {
+        "id": "opt_in",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "sales_opt_in",
+              "is": true
+            }
+          ]
+        },
+        "then": "angebot",
+        "else": "glueckwunsch_1"
+      },
+      {
+        "id": "angebot",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Alles Liebe zum Hochzeitstag",
+          "body": "Hallo {Vorname},\n\nzu eurem ersten Hochzeitstag wünschen wir euch alles Liebe. Wenn ihr Lust auf ein Paarshooting habt, antwortet einfach auf diese Mail.\n\n{Signatur}\n\n{Abmelde-Link}",
+          "stop_on_reply": false
+        },
+        "next": "mit_angebot"
+      },
+      {
+        "id": "mit_angebot",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "glueckwunsch_1",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Alles Liebe zum Hochzeitstag",
+          "body": "Hallo {Vorname},\n\nzu eurem Hochzeitstag wünschen wir euch alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}",
+          "stop_on_reply": false
+        },
+        "next": "ohne_angebot"
+      },
+      {
+        "id": "ohne_angebot",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "glueckwunsch",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Alles Liebe zum Hochzeitstag",
+          "body": "Hallo {Vorname},\n\nzu eurem Hochzeitstag wünschen wir euch alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}",
+          "stop_on_reply": false
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "keine_pflege",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {
+    "angebot": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nzu Ihrem ersten Hochzeitstag wünschen wir Ihnen alles Liebe. Wenn Sie Lust auf ein Paarshooting haben, antworten Sie einfach auf diese Mail.\n\n{Signatur}\n\n{Abmelde-Link}"
+    },
+    "glueckwunsch_1": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nzu Ihrem Hochzeitstag wünschen wir Ihnen alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}"
+    },
+    "glueckwunsch": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nzu Ihrem Hochzeitstag wünschen wir Ihnen alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}"
+    }
+  }
+}

@@ -1,0 +1,254 @@
+{
+  "key": "lieferung",
+  "name": "Lieferung",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "gallery_published",
+          "filters": []
+        },
+        "next": "galerie"
+      },
+      {
+        "id": "galerie",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Galerie",
+          "body": "Hallo {Vorname},\n\ndeine Galerie ist online: {Galerie-Link}\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "blog"
+      },
+      {
+        "id": "blog",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Blogartikel",
+          "due_in_days": 14
+        },
+        "next": "blog_bald"
+      },
+      {
+        "id": "blog_bald",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "task_completed",
+          "timeout": {
+            "amount": 7,
+            "unit": "days"
+          }
+        },
+        "on_event": "blog_pause",
+        "on_timeout": "bewertung_spaet"
+      },
+      {
+        "id": "blog_pause",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 2,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "blog_dienstleister"
+      },
+      {
+        "id": "blog_dienstleister",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Blogartikel an Dienstleister",
+          "due_in_days": 0
+        },
+        "next": "bis_tag_7"
+      },
+      {
+        "id": "bis_tag_7",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 5,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "bewertung"
+      },
+      {
+        "id": "bewertung",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "review_marked",
+              "is": true
+            }
+          ]
+        },
+        "then": "bitte",
+        "else": "ohne_bewertung"
+      },
+      {
+        "id": "bitte",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Eine Bitte",
+          "body": "Hallo {Vorname},\n\nwürdest du uns eine kurze Bewertung schreiben?\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "ohne_bewertung",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "bewertung_spaet",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "review_marked",
+              "is": true
+            }
+          ]
+        },
+        "then": "bitte_spaet",
+        "else": "blog_erledigt_spaetb"
+      },
+      {
+        "id": "bitte_spaet",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Eine Bitte",
+          "body": "Hallo {Vorname},\n\nwürdest du uns eine kurze Bewertung schreiben?\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "blog_erledigt_spaeta"
+      },
+      {
+        "id": "blog_erledigt_spaeta",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "task_completed",
+          "timeout": {
+            "amount": 12,
+            "unit": "months"
+          }
+        },
+        "on_event": "blog_pause_spaeta",
+        "on_timeout": "ohne_blog_spaeta"
+      },
+      {
+        "id": "blog_pause_spaeta",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 2,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "blog_dienstleister_spaeta"
+      },
+      {
+        "id": "blog_dienstleister_spaeta",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Blogartikel an Dienstleister",
+          "due_in_days": 0
+        },
+        "next": "ende_spaeta"
+      },
+      {
+        "id": "ende_spaeta",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "ohne_blog_spaeta",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "blog_erledigt_spaetb",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "task_completed",
+          "timeout": {
+            "amount": 12,
+            "unit": "months"
+          }
+        },
+        "on_event": "blog_pause_spaetb",
+        "on_timeout": "ohne_blog_spaetb"
+      },
+      {
+        "id": "blog_pause_spaetb",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 2,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "blog_dienstleister_spaetb"
+      },
+      {
+        "id": "blog_dienstleister_spaetb",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Blogartikel an Dienstleister",
+          "due_in_days": 0
+        },
+        "next": "ende_spaetb"
+      },
+      {
+        "id": "ende_spaetb",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "ohne_blog_spaetb",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {
+    "galerie": {
+      "subject": "Ihre Galerie",
+      "body": "Guten Tag {Vorname} {Nachname},\n\nIhre Galerie ist online: {Galerie-Link}\n\n{Signatur}"
+    },
+    "bitte": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nwürden Sie uns eine kurze Bewertung schreiben?\n\n{Signatur}"
+    },
+    "bitte_spaet": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nwürden Sie uns eine kurze Bewertung schreiben?\n\n{Signatur}"
+    }
+  }
+}

@@ -1,0 +1,242 @@
+<?php
+
+use App\Automation\Actions\SeedWorkflowTemplates;
+use App\Automation\Actions\SimulateWorkflow;
+use App\Automation\Data\WorkflowSimulationStep;
+use App\Automation\Enums\WorkflowMode;
+use App\Automation\Enums\WorkflowRunStatus;
+use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Support\WorkflowGraphCheck;
+use App\Automation\Support\WorkflowTemplates;
+use App\Crm\Enums\CaseContactRole;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
+use App\Crm\Models\Shoot;
+use App\Enums\StaffRole;
+use App\Models\StudioSettings;
+use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\PaymentPlan;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    Notification::fake();
+    Mail::fake();
+    Queue::fake();
+    StudioSettings::current()->forceFill(['timezone' => 'Europe/Berlin'])->save();
+    StudioSettings::forgetCurrent();
+});
+
+function templateCase(): ClientCase
+{
+    $case = ClientCase::factory()->create();
+    $case->attachContact(Contact::factory()->create(['name' => 'Lena Berg']), CaseContactRole::Primary);
+    Shoot::factory()->for($case, 'case')->primary()->create(['date' => '2027-09-18']);
+    $plan = PaymentPlan::factory()->for($case, 'case')->create(['total' => 100000]);
+    PaymentInstallment::factory()->create(['payment_plan_id' => $plan->id, 'due_on' => '2027-06-20']);
+
+    return $case;
+}
+
+function simulateTemplate(string $key, ClientCase $case, string $start, array $events = []): array
+{
+    $templates = app(WorkflowTemplates::class);
+    $simulation = app(SimulateWorkflow::class)($templates->graph($templates->find($key)), $case, $events, WorkflowMode::Draft, CarbonImmutable::parse($start, 'UTC'));
+
+    return [$simulation->status, array_map(fn (WorkflowSimulationStep $step) => [$step->nodeId, $step->at->utc()->format('m-d H:i'), $step->result?->value], $simulation->steps)];
+}
+
+it('seeds every standard workflow switched off and published, once', function () {
+    expect(app(SeedWorkflowTemplates::class)())->toBe(15)
+        ->and(app(SeedWorkflowTemplates::class)())->toBe(0);
+
+    $definitions = WorkflowDefinition::with('published')->get();
+
+    expect($definitions)->toHaveCount(15)
+        ->and($definitions->pluck('mode')->unique()->all())->toBe([WorkflowMode::Off])
+        ->and($definitions->every(fn (WorkflowDefinition $definition) => $definition->published?->version === 1
+            && $definition->source_template_key === $definition->key
+            && $definition->source_template_version === 1))->toBeTrue();
+});
+
+it('passes the publish check in both registers', function (string $register) {
+    StudioSettings::current()->forceFill(['client_register' => $register])->save();
+    StudioSettings::forgetCurrent();
+    $templates = app(WorkflowTemplates::class);
+
+    foreach ($templates->all() as $template) {
+        expect(app(WorkflowGraphCheck::class)->errors($templates->graph($template)))->toBe([], $template['key']);
+    }
+})->with(['informal', 'formal']);
+
+it('writes the studio’s register into the seeded texts', function () {
+    StudioSettings::current()->forceFill(['client_register' => 'formal'])->save();
+    StudioSettings::forgetCurrent();
+
+    app(SeedWorkflowTemplates::class)();
+
+    $node = collect(WorkflowDefinition::where('key', 'anfrage')->sole()->published->graph['nodes'])->firstWhere('id', 'eingang');
+
+    expect($node['params']['subject'])->toBe('Ihre Anfrage')
+        ->and($node['params']['body'])->toStartWith('Guten Tag {Vorname} {Nachname},');
+});
+
+it('seeds the workflows when onboarding completes', function () {
+    StudioSettings::query()->update(['onboarding_completed_at' => null]);
+    StudioSettings::forgetCurrent();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post('/einrichtung/studio/abschluss')->assertRedirect('/');
+
+    expect(WorkflowDefinition::where('mode', WorkflowMode::Off)->count())->toBe(15);
+});
+
+it('offers a newer standard and resets the draft to it', function () {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
+    $workflow->update(['source_template_version' => 0]);
+    $owner = staffMember(StaffRole::Admin);
+    $updated = fn () => $this->actingAs($owner, 'staff')->get('/einstellungen/automationen')
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('workflows', fn ($workflows) => collect($workflows)->firstWhere('id', $workflow->public_id)['templateUpdated']));
+
+    $updated()->assertOk();
+    expect(collect($updated()->inertiaProps('workflows'))->where('templateUpdated', true)->count())->toBe(1);
+
+    $this->actingAs($owner, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/zuruecksetzen")->assertRedirect();
+
+    $draft = $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->sole();
+    $templates = app(WorkflowTemplates::class);
+
+    expect($draft->version)->toBe(2)
+        ->and($draft->graph)->toEqual($templates->graph($templates->find('zahlungen')))
+        ->and($workflow->refresh()->source_template_version)->toBe(1)
+        ->and(collect($this->actingAs($owner, 'staff')->get('/einstellungen/automationen')->inertiaProps('workflows'))->where('templateUpdated', true))->toBeEmpty();
+});
+
+it('duplicates a workflow switched off, with its versions', function () {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'anfrage')->sole();
+    $workflow->update(['mode' => WorkflowMode::Draft]);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/duplizieren")->assertRedirect();
+
+    $copy = WorkflowDefinition::where('name', 'Anfrage (Kopie)')->sole();
+
+    expect($copy->mode)->toBe(WorkflowMode::Off)
+        ->and($copy->key)->toStartWith('custom-')
+        ->and($copy->source_template_key)->toBe('anfrage')
+        ->and($copy->published->graph)->toEqual($workflow->published->graph);
+});
+
+it('lets only the owner duplicate or reset', function (StaffRole $role) {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'anfrage')->sole();
+    $staff = staffMember($role);
+
+    $this->actingAs($staff, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/duplizieren")->assertNotFound();
+    $this->actingAs($staff, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/zuruecksetzen")->assertNotFound();
+
+    expect(WorkflowDefinition::count())->toBe(15)
+        ->and($workflow->versions()->count())->toBe(1);
+})->with([StaffRole::Manager, StaffRole::Contributor]);
+
+it('plays every template through without failing', function (string $key) {
+    [$status] = simulateTemplate($key, templateCase(), '2027-03-01 08:00');
+
+    expect($status)->not->toBe(WorkflowRunStatus::Failed);
+})->with(array_map(fn (string $file) => json_decode(file_get_contents($file), true)['key'], glob(__DIR__.'/../../../resources/workflows/*.json')));
+
+// Berlin moves to summer time on 28 March 2027: 09:00 is 08:00 UTC before, 07:00 after.
+it('runs the inquiry follow-ups on days 1, 4, 14 and 34', function () {
+    [$status, $steps] = simulateTemplate('anfrage', templateCase(), '2027-03-01 08:00');
+
+    expect($status)->toBe(WorkflowRunStatus::Done)->and($steps)->toBe([
+        ['start', '03-01 08:00', null],
+        ['eingang', '03-01 08:00', 'draft'],
+        ['antwort', '03-01 08:00', 'draft'],
+        ['warten_1', '03-01 08:00', null],
+        ['nachfrage_1', '03-02 08:00', 'draft'],
+        ['warten_4', '03-02 08:00', null],
+        ['nachfrage_4', '03-05 08:00', 'draft'],
+        ['warten_14', '03-05 08:00', null],
+        ['nachfrage_14', '03-15 08:00', 'draft'],
+        ['warten_34', '03-15 08:00', null],
+        ['nachfrage_34', '04-04 07:00', 'draft'],
+        ['ende', '04-04 07:00', null],
+    ]);
+});
+
+it('stops the inquiry follow-ups on a reply', function () {
+    [$status, $steps] = simulateTemplate('anfrage', templateCase(), '2027-03-01 08:00', [['at' => '2027-03-03 12:00', 'event' => 'customer_replied']]);
+
+    expect($status)->toBe(WorkflowRunStatus::Stopped)->and($steps)->toBe([
+        ['start', '03-01 08:00', null],
+        ['eingang', '03-01 08:00', 'draft'],
+        ['antwort', '03-01 08:00', 'draft'],
+        ['warten_1', '03-01 08:00', null],
+        ['nachfrage_1', '03-02 08:00', 'draft'],
+        ['warten_4', '03-02 08:00', 'stopped'],
+    ]);
+});
+
+it('runs the steps after the shoot up to the overdue gallery', function () {
+    [$status, $steps] = simulateTemplate('nach-dem-shooting', templateCase(), '2027-05-10 16:00');
+
+    expect($status)->toBe(WorkflowRunStatus::Done)->and($steps)->toBe([
+        ['start', '05-10 16:00', null],
+        ['tag_1', '05-10 16:00', null],
+        ['danke', '05-11 07:00', 'draft'],
+        ['tag_3', '05-11 07:00', null],
+        ['vorschau', '05-13 07:00', 'draft'],
+        ['vorschau_dienstleister', '05-13 07:00', 'draft'],
+        ['woche_3', '05-13 07:00', null],
+        ['galerie_21', '05-31 07:00', null],
+        ['zwischenstand', '05-31 07:00', 'draft'],
+        ['tag_39', '05-31 07:00', null],
+        ['galerie_39', '06-18 07:00', null],
+        ['fast_fertig', '06-18 07:00', 'draft'],
+        ['woche_6', '06-18 07:00', null],
+        ['galerie_42', '06-21 07:00', null],
+        ['liefern', '06-21 07:00', 'draft'],
+        ['geliefert', '06-21 07:00', null],
+        ['ueberfaellig', '06-24 07:00', 'draft'],
+        ['ende', '06-24 07:00', null],
+    ]);
+});
+
+it('reminds of a rate, then escalates it when it stays open', function () {
+    [$status, $steps] = simulateTemplate('zahlungen', templateCase(), '2027-06-01 10:00');
+
+    expect($status)->toBe(WorkflowRunStatus::Done)->and($steps)->toBe([
+        ['start', '06-01 10:00', null],
+        ['vor_faelligkeit', '06-01 10:00', null],
+        ['offen', '06-17 07:00', null],
+        ['erinnerung', '06-17 07:00', 'draft'],
+        ['bezahlt', '06-17 07:00', null],
+        ['klaeren', '06-21 07:00', 'draft'],
+        ['nach_aufgabe', '06-21 07:00', null],
+        ['noch_offen', '06-24 07:00', null],
+        ['ueberfaellig', '06-24 07:00', 'draft'],
+        ['erinnert', '06-24 07:00', null],
+    ]);
+});
+
+it('confirms a rate paid after the reminder', function () {
+    [$status, $steps] = simulateTemplate('zahlungen', templateCase(), '2027-06-01 10:00', [['at' => '2027-06-18 15:00', 'event' => 'payment_received']]);
+
+    expect($status)->toBe(WorkflowRunStatus::Done)->and($steps)->toBe([
+        ['start', '06-01 10:00', null],
+        ['vor_faelligkeit', '06-01 10:00', null],
+        ['offen', '06-17 07:00', null],
+        ['erinnerung', '06-17 07:00', 'draft'],
+        ['bezahlt', '06-17 07:00', null],
+        ['bestaetigung', '06-18 15:00', 'draft'],
+        ['ende', '06-18 15:00', null],
+    ]);
+});

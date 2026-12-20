@@ -1,0 +1,159 @@
+{
+  "key": "vorbereitung",
+  "name": "Vorbereitung",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "shoot_scheduled",
+          "filters": []
+        },
+        "next": "vorher_14"
+      },
+      {
+        "id": "vorher_14",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 14,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "ablauf"
+      },
+      {
+        "id": "ablauf",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Location und Ablauf klären",
+          "due_in_days": 0
+        },
+        "next": "details"
+      },
+      {
+        "id": "details",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Finale Details an Paar und Beteiligte",
+          "due_in_days": 0
+        },
+        "next": "vorher_7"
+      },
+      {
+        "id": "vorher_7",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 7,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "woche"
+      },
+      {
+        "id": "woche",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Noch eine Woche",
+          "body": "Hallo {Vorname},\n\ngibt es vor dem {Shooting-Datum} noch etwas, das wir wissen sollten?\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "vorher_3"
+      },
+      {
+        "id": "vorher_3",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 3,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "packen"
+      },
+      {
+        "id": "packen",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Ausrüstung packen",
+          "due_in_days": 0
+        },
+        "next": "vortag"
+      },
+      {
+        "id": "vortag",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 1,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "termin"
+      },
+      {
+        "id": "termin",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "appointment_exists",
+              "is": true
+            }
+          ]
+        },
+        "then": "morgen",
+        "else": "abgesagt"
+      },
+      {
+        "id": "morgen",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Bis morgen",
+          "body": "Hallo {Vorname},\n\nwir freuen uns auf morgen.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "abgesagt",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {
+    "woche": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\ngibt es vor dem {Shooting-Datum} noch etwas, das wir wissen sollten?\n\n{Signatur}"
+    },
+    "morgen": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nwir freuen uns auf morgen.\n\n{Signatur}"
+    }
+  }
+}

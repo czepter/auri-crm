@@ -1,0 +1,119 @@
+{
+  "key": "angebot",
+  "name": "Angebot",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "quote_sent",
+          "filters": []
+        },
+        "next": "vor_ablauf"
+      },
+      {
+        "id": "vor_ablauf",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 3,
+          "unit": "days",
+          "direction": "before",
+          "anchor": "quote_valid_until",
+          "time": "09:00"
+        },
+        "next": "offen"
+      },
+      {
+        "id": "offen",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "quote_accepted",
+              "is": false
+            }
+          ]
+        },
+        "then": "erinnerung",
+        "else": "angenommen"
+      },
+      {
+        "id": "erinnerung",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Angebot",
+          "body": "Hallo {Vorname},\n\ndein Angebot gilt noch drei Tage: {Angebot-Link}\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "ablauf"
+      },
+      {
+        "id": "ablauf",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 0,
+          "unit": "days",
+          "direction": "after",
+          "anchor": "quote_valid_until",
+          "time": "09:00"
+        },
+        "next": "noch_offen"
+      },
+      {
+        "id": "noch_offen",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "quote_accepted",
+              "is": false
+            }
+          ]
+        },
+        "then": "nachfassen",
+        "else": "angenommen_spaet"
+      },
+      {
+        "id": "nachfassen",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Angebot nachfassen oder schließen",
+          "due_in_days": 0
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "angenommen_spaet",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "angenommen",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {
+    "erinnerung": {
+      "subject": "Ihr Angebot",
+      "body": "Guten Tag {Vorname} {Nachname},\n\nIhr Angebot gilt noch drei Tage: {Angebot-Link}\n\n{Signatur}"
+    }
+  }
+}
