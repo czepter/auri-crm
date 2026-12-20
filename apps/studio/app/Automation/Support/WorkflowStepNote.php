@@ -2,7 +2,7 @@
 
 namespace App\Automation\Support;
 
-use App\Integration\Support\DraftImprovement;
+use App\Support\DraftImprovement;
 
 /** What a handler reports back for the run log beside its result. */
 final class WorkflowStepNote

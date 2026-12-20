@@ -7,8 +7,9 @@ use App\Integration\Enums\IntegrationStatus;
 use App\Integration\Models\StudioIntegration;
 use App\Integration\Support\AiClient;
 use App\Integration\Support\AiUnavailable;
-use App\Integration\Support\DraftImprovement;
 use App\Models\StudioSettings;
+use App\Support\DraftImprovement;
+use App\Support\DraftImprover;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -17,7 +18,7 @@ use Throwable;
  * placeholder and never sends anything itself. Any placeholder lost, added
  * or repeated, or any digit appearing, keeps the original text.
  */
-class ImproveDraft
+class ImproveDraft implements DraftImprover
 {
     private const PLACEHOLDER = '/\{[^{}]+\}/u';
 

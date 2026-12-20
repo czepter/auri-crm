@@ -10,10 +10,10 @@ use App\Automation\Support\WorkflowPlaceholders;
 use App\Automation\Support\WorkflowStep;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
-use App\Integration\Actions\ImproveDraft;
 use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
+use App\Support\DraftImprover;
 use Illuminate\Support\Collection;
 
 /**
@@ -26,7 +26,7 @@ class MessageAction implements WorkflowAction
         private readonly WorkflowPlaceholders $placeholders,
         private readonly NotificationPreferences $preferences,
         private readonly NotificationService $notifications,
-        private readonly ImproveDraft $improve,
+        private readonly DraftImprover $improve,
     ) {}
 
     public function missingFacts(array $params, ClientCase $case): array

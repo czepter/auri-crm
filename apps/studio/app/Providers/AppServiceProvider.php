@@ -38,6 +38,7 @@ use App\Documents\Models\DocumentTemplate;
 use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryMergeData;
+use App\Integration\Actions\ImproveDraft;
 use App\Models\StudioSettings;
 use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
@@ -68,6 +69,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Support\QuoteMergeData;
 use App\Staff\Listeners\NotifyStudioOfDomainEvent;
 use App\Staff\Listeners\WithholdClientMail;
+use App\Support\DraftImprover;
 use App\Support\PersonalAccessToken;
 use App\Support\Surface;
 use Aws\S3\S3Client;
@@ -127,6 +129,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(S3Client::class, fn () => Storage::disk('s3')->getClient());
 
         $this->app->singleton(CrmVocabulary::class);
+        $this->app->bind(DraftImprover::class, ImproveDraft::class);
         $this->app->singleton(WorkflowActions::class, function () {
             $actions = new WorkflowActions;
             $actions->register('message', MessageAction::class);

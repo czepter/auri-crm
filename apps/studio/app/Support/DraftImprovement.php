@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Integration\Support;
+namespace App\Support;
 
 final readonly class DraftImprovement
 {
