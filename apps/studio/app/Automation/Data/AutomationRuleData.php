@@ -6,6 +6,7 @@ use App\Automation\Enums\AutomationAnchor;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
+use App\Models\StudioSettings;
 use Illuminate\Support\Facades\Lang;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
@@ -134,14 +135,11 @@ class AutomationRuleData extends Data
             return null;
         }
 
-        $day = match (true) {
-            $last->fired_at->isToday() => 'Heute '.$last->fired_at->format('H:i'),
-            $last->fired_at->isYesterday() => 'Gestern '.$last->fired_at->format('H:i'),
-            default => $last->fired_at->format('d.m. H:i'),
-        };
+        $day = AutomationRunData::when($last->fired_at);
+        $local = $last->fired_at->setTimezone(StudioSettings::current()->localTimezone());
 
         $sent = $rule->runs()
-            ->whereDate('fired_at', $last->fired_at->toDateString())
+            ->whereBetween('fired_at', [$local->startOfDay()->utc(), $local->endOfDay()->utc()])
             ->where('status', AutomationRunStatus::Sent)
             ->count();
 

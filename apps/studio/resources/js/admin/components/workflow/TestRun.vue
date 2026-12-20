@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { usePage } from '@inertiajs/vue3'
 import { X } from 'lucide-vue-next'
 import type { WorkflowGraph } from '@/lib/workflow/graph'
 import { nodeById } from '@/lib/workflow/edit'
 import { blockTitle, branchAnswer, summary } from '@/lib/workflow/summary'
 import { Button } from '@/ui/button'
+import { studioTime } from '@/admin/lib/dates'
 import FieldSelect from './FieldSelect.vue'
 
 export interface TestRunResult {
@@ -20,7 +22,8 @@ defineEmits<{ close: []; case: [id: string] }>()
 
 const { t } = useI18n()
 
-const when = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const page = usePage()
+const when = (iso: string) => studioTime(iso, page.props.studioTimezone)
 
 const anchors = (keys: string[]) => keys.map((key) => t(`workflowEditor.anchors.${key}`)).join(', ')
 

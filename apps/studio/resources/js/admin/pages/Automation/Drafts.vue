@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Link, router, useForm } from '@inertiajs/vue3'
+import { Link, router, useForm, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import InboxTabs from '@/admin/components/inbox/InboxTabs.vue'
@@ -13,6 +13,7 @@ import { Input } from '@/ui/input'
 import { Textarea } from '@/ui/textarea'
 import { Queue, QueueItem } from '@/ui/queue'
 import { ChoiceGroup } from '@/ui/choice-group'
+import { studioTime } from '@/admin/lib/dates'
 
 type Draft = {
   id: string
@@ -116,7 +117,8 @@ function improve() {
   })
 }
 
-const at = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const page = usePage()
+const at = (iso: string) => studioTime(iso, page.props.studioTimezone, false)
 </script>
 
 <template>

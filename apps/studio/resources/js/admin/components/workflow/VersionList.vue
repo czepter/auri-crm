@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import { usePage } from '@inertiajs/vue3'
 import { X } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
+import { shortDate } from '@/admin/lib/dates'
 
 export interface VersionRow {
   version: number
@@ -14,12 +16,13 @@ defineProps<{ versions: VersionRow[] }>()
 defineEmits<{ close: [] }>()
 
 const { t } = useI18n()
+const page = usePage()
 
 const line = (row: VersionRow) =>
   [
     t('workflowEditor.versions.row', { n: row.version }),
     row.status === 'published' && row.publishedAt
-      ? t('workflowEditor.versions.published', { date: new Date(row.publishedAt).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) })
+      ? t('workflowEditor.versions.published', { date: shortDate(row.publishedAt, page.props.studioTimezone) })
       : t(`workflowEditor.versions.${row.status}`),
     row.runningCount ? t('workflowEditor.versions.running', { n: row.runningCount }, row.runningCount) : '',
   ]

@@ -63,6 +63,8 @@ class HandleInertiaRequests extends Middleware
             // sign-in screens wear it with nobody signed in yet. Falls back
             // until onboarding names the studio.
             'brand' => fn () => StudioSettings::current()->display_name ?? config('app.name'),
+            // Workflow times read on the studio's clock, whatever zone the browser sits in.
+            'studioTimezone' => fn () => $user === null ? null : StudioSettings::current()->localTimezone(),
             // P-09 (#228): whether this is a studio member looking at what a
             // client sees. Every portal screen wears the banner, so it is
             // shared rather than passed per page.

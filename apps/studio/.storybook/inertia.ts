@@ -30,6 +30,7 @@ export const SHARED: PageProps = {
     },
     studioDeletion: null,
     brand: 'Atelier Nordlicht',
+    studioTimezone: 'Europe/Berlin',
     portalPreview: false,
     soloStudio: false,
     settingsLinks: { stages: true, templates: true },
