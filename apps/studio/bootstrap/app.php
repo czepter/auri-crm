@@ -1,5 +1,6 @@
 <?php
 
+use App\Automation\Console\Commands\ActivateWaveOneWorkflowsCommand;
 use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
 use App\Automation\Console\Commands\SeedDefaultAutomationRulesCommand;
 use App\Automation\Console\Commands\SweepDateOffsetAutomationRulesCommand;
@@ -84,6 +85,7 @@ return Application::configure(basePath: dirname(__DIR__))
         EraseExpiredInquiries::class,
         SyncExternalCalendarsCommand::class,
         TickWorkflowRunsCommand::class,
+        ActivateWaveOneWorkflowsCommand::class,
     ])
     ->withSchedule(function (Schedule $schedule) {
         // G-01a's one lifecycle rule (issue #50) — see the command's own
