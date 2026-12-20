@@ -8,10 +8,14 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\Shoot;
+use App\Crm\Models\Task;
 use App\Enums\Capability;
+use App\Gallery\Models\Gallery;
 use App\Models\User;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -102,6 +106,18 @@ class AutomationRun extends Model
     public function anchorable(): MorphTo
     {
         return $this->morphTo();
+    }
+
+    /** AURIC-185: the runs whose anchor belongs to this case, whatever FireAutomationRule::projectOf() resolves to it. */
+    public function scopeForCase(Builder $query, ClientCase $case): void
+    {
+        $query->whereHasMorph('anchorable', [ClientCase::class, Shoot::class, Gallery::class, Task::class, PaymentInstallment::class], fn (Builder $anchor, string $type) => match ($type) {
+            ClientCase::class => $anchor->whereKey($case->id),
+            PaymentInstallment::class => $anchor->where(fn (Builder $rate) => $rate
+                ->whereHas('plan', fn (Builder $plan) => $plan->where('case_id', $case->id))
+                ->orWhereHas('invoice', fn (Builder $invoice) => $invoice->where('case_id', $case->id))),
+            default => $anchor->where('case_id', $case->id),
+        });
     }
 
     /**

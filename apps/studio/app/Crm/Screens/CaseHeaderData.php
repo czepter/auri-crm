@@ -2,6 +2,8 @@
 
 namespace App\Crm\Screens;
 
+use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowRunLog;
 use App\Contracts\Enums\ContractState;
@@ -201,7 +203,7 @@ class CaseHeaderData extends Data
     {
         $count = WorkflowRunLog::query()
             ->whereIn('workflow_run_id', WorkflowRun::query()->where('case_id', $project->id)->select('id'))
-            ->count();
+            ->count() + AutomationRun::query()->forCase($project)->where('status', '!=', AutomationRunStatus::Pending)->count();
 
         return ['key' => 'workflows', 'label' => 'project.workflowLog', 'href' => "/auftraege/{$project->public_id}/automationen", 'count' => $count ?: null, 'countTo' => null];
     }

@@ -2,9 +2,9 @@
 
 namespace App\Automation\Http\Controllers;
 
-use App\Automation\Enums\WorkflowMode;
+use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\WorkflowRunStatus;
-use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowRunLog;
@@ -49,7 +49,7 @@ class CaseWorkflowLogController extends Controller
                 'reason' => $log->reason_text,
                 'version' => $log->version,
                 'draftId' => $log->effect_key === null ? null : $openDrafts->get($log->effect_key),
-            ])->all()),
+            ])->concat($this->ruleEntries($case))->sortByDesc('at')->values()->all()),
             'planned' => LiveUpdate::live(WorkflowRun::query()
                 ->where('case_id', $case->id)
                 ->where('status', WorkflowRunStatus::Waiting)
@@ -62,9 +62,38 @@ class CaseWorkflowLogController extends Controller
                     'event' => $run->wait_event['event'] ?? null,
                 ])
                 ->all()),
-            'workflowsOn' => LiveUpdate::live(WorkflowDefinition::query()->where('mode', '!=', WorkflowMode::Off)->exists()),
+            'workflowsOn' => LiveUpdate::live(WorkflowDraftController::anyOn()),
             'paused' => LiveUpdate::live((bool) StudioSettings::current()->workflows_paused),
         ]);
+    }
+
+    /** AURIC-185: what the studio's rules did on this case, beside its workflow steps. */
+    private function ruleEntries(ClientCase $case): array
+    {
+        return AutomationRun::query()
+            ->forCase($case)
+            ->where('status', '!=', AutomationRunStatus::Pending)
+            ->with('rule')
+            ->latest('fired_at')
+            ->limit(200)
+            ->get()
+            ->map(fn (AutomationRun $run) => [
+                'id' => $run->public_id,
+                'at' => $run->fired_at->toIso8601String(),
+                'result' => match ($run->status) {
+                    AutomationRunStatus::AwaitingApproval => 'draft',
+                    AutomationRunStatus::Sent => 'sent',
+                    AutomationRunStatus::Failed => 'failed',
+                    default => 'skipped',
+                },
+                'workflow' => $run->rule?->name ?? __('automation.rule_fallback'),
+                'kind' => 'message',
+                'channel' => 'mail',
+                'reason' => $run->error,
+                'version' => null,
+                'draftId' => $run->status === AutomationRunStatus::AwaitingApproval ? $run->public_id : null,
+            ])
+            ->all();
     }
 
     /** @return array<string, mixed>|null */

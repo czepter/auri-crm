@@ -16,14 +16,15 @@ import { ChoiceGroup } from '@/ui/choice-group'
 
 type Draft = {
   id: string
+  source: 'workflow' | 'rule'
   workflow: string
   channel: string
   subject: string | null
   body: string
   to: string
   addresses: string
-  caseName: string
-  caseHref: string
+  caseName: string | null
+  caseHref: string | null
   createdAt: string
   stale: string | null
   missing: string[]
@@ -81,11 +82,19 @@ function review() {
 function send() {
   if (!open.value || locked.value) return
 
-  form.post(`/posteingang/workflow-entwuerfe/${open.value.id}/senden`, { preserveScroll: true })
+  // A rule's draft (AutomationRun) keeps its own endpoint and field name.
+  if (open.value.source === 'rule') {
+    form.transform(({ subject, body }) => ({ subject, message: body })).post(`/posteingang/entwuerfe/${open.value.id}/versenden`, { preserveScroll: true })
+  } else {
+    form.transform((data) => data).post(`/posteingang/workflow-entwuerfe/${open.value.id}/senden`, { preserveScroll: true })
+  }
 }
 
 function discard() {
-  if (open.value) router.post(`/posteingang/workflow-entwuerfe/${open.value.id}/verwerfen`, {}, { preserveScroll: true })
+  if (!open.value) return
+
+  const base = open.value.source === 'rule' ? '/posteingang/entwuerfe' : '/posteingang/workflow-entwuerfe'
+  router.post(`${base}/${open.value.id}/verwerfen`, {}, { preserveScroll: true })
 }
 
 function renew() {
@@ -124,7 +133,7 @@ const at = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digi
 
         <form v-if="open" class="max-w-[68ch]" @submit.prevent="send" @keydown.meta.enter="send" @keydown.ctrl.enter="send">
           <h1 class="m-0 text-title font-semibold">{{ $t('drafts.heading', { workflow: open.workflow, to: open.to }) }}</h1>
-          <p class="m-0 mt-1 text-small text-ink-2">
+          <p v-if="open.caseHref" class="m-0 mt-1 text-small text-ink-2">
             {{ open.caseName }} · <Link :href="open.caseHref">{{ $t('drafts.openCase') }}</Link>
           </p>
 

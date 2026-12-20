@@ -3,6 +3,7 @@ import Drafts from './Drafts.vue'
 
 const draft = {
   id: 'wd-1',
+  source: 'workflow' as const,
   workflow: 'Anfrage',
   channel: 'mail',
   subject: 'Dein Termin am 12.09.2026',
