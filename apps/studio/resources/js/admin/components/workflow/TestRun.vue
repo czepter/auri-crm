@@ -26,11 +26,9 @@ const rows = computed(() =>
       ...step,
       title: node ? blockTitle(t, node) : step.nodeId,
       text: node ? summary(t, node) : '',
-      outcome: [
-        step.calendar ? t(`workflowEditor.run.calendar.${step.calendar}`) : '',
-        step.result ? t(`workflowEditor.run.result.${step.result}`) : '',
-        step.reason ?? '',
-      ].filter(Boolean).join(' · '),
+      outcome: step.result === 'checked'
+        ? (step.calendar ?? '')
+        : [step.result ? t(`workflowEditor.run.result.${step.result}`) : '', step.reason ?? ''].filter(Boolean).join(' · '),
     }
   }),
 )

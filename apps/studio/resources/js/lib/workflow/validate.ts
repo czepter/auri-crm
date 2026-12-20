@@ -45,7 +45,7 @@ export interface ValidationError {
   field?: string
 }
 
-const ALL_EDGES: EdgeName[] = ['next', 'then', 'else', 'on_event', 'on_timeout']
+const ALL_EDGES: EdgeName[] = ['next', 'then', 'else', 'on_event', 'on_timeout', 'free', 'booked', 'short_notice']
 
 export function validate(input: unknown, studio: StudioContext): ValidationError[] {
   const parsed = workflowGraphSchema.safeParse(input, { reportInput: true })

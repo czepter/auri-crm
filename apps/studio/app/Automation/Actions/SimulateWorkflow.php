@@ -10,7 +10,6 @@ use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowRun;
-use App\Automation\Support\WishDateCalendar;
 use App\Crm\Models\ClientCase;
 use App\Enums\WorkflowEventType;
 use App\Models\WorkflowEvent;
@@ -29,12 +28,9 @@ use Illuminate\Support\Str;
  */
 class SimulateWorkflow
 {
-    private const CALENDAR = ['wish_date_known', 'calendar_free', 'calendar_conflict', 'short_notice'];
-
     public function __construct(
         private readonly AdvanceWorkflowRun $advance,
         private readonly StopFollowUps $stopFollowUps,
-        private readonly WishDateCalendar $calendar,
     ) {}
 
     /**
@@ -59,11 +55,6 @@ class SimulateWorkflow
 
         try {
             Date::setTestNow($start ?? now());
-
-            // Read as the inquiry arrives: by the end of the simulated clock a short-notice date has passed.
-            $calendar = collect($graph['nodes'])
-                ->filter(fn (array $node) => $node['type'] === 'branch' && collect($node['params']['rules'])->contains(fn (array $rule) => in_array($rule['condition'], self::CALENDAR, true)))
-                ->mapWithKeys(fn (array $node) => [$node['id'] => $this->calendar->summary($case)]);
 
             $run = $this->start($graph, $case, $mode);
             $advance($run);
@@ -114,7 +105,7 @@ class SimulateWorkflow
                 result: $logs->get($nodeId)?->result,
                 reason: WorkflowReason::tryFrom((string) $logs->get($nodeId)?->reason_code),
                 until: $until[$nodeId] ?? null,
-                calendar: $calendar[$nodeId] ?? null,
+                calendar: $types[$nodeId] === 'calendar' ? $logs->get($nodeId)?->reason_text : null,
             ))->values()->all());
         } finally {
             DB::rollBack();

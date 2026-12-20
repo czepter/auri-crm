@@ -1,7 +1,7 @@
 {
   "key": "anfrage",
   "name": "Anfrage",
-  "version": 3,
+  "version": 4,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -27,38 +27,16 @@
             }
           ]
         },
-        "then": "frei",
+        "then": "kalender",
         "else": "termin_klaeren"
       },
       {
-        "id": "frei",
-        "type": "branch",
-        "params": {
-          "match": "all",
-          "rules": [
-            {
-              "condition": "calendar_free",
-              "is": true
-            }
-          ]
-        },
-        "then": "kurzfristig",
-        "else": "konflikt"
-      },
-      {
-        "id": "kurzfristig",
-        "type": "branch",
-        "params": {
-          "match": "all",
-          "rules": [
-            {
-              "condition": "short_notice",
-              "is": true
-            }
-          ]
-        },
-        "then": "eingang_kurz",
-        "else": "eingang"
+        "id": "kalender",
+        "type": "calendar",
+        "params": {},
+        "free": "eingang",
+        "booked": "konflikt",
+        "short_notice": "eingang_kurz"
       },
       {
         "id": "eingang",

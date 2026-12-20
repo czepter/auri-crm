@@ -11,6 +11,7 @@ export type BlockKind =
   | 'wait_relative_date'
   | 'wait_event'
   | 'branch'
+  | 'calendar'
   | 'end'
 
 export type BlockGroup = 'contact' | 'message' | 'internal' | 'wait' | 'flow'
@@ -28,6 +29,7 @@ export const BLOCKS: readonly { kind: BlockKind; group: BlockGroup; channel?: Ch
   { kind: 'wait_relative_date', group: 'wait' },
   { kind: 'wait_event', group: 'wait' },
   { kind: 'branch', group: 'flow' },
+  { kind: 'calendar', group: 'flow' },
   { kind: 'end', group: 'flow' },
 ]
 
@@ -35,6 +37,7 @@ export function kindOf(node: WorkflowNode): BlockKind | 'trigger' {
   switch (node.type) {
     case 'trigger':
     case 'branch':
+    case 'calendar':
     case 'end':
       return node.type
     case 'wait':
@@ -132,6 +135,8 @@ export function newNode(kind: BlockKind, id: string): WorkflowNode {
       return { id, type: 'wait', params: { kind: 'event', event: 'customer_replied', timeout: { amount: 4, unit: 'days' } } }
     case 'branch':
       return { id, type: 'branch', params: { match: 'all', rules: [{ condition: 'customer_replied', is: true }] } }
+    case 'calendar':
+      return { id, type: 'calendar', params: {} }
     case 'end':
       return { id, type: 'end', params: {} }
   }
@@ -224,7 +229,7 @@ export function replaceNode(graph: WorkflowGraph, id: string, kind: BlockKind): 
   }
 }
 
-const EDGE_NAMES: EdgeName[] = ['next', 'then', 'else', 'on_event', 'on_timeout']
+const EDGE_NAMES: EdgeName[] = ['next', 'then', 'else', 'on_event', 'on_timeout', 'free', 'booked', 'short_notice']
 
 /** Steps a new set of params would drop: a wait that stops waiting for an event loses its timeout branch. */
 export function paramsLoss(graph: WorkflowGraph, id: string, params: WorkflowNode['params']): number {

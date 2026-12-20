@@ -906,7 +906,8 @@
       "skipped": "Übersprungen",
       "stopped": "Gestoppt",
       "failed": "Fehlgeschlagen",
-      "rescheduled": "Neu terminiert"
+      "rescheduled": "Neu terminiert",
+      "checked": "Geprüft"
     },
     "kind": {
       "message": "Mail",
@@ -2968,13 +2969,6 @@
         "stopped": "Gestoppt",
         "failed": "Fehlgeschlagen",
         "rescheduled": "Neu terminiert"
-      },
-      "calendar": {
-        "free": "Termin frei",
-        "short_notice": "Termin frei, kurzfristig",
-        "conflict": "Möglicher Terminkonflikt",
-        "booked": "Termin belegt",
-        "unknown": "Wunschtermin unklar"
       }
     },
     "guardrails": "Leitplanken",
@@ -3112,7 +3106,13 @@
       "wait": "Warten",
       "flow": "Bedingungen und Ende"
     },
-    "calendarCheck": "Kalenderprüfung",
+    "calendarSummary": "Wunschtermin frei, belegt oder kurzfristig",
+    "calendarThreshold": "Kurzfristig = unter {days} Tagen",
+    "calendarEdges": {
+      "free": "Frei",
+      "booked": "Belegt",
+      "short_notice": "Kurzfristig"
+    },
     "blocks": {
       "set_status": "Status setzen",
       "release_questionnaire": "Fragebogen freigeben",
@@ -3126,6 +3126,7 @@
       "wait_relative_date": "Datum relativ zum Fall",
       "wait_event": "Bis ein Ereignis eintritt",
       "branch": "Wenn / Sonst",
+      "calendar": "Kalenderprüfung",
       "end": "Ende"
     },
     "units": {

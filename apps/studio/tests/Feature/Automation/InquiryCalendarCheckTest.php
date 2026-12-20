@@ -113,25 +113,41 @@ it('lets the owner set the short notice threshold', function () {
     expect(StudioSettings::current()->short_notice_days)->toBe(30);
 });
 
-it('shows the calendar check in the test run', function (?string $date, bool $booked, string $summary) {
+it('writes the calendar check into the test run and the case history', function (string $date, bool $booked, string $line) {
     calendarOther('2027-09-18', $booked);
     $case = ClientCase::factory()->create();
     $case->attachContact(Contact::factory()->create(['name' => 'Lena Berg']), CaseContactRole::Primary);
-    if ($date !== null) {
-        Shoot::factory()->for($case, 'case')->primary()->on($date)->create();
-    }
+    Shoot::factory()->for($case, 'case')->primary()->on($date)->create();
     $workflow = WorkflowDefinition::where('key', 'anfrage')->with('published')->sole();
+    $admin = staffMember(StaffRole::Admin);
 
-    $steps = collect($this->actingAs(staffMember(StaffRole::Admin), 'staff')
+    $steps = collect($this->actingAs($admin, 'staff')
         ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $workflow->published->graph, 'case' => $case->public_id])
         ->assertOk()
         ->json('steps'));
 
-    expect($steps->firstWhere('nodeId', 'datum')['calendar'])->toBe($summary);
+    expect($steps->firstWhere('nodeId', 'kalender')['calendar'])->toBe($line);
+
+    WorkflowEvent::record(WorkflowEventType::InquiryReceived, $case->id);
+
+    $this->actingAs($admin, 'staff')->get("/auftraege/{$case->public_id}/automationen")
+        ->assertInertia(fn ($page) => $page->where('entries', fn ($entries) => collect($entries)->contains(fn ($entry) => $entry['result'] === 'checked' && $entry['reason'] === $line)));
 })->with([
-    'free' => ['2027-10-02', false, 'free'],
-    'short notice' => ['2027-03-05', false, 'short_notice'],
-    'booked' => ['2027-09-18', true, 'booked'],
-    'conflict' => ['2027-09-18', false, 'conflict'],
-    'unknown' => [null, false, 'unknown'],
+    'free' => ['2027-10-02', false, 'Wunschtermin: frei'],
+    'short notice' => ['2027-03-05', false, 'Wunschtermin: kurzfristig (in 4 Tagen)'],
+    'booked' => ['2027-09-18', true, 'Wunschtermin: belegt (gebuchtes Shooting)'],
+    'conflict' => ['2027-09-18', false, 'Wunschtermin: belegt (möglicher Konflikt)'],
 ]);
+
+it('stops at the calendar block without a requested date', function () {
+    $graph = json_decode(file_get_contents(__DIR__.'/../../Fixtures/workflow-graphs/calendar-check.json'), true)['Kalenderprüfung'];
+    $case = ClientCase::factory()->create();
+    $workflow = WorkflowDefinition::where('key', 'anfrage')->sole();
+
+    $steps = collect($this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
+        ->assertOk()
+        ->json('steps'));
+
+    expect($steps->firstWhere('nodeId', 'n2'))->toMatchArray(['result' => 'stopped', 'calendar' => 'Kein Wunschtermin']);
+});

@@ -803,6 +803,45 @@
                 },
                 "type": {
                   "type": "string",
+                  "const": "calendar"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "params": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                },
+                "free": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "booked": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "short_notice": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "type": "string",
                   "const": "end"
                 },
                 "label": {

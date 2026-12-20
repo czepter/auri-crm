@@ -22,29 +22,34 @@ class WishDateCalendar
     {
         $date = $this->date($case);
 
-        if ($date === null) {
-            return 'unknown';
-        }
-
-        $conflicts = collect($this->availability->forDate($date, $case))
-            ->filter(fn (DateConflictData $conflict) => in_array($conflict->source, ['shoot', 'closure'], true));
-
-        $booked = $conflicts->contains(fn (DateConflictData $conflict) => $conflict->source === 'closure'
-            || ClientCase::query()->where('public_id', $conflict->projectId)->whereNotNull('booked_at')->exists());
-
-        return match (true) {
-            $booked => 'booked',
-            $conflicts->isNotEmpty() => 'conflict',
-            default => 'free',
-        };
+        return $date === null ? 'unknown' : $this->found($date, $case)[0];
     }
 
-    /** What a test run shows at a calendar branch (AURIC-199): free, short_notice, conflict, booked or unknown. */
-    public function summary(ClientCase $case): string
+    /**
+     * AURIC-199: the exit of the calendar block and its log line, null
+     * without a date. A possible conflict leaves as booked, with its reason.
+     *
+     * @return array{0: 'free'|'booked'|'short_notice', 1: string}|null
+     */
+    public function check(ClientCase $case): ?array
     {
-        $status = $this->status($case);
+        $date = $this->date($case);
 
-        return $status === 'free' && $this->shortNotice($case) ? 'short_notice' : $status;
+        if ($date === null) {
+            return null;
+        }
+
+        [$status, $reason] = $this->found($date, $case);
+
+        if ($status !== 'free') {
+            return ['booked', "Wunschtermin: belegt ({$reason})"];
+        }
+
+        $days = $this->daysUntil($date);
+
+        return $days < StudioSettings::current()->short_notice_days
+            ? ['short_notice', 'Wunschtermin: kurzfristig ('.($days === 1 ? 'in 1 Tag' : "in {$days} Tagen").')']
+            : ['free', 'Wunschtermin: frei'];
     }
 
     public function shortNotice(ClientCase $case): ?bool
@@ -55,9 +60,26 @@ class WishDateCalendar
             return null;
         }
 
-        $settings = StudioSettings::current();
+        return $this->daysUntil($date) < StudioSettings::current()->short_notice_days;
+    }
 
-        return now($settings->localTimezone())->startOfDay()->diffInDays($date, false) < $settings->short_notice_days;
+    /** @return array{0: 'booked'|'conflict'|'free', 1: ?string} */
+    private function found(string $date, ClientCase $case): array
+    {
+        $conflicts = collect($this->availability->forDate($date, $case))
+            ->filter(fn (DateConflictData $conflict) => in_array($conflict->source, ['shoot', 'closure'], true));
+
+        return match (true) {
+            $conflicts->contains(fn (DateConflictData $conflict) => $conflict->source === 'closure') => ['booked', 'Schließtag'],
+            $conflicts->contains(fn (DateConflictData $conflict) => ClientCase::query()->where('public_id', $conflict->projectId)->whereNotNull('booked_at')->exists()) => ['booked', 'gebuchtes Shooting'],
+            $conflicts->isNotEmpty() => ['conflict', 'möglicher Konflikt'],
+            default => ['free', null],
+        };
+    }
+
+    private function daysUntil(string $date): int
+    {
+        return (int) now(StudioSettings::current()->localTimezone())->startOfDay()->diffInDays($date, false);
     }
 
     /** A missing, cancelled or past date is unclear: no text block is chosen for it. */

@@ -10,7 +10,7 @@ namespace App\Automation\Support;
  */
 class WorkflowGraphCheck
 {
-    private const EDGES = ['next', 'then', 'else', 'on_event', 'on_timeout'];
+    private const EDGES = ['next', 'then', 'else', 'on_event', 'on_timeout', 'free', 'booked', 'short_notice'];
 
     /**
      * @param  array<string, mixed>  $graph
@@ -26,7 +26,7 @@ class WorkflowGraphCheck
         $byId = [];
 
         foreach ($graph['nodes'] as $node) {
-            if (! is_string($node['id'] ?? null) || ! in_array($node['type'] ?? null, ['trigger', 'action', 'wait', 'branch', 'end'], true)) {
+            if (! is_string($node['id'] ?? null) || ! in_array($node['type'] ?? null, ['trigger', 'action', 'wait', 'branch', 'calendar', 'end'], true)) {
                 return [$this->error(null, 'invalid_shape', 'Unbekannte Form eines Schritts.')];
             }
 
@@ -125,6 +125,7 @@ class WorkflowGraphCheck
         return match ($node['type']) {
             'end' => [],
             'branch' => ['then', 'else'],
+            'calendar' => ['free', 'booked', 'short_notice'],
             'wait' => ($node['params']['kind'] ?? null) === 'event' ? ['on_event', 'on_timeout'] : ['next'],
             default => ['next'],
         };

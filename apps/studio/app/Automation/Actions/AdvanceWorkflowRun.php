@@ -10,6 +10,7 @@ use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowRunLog;
 use App\Automation\Notifications\AutomationReminder;
 use App\Automation\Support\RetryableStepFailure;
+use App\Automation\Support\WishDateCalendar;
 use App\Automation\Support\WorkflowActions;
 use App\Automation\Support\WorkflowAnchors;
 use App\Automation\Support\WorkflowClock;
@@ -56,6 +57,7 @@ class AdvanceWorkflowRun
         private readonly StudioAudience $audience,
         private readonly WorkflowClock $clock,
         private readonly WorkflowAnchors $anchors,
+        private readonly WishDateCalendar $calendar,
     ) {}
 
     /**
@@ -150,6 +152,7 @@ class AdvanceWorkflowRun
                 'trigger' => $node['next'],
                 'action' => $this->action($run, $owner, $node, $case),
                 'branch' => $this->branch($run, $owner, $node, $case),
+                'calendar' => $this->calendarCheck($run, $owner, $node, $case),
                 'wait' => $this->wait($run, $owner, $node, $case),
                 'end' => $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Done),
             };
@@ -221,6 +224,20 @@ class AdvanceWorkflowRun
         }
 
         return $holds ? $node['then'] : $node['else'];
+    }
+
+    /** @param  array<string, mixed>  $node */
+    private function calendarCheck(WorkflowRun $run, string $owner, array $node, ClientCase $case): ?string
+    {
+        $check = $this->calendar->check($case);
+
+        if ($check === null) {
+            return $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::NoWishDate);
+        }
+
+        $run->log($node['id'], WorkflowStepResult::Checked, text: $check[1]);
+
+        return $node[$check[0]];
     }
 
     /**
@@ -376,6 +393,7 @@ class AdvanceWorkflowRun
         while (true) {
             $parent = collect($nodes)->first(fn (array $node) => in_array($nodeId, array_filter([
                 $node['next'] ?? null, $node['then'] ?? null, $node['else'] ?? null, $node['on_event'] ?? null, $node['on_timeout'] ?? null,
+                $node['free'] ?? null, $node['booked'] ?? null, $node['short_notice'] ?? null,
             ]), true));
 
             if ($parent === null) {

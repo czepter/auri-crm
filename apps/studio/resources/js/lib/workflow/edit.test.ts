@@ -56,6 +56,14 @@ describe('insertAfter', () => {
     expect(nodeById(graph, (nodeById(graph, id) as { on_timeout: string }).on_timeout)?.type).toBe('end')
   })
 
+  it('moves the old target under free and ends booked and short notice', () => {
+    const { graph, id } = insertAfter(buchung(), 'danke', 'next', 'calendar')
+    const check = nodeById(graph, id) as { free: string; booked: string; short_notice: string }
+    expect(check.free).toBe('buchen')
+    expect([nodeById(graph, check.booked)?.type, nodeById(graph, check.short_notice)?.type]).toEqual(['end', 'end'])
+    expect(codes(graph)).toEqual([])
+  })
+
   it('fills both edges of a branch on an open edge', () => {
     const { graph, id } = insertAfter(removeNode(buchung(), 'kontakt'), 'halbes_jahr', 'next', 'branch')
     const branch = nodeById(graph, id) as { then: string; else: string }
