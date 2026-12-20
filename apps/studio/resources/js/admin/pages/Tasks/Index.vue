@@ -28,6 +28,8 @@ import PageHead from '@/ui/page/PageHead.vue'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { daysUntil, dayWithWeekday } from '@/admin/lib/dates'
 import Chip from '@/ui/page/Chip.vue'
+import { CopyButton } from '@/ui/copy-button'
+import { manualSendHref } from '@/admin/lib/manualSend'
 
 const props = defineProps<{
   tasks: App.Crm.Data.TaskRowData[]
@@ -213,6 +215,13 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
               <dd class="flex items-center gap-4">
                 <Link :href="selected.galleryListUrl">{{ $t('tasks.galleryListOpen') }}</Link>
                 <Button v-if="selected.galleryListAcceptUrl" type="button" variant="outline" @click="router.post(selected.galleryListAcceptUrl, {}, { preserveScroll: true })">{{ $t('galleryRecord.listAccept') }}</Button>
+              </dd>
+            </template>
+            <template v-if="selected.sendChannel && selected.description">
+              <dt class="text-ink-2">{{ $t('tasks.send') }}</dt>
+              <dd class="flex items-center gap-4">
+                <CopyButton variant="outline" :value="selected.description" />
+                <Button v-if="manualSendHref(selected.sendChannel, selected.description, selected.sendTo)" as="a" variant="outline" target="_blank" rel="noopener" :href="manualSendHref(selected.sendChannel, selected.description, selected.sendTo)">{{ $t('tasks.sendOpen') }}</Button>
               </dd>
             </template>
             <template v-if="selected.contactId">

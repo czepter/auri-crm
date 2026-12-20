@@ -22,6 +22,8 @@ import { Label } from '@/ui/label'
 import { dayWithWeekday, isoDate } from '@/admin/lib/dates'
 import { parseQuickAdd } from '@/admin/lib/quickAdd'
 import Chip from '@/ui/page/Chip.vue'
+import { CopyButton } from '@/ui/copy-button'
+import { manualSendHref } from '@/admin/lib/manualSend'
 import { taskGroupLabel, taskGroups } from '@/admin/lib/projectOverview'
 
 const { t } = useI18n()
@@ -185,6 +187,10 @@ function reopen(row: App.Crm.Data.TaskRowData) {
               <Link v-if="row.threadId" class="text-small" :href="`/posteingang?unterhaltung=${row.threadId}`">{{ $t('tasks.thread') }}</Link>
               <Link v-if="row.galleryListUrl" class="text-small" :href="row.galleryListUrl">{{ $t('tasks.galleryList') }}</Link>
               <Button v-if="row.galleryListAcceptUrl" type="button" variant="outline" @click="router.post(row.galleryListAcceptUrl, {}, { preserveScroll: true })">{{ $t('galleryRecord.listAccept') }}</Button>
+              <template v-if="row.sendChannel && row.description">
+                <CopyButton variant="outline" :value="row.description" />
+                <Button v-if="manualSendHref(row.sendChannel, row.description, row.sendTo)" as="a" variant="outline" target="_blank" rel="noopener" :href="manualSendHref(row.sendChannel, row.description, row.sendTo)">{{ $t('tasks.sendOpen') }}</Button>
+              </template>
               <span class="text-small text-ink-2">{{ row.audienceLabel }}</span>
               <span v-if="row.shootLabel" class="text-small text-faint">{{ row.shootLabel }}</span>
               <span v-if="row.isBlocked" class="text-small text-faint">{{

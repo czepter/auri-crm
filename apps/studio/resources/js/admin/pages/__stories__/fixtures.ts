@@ -158,7 +158,7 @@ function task(row: Partial<App.Crm.Data.TaskRowData> & Pick<App.Crm.Data.TaskRow
         assigneeName: null,
         contactId: null,
         contactName: null,
-        threadId: null, galleryListUrl: null, galleryListAcceptUrl: null,
+        threadId: null, galleryListUrl: null, galleryListAcceptUrl: null, sendChannel: null, sendTo: null,
         ...row,
     }
 }

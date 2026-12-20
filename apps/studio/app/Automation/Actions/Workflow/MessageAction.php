@@ -119,12 +119,14 @@ class MessageAction implements WorkflowAction
     /** @param  Collection<int, Contact>  $recipients */
     private function compose(string $body, Collection $recipients, bool $close): string
     {
-        $formal = StudioSettings::current()->clientAddress($recipients->count()) === 'sie';
+        return self::greeting($recipients)."\n\n".$body.($close ? "\n\n".WorkflowPlaceholders::closing() : '');
+    }
 
-        $greeting = $formal
+    /** @param  Collection<int, Contact>  $recipients */
+    public static function greeting(Collection $recipients): string
+    {
+        return StudioSettings::current()->clientAddress($recipients->count()) === 'sie'
             ? 'Guten Tag '.$recipients->pluck('name')->join(' und ').','
             : 'Hallo '.$recipients->map(fn (Contact $contact) => explode(' ', trim($contact->name), 2)[0])->join(' und ').',';
-
-        return $greeting."\n\n".$body.($close ? "\n\n".WorkflowPlaceholders::closing() : '');
     }
 }

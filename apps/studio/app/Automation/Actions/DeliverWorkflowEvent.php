@@ -5,11 +5,14 @@ namespace App\Automation\Actions;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
+use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
+use App\Automation\Models\WorkflowRunLog;
 use App\Automation\Models\WorkflowVersion;
 use App\Automation\Support\WorkflowConditions;
+use App\Crm\Models\Task;
 use App\Engagement\Actions\CloseSettledThreads;
 use App\Enums\WorkflowEventType;
 use App\Models\WorkflowEvent;
@@ -67,12 +70,29 @@ class DeliverWorkflowEvent
                     ->each(fn (WorkflowRun $run) => ($this->stop)($run, WorkflowReason::CaseSettled));
             }
 
+            if ($event->type === WorkflowEventType::TaskCompleted) {
+                $this->sentByHand($event);
+            }
+
             // Before starting: a run this event starts must not be woken by it.
             $this->wakeWaiting($event);
             $this->start($event);
         }
 
         $event->forceFill(['dispatched_at' => now()])->save();
+    }
+
+    /** AURIC-153: ticking off a send-by-hand task is the send, logged once per step however often the task is reopened. */
+    private function sentByHand(WorkflowEvent $event): void
+    {
+        $task = Task::query()->where('public_id', $event->payload['task'] ?? null)->whereNotNull('send_channel')->first();
+        $run = $task === null ? null : WorkflowRun::find($task->workflow_run_id);
+
+        if ($run === null || WorkflowRunLog::query()->where('effect_key', $run->effectKey($task->workflow_node_id).':manual')->exists()) {
+            return;
+        }
+
+        $run->log($task->workflow_node_id, WorkflowStepResult::Sent, channel: $task->send_channel, effectKey: $run->effectKey($task->workflow_node_id).':manual', text: 'Von Hand gesendet');
     }
 
     private function openRuns(WorkflowEvent $event)

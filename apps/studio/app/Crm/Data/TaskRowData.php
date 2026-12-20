@@ -51,6 +51,9 @@ class TaskRowData extends Data
         // Übernehmen while the studio has not taken it yet.
         public ?string $galleryListUrl = null,
         public ?string $galleryListAcceptUrl = null,
+        // AURIC-153: a workflow message to send by hand, and where to: a phone number, or an Instagram handle.
+        public ?string $sendChannel = null,
+        public ?string $sendTo = null,
     ) {}
 
     public static function fromTask(Task $task): self
@@ -88,6 +91,12 @@ class TaskRowData extends Data
             threadId: $task->thread?->public_id,
             galleryListUrl: $list === null ? null : "/galerien/{$list->gallery->public_id}/aktivitaet#liste-{$list->public_id}",
             galleryListAcceptUrl: $list?->status() === 'sent' ? "/galerien/{$list->gallery->public_id}/listen/{$list->public_id}/uebernehmen" : null,
+            sendChannel: $task->send_channel,
+            sendTo: match ($task->send_channel) {
+                'whatsapp', 'sms' => $task->contact?->phone,
+                'instagram' => collect($task->contact?->social_profiles)->firstWhere('platform', 'instagram')['value'] ?? null,
+                default => null,
+            },
         );
     }
 }
