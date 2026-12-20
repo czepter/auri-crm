@@ -286,6 +286,7 @@
     "quoteAdd": "Angebot anlegen",
     "invoiceAdd": "Rechnung stellen",
     "overview": "Übersicht",
+    "workflowLog": "Verlauf",
     "lead": "Anfrage",
     "more": "Weitere Aktionen",
     "track": "Projektfortschritt",
@@ -886,6 +887,42 @@
     "offTitle": "Noch keine Workflows an",
     "offText": "Entwürfe entstehen erst, wenn du eine Vorlage einschaltest.",
     "viewTemplates": "Vorlagen ansehen"
+  },
+  "workflowLog": {
+    "all": "Alles",
+    "result": {
+      "sent": "Gesendet",
+      "draft": "Entwurf",
+      "skipped": "Übersprungen",
+      "stopped": "Gestoppt",
+      "failed": "Fehlgeschlagen",
+      "rescheduled": "Neu terminiert"
+    },
+    "kind": {
+      "message": "Mail",
+      "manual_send": "Von Hand senden",
+      "task": "Aufgabe",
+      "note": "Notiz",
+      "set_status": "Status",
+      "notify_team": "Team benachrichtigt"
+    },
+    "none": {
+      "sent": "Nichts gesendet",
+      "draft": "Kein Entwurf",
+      "skipped": "Nichts übersprungen",
+      "stopped": "Nichts gestoppt"
+    },
+    "clearFilter": "Filter löschen",
+    "version": "Version {version}",
+    "review": "Prüfen",
+    "plannedTitle": "Als Nächstes geplant",
+    "waitsForEvent": "wartet auf Ereignis",
+    "newTitle": "Noch nichts passiert",
+    "nextStep": "Nächster geplanter Schritt: {workflow}, {date}",
+    "offTitle": "Keine Automationen aktiv",
+    "offText": "Für dieses Studio sind alle Workflows aus.",
+    "pausedTitle": "Alle Workflows pausiert.",
+    "pausedText": "Fällige Schritte stehen solange als übersprungen."
   },
   "reports": {
     "title": "Auswertungen",

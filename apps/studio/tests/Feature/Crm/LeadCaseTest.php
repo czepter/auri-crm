@@ -51,7 +51,7 @@ it('serves the rail as the Info tab of an inquiry', function () {
     $page = props("/anfragen/{$lead->case->public_id}/info");
 
     expect($page['tab'])->toBe('info')
-        ->and(array_column($page['header']['tabs'], 'key'))->toBe(['overview', 'quotes', 'messages', 'info']);
+        ->and(array_column($page['header']['tabs'], 'key'))->toBe(['overview', 'quotes', 'messages', 'workflows', 'info']);
 });
 
 it('offers the stages to move to and lands back on the case', function () {

@@ -2,6 +2,7 @@
 
 use App\Automation\Http\Controllers\AutomationDraftController;
 use App\Automation\Http\Controllers\AutomationRuleController;
+use App\Automation\Http\Controllers\CaseWorkflowLogController;
 use App\Automation\Http\Controllers\WorkflowDraftController;
 use App\Automation\Http\Controllers\WorkflowModeController;
 use App\Catalog\Http\Controllers\PackageController;
@@ -745,6 +746,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('projects.tasks');
         Route::get('/auftraege/{case}/verlauf', [CaseController::class, 'history'])
             ->name('projects.history');
+        Route::get('/auftraege/{case}/automationen', CaseWorkflowLogController::class)
+            ->name('projects.workflows');
         Route::get('/auftraege/{case}/notizen', [CaseController::class, 'notes'])
             ->name('projects.notes');
         Route::get('/auftraege/{case}/galerien', [CaseController::class, 'galleries'])
