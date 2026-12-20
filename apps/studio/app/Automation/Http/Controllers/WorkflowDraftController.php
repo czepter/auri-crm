@@ -141,6 +141,8 @@ class WorkflowDraftController extends Controller
             'missing' => $mail['missing'],
             'stale_at' => null,
             'stale_reason' => null,
+            'ai_used' => false,
+            'ai_notice' => null,
         ]);
 
         return redirect('/posteingang/entwuerfe?entwurf='.$workflowDraft->public_id);

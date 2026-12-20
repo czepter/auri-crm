@@ -10,6 +10,7 @@ use App\Automation\Models\WorkflowRun;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Enums\StaffRole;
 use App\Integration\Actions\ImproveDraft;
 use App\Integration\Enums\IntegrationKind;
 use App\Integration\Enums\IntegrationStatus;
@@ -200,4 +201,16 @@ it('drafts the template text when the AI is unavailable', function () {
         ->ai_notice->toBe(DraftImprovement::UNAVAILABLE)
         ->and($run->logs()->sole())->ai_used->toBeFalse()->reason_text->toBe(DraftImprovement::UNAVAILABLE);
     Http::assertNothingSent();
+});
+
+it('drops the AI mark when the draft is written anew from its template', function () {
+    Notification::fake();
+    aiIntegration();
+    aiAnswers('Schön, dass du dich meldest, {Vorname}.');
+    aiWorkflowRun(['kind' => 'message', 'channel' => 'mail', 'subject' => 'Anfrage', 'body' => 'Danke, {Vorname}.', 'stop_on_reply' => false, 'ai' => true]);
+    $draft = WorkflowDraft::query()->sole();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/posteingang/workflow-entwuerfe/{$draft->public_id}/erneuern");
+
+    expect($draft->fresh())->ai_used->toBeFalse()->ai_notice->toBeNull()->body->toContain("\n\nDanke, Lena.\n\n");
 });
