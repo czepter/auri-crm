@@ -28,7 +28,7 @@ type Story = StoryObj<typeof meta>
 
 export const Inhaber: Story = {}
 
-export const NichtVerbunden: Story = {
+export const NichtVerknuepft: Story = {
   args: {
     people: [
       { id: 'u1', name: 'Lena Berger', roleLabel: 'Manager', username: null, self: true, status: 'none' },
@@ -37,3 +37,14 @@ export const NichtVerbunden: Story = {
     canEdit: false,
   },
 }
+
+export const NiemandVerknuepft: Story = {
+  args: {
+    people: [
+      { id: 'u1', name: 'Christian Czepter', roleLabel: 'Admin', username: null, self: true, status: 'none' },
+      { id: 'u2', name: 'Lena Berger', roleLabel: 'Manager', username: null, self: false, status: 'none' },
+    ],
+  },
+}
+
+export const NichtEingerichtet: Story = { args: { enabled: false } }

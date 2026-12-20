@@ -73,7 +73,7 @@ it('links the chat for a valid token and refuses an expired one', function () {
         ->telegram_chat_id->toBe(99)
         ->telegram_username->toBe('anna')
         ->telegram_link_token->toBeNull();
-    expect(telegramTexts())->toContain('Verbunden mit Auri CRM.');
+    expect(telegramTexts())->toContain('Mit Auri CRM verknüpft.');
 });
 
 it('sends a client reply to linked staff with the case name and never the message', function () {
@@ -178,4 +178,14 @@ it('lets only the owner change the events', function () {
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->patch('/einstellungen/telegram', ['events' => $events])->assertRedirect();
     expect(StudioSettings::current()->telegramEvent(TelegramEvent::Tasks))->toBe(['on' => false, 'when' => 'immediate']);
+});
+
+it('shows the page as not set up and refuses a link without a bot token', function () {
+    config(['services.telegram.bot_token' => null]);
+    $user = staffMember(StaffRole::Admin);
+
+    $this->actingAs($user, 'staff')->get('/einstellungen/telegram')->assertInertia(fn ($page) => $page->where('enabled', false));
+    $this->actingAs($user, 'staff')->post('/einstellungen/telegram/verbinden')->assertNotFound();
+
+    expect($user->refresh()->telegram_link_token)->toBeNull();
 });

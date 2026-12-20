@@ -46,7 +46,7 @@ class TelegramWebhookController extends Controller
             'telegram_link_expires_at' => null,
         ])->save();
 
-        $client->send($chatId, 'Verbunden mit Auri CRM.');
+        $client->send($chatId, 'Mit Auri CRM verknüpft.');
 
         return response()->noContent();
     }
