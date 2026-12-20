@@ -3,6 +3,7 @@
 namespace App\Automation\Support;
 
 use App\Models\StudioSettings;
+use stdClass;
 
 /**
  * The standard workflows in resources/workflows, one file each. A file's
@@ -36,13 +37,12 @@ class WorkflowTemplates
     public function graph(array $template): array
     {
         $graph = $template['graph'];
-
-        if (StudioSettings::current()->client_register !== 'formal') {
-            return $graph;
-        }
+        $formal = StudioSettings::current()->client_register === 'formal';
 
         foreach ($graph['nodes'] as &$node) {
-            $node['params'] = [...$node['params'], ...($template['formal'][$node['id']] ?? [])];
+            $params = [...$node['params'], ...($formal ? $template['formal'][$node['id']] ?? [] : [])];
+            // The shape WorkflowGraph serves, so a template compares equal to the version seeded from it.
+            $node['params'] = $params === [] ? new stdClass : $params;
         }
 
         return $graph;

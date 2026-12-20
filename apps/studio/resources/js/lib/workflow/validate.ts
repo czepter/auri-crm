@@ -72,7 +72,8 @@ function fromIssue(issue: core.$ZodIssue, input: unknown): ValidationError {
   if (empty && field) {
     return required(nodeId, field)
   }
-  return { nodeId, code: 'invalid_shape', field, message: issue.message }
+  const message = field ? `Ungültige Angabe in „${field.split('.').at(-1)}“.` : 'Ungültige Angabe.'
+  return { nodeId, code: 'invalid_shape', field, message }
 }
 
 function required(nodeId: string | null, field: string): ValidationError {

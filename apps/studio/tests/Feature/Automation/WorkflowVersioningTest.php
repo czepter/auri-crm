@@ -61,7 +61,7 @@ function versionGraph(array $steps): array
         }
     }
 
-    $nodes[] = ['id' => 'end', 'type' => 'end', 'params' => []];
+    $nodes[] = ['id' => 'end', 'type' => 'end', 'params' => new stdClass];
 
     return ['schema_version' => 1, 'nodes' => $nodes];
 }

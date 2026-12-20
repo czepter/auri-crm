@@ -19,6 +19,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -64,6 +65,28 @@ it('seeds every standard workflow switched off and published, once', function ()
         ->and($definitions->every(fn (WorkflowDefinition $definition) => $definition->published?->version === 1
             && $definition->source_template_key === $definition->key
             && $definition->source_template_version === app(WorkflowTemplates::class)->find($definition->key)['version']))->toBeTrue();
+});
+
+// AURIC-189: the editor validates what PHP serializes, so an end node's {} must not come back as [].
+it('serves every seeded graph in the shape of its file', function () {
+    StudioSettings::current()->forceFill(['client_register' => 'informal'])->save();
+    StudioSettings::forgetCurrent();
+    app(SeedWorkflowTemplates::class)();
+
+    foreach (glob(resource_path('workflows/*.json')) as $file) {
+        $template = json_decode(file_get_contents($file));
+        $graph = WorkflowDefinition::where('key', $template->key)->sole()->published->graph;
+
+        expect(json_decode(json_encode($graph)))->toEqual($template->graph, $template->key);
+    }
+});
+
+it('reads an end node stored as [] as {}', function () {
+    $definition = WorkflowDefinition::create(['key' => 'alt', 'name' => 'Alt']);
+    $version = $definition->versions()->create(['version' => 1, 'graph' => ['schema_version' => 1, 'nodes' => []]]);
+    DB::table('workflow_versions')->where('id', $version->id)->update(['graph' => '{"schema_version":1,"nodes":[{"id":"ende","type":"end","params":[]}]}']);
+
+    expect(json_encode($version->refresh()->graph['nodes'][0]))->toBe('{"id":"ende","type":"end","params":{}}');
 });
 
 it('passes the publish check in both registers', function (string $register) {
