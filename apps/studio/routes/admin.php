@@ -581,6 +581,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('workflows.pause');
         Route::patch('/einstellungen/workflows/pflege-mails', [WorkflowModeController::class, 'careMails'])
             ->name('workflows.care-mails');
+        Route::patch('/einstellungen/workflows/kurzfristig', [WorkflowModeController::class, 'shortNotice'])
+            ->name('workflows.short-notice');
         Route::patch('/einstellungen/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
             ->name('workflows.update');
         Route::get('/einstellungen/workflows/{workflowDefinition}', [WorkflowEditorController::class, 'show'])

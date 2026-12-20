@@ -41,6 +41,17 @@ class WorkflowModeController extends Controller
         return back();
     }
 
+    /** AURIC-148: how far ahead a free requested date still counts as short notice. */
+    public function shortNotice(Request $request, UpdateStudioSetting $settings): RedirectResponse
+    {
+        $this->authorizeOwner();
+
+        $days = (int) $request->validate(['days' => ['required', 'integer', 'min:0', 'max:365']])['days'];
+        $settings('short_notice_days', $days, auth('staff')->user());
+
+        return back();
+    }
+
     public function update(Request $request, WorkflowDefinition $workflowDefinition, ChangeWorkflowMode $change): RedirectResponse
     {
         $this->authorizeOwner();

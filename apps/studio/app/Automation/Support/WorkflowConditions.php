@@ -26,6 +26,7 @@ class WorkflowConditions
     public function __construct(
         private readonly AutomationConditions $conditions,
         private readonly NotificationPreferences $preferences,
+        private readonly WishDateCalendar $calendar,
     ) {}
 
     /**
@@ -67,6 +68,10 @@ class WorkflowConditions
             'questionnaire_open' => $this->conditions->holds(AutomationCondition::QuestionnaireOpen, $case),
             'gallery_published' => $case->galleries()->with('currentVersion')->get()
                 ->contains(fn (Gallery $gallery) => in_array($gallery->lifecycle(), ['published', 'expired'], true)),
+            'wish_date_known' => $this->calendar->status($case) !== 'unknown',
+            'calendar_free' => $this->calendarIs($case, 'free'),
+            'calendar_conflict' => $this->calendarIs($case, 'conflict'),
+            'short_notice' => $this->calendar->shortNotice($case),
             'care_mail_allowed' => $this->careMailAllowed($case),
             'sales_opt_in' => $this->salesAllowed($case),
             'project_type' => in_array($case->type?->key, $rule['values'], true),
@@ -95,6 +100,13 @@ class WorkflowConditions
         }
 
         return $shoot->date === null ? null : $question($shoot->date);
+    }
+
+    private function calendarIs(ClientCase $case, string $status): ?bool
+    {
+        $actual = $this->calendar->status($case);
+
+        return $actual === 'unknown' ? null : $actual === $status;
     }
 
     /**

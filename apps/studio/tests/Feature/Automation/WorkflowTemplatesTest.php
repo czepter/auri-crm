@@ -181,6 +181,9 @@ it('runs the inquiry follow-ups on days 1, 4, 14 and 34', function () {
 
     expect($status)->toBe(WorkflowRunStatus::Done)->and($steps)->toBe([
         ['start', '03-01 08:00', null],
+        ['datum', '03-01 08:00', null],
+        ['frei', '03-01 08:00', null],
+        ['kurzfristig', '03-01 08:00', null],
         ['eingang', '03-01 08:00', 'draft'],
         ['antwort', '03-01 08:00', 'draft'],
         ['warten_1', '03-01 08:00', null],
@@ -200,6 +203,9 @@ it('stops the inquiry follow-ups on a reply', function () {
 
     expect($status)->toBe(WorkflowRunStatus::Stopped)->and($steps)->toBe([
         ['start', '03-01 08:00', null],
+        ['datum', '03-01 08:00', null],
+        ['frei', '03-01 08:00', null],
+        ['kurzfristig', '03-01 08:00', null],
         ['eingang', '03-01 08:00', 'draft'],
         ['antwort', '03-01 08:00', 'draft'],
         ['warten_1', '03-01 08:00', null],
