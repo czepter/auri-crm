@@ -108,8 +108,9 @@ it('puts each send into the project timeline', function () {
         ->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => "Rechnung {$invoice->number}"])
         ->assertRedirect('/rechnungen');
 
-    expect(collect(CaseActivity::for($invoice->case))->pluck('label'))
-        ->toContain('Rechnung gesendet');
+    expect(collect(CaseActivity::for($invoice->case))->firstWhere('event', 'payments.invoice.sent'))
+        ->label->toBe("Rechnung {$invoice->number} gesendet")
+        ->href->toBe("/rechnungen/{$invoice->public_id}");
 });
 
 it('starts the compose screen from the studio’s own wording, merge fields resolved', function () {
@@ -191,5 +192,5 @@ it('shows the issue and every send in the project activity', function () {
         ->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => "Rechnung {$invoice->number}"]);
 
     expect(collect(CaseActivity::for($invoice->case))->pluck('label')->all())
-        ->toContain('Rechnung ausgestellt', 'Rechnung gesendet');
+        ->toContain("Rechnung {$invoice->number} ausgestellt", "Rechnung {$invoice->number} gesendet");
 });

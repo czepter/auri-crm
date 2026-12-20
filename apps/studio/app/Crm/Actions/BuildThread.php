@@ -40,6 +40,7 @@ class BuildThread
                 body: $event['label'],
                 author: $event['actorName'],
                 system: true,
+                href: $event['href'],
             ));
 
         $done = $project->tasks->filter->isDone()->map(fn (Task $task) => new ThreadEntryData(

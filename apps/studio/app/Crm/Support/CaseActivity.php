@@ -20,6 +20,9 @@ use App\Models\AuditLog;
  */
 class CaseActivity
 {
+    /** Events whose subject is an invoice's public id. */
+    private const INVOICE_EVENTS = ['payments.invoice.issued', 'payments.invoice.sent'];
+
     public static function for(ClientCase $project, int $limit = 25): array
     {
         return AuditLog::query()
@@ -34,6 +37,7 @@ class CaseActivity
                 'label' => self::label($log),
                 'at' => $log->context['occurred_at'] ?? $log->created_at->toIso8601String(),
                 'actorName' => $log->actor?->name,
+                'href' => in_array($log->event, self::INVOICE_EVENTS, true) && $log->subject !== null ? "/rechnungen/{$log->subject}" : null,
             ])
             ->values()
             ->all();
@@ -46,6 +50,11 @@ class CaseActivity
 
     public static function label(AuditLog $log): string
     {
+        // Rows logged before the number went into the context keep the bare label.
+        if (in_array($log->event, self::INVOICE_EVENTS, true) && isset($log->context['number'])) {
+            return __("activity.{$log->event}_numbered", ['number' => $log->context['number']]);
+        }
+
         // Without the target, two moves on one day read as one move logged twice.
         return __("activity.{$log->event}", [
             'to' => app(CrmVocabulary::class)->byKey(
