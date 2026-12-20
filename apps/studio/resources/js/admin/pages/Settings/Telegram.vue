@@ -42,16 +42,10 @@ watch(() => props.link, (link) => link && window.open(link, '_blank', 'noopener'
 
 <template>
   <AdminLayout active="einstellungen">
-    <FormShell :kicker="$t('settings.kicker')" :title="$t('settings.telegramTitle')" :state="canEdit ? saveState([form]) : undefined">
+    <FormShell :kicker="$t('settings.kicker')" :title="$t('settings.telegramTitle')" :state="canEdit && (form.processing || form.hasErrors || form.recentlySuccessful) ? saveState([form]) : undefined">
       <template #nav><SettingsNav active="telegram" /></template>
 
-      <div v-if="!enabled" class="flex flex-col gap-1">
-        <p class="m-0 text-body">{{ $t('settings.telegramNotConfigured') }}</p>
-        <p class="m-0 text-small text-ink-2">
-          {{ $t('settings.telegramNotConfiguredHint') }}
-          <a class="text-ink underline" href="https://t.me/BotFather" target="_blank" rel="noopener">{{ $t('settings.telegramBotFather') }}</a>
-        </p>
-      </div>
+      <p v-if="!enabled" class="m-0 text-body">{{ $t('settings.telegramNotConfigured') }}</p>
 
       <div v-else class="min-w-0">
         <FormSection :title="$t('settings.telegramLink')">
