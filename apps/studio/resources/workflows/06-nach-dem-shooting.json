@@ -1,0 +1,246 @@
+{
+  "key": "nach-dem-shooting",
+  "name": "Nach dem Shooting",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "shoot_completed",
+          "filters": []
+        },
+        "next": "tag_1"
+      },
+      {
+        "id": "tag_1",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 1,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "danke"
+      },
+      {
+        "id": "danke",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Danke",
+          "body": "Hallo {Vorname},\n\ndanke für den schönen Tag mit euch.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "tag_3"
+      },
+      {
+        "id": "tag_3",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 2,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "vorschau"
+      },
+      {
+        "id": "vorschau",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Vorschau liefern",
+          "due_in_days": 0
+        },
+        "next": "vorschau_dienstleister"
+      },
+      {
+        "id": "vorschau_dienstleister",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Vorschau an Dienstleister",
+          "due_in_days": 0
+        },
+        "next": "woche_3"
+      },
+      {
+        "id": "woche_3",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 18,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "galerie_21"
+      },
+      {
+        "id": "galerie_21",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "gallery_published",
+              "is": true
+            }
+          ]
+        },
+        "then": "geliefert_21",
+        "else": "zwischenstand"
+      },
+      {
+        "id": "geliefert_21",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "zwischenstand",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Zwischenstand",
+          "body": "Hallo {Vorname},\n\nwir sitzen gerade an der Auswahl eurer Bilder.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "tag_39"
+      },
+      {
+        "id": "tag_39",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 18,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "galerie_39"
+      },
+      {
+        "id": "galerie_39",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "gallery_published",
+              "is": true
+            }
+          ]
+        },
+        "then": "geliefert_39",
+        "else": "fast_fertig"
+      },
+      {
+        "id": "geliefert_39",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "fast_fertig",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Galerie fast fertig",
+          "body": "Hallo {Vorname},\n\nin den nächsten Tagen ist eure Galerie fertig.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "woche_6"
+      },
+      {
+        "id": "woche_6",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 3,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "galerie_42"
+      },
+      {
+        "id": "galerie_42",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "gallery_published",
+              "is": true
+            }
+          ]
+        },
+        "then": "geliefert_42",
+        "else": "liefern"
+      },
+      {
+        "id": "geliefert_42",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "liefern",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Galerie liefern",
+          "due_in_days": 0
+        },
+        "next": "geliefert"
+      },
+      {
+        "id": "geliefert",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "task_completed",
+          "timeout": {
+            "amount": 3,
+            "unit": "days"
+          }
+        },
+        "on_event": "erledigt",
+        "on_timeout": "ueberfaellig"
+      },
+      {
+        "id": "erledigt",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "ueberfaellig",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Galerie überfällig",
+          "due_in_days": 0
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {
+    "danke": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\ndanke für den schönen Tag mit Ihnen.\n\n{Signatur}"
+    },
+    "zwischenstand": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nwir sitzen gerade an der Auswahl Ihrer Bilder.\n\n{Signatur}"
+    },
+    "fast_fertig": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nin den nächsten Tagen ist Ihre Galerie fertig.\n\n{Signatur}"
+    }
+  }
+}

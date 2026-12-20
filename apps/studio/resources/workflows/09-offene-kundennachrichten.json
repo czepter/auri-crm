@@ -1,0 +1,55 @@
+{
+  "key": "offene-kundennachrichten",
+  "name": "Offene Kundennachrichten",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "message_received",
+          "filters": []
+        },
+        "next": "antwort"
+      },
+      {
+        "id": "antwort",
+        "type": "wait",
+        "params": {
+          "kind": "event",
+          "event": "studio_replied",
+          "timeout": {
+            "amount": 24,
+            "unit": "hours"
+          }
+        },
+        "on_event": "beantwortet",
+        "on_timeout": "beantworten"
+      },
+      {
+        "id": "beantwortet",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "beantworten",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Nachricht beantworten",
+          "due_in_days": 0
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {}
+}

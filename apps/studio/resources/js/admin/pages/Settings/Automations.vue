@@ -14,11 +14,13 @@ import { Button } from '@/ui/button'
 import { Switch } from '@/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import Chip from '@/ui/page/Chip.vue'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
+import { EllipsisVertical } from 'lucide-vue-next'
 
 const props = defineProps<{
   rules: App.Automation.Data.AutomationRuleData[]
   timezone: string
-  workflows: { id: string; name: string; mode: 'off' | 'draft' | 'automatic' | 'paused' }[]
+  workflows: { id: string; name: string; mode: 'off' | 'draft' | 'automatic' | 'paused'; resettable: boolean; templateUpdated: boolean }[]
   workflowsPaused: boolean
   canManageWorkflows: boolean
   autoSend: boolean
@@ -41,6 +43,8 @@ const modeLabel = (rule: App.Automation.Data.AutomationRuleData) => {
 const create = () => router.post('/einstellungen/automationen')
 const pause = (paused: boolean) => router.patch('/einstellungen/workflows/pause', { paused }, { preserveScroll: true })
 const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workflows/${id}`, { mode }, { preserveScroll: true })
+const duplicate = (id: string) => router.post(`/einstellungen/workflows/${id}/duplizieren`, {}, { preserveScroll: true })
+const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruecksetzen`, {}, { preserveScroll: true })
 </script>
 
 <template>
@@ -67,6 +71,7 @@ const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workf
             </div>
             <div v-for="workflow in workflows" :key="workflow.id" class="flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0">
               <span class="min-h-11 min-w-0 flex-1 content-center truncate text-body">{{ workflow.name }}</span>
+              <Chip v-if="workflow.templateUpdated" tone="info">{{ $t('automations.templateUpdated') }}</Chip>
               <Select :model-value="workflow.mode" @update:model-value="(v) => setMode(workflow.id, String(v))">
                 <SelectTrigger class="w-48" :aria-label="workflow.name"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -76,6 +81,17 @@ const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workf
                   </SelectItem>
                 </SelectContent>
               </Select>
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <Button variant="ghost" size="icon" type="button" :aria-label="$t('automations.workflowActions', { name: workflow.name })">
+                    <EllipsisVertical />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem @select="duplicate(workflow.id)">{{ $t('automations.duplicate') }}</DropdownMenuItem>
+                  <DropdownMenuItem v-if="workflow.resettable" @select="reset(workflow.id)">{{ $t('automations.reset') }}</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
         </section>

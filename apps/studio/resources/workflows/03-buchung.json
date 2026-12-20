@@ -1,0 +1,122 @@
+{
+  "key": "buchung",
+  "name": "Buchung",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "quote_accepted",
+          "filters": []
+        },
+        "next": "danke"
+      },
+      {
+        "id": "danke",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Danke für deine Buchung",
+          "body": "Hallo {Vorname},\n\ndanke für deine Buchung. Deinen Zahlungsplan findest du im Portal: {Portal-Link}\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "buchen"
+      },
+      {
+        "id": "buchen",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Buchung im Projekt bestätigen",
+          "due_in_days": 0
+        },
+        "next": "vertrag"
+      },
+      {
+        "id": "vertrag",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Vertrag prüfen",
+          "due_in_days": 2
+        },
+        "next": "halbes_jahr"
+      },
+      {
+        "id": "halbes_jahr",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 6,
+          "unit": "months",
+          "direction": "before",
+          "anchor": "shoot_date",
+          "time": "09:00"
+        },
+        "next": "kontakt"
+      },
+      {
+        "id": "kontakt",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "contact_within_days",
+              "days": 30,
+              "is": true
+            }
+          ]
+        },
+        "then": "melden",
+        "else": "lebenszeichen"
+      },
+      {
+        "id": "melden",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Kurz melden, falls nötig",
+          "due_in_days": 0
+        },
+        "next": "gemeldet"
+      },
+      {
+        "id": "gemeldet",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "lebenszeichen",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Ein kurzer Gruß",
+          "body": "Hallo {Vorname},\n\nwir freuen uns schon auf den {Shooting-Datum}.\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {
+    "danke": {
+      "subject": "Danke für Ihre Buchung",
+      "body": "Guten Tag {Vorname} {Nachname},\n\ndanke für Ihre Buchung. Ihren Zahlungsplan finden Sie im Portal: {Portal-Link}\n\n{Signatur}"
+    },
+    "lebenszeichen": {
+      "body": "Guten Tag {Vorname} {Nachname},\n\nwir freuen uns schon auf den {Shooting-Datum}.\n\n{Signatur}"
+    }
+  }
+}

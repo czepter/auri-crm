@@ -8,8 +8,8 @@ const meta = {
   args: {
     timezone: 'Europe/Berlin',
     workflows: [
-      { id: 'wf1', name: 'Anfrage', mode: 'draft' },
-      { id: 'wf2', name: 'Galerie', mode: 'off' },
+      { id: 'wf1', name: 'Anfrage', mode: 'draft', resettable: true, templateUpdated: true },
+      { id: 'wf2', name: 'Galerie', mode: 'off', resettable: false, templateUpdated: false },
     ],
     workflowsPaused: false,
     canManageWorkflows: true,

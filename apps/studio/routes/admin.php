@@ -3,6 +3,7 @@
 use App\Automation\Http\Controllers\AutomationDraftController;
 use App\Automation\Http\Controllers\AutomationRuleController;
 use App\Automation\Http\Controllers\WorkflowModeController;
+use App\Automation\Http\Controllers\WorkflowTemplateController;
 use App\Catalog\Http\Controllers\PackageController;
 use App\Catalog\Http\Controllers\PackageImportController;
 use App\Catalog\Http\Controllers\ServiceSuggestionController;
@@ -551,6 +552,10 @@ Route::middleware('audience:staff')->group(function () {
             ->name('workflows.pause');
         Route::patch('/einstellungen/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
             ->name('workflows.update');
+        Route::post('/einstellungen/workflows/{workflowDefinition}/duplizieren', [WorkflowTemplateController::class, 'duplicate'])
+            ->name('workflows.duplicate');
+        Route::post('/einstellungen/workflows/{workflowDefinition}/zuruecksetzen', [WorkflowTemplateController::class, 'reset'])
+            ->name('workflows.reset');
 
         Route::redirect('/einstellungen/zahlungen', '/einstellungen/zahlung');
         Route::patch('/einstellungen/zahlung/stripe', [PaymentSettingsController::class, 'update'])
