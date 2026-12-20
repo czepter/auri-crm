@@ -25,6 +25,22 @@ class WorkflowModeController extends Controller
         return back()->with('status', __($paused ? 'settings.workflows_paused' : 'settings.workflows_resumed'));
     }
 
+    /** AURIC-149: the studio chooses the legal basis of its care mails and words its own objection notice. */
+    public function careMails(Request $request, UpdateStudioSetting $settings): RedirectResponse
+    {
+        $this->authorizeOwner();
+
+        $validated = $request->validate([
+            'basis' => ['required', 'in:opt_out,opt_in'],
+            'notice' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $settings('care_mail_basis', $validated['basis'], auth('staff')->user());
+        $settings('care_mail_notice', filled($validated['notice'] ?? null) ? $validated['notice'] : null, auth('staff')->user());
+
+        return back();
+    }
+
     public function update(Request $request, WorkflowDefinition $workflowDefinition, ChangeWorkflowMode $change): RedirectResponse
     {
         $this->authorizeOwner();

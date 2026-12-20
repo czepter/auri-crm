@@ -242,6 +242,7 @@ class ContactController extends Controller
                 'city' => $contact->city,
             ]),
             'socialProfiles' => LiveUpdate::live($contact->social_profiles ?? []),
+            'consents' => LiveUpdate::live(ContactConsentController::rows($contact)),
             'socialPlatforms' => $this->socialPlatforms(),
             // E-11: every thread this contact is on, across projects — the
             // question "what have we actually said to this person" has no

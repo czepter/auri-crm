@@ -3,6 +3,7 @@
 namespace App\Automation\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
+use App\Crm\Models\Contact;
 use App\Notifications\Contracts\ReachesTelegram;
 use App\Notifications\Data\TelegramMessage;
 use App\Payments\Concerns\AttachesInvoicePdf;
@@ -22,6 +23,8 @@ class AutomationReminder extends Notification implements ReachesTelegram
 {
     use AppliesStudioMailIdentity;
     use AttachesInvoicePdf;
+
+    private const UNSUBSCRIBE = '{Abmelde-Link}';
 
     public function __construct(
         private readonly string $subject,
@@ -47,9 +50,21 @@ class AutomationReminder extends Notification implements ReachesTelegram
     public function toMail(object $notifiable): MailMessage
     {
         $message = (new MailMessage)->subject($this->subject);
+        $body = $this->mailBody ?? $this->body;
+        // AURIC-149: every mail to a contact carries their own unsubscribe link, where the text puts it or at the end.
+        $unsubscribe = $notifiable instanceof Contact ? config('portal.url')."/abmelden/{$notifiable->public_id}" : null;
+        $link = $unsubscribe === null ? '' : '<a href="'.e($unsubscribe).'">Abmelden</a>';
 
-        foreach (preg_split('/\n{2,}/', trim($this->mailBody ?? $this->body)) as $paragraph) {
-            $message->line(new HtmlString(nl2br(e($paragraph))));
+        foreach (preg_split('/\n{2,}/', trim($body)) as $paragraph) {
+            $html = str_replace(self::UNSUBSCRIBE, $link, nl2br(e($paragraph)));
+
+            if (trim($html) !== '') {
+                $message->line(new HtmlString($html));
+            }
+        }
+
+        if ($unsubscribe !== null && ! str_contains($body, self::UNSUBSCRIBE)) {
+            $message->line(new HtmlString($link));
         }
 
         $this->attachInvoicePdf($message, $this->invoice);
@@ -69,6 +84,6 @@ class AutomationReminder extends Notification implements ReachesTelegram
 
     public function toArray(object $notifiable): array
     {
-        return ['subject' => $this->subject, 'body' => $this->body];
+        return ['subject' => $this->subject, 'body' => trim(str_replace(self::UNSUBSCRIBE, '', $this->body))];
     }
 }

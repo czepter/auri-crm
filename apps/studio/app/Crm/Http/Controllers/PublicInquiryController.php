@@ -5,8 +5,12 @@ namespace App\Crm\Http\Controllers;
 use App\Crm\Actions\CaptureInquiry;
 use App\Crm\Data\CaptureInquiryData;
 use App\Crm\Enums\CaptureChannel;
+use App\Crm\Enums\ConsentPurpose;
+use App\Crm\Enums\ConsentSource;
+use App\Crm\Enums\ConsentStatus;
 use App\Crm\Enums\LeadSource;
 use App\Http\Controllers\Controller;
+use App\Models\StudioSettings;
 use App\Portal\Support\LegalTexts;
 use App\Support\AuditLogger;
 use Illuminate\Http\JsonResponse;
@@ -80,6 +84,9 @@ class PublicInquiryController extends Controller
             // than about the studio's data.
             'consent' => ['accepted'],
 
+            // AURIC-149: the box under the notice, shown in opt-in studios.
+            'care_mails' => ['nullable', 'boolean'],
+
             // Never filled by a human — the field is hidden in the snippet.
             'website' => ['nullable', 'string', 'max:255'],
 
@@ -130,7 +137,27 @@ class PublicInquiryController extends Controller
             projectId: $project->id,
         );
 
+        if ($validated['care_mails'] ?? false) {
+            $project->primaryContact()?->consents()->create([
+                'purpose' => ConsentPurpose::Care,
+                'status' => ConsentStatus::Granted,
+                'source' => ConsentSource::InquiryForm,
+                'recorded_at' => now(),
+            ]);
+        }
+
         return $this->accepted();
+    }
+
+    /** `einwilligung` says whether the form asks for the care-mail box. */
+    public function notice(): JsonResponse
+    {
+        $settings = StudioSettings::current();
+
+        return response()->json([
+            'hinweis' => $settings->careMailNotice(),
+            'einwilligung' => $settings->care_mail_basis === 'opt_in',
+        ]);
     }
 
     /**

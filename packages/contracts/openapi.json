@@ -10362,6 +10362,13 @@
                                             true
                                         ]
                                     },
+                                    "care_mails": {
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ],
+                                        "description": "AURIC-149: the box under the notice, shown in opt-in studios."
+                                    },
                                     "website": {
                                         "type": [
                                             "string",
@@ -10409,6 +10416,39 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/anfragen/hinweis": {
+            "get": {
+                "operationId": "inquiries.notice",
+                "summary": "`einwilligung` says whether the form asks for the care-mail box",
+                "tags": [
+                    "PublicInquiry"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "hinweis": {
+                                            "type": "string"
+                                        },
+                                        "einwilligung": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "hinweis",
+                                        "einwilligung"
+                                    ]
+                                }
+                            }
+                        }
                     }
                 }
             }

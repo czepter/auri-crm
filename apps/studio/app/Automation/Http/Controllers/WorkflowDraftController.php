@@ -14,6 +14,7 @@ use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Notifications\AutomationReminder;
+use App\Automation\Support\WorkflowConditions;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Enums\Capability;
@@ -56,7 +57,7 @@ class WorkflowDraftController extends Controller
         ]);
     }
 
-    public function send(Request $request, WorkflowDraft $workflowDraft, NotificationService $notifications, NotificationPreferences $preferences): RedirectResponse
+    public function send(Request $request, WorkflowDraft $workflowDraft, NotificationService $notifications, NotificationPreferences $preferences, WorkflowConditions $conditions): RedirectResponse
     {
         $this->authorizeDraft($workflowDraft);
 
@@ -74,6 +75,13 @@ class WorkflowDraftController extends Controller
 
         if ($recipients->isEmpty()) {
             throw ValidationException::withMessages(['body' => WorkflowReason::NoRecipient->label()]);
+        }
+
+        // AURIC-149: an opt-in withdrawn after the draft was written still holds it back.
+        $node = collect($workflowDraft->run->version->graph['nodes'])->firstWhere('id', $workflowDraft->node_id);
+
+        if (($node['params']['sales'] ?? false) && ! $conditions->salesAllowed($workflowDraft->case)) {
+            throw ValidationException::withMessages(['body' => WorkflowReason::NoConsent->label()]);
         }
 
         $user = auth('staff')->user();

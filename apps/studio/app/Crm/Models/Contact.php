@@ -4,6 +4,7 @@ namespace App\Crm\Models;
 
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
+use App\Crm\Enums\ConsentPurpose;
 use App\Engagement\Models\Thread;
 use App\Models\StudioSettings;
 use Database\Factories\Crm\ContactFactory;
@@ -147,6 +148,17 @@ class Contact extends Model implements Authenticatable
     public function deepLinks(): HasMany
     {
         return $this->hasMany(ClientDeepLink::class);
+    }
+
+    public function consents(): HasMany
+    {
+        return $this->hasMany(ContactConsent::class);
+    }
+
+    /** The latest word on $purpose; the older rows stay as the proof. */
+    public function consent(ConsentPurpose $purpose): ?ContactConsent
+    {
+        return $this->consents()->where('purpose', $purpose)->orderByDesc('recorded_at')->orderByDesc('id')->first();
     }
 
     public function cases(): BelongsToMany

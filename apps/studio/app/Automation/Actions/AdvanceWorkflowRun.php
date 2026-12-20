@@ -296,7 +296,7 @@ class AdvanceWorkflowRun
             return $node['next'];
         }
 
-        $guard = $this->guardrail($run, $channel, $case);
+        $guard = $this->guardrail($run, $channel, $case, $params['sales'] ?? false);
 
         if ($guard === WorkflowReason::Unsubscribed) {
             return $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, $guard);
@@ -393,9 +393,11 @@ class AdvanceWorkflowRun
     /**
      * What the graph cannot switch off: the definition's mode, the studio's
      * pause switch, and consent before any customer channel. A skip lets the
-     * run go on to its next node; an unsubscribe ends it.
+     * run go on to its next node; an unsubscribe ends it. A message marked as
+     * selling never goes out without opt-in (AURIC-149), whatever the graph's
+     * branches say.
      */
-    private function guardrail(WorkflowRun $run, ?string $channel, ClientCase $case): ?WorkflowReason
+    private function guardrail(WorkflowRun $run, ?string $channel, ClientCase $case, bool $sales): ?WorkflowReason
     {
         $mode = $run->definition->mode;
 
@@ -426,8 +428,10 @@ class AdvanceWorkflowRun
             return WorkflowReason::NoRecipient;
         }
 
-        return $recipients->every(fn (Contact $contact) => $this->preferences->unsubscribed($contact))
-            ? WorkflowReason::Unsubscribed
-            : null;
+        if ($recipients->every(fn (Contact $contact) => $this->preferences->unsubscribed($contact))) {
+            return WorkflowReason::Unsubscribed;
+        }
+
+        return $sales && ! $this->conditions->salesAllowed($case) ? WorkflowReason::NoConsent : null;
     }
 }

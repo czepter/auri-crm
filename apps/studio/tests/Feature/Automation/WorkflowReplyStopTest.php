@@ -204,7 +204,7 @@ it('answers each condition from the case when asked, or not at all', function (C
     'shoot behind' => [fn (ClientCase $case) => Shoot::factory()->primary()->on(now()->subDays(3)->toDateString())->for($case, 'case')->create(), 'appointment_past', true],
     'no gallery' => [fn () => null, 'gallery_published', false],
     'no payment plan' => [fn () => null, 'payment_open', false],
-    'care mail without stored consent' => [fn () => null, 'care_mail_allowed', null],
+    'care mail without stored consent in an opt-in studio' => [fn () => null, 'care_mail_allowed', false],
 ]);
 
 it('stops instead of guessing when a branch condition lacks its data', function () {

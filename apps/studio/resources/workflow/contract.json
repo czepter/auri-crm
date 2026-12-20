@@ -327,6 +327,9 @@
                         },
                         "ai": {
                           "type": "boolean"
+                        },
+                        "sales": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -830,6 +833,7 @@
       "Galerie-Link",
       "Fragebogen-Link",
       "Abmelde-Link",
+      "Widerspruchshinweis",
       "Studio",
       "Signatur"
     ],
@@ -846,6 +850,7 @@
       "Galerie-Link",
       "Fragebogen-Link",
       "Abmelde-Link",
+      "Widerspruchshinweis",
       "Studio",
       "Signatur"
     ],
@@ -862,6 +867,7 @@
       "Galerie-Link",
       "Fragebogen-Link",
       "Abmelde-Link",
+      "Widerspruchshinweis",
       "Studio",
       "Signatur",
       "Fall-Link"
@@ -879,6 +885,7 @@
       "Galerie-Link",
       "Fragebogen-Link",
       "Abmelde-Link",
+      "Widerspruchshinweis",
       "Studio",
       "Signatur",
       "Fall-Link"

@@ -476,6 +476,9 @@ namespace Enums {
 export type BookedVia = 'manual' | 'contract' | 'quote';
 export type CaptureChannel = 'phone' | 'email' | 'in_person' | 'web_form' | 'portal' | 'other';
 export type CaseContactRole = 'primary' | 'partner' | 'payer' | 'planner' | 'vendor';
+export type ConsentPurpose = 'care' | 'sales';
+export type ConsentSource = 'inquiry_form' | 'studio' | 'unsubscribe_link';
+export type ConsentStatus = 'granted' | 'objected';
 export type DeepLinkTarget = 'quote' | 'questionnaire' | 'message' | 'invoice' | 'gallery';
 export type DueAnchor = 'stage' | 'shoot';
 export type FormFieldType = 'text' | 'short_text' | 'boolean' | 'select' | 'date' | 'time' | 'name_list' | 'group_photos' | 'file' | 'section';

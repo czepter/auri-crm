@@ -3,8 +3,11 @@
 namespace App\Automation\Support;
 
 use App\Automation\Enums\AutomationCondition;
+use App\Crm\Enums\ConsentPurpose;
+use App\Crm\Enums\ConsentStatus;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\ContactConsent;
 use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Models\StudioSettings;
@@ -64,7 +67,8 @@ class WorkflowConditions
             'questionnaire_open' => $this->conditions->holds(AutomationCondition::QuestionnaireOpen, $case),
             'gallery_published' => $case->galleries()->with('currentVersion')->get()
                 ->contains(fn (Gallery $gallery) => in_array($gallery->lifecycle(), ['published', 'expired'], true)),
-            'care_mail_allowed' => $this->careMail($case),
+            'care_mail_allowed' => $this->careMailAllowed($case),
+            'sales_opt_in' => $this->salesAllowed($case),
             'project_type' => in_array($case->type?->key, $rule['values'], true),
             default => null,
         };
@@ -94,18 +98,32 @@ class WorkflowConditions
     }
 
     /**
-     * Unsubscribed is a firm no. Anything else needs the consent setting and
-     * the stored opt-in of WF-9 (AURIC-149), which do not exist yet, so it
-     * cannot be answered.
+     * AURIC-149: every contact with an address must allow it, so one partner's
+     * objection holds back the mail to both. Opt-out studios rest on
+     * legitimate interest; opt-in studios need a stored consent.
      */
-    private function careMail(ClientCase $case): ?bool
+    public function careMailAllowed(ClientCase $case): bool
+    {
+        $optIn = StudioSettings::current()->care_mail_basis !== 'opt_out';
+
+        return $this->everyContact($case, fn (?ContactConsent $care) => $optIn
+            ? $care?->status === ConsentStatus::Granted
+            : $care?->status !== ConsentStatus::Objected, ConsentPurpose::Care);
+    }
+
+    /** Selling needs opt-in from every contact with an address, whatever the studio's basis. */
+    public function salesAllowed(ClientCase $case): bool
+    {
+        return $this->everyContact($case, fn (?ContactConsent $sales) => $sales?->status === ConsentStatus::Granted, ConsentPurpose::Sales);
+    }
+
+    /** @param  callable(?ContactConsent): bool  $allows */
+    private function everyContact(ClientCase $case, callable $allows, ConsentPurpose $purpose): bool
     {
         $contacts = $case->contacts()->whereNotNull('email')->get();
 
-        if ($contacts->isNotEmpty() && $contacts->every(fn (Contact $contact) => $this->preferences->unsubscribed($contact))) {
-            return false;
-        }
-
-        return null;
+        return $contacts->isNotEmpty() && $contacts->every(
+            fn (Contact $contact) => ! $this->preferences->unsubscribed($contact) && $allows($contact->consent($purpose)),
+        );
     }
 }

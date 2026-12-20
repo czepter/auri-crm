@@ -36,6 +36,7 @@ class MergeContacts
         'legacy_documents.contact_id',
         'contract_signatures.contact_id',
         'dsgvo_requests.contact_id',
+        'contact_consents.contact_id',
     ];
 
     /**
