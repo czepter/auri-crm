@@ -113,10 +113,11 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
           <form class="flex items-end gap-4 surface-card p-4" @submit.prevent="saveShortNotice">
             <div class="flex flex-col gap-2">
               <label class="text-small font-semibold" for="short-notice-days">{{ $t('automations.shortNoticeDays') }}</label>
-              <Input id="short-notice-days" v-model.number="shortNotice.days" class="w-32" type="number" min="0" max="365" />
+              <Input id="short-notice-days" v-model.number="shortNotice.days" class="w-32" type="number" min="0" max="365" aria-describedby="short-notice-hint" />
             </div>
             <Button variant="secondary" type="submit" :disabled="shortNotice.processing || !shortNotice.isDirty">{{ $t('common.save') }}</Button>
           </form>
+          <p id="short-notice-hint" class="m-0 mt-2 text-small text-muted-foreground">{{ $t('automations.shortNoticeHint', { days: shortNotice.days }) }}</p>
         </section>
 
         <section v-if="canManageWorkflows" class="mb-8">

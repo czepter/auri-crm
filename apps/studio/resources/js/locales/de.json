@@ -1346,6 +1346,7 @@
     "careMailBasisLabel": "Grundlage",
     "calendarCheck": "Kalenderprüfung",
     "shortNoticeDays": "Kurzfristig unter (Tage)",
+    "shortNoticeHint": "Anfragen mit Wunschtermin in weniger als {days} Tagen gelten als kurzfristig.",
     "workflowActions": "Aktionen für {name}",
     "duplicate": "Duplizieren",
     "reset": "Auf Standard zurücksetzen",
