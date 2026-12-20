@@ -50,6 +50,17 @@ async function render(over: object = {}) {
 }
 
 describe('Anfrageübersicht', () => {
+    it('links a history entry to its invoice', async () => {
+        const thread = [
+            { key: 'event-0', at: '2026-12-19T10:00:00+01:00', body: 'Rechnung RE-2026-2 gesendet', author: null, system: true, note: null, href: '/rechnungen/inv_1' },
+            { key: 'event-1', at: '2026-12-19T09:00:00+01:00', body: 'Rechnung gesendet', author: null, system: true, note: null, href: null },
+        ]
+        const html = await render({ thread })
+
+        expect(html).toMatch(/<a [^>]*href="\/rechnungen\/inv_1"[^>]*>(<!--[^>]*-->)*Rechnung RE-2026-2 gesendet/)
+        expect(html).toMatch(/<b [^>]*>(<!--[^>]*-->)*Rechnung gesendet/)
+    })
+
     it('keeps the quote in the document chain and moves phases into the menu', async () => {
         const html = await render({ lead: { ...lead, stage: 'new' } })
 
