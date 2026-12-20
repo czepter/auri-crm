@@ -14,8 +14,8 @@ use App\Models\WorkflowEvent;
 
 /**
  * Hands one outbox event to the engine: it wakes the runs of its case
- * waiting for it, starts a run of every published workflow it triggers, or
- * stops every open run when the case closed.
+ * waiting for it, starts a run of every published workflow it triggers,
+ * stops every open run when the case closed, and ends follow-ups on a reply.
  *
  * Safe to repeat. A run's dedupe_key is the event id, and a wake or stop is
  * a compare-and-swap, so an event delivered again after a crash starts,
@@ -28,6 +28,7 @@ class DeliverWorkflowEvent
         private readonly AdvanceWorkflowRun $advance,
         private readonly WakeWorkflowRun $wake,
         private readonly StopWorkflowRun $stop,
+        private readonly StopFollowUps $stopFollowUps,
         private readonly WorkflowConditions $conditions,
     ) {}
 
@@ -36,8 +37,13 @@ class DeliverWorkflowEvent
         if ($event->type === WorkflowEventType::CaseClosed) {
             $this->openRuns($event)->each(fn (WorkflowRun $run) => ($this->stop)($run, WorkflowReason::CaseClosed));
         } else {
-            if ($event->type === WorkflowEventType::MessageReceived) {
-                $this->stopFollowUps($event);
+            if ($event->type->isReply()) {
+                $reason = WorkflowReason::forReply($event->type);
+                $this->openRuns($event)
+                    ->filter(fn (WorkflowRun $run) => $run->created_at->lte($event->occurred_at))
+                    ->each(function (WorkflowRun $run) use ($reason) {
+                        ($this->stopFollowUps)($run, $reason);
+                    });
             }
 
             // Before starting: a run this event starts must not be woken by it.
@@ -54,21 +60,6 @@ class DeliverWorkflowEvent
             ->where('case_id', $event->case_id)
             ->whereIn('status', [WorkflowRunStatus::Running, WorkflowRunStatus::Waiting])
             ->get();
-    }
-
-    /**
-     * The reply stop: an open run of a graph with a message marked
-     * stop_on_reply ends. A run waiting for the reply itself is left to
-     * take its on_event edge.
-     */
-    private function stopFollowUps(WorkflowEvent $event): void
-    {
-        $stopsOnReply = json_encode([['type' => 'action', 'params' => ['stop_on_reply' => true]]]);
-
-        $this->openRuns($event)
-            ->reject(fn (WorkflowRun $run) => ($run->wait_event['event'] ?? null) === $event->type->waitEvent())
-            ->filter(fn (WorkflowRun $run) => $run->version()->whereRaw("graph->'nodes' @> ?::jsonb", [$stopsOnReply])->exists())
-            ->each(fn (WorkflowRun $run) => ($this->stop)($run, WorkflowReason::CustomerReplied));
     }
 
     /** A wait counts only events that happened after it began. */

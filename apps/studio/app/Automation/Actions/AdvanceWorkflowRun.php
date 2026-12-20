@@ -214,7 +214,7 @@ class AdvanceWorkflowRun
     /** @param  array<string, mixed>  $node */
     private function branch(WorkflowRun $run, string $owner, array $node, ClientCase $case): ?string
     {
-        $holds = $this->conditions->holds($node['params']['match'], $node['params']['rules'], $case);
+        $holds = $this->conditions->holds($node['params']['match'], $node['params']['rules'], $case, $run->created_at);
 
         if ($holds === null) {
             return $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::ConditionUnknown);
@@ -279,6 +279,16 @@ class AdvanceWorkflowRun
         $channel = $params['kind'] === 'message' ? $params['channel'] : null;
 
         if (WorkflowRunLog::query()->where('effect_key', $effectKey)->exists()) {
+            return $node['next'];
+        }
+
+        $reply = ($params['stop_on_reply'] ?? false) && ! $this->answersReply($run, $node['id'])
+            ? $this->conditions->reply($case, $run->created_at)
+            : null;
+
+        if ($reply !== null) {
+            $run->log($node['id'], WorkflowStepResult::Stopped, WorkflowReason::forReply($reply), $channel, $effectKey);
+
             return $node['next'];
         }
 
@@ -348,6 +358,28 @@ class AdvanceWorkflowRun
         });
 
         return $node['next'];
+    }
+
+    /** A step on the on_event side of a wait for the reply exists because of that reply, which therefore cannot stop it. */
+    private function answersReply(WorkflowRun $run, string $nodeId): bool
+    {
+        $nodes = $run->version->graph['nodes'];
+
+        while (true) {
+            $parent = collect($nodes)->first(fn (array $node) => in_array($nodeId, array_filter([
+                $node['next'] ?? null, $node['then'] ?? null, $node['else'] ?? null, $node['on_event'] ?? null, $node['on_timeout'] ?? null,
+            ]), true));
+
+            if ($parent === null) {
+                return false;
+            }
+
+            if ($parent['type'] === 'wait' && ($parent['params']['event'] ?? null) === 'customer_replied' && ($parent['on_event'] ?? null) === $nodeId) {
+                return true;
+            }
+
+            $nodeId = $parent['id'];
+        }
     }
 
     /**

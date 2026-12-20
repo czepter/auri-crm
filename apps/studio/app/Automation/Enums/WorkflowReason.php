@@ -3,6 +3,7 @@
 namespace App\Automation\Enums;
 
 use App\Crm\Enums\HasLabel;
+use App\Enums\WorkflowEventType;
 
 /** The reason_code on a run log entry; label() is its reason_text. */
 enum WorkflowReason: string implements HasLabel
@@ -16,6 +17,7 @@ enum WorkflowReason: string implements HasLabel
     case Unsubscribed = 'unsubscribed';
     case CaseClosed = 'case_closed';
     case CustomerReplied = 'customer_replied';
+    case CaseSettled = 'case_settled';
     case ConditionUnknown = 'condition_unknown';
     case WaitUnsupported = 'wait_unsupported';
     case AnchorMissing = 'anchor_missing';
@@ -25,6 +27,11 @@ enum WorkflowReason: string implements HasLabel
     case StepFailed = 'step_failed';
     case TooManyFailures = 'too_many_failures';
     case Late = 'late';
+
+    public static function forReply(WorkflowEventType $reply): self
+    {
+        return $reply === WorkflowEventType::CaseSettled ? self::CaseSettled : self::CustomerReplied;
+    }
 
     public function label(): string
     {
@@ -38,6 +45,7 @@ enum WorkflowReason: string implements HasLabel
             self::Unsubscribed => 'Abgemeldet',
             self::CaseClosed => 'Fall geschlossen',
             self::CustomerReplied => 'Kunde hat geantwortet',
+            self::CaseSettled => 'Sache geklärt',
             self::ConditionUnknown => 'Bedingung nicht prüfbar',
             self::WaitUnsupported => 'Warten nicht möglich',
             self::AnchorMissing => 'Datum fehlt',

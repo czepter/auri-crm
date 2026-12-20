@@ -44,7 +44,7 @@ export type AutomationRecipient = 'client' | 'crew' | 'studio';
 export type AutomationRunStatus = 'pending' | 'sent' | 'failed' | 'skipped' | 'awaiting_approval';
 export type AutomationTriggerType = 'event' | 'date_offset';
 export type WorkflowMode = 'off' | 'draft' | 'automatic' | 'paused';
-export type WorkflowReason = 'mode_off' | 'mode_paused' | 'studio_paused' | 'missing_facts' | 'no_recipient' | 'no_consent' | 'unsubscribed' | 'case_closed' | 'customer_replied' | 'condition_unknown' | 'wait_unsupported' | 'anchor_missing' | 'action_unavailable' | 'node_missing' | 'interrupted' | 'step_failed' | 'too_many_failures' | 'late';
+export type WorkflowReason = 'mode_off' | 'mode_paused' | 'studio_paused' | 'missing_facts' | 'no_recipient' | 'no_consent' | 'unsubscribed' | 'case_closed' | 'customer_replied' | 'case_settled' | 'condition_unknown' | 'wait_unsupported' | 'anchor_missing' | 'action_unavailable' | 'node_missing' | 'interrupted' | 'step_failed' | 'too_many_failures' | 'late';
 export type WorkflowRunStatus = 'running' | 'waiting' | 'done' | 'stopped' | 'failed';
 export type WorkflowStepResult = 'sent' | 'draft' | 'skipped' | 'stopped' | 'failed';
 export type WorkflowVersionStatus = 'draft' | 'published' | 'archived';
@@ -675,7 +675,7 @@ export type AbsenceCategory = 'unavailable' | 'holiday' | 'other';
 export type Capability = 'manage_leads' | 'manage_contacts' | 'view_all_cases' | 'book_project' | 'manage_shoots' | 'manage_crew' | 'manage_tasks' | 'manage_notes' | 'manage_messages' | 'manage_staff' | 'manage_packages' | 'manage_portal_access' | 'manage_quotes' | 'manage_contracts' | 'manage_settings' | 'manage_form_templates' | 'manage_dsgvo';
 export type ContractMode = 'always' | 'on_demand' | 'off';
 export type StaffRole = 'admin' | 'manager' | 'contributor' | 'reader';
-export type WorkflowEventType = 'inquiry_received' | 'quote_sent' | 'quote_accepted' | 'payment_received' | 'questionnaire_submitted' | 'shoot_status_changed' | 'shoot_rescheduled' | 'gallery_published' | 'message_received' | 'studio_replied' | 'task_completed' | 'case_closed';
+export type WorkflowEventType = 'inquiry_received' | 'quote_sent' | 'quote_accepted' | 'payment_received' | 'questionnaire_submitted' | 'shoot_status_changed' | 'shoot_rescheduled' | 'gallery_published' | 'message_received' | 'studio_replied' | 'task_completed' | 'case_closed' | 'case_settled';
 }
 namespace Gallery {
 namespace Data {

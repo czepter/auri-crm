@@ -17,10 +17,17 @@ enum WorkflowEventType: string
     case StudioReplied = 'studio_replied';
     case TaskCompleted = 'task_completed';
     case CaseClosed = 'case_closed';
+    /** A note „Sache geklärt“: the matter was settled by phone or in person, and counts as the customer's reply. */
+    case CaseSettled = 'case_settled';
 
     /** The name a wait node gives this event. */
     public function waitEvent(): string
     {
-        return $this === self::MessageReceived ? 'customer_replied' : $this->value;
+        return $this->isReply() ? 'customer_replied' : $this->value;
+    }
+
+    public function isReply(): bool
+    {
+        return $this === self::MessageReceived || $this === self::CaseSettled;
     }
 }

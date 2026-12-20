@@ -4,10 +4,13 @@ namespace App\Crm\Http\Controllers;
 
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\InternalNote;
+use App\Enums\WorkflowEventType;
 use App\Http\Controllers\Controller;
+use App\Models\WorkflowEvent;
 use App\Support\LiveUpdate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Studio-only, and only ever registered in routes/admin.php. Nothing here may
@@ -22,10 +25,18 @@ class InternalNoteController extends Controller
     {
         $this->authorize('manageNotes', $case);
 
-        $case->notes()->create([
-            'author_id' => auth('staff')->id(),
-            ...$this->validated($request),
-        ]);
+        $settled = $request->boolean('settled');
+
+        DB::transaction(function () use ($request, $case, $settled) {
+            $note = $case->notes()->create([
+                'author_id' => auth('staff')->id(),
+                ...$this->validated($request),
+            ]);
+
+            if ($settled) {
+                WorkflowEvent::record(WorkflowEventType::CaseSettled, $case->id, ['note' => $note->public_id]);
+            }
+        });
 
         LiveUpdate::publish();
 
