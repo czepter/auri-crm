@@ -121,6 +121,7 @@ class ContactController extends Controller
     private function rows(): Collection
     {
         return Contact::query()
+            ->whereNull('dsgvo_erased_at')
             ->with('cases.primaryShoot')
             ->orderBy('name')
             ->get()

@@ -33,6 +33,7 @@ const voucherRows = computed(() => {
         { label: t("project.voucherValue"), value: v.value },
         ...(v.buyer ? [{ label: t("project.voucherBuyer"), value: v.buyer }] : []),
         ...(v.recipient ? [{ label: t("project.voucherRecipient"), value: v.recipient }] : []),
+        { label: t("project.voucherIssued"), value: shortDate(v.issuedOn) },
         { label: t("project.voucherExpires"), value: shortDate(v.expiresOn) },
         ...(v.redeemedAt ? [{ label: t("project.voucherRedeemed"), value: shortDate(v.redeemedAt) }] : []),
     ]
@@ -153,15 +154,32 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
     </RailSection>
 
     <RailSection v-if="header.voucher || header.canManageMessages" :title="$t('project.voucher')">
-        <form v-if="editing" class="flex flex-col gap-2" @submit.prevent="saveVoucher">
-            <Input v-model="voucher.code" :aria-label="$t('project.voucherCode')" :placeholder="$t('project.voucherCode')" required />
-            <Input v-model="voucher.euros" type="number" min="1" step="1" :aria-label="$t('project.voucherEuros')" :placeholder="$t('project.voucherEuros')" required />
-            <Input v-model="voucher.recipient_name" :aria-label="$t('project.voucherRecipient')" :placeholder="$t('project.voucherRecipient')" required />
-            <Input v-model="voucher.recipient_email" type="email" :aria-label="$t('project.voucherEmail')" :placeholder="$t('project.voucherEmail')" required />
-            <label for="voucher-issued" class="text-small">{{ $t('project.voucherIssued') }}</label>
-            <DatePicker id="voucher-issued" v-model="voucher.issued_on" />
-            <label for="voucher-expires" class="text-small">{{ $t('project.voucherExpires') }}</label>
-            <DatePicker id="voucher-expires" v-model="voucher.expires_on" />
+        <form v-if="editing" class="flex flex-col gap-4" @submit.prevent="saveVoucher">
+            <div class="flex flex-col gap-2">
+                <label for="voucher-code" class="text-small">{{ $t('project.voucherCode') }}</label>
+                <Input id="voucher-code" v-model="voucher.code" required />
+            </div>
+            <div class="flex flex-col gap-2">
+                <label for="voucher-euros" class="text-small">{{ $t('project.voucherEuros') }}</label>
+                <Input id="voucher-euros" v-model="voucher.euros" type="number" min="1" step="1" required />
+            </div>
+            <div class="flex flex-col gap-2">
+                <label for="voucher-recipient" class="text-small">{{ $t('project.voucherRecipientName') }}</label>
+                <Input id="voucher-recipient" v-model="voucher.recipient_name" required />
+            </div>
+            <div class="flex flex-col gap-2">
+                <label for="voucher-email" class="text-small">{{ $t('project.voucherEmail') }}</label>
+                <Input id="voucher-email" v-model="voucher.recipient_email" type="email" aria-describedby="voucher-recipient-hint" required />
+                <p id="voucher-recipient-hint" class="m-0 text-small text-ink-2">{{ $t('project.voucherRecipientHint') }}</p>
+            </div>
+            <div class="flex flex-col gap-2">
+                <label for="voucher-issued" class="text-small">{{ $t('project.voucherIssued') }}</label>
+                <DatePicker id="voucher-issued" v-model="voucher.issued_on" />
+            </div>
+            <div class="flex flex-col gap-2">
+                <label for="voucher-expires" class="text-small">{{ $t('project.voucherExpires') }}</label>
+                <DatePicker id="voucher-expires" v-model="voucher.expires_on" />
+            </div>
             <p v-for="error in voucher.errors" :key="error" class="m-0 text-small text-destructive">{{ error }}</p>
             <div class="flex gap-2">
                 <Button type="submit" variant="secondary" :disabled="!voucher.issued_on || !voucher.expires_on || voucher.processing">{{ header.voucher ? $t('common.save') : $t('project.voucherIssue') }}</Button>
