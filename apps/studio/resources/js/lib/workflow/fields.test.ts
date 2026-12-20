@@ -16,8 +16,8 @@ describe('fieldsOf', () => {
   })
 
   it('shows the subject for mail only and leaves the channel to its toggle', () => {
-    expect(names('message', { channel: 'mail' })).toEqual(['subject', 'body', 'stop_on_reply'])
-    expect(names('message', { channel: 'whatsapp' })).toEqual(['body', 'stop_on_reply'])
+    expect(names('message', { channel: 'mail' })).toEqual(['subject', 'body', 'stop_on_reply', 'ai'])
+    expect(names('message', { channel: 'whatsapp' })).toEqual(['body', 'stop_on_reply', 'ai'])
     expect(fieldsOf('message', { channel: 'mail' }).at(-1)).toMatchObject({ type: 'switch' })
   })
 

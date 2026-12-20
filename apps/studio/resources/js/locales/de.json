@@ -2910,7 +2910,8 @@
       "message": {
         "subject": "Betreff",
         "body": "Text",
-        "stop_on_reply": "Stoppt bei Antwort"
+        "stop_on_reply": "Stoppt bei Antwort",
+        "ai": "Mit KI verbessern"
       },
       "manual_send": {
         "channel": "Kanal",
