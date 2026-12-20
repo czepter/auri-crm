@@ -287,7 +287,7 @@
     "quoteAdd": "Angebot anlegen",
     "invoiceAdd": "Rechnung stellen",
     "overview": "Übersicht",
-    "workflowLog": "Verlauf",
+    "workflowLog": "Workflow-Verlauf",
     "lead": "Anfrage",
     "more": "Weitere Aktionen",
     "track": "Projektfortschritt",
@@ -888,8 +888,7 @@
     "nextStep": "Nächster geplanter Schritt: {workflow} für {case} am {date}",
     "viewWorkflows": "Workflows ansehen",
     "offTitle": "Noch keine Workflows an",
-    "offText": "Entwürfe entstehen erst, wenn du eine Vorlage einschaltest.",
-    "viewTemplates": "Vorlagen ansehen"
+    "offText": "Entwürfe entstehen erst, wenn du einen Workflow einschaltest."
   },
   "workflowLog": {
     "all": "Alles",
@@ -922,7 +921,7 @@
     "waitsForEvent": "wartet auf Ereignis",
     "newTitle": "Noch nichts passiert",
     "nextStep": "Nächster geplanter Schritt: {workflow}, {date}",
-    "offTitle": "Keine Automationen aktiv",
+    "offTitle": "Keine Workflows an",
     "offText": "Für dieses Studio sind alle Workflows aus.",
     "pausedTitle": "Alle Workflows pausiert.",
     "pausedText": "Fällige Schritte stehen solange als übersprungen."

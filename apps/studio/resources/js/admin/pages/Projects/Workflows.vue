@@ -64,14 +64,14 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
                   <span class="text-small text-ink-2">
                     {{ [kind(entry), entry.reason, entry.version && $t('workflowLog.version', { version: entry.version })].filter(Boolean).join(' · ') }}
                   </span>
-                  <Link v-if="entry.draftId" class="ml-2 text-small" :href="`/posteingang/entwuerfe?entwurf=${entry.draftId}`">{{ $t('workflowLog.review') }}</Link>
+                  <Link v-if="entry.draftId" class="ml-2 text-small text-ring no-underline hover:underline" :href="`/posteingang/entwuerfe?entwurf=${entry.draftId}`">{{ $t('workflowLog.review') }}</Link>
                 </div>
                 <Chip v-if="tag(entry)">{{ tag(entry) }}</Chip>
               </li>
             </ul>
 
             <Empty v-if="!shown.length" :text="$t(`workflowLog.none.${filter}`)">
-              <Link href="#" @click.prevent="filter = ''">{{ $t('workflowLog.clearFilter') }}</Link>
+              <Link class="text-ring no-underline hover:underline" href="#" @click.prevent="filter = ''">{{ $t('workflowLog.clearFilter') }}</Link>
             </Empty>
           </template>
 
@@ -83,7 +83,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
 
           <Empty v-else :text="$t('workflowLog.offTitle')">
             <p class="m-0 w-full text-body text-ink-2">{{ $t('workflowLog.offText') }}</p>
-            <Link href="/einstellungen/automationen">{{ $t('drafts.viewWorkflows') }}</Link>
+            <Link class="text-ring no-underline hover:underline" href="/einstellungen/automationen">{{ $t('drafts.viewWorkflows') }}</Link>
           </Empty>
         </section>
 
