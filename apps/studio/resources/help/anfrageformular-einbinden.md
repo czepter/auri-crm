@@ -79,5 +79,5 @@ faehigkeit: manage_settings
 
 - Endpunkt `%api_url%/api/anfragen` antwortet mit `202`, ohne Einwilligung mit `422`.
 - `website` und `elapsed` bleiben im Formular: Bot-Schutz.
-- Den Widerspruchshinweis unter dem Formular holt das Formular selbst ab. Wortlaut und Einwilligung stehen unter Einstellungen › Automationen › Pflege-Mails.
+- Den Widerspruchshinweis unter dem Formular holt das Formular selbst ab. Wortlaut und Einwilligung stehen unter Workflows › Pflege-Mails.
 - Pro Adresse eine Anfrage je 15 Minuten, pro IP fünf.

@@ -25,7 +25,7 @@ const changes = computed(() =>
   })),
 )
 
-const apply = () => router.post(`/einstellungen/workflows/${props.workflowId}/zuruecksetzen`, {}, { onSuccess: () => router.visit(`/einstellungen/workflows/${props.workflowId}`) })
+const apply = () => router.post(`/workflows/${props.workflowId}/zuruecksetzen`, {}, { onSuccess: () => router.visit(`/workflows/${props.workflowId}`) })
 </script>
 
 <template>

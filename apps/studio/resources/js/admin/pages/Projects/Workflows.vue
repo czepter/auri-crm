@@ -92,7 +92,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
 
           <Empty v-else :text="$t('workflowLog.offTitle')">
             <p class="m-0 w-full text-body text-ink-2">{{ $t('workflowLog.offText') }}</p>
-            <Link class="text-ring no-underline hover:underline" href="/einstellungen/automationen">{{ $t('drafts.viewWorkflows') }}</Link>
+            <Link class="text-ring no-underline hover:underline" href="/workflows">{{ $t('drafts.viewWorkflows') }}</Link>
           </Empty>
         </section>
 

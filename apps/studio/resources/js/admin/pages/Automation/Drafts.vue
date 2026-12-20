@@ -192,12 +192,12 @@ const at = (iso: string) => studioTime(iso, page.props.studioTimezone, false)
           <p v-if="nextStep" class="m-0 w-full text-body text-ink-2">
             {{ $t('drafts.nextStep', { workflow: nextStep.workflow, case: nextStep.caseName, date: at(nextStep.at) }) }}
           </p>
-          <Link class="text-ring no-underline hover:underline" href="/einstellungen/automationen">{{ $t('drafts.viewWorkflows') }}</Link>
+          <Link class="text-ring no-underline hover:underline" href="/workflows">{{ $t('drafts.viewWorkflows') }}</Link>
         </Empty>
 
         <Empty v-else :text="$t('drafts.offTitle')">
           <p class="m-0 w-full text-body text-ink-2">{{ $t('drafts.offText') }}</p>
-          <Button :as="Link" href="/einstellungen/automationen">{{ $t('drafts.viewWorkflows') }}</Button>
+          <Button :as="Link" href="/workflows">{{ $t('drafts.viewWorkflows') }}</Button>
         </Empty>
       </main>
     </Page>

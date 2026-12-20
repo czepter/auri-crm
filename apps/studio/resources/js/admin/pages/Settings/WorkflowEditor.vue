@@ -222,7 +222,7 @@ const deleteOpen = computed({
 })
 const removedCount = computed(() => (pendingDelete.value ? subtreeSize(graph.value, pendingDelete.value.id) - 1 : 0))
 
-const leave = () => router.visit('/einstellungen/automationen')
+const leave = () => router.visit('/workflows')
 const close = () => (dirty.value ? (confirmClose.value = true) : leave())
 
 function refuse() {
@@ -245,7 +245,7 @@ function activate() {
 function publish() {
   const post = () =>
     router.post(
-      `/einstellungen/workflows/${props.workflow.id}/veroeffentlichen`,
+      `/workflows/${props.workflow.id}/veroeffentlichen`,
       { mode: publishMode.value },
       { preserveScroll: true, preserveState: 'errors', onError: (bag) => toast.error(Object.values(bag)[0] ?? t('workflowEditor.run.failed')) },
     )
@@ -253,19 +253,19 @@ function publish() {
   else post()
 }
 
-const setMode = (mode: string) => router.patch(`/einstellungen/workflows/${props.workflow.id}`, { mode }, { preserveScroll: true, preserveState: true })
+const setMode = (mode: string) => router.patch(`/workflows/${props.workflow.id}`, { mode }, { preserveScroll: true, preserveState: true })
 
-const duplicate = () => router.post(`/einstellungen/workflows/${props.workflow.id}/duplizieren`, { to_editor: true })
-const resetToStandard = () => router.post(`/einstellungen/workflows/${props.workflow.id}/zuruecksetzen`, {}, { preserveState: false })
+const duplicate = () => router.post(`/workflows/${props.workflow.id}/duplizieren`, { to_editor: true })
+const resetToStandard = () => router.post(`/workflows/${props.workflow.id}/zuruecksetzen`, {}, { preserveState: false })
 
-const discardDraft = () => router.delete(`/einstellungen/workflows/${props.workflow.id}/entwurf`, { preserveScroll: true, preserveState: false })
+const discardDraft = () => router.delete(`/workflows/${props.workflow.id}/entwurf`, { preserveScroll: true, preserveState: false })
 
 async function runTest(testCase = testResult.value?.case.id) {
   if (errors.value.length) return refuse()
   testing.value = true
   try {
     const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? ''
-    const response = await fetch(`/einstellungen/workflows/${props.workflow.id}/testlauf`, {
+    const response = await fetch(`/workflows/${props.workflow.id}/testlauf`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token, Accept: 'application/json' },
       body: JSON.stringify({ graph: graph.value, case: testCase }),
@@ -293,7 +293,7 @@ function save(done?: () => void) {
   const sent = JSON.stringify(graph.value)
   saving.value = true
   router.put(
-    `/einstellungen/workflows/${props.workflow.id}/entwurf`,
+    `/workflows/${props.workflow.id}/entwurf`,
     { graph: graph.value as unknown as Record<string, never>, expected_revision: props.workflow.revision },
     {
       preserveScroll: true,
