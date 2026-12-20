@@ -173,6 +173,8 @@ const PUBLIC_ROUTES = [
         'fragebogen/{token}', 'fragebogen/{token}/datei', 'fragebogen/{token}/datei/{file}',
         // The crew's day page: the URL signature is the whole credential.
         'tagesplan/{assignment}',
+        // AURIC-204: one picture in a workflow mail, opened from an inbox; the URL signature is the whole credential.
+        'mail-bild/{galleryVersion}/{key}',
         // P-05 (#224): the e-mail-change confirmation. Whoever follows it is
         // reading the new inbox, which is not necessarily the browser
         // holding the session — same reason zugang/{token} above carries no
