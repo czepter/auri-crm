@@ -1,7 +1,7 @@
 {
   "key": "anfrage",
   "name": "Anfrage",
-  "version": 4,
+  "version": 5,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -35,8 +35,18 @@
         "type": "calendar",
         "params": {},
         "free": "eingang",
-        "booked": "konflikt",
+        "booked": "termin_klaeren_belegt",
         "short_notice": "eingang_kurz"
+      },
+      {
+        "id": "termin_klaeren_belegt",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Termin klären",
+          "due_in_days": 0
+        },
+        "next": "konflikt"
       },
       {
         "id": "eingang",

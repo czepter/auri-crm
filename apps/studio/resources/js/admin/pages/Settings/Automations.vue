@@ -108,7 +108,7 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
           </div>
         </section>
 
-        <section v-if="canManageWorkflows" class="mb-8">
+        <section v-if="canManageWorkflows" id="kalenderpruefung" class="mb-8">
           <h2 class="m-0 mb-2 text-small font-semibold text-foreground">{{ $t('automations.calendarCheck') }}</h2>
           <form class="flex items-end gap-4 surface-card p-4" @submit.prevent="saveShortNotice">
             <div class="flex flex-col gap-2">
