@@ -55,6 +55,16 @@ it('forgets a deleted inquiry for everyone who opened it', function () {
     expect(RecentView::query()->count())->toBe(0);
 });
 
+it('drops rows for records deleted before deletes cleaned up after themselves', function () {
+    $kept = ClientCase::factory()->create();
+    $this->get("/auftraege/{$kept->public_id}")->assertOk();
+    RecentView::query()->create(['user_id' => $this->staff->id, 'kind' => 'anfrage', 'subject_id' => 'gone', 'title' => 'TEST', 'viewed_at' => now()]);
+
+    (require database_path('migrations/2026_12_20_170000_forget_deleted_recent_views.php'))->up();
+
+    expect(collect(recent())->pluck('href')->all())->toBe(["/auftraege/{$kept->public_id}"]);
+});
+
 it('keeps twenty, and drops the oldest rather than growing', function () {
     // Named by hand: two factory-random names can collide, and the assertion
     // below is about which row fell out, not about how many share a name.
