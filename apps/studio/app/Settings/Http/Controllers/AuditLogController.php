@@ -70,7 +70,7 @@ class AuditLogController extends Controller
             'entries' => LiveUpdate::live($logs->map(fn (AuditLog $log) => [
                 'id' => $log->public_id,
                 'at' => $log->created_at->toIso8601String(),
-                'actor' => $log->actor?->name,
+                'actor' => self::actor($log),
                 'event' => $log->event,
                 'label' => self::label($log->event),
                 'detail' => $log->event === 'studio_settings.updated' ? self::settingsDetail($log->context ?? []) : [],
@@ -103,6 +103,16 @@ class AuditLogController extends Controller
                 ->map(fn (User $user) => ['value' => $user->public_id, 'label' => $user->name])
                 ->all()),
         ]);
+    }
+
+    /** AURIC-167: a change an agent made through the api surface says so. */
+    private static function actor(AuditLog $log): ?string
+    {
+        if (($log->context['via'] ?? null) !== 'agent') {
+            return $log->actor?->name;
+        }
+
+        return $log->actor === null ? 'Agent' : "{$log->actor->name} (Agent)";
     }
 
     /** A row written before its event was named here still shows something. */
