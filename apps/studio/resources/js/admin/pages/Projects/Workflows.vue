@@ -47,7 +47,8 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
 <template>
   <AdminLayout active="projekte">
     <ProjectShell :header="header" active="workflows">
-      <div class="grid grid-cols-[minmax(0,1fr)_320px] gap-8 max-[960px]:grid-cols-1">
+      <div class="@container">
+      <div class="grid items-start gap-8" :class="{ '@[900px]:grid-cols-[minmax(0,1fr)_320px]': planned.length }">
         <section class="min-w-0">
           <div v-if="paused" class="mb-4 rounded-[7px] bg-due-bg py-2 pr-2 pl-3 text-small text-due">
             <b class="font-semibold">{{ $t('workflowLog.pausedTitle') }}</b> {{ $t('workflowLog.pausedText') }}
@@ -71,7 +72,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
             </ul>
 
             <Empty v-if="!shown.length" :text="$t(`workflowLog.none.${filter}`)">
-              <Link class="text-ring no-underline hover:underline" href="#" @click.prevent="filter = ''">{{ $t('workflowLog.clearFilter') }}</Link>
+              <button type="button" class="cursor-pointer border-0 bg-transparent p-0 text-body text-ring hover:underline" @click="filter = ''">{{ $t('workflowLog.clearFilter') }}</button>
             </Empty>
           </template>
 
@@ -92,6 +93,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
             <RailItem v-for="(step, index) in planned" :key="index" :title="step.workflow" :meta="when(step)" />
           </RailSection>
         </aside>
+      </div>
       </div>
     </ProjectShell>
   </AdminLayout>
