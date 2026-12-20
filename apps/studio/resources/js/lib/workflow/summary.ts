@@ -1,5 +1,5 @@
 import type { EdgeName, WorkflowGraph, WorkflowNode } from './graph'
-import { edgesOf, kindOf, nodeById, parentOf } from './edit'
+import { edgesOf, kindOf, nodeById, parentsOf } from './edit'
 import type { Condition } from './registry'
 
 export type Translate = (key: string, named?: Record<string, unknown>, plural?: number) => string
@@ -102,7 +102,8 @@ export function stepPath(t: Translate, graph: WorkflowGraph, id: string): string
   if (!node) return []
   const path = [blockTitle(t, node)]
   const seen = new Set([id])
-  for (let up = parentOf(graph, id); up && !seen.has(up.node.id); up = parentOf(graph, up.node.id)) {
+  // Since branches can meet again (#868) a step may have several parents; the path follows the first.
+  for (let up = parentsOf(graph, id)[0]; up && !seen.has(up.node.id); up = parentsOf(graph, up.node.id)[0]) {
     seen.add(up.node.id)
     if (edgesOf(up.node).length > 1) path.unshift(t(EDGE_LABELS[up.edge]))
   }
