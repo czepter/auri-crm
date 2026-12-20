@@ -24,6 +24,7 @@ use App\Crm\Support\CaseMergeData;
 use App\Crm\Support\StudioAudience;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MergeFieldResolver;
+use App\Enums\SchedulingEngine;
 use App\Gallery\Models\Gallery;
 use App\Models\StudioSettings;
 use App\Models\User;
@@ -37,6 +38,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -80,21 +82,30 @@ class FireAutomationRule
 
         $key = AutomationRun::idempotencyKey($rule, $anchor, $triggerDate);
 
-        if (AutomationRun::query()->where('idempotency_key', $key)->exists()) {
+        try {
+            // The cutover holds this row FOR UPDATE: a claim committed before it is seen by it, one after it sees `engine`.
+            $run = DB::transaction(function () use ($rule, $anchor, $key) {
+                $engine = StudioSettings::query()->whereKey(StudioSettings::current()->getKey())->sharedLock()->value('scheduling_engine');
+
+                if ($engine === SchedulingEngine::Engine || AutomationRun::query()->where('idempotency_key', $key)->exists()) {
+                    return null;
+                }
+
+                return AutomationRun::create([
+                    'automation_rule_id' => $rule->getKey(),
+                    'anchorable_type' => $anchor->getMorphClass(),
+                    'anchorable_id' => $anchor->getKey(),
+                    'idempotency_key' => $key,
+                    'fired_at' => now('UTC'),
+                    'status' => AutomationRunStatus::Pending,
+                ]);
+            });
+        } catch (UniqueConstraintViolationException) {
+            // Lost the race: another caller claimed this trigger first.
             return null;
         }
 
-        try {
-            $run = AutomationRun::create([
-                'automation_rule_id' => $rule->getKey(),
-                'anchorable_type' => $anchor->getMorphClass(),
-                'anchorable_id' => $anchor->getKey(),
-                'idempotency_key' => $key,
-                'fired_at' => now('UTC'),
-                'status' => AutomationRunStatus::Pending,
-            ]);
-        } catch (UniqueConstraintViolationException) {
-            // Lost the race: another caller claimed this trigger first.
+        if ($run === null) {
             return null;
         }
 

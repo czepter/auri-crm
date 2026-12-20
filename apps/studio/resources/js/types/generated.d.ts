@@ -43,8 +43,9 @@ export type AutomationOffsetDirection = 'before' | 'after';
 export type AutomationRecipient = 'client' | 'crew' | 'studio';
 export type AutomationRunStatus = 'pending' | 'sent' | 'failed' | 'skipped' | 'awaiting_approval';
 export type AutomationTriggerType = 'event' | 'date_offset';
+export type LegacyRuleOutcome = 'covered' | 'replaced' | 'own' | 'inactive' | 'discarded' | 'review';
 export type WorkflowMode = 'off' | 'draft' | 'automatic' | 'paused';
-export type WorkflowReason = 'mode_off' | 'mode_paused' | 'studio_paused' | 'missing_facts' | 'auto_send_locked' | 'no_recipient' | 'no_consent' | 'unsubscribed' | 'case_closed' | 'customer_replied' | 'case_settled' | 'condition_unknown' | 'wait_unsupported' | 'anchor_missing' | 'action_unavailable' | 'node_missing' | 'interrupted' | 'step_failed' | 'too_many_failures' | 'late' | 'rescheduled' | 'discarded' | 'no_wish_date' | 'care_mail_quota';
+export type WorkflowReason = 'mode_off' | 'mode_paused' | 'studio_paused' | 'missing_facts' | 'auto_send_locked' | 'no_recipient' | 'no_consent' | 'unsubscribed' | 'case_closed' | 'customer_replied' | 'case_settled' | 'condition_unknown' | 'wait_unsupported' | 'anchor_missing' | 'action_unavailable' | 'node_missing' | 'interrupted' | 'step_failed' | 'too_many_failures' | 'late' | 'rescheduled' | 'discarded' | 'no_wish_date' | 'care_mail_quota' | 'rollback' | 'legacy_sent';
 export type WorkflowRunStatus = 'running' | 'waiting' | 'done' | 'stopped' | 'failed';
 export type WorkflowStepResult = 'sent' | 'draft' | 'skipped' | 'stopped' | 'failed' | 'rescheduled' | 'checked';
 export type WorkflowVersionStatus = 'draft' | 'published' | 'archived';
@@ -687,6 +688,7 @@ namespace Enums {
 export type AbsenceCategory = 'unavailable' | 'holiday' | 'other';
 export type Capability = 'manage_leads' | 'manage_contacts' | 'view_all_cases' | 'book_project' | 'manage_shoots' | 'manage_crew' | 'manage_tasks' | 'manage_notes' | 'manage_messages' | 'manage_staff' | 'manage_packages' | 'manage_portal_access' | 'manage_quotes' | 'manage_contracts' | 'manage_settings' | 'manage_form_templates' | 'manage_dsgvo';
 export type ContractMode = 'always' | 'on_demand' | 'off';
+export type SchedulingEngine = 'legacy' | 'shadow' | 'engine';
 export type StaffRole = 'admin' | 'manager' | 'contributor' | 'reader';
 export type WorkflowEventType = 'inquiry_received' | 'quote_sent' | 'quote_accepted' | 'installment_created' | 'payment_received' | 'questionnaire_submitted' | 'shoot_scheduled' | 'shoot_status_changed' | 'shoot_completed' | 'shoot_rescheduled' | 'gallery_published' | 'album_ordered' | 'message_received' | 'studio_replied' | 'task_completed' | 'case_closed' | 'case_settled';
 }
