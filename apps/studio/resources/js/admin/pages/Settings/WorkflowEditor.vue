@@ -341,7 +341,9 @@ const MODES = ['off', 'draft', 'automatic', 'paused'] as const
         </SelectContent>
       </Select>
       <Chip v-if="!locked && (workflow.draftVersion !== null || dirty)" tone="info">{{ $t('workflowEditor.draftChip', { n: nextVersion }) }}</Chip>
-      <Chip v-if="errors.length" tone="danger">{{ $t('workflowEditor.errors', { n: errors.length }) }}</Chip>
+      <button v-if="errors.length" type="button" class="rounded-[var(--r-sm)]" :title="errors.map((e) => readable(e).message).join('\n')" @click="refuse">
+        <Chip tone="danger">{{ $t('workflowEditor.errors', { n: errors.length }) }}</Chip>
+      </button>
       <div class="ml-auto flex items-center gap-4">
         <template v-if="desktop">
           <Button variant="ghost" type="button" :disabled="!sampleCase || testing" @click="runTest()">{{ $t('workflowEditor.testRun') }}</Button>
