@@ -3138,6 +3138,7 @@
     },
     "calendarSummary": "Wunschtermin frei, belegt oder kurzfristig",
     "calendarThreshold": "Kurzfristig = unter {days} Tagen",
+    "calendarThresholdChange": "Ändern",
     "calendarEdges": {
       "free": "Frei",
       "booked": "Belegt",
