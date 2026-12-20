@@ -11,6 +11,7 @@ use App\Automation\Enums\AutomationOffsetDirection;
 use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\AutomationTriggerType;
+use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\AutomationRule;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Notifications\AutomationReminder;
@@ -57,7 +58,23 @@ class AutomationRuleController extends Controller
     public function index(WorkflowTemplates $workflowTemplates): Response
     {
         $this->authorizeSettings();
-        $templates = array_column($workflowTemplates->all(), 'version', 'key');
+        $all = $workflowTemplates->all();
+        $templates = array_column($all, 'version', 'key');
+        $update = function (WorkflowDefinition $workflow) use ($all, $workflowTemplates) {
+            $template = collect($all)->firstWhere('key', $workflow->source_template_key);
+            if ($template === null || $workflow->source_template_version >= $template['version']) {
+                return null;
+            }
+            $versions = $workflow->versions()->orderByDesc('version')->get();
+            $draft = $versions->firstWhere('status', WorkflowVersionStatus::Draft);
+
+            return [
+                'current' => ($draft ?? $versions->firstWhere('status', WorkflowVersionStatus::Published))?->graph,
+                'standard' => $workflowTemplates->graph($template),
+                'draftVersion' => $draft?->version,
+                'nextVersion' => $draft?->version ?? ($versions->first()?->version ?? 0) + 1,
+            ];
+        };
 
         return Inertia::render('Settings/Automations', [
             'rules' => LiveUpdate::live(AutomationRuleData::collect(
@@ -74,7 +91,7 @@ class AutomationRuleController extends Controller
                     'name' => $workflow->name,
                     'mode' => $workflow->mode->value,
                     'resettable' => $workflow->source_template_key !== null,
-                    'templateUpdated' => $workflow->source_template_version < ($templates[$workflow->source_template_key] ?? 0),
+                    'update' => $update($workflow),
                 ])
                 ->all(),
             'workflowsPaused' => StudioSettings::current()->workflows_paused,

@@ -1343,6 +1343,16 @@
     "duplicate": "Duplizieren",
     "reset": "Auf Standard zurücksetzen",
     "templateUpdated": "Standard wurde aktualisiert",
+    "whatsNew": "Was ist neu in {name}?",
+    "changes": {
+      "added": "Neu",
+      "changed": "Geändert",
+      "removed": "Entfällt"
+    },
+    "noChanges": "Ablauf unverändert",
+    "becomesDraft": "Wird Entwurf Version {n}.",
+    "replacesDraft": "Ersetzt Entwurf Version {n}.",
+    "applyStandard": "Neuen Standard übernehmen",
     "modes": {
       "off": "Aus",
       "draft": "Entwurf",
