@@ -291,6 +291,21 @@ it('locks the key of a run that already drafted when the cutover is rolled back'
         ->and(AutomationRun::where('anchorable_id', $shoot->id)->where('status', AutomationRunStatus::AwaitingApproval)->count())->toBe(0);
 });
 
+it('keeps every workflow mode and gives an own workflow the mode its rule showed', function () {
+    app(MigrateAutomationRules::class)(true);
+    WorkflowDefinition::where('key', 'vorbereitung')->update(['mode' => WorkflowMode::Paused]);
+    WorkflowDefinition::where('key', 'anfrage')->update(['mode' => WorkflowMode::Automatic]);
+    $own = fn (string $key) => WorkflowDefinition::where('key', 'regel-'.AutomationRule::where('key', $key)->value('public_id'));
+    $standard = WorkflowDefinition::where('key', 'not like', 'regel-%')->pluck('mode', 'key');
+
+    app(CutOverToWorkflows::class)();
+
+    expect(WorkflowDefinition::where('key', 'not like', 'regel-%')->pluck('mode', 'key'))->toEqual($standard)
+        ->and($own('quote-no-reply')->value('mode'))->toBe(WorkflowMode::Draft)
+        ->and($own('archive-reminder')->value('mode'))->toBe(WorkflowMode::Automatic)
+        ->and($own('crew-briefing-day-before')->value('mode'))->toBe(WorkflowMode::Off);
+});
+
 it('refuses a cutover while a rule is unmigrated or changed since', function () {
     app(MigrateAutomationRules::class)(true);
     AutomationRule::where('key', 'quote-no-reply')->update(['offset_days' => 9]);

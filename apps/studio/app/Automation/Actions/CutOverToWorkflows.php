@@ -2,6 +2,7 @@
 
 namespace App\Automation\Actions;
 
+use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Enums\LegacyRuleOutcome;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Models\AutomationRule;
@@ -111,9 +112,11 @@ class CutOverToWorkflows
 
             $settings->forceFill(['scheduling_engine' => SchedulingEngine::Engine, 'scheduling_cutover_at' => now()])->save();
 
-            WorkflowDefinition::query()
-                ->whereIn('id', LegacyRuleMigration::query()->where('outcome', LegacyRuleOutcome::Own)->select('workflow_definition_id'))
-                ->update(['mode' => WorkflowMode::Draft]);
+            // An own workflow takes the mode its rule showed: client mails waited as drafts, studio steps ran.
+            LegacyRuleMigration::query()->where('outcome', LegacyRuleOutcome::Own)->with('rule')->get()
+                ->each(fn (LegacyRuleMigration $mapping) => WorkflowDefinition::query()->whereKey($mapping->workflow_definition_id)->update([
+                    'mode' => $mapping->rule->recipient_type === AutomationRecipient::Client ? WorkflowMode::Draft : WorkflowMode::Automatic,
+                ]));
 
             $report = ($this->takeOver)();
             $sum = fn (string $bucket) => array_sum(array_column($report, $bucket));
