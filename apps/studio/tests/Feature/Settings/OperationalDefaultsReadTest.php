@@ -15,14 +15,15 @@ uses(RefreshDatabase::class);
 
 beforeEach(fn () => Cache::store('redis')->flush());
 
-it('seeds a null timezone and every day as a working day', function () {
+it('seeds Europe/Berlin and every day as a working day', function () {
     $row = StudioSettings::query()->sole();
 
-    expect($row->timezone)->toBeNull()
+    expect($row->timezone)->toBe('Europe/Berlin')
         ->and($row->working_days)->toBe([1, 2, 3, 4, 5, 6, 7]);
 });
 
 it('falls back to config(app.timezone) while the tenant timezone is unset', function () {
+    StudioSettings::query()->update(['timezone' => null]);
 
     expect(StudioSettings::current()->localTimezone())->toBe(config('app.timezone'));
 });

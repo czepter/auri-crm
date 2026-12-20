@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Link } from '@inertiajs/vue3'
+import { Link, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import ProjectShell from '@/admin/components/crm/ProjectShell.vue'
@@ -9,6 +9,7 @@ import Chip from '@/ui/page/Chip.vue'
 import RailItem from '@/ui/page/RailItem.vue'
 import RailSection from '@/ui/page/RailSection.vue'
 import { ChoiceGroup } from '@/ui/choice-group'
+import { studioTime } from '@/admin/lib/dates'
 
 type Entry = {
   id: string
@@ -40,7 +41,8 @@ const shown = computed(() => props.entries.filter((entry) => !filter.value || en
 const kind = (entry: Entry) => (entry.kind && te(`workflowLog.kind.${entry.kind}`) ? t(`workflowLog.kind.${entry.kind}`) : entry.kind)
 const tag = (entry: Entry) => (entry.channel && te(`drafts.channel.${entry.channel}`) ? t(`drafts.channel.${entry.channel}`) : kind(entry))
 
-const at = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const page = usePage()
+const at = (iso: string) => studioTime(iso, page.props.studioTimezone)
 const when = (step: { at: string | null; event: string | null }) => (step.at ? at(step.at) : t('workflowLog.waitsForEvent'))
 </script>
 

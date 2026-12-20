@@ -21,6 +21,7 @@ use App\Models\StudioSettings;
 use App\Models\WorkflowEvent;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 
@@ -112,6 +113,17 @@ it('waits for a date relative to the case, across the clock change', function ()
     $after = waitingRun(['kind' => 'relative_date', 'amount' => 1, 'unit' => 'weeks', 'direction' => 'after', 'anchor' => 'shoot_date'], case: $case);
 
     expect($after->wake_at->toDateTimeString())->toBe('2027-04-09 22:00:00');
+});
+
+it('keeps a waiting run on its wall-clock time when the studio changes its zone', function () {
+    $this->travelTo('2027-03-01 10:00:00');
+    $case = ClientCase::factory()->create();
+    Shoot::factory()->for($case, 'case')->primary()->create(['date' => '2027-04-03']);
+    $run = waitingRun(['kind' => 'relative_date', 'amount' => 7, 'unit' => 'days', 'direction' => 'before', 'anchor' => 'shoot_date', 'time' => '09:00'], case: $case);
+
+    app(UpdateStudioSetting::class)('timezone', 'Europe/London');
+
+    expect($run->refresh()->wake_at->toDateTimeString())->toBe('2027-03-27 09:00:00');
 });
 
 it('stops with "Datum fehlt" when the case has no such date', function () {

@@ -18,7 +18,7 @@ it('hands the timezone to the settings screen', function () {
         ->assertOk()
         ->viewData('page')['props'];
 
-    expect($props['settings'])->toHaveKey('timezone', config('app.timezone'));
+    expect($props['settings'])->toHaveKey('timezone', 'Europe/Berlin');
 });
 
 it('updates timezone and the register, redirects, and audits the owner', function () {

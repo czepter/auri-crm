@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayMonth, dayWithWeekday, daysUntil, isoDate, longDate, monthDate, monthLabel, relativeDate, shiftDate, shortDate, weekFrom } from './dates'
+import { dayMonth, dayWithWeekday, daysUntil, isoDate, longDate, monthDate, monthLabel, relativeDate, shiftDate, shortDate, studioTime, weekFrom } from './dates'
 
 describe('shiftDate', () => {
   it('adds weeks as days', () => {
@@ -95,5 +95,13 @@ describe('display formats', () => {
   it('names the weekday and the month', () => {
     expect(longDate('2026-06-14')).toBe('Sonntag, 14. Juni 2026')
     expect(monthLabel(new Date(2026, 5, 1), true)).toBe('Juni 2026')
+  })
+})
+
+describe('studioTime', () => {
+  it('reads the instant on the studio clock with its zone across a clock change', () => {
+    expect(studioTime('2026-10-24T07:00:00Z', 'Europe/Berlin')).toBe('24.10.2026, 09:00 MESZ')
+    expect(studioTime('2026-10-25T08:00:00Z', 'Europe/Berlin')).toBe('25.10.2026, 09:00 MEZ')
+    expect(studioTime('2026-10-25T08:00:00Z', 'Europe/Berlin', false)).toBe('25.10., 09:00 MEZ')
   })
 })

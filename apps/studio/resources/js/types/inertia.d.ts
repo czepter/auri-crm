@@ -14,6 +14,7 @@ declare module '@inertiajs/core' {
       settingsLinks: { stages: boolean; templates: boolean } | null
       studioDeletion: string | null
       brand: string
+      studioTimezone: string | null
     }
   }
 }

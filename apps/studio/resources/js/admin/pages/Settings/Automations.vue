@@ -16,6 +16,7 @@ import { Textarea } from '@/ui/textarea'
 import { Input } from '@/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import Chip from '@/ui/page/Chip.vue'
+import { timezoneLabel } from '@/admin/lib/timezones'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { EllipsisVertical } from 'lucide-vue-next'
 import TemplateUpdate, { type TemplateUpdateData } from '@/admin/components/workflow/TemplateUpdate.vue'
@@ -174,7 +175,7 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
             </div>
           </section>
 
-          <div class="mt-4 text-small text-faint">{{ $t('automations.timezone', { zone: timezone }) }}</div>
+          <Link class="mt-4 inline-flex min-h-11 items-center text-small text-faint underline underline-offset-2" href="/einstellungen/allgemein">{{ $t('automations.timezone', { zone: timezoneLabel(timezone) }) }}</Link>
         </template>
       </div>
     </FormShell>

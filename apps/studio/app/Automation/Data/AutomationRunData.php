@@ -6,6 +6,8 @@ use App\Automation\Actions\FireAutomationRule;
 use App\Automation\Enums\AutomationAction;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
+use App\Models\StudioSettings;
+use Carbon\CarbonInterface;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -26,11 +28,7 @@ class AutomationRunData extends Data
     {
         return new self(
             id: $run->public_id,
-            firedAt: match (true) {
-                $run->fired_at->isToday() => 'Heute '.$run->fired_at->format('H:i'),
-                $run->fired_at->isYesterday() => 'Gestern '.$run->fired_at->format('H:i'),
-                default => $run->fired_at->format('d.m. H:i'),
-            },
+            firedAt: self::when($run->fired_at),
             anchorLabel: self::anchor($run),
             status: $run->status->value,
             statusLabel: match ($run->status) {
@@ -42,6 +40,18 @@ class AutomationRunData extends Data
             },
             draftUrl: $run->status === AutomationRunStatus::AwaitingApproval ? "/posteingang/entwuerfe/{$run->public_id}/senden" : null,
         );
+    }
+
+    /** "Heute 09:00", "Gestern 09:00" or "19.12. 09:00", on the studio's clock. */
+    public static function when(CarbonInterface $at): string
+    {
+        $local = $at->copy()->setTimezone(StudioSettings::current()->localTimezone());
+
+        return match (true) {
+            $local->isToday() => 'Heute '.$local->format('H:i'),
+            $local->isYesterday() => 'Gestern '.$local->format('H:i'),
+            default => $local->format('d.m. H:i'),
+        };
     }
 
     /** What it fired against, and — where it did not send — what stopped it. */

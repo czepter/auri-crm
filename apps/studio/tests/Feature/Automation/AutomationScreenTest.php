@@ -603,3 +603,22 @@ it('files a rule that waits after a shoot under Nachher', function () {
         ->and(AutomationRuleData::fromModel($before))->group->toBe('Shooting')->order->toBe(70497)
         ->and(AutomationRuleData::fromModel($on))->group->toBe('Shooting')->order->toBe(60500);
 });
+
+it('names the last run on the studio clock, after the clock change', function () {
+    $this->travelTo('2026-10-25 23:30:00');
+    StudioSettings::current()->forceFill(['timezone' => 'Europe/Berlin'])->save();
+    StudioSettings::forgetCurrent();
+    $rule = AutomationRule::factory()->create();
+    $project = ClientCase::factory()->create();
+    AutomationRun::create([
+        'automation_rule_id' => $rule->id,
+        'anchorable_type' => $project->getMorphClass(),
+        'anchorable_id' => $project->id,
+        'idempotency_key' => 'sent',
+        'fired_at' => now(),
+        'status' => AutomationRunStatus::Sent,
+        'subject' => 'Gesendet',
+    ]);
+
+    expect(AutomationRuleData::fromModel($rule)->lastRunLabel)->toBe('Heute 00:30 · 1 gesendet');
+});

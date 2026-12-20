@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Automation\Actions\MoveWaitingRunsToZone;
 use App\Automation\Actions\NotifyDraftWaiting;
 use App\Automation\Actions\RescheduleWaitingRuns;
 use App\Automation\Actions\Workflow\ManualSendAction;
@@ -287,6 +288,11 @@ class AppServiceProvider extends ServiceProvider
                         ? ['shoot' => $shoot->public_id, 'date' => $shoot->date->toDateString()]
                         : ['shoot' => $shoot->public_id, 'from' => $from, 'to' => $shoot->date?->toDateString()],
                 );
+            }
+        });
+        StudioSettings::saved(function (StudioSettings $settings) {
+            if ($settings->wasChanged('timezone')) {
+                app(MoveWaitingRunsToZone::class)($settings->getOriginal('timezone') ?? config('app.timezone'), $settings->localTimezone());
             }
         });
         PaymentInstallment::saved(function (PaymentInstallment $installment) {
