@@ -12,7 +12,7 @@ import FieldSelect from './FieldSelect.vue'
 
 export interface TestRunResult {
   case: { id: string; label: string }
-  steps: { nodeId: string; at: string; result: string | null; reason: string | null; until: string | null; calendar?: string | null }[]
+  steps: { nodeId: string; at: string; result: string | null; reason: string | null; until: string | null; calendar?: string | null; facts?: string[]; anchor?: string | null }[]
   missing: string[]
   unsupported: string[]
 }
@@ -27,6 +27,11 @@ const when = (iso: string) => studioTime(iso, page.props.studioTimezone)
 
 const anchors = (keys: string[]) => keys.map((key) => t(`workflowEditor.anchors.${key}`)).join(', ')
 
+const reason = (step: TestRunResult['steps'][number]) => {
+  const what = step.facts?.length ? step.facts.join(', ') : step.anchor ? t(`workflowEditor.anchors.${step.anchor}`) : ''
+  return step.reason && what ? `${step.reason}: ${what}` : step.reason ?? ''
+}
+
 const rows = computed(() =>
   props.result.steps.map((step, index) => {
     const node = nodeById(props.graph, step.nodeId)
@@ -37,7 +42,7 @@ const rows = computed(() =>
       text: node ? summary(t, node, props.graph) : '',
       outcome: step.result === 'checked'
         ? (step.calendar ?? '')
-        : [answer, step.result ? t(`workflowEditor.run.result.${step.result}`) : '', step.reason ?? ''].filter(Boolean).join(' · '),
+        : [answer, step.result ? t(`workflowEditor.run.result.${step.result}`) : '', reason(step)].filter(Boolean).join(' · '),
     }
   }),
 )
