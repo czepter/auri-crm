@@ -94,6 +94,12 @@ test('the canvas pans and zooms while toolbar and cards stay put around the pane
     return null
   }, area)
   expect(free).not.toBeNull()
+  // Einpassen glides for 200 ms; measure once the card has come to rest.
+  await expect.poll(async () => {
+    const before = (await cards.first().boundingBox())!.x
+    await page.waitForTimeout(50)
+    return (await cards.first().boundingBox())!.x - before
+  }).toBe(0)
   const first = (await cards.first().boundingBox())!
   await page.mouse.move(free!.x, free!.y)
   await page.mouse.down()
