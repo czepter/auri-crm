@@ -77,7 +77,7 @@ class StudioSettings extends Model
         'portal_contact_name', 'portal_contact_phone', 'portal_contact_email',
         'portal_contact_response_time', 'portal_contact_avatar_path',
         'onboarding_completed_at', 'onboarding_reminder_sent_at', 'deletion_requested_at',
-        'retention_months', 'retention_policy', 'workflows_paused', 'telegram_events',
+        'retention_months', 'retention_policy', 'workflows_paused', 'telegram_events', 'care_mail_basis', 'care_mail_notice',
     ];
 
     // current() hands out the whole model, so the keys are guarded here: the
@@ -220,6 +220,22 @@ class StudioSettings extends Model
             $recipients > 1 => 'ihr',
             default => 'du',
         };
+    }
+
+    /**
+     * AURIC-149: the objection notice the inquiry form and the booking mail
+     * carry. The default follows § 7 (3) UWG and awaits the legal review.
+     */
+    public function careMailNotice(): string
+    {
+        return filled($this->care_mail_notice) ? $this->care_mail_notice : self::defaultCareMailNotice($this->client_register);
+    }
+
+    public static function defaultCareMailNotice(?string $register): string
+    {
+        return $register === 'formal'
+            ? 'Wir nutzen Ihre E-Mail-Adresse, um Ihnen gelegentlich zu Jahrestagen zu gratulieren. Dem können Sie jederzeit widersprechen, mit einer Antwort auf eine unserer Mails oder über den Abmeldelink darin. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.'
+            : 'Wir nutzen deine E-Mail-Adresse, um dir gelegentlich zu Jahrestagen zu gratulieren. Dem kannst du jederzeit widersprechen, mit einer Antwort auf eine unserer Mails oder über den Abmeldelink darin. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.';
     }
 
     /**

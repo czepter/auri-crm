@@ -78,6 +78,11 @@ class AutomationRuleController extends Controller
                 ])
                 ->all(),
             'workflowsPaused' => StudioSettings::current()->workflows_paused,
+            'careMails' => [
+                'basis' => StudioSettings::current()->care_mail_basis,
+                'notice' => StudioSettings::current()->care_mail_notice,
+                'defaultNotice' => StudioSettings::defaultCareMailNotice(StudioSettings::current()->client_register),
+            ],
             'canManageWorkflows' => auth('staff')->user()?->role === StaffRole::Admin,
             'autoSend' => (bool) config('automation.workflow_auto_send'),
         ]);

@@ -1,7 +1,7 @@
 {
   "key": "hochzeitstag",
   "name": "Hochzeitstag",
-  "version": 1,
+  "version": 2,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -81,7 +81,8 @@
           "channel": "mail",
           "subject": "Alles Liebe zum Hochzeitstag",
           "body": "Hallo {Vorname},\n\nzu eurem ersten Hochzeitstag wünschen wir euch alles Liebe. Wenn ihr Lust auf ein Paarshooting habt, antwortet einfach auf diese Mail.\n\n{Signatur}\n\n{Abmelde-Link}",
-          "stop_on_reply": false
+          "stop_on_reply": false,
+          "sales": true
         },
         "next": "mit_angebot"
       },

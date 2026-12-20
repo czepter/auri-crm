@@ -5,13 +5,14 @@
  * auf ihrer eigenen Seite — hier steht nur, was man vergleicht.
  */
 import { computed } from 'vue'
-import { Link, router } from '@inertiajs/vue3'
+import { Link, router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import Empty from '@/ui/page/Empty.vue'
 import SettingsNav from '@/admin/components/settings/SettingsNav.vue'
 import { Button } from '@/ui/button'
 import { Switch } from '@/ui/switch'
+import { Textarea } from '@/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import Chip from '@/ui/page/Chip.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
@@ -22,6 +23,7 @@ const props = defineProps<{
   timezone: string
   workflows: { id: string; name: string; mode: 'off' | 'draft' | 'automatic' | 'paused'; resettable: boolean; templateUpdated: boolean }[]
   workflowsPaused: boolean
+  careMails: { basis: 'opt_out' | 'opt_in'; notice: string | null; defaultNotice: string }
   canManageWorkflows: boolean
   autoSend: boolean
 }>()
@@ -42,6 +44,8 @@ const modeLabel = (rule: App.Automation.Data.AutomationRuleData) => {
 }
 const create = () => router.post('/einstellungen/automationen')
 const pause = (paused: boolean) => router.patch('/einstellungen/workflows/pause', { paused }, { preserveScroll: true })
+const careMails = useForm({ basis: props.careMails.basis, notice: props.careMails.notice ?? '' })
+const saveCareMails = () => careMails.patch('/einstellungen/workflows/pflege-mails', { preserveScroll: true })
 const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workflows/${id}`, { mode }, { preserveScroll: true })
 const duplicate = (id: string) => router.post(`/einstellungen/workflows/${id}/duplizieren`, {}, { preserveScroll: true })
 const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruecksetzen`, {}, { preserveScroll: true })
@@ -95,6 +99,23 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
               </DropdownMenu>
             </div>
           </div>
+        </section>
+
+        <section v-if="canManageWorkflows" class="mb-8">
+          <h2 class="m-0 mb-2 text-small font-semibold text-foreground">{{ $t('automations.careMails') }}</h2>
+          <form class="flex flex-col gap-4 surface-card p-4" @submit.prevent="saveCareMails">
+            <Select v-model="careMails.basis">
+              <SelectTrigger class="w-full" :aria-label="$t('automations.careMails')"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="basis in ['opt_out', 'opt_in']" :key="basis" :value="basis">{{ $t(`automations.careMailBasis.${basis}`) }}</SelectItem>
+              </SelectContent>
+            </Select>
+            <div class="flex flex-col gap-2">
+              <label class="text-small font-semibold" for="care-mail-notice">{{ $t('automations.careMailNotice') }}</label>
+              <Textarea id="care-mail-notice" v-model="careMails.notice" rows="4" :placeholder="props.careMails.defaultNotice" />
+            </div>
+            <Button class="self-start" variant="secondary" type="submit" :disabled="careMails.processing || !careMails.isDirty">{{ $t('common.save') }}</Button>
+          </form>
         </section>
 
         <Empty v-if="!rules.length">

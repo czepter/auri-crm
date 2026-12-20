@@ -55,6 +55,10 @@ function saveSuggestion() {
   })
 }
 
+function recordConsent(purpose: string, status: string) {
+  router.post(`/kontakte/${props.contact.id}/einwilligungen`, { purpose, status }, { preserveScroll: true })
+}
+
 function removeSuggestion(id: string) {
   router.delete(`/kontakte/${props.contact.id}/leistungen/${id}`, { preserveScroll: true })
 }
@@ -69,6 +73,7 @@ const props = defineProps<{
   contact: App.Crm.Data.ContactSuggestionData
   billingAddress: { street: string | null; postcode: string | null; city: string | null }
   socialProfiles: { platform: string; value: string }[]
+  consents: { purpose: string; label: string; status: string | null; line: string | null }[]
   socialPlatforms: { value: string; label: string }[]
   correspondence: App.Engagement.Data.MessageData[]
   uploads: App.Documents.Data.LegacyDocumentData[] | null
@@ -496,6 +501,23 @@ function eraseDsgvoData() {
                   {{ $t(`contacts.role.${person.role}`) }}
                 </div>
               </div>
+              </section>
+              <section class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
+                  {{ $t('contacts.consents') }}
+                </h2>
+                <div v-for="consent in consents" :key="consent.purpose" class="flex items-center gap-4 py-2 border-t border-rule first:border-t-0">
+                  <div class="min-w-0 flex-1">
+                    <div class="text-body">{{ consent.label }}</div>
+                    <div v-if="consent.line" class="mt-px text-small text-ink-2">{{ consent.line }}</div>
+                  </div>
+                  <Select :model-value="consent.status ?? undefined" @update:model-value="(v) => recordConsent(consent.purpose, String(v))">
+                    <SelectTrigger class="w-48" :aria-label="consent.label"><SelectValue :placeholder="$t('contacts.consentRecord')" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem v-for="status in ['granted', 'objected']" :key="status" :value="status">{{ $t(`contacts.consentStatus.${status}`) }}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </section>
               <section v-if="canManageDsgvo" class="mb-6">
                 <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">

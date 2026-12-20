@@ -35,6 +35,10 @@ const meta = {
     contact: { id: 'c1', name: 'Lena Brandt', email: 'lena.brandt@posteo.de', phone: '0176 2244881', projectCount: 2 },
     billingAddress: { street: 'Eppendorfer Weg 214', postcode: '20251', city: 'Hamburg' },
     socialProfiles: [{ platform: 'instagram', value: '@lena.brandt' }],
+    consents: [
+      { purpose: 'care', label: 'Pflege-Mails', status: 'objected', line: 'Widerspruch · Abmeldelink · 20.12.2026 14:05' },
+      { purpose: 'sales', label: 'Angebote', status: null, line: null },
+    ],
     socialPlatforms: SOCIAL_PLATFORMS,
     correspondence: [
       { id: 'm1', author: 'Lena Brandt', fromStaff: false, body: 'Den Termin am 11.06. halten wir. Können wir den Zweitfotografen noch dazunehmen?', sentAt: '2026-08-28T09:12:00+02:00', deliveryState: null, projectName: 'Hochzeit Brandt', projectId: 'p1', scheduledFor: null },
@@ -94,6 +98,7 @@ export const NurName: Story = {
     contact: { id: 'c3', name: 'Kerstin Voß', email: null, phone: null, projectCount: 0 },
     billingAddress: { street: null, postcode: null, city: null },
     socialProfiles: [],
+    consents: [],
     socialPlatforms: SOCIAL_PLATFORMS,
     correspondence: [],
     uploads: [],

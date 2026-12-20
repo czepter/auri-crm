@@ -192,6 +192,12 @@
     "revokeDeepLinks": "Mail-Links sperren",
     "sendPortalAccess": "Zugang senden",
     "revokePortalAccessConfirm": "Portal-Zugang für {name} widerrufen? Beendet laufende Sitzungen und den Zugriff auf alle Projekte.",
+    "consents": "Einwilligungen",
+    "consentRecord": "Eintragen",
+    "consentStatus": {
+      "granted": "Einwilligung",
+      "objected": "Widerspruch"
+    },
     "dsgvo": "DSGVO",
     "dsgvoRequested": {
       "export": "Datenkopie angefragt am {date}",
@@ -1322,6 +1328,12 @@
     "title": "Automationen",
     "workflows": "Workflows",
     "pauseAll": "Alle Workflows pausieren",
+    "careMails": "Pflege-Mails",
+    "careMailBasis": {
+      "opt_out": "Mit Widerspruchsrecht",
+      "opt_in": "Nur mit Einwilligung"
+    },
+    "careMailNotice": "Widerspruchshinweis",
     "workflowActions": "Aktionen für {name}",
     "duplicate": "Duplizieren",
     "reset": "Auf Standard zurücksetzen",
@@ -2994,7 +3006,8 @@
         "subject": "Betreff",
         "body": "Text",
         "stop_on_reply": "Stoppt bei Antwort",
-        "ai": "Mit KI verbessern"
+        "ai": "Mit KI verbessern",
+        "sales": "Enthält Angebot"
       },
       "manual_send": {
         "channel": "Kanal",

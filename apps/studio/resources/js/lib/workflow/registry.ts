@@ -15,6 +15,7 @@ export const CUSTOMER_PLACEHOLDERS = [
   'Galerie-Link',
   'Fragebogen-Link',
   'Abmelde-Link',
+  'Widerspruchshinweis',
   'Studio',
   'Signatur',
 ] as const
@@ -144,6 +145,8 @@ export const ACTIONS = {
       body: required,
       stop_on_reply: z.boolean(),
       ai: z.boolean().optional(),
+      // AURIC-149: a selling message never goes out without the contact's opt-in.
+      sales: z.boolean().optional(),
     }),
     placeholders: CUSTOMER_PLACEHOLDERS,
     textFields: ['subject', 'body'],

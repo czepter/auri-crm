@@ -18,6 +18,7 @@ use App\Crm\Http\Controllers\CalendarController;
 use App\Crm\Http\Controllers\CardDavController;
 use App\Crm\Http\Controllers\CaseController;
 use App\Crm\Http\Controllers\CaseSearchController;
+use App\Crm\Http\Controllers\ContactConsentController;
 use App\Crm\Http\Controllers\ContactController;
 use App\Crm\Http\Controllers\ContactImportController;
 use App\Crm\Http\Controllers\ContactMergeController;
@@ -260,6 +261,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::post('/kontakte', [ContactController::class, 'store'])->name('contacts.store');
         Route::get('/kontakte/{contact}', [ContactController::class, 'edit'])->name('contacts.edit');
         Route::patch('/kontakte/{contact}', [ContactController::class, 'update'])->name('contacts.update');
+        Route::post('/kontakte/{contact}/einwilligungen', ContactConsentController::class)->name('contacts.consents.store');
         Route::get('/kontakte/{contact}/zusammenfuehren/{other}', [ContactMergeController::class, 'show'])
             ->name('contacts.merge.show');
         Route::post('/kontakte/{contact}/zusammenfuehren', [ContactMergeController::class, 'store'])
@@ -577,6 +579,8 @@ Route::middleware('audience:staff')->group(function () {
         Route::patch('/einstellungen/telegram', [TelegramController::class, 'update'])->name('settings.telegram.update');
         Route::patch('/einstellungen/workflows/pause', [WorkflowModeController::class, 'pause'])
             ->name('workflows.pause');
+        Route::patch('/einstellungen/workflows/pflege-mails', [WorkflowModeController::class, 'careMails'])
+            ->name('workflows.care-mails');
         Route::patch('/einstellungen/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
             ->name('workflows.update');
         Route::get('/einstellungen/workflows/{workflowDefinition}', [WorkflowEditorController::class, 'show'])

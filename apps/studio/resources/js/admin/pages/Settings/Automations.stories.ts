@@ -12,6 +12,7 @@ const meta = {
       { id: 'wf2', name: 'Galerie', mode: 'off', resettable: false, templateUpdated: false },
     ],
     workflowsPaused: false,
+    careMails: { basis: 'opt_in', notice: null, defaultNotice: 'Wir nutzen deine E-Mail-Adresse, um dir gelegentlich zu Jahrestagen zu gratulieren.' },
     canManageWorkflows: true,
     autoSend: false,
     rules: [

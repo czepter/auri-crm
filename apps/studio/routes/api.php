@@ -67,6 +67,8 @@ Route::get('/health', HealthController::class);
 // uniform 202 that never says which of them applied — lives in the
 // controller, because they are one decision rather than a stack of them.
 Route::post('/anfragen', PublicInquiryController::class)->name('api.inquiries.store');
+// AURIC-149: the objection notice the snippet shows under the form, as the studio last worded it.
+Route::get('/anfragen/hinweis', [PublicInquiryController::class, 'notice'])->name('api.inquiries.notice');
 
 // E-12. The inbound provider's delivery webhook. No audience guard for the
 // same reason the Stripe webhook beside it has none: the caller is a machine

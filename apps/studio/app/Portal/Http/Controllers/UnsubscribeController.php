@@ -2,6 +2,10 @@
 
 namespace App\Portal\Http\Controllers;
 
+use App\Automation\Actions\StopRecurringWorkflows;
+use App\Crm\Enums\ConsentPurpose;
+use App\Crm\Enums\ConsentSource;
+use App\Crm\Enums\ConsentStatus;
 use App\Crm\Models\Contact;
 use App\Http\Controllers\Controller;
 use App\Notifications\Support\NotificationPreferences;
@@ -33,9 +37,26 @@ class UnsubscribeController extends Controller
         ]);
     }
 
-    public function store(Contact $contact, NotificationPreferences $preferences): RedirectResponse
+    public function store(Contact $contact, NotificationPreferences $preferences, StopRecurringWorkflows $stopRecurring): RedirectResponse
     {
+        // The page posts on its own when opened; a second visit records nothing twice.
+        if ($preferences->unsubscribed($contact)) {
+            return redirect("/abmelden/{$contact->public_id}");
+        }
+
         $preferences->set($contact, '*', 'mail', false);
+
+        // AURIC-149: the objection is stored per purpose, with its source and time.
+        foreach (ConsentPurpose::cases() as $purpose) {
+            $contact->consents()->create([
+                'purpose' => $purpose,
+                'status' => ConsentStatus::Objected,
+                'source' => ConsentSource::UnsubscribeLink,
+                'recorded_at' => now(),
+            ]);
+        }
+
+        $stopRecurring($contact);
 
         AuditLogger::record(
             event: 'notification_preference.unsubscribed',

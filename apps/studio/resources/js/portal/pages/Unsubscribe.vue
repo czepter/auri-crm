@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import PortalFooter from '@/portal/components/PortalFooter.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
@@ -20,6 +21,13 @@ const form = useForm({})
 function submit() {
   form.post(`/abmelden/${props.contact}`)
 }
+
+// AURIC-149: the click in the mail is the whole unsubscribe. Posting from the
+// page rather than on GET keeps link scanners, which run no script, from
+// unsubscribing anyone. The button stays for a failed post.
+onMounted(() => {
+  if (!props.unsubscribed) submit()
+})
 </script>
 
 <template>

@@ -22,6 +22,11 @@ class WorkflowPlaceholders
         $missing = [];
 
         $filled = preg_replace_callback('/\{([^{}]+)\}/', function (array $match) use ($case, $contact, &$missing) {
+            // Filled per recipient when the mail is written (AutomationReminder), so each reader gets their own link.
+            if ($match[1] === 'Abmelde-Link') {
+                return $match[0];
+            }
+
             $value = $this->value($match[1], $case, $contact);
 
             if ($value === null || $value === '') {
@@ -50,6 +55,7 @@ class WorkflowPlaceholders
             // The mail layout's footer already carries mail_signature; here it stands for the closing line.
             'Signatur' => self::closing(),
             'Fall-Link' => url('/auftraege/'.$case->public_id),
+            'Widerspruchshinweis' => StudioSettings::current()->careMailNotice(),
             // The per-contact tokens behind these links do not exist for workflows yet.
             default => null,
         };
