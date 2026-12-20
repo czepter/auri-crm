@@ -9,7 +9,7 @@ import { Button } from '@/ui/button'
 
 export interface TestRunResult {
   case: { id: string; label: string }
-  steps: { nodeId: string; at: string; result: string | null; reason: string | null; until: string | null }[]
+  steps: { nodeId: string; at: string; result: string | null; reason: string | null; until: string | null; calendar?: string | null }[]
 }
 
 const props = defineProps<{ result: TestRunResult; graph: WorkflowGraph }>()
@@ -26,7 +26,11 @@ const rows = computed(() =>
       ...step,
       title: node ? blockTitle(t, node) : step.nodeId,
       text: node ? summary(t, node) : '',
-      outcome: [step.result ? t(`workflowEditor.run.result.${step.result}`) : '', step.reason ?? ''].filter(Boolean).join(' · '),
+      outcome: [
+        step.calendar ? t(`workflowEditor.run.calendar.${step.calendar}`) : '',
+        step.result ? t(`workflowEditor.run.result.${step.result}`) : '',
+        step.reason ?? '',
+      ].filter(Boolean).join(' · '),
     }
   }),
 )

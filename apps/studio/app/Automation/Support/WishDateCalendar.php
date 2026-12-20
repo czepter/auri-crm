@@ -39,6 +39,14 @@ class WishDateCalendar
         };
     }
 
+    /** What a test run shows at a calendar branch (AURIC-199): free, short_notice, conflict, booked or unknown. */
+    public function summary(ClientCase $case): string
+    {
+        $status = $this->status($case);
+
+        return $status === 'free' && $this->shortNotice($case) ? 'short_notice' : $status;
+    }
+
     public function shortNotice(ClientCase $case): ?bool
     {
         $date = $this->date($case);

@@ -189,6 +189,7 @@ class WorkflowEditorController extends Controller
                 'result' => $step->result?->value,
                 'reason' => $step->reason?->label(),
                 'until' => $step->until?->toIso8601String(),
+                'calendar' => $step->calendar,
             ], $result->steps),
         ]);
     }
