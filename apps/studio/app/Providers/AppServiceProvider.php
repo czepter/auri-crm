@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Automation\Actions\NotifyDraftWaiting;
 use App\Automation\Actions\RescheduleWaitingRuns;
+use App\Automation\Actions\Workflow\ManualSendAction;
 use App\Automation\Actions\Workflow\MessageAction;
 use App\Automation\Actions\Workflow\NoteAction;
 use App\Automation\Actions\Workflow\NotifyTeamAction;
@@ -144,6 +145,7 @@ class AppServiceProvider extends ServiceProvider
             $actions->register('set_status', SetStatusAction::class);
             $actions->register('notify_team', NotifyTeamAction::class);
             $actions->register('release_questionnaire', ReleaseQuestionnaireAction::class);
+            $actions->register('manual_send', ManualSendAction::class);
 
             return $actions;
         });

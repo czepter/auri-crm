@@ -46,6 +46,8 @@ class Task extends Model
         'depends_on_task_id',
         'gallery_list_id',
         'workflow_run_id',
+        'workflow_node_id',
+        'send_channel',
     ];
 
     protected function casts(): array

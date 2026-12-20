@@ -439,6 +439,8 @@ contactName: string | null,
 threadId: string | null,
 galleryListUrl: string | null,
 galleryListAcceptUrl: string | null,
+sendChannel: string | null,
+sendTo: string | null,
 };
 export type TaskTemplateData = {
 id: string,

@@ -21,6 +21,7 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\Task;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\Support\NotificationPreferences;
@@ -277,7 +278,7 @@ it('stops when every recipient has unsubscribed', function () {
         ->and($run->logs()->sole()->reason_code)->toBe(WorkflowReason::Unsubscribed->value);
 });
 
-it('never sends WhatsApp without a stored opt-in', function () {
+it('never sends WhatsApp without a stored opt-in, it leaves a task to send by hand', function () {
     $node = mailNode();
     $node['params']['channel'] = 'whatsapp';
     unset($node['params']['subject']);
@@ -285,7 +286,8 @@ it('never sends WhatsApp without a stored opt-in', function () {
     $run = advance(interpreterRun(['a' => $node], WorkflowMode::Automatic));
 
     expect(RecordingWorkflowAction::$steps)->toBe([])
-        ->and($run->logs()->sole()->reason_code)->toBe(WorkflowReason::NoConsent->value);
+        ->and($run->logs()->where('node_id', 'a')->sole()->result)->toBe(WorkflowStepResult::Draft)
+        ->and(Task::where('workflow_run_id', $run->id)->sole()->send_channel)->toBe('whatsapp');
 });
 
 it('decides a branch when the run reaches it', function () {

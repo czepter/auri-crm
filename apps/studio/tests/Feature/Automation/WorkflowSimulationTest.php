@@ -150,12 +150,11 @@ it('notifies nobody when the simulated run fails and leaves the clock alone', fu
 
 it('reports why a run stopped', function () {
     $case = simulationCase();
-    $graph = followUpGraph();
-    $graph['nodes'][1]['params']['channel'] = 'whatsapp';
+    $case->contacts()->update(['email' => null]);
 
-    $simulation = app(SimulateWorkflow::class)($graph, $case);
+    $simulation = app(SimulateWorkflow::class)(followUpGraph(), $case);
 
     expect($simulation->steps[1])
         ->result->toBe(WorkflowStepResult::Skipped)
-        ->reason->toBe(WorkflowReason::NoConsent);
+        ->reason->toBe(WorkflowReason::NoRecipient);
 });

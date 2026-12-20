@@ -289,6 +289,12 @@ class AdvanceWorkflowRun
     private function action(WorkflowRun $run, string $owner, array $node, ClientCase $case): ?string
     {
         $params = $node['params'];
+
+        // AURIC-153: WhatsApp without a provider key or the customer's opt-in becomes a task to send by hand. No opt-in is stored yet (AURIC-154), so for now every WhatsApp step does.
+        if ($params['kind'] === 'message' && $params['channel'] === 'whatsapp') {
+            $params = ['kind' => 'manual_send', 'channel' => 'whatsapp', 'body' => $params['body'], 'stop_on_reply' => $params['stop_on_reply']];
+        }
+
         $effectKey = $run->effectKey($node['id']);
         $channel = $params['kind'] === 'message' ? $params['channel'] : null;
 
