@@ -40,6 +40,15 @@ it('lists contacts alphabetically with their project counts', function () {
         ->and(integerIdPaths($props))->toBe([]);
 });
 
+it('leaves an erased contact out of the list', function () {
+    Contact::factory()->create(['name' => 'Annika Steffens']);
+    Contact::factory()->create(['name' => '[gelöscht]', 'email' => null, 'dsgvo_erased_at' => now()]);
+
+    $props = $this->actingAs($this->staff, 'staff')->get('/kontakte')->assertOk()->viewData('page')['props'];
+
+    expect(array_column($props['contacts'], 'name'))->toBe(['Annika Steffens']);
+});
+
 it('binds the edit route on the public id, not the primary key', function () {
     $contact = Contact::factory()->create();
 

@@ -125,6 +125,39 @@ it('corrects a voucher: the new expiry moves the reminder and a new recipient re
     expect(WorkflowDraft::sole()->body)->toContain('200,00')->toContain('31.07.2027');
 });
 
+it('changes code and value in place: one voucher, the recipient once on the case, no second issue', function () {
+    $case = voucherCase();
+
+    $this->put("/auftraege/{$case->public_id}/gutschein", [
+        'code' => 'WEIHNACHT-8',
+        'value_cents' => 17500,
+        'recipient_name' => 'Max Berg',
+        'recipient_email' => 'max@example.test',
+        'issued_on' => '2027-01-03',
+        'expires_on' => '2027-06-30',
+    ])->assertRedirect();
+
+    $voucher = Voucher::sole();
+    expect([$voucher->code, $voucher->value_cents, $voucher->issued_on->toDateString()])->toBe(['WEIHNACHT-8', 17500, '2027-01-03'])
+        ->and($case->contacts()->where('email', 'max@example.test')->count())->toBe(1)
+        ->and(WorkflowEvent::where('type', WorkflowEventType::VoucherIssued)->count())->toBe(1);
+
+    $voucher = $this->get("/auftraege/{$case->public_id}")->viewData('page')['props']['header']['voucher'];
+    expect($voucher)->toMatchArray(['code' => 'WEIHNACHT-8', 'valueCents' => 17500, 'issuedOn' => '2027-01-03']);
+});
+
+it('writes issue, change, redemption and deletion into the case history', function () {
+    $case = voucherCase();
+    $data = ['code' => 'WEIHNACHT-7', 'value_cents' => 15000, 'recipient_name' => 'Max Berg', 'recipient_email' => 'max@example.test', 'issued_on' => '2027-01-04', 'expires_on' => '2027-06-30'];
+
+    $this->put("/auftraege/{$case->public_id}/gutschein", [...$data, 'value_cents' => 16000])->assertRedirect();
+    $this->post("/auftraege/{$case->public_id}/gutschein/eingeloest")->assertRedirect();
+    $this->delete("/auftraege/{$case->public_id}/gutschein")->assertRedirect();
+
+    $history = collect($this->get("/auftraege/{$case->public_id}")->viewData('page')['props']['header']['history'])->pluck('body');
+    expect($history)->toContain('Gutschein ausgestellt', 'Gutschein geändert', 'Gutschein eingelöst', 'Gutschein gelöscht');
+});
+
 it('deletes a voucher with its recipient on the case, and writes no reminder', function () {
     $case = voucherCase();
 

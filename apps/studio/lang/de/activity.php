@@ -37,6 +37,10 @@ return [
     'shoot.primary_designated' => 'Haupttermin festgelegt',
     'shoot.cancelled' => 'Shooting abgesagt',
     'form_instance.created' => 'Fragebogen angelegt',
+    'voucher.issued' => 'Gutschein ausgestellt',
+    'voucher.updated' => 'Gutschein geändert',
+    'voucher.redeemed' => 'Gutschein eingelöst',
+    'voucher.deleted' => 'Gutschein gelöscht',
     // Not audit events: ReadStudioActivity reads them from GalleryView and DocumentView.
     'gallery.viewed' => 'Galerie geöffnet',
     'quote.viewed' => 'Angebot geöffnet',

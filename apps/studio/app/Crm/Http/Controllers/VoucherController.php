@@ -6,6 +6,7 @@ use App\Crm\Actions\IssueVoucher;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Voucher;
 use App\Http\Controllers\Controller;
+use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +21,7 @@ class VoucherController extends Controller
         abort_if($case->voucher()->exists(), 409);
 
         $issue($case, $this->validated($request, null));
+        AuditLogger::record('voucher.issued', $request->user(), projectId: $case->id);
 
         return back();
     }
@@ -30,18 +32,20 @@ class VoucherController extends Controller
         $voucher = $case->voucher()->firstOrFail();
 
         $issue($case, $this->validated($request, $voucher));
+        AuditLogger::record('voucher.updated', $request->user(), projectId: $case->id);
 
         return back();
     }
 
-    public function destroy(ClientCase $case): RedirectResponse
+    public function destroy(Request $request, ClientCase $case): RedirectResponse
     {
         $this->authorize('manageMessages', $case);
         $voucher = $case->voucher()->firstOrFail();
 
-        DB::transaction(function () use ($case, $voucher) {
+        DB::transaction(function () use ($request, $case, $voucher) {
             IssueVoucher::detachRecipient($case, $voucher);
             $voucher->delete();
+            AuditLogger::record('voucher.deleted', $request->user(), projectId: $case->id);
         });
 
         return back();
@@ -60,11 +64,12 @@ class VoucherController extends Controller
         ]);
     }
 
-    public function redeem(ClientCase $case): RedirectResponse
+    public function redeem(Request $request, ClientCase $case): RedirectResponse
     {
         $this->authorize('manageMessages', $case);
 
         $case->voucher()->whereNull('redeemed_at')->firstOrFail()->update(['redeemed_at' => now()]);
+        AuditLogger::record('voucher.redeemed', $request->user(), projectId: $case->id);
 
         return back();
     }

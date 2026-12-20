@@ -443,6 +443,8 @@
     "voucherValue": "Wert",
     "voucherEuros": "Wert in Euro",
     "voucherRecipient": "Beschenkt",
+    "voucherRecipientName": "Beschenkter",
+    "voucherRecipientHint": "Wird als Kontakt am Auftrag eingetragen.",
     "voucherEmail": "E-Mail",
     "voucherIssued": "Ausgestellt",
     "voucherExpires": "Gültig bis",
