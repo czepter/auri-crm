@@ -12,7 +12,11 @@ test('a step added on the canvas can be taken back', async ({ page }) => {
   const before = await steps.count()
 
   await expect(page.getByRole('button', { name: 'Schritt einfügen' })).toHaveCount(0)
+  await expect(page.getByText('Aus · Version 1')).toBeVisible()
+  await expect(page.getByText('Version 1 ist veröffentlicht und schreibgeschützt.')).toBeVisible()
+  await expect(page.getByText(/aktiv/i)).toHaveCount(0)
   await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await expect(page.getByRole('button', { name: 'Veröffentlichen', exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Schritt einfügen' }).first().click()
   await page.getByRole('menuitem', { name: 'Notiz' }).click()

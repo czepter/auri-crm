@@ -83,11 +83,7 @@ const locked = computed(() => props.workflow.publishedVersion !== null && props.
 const nextVersion = computed(() => props.workflow.draftVersion ?? Math.max(0, ...props.versions.map((v) => v.version)) + 1)
 const runningOn = (version: number | null) => props.versions.find((v) => v.version === version)?.runningCount ?? 0
 const canActivate = computed(() => !locked.value && (dirty.value || props.workflow.draftVersion !== null))
-const chip = computed(() =>
-  props.workflow.mode === 'draft' || props.workflow.mode === 'automatic'
-    ? t('workflowEditor.activeChip', { n: props.workflow.publishedVersion })
-    : t('workflowEditor.modeChip', { mode: t(`automations.modes.${props.workflow.mode}`), n: props.workflow.publishedVersion }),
-)
+const chip = computed(() => t('workflowEditor.modeChip', { mode: t(`automations.modes.${props.workflow.mode}`), n: props.workflow.publishedVersion }))
 
 const errors = computed(() => validate(graph.value, props.studio))
 const graphErrors = computed(() => errors.value.filter((e) => e.nodeId === null))
@@ -313,7 +309,7 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
     <p class="sr-only" aria-live="polite">{{ errors.length ? $t('workflowEditor.errors', { n: errors.length }) : '' }}</p>
     <p class="sr-only" aria-live="assertive">{{ announcement }}</p>
     <p v-if="locked" class="m-0 border-b border-rule bg-sunk px-4 py-2 text-small">
-      {{ $t('workflowEditor.locked') }}
+      {{ $t('workflowEditor.locked', { v: workflow.publishedVersion }) }}
       <template v-if="runningOn(workflow.publishedVersion)">{{ $t('workflowEditor.lockedRunning', { n: runningOn(workflow.publishedVersion), v: workflow.publishedVersion }, runningOn(workflow.publishedVersion)) }}</template>
     </p>
     <ul v-if="graphErrors.length" class="m-0 list-none border-b border-rule bg-late-bg px-4 py-2">
