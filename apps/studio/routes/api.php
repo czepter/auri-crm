@@ -47,6 +47,7 @@ use App\Integration\Http\Controllers\QuoteImportController;
 use App\Integration\Http\Controllers\ServiceSuggestionController;
 use App\Integration\Http\Controllers\ShootController;
 use App\Integration\Http\Controllers\ShotListItemController;
+use App\Integration\Http\Controllers\StudioIntegrationController;
 use App\Integration\Http\Controllers\StudioReadController;
 use App\Integration\Http\Controllers\TaskController;
 use App\Integration\Http\Controllers\ThreadController;
@@ -626,6 +627,12 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManagePortalAccess->valu
     Route::post('/gallery-records/{gallery:public_id}/prerelease/stop', [GalleryController::class, 'stopPrerelease'])->name('api.gallery-records.prerelease.stop');
     Route::post('/gallery-records/{gallery:public_id}/preview-link', [GalleryController::class, 'previewLink'])->name('api.gallery-records.preview-link');
 });
+
+// AURIC-172: which integrations are active, for agents planning a workflow.
+// Any token may read it: it carries last4 and status, nothing a staff role
+// could not see. Setting a key has no api route at all.
+Route::middleware('audience:api')->get('/integrations/status', [StudioIntegrationController::class, 'status'])
+    ->name('api.integrations.status');
 
 // #406: the studio's own settings, closures, number ranges and staff —
 // reads a token needs to reason about the studio, not act as it.

@@ -24,8 +24,10 @@ use App\Http\Middleware\EnsurePortalSessionLifecycle;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\MarkSilentWrite;
 use App\Http\Middleware\RequireStudioOnboarding;
+use App\Integration\Console\Commands\CheckIntegrationsCommand;
 use App\Integration\Console\Commands\CreateApiTokenCommand;
 use App\Integration\Console\Commands\RevokeApiTokenCommand;
+use App\Integration\Console\Commands\RotateIntegrationKeyCommand;
 use App\Media\Console\Commands\ReapIncompleteMultipartUploads;
 use App\Migration\Console\Commands\CutoverRestoreCommand;
 use App\Migration\Console\Commands\CutoverSnapshotCommand;
@@ -73,6 +75,8 @@ return Application::configure(basePath: dirname(__DIR__))
         PollInboundMailbox::class,
         CreateApiTokenCommand::class,
         RevokeApiTokenCommand::class,
+        CheckIntegrationsCommand::class,
+        RotateIntegrationKeyCommand::class,
         BuildMailTemplatesCommand::class,
         RemindOnboardingCommand::class,
         SendStudioDigestsCommand::class,

@@ -31,6 +31,7 @@ class ScrubSensitiveData
         'totp', 'totp_code', 'two_factor_code', 'one_time_password', 'otp',
         'recovery_code', 'recovery_codes',
         'token',
+        'secret', 'api_key',
     ];
 
     /** @see RequestIntegration::DEFAULT_SENSITIVE_HEADERS */

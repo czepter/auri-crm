@@ -60,6 +60,9 @@ Schedule::command('galleries:remind-expiry')->dailyAt('09:00')->timezone($studio
 // früh genug steht. Der Screen liest nur den Cache, den dieser Lauf schreibt.
 Schedule::command('releases:fetch')->dailyAt('04:00')->timezone($studioTimezone);
 
+// AURIC-172: a revoked or expired provider key shows before a workflow needs it.
+Schedule::command('integrations:check')->dailyAt('05:00')->timezone($studioTimezone);
+
 Schedule::command('calendar:sync-external')->hourly()->withoutOverlapping();
 
 // #395: rows past IdempotencyKey::WINDOW_HOURS no longer replay anything —
