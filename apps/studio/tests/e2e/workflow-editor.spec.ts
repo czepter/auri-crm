@@ -153,7 +153,7 @@ test('a mail is written full screen', async ({ page }) => {
   const editor = page.getByRole('dialog', { name: 'Mail an Kunden' })
   const text = editor.getByLabel('Text', { exact: true })
 
-  await page.getByRole('button', { name: 'Einpassen' }).click()
+  await card.focus()
   await card.dblclick()
   await expect(editor.getByRole('button', { name: 'Zurück zum Workflow' })).toBeVisible()
   await expect(text).toBeDisabled()

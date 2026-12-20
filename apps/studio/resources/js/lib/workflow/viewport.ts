@@ -5,6 +5,8 @@ export type Box = { left: number; top: number; right: number; bottom: number }
 export const ZOOM_MIN = 0.25
 export const ZOOM_MAX = 2
 const STEP = 0.25
+// Below this the cards stop being readable; a larger chain scrolls instead.
+const FIT_MIN = 0.6
 
 export const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z))
 
@@ -22,8 +24,9 @@ export function zoomAt(view: View, z: number, px: number, py: number): View {
 }
 
 export function fitView(content: Size, viewport: Size, margin = 24): View {
-  const z = clampZoom(Math.min(1, (viewport.w - 2 * margin) / content.w, (viewport.h - 2 * margin) / content.h))
-  return { x: (viewport.w - content.w * z) / 2, y: (viewport.h - content.h * z) / 2, z }
+  const z = Math.max(FIT_MIN, Math.min(1, (viewport.w - 2 * margin) / content.w, (viewport.h - 2 * margin) / content.h))
+  const y = (viewport.h - content.h * z) / 2
+  return { x: (viewport.w - content.w * z) / 2, y: y < margin ? margin : y, z }
 }
 
 export function initialView(content: Size, viewport: Size): View {

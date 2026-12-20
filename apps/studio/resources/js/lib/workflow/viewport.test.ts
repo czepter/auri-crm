@@ -27,9 +27,13 @@ describe('zoom', () => {
 describe('fit', () => {
   it('centres the whole chain and never enlarges it', () => {
     expect(fitView({ w: 400, h: 300 }, { w: 1000, h: 800 })).toEqual({ x: 300, y: 250, z: 1 })
-    const wide = fitView({ w: 2000, h: 500 }, { w: 1048, h: 800 })
-    expect(wide.z).toBe(0.5)
+    const wide = fitView({ w: 1600, h: 500 }, { w: 1048, h: 800 })
+    expect(wide.z).toBe(0.625)
     expect(wide.x).toBe(24)
+  })
+
+  it('stops at 60 % and starts a taller chain at the top', () => {
+    expect(fitView({ w: 1000, h: 4000 }, { w: 1000, h: 800 })).toEqual({ x: 200, y: 24, z: 0.6 })
   })
 
   it('opens top centre, fitted to the width but not below 50 %', () => {
