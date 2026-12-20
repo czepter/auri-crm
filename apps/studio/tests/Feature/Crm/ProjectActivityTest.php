@@ -45,12 +45,34 @@ it('names the phase a lead moved to', function () {
     expect(CaseActivity::for($project)[0]['label'])->toBe('Phase: Angebot');
 });
 
-it('shows an issued invoice like a sent quote', function () {
+it('names and links an issued invoice', function () {
     $project = ClientCase::factory()->create();
 
-    AuditLogger::record('payments.invoice.issued', null, ['number' => 'RE-2026-2'], null, $project->id);
+    AuditLogger::record('payments.invoice.issued', null, ['number' => 'RE-2026-2'], 'inv_1', $project->id);
 
-    expect(CaseActivity::for($project)[0]['label'])->toBe('Rechnung ausgestellt');
+    expect(CaseActivity::for($project)[0])
+        ->label->toBe('Rechnung RE-2026-2 ausgestellt')
+        ->href->toBe('/rechnungen/inv_1');
+});
+
+it('names and links a sent invoice', function () {
+    $project = ClientCase::factory()->create();
+
+    AuditLogger::record('payments.invoice.sent', null, ['number' => 'RE-2026-2'], 'inv_1', $project->id);
+
+    expect(CaseActivity::for($project)[0])
+        ->label->toBe('Rechnung RE-2026-2 gesendet')
+        ->href->toBe('/rechnungen/inv_1');
+});
+
+it('keeps an invoice event without number or subject readable', function () {
+    $project = ClientCase::factory()->create();
+
+    AuditLogger::record('payments.invoice.sent', null, [], null, $project->id);
+
+    expect(CaseActivity::for($project)[0])
+        ->label->toBe('Rechnung gesendet')
+        ->href->toBeNull();
 });
 
 it('drops an event with no label rather than showing its key', function () {
@@ -77,7 +99,7 @@ it('never exposes the request metadata an audit row carries', function () {
     AuditLogger::record('quote.sent', staffMember(), ['contact' => 'c_secret'], null, $project->id);
 
     expect(array_keys(CaseActivity::for($project)[0]))
-        ->toBe(['event', 'label', 'at', 'actorName']);
+        ->toBe(['event', 'label', 'at', 'actorName', 'href']);
 });
 
 /**

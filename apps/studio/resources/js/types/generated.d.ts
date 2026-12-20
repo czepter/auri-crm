@@ -465,6 +465,7 @@ body: string,
 author: string | null,
 system: boolean,
 note: string | null,
+href: string | null,
 };
 export type TimelineEntryData = {
 id: string,
