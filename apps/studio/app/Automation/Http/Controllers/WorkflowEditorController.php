@@ -23,6 +23,7 @@ use App\Enums\StaffRole;
 use App\Http\Controllers\Controller;
 use App\Integration\Enums\IntegrationKind;
 use App\Integration\Enums\IntegrationStatus;
+use App\Integration\Http\Controllers\StudioIntegrationController;
 use App\Integration\Models\StudioIntegration;
 use App\Support\AuditLogger;
 use Illuminate\Http\JsonResponse;
@@ -69,6 +70,7 @@ class WorkflowEditorController extends Controller
             'autoSend' => (bool) config('automation.workflow_auto_send'),
             'studio' => [
                 'channels' => $this->channels(),
+                'ai' => StudioIntegrationController::aiStatus()->active,
                 'projectTypes' => ProjectType::query()->active()->orderBy('sort_order')->pluck('key')->all(),
                 'stages' => $vocabulary->ordered(StagePipeline::Lead)
                     ->filter(fn (Stage $stage) => $stage->is_active && $stage->anchor !== StageAnchor::Won)

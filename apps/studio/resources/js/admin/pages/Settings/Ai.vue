@@ -91,7 +91,10 @@ function save() {
         >{{ $t(`settings.aiStatus.${status}`) }}</span>
       </template>
 
-      <p v-if="!configured" class="m-0 text-body text-ink-2">{{ $t('settings.aiNotConfigured') }}</p>
+      <div v-if="!configured" class="flex flex-col gap-1">
+        <p class="m-0 text-body">{{ $t('settings.aiNotConfigured') }}</p>
+        <p class="m-0 text-small text-ink-2">{{ $t('settings.aiNotConfiguredHint') }}</p>
+      </div>
 
       <form v-else-if="canManage" class="min-w-0" @submit.prevent="save">
         <FormSection :title="$t('settings.aiOn')">

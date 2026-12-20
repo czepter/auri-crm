@@ -253,3 +253,13 @@ it('keeps the template text and shows why when the AI answer breaks a placeholde
             ->where('drafts.0.aiNotice', DraftImprovement::REJECTED)
             ->where('drafts.0.body', fn (string $body) => str_contains($body, 'Danke, Lena.')));
 });
+
+it('tells the workflow editor whether AI is active', function (bool $connected) {
+    if ($connected) {
+        aiIntegration();
+    }
+    $workflow = WorkflowDefinition::create(['key' => 'anfrage', 'name' => 'Anfrage']);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/einstellungen/workflows/{$workflow->public_id}")
+        ->assertInertia(fn ($page) => $page->where('studio.ai', $connected));
+})->with(['active' => true, 'off' => false]);
