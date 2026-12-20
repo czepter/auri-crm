@@ -97,6 +97,15 @@ it('leaves no row in any table with a tenant_id', function () {
         ->and(User::query()->exists())->toBeFalse();
 });
 
+it('starts a recreated studio in Berlin and leaves a stored UTC alone', function () {
+    StudioSettings::query()->update(['timezone' => 'UTC']);
+    expect(StudioSettings::query()->sole()->timezone)->toBe('UTC');
+
+    app(DeleteTenant::class)(config('tenancy.tenant_id'), 'test');
+
+    expect(StudioSettings::query()->sole()->localTimezone())->toBe('Europe/Berlin');
+});
+
 it('removes the files of the studio and only those', function () {
     Storage::fake('s3');
     $tenant = config('tenancy.tenant_id');

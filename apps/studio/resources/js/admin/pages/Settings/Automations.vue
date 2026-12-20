@@ -72,6 +72,10 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
       <template #nav><SettingsNav active="automations" /></template>
 
       <div class="min-w-0">
+        <p v-if="timezone === 'UTC'" class="m-0 mb-8 text-body">
+          {{ $t('automations.utcHint') }}
+          <Link class="text-foreground underline underline-offset-2" href="/einstellungen/allgemein">{{ $t('automations.changeTimezone') }}</Link>
+        </p>
         <section v-if="canManageWorkflows" class="mb-8">
           <h2 class="m-0 mb-2 text-small font-semibold text-foreground">{{ $t('automations.workflows') }}</h2>
           <div class="overflow-hidden surface-card">
