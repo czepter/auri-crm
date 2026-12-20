@@ -1,6 +1,7 @@
 <?php
 
 use App\Automation\Notifications\AutomationReminder;
+use App\Automation\Notifications\DraftWaiting;
 use App\Contracts\Notifications\ContractSent;
 use App\Contracts\Notifications\Studio\ContractSigned;
 use App\Crm\Notifications\QuestionnaireShared;
@@ -46,6 +47,7 @@ use Illuminate\Notifications\Notification;
 // of exactly that decision.
 $mayWait = [
     AutomationReminder::class,
+    DraftWaiting::class,
     ContractSent::class,
     ContractSigned::class,
     InquiryReceived::class,

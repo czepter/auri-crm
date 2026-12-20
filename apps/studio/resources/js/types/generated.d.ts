@@ -956,6 +956,7 @@ export type ZipBuildStatus = 'building' | 'ready' | 'failed' | 'stale';
 namespace Notifications {
 namespace Enums {
 export type NotificationMode = 'immediate' | 'briefing' | 'digest' | 'off';
+export type TelegramEvent = 'tasks' | 'drafts' | 'reply' | 'escalation';
 }
 }
 namespace Numbering {

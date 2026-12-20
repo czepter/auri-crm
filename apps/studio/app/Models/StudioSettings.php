@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Enums\ContractMode;
+use App\Notifications\Enums\TelegramEvent;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -76,7 +77,7 @@ class StudioSettings extends Model
         'portal_contact_name', 'portal_contact_phone', 'portal_contact_email',
         'portal_contact_response_time', 'portal_contact_avatar_path',
         'onboarding_completed_at', 'onboarding_reminder_sent_at', 'deletion_requested_at',
-        'retention_months', 'retention_policy', 'workflows_paused',
+        'retention_months', 'retention_policy', 'workflows_paused', 'telegram_events',
     ];
 
     // current() hands out the whole model, so the keys are guarded here: the
@@ -131,6 +132,12 @@ class StudioSettings extends Model
     public function contractMode(): ContractMode
     {
         return ContractMode::tryFrom((string) $this->contract_mode) ?? ContractMode::OnDemand;
+    }
+
+    /** @return array{on: bool, when: string} */
+    public function telegramEvent(TelegramEvent $event): array
+    {
+        return [...$event->default(), ...($this->telegram_events[$event->value] ?? [])];
     }
 
     /** config('mail.from.*') stands in until the E-Mail pane sets the tenant's own; the name prefers the studio's. */
@@ -281,6 +288,7 @@ class StudioSettings extends Model
             'deletion_requested_at' => 'datetime',
             'retention_months' => 'integer',
             'retention_policy' => 'array',
+            'telegram_events' => 'array',
         ];
     }
 }

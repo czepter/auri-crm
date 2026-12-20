@@ -19,6 +19,7 @@ use App\Crm\Models\Task;
 use App\Models\StudioSettings;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
@@ -199,6 +200,20 @@ it('notifies the team with the case link', function () {
     wfaAdvance(wfaRun([['kind' => 'notify_team', 'text' => 'Neue Anfrage: {Fall-Link}']], WorkflowMode::Draft, $case));
 
     Notification::assertSentTo($user, AutomationReminder::class, fn (AutomationReminder $notice) => $notice->subject() === 'Anfrage' && str_contains($notice->body(), "/auftraege/{$case->public_id}"));
+});
+
+it('puts the team notice on Telegram as an escalation with the case name', function () {
+    config(['services.telegram' => ['bot_token' => 'T0KEN', 'bot_username' => 'auri_bot']]);
+    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true])]);
+    [$case] = wfaCase();
+    User::factory()->create(['telegram_chat_id' => 4711]);
+
+    wfaAdvance(wfaRun([['kind' => 'notify_team', 'text' => 'Rückruf: Lena Berger, lena@example.com']], WorkflowMode::Draft, $case));
+
+    Http::assertSent(fn ($request) => $request['chat_id'] === 4711
+        && str_contains($request['text'], '<b>Anfrage</b>')
+        && str_contains($request['text'], e($case->name))
+        && ! str_contains($request['text'], 'lena@example.com'));
 });
 
 it('skips what falls due during the studio pause and catches nothing up afterwards', function () {

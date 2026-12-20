@@ -35,6 +35,8 @@ use App\Migration\Console\Commands\CutoverRestoreCommand;
 use App\Migration\Console\Commands\CutoverSnapshotCommand;
 use App\Models\StudioSettings;
 use App\Notifications\Console\Commands\BuildMailTemplatesCommand;
+use App\Notifications\Console\Commands\SendTelegramBundlesCommand;
+use App\Notifications\Console\Commands\SetTelegramWebhookCommand;
 use App\Payments\Console\Commands\DetectOverdueInstallmentsCommand;
 use App\Portal\Support\ReturnTo;
 use App\Privacy\Console\Commands\DeleteDueStudio;
@@ -88,6 +90,8 @@ return Application::configure(basePath: dirname(__DIR__))
         TickWorkflowRunsCommand::class,
         ActivateWaveOneWorkflowsCommand::class,
         WorkflowDraftStatsCommand::class,
+        SendTelegramBundlesCommand::class,
+        SetTelegramWebhookCommand::class,
     ])
     ->withSchedule(function (Schedule $schedule) {
         // G-01a's one lifecycle rule (issue #50) — see the command's own
@@ -124,6 +128,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // AURIC-161: delivers outbox events whose queued dispatch was lost.
         $schedule->job(new DispatchWorkflowEvents)->everyMinute();
+
+        // AURIC-145: the Telegram events the studio set to "Stündlich gebündelt".
+        $schedule->command(SendTelegramBundlesCommand::class)->hourly();
     })
     ->withMiddleware(function (Middleware $middleware) {
         // Every deployed surface sits behind a reverse proxy that terminates

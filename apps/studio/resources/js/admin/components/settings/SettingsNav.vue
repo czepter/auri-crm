@@ -27,6 +27,7 @@ const items: { group?: string; key?: string; href?: string; label?: string; exte
   // ist einer von vielen Auslösern, nicht ihr Zuhause.
   { key: 'email', href: '/einstellungen/email', label: 'settings.navMail' },
   { key: 'retention', href: '/einstellungen/aufbewahrung', label: 'settings.navRetention' },
+  { key: 'telegram', href: '/einstellungen/telegram', label: 'settings.navTelegram' },
 
   { group: 'settings.groupBilling' },
   { key: 'payment', href: '/einstellungen/zahlung', label: 'settings.navPayment' },

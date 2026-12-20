@@ -36,7 +36,8 @@ class NotificationPreferences
      */
     public function enabled(Model $notifiable, string $notificationClass, string $channel): bool
     {
-        $row = $this->row($notifiable, $notificationClass, $channel);
+        // setMode() writes mail and in_app rows only; Telegram follows the mail row's mode.
+        $row = $this->row($notifiable, $notificationClass, $channel === 'telegram' ? 'mail' : $channel);
 
         if ($row === null) {
             return NotificationMode::defaultFor($notificationClass)->allows($channel);

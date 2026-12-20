@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Automation\Actions\NotifyDraftWaiting;
 use App\Automation\Actions\RescheduleWaitingRuns;
 use App\Automation\Actions\Workflow\MessageAction;
 use App\Automation\Actions\Workflow\NoteAction;
@@ -10,6 +11,7 @@ use App\Automation\Actions\Workflow\SetStatusAction;
 use App\Automation\Actions\Workflow\TaskAction;
 use App\Automation\Jobs\DispatchWorkflowEvents;
 use App\Automation\Listeners\FireAutomationRulesForEvent;
+use App\Automation\Models\WorkflowDraft;
 use App\Automation\Support\WorkflowActions;
 use App\Catalog\Models\Package;
 use App\Contracts\Events\ContractSigned;
@@ -46,6 +48,7 @@ use App\Notifications\Support\NotificationPreferences;
 use App\Notifications\Support\StudioMailFooter;
 use App\Notifications\Transports\InAppTransport;
 use App\Notifications\Transports\MailTransport;
+use App\Notifications\Transports\TelegramTransport;
 use App\Payments\Events\InstallmentOverdue;
 use App\Payments\Events\InstallmentPaid;
 use App\Payments\Listeners\CreatePaymentPlanOnBooking;
@@ -116,6 +119,7 @@ class AppServiceProvider extends ServiceProvider
             [
                 $app->make(MailTransport::class),
                 $app->make(InAppTransport::class),
+                $app->make(TelegramTransport::class),
             ],
             $app->make(NotificationPreferences::class),
         ));
@@ -298,6 +302,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(InstallmentOverdue::class, [NotifyStudioOfDomainEvent::class, 'handleInstallmentOverdue']);
 
         Event::listen(NotificationSending::class, WithholdClientMail::class);
+
+        WorkflowDraft::created(fn (WorkflowDraft $draft) => app(NotifyDraftWaiting::class)($draft));
 
         // E-08: one wildcard subscription rather than one Event::listen()
         // per event class — an AutomationRule's own event_class column is

@@ -62,6 +62,8 @@ const PUBLIC_ROUTES = [
         // exists, which is what makes them discovery at all.
         'oauth/register',
         '.well-known/oauth-authorization-server',
+        // Telegram's own caller; the secret header is the credential.
+        'telegram/webhook',
     ],
     // Stripe is the only caller of the webhook, and it authenticates itself
     // by the request signature (Stripe-Signature, verified against
