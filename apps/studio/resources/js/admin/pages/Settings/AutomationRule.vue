@@ -113,7 +113,7 @@ function addRestriction(key: string, value: string) {
 }
 
 function save(previewed = false) {
-  form.transform((data) => ({ ...data, previewed })).patch(`/einstellungen/automationen/${props.rule.id}`, {
+  form.transform((data) => ({ ...data, previewed })).patch(`/workflows/regeln/${props.rule.id}`, {
     preserveScroll: true,
     onSuccess: () => toast.success(t('common.saved')),
     onError: () => nextTick(focusError),
@@ -159,7 +159,7 @@ async function openPreview() {
   const query = new URLSearchParams({ subject: form.notification_subject, body: form.notification_body, ...sampleParams() })
   query.delete('project')
   query.delete('q')
-  const response = await fetch(`/einstellungen/automationen/${props.rule.id}/vorschau?${query}`, { headers: { Accept: 'application/json' } }).catch(() => null)
+  const response = await fetch(`/workflows/regeln/${props.rule.id}/vorschau?${query}`, { headers: { Accept: 'application/json' } }).catch(() => null)
   if (!response?.ok) {
     if (locked.value) form.is_active = false
     previewError.value = t('automations.previewFailed')
@@ -169,7 +169,7 @@ async function openPreview() {
 }
 
 function remove() {
-  router.delete(`/einstellungen/automationen/${props.rule.id}`)
+  router.delete(`/workflows/regeln/${props.rule.id}`)
 }
 
 const fieldOpen = ref(false)
@@ -250,7 +250,7 @@ const refreshPreview = useDebounceFn(async () => {
   pending?.abort()
   pending = new AbortController()
   const query = new URLSearchParams({ subject: form.notification_subject, body: form.notification_body, ...sampleParams() })
-  const response = await fetch(`/einstellungen/automationen/${props.rule.id}/vorschau?${query}`, {
+  const response = await fetch(`/workflows/regeln/${props.rule.id}/vorschau?${query}`, {
     headers: { Accept: 'application/json' },
     signal: pending.signal,
   }).catch((e) => {
@@ -312,7 +312,7 @@ function sendTest() {
   if (subjectError.value || bodyError.value) return focusError()
 
   router.post(
-    `/einstellungen/automationen/${props.rule.id}/testmail`,
+    `/workflows/regeln/${props.rule.id}/testmail`,
     { subject: form.notification_subject, body: form.notification_body, ...sampleParams() },
     {
       preserveScroll: true,
@@ -335,10 +335,10 @@ function chipTone(status: string): ChipTone {
 </script>
 
 <template>
-  <AdminLayout active="einstellungen">
+  <AdminLayout active="workflows">
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
-        <PageHead :kicker="$t('automations.title')" kicker-href="/einstellungen/automationen" :title="form.name">
+        <PageHead :kicker="$t('automations.title')" kicker-href="/workflows" :title="form.name">
           <template #title>
             <input
               v-model="form.name"

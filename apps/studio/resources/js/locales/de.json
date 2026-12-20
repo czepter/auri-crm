@@ -1354,7 +1354,7 @@
     "preview": "Vorschau"
   },
   "automations": {
-    "title": "Automationen",
+    "title": "Workflows",
     "utcHint": "Alle Uhrzeiten gelten in UTC.",
     "changeTimezone": "Zeitzone ändern",
     "workflows": "Workflows",
@@ -1809,7 +1809,7 @@
     "clientRegister": "Anrede",
     "clientRegisterFormal": "Sie",
     "clientRegisterInformal": "Du",
-    "registerAdaptTitle": "Vorlagen und Automationen",
+    "registerAdaptTitle": "Vorlagen und Workflows",
     "registerAdaptBody": "{adapted} Texte auf {target} umstellen.",
     "registerAdaptSkipped": "{skipped} selbst geänderte bleiben.",
     "registerAdaptYes": "Umstellen",
@@ -2972,7 +2972,7 @@
     "typeSection": "Projekttyp"
   },
   "workflowEditor": {
-    "back": "Zurück zu Automationen",
+    "back": "Zurück zu Workflows",
     "saveDraft": "Als Entwurf speichern",
     "conflict": "Entwurf wurde inzwischen geändert",
     "unsavedTitle": "Änderungen speichern?",

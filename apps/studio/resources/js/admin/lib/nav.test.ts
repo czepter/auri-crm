@@ -62,6 +62,11 @@ describe('Sidebar-Navigation', () => {
         expect(planung(['manage_settings'] as Cap[])).toEqual(['kalender', 'abwesenheiten', 'schliesszeiten', 'aktionen'])
     })
 
+    it('führt Workflows unter Studio, neben den Einstellungen', () => {
+        expect(keys([])).not.toContain('workflows')
+        expect(keys(['manage_settings'] as Cap[]).slice(-2)).toEqual(['workflows', 'einstellungen'])
+    })
+
     it('führt Aufgaben ohne Befugnis, weil der Screen keine verlangt', () => {
         expect(keys([])).toContain('aufgaben')
     })

@@ -9,7 +9,6 @@ import { Link, router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import Empty from '@/ui/page/Empty.vue'
-import SettingsNav from '@/admin/components/settings/SettingsNav.vue'
 import { Button } from '@/ui/button'
 import { Switch } from '@/ui/switch'
 import { Textarea } from '@/ui/textarea'
@@ -45,20 +44,20 @@ const modeLabel = (rule: App.Automation.Data.AutomationRuleData) => {
 
   return rule.recipient === 'client' ? 'automations.modes.draft' : 'automations.modes.automatic'
 }
-const create = () => router.post('/einstellungen/automationen')
-const createWorkflow = () => router.post('/einstellungen/workflows')
-const pause = (paused: boolean) => router.patch('/einstellungen/workflows/pause', { paused }, { preserveScroll: true })
+const create = () => router.post('/workflows/regeln')
+const createWorkflow = () => router.post('/workflows')
+const pause = (paused: boolean) => router.patch('/workflows/pause', { paused }, { preserveScroll: true })
 const careMails = useForm({ basis: props.careMails.basis, notice: props.careMails.notice ?? props.careMails.defaultNotice })
-const saveCareMails = () => careMails.patch('/einstellungen/workflows/pflege-mails', { preserveScroll: true })
-const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workflows/${id}`, { mode }, { preserveScroll: true })
-const duplicate = (id: string) => router.post(`/einstellungen/workflows/${id}/duplizieren`, {}, { preserveScroll: true })
-const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruecksetzen`, {}, { preserveScroll: true })
+const saveCareMails = () => careMails.patch('/workflows/pflege-mails', { preserveScroll: true })
+const setMode = (id: string, mode: string) => router.patch(`/workflows/${id}`, { mode }, { preserveScroll: true })
+const duplicate = (id: string) => router.post(`/workflows/${id}/duplizieren`, {}, { preserveScroll: true })
+const reset = (id: string) => router.post(`/workflows/${id}/zuruecksetzen`, {}, { preserveScroll: true })
 </script>
 
 <template>
-  <AdminLayout active="einstellungen">
+  <AdminLayout active="workflows">
     <FormShell
-      :kicker="$t('settings.kicker')" :title="$t('automations.title')" wide
+      :title="$t('automations.title')" wide
     >
       <template #head>
         <div class="ml-auto flex items-center gap-2">
@@ -71,8 +70,6 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
           </Button>
         </div>
       </template>
-
-      <template #nav><SettingsNav active="automations" /></template>
 
       <div class="min-w-0">
         <p v-if="timezone === 'UTC'" class="m-0 mb-8 text-body">
@@ -87,7 +84,7 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
               <label class="min-h-11 flex-1 content-center text-body" for="sw-workflows-paused">{{ $t('automations.pauseAll') }}</label>
             </div>
             <div v-for="workflow in workflows" :key="workflow.id" class="flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0">
-              <Link :href="`/einstellungen/workflows/${workflow.id}`" class="min-h-11 min-w-0 flex-1 content-center truncate text-body text-foreground no-underline hover:underline">{{ workflow.name }}</Link>
+              <Link :href="`/workflows/${workflow.id}`" class="min-h-11 min-w-0 flex-1 content-center truncate text-body text-foreground no-underline hover:underline">{{ workflow.name }}</Link>
               <TemplateUpdate v-if="workflow.update" :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" />
               <Select :model-value="workflow.mode" @update:model-value="(v) => setMode(workflow.id, String(v))">
                 <SelectTrigger class="w-48" :aria-label="workflow.name"><SelectValue /></SelectTrigger>
@@ -161,7 +158,7 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
                 :key="rule.id"
                 class="relative flex flex-wrap items-center gap-x-4 border-b border-rule px-4 py-1 last:border-b-0 hover:bg-sunk"
               >
-                <Link class="min-h-11 min-w-0 flex-[1_1_16rem] content-center text-foreground no-underline after:absolute after:inset-0" :href="`/einstellungen/automationen/${rule.id}`">
+                <Link class="min-h-11 min-w-0 flex-[1_1_16rem] content-center text-foreground no-underline after:absolute after:inset-0" :href="`/workflows/regeln/${rule.id}`">
                   <span class="block truncate text-body font-semibold">{{ rule.name }}</span>
                   <span class="block truncate text-small text-ink-2">{{ rule.triggerLabel }}</span>
                 </Link>
