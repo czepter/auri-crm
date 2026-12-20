@@ -383,3 +383,15 @@ it('skips a step the legacy system already produced for the instance', function 
         ->result->toBe(WorkflowStepResult::Skipped)
         ->reason_code->toBe(WorkflowReason::LegacySent->value);
 });
+
+it('starts a step behind a wait for an event at the timer before it', function () {
+    $case = cutoverCase();
+    cutoverShoot($case, '2027-05-10');
+    cutoverMigrate();
+
+    app(CutOverToWorkflows::class)();
+    $run = cutoverRun('fragebogen');
+
+    expect($run->current_node_id)->toBe('freigabe')
+        ->and($run->wake_at->setTimezone('Europe/Berlin')->toDateString())->toBe('2027-03-29');
+});

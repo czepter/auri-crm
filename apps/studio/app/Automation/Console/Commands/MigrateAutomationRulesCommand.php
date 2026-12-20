@@ -76,9 +76,9 @@ class MigrateAutomationRulesCommand extends Command
     private function report(array $report): void
     {
         $this->table(
-            ['Regel', 'Instanzen', 'Übernommen', 'Abgedeckt', 'Überfällig', 'Ohne Platz', 'Früher beendet', 'Entwürfe', 'Erster Lauf', 'Letzter Lauf'],
+            ['Regel', 'Instanzen', 'Übernommen', 'Abgedeckt', 'Überfällig', 'Früher beendet', 'Entwürfe', 'Erster Lauf', 'Letzter Lauf'],
             array_map(fn (array $row) => [
-                $row['rule'], $row['instances'], $row['taken_over'], $row['covered'], $row['overdue'], $row['unplaceable'], $row['stopped_earlier'], $row['drafts'],
+                $row['rule'], $row['instances'], $row['taken_over'], $row['covered'], $row['overdue'], $row['stopped_earlier'], $row['drafts'],
                 $row['first']?->setTimezone(StudioSettings::current()->localTimezone())->format('d.m.Y H:i'),
                 $row['last']?->setTimezone(StudioSettings::current()->localTimezone())->format('d.m.Y H:i'),
             ], $report),

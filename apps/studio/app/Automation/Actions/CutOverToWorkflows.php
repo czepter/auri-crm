@@ -119,15 +119,11 @@ class CutOverToWorkflows
             $sum = fn (string $bucket) => array_sum(array_column($report, $bucket));
 
             foreach ($report as $row) {
-                $buckets = $row['taken_over'] + $row['covered'] + $row['overdue'] + $row['unplaceable'] + $row['stopped_earlier'];
+                $buckets = $row['taken_over'] + $row['covered'] + $row['overdue'] + $row['stopped_earlier'];
 
                 if ($buckets !== $row['instances']) {
                     throw new CutoverRefused("Zählung stimmt nicht: {$row['rule']}");
                 }
-            }
-
-            if ($commit && $sum('unplaceable') > 0) {
-                throw new CutoverRefused('Instanzen ohne Warteschritt: '.implode(', ', array_column(array_filter($report, fn (array $row) => $row['unplaceable'] > 0), 'rule')));
             }
 
             if ($commit) {

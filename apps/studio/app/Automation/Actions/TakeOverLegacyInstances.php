@@ -23,7 +23,7 @@ use Illuminate\Database\Eloquent\Model;
  * of its workflow, waiting where the legacy rule would have fired it, and one
  * whose day has passed is recorded as not sent. Nothing here ever sends.
  *
- * @phpstan-type Report array{rule: string, instances: int, taken_over: int, covered: int, overdue: int, unplaceable: int, stopped_earlier: int, drafts: int, first: ?CarbonImmutable, last: ?CarbonImmutable}
+ * @phpstan-type Report array{rule: string, instances: int, taken_over: int, covered: int, overdue: int, stopped_earlier: int, drafts: int, first: ?CarbonImmutable, last: ?CarbonImmutable}
  */
 class TakeOverLegacyInstances
 {
@@ -57,7 +57,7 @@ class TakeOverLegacyInstances
 
         foreach ($mappings as $mapping) {
             $rule = $mapping->rule;
-            $reports[$rule->id] = ['rule' => $rule->name, 'instances' => 0, 'taken_over' => 0, 'covered' => 0, 'overdue' => 0, 'unplaceable' => 0, 'stopped_earlier' => 0, 'first' => null, 'last' => null]
+            $reports[$rule->id] = ['rule' => $rule->name, 'instances' => 0, 'taken_over' => 0, 'covered' => 0, 'overdue' => 0, 'stopped_earlier' => 0, 'first' => null, 'last' => null]
                 + ['drafts' => AutomationRun::query()->where('automation_rule_id', $rule->id)->where('status', AutomationRunStatus::AwaitingApproval)->count()];
 
             // The anchor date sits offset_days after the fire day for a rule before it, before it for a rule after.
@@ -124,7 +124,7 @@ class TakeOverLegacyInstances
         $wait = $version === null ? null : $this->placement($version->graph, $mapping);
 
         if ($wait === null) {
-            return ['unplaceable', null];
+            return [$this->overdue($mapping, $anchor, $key, $fires), null];
         }
 
         $params = $wait['params'];
@@ -171,8 +171,8 @@ class TakeOverLegacyInstances
 
     /**
      * The wait node a taken-over run stands on: an own workflow's only wait,
-     * otherwise the nearest wait before the rule's first step with no other
-     * wait between. null when there is none or it is not a timer.
+     * otherwise the nearest timer before the rule's first step. null when
+     * there is none.
      *
      * @param  array<string, mixed>  $graph
      * @return ?array<string, mixed>
@@ -202,8 +202,9 @@ class TakeOverLegacyInstances
                     continue;
                 }
 
-                if ($parent['type'] === 'wait') {
-                    return $timer($parent);
+                // A wait for an event lies on the way: the run starts at the timer before it and passes it like any other.
+                if ($timer($parent) !== null) {
+                    return $parent;
                 }
 
                 $seen[] = $parent['id'];
