@@ -5,6 +5,7 @@ namespace App\Automation\Support;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Support\DocumentMergeData;
+use App\Gallery\Support\GalleryMailImage;
 use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
@@ -54,6 +55,7 @@ class WorkflowPlaceholders
             'Betrag' => ($installment = $this->nextInstallment($case)) === null ? null : DocumentMergeData::money($installment->remaining()),
             'Fälligkeit' => $this->nextInstallment($case)?->due_on?->format('d.m.Y'),
             'Galerie-Link' => $case->galleries()->whereNull('unpublished_at')->whereHas('versions')->latest()->first()?->publicUrl(),
+            'Galerie-Bild' => GalleryMailImage::for($case),
             'Projekt' => $case->name,
             'Angebot gültig bis' => $this->merged($case, 'quote.validUntil'),
             'Galerie' => $this->merged($case, 'gallery.title'),
