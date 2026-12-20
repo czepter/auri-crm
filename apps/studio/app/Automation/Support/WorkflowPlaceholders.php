@@ -1,0 +1,70 @@
+<?php
+
+namespace App\Automation\Support;
+
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
+use App\Documents\Support\DocumentMergeData;
+use App\Models\StudioSettings;
+use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Models\PaymentInstallment;
+
+/** Fills the {Name} placeholders of the graph registry from a case. */
+class WorkflowPlaceholders
+{
+    /**
+     * Placeholders without a value stay as {Name} in the text.
+     *
+     * @return array{0: string, 1: list<string>} the filled text and the names left unfilled
+     */
+    public function fill(string $text, ClientCase $case, ?Contact $contact): array
+    {
+        $missing = [];
+
+        $filled = preg_replace_callback('/\{([^{}]+)\}/', function (array $match) use ($case, $contact, &$missing) {
+            $value = $this->value($match[1], $case, $contact);
+
+            if ($value === null || $value === '') {
+                $missing[] = $match[1];
+
+                return $match[0];
+            }
+
+            return $value;
+        }, $text);
+
+        return [$filled, array_values(array_unique($missing))];
+    }
+
+    private function value(string $name, ClientCase $case, ?Contact $contact): ?string
+    {
+        return match ($name) {
+            'Vorname' => $contact === null ? null : explode(' ', trim($contact->name), 2)[0],
+            'Nachname' => $contact === null ? null : (explode(' ', trim($contact->name), 2)[1] ?? null),
+            'Projekttyp' => $case->type?->name,
+            'Wunschtermin', 'Shooting-Datum' => $case->primaryShoot?->date?->format('d.m.Y'),
+            'Betrag' => ($installment = $this->nextInstallment($case)) === null ? null : DocumentMergeData::money($installment->remaining()),
+            'Fälligkeit' => $this->nextInstallment($case)?->due_on?->format('d.m.Y'),
+            'Galerie-Link' => $case->galleries()->whereNull('unpublished_at')->whereHas('versions')->latest()->first()?->publicUrl(),
+            'Studio' => StudioSettings::current()->display_name,
+            // The mail layout's footer already carries mail_signature; here it stands for the closing line.
+            'Signatur' => self::closing(),
+            'Fall-Link' => url('/auftraege/'.$case->public_id),
+            // The per-contact tokens behind these links do not exist for workflows yet.
+            default => null,
+        };
+    }
+
+    public static function closing(): string
+    {
+        return StudioSettings::current()->client_register === 'formal' ? 'Freundliche Grüße' : 'Viele Grüße';
+    }
+
+    private function nextInstallment(ClientCase $case): ?PaymentInstallment
+    {
+        return $case->paymentPlan?->installments()
+            ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Partial])
+            ->reorder('due_on')
+            ->first();
+    }
+}

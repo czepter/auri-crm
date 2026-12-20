@@ -1,0 +1,105 @@
+<?php
+
+namespace App\Automation\Actions\Workflow;
+
+use App\Automation\Enums\WorkflowStepResult;
+use App\Automation\Models\WorkflowDraft;
+use App\Automation\Notifications\AutomationReminder;
+use App\Automation\Support\WorkflowAction;
+use App\Automation\Support\WorkflowPlaceholders;
+use App\Automation\Support\WorkflowStep;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
+use App\Models\StudioSettings;
+use App\Notifications\NotificationService;
+use App\Notifications\Support\NotificationPreferences;
+use Illuminate\Support\Collection;
+
+/**
+ * Only mail: the interpreter skips every other channel for want of consent
+ * before a handler runs.
+ */
+class MessageAction implements WorkflowAction
+{
+    public function __construct(
+        private readonly WorkflowPlaceholders $placeholders,
+        private readonly NotificationPreferences $preferences,
+        private readonly NotificationService $notifications,
+    ) {}
+
+    public function missingFacts(array $params, ClientCase $case): array
+    {
+        $recipients = $this->recipients($case);
+        $addressee = $this->addressee($case, $recipients);
+
+        [, $missingSubject] = $this->placeholders->fill($params['subject'] ?? '', $case, $addressee);
+        [, $missingBody] = $this->placeholders->fill($params['body'], $case, $addressee);
+
+        return array_values(array_unique([
+            ...(trim($params['subject'] ?? '') === '' ? ['subject'] : []),
+            ...$missingSubject,
+            ...$missingBody,
+        ]));
+    }
+
+    public function run(array $params, WorkflowStep $step): WorkflowStepResult
+    {
+        $case = $step->case;
+        $recipients = $this->recipients($case);
+        $addressee = $this->addressee($case, $recipients);
+
+        [$subject, $missingSubject] = $this->placeholders->fill($params['subject'] ?? '', $case, $addressee);
+        [$body, $missingBody] = $this->placeholders->fill($params['body'], $case, $addressee);
+        $body = $this->compose($body, $recipients, ! str_contains($params['body'], '{Signatur}'));
+        $missing = array_values(array_unique([...$missingSubject, ...$missingBody]));
+
+        if (! $step->send) {
+            WorkflowDraft::query()->firstOrCreate(['effect_key' => $step->effectKey], [
+                'workflow_run_id' => $step->run->id,
+                'case_id' => $case->id,
+                'node_id' => $step->nodeId,
+                'channel' => 'mail',
+                'subject' => $subject,
+                'body' => $body,
+                'contact_ids' => $recipients->pluck('id')->all(),
+                'missing' => $missing,
+            ]);
+
+            return WorkflowStepResult::Draft;
+        }
+
+        foreach ($recipients as $contact) {
+            $this->notifications->send($contact, new AutomationReminder($subject, $body));
+        }
+
+        return WorkflowStepResult::Sent;
+    }
+
+    /** @return Collection<int, Contact> */
+    private function recipients(ClientCase $case): Collection
+    {
+        return $case->contacts()->whereNotNull('email')->get()
+            ->reject(fn (Contact $contact) => $this->preferences->unsubscribed($contact))
+            ->values();
+    }
+
+    /** @param  Collection<int, Contact>  $recipients */
+    private function addressee(ClientCase $case, Collection $recipients): ?Contact
+    {
+        $primary = $case->primaryContact();
+
+        return $recipients->first(fn (Contact $contact) => $contact->is($primary)) ?? $recipients->first();
+    }
+
+    /** @param  Collection<int, Contact>  $recipients */
+    private function compose(string $body, Collection $recipients, bool $close): string
+    {
+        $formal = StudioSettings::current()->clientAddress($recipients->count()) === 'sie';
+
+        $greeting = $formal
+            ? 'Guten Tag '.$recipients->pluck('name')->join(' und ').','
+            : 'Hallo '.$recipients->map(fn (Contact $contact) => explode(' ', trim($contact->name), 2)[0])->join(' und ').',';
+
+        return $greeting."\n\n".$body.($close ? "\n\n".WorkflowPlaceholders::closing() : '');
+    }
+}

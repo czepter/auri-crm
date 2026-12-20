@@ -2,6 +2,11 @@
 
 namespace App\Providers;
 
+use App\Automation\Actions\Workflow\MessageAction;
+use App\Automation\Actions\Workflow\NoteAction;
+use App\Automation\Actions\Workflow\NotifyTeamAction;
+use App\Automation\Actions\Workflow\SetStatusAction;
+use App\Automation\Actions\Workflow\TaskAction;
 use App\Automation\Jobs\DispatchWorkflowEvents;
 use App\Automation\Listeners\FireAutomationRulesForEvent;
 use App\Automation\Support\WorkflowActions;
@@ -119,7 +124,16 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(S3Client::class, fn () => Storage::disk('s3')->getClient());
 
         $this->app->singleton(CrmVocabulary::class);
-        $this->app->singleton(WorkflowActions::class);
+        $this->app->singleton(WorkflowActions::class, function () {
+            $actions = new WorkflowActions;
+            $actions->register('message', MessageAction::class);
+            $actions->register('task', TaskAction::class);
+            $actions->register('note', NoteAction::class);
+            $actions->register('set_status', SetStatusAction::class);
+            $actions->register('notify_team', NotifyTeamAction::class);
+
+            return $actions;
+        });
 
         // #565: each module's blocks of the merge-field array, gathered by
         // DocumentMergeData. The order is the order of the blocks.

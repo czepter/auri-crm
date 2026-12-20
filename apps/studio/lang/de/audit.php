@@ -191,6 +191,7 @@ return [
     'task_template.created' => 'Aufgabenvorlage angelegt',
     'task_template.deleted' => 'Aufgabenvorlage gelöscht',
     'task_template.updated' => 'Aufgabenvorlage geändert',
+    'workflow.mode_changed' => 'Workflow-Modus geändert',
 
     'values' => [
         'off' => 'Aus',

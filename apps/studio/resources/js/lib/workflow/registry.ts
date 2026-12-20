@@ -163,6 +163,7 @@ export const ACTIONS = {
       kind: z.literal('task'),
       title: required,
       due_in_days: z.int().min(0).max(365),
+      assignee: z.string().optional(),
     }),
     placeholders: PLACEHOLDERS,
     textFields: ['title'],

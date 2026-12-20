@@ -1257,6 +1257,14 @@
   },
   "automations": {
     "title": "Automationen",
+    "workflows": "Workflows",
+    "pauseAll": "Alle Workflows pausieren",
+    "modes": {
+      "off": "Aus",
+      "draft": "Entwurf",
+      "automatic": "Automatisch",
+      "paused": "Pausiert"
+    },
     "add": "Regel anlegen",
     "paused": "Pausiert",
     "error": "Fehler",

@@ -76,7 +76,7 @@ class StudioSettings extends Model
         'portal_contact_name', 'portal_contact_phone', 'portal_contact_email',
         'portal_contact_response_time', 'portal_contact_avatar_path',
         'onboarding_completed_at', 'onboarding_reminder_sent_at', 'deletion_requested_at',
-        'retention_months', 'retention_policy',
+        'retention_months', 'retention_policy', 'workflows_paused',
     ];
 
     // current() hands out the whole model, so the keys are guarded here: the

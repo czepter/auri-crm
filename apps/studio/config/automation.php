@@ -26,6 +26,8 @@ use App\Crm\Events\LeadCaptured;
  * starting point the studio edits before it goes out.
  */
 return [
+    // Off unless an installation opts in, so dev and test studios never mail real customers.
+    'workflow_auto_send' => (bool) env('WORKFLOW_AUTO_SEND', false),
     'inquiry_reply' => [
         'date_free' => [
             'formal' => 'Ihr Wunschtermin am :date ist bei uns noch frei.',

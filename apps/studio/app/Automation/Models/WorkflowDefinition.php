@@ -17,6 +17,8 @@ class WorkflowDefinition extends Model
 
     protected $fillable = ['key', 'name', 'mode', 'source_template_key', 'source_template_version'];
 
+    protected $attributes = ['mode' => 'off'];
+
     protected function casts(): array
     {
         return ['mode' => WorkflowMode::class];

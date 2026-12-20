@@ -11,9 +11,17 @@ import FormShell from '@/ui/page/FormShell.vue'
 import Empty from '@/ui/page/Empty.vue'
 import SettingsNav from '@/admin/components/settings/SettingsNav.vue'
 import { Button } from '@/ui/button'
+import { Switch } from '@/ui/switch'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import Chip from '@/ui/page/Chip.vue'
 
-const props = defineProps<{ rules: App.Automation.Data.AutomationRuleData[]; timezone: string }>()
+const props = defineProps<{
+  rules: App.Automation.Data.AutomationRuleData[]
+  timezone: string
+  workflows: { id: string; name: string; mode: 'off' | 'draft' | 'automatic' | 'paused' }[]
+  workflowsPaused: boolean
+  canManageWorkflows: boolean
+}>()
 
 const groups = computed(() => {
   const byGroup = new Map<string, App.Automation.Data.AutomationRuleData[]>()
@@ -24,6 +32,8 @@ const groups = computed(() => {
 
 const paused = (rule: App.Automation.Data.AutomationRuleData) => !rule.isActive || (rule.recipient === 'client' && !rule.previewed)
 const create = () => router.post('/einstellungen/automationen')
+const pause = (paused: boolean) => router.patch('/einstellungen/workflows/pause', { paused }, { preserveScroll: true })
+const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workflows/${id}`, { mode }, { preserveScroll: true })
 </script>
 
 <template>
@@ -41,6 +51,25 @@ const create = () => router.post('/einstellungen/automationen')
       <template #nav><SettingsNav active="automations" /></template>
 
       <div class="min-w-0">
+        <section v-if="canManageWorkflows" class="mb-8">
+          <h2 class="m-0 mb-2 text-small font-semibold text-foreground">{{ $t('automations.workflows') }}</h2>
+          <div class="overflow-hidden surface-card">
+            <div class="flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0">
+              <Switch id="sw-workflows-paused" :model-value="workflowsPaused" @update:model-value="(v) => pause(Boolean(v))" />
+              <label class="min-h-11 flex-1 content-center text-body" for="sw-workflows-paused">{{ $t('automations.pauseAll') }}</label>
+            </div>
+            <div v-for="workflow in workflows" :key="workflow.id" class="flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0">
+              <span class="min-h-11 min-w-0 flex-1 content-center truncate text-body">{{ workflow.name }}</span>
+              <Select :model-value="workflow.mode" @update:model-value="(v) => setMode(workflow.id, String(v))">
+                <SelectTrigger class="w-48" :aria-label="workflow.name"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="mode in ['off', 'draft', 'automatic', 'paused']" :key="mode" :value="mode">{{ $t(`automations.modes.${mode}`) }}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </section>
+
         <Empty v-if="!rules.length">
           <Button variant="secondary" type="button" @click="create">{{ $t('automations.add') }}</Button>
         </Empty>

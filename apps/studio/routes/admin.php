@@ -2,6 +2,7 @@
 
 use App\Automation\Http\Controllers\AutomationDraftController;
 use App\Automation\Http\Controllers\AutomationRuleController;
+use App\Automation\Http\Controllers\WorkflowModeController;
 use App\Catalog\Http\Controllers\PackageController;
 use App\Catalog\Http\Controllers\PackageImportController;
 use App\Catalog\Http\Controllers\ServiceSuggestionController;
@@ -546,6 +547,10 @@ Route::middleware('audience:staff')->group(function () {
             ->name('automations.update');
         Route::delete('/einstellungen/automationen/{automationRule}', [AutomationRuleController::class, 'destroy'])
             ->name('automations.destroy');
+        Route::patch('/einstellungen/workflows/pause', [WorkflowModeController::class, 'pause'])
+            ->name('workflows.pause');
+        Route::patch('/einstellungen/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
+            ->name('workflows.update');
 
         Route::redirect('/einstellungen/zahlungen', '/einstellungen/zahlung');
         Route::patch('/einstellungen/zahlung/stripe', [PaymentSettingsController::class, 'update'])
