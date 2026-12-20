@@ -59,8 +59,8 @@ const matches = (['all', 'any'] as const).map((value) => ({ value, label: t(`wor
 
     <div class="flex flex-wrap items-center gap-2">
       <Button type="button" @click="editor.closePanel()">{{ $t('workflowEditor.done') }}</Button>
-      <Button v-if="mail" variant="outline" type="button" :disabled="!editor.sampleCase" :aria-expanded="previewing" @click="previewing = !previewing">{{ $t('workflowEditor.preview') }}</Button>
+      <Button v-if="mail" variant="outline" type="button" :aria-expanded="previewing" @click="previewing = !previewing">{{ $t(editor.sampleCase ? 'workflowEditor.preview' : 'workflowEditor.previewPlain') }}</Button>
     </div>
-    <MailPreview v-if="mail && previewing" :workflow-id="editor.workflowId" :subject="mail.channel === 'mail' ? mail.subject : undefined" :body="mail.body" />
+    <MailPreview v-if="mail && previewing" :workflow-id="editor.workflowId" :subject="mail.channel === 'mail' ? mail.subject : undefined" :body="mail.body" :local="!editor.sampleCase" />
   </aside>
 </template>

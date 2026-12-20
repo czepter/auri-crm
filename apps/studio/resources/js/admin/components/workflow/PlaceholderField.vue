@@ -46,7 +46,7 @@ function insert(name: string) {
     <div v-if="placeholders.length || max" class="flex items-center justify-between gap-2">
       <DropdownMenu v-if="placeholders.length">
         <DropdownMenuTrigger as-child>
-          <Button variant="ghost" size="icon" type="button" :aria-label="$t('workflowEditor.insertPlaceholder')"><Plus /></Button>
+          <Button variant="ghost" type="button"><Plus aria-hidden="true" />{{ $t('workflowEditor.placeholder') }}</Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent class="max-h-80 overflow-y-auto" @close-auto-focus.prevent>
           <p class="m-0 px-2 py-1 text-small font-semibold text-faint" aria-hidden="true">{{ $t('workflowEditor.insertPlaceholder') }}</p>
