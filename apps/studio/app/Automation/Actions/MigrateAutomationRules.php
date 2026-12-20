@@ -128,9 +128,7 @@ class MigrateAutomationRules
         $counterpart = self::COUNTERPARTS[$rule->key ?? ''] ?? null;
 
         if ($counterpart !== null) {
-            return $this->switchedOff($rule)
-                ? throw new UnmappableRule('Regel deaktiviert, Standardschritt aktiv')
-                : $this->standard($rule, ...$counterpart);
+            return $this->switchedOff($rule) ? $this->switchedOffStandard($counterpart[0]) : $this->standard($rule, ...$counterpart);
         }
 
         return $this->own($rule, $rule->is_active ? LegacyRuleOutcome::Own : LegacyRuleOutcome::Inactive);
@@ -143,6 +141,24 @@ class MigrateAutomationRules
         $seededOn = $entry['is_active'] ?? ($entry['recipient_type'] ?? AutomationRecipient::Client) !== AutomationRecipient::Client;
 
         return ! $rule->is_active && ($seededOn || $rule->previewed_at !== null);
+    }
+
+    /**
+     * A rule the studio switched off whose standard workflow is off sends on neither side; only a running workflow needs the studio's decision.
+     *
+     * @return array{0: LegacyRuleOutcome, 1: WorkflowDefinition, 2: null, 3: list<string>, 4: string}
+     *
+     * @throws UnmappableRule
+     */
+    private function switchedOffStandard(string $key): array
+    {
+        $definition = WorkflowDefinition::query()->where('key', $key)->firstOrFail();
+
+        if ($definition->mode !== WorkflowMode::Off) {
+            throw new UnmappableRule('Regel deaktiviert, Standardschritt aktiv');
+        }
+
+        return [LegacyRuleOutcome::Inactive, $definition, null, [], 'Regel deaktiviert, Workflow aus'];
     }
 
     /**
@@ -178,10 +194,11 @@ class MigrateAutomationRules
         $published = $definition->published ?? throw new UnmappableRule("Workflow {$key} ist nicht veröffentlicht");
         $graph = $published->graph;
 
-        foreach ($steps as $id) {
-            if ($this->node($graph, $id) === null) {
-                throw new UnmappableRule("Schritt {$id} fehlt in {$key}");
-            }
+        // A graph published from an older template has fewer branches; the steps it has still cover the rule.
+        $steps = array_values(array_filter($steps, fn (string $id) => $this->node($graph, $id) !== null));
+
+        if ($steps === []) {
+            throw new UnmappableRule("Schritt fehlt in {$key}");
         }
 
         $changed = $this->changed($rule);

@@ -1,6 +1,10 @@
 <?php
 
+use App\Automation\Actions\CutOverToWorkflows;
 use App\Automation\Actions\MigrateAutomationRules;
+use App\Automation\Actions\PublishWorkflowVersion;
+use App\Automation\Actions\SaveWorkflowDraft;
+use App\Automation\Actions\SeedWorkflowTemplates;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Models\AutomationRule;
 use App\Automation\Models\LegacyRuleMigration;
@@ -123,8 +127,32 @@ it('sorts a deactivated rule, a standard step that was switched off and test lef
     $rows = migrated();
 
     expect($rows['gallery-expiry-soon']['outcome'])->toBe('inactive')
-        ->and($rows['booking-confirmation'])->toMatchArray(['outcome' => 'review', 'note' => 'Regel deaktiviert, Standardschritt aktiv'])
+        ->and($rows['booking-confirmation'])->toMatchArray(['outcome' => 'inactive', 'workflow' => 'buchung', 'note' => 'Regel deaktiviert, Workflow aus'])
         ->and($rows['Neue Regel'])->toMatchArray(['outcome' => 'discarded', 'workflow' => null]);
+});
+
+it('asks for a decision on a switched-off rule only while its standard workflow runs', function () {
+    AutomationRule::where('key', 'booking-confirmation')->update(['is_active' => false]);
+    app(SeedWorkflowTemplates::class)();
+    WorkflowDefinition::where('key', 'buchung')->update(['mode' => WorkflowMode::Draft]);
+
+    expect(migrated()['booking-confirmation'])->toMatchArray(['outcome' => 'review', 'note' => 'Regel deaktiviert, Standardschritt aktiv']);
+
+    WorkflowDefinition::where('key', 'buchung')->update(['mode' => WorkflowMode::Off]);
+    migrated();
+    WorkflowDefinition::where('key', 'buchung')->update(['mode' => WorkflowMode::Draft]);
+
+    expect(app(CutOverToWorkflows::class)->blockers())->toBe(['Buchungsbestätigung: Regel deaktiviert, Standardschritt aktiv']);
+});
+
+it('covers a rule with the steps a workflow published from an older template has', function () {
+    app(SeedWorkflowTemplates::class)();
+    $graph = json_decode(file_get_contents(__DIR__.'/../../Fixtures/workflow-graphs/anfrage-template-v1.json'), true)['Anfrage, Vorlage Version 1'];
+    $anfrage = WorkflowDefinition::where('key', 'anfrage')->sole();
+    app(SaveWorkflowDraft::class)($anfrage, $graph);
+    app(PublishWorkflowVersion::class)($anfrage);
+
+    expect(migrated()['inquiry-first-reply'])->toMatchArray(['outcome' => 'covered', 'workflow' => 'anfrage', 'nodes' => ['eingang']]);
 });
 
 it('lets the standard step cover a client rule that was never switched on', function () {

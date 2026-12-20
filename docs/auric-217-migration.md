@@ -58,8 +58,8 @@ des Studios. Ergebnis (`outcome`) pro Regel:
 - `own`: kein Gegenstück. Ein eigener Workflow, 1:1 aus der Regel gebaut: Trigger, Warten
   (`relative_date` bzw. Ereignis), optional Verzweigung für Bedingung/Projekttyp, Aktion.
   Name = Regelname. Blockiert den Umschalter nicht.
-- `inactive`: Regel deaktiviert. Mit Gegenstück: `review` (der Schritt ist im Standard aktiv,
-  das Studio entscheidet). Ohne: eigener Workflow im Modus `off`.
+- `inactive`: Regel deaktiviert. Mit Gegenstück: `inactive`, solange der Standard-Workflow aus ist;
+  läuft er, `review` (das Studio entscheidet). Ohne: eigener Workflow im Modus `off`.
 - `discarded`: Test-Altlast (Name „Neue Regel“, nie ausgelöst). Wird nicht migriert und
   bleibt in der Alt-Tabelle.
 - `review`: nicht eindeutig umsetzbar (unbekannter Platzhalter, Offset bricht die Reihenfolge,
