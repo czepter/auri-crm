@@ -2893,6 +2893,97 @@
     "zoomOut": "Verkleinern",
     "zoomIn": "Vergrößern",
     "mobileHint": "Bearbeiten am Computer",
+    "done": "Fertig",
+    "preview": "Vorschau mit Beispielfall",
+    "sampleCase": "Beispielfall: {label}",
+    "missing": "Fehlt: {names}",
+    "previewFailed": "Vorschau nicht verfügbar",
+    "channel": "Kanal",
+    "channels": {
+      "mail": "Mail",
+      "whatsapp": "WhatsApp"
+    },
+    "insertPlaceholder": "Platzhalter einfügen",
+    "charCount": "{n} / {max}",
+    "guardrailsFixed": "Leitplanken, fest",
+    "fields": {
+      "message": {
+        "subject": "Betreff",
+        "body": "Text",
+        "stop_on_reply": "Stoppt bei Antwort"
+      },
+      "manual_send": {
+        "channel": "Kanal",
+        "body": "Text"
+      },
+      "task": {
+        "title": "Titel",
+        "due_in_days": "Fällig in Tagen"
+      },
+      "note": {
+        "text": "Text"
+      },
+      "set_status": {
+        "stage": "Stufe"
+      },
+      "notify_team": {
+        "text": "Text"
+      }
+    },
+    "fieldOptions": {
+      "manual_send": {
+        "channel": {
+          "whatsapp": "WhatsApp",
+          "sms": "SMS",
+          "instagram": "Instagram"
+        }
+      }
+    },
+    "triggerForm": {
+      "kind": "Art",
+      "event": "Ereignis",
+      "anchor": "Datum",
+      "filters": "Filter",
+      "addFilter": "Filter",
+      "kinds": {
+        "event": "Ereignis im Fall",
+        "yearly": "Datum im Fall, jährlich",
+        "schedule": "Zeitplan"
+      }
+    },
+    "waitForm": {
+      "amount": "Anzahl",
+      "unit": "Einheit",
+      "time": "Uhrzeit",
+      "direction": "Richtung",
+      "anchor": "Datum",
+      "event": "Ereignis",
+      "limit": "Höchstens",
+      "before": "vor",
+      "after": "nach"
+    },
+    "unitNames": {
+      "hours": "Stunden",
+      "days": "Tage",
+      "weeks": "Wochen",
+      "months": "Monate"
+    },
+    "conditionForm": {
+      "condition": "Bedingung",
+      "answer": "Antwort",
+      "days": "Tage",
+      "projectTypes": "Projekttypen",
+      "add": "Bedingung",
+      "match": "Verknüpfung",
+      "yes": "ja",
+      "no": "nein",
+      "all": "alle (und)",
+      "any": "eine (oder)",
+      "names": {
+        "project_type": "Projekttyp",
+        "contact_within_days": "Kontakt in den letzten Tagen"
+      }
+    },
     "trigger": "Auslöser",
     "wait": "Warten",
     "filters": "{n} Filter",

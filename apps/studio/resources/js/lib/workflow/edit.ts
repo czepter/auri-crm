@@ -218,10 +218,79 @@ export function replaceNode(graph: WorkflowGraph, id: string, kind: BlockKind): 
   }
 }
 
+const EDGE_NAMES: EdgeName[] = ['next', 'then', 'else', 'on_event', 'on_timeout']
+
+/** Steps a new set of params would drop: a wait that stops waiting for an event loses its timeout branch. */
+export function paramsLoss(graph: WorkflowGraph, id: string, params: WorkflowNode['params']): number {
+  const node = nodeById(graph, id)
+  if (!node) return 0
+  const kept = edgesOf({ ...node, params } as WorkflowNode).length
+  return edgesOf(node)
+    .slice(kept)
+    .reduce((sum, edge) => sum + subtreeSize(graph, targetOf(node, edge) ?? ''), 0)
+}
+
+/**
+ * Same node, other params. A wait that gains or loses its second edge is
+ * rewired like replaceNode does it: edges carry over by position.
+ */
+export function setParams(graph: WorkflowGraph, id: string, params: WorkflowNode['params']): WorkflowGraph {
+  const node = nodeById(graph, id)
+  if (!node) throw new Error(`Schritt ${id} gibt es nicht`)
+
+  const old = edgesOf(node).map((edge) => targetOf(node, edge))
+  const bare = JSON.parse(JSON.stringify(node)) as WorkflowNode & Edges
+  for (const edge of EDGE_NAMES) delete bare[edge]
+  const fresh = { ...bare, params } as WorkflowNode
+
+  const dropped = old.slice(edgesOf(fresh).length).flatMap((t) => (t ? subtreeIds(graph, t) : []))
+  const { nodes: extra, node: wired } = wire(graph, fresh, old)
+  return {
+    ...graph,
+    nodes: [...graph.nodes.filter((n) => !dropped.includes(n.id)).map((n) => (n.id === id ? wired : n)), ...extra],
+  }
+}
+
+type WaitParams = Extract<WorkflowNode, { type: 'wait' }>['params']
+type TriggerParams = Extract<WorkflowNode, { type: 'trigger' }>['params']
+
+const DATE_UNITS = ['days', 'weeks', 'months']
+
+/** The other kind of wait, carrying over the amount, unit and time that still make sense. */
+export function waitAs(params: WaitParams, kind: WaitParams['kind']): WaitParams {
+  if (params.kind === kind) return params
+  const span = params.kind === 'event' ? (params.timeout ?? { amount: 4, unit: 'days' as const }) : { amount: params.amount, unit: params.unit }
+  const time = params.kind === 'event' ? undefined : params.time
+  const withTime = time ? { time } : {}
+  if (kind === 'duration') return { kind, ...span, ...withTime }
+  if (kind === 'relative_date') {
+    return {
+      kind,
+      amount: span.amount,
+      unit: DATE_UNITS.includes(span.unit) ? (span.unit as 'days' | 'weeks' | 'months') : 'days',
+      direction: params.kind === 'relative_date' ? params.direction : 'before',
+      anchor: 'shoot_date',
+      ...withTime,
+    }
+  }
+  return { kind, event: 'customer_replied', timeout: span }
+}
+
+/** The other kind of trigger; its filters stay. */
+export function triggerAs(params: TriggerParams, kind: TriggerParams['kind']): TriggerParams {
+  if (params.kind === kind) return params
+  const filters = params.kind === 'schedule' ? [] : params.filters
+  if (kind === 'event') return { kind, event: 'inquiry_received', filters }
+  if (kind === 'yearly') return { kind, anchor: 'shoot_date', filters }
+  return { kind, every: 'year' }
+}
+
 export interface History<T> {
   past: T[]
   present: T
   future: T[]
+  /** What the last entry was typed into, so the next keystroke there amends it. */
+  key?: string
 }
 
 const LIMIT = 100
@@ -229,6 +298,10 @@ const LIMIT = 100
 export const createHistory = <T>(present: T): History<T> => ({ past: [], present, future: [] })
 
 export const push = <T>(h: History<T>, next: T): History<T> => ({ past: [...h.past, h.present].slice(-LIMIT), present: next, future: [] })
+
+/** Like push, but a run of edits under one key stays one entry. */
+export const edit = <T>(h: History<T>, next: T, key: string): History<T> =>
+  h.key === key ? { ...h, present: next, future: [] } : { ...push(h, next), key }
 
 export const canUndo = <T>(h: History<T>) => h.past.length > 0
 

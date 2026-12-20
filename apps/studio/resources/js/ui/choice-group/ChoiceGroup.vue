@@ -18,7 +18,7 @@ import { SlidingIndicator, useSlidingIndicator } from "@/ui/sliding-indicator"
  */
 const props = withDefaults(defineProps<{
   modelValue?: string | null
-  options: { value: string; label: string }[]
+  options: { value: string; label: string; disabled?: boolean }[]
   label?: string
   /** Zeichen statt Wort: quadratische Felder, die Beschriftung trägt das Eingabefeld. */
   icon?: boolean
@@ -40,7 +40,7 @@ const name = useId()
 
 const CONTAINER = "relative flex h-8 max-w-full overflow-x-auto whitespace-nowrap rounded-[var(--r-sm)] bg-sunk p-1 [scrollbar-width:none]"
 
-const ITEM = "flex h-full cursor-pointer items-center rounded-[calc(var(--r-sm)-2px)] px-3 text-small font-semibold text-ink-2 transition-colors duration-[120ms] ease-out peer-checked:text-foreground"
+const ITEM = "flex h-full cursor-pointer items-center rounded-[calc(var(--r-sm)-2px)] px-3 text-small font-semibold text-ink-2 transition-colors duration-[120ms] ease-out peer-checked:text-foreground peer-disabled:cursor-not-allowed peer-disabled:opacity-50"
 
 /* Ein Zeichen füllt keine Textzeile: es steht mittig in einem Feld, das so
    hoch ist wie breit, sonst liegt es in einer flachen Pille. */
@@ -81,6 +81,7 @@ const ICON_ITEM
           v-model="model"
           :aria-label="option.label"
           class="peer pointer-events-none absolute opacity-0"
+          :disabled="option.disabled"
           :name="name"
           type="radio"
           :value="option.value"

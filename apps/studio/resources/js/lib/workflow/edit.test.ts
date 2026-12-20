@@ -5,18 +5,23 @@ import {
   canRedo,
   canUndo,
   createHistory,
+  edit,
   insertAfter,
   kindOf,
   newNode,
   nodeById,
+  paramsLoss,
   parentOf,
   push,
   redo,
   removeNode,
   replaceLoss,
   replaceNode,
+  setParams,
   subtreeSize,
+  triggerAs,
   undo,
+  waitAs,
   walk,
 } from './edit'
 import type { WorkflowGraph } from './graph'
@@ -188,5 +193,68 @@ describe('history', () => {
     let h = createHistory(0)
     for (let i = 1; i <= 150; i++) h = push(h, i)
     expect(h.past).toHaveLength(100)
+  })
+})
+
+describe('setParams', () => {
+  const wait = (graph: WorkflowGraph, id: string) => nodeById(graph, id) as Extract<WorkflowGraph['nodes'][number], { type: 'wait' }> & Record<string, string>
+
+  it('swaps a duration for an event wait and ends the timeout branch', () => {
+    const { graph, id } = insertAfter(buchung(), 'danke', 'next', 'wait_duration')
+    const next = setParams(graph, id, waitAs(wait(graph, id).params, 'event'))
+    const node = wait(next, id)
+    expect(node.on_event).toBe('buchen')
+    expect(nodeById(next, node.on_timeout!)?.type).toBe('end')
+    expect(node.next).toBeUndefined()
+    expect(codes(next)).toEqual([])
+  })
+
+  it('drops the timeout branch when the wait stops waiting for an event', () => {
+    const { graph, id } = insertAfter(buchung(), 'danke', 'next', 'wait_event')
+    const params = waitAs(wait(graph, id).params, 'duration')
+    expect(paramsLoss(graph, id, params)).toBe(1)
+    const next = setParams(graph, id, params)
+    expect(wait(next, id)).toMatchObject({ next: 'buchen' })
+    expect(next.nodes.length).toBe(graph.nodes.length - 1)
+    expect(codes(next)).toEqual([])
+  })
+
+  it('keeps the edges when only a value changes', () => {
+    const { graph, id } = insertAfter(buchung(), 'danke', 'next', 'wait_duration')
+    const next = setParams(graph, id, { kind: 'duration', amount: 3, unit: 'weeks' })
+    expect(wait(next, id)).toMatchObject({ params: { amount: 3, unit: 'weeks' }, next: 'buchen' })
+    expect(next.nodes.length).toBe(graph.nodes.length)
+  })
+
+  it('carries amount, time and a valid unit across wait kinds', () => {
+    expect(waitAs({ kind: 'duration', amount: 2, unit: 'hours', time: '09:00' }, 'relative_date')).toMatchObject({ amount: 2, unit: 'days', direction: 'before', time: '09:00' })
+    expect(waitAs({ kind: 'relative_date', amount: 2, unit: 'weeks', direction: 'after', anchor: 'delivered' }, 'duration')).toEqual({ kind: 'duration', amount: 2, unit: 'weeks' })
+    expect(waitAs({ kind: 'duration', amount: 3, unit: 'days' }, 'event')).toMatchObject({ kind: 'event', timeout: { amount: 3, unit: 'days' } })
+  })
+
+  it('keeps trigger filters across kinds', () => {
+    const filters = [{ condition: 'first_occurrence' as const, is: true }]
+    expect(triggerAs({ kind: 'event', event: 'quote_sent', filters }, 'yearly')).toEqual({ kind: 'yearly', anchor: 'shoot_date', filters })
+  })
+})
+
+describe('edit', () => {
+  it('amends one entry while the same key is typed into', () => {
+    let h = createHistory(0)
+    h = edit(h, 1, 'a')
+    h = edit(h, 2, 'a')
+    expect(h.past).toEqual([0])
+    h = edit(h, 3, 'b')
+    expect(h.past).toEqual([0, 2])
+    expect(undo(undo(h)).present).toBe(0)
+  })
+
+  it('starts a new entry after undo or another push', () => {
+    let h = edit(edit(createHistory(0), 1, 'a'), 2, 'a')
+    h = push(h, 5)
+    h = edit(h, 6, 'a')
+    expect(h.past).toEqual([0, 2, 5])
+    expect(undo(h).present).toBe(5)
+    expect(edit(undo(h), 7, 'a').past).toEqual([0, 2, 5])
   })
 })

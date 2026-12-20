@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, ref, shallowRef, toRaw } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, toRaw } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -10,13 +10,16 @@ import {
   canUndo,
   createHistory,
   edgesOf,
+  edit,
   insertAfter,
   nodeById,
+  paramsLoss,
   push,
   redo as redoHistory,
   removeNode,
   replaceLoss,
   replaceNode,
+  setParams,
   subtreeSize,
   undo as undoHistory,
   walk,
@@ -24,13 +27,14 @@ import {
 } from '@/lib/workflow/edit'
 import type { EdgeName, WorkflowGraph, WorkflowNode } from '@/lib/workflow/graph'
 import type { Channel } from '@/lib/workflow/registry'
-import { blockTitle, summary } from '@/lib/workflow/summary'
+import { blockTitle } from '@/lib/workflow/summary'
 import { validate } from '@/lib/workflow/validate'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
 import Chip from '@/ui/page/Chip.vue'
 import { Toaster } from '@/ui/sonner'
 import { editorKey } from '@/admin/components/workflow/context'
+import WorkflowPanel from '@/admin/components/workflow/WorkflowPanel.vue'
 import WorkflowTree from '@/admin/components/workflow/WorkflowTree.vue'
 
 const props = defineProps<{
@@ -43,7 +47,7 @@ const props = defineProps<{
     revision: string | null
     graph: WorkflowGraph | null
   }
-  studio: { channels: Channel[]; projectTypes: string[] }
+  studio: { channels: Channel[]; projectTypes: string[]; stages: { key: string; name: string }[]; sampleCase: { id: string; label: string } | null }
 }>()
 
 const { t } = useI18n()
@@ -70,13 +74,18 @@ const graphErrors = computed(() => errors.value.filter((e) => e.nodeId === null)
 const order = computed(() => new Map(walk(graph.value).map((node, i) => [node.id, i + 1])))
 const trigger = computed(() => graph.value.nodes.find((n) => n.type === 'trigger'))
 const selected = computed(() => (selectedId.value ? nodeById(graph.value, selectedId.value) : undefined))
-const selectedErrors = computed(() => errors.value.filter((e) => e.nodeId === selectedId.value))
 
 const commit = (next: WorkflowGraph) => (history.value = push(history.value, next))
 const undo = () => (history.value = undoHistory(history.value))
 const redo = () => (history.value = redoHistory(history.value))
 
 const offerUndo = (message: string) => toast(message, { action: { label: t('common.undo'), onClick: undo } })
+
+function closePanel() {
+  const id = selectedId.value
+  selectedId.value = null
+  nextTick(() => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)?.focus())
+}
 
 function doRemove(node: WorkflowNode) {
   commit(removeNode(graph.value, node.id))
@@ -88,9 +97,14 @@ provide(editorKey, {
   graph,
   editable: desktop,
   channels: props.studio.channels,
+  workflowId: props.workflow.id,
+  projectTypes: props.studio.projectTypes,
+  stages: props.studio.stages,
+  sampleCase: props.studio.sampleCase,
   order,
   selectedId,
   errorsOf: (id: string) => errors.value.filter((e) => e.nodeId === id && e.code !== 'path_not_ending'),
+  fieldError: (id: string, field: string) => errors.value.find((e) => e.nodeId === id && e.field === `params.${field}`)?.message,
   openEdgeError: (id: string) => errors.value.find((e) => e.nodeId === id && e.code === 'path_not_ending'),
   insert: (parentId: string, edge: EdgeName, kind: BlockKind) => commit(insertAfter(graph.value, parentId, edge, kind).graph),
   replace: (id: string, kind: BlockKind) => {
@@ -99,6 +113,15 @@ provide(editorKey, {
     if (lost) offerUndo(t('workflowEditor.replaced', { n: lost }))
   },
   remove: (node: WorkflowNode) => (edgesOf(node).length === 2 ? (pendingDelete.value = node) : doRemove(node)),
+  update: (id: string, params: WorkflowNode['params'], key?: string) => {
+    const node = nodeById(graph.value, id)
+    if (!node || JSON.stringify(node.params) === JSON.stringify(params)) return
+    const lost = paramsLoss(graph.value, id, params)
+    const next = setParams(graph.value, id, params)
+    history.value = key ? edit(history.value, next, key) : push(history.value, next)
+    if (lost) offerUndo(t('workflowEditor.replaced', { n: lost }))
+  },
+  closePanel,
 })
 
 const deleteOpen = computed({
@@ -138,7 +161,7 @@ function onKey(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   if (mod && key === 'z' && !event.shiftKey) undo()
   else if (mod && ((key === 'z' && event.shiftKey) || key === 'y')) redo()
-  else if (key === 'escape' && selectedId.value) selectedId.value = null
+  else if (key === 'escape' && selectedId.value) closePanel()
   else return
   event.preventDefault()
 }
@@ -194,16 +217,7 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
         </div>
       </main>
 
-      <aside v-if="desktop && selected" class="w-80 shrink-0 overflow-auto border-l border-rule p-4" :aria-label="$t('workflowEditor.panel')">
-        <div class="flex items-center justify-between gap-2">
-          <Chip>{{ blockTitle(t, selected) }}</Chip>
-          <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="selectedId = null"><X /></Button>
-        </div>
-        <p v-if="summary(t, selected)" class="m-0 mt-4 break-words text-body">{{ summary(t, selected) }}</p>
-        <ul v-if="selectedErrors.length" class="m-0 mt-4 list-none p-0">
-          <li v-for="error in selectedErrors" :key="error.code + (error.field ?? '')" class="text-small text-destructive">{{ error.message }}</li>
-        </ul>
-      </aside>
+      <WorkflowPanel v-if="desktop && selected" :key="selected.id" :node="selected" />
     </div>
 
     <AlertDialog v-model:open="deleteOpen">

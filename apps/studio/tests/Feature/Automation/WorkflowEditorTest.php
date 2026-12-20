@@ -2,6 +2,9 @@
 
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDefinition;
+use App\Crm\Enums\CaseContactRole;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -42,7 +45,8 @@ it('shows the owner the published graph until a draft exists', function () {
             ->where('workflow.draftVersion', null)
             ->where('workflow.revision', null)
             ->where('workflow.graph.nodes.1.params.text', 'Live')
-            ->where('studio.channels', ['mail']));
+            ->where('studio.channels', ['mail'])
+            ->where('studio.sampleCase', null));
 });
 
 it('hides the editor from everyone but the owner', function (StaffRole $role) {
@@ -89,3 +93,37 @@ it('refuses a save on a stale revision', function () {
 
     expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->firstOrFail()->graph['nodes'][1]['params']['text'])->toBe('Eins');
 });
+
+it('fills a message with the latest case and lists what stays empty', function () {
+    $workflow = publishedWorkflow();
+    ClientCase::factory()->create(['name' => 'Alt']);
+    $case = ClientCase::factory()->create(['name' => 'Hochzeit Meier']);
+    $case->attachContact(Contact::factory()->create(['name' => 'Anna Meier']), CaseContactRole::Primary);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/vorschau", ['subject' => 'Hallo {Vorname}', 'body' => 'Termin {Wunschtermin}'])
+        ->assertOk()
+        ->assertExactJson([
+            'case' => ['id' => $case->public_id, 'label' => 'Hochzeit Meier'],
+            'subject' => 'Hallo Anna',
+            'body' => 'Termin {Wunschtermin}',
+            'missing' => ['Wunschtermin'],
+        ]);
+});
+
+it('previews nothing without a case', function () {
+    $workflow = publishedWorkflow();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/vorschau", ['body' => 'Hallo'])
+        ->assertUnprocessable();
+});
+
+it('hides the preview from everyone but the owner', function (StaffRole $role) {
+    $workflow = publishedWorkflow();
+    ClientCase::factory()->create();
+
+    $this->actingAs(staffMember($role), 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/vorschau", ['body' => 'Hallo'])
+        ->assertNotFound();
+})->with([StaffRole::Manager, StaffRole::Contributor]);
