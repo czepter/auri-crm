@@ -7,8 +7,10 @@ use App\Gallery\Http\Controllers\GalleryDownloadController;
 use App\Gallery\Http\Controllers\GalleryEngagementController;
 use App\Gallery\Http\Controllers\GalleryImageController;
 use App\Gallery\Http\Controllers\GalleryImageDownloadController;
+use App\Gallery\Http\Controllers\GalleryMailImageController;
 use App\Gallery\Http\Controllers\GalleryPasswordController;
 use App\Gallery\Http\Controllers\PrivateAssetController;
+use App\Gallery\Support\GalleryMailImage;
 use App\Http\Middleware\WithholdReferrerAndCache;
 use App\Portal\Http\Controllers\AccountController;
 use App\Portal\Http\Controllers\BrandingController;
@@ -322,6 +324,12 @@ Route::get('/galerie-bilder/{galleryVersion}/{key}', GalleryImageController::cla
     ->where('key', '.*')
     ->middleware('gallery.gate:view')
     ->name('portal.gallery.image');
+
+// AURIC-204: one picture in a workflow mail, opened from an inbox without a gallery session.
+Route::get(GalleryMailImage::PATH, GalleryMailImageController::class)
+    ->where('key', '.*')
+    ->middleware('signed:relative')
+    ->name(GalleryMailImage::ROUTE);
 
 Route::prefix('galerien/{gallery}')->group(function () {
     // The view gate (mockup 08). Its own screen decides unlocked-or-not

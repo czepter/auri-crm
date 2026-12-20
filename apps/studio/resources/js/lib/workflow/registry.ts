@@ -13,6 +13,7 @@ export const CUSTOMER_PLACEHOLDERS = [
   'Angebot-Link',
   'Portal-Link',
   'Galerie-Link',
+  'Galerie-Bild',
   'Projekt',
   'Angebot gültig bis',
   'Galerie',

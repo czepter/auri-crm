@@ -4,6 +4,7 @@ namespace App\Automation\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Models\Contact;
+use App\Gallery\Support\GalleryMailImage;
 use App\Notifications\Contracts\ReachesTelegram;
 use App\Notifications\Data\TelegramMessage;
 use App\Payments\Concerns\AttachesInvoicePdf;
@@ -56,7 +57,9 @@ class AutomationReminder extends Notification implements ReachesTelegram
         $link = $unsubscribe === null ? '' : '<a href="'.e($unsubscribe).'">Abmelden</a>';
 
         foreach (preg_split('/\n{2,}/', trim($body)) as $paragraph) {
-            $html = str_replace(self::UNSUBSCRIBE, $link, nl2br(e($paragraph)));
+            $html = GalleryMailImage::isUrl(trim($paragraph))
+                ? '<img src="'.e(trim($paragraph)).'" alt="" width="570" style="display:block;width:100%;max-width:570px;height:auto;border:0">'
+                : str_replace(self::UNSUBSCRIBE, $link, nl2br(e($paragraph)));
 
             if (trim($html) !== '') {
                 $message->line(new HtmlString($html));
