@@ -47,3 +47,12 @@ test('a seeded workflow runs a test and publishes a new version', async ({ page 
 
   await expect(page.getByText('Version 2 ist veröffentlicht und schreibgeschützt.')).toBeVisible()
 })
+
+test('a wide workflow opens on its trigger', async ({ page }) => {
+  await signIn(page)
+
+  await page.goto('/einstellungen/automationen')
+  await page.getByRole('link', { name: 'Lieferung', exact: true }).first().click()
+
+  await expect(page.getByRole('article').first()).toBeInViewport()
+})

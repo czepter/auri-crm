@@ -276,7 +276,11 @@ function onKey(event: KeyboardEvent) {
   event.preventDefault()
 }
 
-onMounted(() => window.addEventListener('keydown', onKey))
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  // A branching graph is wider than the canvas, and a scroll box starts at its left edge, beside the trigger.
+  document.querySelector(`[data-node-id="${trigger.value?.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' })
+})
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
