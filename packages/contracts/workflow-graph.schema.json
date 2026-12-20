@@ -323,6 +323,9 @@
                       },
                       "stop_on_reply": {
                         "type": "boolean"
+                      },
+                      "ai": {
+                        "type": "boolean"
                       }
                     },
                     "required": [

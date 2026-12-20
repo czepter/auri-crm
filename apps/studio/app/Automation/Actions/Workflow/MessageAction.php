@@ -13,6 +13,7 @@ use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
+use App\Support\DraftImprover;
 use Illuminate\Support\Collection;
 
 /**
@@ -25,6 +26,7 @@ class MessageAction implements WorkflowAction
         private readonly WorkflowPlaceholders $placeholders,
         private readonly NotificationPreferences $preferences,
         private readonly NotificationService $notifications,
+        private readonly DraftImprover $improve,
     ) {}
 
     public function missingFacts(array $params, ClientCase $case): array
@@ -45,6 +47,12 @@ class MessageAction implements WorkflowAction
     public function run(array $params, WorkflowStep $step): WorkflowStepResult
     {
         $case = $step->case;
+        // Before the facts go in: the provider only ever sees the template.
+        if ($params['ai'] ?? false) {
+            $step->note->ai = ($this->improve)($step->run->tenant_id, $params['body']);
+            $params['body'] = $step->note->ai->text;
+        }
+
         ['subject' => $subject, 'body' => $body, 'recipients' => $recipients, 'missing' => $missing] = $this->write($params, $case);
 
         if (! $step->send) {
@@ -57,6 +65,8 @@ class MessageAction implements WorkflowAction
                 'body' => $body,
                 'contact_ids' => $recipients->pluck('id')->all(),
                 'missing' => $missing,
+                'ai_used' => $step->note->ai?->aiUsed ?? false,
+                'ai_notice' => $step->note->ai?->notice,
             ]);
 
             return WorkflowStepResult::Draft;

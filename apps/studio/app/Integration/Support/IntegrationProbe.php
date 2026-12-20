@@ -41,6 +41,7 @@ class IntegrationProbe
     {
         return match ($integration->config['provider'] ?? 'anthropic') {
             'openai' => $http->withToken($integration->secret())->get('https://api.openai.com/v1/models'),
+            'mistral' => $http->withToken($integration->secret())->get('https://api.mistral.ai/v1/models'),
             default => $http->withHeaders(['x-api-key' => $integration->secret(), 'anthropic-version' => '2023-06-01'])
                 ->get('https://api.anthropic.com/v1/models'),
         };

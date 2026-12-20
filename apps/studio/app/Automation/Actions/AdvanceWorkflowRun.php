@@ -346,8 +346,10 @@ class AdvanceWorkflowRun
             return null;
         }
 
+        $step = new WorkflowStep($run, $case, $node['id'], $effectKey, $send);
+
         try {
-            $result = $handler->run($params, new WorkflowStep($run, $case, $node['id'], $effectKey, $send));
+            $result = $handler->run($params, $step);
         } catch (RetryableStepFailure $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -356,8 +358,10 @@ class AdvanceWorkflowRun
             return $this->fail($run, $owner, $node['id'], WorkflowReason::StepFailed);
         }
 
-        DB::transaction(function () use ($run, $node, $result, $reason, $channel, $effectKey) {
-            $run->log($node['id'], $result, $reason, $channel, $effectKey);
+        $text = implode(' · ', array_filter([$reason?->label(), $step->note->text()])) ?: null;
+
+        DB::transaction(function () use ($run, $node, $result, $reason, $channel, $effectKey, $text, $step) {
+            $run->log($node['id'], $result, $reason, $channel, $effectKey, $text, $step->note->ai?->aiUsed ?? false);
             WorkflowRun::query()->whereKey($run->getKey())->update(['effect_node_id' => null]);
         });
 

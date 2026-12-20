@@ -10,6 +10,7 @@ use App\Integration\Actions\TestIntegration;
 use App\Integration\Data\IntegrationStatusData;
 use App\Integration\Enums\IntegrationKind;
 use App\Integration\Models\StudioIntegration;
+use App\Integration\Support\AiClient;
 use App\Integration\Support\IntegrationCipher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -47,7 +48,7 @@ class StudioIntegrationController extends Controller
             'secret' => ['sometimes', 'nullable', 'string', 'min:8', 'max:2000'],
             'enabled' => ['sometimes', 'boolean'],
             'config' => ['sometimes', 'array:'.implode(',', self::configKeys($kind))],
-            'config.provider' => [Rule::in(['anthropic', 'openai'])],
+            'config.provider' => [Rule::in(AiClient::PROVIDERS)],
             'config.*' => ['nullable', 'string', 'max:200'],
         ]);
 

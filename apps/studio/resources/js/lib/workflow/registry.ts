@@ -143,6 +143,7 @@ export const ACTIONS = {
       subject: z.string().optional(),
       body: required,
       stop_on_reply: z.boolean(),
+      ai: z.boolean().optional(),
     }),
     placeholders: CUSTOMER_PLACEHOLDERS,
     textFields: ['subject', 'body'],

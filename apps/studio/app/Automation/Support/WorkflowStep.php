@@ -17,5 +17,6 @@ final readonly class WorkflowStep
         public string $nodeId,
         public string $effectKey,
         public bool $send,
+        public WorkflowStepNote $note = new WorkflowStepNote,
     ) {}
 }

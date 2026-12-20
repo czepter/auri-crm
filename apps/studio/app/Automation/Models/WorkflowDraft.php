@@ -26,6 +26,8 @@ class WorkflowDraft extends Model
         'body',
         'contact_ids',
         'missing',
+        'ai_used',
+        'ai_notice',
         'status',
         'stale_at',
         'stale_reason',
@@ -41,6 +43,7 @@ class WorkflowDraft extends Model
         return [
             'contact_ids' => 'array',
             'missing' => 'array',
+            'ai_used' => 'boolean',
             'stale_at' => 'immutable_datetime',
             'stale_reason' => WorkflowReason::class,
             'sent_unchanged' => 'boolean',
