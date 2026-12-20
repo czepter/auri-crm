@@ -22,6 +22,8 @@ use Carbon\CarbonInterface;
  */
 class WorkflowAnchors
 {
+    public const FROM_CASE = ['inquiry_captured', 'quote_valid_until', 'installment_due', 'questionnaire_due', 'shoot_date', 'delivered', 'gallery_expiry'];
+
     public function __construct(
         private readonly CrmVocabulary $stages,
         private readonly WorkflowClock $clock,

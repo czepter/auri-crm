@@ -55,7 +55,7 @@ const props = defineProps<{
   }
   versions: VersionRow[]
   autoSend: boolean
-  studio: { channels: Channel[]; ai: boolean; projectTypes: string[]; shortNoticeDays: number; stages: { key: string; name: string }[]; sampleCase: { id: string; label: string } | null }
+  studio: { channels: Channel[]; ai: boolean; projectTypes: string[]; shortNoticeDays: number; stages: { key: string; name: string }[]; sampleCase: { id: string; label: string } | null; testCases: { id: string; label: string }[] }
 }>()
 
 const { t } = useI18n()
@@ -216,7 +216,7 @@ const resetToStandard = () => router.post(`/einstellungen/workflows/${props.work
 
 const discardDraft = () => router.delete(`/einstellungen/workflows/${props.workflow.id}/entwurf`, { preserveScroll: true, preserveState: false })
 
-async function runTest() {
+async function runTest(testCase = testResult.value?.case.id) {
   if (errors.value.length) return refuse()
   testing.value = true
   try {
@@ -224,7 +224,7 @@ async function runTest() {
     const response = await fetch(`/einstellungen/workflows/${props.workflow.id}/testlauf`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token, Accept: 'application/json' },
-      body: JSON.stringify({ graph: graph.value }),
+      body: JSON.stringify({ graph: graph.value, case: testCase }),
     })
     if (!response.ok) throw new Error(String(response.status))
     testResult.value = await response.json()
@@ -298,7 +298,7 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
       <Chip v-if="errors.length" tone="danger">{{ $t('workflowEditor.errors', { n: errors.length }) }}</Chip>
       <div class="ml-auto flex items-center gap-4">
         <template v-if="desktop">
-          <Button variant="ghost" type="button" :disabled="!sampleCase || testing" @click="runTest">{{ $t('workflowEditor.testRun') }}</Button>
+          <Button variant="ghost" type="button" :disabled="!sampleCase || testing" @click="runTest()">{{ $t('workflowEditor.testRun') }}</Button>
           <Button variant="ghost" type="button" :aria-expanded="showVersions" @click="openVersions">{{ $t('workflowEditor.versionsButton') }}</Button>
           <Button v-if="locked" type="button" @click="unlocked = true">{{ $t('workflowEditor.editNew') }}</Button>
           <template v-else>
@@ -357,7 +357,7 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
       </main>
 
       <WorkflowPanel v-if="desktop && selected" :key="selected.id" :node="selected" />
-      <TestRun v-else-if="desktop && testResult" :result="testResult" :graph="graph" @close="testResult = null" />
+      <TestRun v-else-if="desktop && testResult" :result="testResult" :graph="graph" :cases="studio.testCases" @case="runTest" @close="testResult = null" />
       <VersionList v-else-if="desktop && showVersions" :versions="versions" @close="showVersions = false" />
     </div>
 

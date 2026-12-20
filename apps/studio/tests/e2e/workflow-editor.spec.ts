@@ -37,6 +37,7 @@ test('a seeded workflow runs a test and publishes a new version', async ({ page 
   const run = page.getByRole('complementary', { name: 'Testlauf' })
   await expect(run.getByRole('heading', { name: /^Testlauf mit / })).toBeVisible()
   await expect(run.getByRole('listitem').first()).toBeVisible()
+  await expect(run.getByRole('combobox', { name: 'Testfall' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Schritt einfügen' }).first().click()
   await page.getByRole('menuitem', { name: 'Fragebogen freigeben' }).click()

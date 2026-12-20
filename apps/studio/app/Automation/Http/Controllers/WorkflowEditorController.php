@@ -11,6 +11,7 @@ use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowVersion;
+use App\Automation\Support\WorkflowAnchors;
 use App\Automation\Support\WorkflowGraphCheck;
 use App\Automation\Support\WorkflowPlaceholders;
 use App\Crm\Enums\StageAnchor;
@@ -80,6 +81,9 @@ class WorkflowEditorController extends Controller
                     ->values()
                     ->all(),
                 'sampleCase' => $sample === null ? null : ['id' => $sample->public_id, 'label' => $sample->name],
+                'testCases' => ClientCase::query()->latest('id')->limit(50)->get(['public_id', 'name'])
+                    ->map(fn (ClientCase $case) => ['id' => $case->public_id, 'label' => $case->name])
+                    ->all(),
             ],
         ]);
     }
@@ -157,7 +161,7 @@ class WorkflowEditorController extends Controller
     }
 
     /** A dry run of the editor's graph on a real case. Nothing is sent. */
-    public function testRun(Request $request, WorkflowDefinition $workflowDefinition, SimulateWorkflow $simulate, WorkflowGraphCheck $check): JsonResponse
+    public function testRun(Request $request, WorkflowDefinition $workflowDefinition, SimulateWorkflow $simulate, WorkflowGraphCheck $check, WorkflowAnchors $anchors): JsonResponse
     {
         $this->authorizeOwner();
 
@@ -182,6 +186,10 @@ class WorkflowEditorController extends Controller
         }
 
         $result = $simulate($input['graph'], $case, [], WorkflowMode::Draft);
+        $dated = collect($input['graph']['nodes'])
+            ->filter(fn (array $node) => $node['type'] === 'wait' && $node['params']['kind'] === 'relative_date')
+            ->pluck('params.anchor')
+            ->unique();
 
         return response()->json([
             'case' => ['id' => $case->public_id, 'label' => $case->name],
@@ -193,6 +201,8 @@ class WorkflowEditorController extends Controller
                 'until' => $step->until?->toIso8601String(),
                 'calendar' => $step->calendar,
             ], $result->steps),
+            'missing' => $dated->intersect(WorkflowAnchors::FROM_CASE)->filter(fn (string $anchor) => $anchors->date($anchor, $case) === null)->values()->all(),
+            'unsupported' => $dated->diff(WorkflowAnchors::FROM_CASE)->values()->all(),
         ]);
     }
 

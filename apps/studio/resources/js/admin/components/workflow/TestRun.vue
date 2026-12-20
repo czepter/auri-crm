@@ -6,18 +6,23 @@ import type { WorkflowGraph } from '@/lib/workflow/graph'
 import { nodeById } from '@/lib/workflow/edit'
 import { blockTitle, summary } from '@/lib/workflow/summary'
 import { Button } from '@/ui/button'
+import FieldSelect from './FieldSelect.vue'
 
 export interface TestRunResult {
   case: { id: string; label: string }
   steps: { nodeId: string; at: string; result: string | null; reason: string | null; until: string | null; calendar?: string | null }[]
+  missing: string[]
+  unsupported: string[]
 }
 
-const props = defineProps<{ result: TestRunResult; graph: WorkflowGraph }>()
-defineEmits<{ close: [] }>()
+const props = defineProps<{ result: TestRunResult; graph: WorkflowGraph; cases: { id: string; label: string }[] }>()
+defineEmits<{ close: []; case: [id: string] }>()
 
 const { t } = useI18n()
 
 const when = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+const anchors = (keys: string[]) => keys.map((key) => t(`workflowEditor.anchors.${key}`)).join(', ')
 
 const rows = computed(() =>
   props.result.steps.map((step) => {
@@ -40,6 +45,14 @@ const rows = computed(() =>
       <h2 class="m-0 min-w-0 truncate text-body font-semibold">{{ $t('workflowEditor.run.title', { label: result.case.label }) }}</h2>
       <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="$emit('close')"><X /></Button>
     </div>
+    <FieldSelect
+      :model-value="result.case.id"
+      :options="cases.map((c) => ({ value: c.id, label: c.label }))"
+      :label="$t('workflowEditor.run.case')"
+      @update:model-value="(id) => $emit('case', id)"
+    />
+    <p v-if="result.missing.length" class="m-0 text-small">{{ $t('workflowEditor.run.missing', { anchors: anchors(result.missing) }) }}</p>
+    <p v-if="result.unsupported.length" class="m-0 text-small">{{ $t('workflowEditor.run.unsupported', { anchors: anchors(result.unsupported) }) }}</p>
     <ol class="m-0 flex list-none flex-col gap-4 p-0">
       <li v-for="row in rows" :key="row.nodeId" class="flex flex-col">
         <span class="text-small font-semibold">{{ row.title }}</span>
