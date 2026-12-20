@@ -2,7 +2,6 @@
 
 namespace App\Crm\Actions;
 
-use App\Automation\Actions\RescheduleWaitingRuns;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Voucher;
 use App\Enums\WorkflowEventType;
@@ -11,14 +10,11 @@ use Illuminate\Support\Facades\DB;
 
 class IssueVoucher
 {
-    public function __construct(
-        private readonly CreateContact $contacts,
-        private readonly RescheduleWaitingRuns $reschedule,
-    ) {}
+    public function __construct(private readonly CreateContact $contacts) {}
 
     /**
      * Issues the case's voucher, or corrects the one it has. Only a new one
-     * is an event; a corrected expiry moves the reminders already waiting.
+     * is an event; a corrected expiry moves waiting reminders (AppServiceProvider).
      *
      * @param  array{code: string, value_cents: int, recipient_name: string, recipient_email: string, issued_on: string, expires_on: string}  $data
      */
@@ -46,7 +42,6 @@ class IssueVoucher
 
             if ($voucher !== null) {
                 $voucher->update($attributes);
-                ($this->reschedule)($case, 'voucher_expiry');
 
                 return $voucher;
             }

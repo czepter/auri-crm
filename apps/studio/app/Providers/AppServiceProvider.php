@@ -36,6 +36,7 @@ use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
 use App\Crm\Models\Task;
 use App\Crm\Models\TaskTemplate;
+use App\Crm\Models\Voucher;
 use App\Crm\Support\CaseMergeData;
 use App\Crm\Support\CrmVocabulary;
 use App\Documents\Contracts\MergeDataProvider;
@@ -298,6 +299,11 @@ class AppServiceProvider extends ServiceProvider
         PaymentInstallment::saved(function (PaymentInstallment $installment) {
             if ($installment->wasChanged('due_on') && ($case = $installment->case()) !== null) {
                 app(RescheduleWaitingRuns::class)($case, 'installment_due');
+            }
+        });
+        Voucher::saved(function (Voucher $voucher) {
+            if ($voucher->wasChanged('expires_on')) {
+                app(RescheduleWaitingRuns::class)($voucher->case, 'voucher_expiry');
             }
         });
         Quote::saved(function (Quote $quote) {
