@@ -126,20 +126,25 @@ it('offers a newer standard and resets the draft to it', function () {
     $workflow->update(['source_template_version' => 0]);
     $owner = staffMember(StaffRole::Admin);
     $updated = fn () => $this->actingAs($owner, 'staff')->get('/einstellungen/automationen')
-        ->assertInertia(fn (AssertableInertia $page) => $page->where('workflows', fn ($workflows) => collect($workflows)->firstWhere('id', $workflow->public_id)['templateUpdated']));
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('workflows', fn ($workflows) => collect($workflows)->firstWhere('id', $workflow->public_id)['update'] !== null));
 
     $updated()->assertOk();
-    expect(collect($updated()->inertiaProps('workflows'))->where('templateUpdated', true)->count())->toBe(1);
+    $workflows = collect($updated()->inertiaProps('workflows'));
+    $update = $workflows->firstWhere('id', $workflow->public_id)['update'];
+    $templates = app(WorkflowTemplates::class);
+    expect($workflows->whereNotNull('update')->count())->toBe(1)
+        ->and(collect($update['standard']['nodes'])->pluck('id')->all())->toBe(array_column($templates->find('zahlungen')['graph']['nodes'], 'id'))
+        ->and($update['draftVersion'])->toBeNull()
+        ->and($update['nextVersion'])->toBe(2);
 
     $this->actingAs($owner, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/zuruecksetzen")->assertRedirect();
 
     $draft = $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->sole();
-    $templates = app(WorkflowTemplates::class);
 
     expect($draft->version)->toBe(2)
         ->and($draft->graph)->toEqual($templates->graph($templates->find('zahlungen')))
         ->and($workflow->refresh()->source_template_version)->toBe(2)
-        ->and(collect($this->actingAs($owner, 'staff')->get('/einstellungen/automationen')->inertiaProps('workflows'))->where('templateUpdated', true))->toBeEmpty();
+        ->and(collect($this->actingAs($owner, 'staff')->get('/einstellungen/automationen')->inertiaProps('workflows'))->whereNotNull('update'))->toBeEmpty();
 });
 
 it('duplicates a workflow switched off, with its versions', function () {

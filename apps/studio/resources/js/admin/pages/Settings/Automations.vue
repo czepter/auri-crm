@@ -18,11 +18,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import Chip from '@/ui/page/Chip.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { EllipsisVertical } from 'lucide-vue-next'
+import TemplateUpdate, { type TemplateUpdateData } from '@/admin/components/workflow/TemplateUpdate.vue'
 
 const props = defineProps<{
   rules: App.Automation.Data.AutomationRuleData[]
   timezone: string
-  workflows: { id: string; name: string; mode: 'off' | 'draft' | 'automatic' | 'paused'; resettable: boolean; templateUpdated: boolean }[]
+  workflows: { id: string; name: string; mode: 'off' | 'draft' | 'automatic' | 'paused'; resettable: boolean; update: TemplateUpdateData | null }[]
   workflowsPaused: boolean
   shortNoticeDays: number
   careMails: { basis: 'opt_out' | 'opt_in'; notice: string | null; defaultNotice: string }
@@ -79,7 +80,7 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
             </div>
             <div v-for="workflow in workflows" :key="workflow.id" class="flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0">
               <Link :href="`/einstellungen/workflows/${workflow.id}`" class="min-h-11 min-w-0 flex-1 content-center truncate text-body text-foreground no-underline hover:underline">{{ workflow.name }}</Link>
-              <Chip v-if="workflow.templateUpdated" tone="info">{{ $t('automations.templateUpdated') }}</Chip>
+              <TemplateUpdate v-if="workflow.update" :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" />
               <Select :model-value="workflow.mode" @update:model-value="(v) => setMode(workflow.id, String(v))">
                 <SelectTrigger class="w-48" :aria-label="workflow.name"><SelectValue /></SelectTrigger>
                 <SelectContent>
