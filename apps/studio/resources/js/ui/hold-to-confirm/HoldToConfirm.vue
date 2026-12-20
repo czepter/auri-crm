@@ -2,6 +2,7 @@
 import type { HTMLAttributes } from "vue"
 import type { ButtonVariants } from "@/ui/button"
 import { onBeforeUnmount, ref } from "vue"
+import { useI18n } from "vue-i18n"
 import { cn } from "@/lib/utils"
 import { Button } from "@/ui/button"
 
@@ -19,8 +20,12 @@ const emit = defineEmits<{ confirm: [] }>()
 const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
 const holdMs = reduced ? props.duration * 1.5 : props.duration
 
+const { t } = useI18n()
 const holding = ref(false)
+// A click that lets go early would otherwise do nothing visible at all.
+const hinting = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
+let hintTimer: ReturnType<typeof setTimeout> | undefined
 
 function start() {
   if (props.disabled || holding.value) return
@@ -36,6 +41,14 @@ function cancel() {
   holding.value = false
 }
 
+function release() {
+  if (!holding.value) return
+  cancel()
+  hinting.value = true
+  clearTimeout(hintTimer)
+  hintTimer = setTimeout(() => (hinting.value = false), 2000)
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== " " && event.key !== "Enter") return
   event.preventDefault()
@@ -43,10 +56,13 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 function onKeyup(event: KeyboardEvent) {
-  if (event.key === " " || event.key === "Enter") cancel()
+  if (event.key === " " || event.key === "Enter") release()
 }
 
-onBeforeUnmount(cancel)
+onBeforeUnmount(() => {
+  cancel()
+  clearTimeout(hintTimer)
+})
 </script>
 
 <template>
@@ -58,7 +74,7 @@ onBeforeUnmount(cancel)
     :disabled="disabled"
     :class="cn('relative ml-0 select-none touch-none overflow-hidden', props.class)"
     @pointerdown.left="start"
-    @pointerup="cancel"
+    @pointerup="release"
     @pointerleave="cancel"
     @pointercancel="cancel"
     @keydown="onKeydown"
@@ -76,6 +92,6 @@ onBeforeUnmount(cancel)
         transition: holding ? `transform ${holdMs}ms linear` : 'transform 300ms ease-out',
       }"
     />
-    <span class="relative inline-flex items-center gap-[inherit]"><slot /></span>
+    <span class="relative inline-flex items-center gap-[inherit]"><template v-if="hinting">{{ t("common.holdToConfirm") }}</template><slot v-else /></span>
   </Button>
 </template>

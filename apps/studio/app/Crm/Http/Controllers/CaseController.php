@@ -577,7 +577,7 @@ class CaseController extends Controller
 
         LiveUpdate::publish();
 
-        return redirect('/projekte');
+        return redirect('/projekte')->with('status', 'Anfrage gelöscht');
     }
 
     /**

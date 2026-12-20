@@ -17,6 +17,7 @@ import { Switch } from '@/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { HoldToConfirm } from '@/ui/hold-to-confirm'
+import { toast } from 'vue-sonner'
 import { SlidingIndicator, useSlidingIndicator } from '@/ui/sliding-indicator'
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
 
@@ -86,7 +87,7 @@ function reopenProject() {
 }
 
 function destroy() {
-  router.delete(`/auftraege/${props.header.id}`)
+  router.delete(`/auftraege/${props.header.id}`, { onError: (errors) => toast.error(errors.project) })
 }
 
 const { t } = useI18n()

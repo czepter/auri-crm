@@ -342,7 +342,9 @@ it('books the project from the screen', function () {
 it('deletes a project nothing agreed hangs off', function () {
     Lead::factory()->for($this->case, 'case')->create();
 
-    $this->delete("/auftraege/{$this->case->public_id}")->assertRedirect('/projekte');
+    $this->delete("/auftraege/{$this->case->public_id}")
+        ->assertRedirect('/projekte')
+        ->assertSessionHas('status', 'Anfrage gelöscht');
 
     expect(ClientCase::count())->toBe(0)->and(Lead::count())->toBe(0);
 });
