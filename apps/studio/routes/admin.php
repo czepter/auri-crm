@@ -822,6 +822,10 @@ Route::middleware('audience:staff')->group(function () {
             ->name('projects.recurring-dates.destroy');
         Route::post('/auftraege/{case}/gutschein', [VoucherController::class, 'store'])
             ->name('projects.voucher.store');
+        Route::put('/auftraege/{case}/gutschein', [VoucherController::class, 'update'])
+            ->name('projects.voucher.update');
+        Route::delete('/auftraege/{case}/gutschein', [VoucherController::class, 'destroy'])
+            ->name('projects.voucher.destroy');
         Route::post('/auftraege/{case}/gutschein/eingeloest', [VoucherController::class, 'redeem'])
             ->name('projects.voucher.redeem');
 

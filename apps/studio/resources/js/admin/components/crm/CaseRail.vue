@@ -24,13 +24,14 @@ function addRecurring() {
     recurring.post(`/auftraege/${props.header.id}/jahrestage`, { preserveScroll: true, onSuccess: () => recurring.reset("date") })
 }
 
-const issuing = ref(false)
+const editing = ref(false)
 const voucherRows = computed(() => {
     const v = props.header.voucher
     if (!v) return []
     return [
         { label: t("project.voucherCode"), value: v.code },
         { label: t("project.voucherValue"), value: v.value },
+        ...(v.buyer ? [{ label: t("project.voucherBuyer"), value: v.buyer }] : []),
         ...(v.recipient ? [{ label: t("project.voucherRecipient"), value: v.recipient }] : []),
         { label: t("project.voucherExpires"), value: shortDate(v.expiresOn) },
         ...(v.redeemedAt ? [{ label: t("project.voucherRedeemed"), value: shortDate(v.redeemedAt) }] : []),
@@ -38,10 +39,25 @@ const voucherRows = computed(() => {
 })
 const voucher = useForm({ code: "", euros: "", recipient_name: "", recipient_email: "", issued_on: "", expires_on: "" })
 
-function issueVoucher() {
+function editVoucher() {
+    const v = props.header.voucher
+    voucher.defaults({
+        code: v?.code ?? "",
+        euros: v ? String(v.valueCents / 100) : "",
+        recipient_name: v?.recipient ?? "",
+        recipient_email: v?.recipientEmail ?? "",
+        issued_on: v?.issuedOn ?? "",
+        expires_on: v?.expiresOn ?? "",
+    })
+    voucher.reset()
+    voucher.clearErrors()
+    editing.value = true
+}
+
+function saveVoucher() {
     voucher
         .transform(({ euros, ...data }) => ({ ...data, value_cents: Math.round(Number(euros) * 100) }))
-        .post(`/auftraege/${props.header.id}/gutschein`, { preserveScroll: true, onSuccess: () => { issuing.value = false } })
+        .submit(props.header.voucher ? "put" : "post", `/auftraege/${props.header.id}/gutschein`, { preserveScroll: true, onSuccess: () => { editing.value = false } })
 }
 
 const link = "block truncate text-small  text-ring no-underline hover:underline max-[1080px]:flex max-[1080px]:min-h-11 max-[1080px]:items-center"
@@ -137,22 +153,7 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
     </RailSection>
 
     <RailSection v-if="header.voucher || header.canManageMessages" :title="$t('project.voucher')">
-        <template v-if="header.voucher">
-            <div v-for="row in voucherRows" :key="row.label" class="flex gap-2 py-1 text-small">
-                <span class="min-w-0 flex-1 truncate text-ink-2">{{ row.label }}</span>
-                <span class="tabular-nums">{{ row.value }}</span>
-            </div>
-            <Button
-                v-if="!header.voucher.redeemedAt && header.canManageMessages"
-                variant="secondary"
-                class="mt-2"
-                @click="router.post(`/auftraege/${header.id}/gutschein/eingeloest`, {}, { preserveScroll: true })"
-            >{{ $t('project.voucherRedeem') }}</Button>
-        </template>
-
-        <Button v-else-if="!issuing" variant="secondary" @click="issuing = true">{{ $t('project.voucherIssue') }}</Button>
-
-        <form v-else class="flex flex-col gap-2" @submit.prevent="issueVoucher">
+        <form v-if="editing" class="flex flex-col gap-2" @submit.prevent="saveVoucher">
             <Input v-model="voucher.code" :aria-label="$t('project.voucherCode')" :placeholder="$t('project.voucherCode')" required />
             <Input v-model="voucher.euros" type="number" min="1" step="1" :aria-label="$t('project.voucherEuros')" :placeholder="$t('project.voucherEuros')" required />
             <Input v-model="voucher.recipient_name" :aria-label="$t('project.voucherRecipient')" :placeholder="$t('project.voucherRecipient')" required />
@@ -162,8 +163,43 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
             <label for="voucher-expires" class="text-small">{{ $t('project.voucherExpires') }}</label>
             <DatePicker id="voucher-expires" v-model="voucher.expires_on" />
             <p v-for="error in voucher.errors" :key="error" class="m-0 text-small text-destructive">{{ error }}</p>
-            <Button type="submit" variant="secondary" :disabled="!voucher.issued_on || !voucher.expires_on || voucher.processing">{{ $t('project.voucherIssue') }}</Button>
+            <div class="flex gap-2">
+                <Button type="submit" variant="secondary" :disabled="!voucher.issued_on || !voucher.expires_on || voucher.processing">{{ header.voucher ? $t('common.save') : $t('project.voucherIssue') }}</Button>
+                <Button type="button" variant="ghost" @click="editing = false">{{ $t('common.cancel') }}</Button>
+            </div>
         </form>
+
+        <template v-else-if="header.voucher">
+            <div v-for="row in voucherRows" :key="row.label" class="flex gap-2 py-1 text-small">
+                <span class="min-w-0 flex-1 truncate text-ink-2">{{ row.label }}</span>
+                <span class="tabular-nums">{{ row.value }}</span>
+            </div>
+            <div v-if="header.canManageMessages" class="mt-2 flex flex-wrap gap-2">
+                <Button
+                    v-if="!header.voucher.redeemedAt"
+                    variant="secondary"
+                    @click="router.post(`/auftraege/${header.id}/gutschein/eingeloest`, {}, { preserveScroll: true })"
+                >{{ $t('project.voucherRedeem') }}</Button>
+                <Button variant="ghost" @click="editVoucher">{{ $t('common.edit') }}</Button>
+                <AlertDialog>
+                    <AlertDialogTrigger as-child>
+                        <Button variant="ghost">{{ $t('common.delete') }}</Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>{{ $t('project.voucherDeleteTitle', { code: header.voucher.code }) }}</AlertDialogTitle>
+                            <AlertDialogDescription>{{ $t('project.voucherDeleteBody') }}</AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogAction tone="destructive" @click="router.delete(`/auftraege/${header.id}/gutschein`, { preserveScroll: true })">{{ $t('common.delete') }}</AlertDialogAction>
+                            <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+            </div>
+        </template>
+
+        <Button v-else variant="secondary" @click="editVoucher">{{ $t('project.voucherIssue') }}</Button>
     </RailSection>
 
     <RailHistory :entries="header.history" />

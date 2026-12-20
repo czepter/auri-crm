@@ -43,7 +43,7 @@ class CaseHeaderData extends Data
      * @param  list<CasePersonData>  $people
      * @param  list<array{id: string, title: string|null, expiresAt: string|null}>  $galleries
      * @param  list<array{id: string, kind: string, label: string, date: string}>  $recurringDates
-     * @param  array{code: string, value: string, recipient: string|null, issuedOn: string, expiresOn: string, redeemedAt: string|null}|null  $voucher
+     * @param  array{code: string, value: string, valueCents: int, buyer: string|null, recipient: string|null, recipientEmail: string|null, issuedOn: string, expiresOn: string, redeemedAt: string|null}|null  $voucher
      * @param  list<ThreadEntryData>  $history
      * @param  array{label: string, href: string|null, post: string|null}|null  $nextAction
      */
@@ -158,7 +158,10 @@ class CaseHeaderData extends Data
             voucher: ($voucher = $project->voucher) === null ? null : [
                 'code' => $voucher->code,
                 'value' => DocumentMergeData::money($voucher->value_cents),
+                'valueCents' => $voucher->value_cents,
+                'buyer' => $voucher->buyer?->name,
                 'recipient' => $voucher->recipient?->name,
+                'recipientEmail' => $voucher->recipient?->email,
                 'issuedOn' => $voucher->issued_on->format('Y-m-d'),
                 'expiresOn' => $voucher->expires_on->format('Y-m-d'),
                 'redeemedAt' => $voucher->redeemed_at?->toIso8601String(),
