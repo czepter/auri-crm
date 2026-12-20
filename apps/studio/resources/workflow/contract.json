@@ -810,7 +810,13 @@
                 },
                 "params": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "short_notice_days": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 365
+                    }
+                  },
                   "additionalProperties": false
                 },
                 "free": {

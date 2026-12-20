@@ -29,7 +29,7 @@ export const nodeSchema = z.discriminatedUnion('type', [
     id: nodeId,
     type: z.literal('calendar'),
     label,
-    params: z.strictObject({}),
+    params: z.strictObject({ short_notice_days: z.int().min(1).max(365).optional() }),
     free: nodeId.optional(),
     booked: nodeId.optional(),
     short_notice: nodeId.optional(),
