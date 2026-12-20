@@ -4,7 +4,7 @@ import { router } from '@inertiajs/vue3'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
-import { EllipsisVertical, Lock, Redo2, Undo2, Workflow, X } from 'lucide-vue-next'
+import { EllipsisVertical, Redo2, Undo2, X } from 'lucide-vue-next'
 import {
   canRedo,
   canUndo,
@@ -35,6 +35,7 @@ import { Button } from '@/ui/button'
 import { ChoiceGroup } from '@/ui/choice-group'
 import Chip from '@/ui/page/Chip.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { Toaster } from '@/ui/sonner'
 import { editorKey } from '@/admin/components/workflow/context'
 import WorkflowCanvas from '@/admin/components/workflow/WorkflowCanvas.vue'
@@ -91,6 +92,7 @@ const publishText = computed(() => {
     t('workflowEditor.publishBody', { version: nextVersion.value }),
     props.workflow.mode === 'off' || props.workflow.mode === 'paused' ? t('workflowEditor.publishSwitchesOn', { mode: t(`automations.modes.${props.workflow.mode}`) }) : '',
     running ? t('workflowEditor.publishRunning', { n: running, v: props.workflow.publishedVersion }, running) : '',
+    t('workflowEditor.publishRules'),
   ].filter(Boolean).join(' ')
 })
 const canActivate = computed(() => !locked.value && (dirty.value || props.workflow.draftVersion !== null))
@@ -116,6 +118,7 @@ const modeHint = computed(() => (props.workflow.mode === 'automatic' ? undefined
 const publishMode = ref('draft')
 const discardOpen = ref(false)
 const resetOpen = ref(false)
+const rulesOpen = ref(false)
 const showVersions = ref(false)
 const testResult = ref<TestRunResult | null>(null)
 const testing = ref(false)
@@ -225,6 +228,8 @@ function publish() {
   else post()
 }
 
+const setMode = (mode: string) => router.patch(`/einstellungen/workflows/${props.workflow.id}`, { mode }, { preserveScroll: true, preserveState: true })
+
 const duplicate = () => router.post(`/einstellungen/workflows/${props.workflow.id}/duplizieren`, { to_editor: true })
 const resetToStandard = () => router.post(`/einstellungen/workflows/${props.workflow.id}/zuruecksetzen`, {}, { preserveState: false })
 
@@ -294,15 +299,21 @@ onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
+const MODES = ['off', 'draft', 'automatic', 'paused'] as const
 </script>
 
 <template>
   <div class="flex h-dvh flex-col bg-background text-foreground">
     <header class="flex items-center gap-2 border-b border-rule px-4 py-2">
-      <Workflow class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <h1 class="m-0 min-w-0 truncate text-body font-semibold">{{ workflow.name }}</h1>
       <Chip v-if="workflow.publishedVersion !== null" :title="modeHint">{{ chip }}</Chip>
       <Chip v-else :title="modeHint">{{ $t(`automations.modes.${workflow.mode}`) }}</Chip>
+      <Select v-if="desktop" :model-value="workflow.mode" @update:model-value="(v) => setMode(String(v))">
+        <SelectTrigger class="w-40" :aria-label="$t('workflowEditor.mode')"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem v-for="mode in MODES" :key="mode" :value="mode" :disabled="mode === 'automatic' && !autoSend">{{ $t(`automations.modes.${mode}`) }}</SelectItem>
+        </SelectContent>
+      </Select>
       <Chip v-if="!locked && (workflow.draftVersion !== null || dirty)" tone="info">{{ $t('workflowEditor.draftChip', { n: nextVersion }) }}</Chip>
       <Chip v-if="errors.length" tone="danger">{{ $t('workflowEditor.errors', { n: errors.length }) }}</Chip>
       <div class="ml-auto flex items-center gap-4">
@@ -322,6 +333,7 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
             <DropdownMenuContent align="end">
               <DropdownMenuItem @select="duplicate">{{ $t('automations.duplicate') }}</DropdownMenuItem>
               <DropdownMenuItem v-if="workflow.resettable" @select="resetOpen = true">{{ $t('automations.reset') }}</DropdownMenuItem>
+              <DropdownMenuItem @select="rulesOpen = true">{{ $t('workflowEditor.rules') }}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </template>
@@ -339,13 +351,6 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
     <ul v-if="graphErrors.length" class="m-0 list-none border-b border-rule bg-late-bg px-4 py-2">
       <li v-for="error in graphErrors" :key="error.code" class="text-small text-destructive">{{ error.message }}</li>
     </ul>
-
-    <div class="flex flex-wrap items-center gap-2 border-b border-rule px-4 py-2">
-      <span class="text-small font-semibold">{{ $t('workflowEditor.guardrails') }}</span>
-      <span v-for="key in GUARDRAILS" :key="key" class="inline-flex items-center gap-1 rounded-[var(--r-sm)] bg-muted px-2 py-1 text-small text-muted-foreground">
-        <Lock class="size-3" aria-hidden="true" />{{ $t(`workflowEditor.guardrail.${key}`) }}
-      </span>
-    </div>
 
     <div class="flex min-h-0 flex-1">
       <WorkflowCanvas v-if="desktop" ref="canvas" :panel-open="panelOpen" @background="selectedId && closePanel()">
@@ -422,6 +427,22 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
         <AlertDialogFooter>
           <AlertDialogAction tone="destructive" @click="resetToStandard">{{ $t('workflowEditor.resetConfirm') }}</AlertDialogAction>
           <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
+    <AlertDialog v-model:open="rulesOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ $t('workflowEditor.rules') }}</AlertDialogTitle>
+        </AlertDialogHeader>
+        <AlertDialogBody>
+          <ul class="m-0 flex list-disc flex-col gap-2 pl-4">
+            <li v-for="key in GUARDRAILS" :key="key" class="text-body">{{ $t(`workflowEditor.guardrail.${key}`) }}</li>
+          </ul>
+        </AlertDialogBody>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{{ $t('common.close') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

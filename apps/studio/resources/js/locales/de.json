@@ -3003,9 +3003,11 @@
         "rescheduled": "Neu terminiert"
       }
     },
-    "guardrails": "Leitplanken",
     "fieldMissing": "{label} fehlt",
     "manualSendHint": "Wird zur Aufgabe: per {channel} senden",
+    "rules": "Regeln für alle Workflows",
+    "mode": "Modus",
+    "publishRules": "Mails gehen als Entwurf zur Freigabe, Pflege-Mails nur mit Einwilligung.",
     "guardrail": {
       "draft": "Entwurf als Standard",
       "stopOnReply": "Stopp bei Antwort",
