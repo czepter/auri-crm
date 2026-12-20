@@ -81,27 +81,25 @@ const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workf
               <div
                 v-for="rule in list"
                 :key="rule.id"
-                class="relative flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0 hover:bg-sunk"
+                class="relative flex flex-wrap items-center gap-x-4 border-b border-rule px-4 py-1 last:border-b-0 hover:bg-sunk"
               >
-                <Link class="min-h-11 min-w-0 flex-1 content-center text-foreground no-underline after:absolute after:inset-0" :href="`/einstellungen/automationen/${rule.id}`">
+                <Link class="min-h-11 min-w-0 flex-[1_1_16rem] content-center text-foreground no-underline after:absolute after:inset-0" :href="`/einstellungen/automationen/${rule.id}`">
                   <span class="block truncate text-body font-semibold">{{ rule.name }}</span>
                   <span class="block truncate text-small text-ink-2">{{ rule.triggerLabel }}</span>
                 </Link>
 
-                <span class="w-24 flex-none text-small text-ink-2">{{ rule.recipientLabel }}</span>
-                <span class="w-44 flex-none text-small text-ink-2">{{ rule.conditionLabel }}</span>
-                <span class="flex w-48 flex-none items-center gap-2 text-small" :class="rule.lastRunFailed ? 'text-destructive' : 'text-faint'">
-                  <span v-if="rule.lastRunFailed" class="size-1.5 flex-none rounded-full bg-destructive" />
-                  {{ rule.lastRunLabel }}
-                </span>
-                <span class="w-24 flex-none text-small">
+                <div class="flex max-w-full min-w-0 flex-wrap items-center gap-x-4 text-small text-ink-2">
+                  <span>{{ rule.recipientLabel }}</span>
+                  <span v-if="rule.conditionLabel">{{ rule.conditionLabel }}</span>
+                  <span v-if="rule.lastRunLabel" class="flex items-center gap-2" :class="rule.lastRunFailed ? 'text-destructive' : 'text-faint'">
+                    <span v-if="rule.lastRunFailed" class="size-1.5 flex-none rounded-full bg-destructive" />
+                    {{ rule.lastRunLabel }}
+                  </span>
                   <Link v-if="rule.drafts > 0" class="relative z-10 inline-flex min-h-11 items-center text-foreground underline underline-offset-2" href="/posteingang">{{ $t('automations.draftsOpen', rule.drafts) }}</Link>
-                </span>
-
-                <Chip
-                  class="w-[84px] justify-center"
-                  :tone="rule.lastRunFailed ? 'danger' : paused(rule) ? 'neutral' : 'success'"
-                >{{ rule.lastRunFailed ? $t('automations.error') : paused(rule) ? $t('automations.paused') : $t('automations.active') }}</Chip>
+                  <Chip
+                    :tone="rule.lastRunFailed ? 'danger' : paused(rule) ? 'neutral' : 'success'"
+                  >{{ rule.lastRunFailed ? $t('automations.error') : paused(rule) ? $t('automations.paused') : $t('automations.active') }}</Chip>
+                </div>
               </div>
             </div>
           </section>
