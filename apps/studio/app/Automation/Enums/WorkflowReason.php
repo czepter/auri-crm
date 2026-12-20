@@ -29,6 +29,7 @@ enum WorkflowReason: string implements HasLabel
     case TooManyFailures = 'too_many_failures';
     case Late = 'late';
     case Rescheduled = 'rescheduled';
+    case Discarded = 'discarded';
 
     public static function forReply(WorkflowEventType $reply): self
     {
@@ -59,6 +60,7 @@ enum WorkflowReason: string implements HasLabel
             self::TooManyFailures => 'Wiederholt fehlgeschlagen',
             self::Late => 'Verspätet',
             self::Rescheduled => 'Neu terminiert',
+            self::Discarded => 'Verworfen',
         };
     }
 }

@@ -2,6 +2,7 @@
 
 use App\Automation\Http\Controllers\AutomationDraftController;
 use App\Automation\Http\Controllers\AutomationRuleController;
+use App\Automation\Http\Controllers\WorkflowDraftController;
 use App\Automation\Http\Controllers\WorkflowModeController;
 use App\Catalog\Http\Controllers\PackageController;
 use App\Catalog\Http\Controllers\PackageImportController;
@@ -434,6 +435,14 @@ Route::middleware('audience:staff')->group(function () {
             ->name('inbox.close');
         Route::post('/posteingang/unterhaltung/{thread}/zuordnen', [InboxController::class, 'file'])
             ->name('inbox.thread.file');
+        Route::get('/posteingang/entwuerfe', [WorkflowDraftController::class, 'index'])
+            ->name('workflow-drafts.index');
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/senden', [WorkflowDraftController::class, 'send'])
+            ->name('workflow-drafts.send');
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/verwerfen', [WorkflowDraftController::class, 'discard'])
+            ->name('workflow-drafts.discard');
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/erneuern', [WorkflowDraftController::class, 'renew'])
+            ->name('workflow-drafts.renew');
         Route::get('/posteingang/entwuerfe/{automationRun}/senden', [AutomationDraftController::class, 'compose'])
             ->name('automation-drafts.compose');
         Route::post('/posteingang/entwuerfe/{automationRun}/versenden', [AutomationDraftController::class, 'send'])

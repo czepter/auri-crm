@@ -60,6 +60,6 @@ class RescheduleWaitingRuns
             ->where('case_id', $case->id)
             ->where('status', 'open')
             ->whereNull('stale_at')
-            ->update(['stale_at' => now()]);
+            ->update(['stale_at' => now(), 'stale_reason' => WorkflowReason::Rescheduled]);
     }
 }

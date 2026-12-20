@@ -45,13 +45,7 @@ class MessageAction implements WorkflowAction
     public function run(array $params, WorkflowStep $step): WorkflowStepResult
     {
         $case = $step->case;
-        $recipients = $this->recipients($case);
-        $addressee = $this->addressee($case, $recipients);
-
-        [$subject, $missingSubject] = $this->placeholders->fill($params['subject'] ?? '', $case, $addressee);
-        [$body, $missingBody] = $this->placeholders->fill($params['body'], $case, $addressee);
-        $body = $this->compose($body, $recipients, ! str_contains($params['body'], '{Signatur}'));
-        $missing = array_values(array_unique([...$missingSubject, ...$missingBody]));
+        ['subject' => $subject, 'body' => $body, 'recipients' => $recipients, 'missing' => $missing] = $this->write($params, $case);
 
         if (! $step->send) {
             WorkflowDraft::query()->firstOrCreate(['effect_key' => $step->effectKey], [
@@ -73,6 +67,27 @@ class MessageAction implements WorkflowAction
         }
 
         return WorkflowStepResult::Sent;
+    }
+
+    /**
+     * The mail as the case stands now: also what a stale draft is written anew from.
+     *
+     * @return array{subject: string, body: string, recipients: Collection<int, Contact>, missing: list<string>}
+     */
+    public function write(array $params, ClientCase $case): array
+    {
+        $recipients = $this->recipients($case);
+        $addressee = $this->addressee($case, $recipients);
+
+        [$subject, $missingSubject] = $this->placeholders->fill($params['subject'] ?? '', $case, $addressee);
+        [$body, $missingBody] = $this->placeholders->fill($params['body'], $case, $addressee);
+
+        return [
+            'subject' => $subject,
+            'body' => $this->compose($body, $recipients, ! str_contains($params['body'], '{Signatur}')),
+            'recipients' => $recipients,
+            'missing' => array_values(array_unique([...$missingSubject, ...$missingBody])),
+        ];
     }
 
     /** @return Collection<int, Contact> */

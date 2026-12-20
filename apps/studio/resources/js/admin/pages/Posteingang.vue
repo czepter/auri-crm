@@ -18,6 +18,7 @@ import { dayWithWeekday } from '@/admin/lib/dates'
 import Chip from '@/ui/page/Chip.vue'
 import StudioTaskCreateDialog from '@/admin/components/crm/StudioTaskCreateDialog.vue'
 import { postWithUndo } from '@/admin/lib/undoable'
+import InboxTabs from '@/admin/components/inbox/InboxTabs.vue'
 
 type Row = {
   id: string
@@ -61,6 +62,7 @@ const props = defineProps<{
   threads: { id: string; label: string }[]
   unfiled: { id: string; subject: string; snippet: string | null; startedAt: string }[]
   drafts: { id: string; subject: string; body: string; projectName: string | null; to: string }[]
+  workflowDrafts: number
   projects: { id: string; label: string }[]
   staffOptions: { value: string; label: string }[]
 }>()
@@ -178,6 +180,8 @@ function receivedAt(iso: string) {
       </template>
 
       <main data-tokens class="min-w-0 flex-1 overflow-y-auto px-6 pt-4 pb-4">
+        <InboxTabs active="inbox" :drafts="workflowDrafts" />
+
         <template v-if="open">
           <div class="mt-1 flex items-start gap-4">
             <div>

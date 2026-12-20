@@ -3,6 +3,7 @@
 namespace App\Engagement\Http\Controllers;
 
 use App\Automation\Actions\FireAutomationRule;
+use App\Automation\Http\Controllers\WorkflowDraftController;
 use App\Automation\Models\AutomationRun;
 use App\Crm\Models\ClientCase;
 use App\Engagement\Actions\AttachThreadToCase;
@@ -132,6 +133,7 @@ class InboxController extends Controller
                     'to' => $run->contacts()->pluck('name')->join(', '),
                 ])
                 ->all()),
+            'workflowDrafts' => LiveUpdate::live(WorkflowDraftController::open($user)->count()),
             'projects' => LiveUpdate::live(ClientCase::query()
                 ->visibleTo($user)
                 ->latest()
