@@ -57,22 +57,22 @@ export function targetOf(node: WorkflowNode, edge: EdgeName): string | undefined
 
 export const nodeById = (graph: WorkflowGraph, id: string) => graph.nodes.find((n) => n.id === id)
 
-/** The tree from the trigger down, each node once, the first branch before the second. */
+/** Every node once from the trigger down, a join after all the branches that lead to it. */
 export function walk(graph: WorkflowGraph): WorkflowNode[] {
   const start = graph.nodes.find((n) => n.type === 'trigger')
-  const out: WorkflowNode[] = []
+  const post: WorkflowNode[] = []
   const seen = new Set<string>()
   const visit = (node: WorkflowNode | undefined) => {
     if (!node || seen.has(node.id)) return
     seen.add(node.id)
-    out.push(node)
-    for (const edge of edgesOf(node)) {
+    for (const edge of [...edgesOf(node)].reverse()) {
       const target = targetOf(node, edge)
       if (target) visit(nodeById(graph, target))
     }
+    post.push(node)
   }
   visit(start)
-  return out
+  return post.reverse()
 }
 
 /** The first node in walk order that has an error; errors on nodes off the tree come last. */
@@ -81,25 +81,57 @@ export function firstErrorNodeId(graph: WorkflowGraph, errors: readonly { nodeId
   return walk(graph).find((node) => ids.has(node.id))?.id ?? errors.find((e) => e.nodeId !== null)?.nodeId ?? null
 }
 
-export function parentOf(graph: WorkflowGraph, id: string): { node: WorkflowNode; edge: EdgeName } | null {
-  for (const node of graph.nodes) {
-    for (const edge of edgesOf(node)) {
-      if (targetOf(node, edge) === id) return { node, edge }
+/** Where the branches of a node come together: the first step, breadth first from the first branch, that all of them reach. */
+export function joinOf(graph: WorkflowGraph, id: string): string | null {
+  const node = nodeById(graph, id)
+  const targets = node ? edgesOf(node).map((edge) => targetOf(node, edge)).filter((t): t is string => !!t && !!nodeById(graph, t)) : []
+  if (targets.length < 2) return null
+
+  const reach = (from: string) => {
+    const seen = new Set<string>()
+    const queue = [from]
+    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+      if (seen.has(next)) continue
+      seen.add(next)
+      const step = nodeById(graph, next)
+      if (step) queue.push(...edgesOf(step).flatMap((edge) => targetOf(step, edge) ?? []))
     }
+    return seen
   }
-  return null
+  const [first, ...rest] = targets.map(reach)
+  return [...first!].find((candidate) => rest.every((others) => others.has(candidate))) ?? null
 }
 
-/** The node and everything below it. */
+export function parentsOf(graph: WorkflowGraph, id: string): { node: WorkflowNode; edge: EdgeName }[] {
+  return graph.nodes.flatMap((node) => edgesOf(node).filter((edge) => targetOf(node, edge) === id).map((edge) => ({ node, edge })))
+}
+
+/** The steps that only these edges of a node lead to; a step another path still reaches stays. */
+function orphansOf(graph: WorkflowGraph, id: string, edges: EdgeName[]): string[] {
+  const reachFrom = (roots: (WorkflowNode | undefined)[], cut = false) => {
+    const seen = new Set<string>()
+    const visit = (node: WorkflowNode | undefined) => {
+      if (!node || seen.has(node.id)) return
+      seen.add(node.id)
+      for (const edge of edgesOf(node)) {
+        const target = targetOf(node, edge)
+        if (target && !(cut && node.id === id && edges.includes(edge))) visit(nodeById(graph, target))
+      }
+    }
+    roots.forEach(visit)
+    return seen
+  }
+  const node = nodeById(graph, id)
+  if (!node) return []
+  const kept = reachFrom([graph.nodes.find((n) => n.type === 'trigger')], true)
+  const below = reachFrom(edges.map((edge) => nodeById(graph, targetOf(node, edge) ?? '')))
+  return [...below].filter((nodeId) => !kept.has(nodeId))
+}
+
+/** The node and everything below it that nothing else leads to. */
 export function subtreeSize(graph: WorkflowGraph, id: string): number {
   const node = nodeById(graph, id)
-  if (!node) return 0
-  return 1 + edgesOf(node).reduce((sum, edge) => sum + subtreeSize(graph, targetOf(node, edge) ?? ''), 0)
-}
-
-const subtreeIds = (graph: WorkflowGraph, id: string): string[] => {
-  const node = nodeById(graph, id)
-  return node ? [id, ...edgesOf(node).flatMap((edge) => subtreeIds(graph, targetOf(node, edge) ?? ''))] : []
+  return node ? 1 + orphansOf(graph, id, edgesOf(node)).length : 0
 }
 
 function freeId(graph: WorkflowGraph, taken: string[] = []): string {
@@ -187,15 +219,17 @@ export function insertAfter(graph: WorkflowGraph, parentId: string, edge: EdgeNa
 
 export function removeNode(graph: WorkflowGraph, id: string): WorkflowGraph {
   const node = nodeById(graph, id)
-  const parent = parentOf(graph, id)
-  if (!node || !parent || node.type === 'trigger') throw new Error('Dieser Schritt lässt sich nicht löschen')
+  const parents = parentsOf(graph, id)
+  if (!node || parents.length === 0 || node.type === 'trigger') throw new Error('Dieser Schritt lässt sich nicht löschen')
 
   const edges = edgesOf(node)
-  const gone = new Set(edges.length === 1 ? [id] : subtreeIds(graph, id))
+  const gone = new Set([id, ...(edges.length === 1 ? [] : orphansOf(graph, id, edges))])
   const next = edges.length === 1 ? targetOf(node, edges[0]!) : undefined
   return {
     ...graph,
-    nodes: graph.nodes.filter((n) => !gone.has(n.id)).map((n) => (n.id === parent.node.id ? setEdge(n, parent.edge, next) : n)),
+    nodes: graph.nodes
+      .filter((n) => !gone.has(n.id))
+      .map((n) => parents.filter((p) => p.node.id === n.id).reduce((acc, p) => setEdge(acc, p.edge, next), n)),
   }
 }
 
@@ -203,9 +237,7 @@ export function removeNode(graph: WorkflowGraph, id: string): WorkflowGraph {
 export function replaceLoss(graph: WorkflowGraph, id: string, kind: BlockKind): number {
   const node = nodeById(graph, id)
   if (!node) return 0
-  return edgesOf(node)
-    .slice(edgesOf(newNode(kind, id)).length)
-    .reduce((sum, edge) => sum + subtreeSize(graph, targetOf(node, edge) ?? ''), 0)
+  return orphansOf(graph, id, edgesOf(node).slice(edgesOf(newNode(kind, id)).length)).length
 }
 
 /**
@@ -221,7 +253,7 @@ export function replaceNode(graph: WorkflowGraph, id: string, kind: BlockKind): 
   if (kind === 'end' && old.some((t) => t !== undefined)) throw new Error('Ende nur ohne Fortsetzung')
 
   const fresh = newNode(kind, id)
-  const dropped = old.slice(edgesOf(fresh).length).flatMap((t) => (t ? subtreeIds(graph, t) : []))
+  const dropped = orphansOf(graph, id, edgesOf(node).slice(edgesOf(fresh).length))
   const { nodes: extra, node: wired } = wire(graph, fresh, old)
   return {
     ...graph,
@@ -236,9 +268,7 @@ export function paramsLoss(graph: WorkflowGraph, id: string, params: WorkflowNod
   const node = nodeById(graph, id)
   if (!node) return 0
   const kept = edgesOf({ ...node, params } as WorkflowNode).length
-  return edgesOf(node)
-    .slice(kept)
-    .reduce((sum, edge) => sum + subtreeSize(graph, targetOf(node, edge) ?? ''), 0)
+  return orphansOf(graph, id, edgesOf(node).slice(kept)).length
 }
 
 /**
@@ -254,7 +284,7 @@ export function setParams(graph: WorkflowGraph, id: string, params: WorkflowNode
   for (const edge of EDGE_NAMES) delete bare[edge]
   const fresh = { ...bare, params } as WorkflowNode
 
-  const dropped = old.slice(edgesOf(fresh).length).flatMap((t) => (t ? subtreeIds(graph, t) : []))
+  const dropped = orphansOf(graph, id, edgesOf(node).slice(edgesOf(fresh).length))
   const { nodes: extra, node: wired } = wire(graph, fresh, old)
   return {
     ...graph,

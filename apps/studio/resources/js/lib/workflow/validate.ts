@@ -25,7 +25,6 @@ export const ERROR_CODES = [
   'trigger_multiple',
   'edge_target_unknown',
   'edge_unexpected',
-  'branches_merge',
   'cycle',
   'unreachable',
   'path_not_ending',
@@ -98,7 +97,6 @@ function structureErrors(graph: WorkflowGraph): ValidationError[] {
     errors.push({ nodeId: extra.id, code: 'trigger_multiple', message: 'Nur ein Auslöser ist erlaubt.' })
   }
 
-  const incoming = new Map<string, number>()
   for (const node of graph.nodes) {
     const expected = expectedEdges(node)
     for (const edge of ALL_EDGES) {
@@ -108,14 +106,7 @@ function structureErrors(graph: WorkflowGraph): ValidationError[] {
         errors.push({ nodeId: node.id, code: 'edge_unexpected', field: edge, message: `„${edge}“ passt nicht zu diesem Schritt.` })
       } else if (!byId.has(target)) {
         errors.push({ nodeId: node.id, code: 'edge_target_unknown', field: edge, message: `„${edge}“ zeigt auf einen Schritt, den es nicht gibt.` })
-      } else {
-        incoming.set(target, (incoming.get(target) ?? 0) + 1)
       }
-    }
-  }
-  for (const [target, count] of incoming) {
-    if (count > 1) {
-      errors.push({ nodeId: target, code: 'branches_merge', message: 'Zweige dürfen nicht zusammenlaufen.' })
     }
   }
 

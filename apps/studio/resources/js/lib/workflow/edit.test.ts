@@ -12,7 +12,7 @@ import {
   newNode,
   nodeById,
   paramsLoss,
-  parentOf,
+  parentsOf,
   push,
   redo,
   removeNode,
@@ -120,6 +120,48 @@ describe('removeNode', () => {
   })
 })
 
+const merging = (): WorkflowGraph => ({
+  schema_version: 1,
+  nodes: [
+    { id: 'start', type: 'trigger', params: { kind: 'event', event: 'inquiry_received', filters: [] }, next: 'b' },
+    { id: 'b', type: 'branch', params: { match: 'all', rules: [{ condition: 'customer_replied', is: true }] }, then: 'x', else: 'y' },
+    { id: 'x', type: 'action', params: { kind: 'note', text: 'x' }, next: 'join' },
+    { id: 'y', type: 'action', params: { kind: 'note', text: 'y' }, next: 'join' },
+    { id: 'join', type: 'action', params: { kind: 'note', text: 'join' }, next: 'ende' },
+    { id: 'ende', type: 'end', params: {} },
+  ],
+})
+
+describe('merging branches', () => {
+  it('is valid and walks the join once, after both branches', () => {
+    expect(codes(merging())).toEqual([])
+    expect(walk(merging()).map((n) => n.id)).toEqual(['start', 'b', 'x', 'y', 'join', 'ende'])
+  })
+
+  it('reconnects every parent of a removed node to its successor', () => {
+    const graph = removeNode(merging(), 'join')
+    expect(nodeById(graph, 'x')).toMatchObject({ next: 'ende' })
+    expect(nodeById(graph, 'y')).toMatchObject({ next: 'ende' })
+    expect(codes(graph)).toEqual([])
+  })
+
+  it('keeps the shared join when a branch goes', () => {
+    expect(subtreeSize(merging(), 'x')).toBe(1)
+    expect(subtreeSize(merging(), 'b')).toBe(5)
+    const graph = removeNode(merging(), 'b')
+    expect(graph.nodes.map((n) => n.id)).toEqual(['start'])
+    expect(replaceLoss(merging(), 'b', 'note')).toBe(1)
+    expect(replaceNode(merging(), 'b', 'note').nodes.map((n) => n.id)).toEqual(['start', 'b', 'x', 'join', 'ende'])
+  })
+
+  it('inserts on one edge into the join only', () => {
+    const { graph, id } = insertAfter(merging(), 'x', 'next', 'note')
+    expect(nodeById(graph, 'x')).toMatchObject({ next: id })
+    expect(nodeById(graph, id)).toMatchObject({ next: 'join' })
+    expect(nodeById(graph, 'y')).toMatchObject({ next: 'join' })
+  })
+})
+
 describe('replaceNode', () => {
   it('keeps id and edge when the edge set matches', () => {
     const graph = replaceNode(buchung(), 'danke', 'task')
@@ -164,8 +206,8 @@ describe('replaceNode', () => {
 describe('structure', () => {
   it('walks the tree in reading order and finds parents', () => {
     expect(walk(buchung()).map((n) => n.id)).toEqual(['start', 'danke', 'buchen', 'vertrag', 'halbes_jahr', 'kontakt', 'melden', 'gemeldet', 'lebenszeichen', 'ende'])
-    expect(parentOf(buchung(), 'lebenszeichen')).toMatchObject({ edge: 'else', node: { id: 'kontakt' } })
-    expect(parentOf(buchung(), 'start')).toBeNull()
+    expect(parentsOf(buchung(), 'lebenszeichen')).toMatchObject([{ edge: 'else', node: { id: 'kontakt' } }])
+    expect(parentsOf(buchung(), 'start')).toEqual([])
   })
 
   it('builds every block into a node whose kind it reports', () => {

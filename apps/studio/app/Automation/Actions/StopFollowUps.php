@@ -42,13 +42,16 @@ class StopFollowUps
         $nodes = collect($run->version->graph['nodes'])->keyBy('id');
         $queue = [$run->current_node_id];
         $messages = [];
+        $seen = [];
 
         while (($id = array_shift($queue)) !== null) {
             $node = $nodes->get($id);
 
-            if ($node === null) {
+            if ($node === null || isset($seen[$id])) {
                 continue;
             }
+
+            $seen[$id] = true;
 
             if ($node['type'] === 'action' && in_array($node['params']['kind'], ['message', 'manual_send'], true)) {
                 $messages[] = $node;

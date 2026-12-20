@@ -1,3 +1,4 @@
+import { kindOf } from './edit'
 import type { WorkflowGraph, WorkflowNode } from './graph'
 
 export type GraphChange = { change: 'added' | 'changed' | 'removed'; node: WorkflowNode }
@@ -25,4 +26,20 @@ export function graphChanges(from: WorkflowGraph, to: WorkflowGraph): GraphChang
     }),
     ...from.nodes.filter((node) => !after.has(node.id)).map((node): GraphChange => ({ change: 'removed', node })),
   ]
+}
+
+export type ChangeGroup = { change: GraphChange['change']; kind: ReturnType<typeof kindOf>; nodes: WorkflowNode[] }
+
+const ORDER: GraphChange['change'][] = ['added', 'changed', 'removed']
+
+/** One group per change and block kind, added before changed before removed. */
+export function groupChanges(changes: GraphChange[]): ChangeGroup[] {
+  const groups = new Map<string, ChangeGroup>()
+  for (const { change, node } of changes) {
+    const kind = kindOf(node)
+    const key = `${change}-${kind}`
+    groups.set(key, { change, kind, nodes: [...(groups.get(key)?.nodes ?? []), node] })
+  }
+
+  return [...groups.values()].sort((a, b) => ORDER.indexOf(a.change) - ORDER.indexOf(b.change))
 }

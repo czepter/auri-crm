@@ -1,0 +1,257 @@
+{
+  "Zweige laufen zusammen": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "inquiry_received",
+          "filters": []
+        },
+        "next": "datum"
+      },
+      {
+        "id": "datum",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "wish_date_known",
+              "is": true
+            }
+          ]
+        },
+        "then": "kalender",
+        "else": "termin_klaeren"
+      },
+      {
+        "id": "kalender",
+        "type": "calendar",
+        "params": {},
+        "free": "eingang",
+        "booked": "konflikt",
+        "short_notice": "eingang_kurz"
+      },
+      {
+        "id": "eingang",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Anfrage",
+          "body": "danke für deine Anfrage. Der {Wunschtermin} ist bei uns noch frei. Bis morgen bekommst du von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "antwort"
+      },
+      {
+        "id": "antwort",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Antwort mit Angebot oder Rückruf",
+          "due_in_days": 1
+        },
+        "next": "warten_1"
+      },
+      {
+        "id": "warten_1",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 1,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "nachfrage_1"
+      },
+      {
+        "id": "nachfrage_1",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Anfrage",
+          "body": "konntest du dir unseren Vorschlag schon ansehen?\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "warten_4"
+      },
+      {
+        "id": "warten_4",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 3,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "nachfrage_4"
+      },
+      {
+        "id": "nachfrage_4",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Wunschtermin",
+          "body": "ist der {Wunschtermin} für euch noch aktuell?\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "warten_14"
+      },
+      {
+        "id": "warten_14",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 10,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "nachfrage_14"
+      },
+      {
+        "id": "nachfrage_14",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Lieber telefonieren?",
+          "body": "wenn ein Telefonat einfacher ist, schick uns eine Uhrzeit, die dir passt.\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "warten_34"
+      },
+      {
+        "id": "warten_34",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 20,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "nachfrage_34"
+      },
+      {
+        "id": "nachfrage_34",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Anfrage",
+          "body": "wir legen deine Anfrage vorerst ab, bis du dich meldest.\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "eingang_kurz",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Anfrage",
+          "body": "danke für deine Anfrage. Der {Wunschtermin} ist schon bald und bei uns noch frei. Bis morgen bekommst du von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "antwort"
+      },
+      {
+        "id": "konflikt",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "calendar_conflict",
+              "is": true
+            }
+          ]
+        },
+        "then": "konflikt_pruefen",
+        "else": "eingang_belegt"
+      },
+      {
+        "id": "konflikt_pruefen",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Möglichen Terminkonflikt prüfen",
+          "due_in_days": 0
+        },
+        "next": "eingang_konflikt"
+      },
+      {
+        "id": "eingang_konflikt",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Anfrage",
+          "body": "danke für deine Anfrage. Bis morgen bekommst du von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "antwort"
+      },
+      {
+        "id": "eingang_belegt",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Wunschtermin",
+          "body": "danke für deine Anfrage. Am {Wunschtermin} sind wir leider schon gebucht. Wenn ein anderer Tag für dich in Frage kommt, schreib uns, welcher.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "anderer_termin"
+      },
+      {
+        "id": "anderer_termin",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Anderen Termin anbieten",
+          "due_in_days": 1
+        },
+        "next": "ende_belegt"
+      },
+      {
+        "id": "ende_belegt",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "termin_klaeren",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Wunschtermin klären",
+          "due_in_days": 0
+        },
+        "next": "eingang_offen"
+      },
+      {
+        "id": "eingang_offen",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Anfrage",
+          "body": "danke für deine Anfrage. Bis morgen bekommst du von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "antwort"
+      }
+    ]
+  }
+}

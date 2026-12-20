@@ -47,8 +47,6 @@ class WorkflowGraphCheck
             $errors[] = $this->error($extra['id'], 'trigger_multiple', 'Nur ein Auslöser ist erlaubt.');
         }
 
-        $incoming = [];
-
         foreach ($graph['nodes'] as $node) {
             foreach (self::EDGES as $edge) {
                 $target = $node[$edge] ?? null;
@@ -61,15 +59,7 @@ class WorkflowGraphCheck
                     $errors[] = $this->error($node['id'], 'edge_unexpected', "„{$edge}“ passt nicht zu diesem Schritt.");
                 } elseif (! isset($byId[$target])) {
                     $errors[] = $this->error($node['id'], 'edge_target_unknown', "„{$edge}“ zeigt auf einen Schritt, den es nicht gibt.");
-                } else {
-                    $incoming[$target] = ($incoming[$target] ?? 0) + 1;
                 }
-            }
-        }
-
-        foreach ($incoming as $target => $count) {
-            if ($count > 1) {
-                $errors[] = $this->error((string) $target, 'branches_merge', 'Zweige dürfen nicht zusammenlaufen.');
             }
         }
 
