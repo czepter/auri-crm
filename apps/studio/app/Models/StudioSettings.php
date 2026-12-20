@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
-use App\Automation\Enums\SchedulingEngine;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Enums\ContractMode;
+use App\Enums\SchedulingEngine;
 use App\Notifications\Enums\TelegramEvent;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Automation\Enums;
+namespace App\Enums;
 
 enum SchedulingEngine: string
 {
