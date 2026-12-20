@@ -93,7 +93,7 @@ it('shows a date only requested or accepted but not booked as a possible conflic
     [$drafts, $tasks, $case] = calendarInquiry('2027-09-18');
 
     expect($drafts)->toBe(['eingang_konflikt'])
-        ->and($tasks)->toBe(['Termin klären', 'Möglichen Terminkonflikt prüfen', 'Antwort mit Angebot oder Rückruf'])
+        ->and($tasks)->toBe(['Termin klären', 'Antwort mit Angebot oder Rückruf'])
         ->and(WorkflowDraft::where('case_id', $case->id)->sole()->body)->not->toContain('frei');
 });
 
