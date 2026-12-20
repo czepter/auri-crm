@@ -25,3 +25,24 @@ test('a step added on the canvas can be taken back', async ({ page }) => {
   await page.getByRole('button', { name: 'Rückgängig' }).click()
   await expect(steps).toHaveCount(before)
 })
+
+test('a seeded workflow runs a test and publishes a new version', async ({ page }) => {
+  await signIn(page)
+
+  await page.goto('/einstellungen/automationen')
+  await page.getByRole('link', { name: 'Angebot', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+
+  await page.getByRole('button', { name: 'Testlauf' }).click()
+  const run = page.getByRole('complementary', { name: 'Testlauf' })
+  await expect(run.getByRole('heading', { name: /^Testlauf mit / })).toBeVisible()
+  await expect(run.getByRole('listitem').first()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Schritt einfügen' }).first().click()
+  await page.getByRole('menuitem', { name: 'Fragebogen freigeben' }).click()
+
+  await page.getByRole('button', { name: 'Veröffentlichen', exact: true }).click()
+  await page.getByRole('button', { name: 'Version 2 veröffentlichen' }).click()
+
+  await expect(page.getByText('Version 2 ist veröffentlicht und schreibgeschützt.')).toBeVisible()
+})
