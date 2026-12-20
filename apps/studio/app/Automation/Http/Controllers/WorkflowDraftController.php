@@ -2,11 +2,14 @@
 
 namespace App\Automation\Http\Controllers;
 
+use App\Automation\Actions\FireAutomationRule;
 use App\Automation\Actions\Workflow\MessageAction;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowStepResult;
+use App\Automation\Models\AutomationRule;
+use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
@@ -36,16 +39,18 @@ class WorkflowDraftController extends Controller
     {
         $this->authorizeInbox();
 
-        $drafts = self::open(auth('staff')->user())
-            ->with(['run.definition', 'case'])
-            ->oldest()
-            ->limit(200)
-            ->get();
+        $user = auth('staff')->user();
+
+        // AURIC-185: a rule's mail draft (AutomationRun) is a draft to the studio as much as a workflow's.
+        $drafts = self::open($user)->with(['run.definition', 'case'])->limit(200)->get()
+            ->map(fn (WorkflowDraft $draft) => $this->row($draft))
+            ->concat(AutomationRun::awaitingFor($user)->load('rule')->take(100)->map(fn (AutomationRun $run) => $this->ruleRow($run)))
+            ->sortBy('createdAt');
 
         return Inertia::render('Automation/Drafts', [
-            'drafts' => LiveUpdate::live($drafts->map(fn (WorkflowDraft $draft) => $this->row($draft))->values()->all()),
+            'drafts' => LiveUpdate::live($drafts->values()->all()),
             'openId' => (string) $request->query('entwurf', '') ?: null,
-            'workflowsOn' => LiveUpdate::live(WorkflowDefinition::query()->where('mode', '!=', WorkflowMode::Off)->exists()),
+            'workflowsOn' => LiveUpdate::live(self::anyOn()),
             'nextStep' => LiveUpdate::live($this->nextStep()),
             'aiActive' => StudioIntegrationController::aiStatus()->active,
         ]);
@@ -100,7 +105,7 @@ class WorkflowDraftController extends Controller
 
         $workflowDraft->run->log($workflowDraft->node_id, WorkflowStepResult::Sent, channel: $workflowDraft->channel, text: __('automation.draft_approved_by', ['name' => $user->name]));
 
-        return redirect('/posteingang/entwuerfe');
+        return redirect('/posteingang/entwuerfe')->with('status', __('automation.draft_sent'));
     }
 
     public function discard(WorkflowDraft $workflowDraft): RedirectResponse
@@ -124,7 +129,7 @@ class WorkflowDraftController extends Controller
             text: __('automation.draft_discarded_by', ['name' => $user->name]),
         );
 
-        return redirect('/posteingang/entwuerfe');
+        return redirect('/posteingang/entwuerfe')->with('status', __('automation.draft_discarded'));
     }
 
     /** "Text neu aus Vorlage": the step's own template, filled from the case as it stands now. */
@@ -174,6 +179,18 @@ class WorkflowDraftController extends Controller
             ->whereIn('case_id', ClientCase::query()->visibleTo($user)->select('cases.id'));
     }
 
+    /** The badge on the Posteingang and its Entwürfe tab: both kinds of draft. */
+    public static function count(User $user): int
+    {
+        return self::open($user)->count() + AutomationRun::awaitingFor($user)->count();
+    }
+
+    public static function anyOn(): bool
+    {
+        return WorkflowDefinition::query()->where('mode', '!=', WorkflowMode::Off)->exists()
+            || AutomationRule::query()->where('is_active', true)->exists();
+    }
+
     private function row(WorkflowDraft $draft): array
     {
         $contacts = $draft->contacts();
@@ -181,6 +198,7 @@ class WorkflowDraftController extends Controller
 
         return [
             'id' => $draft->public_id,
+            'source' => 'workflow',
             'workflow' => $draft->run->definition->name,
             'channel' => $draft->channel,
             'subject' => $draft->subject,
@@ -194,6 +212,28 @@ class WorkflowDraftController extends Controller
             'missing' => $draft->missing,
             'aiUsed' => $draft->ai_used,
             'aiNotice' => $draft->ai_notice,
+        ];
+    }
+
+    private function ruleRow(AutomationRun $run): array
+    {
+        $contacts = $run->contacts();
+        $case = $run->anchorable === null ? null : FireAutomationRule::projectOf($run->anchorable);
+
+        return [
+            'id' => $run->public_id,
+            'source' => 'rule',
+            'workflow' => $run->rule?->name ?? __('automation.rule_fallback'),
+            'channel' => 'mail',
+            'subject' => $run->subject,
+            'body' => $run->body ?? '',
+            'to' => $contacts->pluck('name')->join(', '),
+            'addresses' => $contacts->map(fn (Contact $contact) => "{$contact->name} <{$contact->email}>")->join(', '),
+            'caseName' => $case?->name,
+            'caseHref' => $case === null ? null : ($case->isBooked() ? "/auftraege/{$case->public_id}" : "/anfragen/{$case->public_id}"),
+            'createdAt' => $run->fired_at->toIso8601String(),
+            'stale' => null,
+            'missing' => [],
         ];
     }
 

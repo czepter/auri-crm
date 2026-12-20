@@ -2,9 +2,7 @@
 
 namespace App\Engagement\Http\Controllers;
 
-use App\Automation\Actions\FireAutomationRule;
 use App\Automation\Http\Controllers\WorkflowDraftController;
-use App\Automation\Models\AutomationRun;
 use App\Crm\Models\ClientCase;
 use App\Engagement\Actions\AttachThreadToCase;
 use App\Engagement\Actions\PostMessage;
@@ -122,18 +120,7 @@ class InboxController extends Controller
                     'startedAt' => $thread->created_at->toIso8601String(),
                 ])
                 ->all()),
-            // #438: client mails an automation drafted, waiting for the studio's send.
-            'drafts' => LiveUpdate::live(AutomationRun::awaitingFor($user)
-                ->take(100)
-                ->map(fn (AutomationRun $run) => [
-                    'id' => $run->public_id,
-                    'subject' => $run->subject,
-                    'body' => $run->body,
-                    'projectName' => $run->anchorable === null ? null : FireAutomationRule::projectOf($run->anchorable)?->name,
-                    'to' => $run->contacts()->pluck('name')->join(', '),
-                ])
-                ->all()),
-            'workflowDrafts' => LiveUpdate::live(WorkflowDraftController::open($user)->count()),
+            'workflowDrafts' => LiveUpdate::live(WorkflowDraftController::count($user)),
             'projects' => LiveUpdate::live(ClientCase::query()
                 ->visibleTo($user)
                 ->latest()

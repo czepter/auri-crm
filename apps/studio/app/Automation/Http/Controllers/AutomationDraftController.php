@@ -73,7 +73,7 @@ class AutomationDraftController extends Controller
             throw $e;
         }
 
-        return redirect('/posteingang');
+        return redirect('/posteingang/entwuerfe')->with('status', __('automation.draft_sent'));
     }
 
     public function discard(AutomationRun $automationRun): RedirectResponse
@@ -82,7 +82,7 @@ class AutomationDraftController extends Controller
 
         $automationRun->update(['status' => AutomationRunStatus::Skipped]);
 
-        return back();
+        return redirect('/posteingang/entwuerfe')->with('status', __('automation.draft_discarded'));
     }
 
     private function authorizeDraft(AutomationRun $run): void

@@ -132,7 +132,7 @@ it('refuses filing a thread into a project the contributor is not crewed on', fu
     expect($thread->fresh()->case_id)->toBeNull();
 });
 
-it('still lists the Posteingang when a draft lost its anchor', function () {
+it('still lists the drafts when one lost its anchor', function () {
     AutomationRun::create([
         'automation_rule_id' => AutomationRule::factory()->create()->id,
         'anchorable_type' => (new ClientCase)->getMorphClass(),
@@ -143,9 +143,9 @@ it('still lists the Posteingang when a draft lost its anchor', function () {
         'subject' => 'Verwaist',
     ]);
 
-    $props = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/posteingang')->assertOk()->viewData('page')['props'];
+    $props = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/posteingang/entwuerfe')->assertOk()->viewData('page')['props'];
 
-    expect($props['drafts'][0]['projectName'])->toBeNull();
+    expect($props['drafts'][0]['caseName'])->toBeNull();
 });
 
 it('keeps a draft without anchor from contributors', function () {
@@ -160,7 +160,7 @@ it('keeps a draft without anchor from contributors', function () {
     ]);
     $contributor = staffMember(StaffRole::Contributor);
 
-    $props = $this->actingAs($contributor, 'staff')->get('/posteingang')->assertOk()->viewData('page')['props'];
+    $props = $this->actingAs($contributor, 'staff')->get('/posteingang/entwuerfe')->assertOk()->viewData('page')['props'];
 
     expect($props['drafts'])->toBeEmpty();
     $this->post("/posteingang/entwuerfe/{$run->public_id}/verwerfen")->assertForbidden();

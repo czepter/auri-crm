@@ -18,7 +18,7 @@ type Entry = {
   kind: string | null
   channel: string | null
   reason: string | null
-  version: number
+  version: number | null
   draftId: string | null
 }
 
@@ -62,7 +62,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
                 <div class="min-w-0">
                   <b class="block font-semibold">{{ $t(`workflowLog.result.${entry.result}`) }}: {{ entry.workflow }}</b>
                   <span class="text-small text-ink-2">
-                    {{ [kind(entry), entry.reason, $t('workflowLog.version', { version: entry.version })].filter(Boolean).join(' · ') }}
+                    {{ [kind(entry), entry.reason, entry.version && $t('workflowLog.version', { version: entry.version })].filter(Boolean).join(' · ') }}
                   </span>
                   <Link v-if="entry.draftId" class="ml-2 text-small" :href="`/posteingang/entwuerfe?entwurf=${entry.draftId}`">{{ $t('workflowLog.review') }}</Link>
                 </div>

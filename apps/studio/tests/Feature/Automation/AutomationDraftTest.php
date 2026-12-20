@@ -33,12 +33,30 @@ beforeEach(function () {
     $this->draft = app(FireAutomationRule::class)($rule, $project, '2026-06-01');
 });
 
-it('lists the draft in the Posteingang', function () {
+it('lists the draft under Entwürfe, bound to its case, and nowhere in the Eingang', function () {
+    $this->actingAs($this->owner, 'staff')
+        ->get('/posteingang/entwuerfe')
+        ->assertInertia(fn ($page) => $page
+            ->component('Automation/Drafts')
+            ->where('drafts.0.source', 'rule')
+            ->where('drafts.0.subject', 'Ihre Buchung')
+            ->where('drafts.0.caseName', 'Hochzeit Meier')
+            ->where('workflowsOn', true));
+
     $this->actingAs($this->owner, 'staff')
         ->get('/posteingang')
+        ->assertInertia(fn ($page) => $page->missing('drafts')->where('workflowDrafts', 1)->where('nav.drafts', 1));
+});
+
+it('shows the draft as a step in the case Verlauf', function () {
+    $case = ClientCase::query()->where('name', 'Hochzeit Meier')->sole();
+
+    $this->actingAs($this->owner, 'staff')
+        ->get("/auftraege/{$case->public_id}/automationen")
         ->assertInertia(fn ($page) => $page
-            ->where('drafts.0.subject', 'Ihre Buchung')
-            ->where('drafts.0.projectName', 'Hochzeit Meier'));
+            ->where('entries.0.result', 'draft')
+            ->where('entries.0.channel', 'mail')
+            ->where('entries.0.draftId', $this->draft->public_id));
 });
 
 it('opens the draft on a compose screen', function () {
@@ -56,7 +74,7 @@ it('sends the edited text and records it', function () {
             'subject' => 'Eure Buchung',
             'message' => 'Bis bald.',
         ])
-        ->assertRedirect('/posteingang');
+        ->assertRedirect('/posteingang/entwuerfe');
 
     Notification::assertSentTo($this->contact, AutomationReminder::class, fn ($mail) => $mail->subject() === 'Eure Buchung' && $mail->body() === 'Bis bald.');
 
@@ -72,7 +90,8 @@ it('sends the edited text and records it', function () {
 it('discards a draft without sending', function () {
     $this->actingAs($this->owner, 'staff')
         ->post("/posteingang/entwuerfe/{$this->draft->public_id}/verwerfen")
-        ->assertRedirect();
+        ->assertRedirect('/posteingang/entwuerfe')
+        ->assertSessionHas('status', 'Entwurf verworfen');
 
     expect(AutomationRun::sole()->status)->toBe(AutomationRunStatus::Skipped);
     Notification::assertNothingSent();

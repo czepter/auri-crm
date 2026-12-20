@@ -2,7 +2,7 @@
 
 namespace App\Http\Middleware;
 
-use App\Automation\Models\AutomationRun;
+use App\Automation\Http\Controllers\WorkflowDraftController;
 use App\Crm\Actions\OpenLeads;
 use App\Crm\Models\Stage;
 use App\Crm\Screens\OpenCases;
@@ -101,9 +101,9 @@ class HandleInertiaRequests extends Middleware
                 // The projects the rail and the list's "Laufend" show: booked,
                 // visible to this role, not delivered, completed or closed.
                 'projects' => fn () => app(OpenCases::class)->count($user),
-                // Client mails an automation drafted; the Posteingang row's badge.
+                // Client mails a workflow or rule drafted; the Posteingang row's badge.
                 'drafts' => fn () => $user->can(Capability::ManageMessages->value)
-                    ? (AutomationRun::awaitingFor($user)->count() ?: null)
+                    ? (WorkflowDraftController::count($user) ?: null)
                     : null,
             ]),
             // Die laufende Version und ob release-log eine höhere kennt. Chrome
