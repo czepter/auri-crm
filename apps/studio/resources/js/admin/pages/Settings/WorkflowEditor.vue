@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, toRaw } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, toRaw, watch } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -11,6 +11,7 @@ import {
   createHistory,
   edgesOf,
   edit,
+  firstErrorNodeId,
   insertAfter,
   nodeById,
   paramsLoss,
@@ -31,11 +32,14 @@ import { blockTitle } from '@/lib/workflow/summary'
 import { validate } from '@/lib/workflow/validate'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
+import { ChoiceGroup } from '@/ui/choice-group'
 import Chip from '@/ui/page/Chip.vue'
 import { Toaster } from '@/ui/sonner'
 import { editorKey } from '@/admin/components/workflow/context'
 import WorkflowPanel from '@/admin/components/workflow/WorkflowPanel.vue'
 import WorkflowTree from '@/admin/components/workflow/WorkflowTree.vue'
+import TestRun, { type TestRunResult } from '@/admin/components/workflow/TestRun.vue'
+import VersionList, { type VersionRow } from '@/admin/components/workflow/VersionList.vue'
 
 const props = defineProps<{
   workflow: {
@@ -47,10 +51,13 @@ const props = defineProps<{
     revision: string | null
     graph: WorkflowGraph | null
   }
+  versions: VersionRow[]
+  autoSend: boolean
   studio: { channels: Channel[]; projectTypes: string[]; stages: { key: string; name: string }[]; sampleCase: { id: string; label: string } | null }
 }>()
 
 const { t } = useI18n()
+const sampleCase = props.studio.sampleCase
 
 const EMPTY: WorkflowGraph = {
   schema_version: 1,
@@ -69,11 +76,35 @@ const selectedId = ref<string | null>(null)
 const pendingDelete = ref<WorkflowNode | null>(null)
 const confirmClose = ref(false)
 
+const unlocked = ref(false)
+const locked = computed(() => props.workflow.publishedVersion !== null && props.workflow.draftVersion === null && !unlocked.value)
+const nextVersion = computed(() => props.workflow.draftVersion ?? Math.max(0, ...props.versions.map((v) => v.version)) + 1)
+const runningOn = (version: number | null) => props.versions.find((v) => v.version === version)?.runningCount ?? 0
+const canActivate = computed(() => !locked.value && (dirty.value || props.workflow.draftVersion !== null))
+const chip = computed(() =>
+  props.workflow.mode === 'draft' || props.workflow.mode === 'automatic'
+    ? t('workflowEditor.activeChip', { n: props.workflow.publishedVersion })
+    : t('workflowEditor.modeChip', { mode: t(`automations.modes.${props.workflow.mode}`), n: props.workflow.publishedVersion }),
+)
+
 const errors = computed(() => validate(graph.value, props.studio))
 const graphErrors = computed(() => errors.value.filter((e) => e.nodeId === null))
 const order = computed(() => new Map(walk(graph.value).map((node, i) => [node.id, i + 1])))
 const trigger = computed(() => graph.value.nodes.find((n) => n.type === 'trigger'))
 const selected = computed(() => (selectedId.value ? nodeById(graph.value, selectedId.value) : undefined))
+
+const announcement = ref('')
+const publishOpen = ref(false)
+const publishMode = ref('draft')
+const discardOpen = ref(false)
+const showVersions = ref(false)
+const testResult = ref<TestRunResult | null>(null)
+const testing = ref(false)
+const visited = computed(() => new Set(testResult.value?.steps.map((step) => step.nodeId)))
+const modes = computed(() => [
+  { value: 'draft', label: t('automations.modes.draft') },
+  { value: 'automatic', label: t('automations.modes.automatic'), disabled: !props.autoSend },
+])
 
 const commit = (next: WorkflowGraph) => (history.value = push(history.value, next))
 const undo = () => (history.value = undoHistory(history.value))
@@ -96,6 +127,8 @@ function doRemove(node: WorkflowNode) {
 provide(editorKey, {
   graph,
   editable: desktop,
+  locked,
+  visited,
   channels: props.studio.channels,
   workflowId: props.workflow.id,
   projectTypes: props.studio.projectTypes,
@@ -134,6 +167,68 @@ const removedCount = computed(() => (pendingDelete.value ? subtreeSize(graph.val
 
 const leave = () => router.visit('/einstellungen/automationen')
 const close = () => (dirty.value ? (confirmClose.value = true) : leave())
+
+function refuse() {
+  announcement.value = ''
+  const id = firstErrorNodeId(graph.value, errors.value)
+  if (id) {
+    selectedId.value = id
+    nextTick(() => {
+      const card = document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)
+      card?.scrollIntoView({ block: 'center', inline: 'center' })
+      card?.focus()
+    })
+  }
+  nextTick(() => (announcement.value = t('workflowEditor.errors', { n: errors.value.length })))
+}
+
+function activate() {
+  if (errors.value.length) return refuse()
+  publishMode.value = 'draft'
+  publishOpen.value = true
+}
+
+function publish() {
+  const post = () =>
+    router.post(
+      `/einstellungen/workflows/${props.workflow.id}/veroeffentlichen`,
+      { mode: publishMode.value },
+      { preserveScroll: true, preserveState: 'errors', onError: (bag) => toast.error(Object.values(bag)[0] ?? t('workflowEditor.run.failed')) },
+    )
+  if (dirty.value) save(post)
+  else post()
+}
+
+const discardDraft = () => router.delete(`/einstellungen/workflows/${props.workflow.id}/entwurf`, { preserveScroll: true, preserveState: false })
+
+async function runTest() {
+  if (errors.value.length) return refuse()
+  testing.value = true
+  try {
+    const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? ''
+    const response = await fetch(`/einstellungen/workflows/${props.workflow.id}/testlauf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token, Accept: 'application/json' },
+      body: JSON.stringify({ graph: graph.value }),
+    })
+    if (!response.ok) throw new Error(String(response.status))
+    testResult.value = await response.json()
+    selectedId.value = null
+    showVersions.value = false
+  } catch {
+    toast.error(t('workflowEditor.run.failed'))
+  } finally {
+    testing.value = false
+  }
+}
+
+function openVersions() {
+  selectedId.value = null
+  testResult.value = null
+  showVersions.value = true
+}
+
+watch(graph, () => (testResult.value = null))
 
 function save(done?: () => void) {
   const sent = JSON.stringify(graph.value)
@@ -178,16 +273,32 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
     <header class="flex items-center gap-2 border-b border-rule px-4 py-2">
       <Workflow class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <h1 class="m-0 min-w-0 truncate text-body font-semibold">{{ workflow.name }}</h1>
-      <Chip>{{ $t(`automations.modes.${workflow.mode}`) }}</Chip>
+      <Chip v-if="workflow.publishedVersion !== null">{{ chip }}</Chip>
+      <Chip v-else>{{ $t(`automations.modes.${workflow.mode}`) }}</Chip>
+      <Chip v-if="!locked && (workflow.draftVersion !== null || dirty)" tone="info">{{ $t('workflowEditor.draftChip', { n: nextVersion }) }}</Chip>
       <Chip v-if="errors.length" tone="danger">{{ $t('workflowEditor.errors', { n: errors.length }) }}</Chip>
       <div class="ml-auto flex items-center gap-4">
-        <Button v-if="desktop" variant="ghost" type="button" :disabled="!dirty || saving" @click="save()">{{ $t('workflowEditor.saveDraft') }}</Button>
+        <template v-if="desktop">
+          <Button variant="ghost" type="button" :disabled="!sampleCase || testing" @click="runTest">{{ $t('workflowEditor.testRun') }}</Button>
+          <Button variant="ghost" type="button" :aria-expanded="showVersions" @click="openVersions">{{ $t('workflowEditor.versionsButton') }}</Button>
+          <Button v-if="locked" type="button" @click="unlocked = true">{{ $t('workflowEditor.editNew') }}</Button>
+          <template v-else>
+            <Button v-if="workflow.draftVersion !== null" variant="ghost" type="button" @click="discardOpen = true">{{ $t('workflowEditor.discardChanges') }}</Button>
+            <Button variant="ghost" type="button" :disabled="!dirty || saving" @click="save()">{{ $t('workflowEditor.saveDraft') }}</Button>
+            <Button type="button" :disabled="!canActivate || saving" @click="activate">{{ $t('workflowEditor.activate') }}</Button>
+          </template>
+        </template>
         <span v-if="desktop" class="h-4 w-px bg-line-hover" aria-hidden="true" />
         <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="close"><X /></Button>
       </div>
     </header>
 
     <p class="sr-only" aria-live="polite">{{ errors.length ? $t('workflowEditor.errors', { n: errors.length }) : '' }}</p>
+    <p class="sr-only" aria-live="assertive">{{ announcement }}</p>
+    <p v-if="locked" class="m-0 border-b border-rule bg-sunk px-4 py-2 text-small">
+      {{ $t('workflowEditor.locked') }}
+      <template v-if="runningOn(workflow.publishedVersion)">{{ $t('workflowEditor.lockedRunning', { n: runningOn(workflow.publishedVersion), v: workflow.publishedVersion }, runningOn(workflow.publishedVersion)) }}</template>
+    </p>
     <ul v-if="graphErrors.length" class="m-0 list-none border-b border-rule bg-late-bg px-4 py-2">
       <li v-for="error in graphErrors" :key="error.code" class="text-small text-destructive">{{ error.message }}</li>
     </ul>
@@ -218,6 +329,8 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
       </main>
 
       <WorkflowPanel v-if="desktop && selected" :key="selected.id" :node="selected" />
+      <TestRun v-else-if="desktop && testResult" :result="testResult" :graph="graph" @close="testResult = null" />
+      <VersionList v-else-if="desktop && showVersions" :versions="versions" @close="showVersions = false" />
     </div>
 
     <AlertDialog v-model:open="deleteOpen">
@@ -228,6 +341,35 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogAction tone="destructive" @click="pendingDelete && doRemove(pendingDelete)">{{ $t('common.delete') }}</AlertDialogAction>
+          <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
+    <AlertDialog v-model:open="publishOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ $t('workflowEditor.publishTitle', { n: nextVersion }) }}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {{ $t('workflowEditor.publishBody', { version: nextVersion }) }}
+            <template v-if="runningOn(workflow.publishedVersion)">{{ $t('workflowEditor.publishRunning', { n: runningOn(workflow.publishedVersion), v: workflow.publishedVersion }, runningOn(workflow.publishedVersion)) }}</template>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <ChoiceGroup v-model="publishMode" :options="modes" :label="$t('workflowEditor.publishMode')" />
+        <AlertDialogFooter>
+          <AlertDialogAction @click="publish">{{ $t('workflowEditor.publish', { n: nextVersion }) }}</AlertDialogAction>
+          <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
+    <AlertDialog v-model:open="discardOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ $t('workflowEditor.discardTitle', { n: workflow.draftVersion }) }}</AlertDialogTitle>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogAction tone="destructive" @click="discardDraft">{{ $t('workflowEditor.discard') }}</AlertDialogAction>
           <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -1,0 +1,51 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { X } from 'lucide-vue-next'
+import type { WorkflowGraph } from '@/lib/workflow/graph'
+import { nodeById } from '@/lib/workflow/edit'
+import { blockTitle, summary } from '@/lib/workflow/summary'
+import { Button } from '@/ui/button'
+
+export interface TestRunResult {
+  case: { id: string; label: string }
+  steps: { nodeId: string; at: string; result: string | null; reason: string | null; until: string | null }[]
+}
+
+const props = defineProps<{ result: TestRunResult; graph: WorkflowGraph }>()
+defineEmits<{ close: [] }>()
+
+const { t } = useI18n()
+
+const when = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+const rows = computed(() =>
+  props.result.steps.map((step) => {
+    const node = nodeById(props.graph, step.nodeId)
+    return {
+      ...step,
+      title: node ? blockTitle(t, node) : step.nodeId,
+      text: node ? summary(t, node) : '',
+      outcome: [step.result ? t(`workflowEditor.run.result.${step.result}`) : '', step.reason ?? ''].filter(Boolean).join(' · '),
+    }
+  }),
+)
+</script>
+
+<template>
+  <aside class="flex w-80 shrink-0 flex-col gap-4 overflow-auto border-l border-rule p-4" :aria-label="$t('workflowEditor.testRun')">
+    <div class="flex items-center justify-between gap-2">
+      <h2 class="m-0 min-w-0 truncate text-body font-semibold">{{ $t('workflowEditor.run.title', { label: result.case.label }) }}</h2>
+      <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="$emit('close')"><X /></Button>
+    </div>
+    <ol class="m-0 flex list-none flex-col gap-4 p-0">
+      <li v-for="row in rows" :key="row.nodeId" class="flex flex-col">
+        <span class="text-small font-semibold">{{ row.title }}</span>
+        <span v-if="row.text" class="truncate text-small text-muted-foreground">{{ row.text }}</span>
+        <span class="text-small text-muted-foreground">{{ when(row.at) }}</span>
+        <span v-if="row.outcome" class="text-small">{{ row.outcome }}</span>
+        <span v-if="row.until" class="text-small text-muted-foreground">{{ $t('workflowEditor.run.until', { date: when(row.until) }) }}</span>
+      </li>
+    </ol>
+  </aside>
+</template>

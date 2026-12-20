@@ -7,6 +7,8 @@ import type { ValidationError } from '@/lib/workflow/validate'
 export interface EditorContext {
   graph: ComputedRef<WorkflowGraph>
   editable: ComputedRef<boolean>
+  locked: ComputedRef<boolean>
+  visited: ComputedRef<ReadonlySet<string>>
   channels: readonly Channel[]
   workflowId: string
   projectTypes: readonly string[]

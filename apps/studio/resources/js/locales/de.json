@@ -2868,6 +2868,42 @@
     "conflict": "Entwurf wurde inzwischen geändert",
     "unsavedTitle": "Änderungen speichern?",
     "discard": "Verwerfen",
+    "activate": "Aktivieren",
+    "editNew": "Neue Version bearbeiten",
+    "discardChanges": "Änderungen verwerfen",
+    "discardTitle": "Version {n} verwerfen?",
+    "testRun": "Testlauf",
+    "versionsButton": "Versionen",
+    "activeChip": "Aktiv · Version {n}",
+    "modeChip": "{mode} · Version {n}",
+    "draftChip": "Entwurf Version {n}",
+    "locked": "Gesperrt, solange der Workflow aktiv ist.",
+    "lockedRunning": "{n} Fall läuft mit Version {v}. | {n} Fälle laufen mit Version {v}.",
+    "publishTitle": "Version {n} veröffentlichen?",
+    "publishBody": "Neue Läufe starten mit Version {version}.",
+    "publishRunning": "{n} laufender Fall bleibt bei Version {v}. | {n} laufende Fälle bleiben bei Version {v}.",
+    "publishMode": "Modus",
+    "publish": "Version {n} veröffentlichen",
+    "versions": {
+      "row": "Version {n}",
+      "draft": "Entwurf",
+      "published": "Aktiv seit {date}",
+      "archived": "Archiviert",
+      "running": "{n} laufender Fall | {n} laufende Fälle"
+    },
+    "run": {
+      "title": "Testlauf mit {label}",
+      "until": "Wartet bis {date}",
+      "failed": "Testlauf nicht möglich",
+      "result": {
+        "sent": "Würde senden",
+        "draft": "Würde Entwurf anlegen",
+        "skipped": "Übersprungen",
+        "stopped": "Gestoppt",
+        "failed": "Fehlgeschlagen",
+        "rescheduled": "Neu terminiert"
+      }
+    },
     "guardrails": "Leitplanken",
     "guardrail": {
       "draft": "Entwurf als Standard",
