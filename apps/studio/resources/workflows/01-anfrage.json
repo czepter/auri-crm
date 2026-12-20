@@ -1,7 +1,7 @@
 {
   "key": "anfrage",
   "name": "Anfrage",
-  "version": 5,
+  "version": 6,
   "graph": {
     "schema_version": 1,
     "nodes": [
