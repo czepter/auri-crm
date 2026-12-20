@@ -25,6 +25,7 @@ class WorkflowRun extends Model
         'current_node_id',
         'wake_at',
         'wait_event',
+        'wait_anchor',
         'wait_deadline',
         'dedupe_key',
     ];
@@ -72,13 +73,14 @@ class WorkflowRun extends Model
         ?WorkflowReason $reason = null,
         ?string $channel = null,
         ?string $effectKey = null,
+        ?string $text = null,
     ): WorkflowRunLog {
         return $this->logs()->create([
             'node_id' => $nodeId,
             'occurred_at' => now(),
             'result' => $result,
             'reason_code' => $reason?->value,
-            'reason_text' => $reason?->label(),
+            'reason_text' => $text ?? $reason?->label(),
             'channel' => $channel,
             'effect_key' => $effectKey,
             'version' => $this->version->version,

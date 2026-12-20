@@ -25,6 +25,7 @@ class StopWorkflowRun
                     'status' => WorkflowRunStatus::Stopped,
                     'wake_at' => null,
                     'wait_event' => null,
+                    'wait_anchor' => null,
                     'wait_deadline' => null,
                 ]) === 1;
 

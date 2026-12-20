@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Automation\Actions\RescheduleWaitingRuns;
 use App\Automation\Actions\Workflow\MessageAction;
 use App\Automation\Actions\Workflow\NoteAction;
 use App\Automation\Actions\Workflow\NotifyTeamAction;
@@ -47,6 +48,7 @@ use App\Notifications\Transports\MailTransport;
 use App\Payments\Events\InstallmentOverdue;
 use App\Payments\Events\InstallmentPaid;
 use App\Payments\Listeners\CreatePaymentPlanOnBooking;
+use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceMergeData;
 use App\Policies\ClientCasePolicy;
 use App\Policies\ContactPolicy;
@@ -62,6 +64,7 @@ use App\Policies\StagePolicy;
 use App\Policies\TaskPolicy;
 use App\Policies\TaskTemplatePolicy;
 use App\Portal\Listeners\RevealCaseOnBooking;
+use App\Quotes\Models\Quote;
 use App\Quotes\Support\QuoteMergeData;
 use App\Staff\Listeners\NotifyStudioOfDomainEvent;
 use App\Staff\Listeners\WithholdClientMail;
@@ -259,12 +262,23 @@ class AppServiceProvider extends ServiceProvider
             if ($shoot->wasChanged('date')) {
                 app(RescheduleAnchoredTasks::class)($shoot->case);
 
-                // For WF-1g (AURIC-162), which moves waits anchored on the date.
+                app(RescheduleWaitingRuns::class)($shoot->case, 'shoot_date');
+
                 WorkflowEvent::record(WorkflowEventType::ShootRescheduled, $shoot->case_id, [
                     'shoot' => $shoot->public_id,
                     'from' => $shoot->getOriginal('date')?->toDateString(),
                     'to' => $shoot->date?->toDateString(),
                 ]);
+            }
+        });
+        PaymentInstallment::saved(function (PaymentInstallment $installment) {
+            if ($installment->wasChanged('due_on') && ($case = $installment->case()) !== null) {
+                app(RescheduleWaitingRuns::class)($case, 'installment_due');
+            }
+        });
+        Quote::saved(function (Quote $quote) {
+            if ($quote->wasChanged('status')) {
+                app(RescheduleWaitingRuns::class)($quote->case, 'quote_valid_until');
             }
         });
 

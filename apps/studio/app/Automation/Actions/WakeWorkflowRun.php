@@ -49,6 +49,7 @@ class WakeWorkflowRun
                 'status' => WorkflowRunStatus::Running,
                 'current_node_id' => $node['type'] === 'wait' ? $node[$edge] : $node['id'],
                 'wait_event' => null,
+                'wait_anchor' => null,
                 'wait_deadline' => null,
             ]) === 1;
     }

@@ -29,7 +29,7 @@ class WorkflowDraft extends Model
 
     protected function casts(): array
     {
-        return ['contact_ids' => 'array', 'missing' => 'array'];
+        return ['contact_ids' => 'array', 'missing' => 'array', 'stale_at' => 'immutable_datetime'];
     }
 
     public function run(): BelongsTo
