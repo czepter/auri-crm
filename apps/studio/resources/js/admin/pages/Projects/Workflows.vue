@@ -88,6 +88,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
             <p v-if="planned[0]" class="m-0 w-full text-body text-ink-2">
               {{ $t('workflowLog.nextStep', { workflow: planned[0].workflow, date: when(planned[0]) }) }}
             </p>
+            <Link class="text-ring no-underline hover:underline" href="/workflows">{{ $t('drafts.viewWorkflows') }}</Link>
           </Empty>
 
           <Empty v-else :text="$t('workflowLog.offTitle')">
