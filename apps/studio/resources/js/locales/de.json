@@ -2968,6 +2968,13 @@
         "stopped": "Gestoppt",
         "failed": "Fehlgeschlagen",
         "rescheduled": "Neu terminiert"
+      },
+      "calendar": {
+        "free": "Termin frei",
+        "short_notice": "Termin frei, kurzfristig",
+        "conflict": "Möglicher Terminkonflikt",
+        "booked": "Termin belegt",
+        "unknown": "Wunschtermin unklar"
       }
     },
     "guardrails": "Leitplanken",
@@ -3105,6 +3112,7 @@
       "wait": "Warten",
       "flow": "Bedingungen und Ende"
     },
+    "calendarCheck": "Kalenderprüfung",
     "blocks": {
       "set_status": "Status setzen",
       "release_questionnaire": "Fragebogen freigeben",

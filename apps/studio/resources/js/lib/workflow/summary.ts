@@ -12,7 +12,10 @@ const condition = (t: Translate, c: Condition) => {
   return t(key, 'days' in c ? { days: c.days } : undefined)
 }
 
+const CALENDAR_CONDITIONS: readonly string[] = ['wish_date_known', 'calendar_free', 'calendar_conflict', 'short_notice']
+
 export function blockTitle(t: Translate, node: WorkflowNode): string {
+  if (node.type === 'branch' && node.params.rules.some((rule) => CALENDAR_CONDITIONS.includes(rule.condition))) return t('workflowEditor.calendarCheck')
   const kind = kindOf(node)
   if (kind === 'trigger') return t('workflowEditor.trigger')
   return kind.startsWith('wait_') ? t('workflowEditor.wait') : t(`workflowEditor.blocks.${kind}`)

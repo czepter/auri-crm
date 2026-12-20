@@ -12,6 +12,7 @@ final readonly class WorkflowSimulationStep
     /**
      * @param  ?WorkflowStepResult  $result  what an action would have done (sent means would send), or why the run ended here
      * @param  ?CarbonImmutable  $until  when a wait node would wake or time out
+     * @param  ?string  $calendar  at a branch on the requested date, what the calendar check found (WishDateCalendar::summary)
      */
     public function __construct(
         public string $nodeId,
@@ -20,5 +21,6 @@ final readonly class WorkflowSimulationStep
         public ?WorkflowStepResult $result = null,
         public ?WorkflowReason $reason = null,
         public ?CarbonImmutable $until = null,
+        public ?string $calendar = null,
     ) {}
 }
