@@ -1346,6 +1346,7 @@
     },
     "modeHints": {
       "off": "Startet nichts, offene Schritte entfallen",
+      "draft": "Mails warten als Entwurf auf Freigabe",
       "paused": "Startet weiter, fällige Schritte entfallen"
     },
     "mode": "Modus",
@@ -2938,6 +2939,7 @@
     "publishTitle": "Version {n} veröffentlichen?",
     "publishBody": "Neue Läufe starten mit Version {version}.",
     "publishRunning": "{n} laufender Fall bleibt bei Version {v}. | {n} laufende Fälle bleiben bei Version {v}.",
+    "publishSwitchesOn": "Veröffentlichen schaltet den Workflow ein: bisher {mode}, danach im gewählten Modus.",
     "publishMode": "Modus",
     "publish": "Version {n} veröffentlichen",
     "versions": {

@@ -93,7 +93,7 @@ const selected = computed(() => (selectedId.value ? nodeById(graph.value, select
 
 const announcement = ref('')
 const publishOpen = ref(false)
-const modeHint = computed(() => (props.workflow.mode === 'off' || props.workflow.mode === 'paused' ? t(`automations.modeHints.${props.workflow.mode}`) : undefined))
+const modeHint = computed(() => (props.workflow.mode === 'automatic' ? undefined : t(`automations.modeHints.${props.workflow.mode}`)))
 const publishMode = ref('draft')
 const discardOpen = ref(false)
 const resetOpen = ref(false)
@@ -365,6 +365,7 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
           <AlertDialogTitle>{{ $t('workflowEditor.publishTitle', { n: nextVersion }) }}</AlertDialogTitle>
           <AlertDialogDescription>
             {{ $t('workflowEditor.publishBody', { version: nextVersion }) }}
+            <template v-if="workflow.mode === 'off' || workflow.mode === 'paused'">{{ $t('workflowEditor.publishSwitchesOn', { mode: $t(`automations.modes.${workflow.mode}`) }) }}</template>
             <template v-if="runningOn(workflow.publishedVersion)">{{ $t('workflowEditor.publishRunning', { n: runningOn(workflow.publishedVersion), v: workflow.publishedVersion }, runningOn(workflow.publishedVersion)) }}</template>
           </AlertDialogDescription>
         </AlertDialogHeader>
