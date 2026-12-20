@@ -13,6 +13,7 @@ import SettingsNav from '@/admin/components/settings/SettingsNav.vue'
 import { Button } from '@/ui/button'
 import { Switch } from '@/ui/switch'
 import { Textarea } from '@/ui/textarea'
+import { Input } from '@/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import Chip from '@/ui/page/Chip.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
@@ -23,6 +24,7 @@ const props = defineProps<{
   timezone: string
   workflows: { id: string; name: string; mode: 'off' | 'draft' | 'automatic' | 'paused'; resettable: boolean; templateUpdated: boolean }[]
   workflowsPaused: boolean
+  shortNoticeDays: number
   careMails: { basis: 'opt_out' | 'opt_in'; notice: string | null; defaultNotice: string }
   canManageWorkflows: boolean
   autoSend: boolean
@@ -46,6 +48,8 @@ const create = () => router.post('/einstellungen/automationen')
 const pause = (paused: boolean) => router.patch('/einstellungen/workflows/pause', { paused }, { preserveScroll: true })
 const careMails = useForm({ basis: props.careMails.basis, notice: props.careMails.notice ?? '' })
 const saveCareMails = () => careMails.patch('/einstellungen/workflows/pflege-mails', { preserveScroll: true })
+const shortNotice = useForm({ days: props.shortNoticeDays })
+const saveShortNotice = () => shortNotice.patch('/einstellungen/workflows/kurzfristig', { preserveScroll: true })
 const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workflows/${id}`, { mode }, { preserveScroll: true })
 const duplicate = (id: string) => router.post(`/einstellungen/workflows/${id}/duplizieren`, {}, { preserveScroll: true })
 const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruecksetzen`, {}, { preserveScroll: true })
@@ -99,6 +103,16 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
               </DropdownMenu>
             </div>
           </div>
+        </section>
+
+        <section v-if="canManageWorkflows" class="mb-8">
+          <form class="flex items-end gap-4 surface-card p-4" @submit.prevent="saveShortNotice">
+            <div class="flex flex-col gap-2">
+              <label class="text-small font-semibold" for="short-notice-days">{{ $t('automations.shortNoticeDays') }}</label>
+              <Input id="short-notice-days" v-model.number="shortNotice.days" class="w-32" type="number" min="0" max="365" />
+            </div>
+            <Button variant="secondary" type="submit" :disabled="shortNotice.processing || !shortNotice.isDirty">{{ $t('common.save') }}</Button>
+          </form>
         </section>
 
         <section v-if="canManageWorkflows" class="mb-8">

@@ -78,6 +78,7 @@ class AutomationRuleController extends Controller
                 ])
                 ->all(),
             'workflowsPaused' => StudioSettings::current()->workflows_paused,
+            'shortNoticeDays' => StudioSettings::current()->short_notice_days,
             'careMails' => [
                 'basis' => StudioSettings::current()->care_mail_basis,
                 'notice' => StudioSettings::current()->care_mail_notice,

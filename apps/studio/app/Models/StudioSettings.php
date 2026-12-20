@@ -77,7 +77,7 @@ class StudioSettings extends Model
         'portal_contact_name', 'portal_contact_phone', 'portal_contact_email',
         'portal_contact_response_time', 'portal_contact_avatar_path',
         'onboarding_completed_at', 'onboarding_reminder_sent_at', 'deletion_requested_at',
-        'retention_months', 'retention_policy', 'workflows_paused', 'telegram_events', 'care_mail_basis', 'care_mail_notice',
+        'retention_months', 'retention_policy', 'workflows_paused', 'telegram_events', 'care_mail_basis', 'care_mail_notice', 'short_notice_days',
     ];
 
     // current() hands out the whole model, so the keys are guarded here: the
@@ -286,6 +286,7 @@ class StudioSettings extends Model
             'payments_reminders_enabled' => 'boolean',
             'workflows_paused' => 'boolean',
             'workflow_grace_hours' => 'integer',
+            'short_notice_days' => 'integer',
             'mail_clients_enabled' => 'boolean',
             'mail_defaults' => 'array',
             'mail_header_name' => 'boolean',

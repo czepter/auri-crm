@@ -1334,6 +1334,7 @@
       "opt_in": "Nur mit Einwilligung"
     },
     "careMailNotice": "Widerspruchshinweis",
+    "shortNoticeDays": "Kurzfristig unter (Tage)",
     "workflowActions": "Aktionen für {name}",
     "duplicate": "Duplizieren",
     "reset": "Auf Standard zurücksetzen",
@@ -3199,9 +3200,21 @@
         "is": "Galerie veröffentlicht",
         "not": "Galerie nicht veröffentlicht"
       },
+      "wish_date_known": {
+        "is": "Wunschtermin bekannt",
+        "not": "Wunschtermin unklar"
+      },
       "calendar_free": {
         "is": "Kalender frei",
         "not": "Kalender nicht frei"
+      },
+      "calendar_conflict": {
+        "is": "Möglicher Terminkonflikt",
+        "not": "Kein Terminkonflikt"
+      },
+      "short_notice": {
+        "is": "Kurzfristig",
+        "not": "Nicht kurzfristig"
       },
       "care_mail_allowed": {
         "is": "Pflege-Mails erlaubt",

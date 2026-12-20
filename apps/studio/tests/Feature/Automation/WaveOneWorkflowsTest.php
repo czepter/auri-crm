@@ -139,7 +139,7 @@ it('drafts the inquiry follow-ups, moves with the requested date and stops on th
     expect(waveOneDrafts($case))->toBe(['eingang'])
         ->and(waveOneTasks($case))->toBe(['Antwort mit Angebot oder Rückruf'])
         ->and(WorkflowDraft::where('node_id', 'eingang')->sole()->body)
-        ->toBe("Guten Tag Lena Berg,\n\ndanke für Ihre Anfrage. Bis morgen bekommen Sie von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\nFreundliche Grüße");
+        ->toBe("Guten Tag Lena Berg,\n\ndanke für Ihre Anfrage. Der 18.09.2027 ist bei uns noch frei. Bis morgen bekommen Sie von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\nFreundliche Grüße");
 
     waveOneTick('2027-03-02 08:00');
     expect(waveOneDrafts($case))->toBe(['eingang', 'nachfrage_1']);
@@ -267,8 +267,8 @@ it('reads the share of drafts sent unchanged per workflow', function () {
     WorkflowEvent::record(WorkflowEventType::InquiryReceived, $case->id);
     waveOneTick('2027-03-02 08:00');
 
-    WorkflowDraft::where('node_id', 'eingang')->update(['status' => 'sent', 'sent_unchanged' => true, 'decided_at' => now()]);
-    WorkflowDraft::where('node_id', 'nachfrage_1')->update(['status' => 'sent', 'sent_unchanged' => false, 'decided_at' => now()]);
+    WorkflowDraft::where('node_id', 'eingang_offen')->update(['status' => 'sent', 'sent_unchanged' => true, 'decided_at' => now()]);
+    WorkflowDraft::where('node_id', 'nachfrage_1_offen')->update(['status' => 'sent', 'sent_unchanged' => false, 'decided_at' => now()]);
 
     test()->artisan('workflows:draft-stats')
         ->expectsTable(['Workflow', 'Sent', 'Unchanged', 'Share'], [['anfrage', 2, 1, '50 %']])
