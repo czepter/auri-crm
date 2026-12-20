@@ -6,6 +6,7 @@ use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowVersion;
 use App\Automation\Support\WorkflowConditions;
@@ -44,6 +45,13 @@ class DeliverWorkflowEvent
                     ->each(function (WorkflowRun $run) use ($reason) {
                         ($this->stopFollowUps)($run, $reason);
                     });
+
+                WorkflowDraft::query()
+                    ->where('case_id', $event->case_id)
+                    ->where('status', 'open')
+                    ->whereNull('stale_at')
+                    ->where('created_at', '<=', $event->occurred_at)
+                    ->update(['stale_at' => now(), 'stale_reason' => $reason]);
             }
 
             // Before starting: a run this event starts must not be woken by it.

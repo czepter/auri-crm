@@ -2,6 +2,8 @@
 
 use App\Automation\Http\Controllers\AutomationDraftController;
 use App\Automation\Http\Controllers\AutomationRuleController;
+use App\Automation\Http\Controllers\CaseWorkflowLogController;
+use App\Automation\Http\Controllers\WorkflowDraftController;
 use App\Automation\Http\Controllers\WorkflowModeController;
 use App\Automation\Http\Controllers\WorkflowTemplateController;
 use App\Catalog\Http\Controllers\PackageController;
@@ -435,6 +437,14 @@ Route::middleware('audience:staff')->group(function () {
             ->name('inbox.close');
         Route::post('/posteingang/unterhaltung/{thread}/zuordnen', [InboxController::class, 'file'])
             ->name('inbox.thread.file');
+        Route::get('/posteingang/entwuerfe', [WorkflowDraftController::class, 'index'])
+            ->name('workflow-drafts.index');
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/senden', [WorkflowDraftController::class, 'send'])
+            ->name('workflow-drafts.send');
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/verwerfen', [WorkflowDraftController::class, 'discard'])
+            ->name('workflow-drafts.discard');
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/erneuern', [WorkflowDraftController::class, 'renew'])
+            ->name('workflow-drafts.renew');
         Route::get('/posteingang/entwuerfe/{automationRun}/senden', [AutomationDraftController::class, 'compose'])
             ->name('automation-drafts.compose');
         Route::post('/posteingang/entwuerfe/{automationRun}/versenden', [AutomationDraftController::class, 'send'])
@@ -741,6 +751,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('projects.tasks');
         Route::get('/auftraege/{case}/verlauf', [CaseController::class, 'history'])
             ->name('projects.history');
+        Route::get('/auftraege/{case}/automationen', CaseWorkflowLogController::class)
+            ->name('projects.workflows');
         Route::get('/auftraege/{case}/notizen', [CaseController::class, 'notes'])
             ->name('projects.notes');
         Route::get('/auftraege/{case}/galerien', [CaseController::class, 'galleries'])

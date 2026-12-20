@@ -2,10 +2,14 @@
 
 namespace App\Automation\Models;
 
+use App\Automation\Enums\WorkflowReason;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Collection;
 
 class WorkflowDraft extends Model
 {
@@ -23,13 +27,36 @@ class WorkflowDraft extends Model
         'contact_ids',
         'missing',
         'status',
+        'stale_at',
+        'stale_reason',
+        'sent_unchanged',
+        'decided_by',
+        'decided_at',
     ];
 
     protected $attributes = ['status' => 'open'];
 
     protected function casts(): array
     {
-        return ['contact_ids' => 'array', 'missing' => 'array', 'stale_at' => 'immutable_datetime'];
+        return [
+            'contact_ids' => 'array',
+            'missing' => 'array',
+            'stale_at' => 'immutable_datetime',
+            'stale_reason' => WorkflowReason::class,
+            'sent_unchanged' => 'boolean',
+            'decided_at' => 'immutable_datetime',
+        ];
+    }
+
+    public function case(): BelongsTo
+    {
+        return $this->belongsTo(ClientCase::class, 'case_id');
+    }
+
+    /** @return Collection<int, Contact> */
+    public function contacts(): Collection
+    {
+        return Contact::query()->whereIn('id', $this->contact_ids)->get();
     }
 
     public function run(): BelongsTo

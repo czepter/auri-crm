@@ -1,0 +1,98 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Link } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
+import AdminLayout from '@/admin/layouts/AdminLayout.vue'
+import ProjectShell from '@/admin/components/crm/ProjectShell.vue'
+import Empty from '@/ui/page/Empty.vue'
+import Chip from '@/ui/page/Chip.vue'
+import RailItem from '@/ui/page/RailItem.vue'
+import RailSection from '@/ui/page/RailSection.vue'
+import { ChoiceGroup } from '@/ui/choice-group'
+
+type Entry = {
+  id: string
+  at: string
+  result: string
+  workflow: string
+  kind: string | null
+  channel: string | null
+  reason: string | null
+  version: number
+  draftId: string | null
+}
+
+const props = defineProps<{
+  header: App.Crm.Screens.CaseHeaderData
+  entries: Entry[]
+  planned: { workflow: string; at: string | null; event: string | null }[]
+  workflowsOn: boolean
+  paused: boolean
+}>()
+
+const { t, te } = useI18n()
+
+const FILTERS = ['sent', 'draft', 'skipped', 'stopped'] as const
+const filter = ref('')
+const filters = computed(() => [{ value: '', label: t('workflowLog.all') }, ...FILTERS.map((value) => ({ value, label: t(`workflowLog.result.${value}`) }))])
+const shown = computed(() => props.entries.filter((entry) => !filter.value || entry.result === filter.value))
+
+const kind = (entry: Entry) => (entry.kind && te(`workflowLog.kind.${entry.kind}`) ? t(`workflowLog.kind.${entry.kind}`) : entry.kind)
+const tag = (entry: Entry) => (entry.channel && te(`drafts.channel.${entry.channel}`) ? t(`drafts.channel.${entry.channel}`) : kind(entry))
+
+const at = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const when = (step: { at: string | null; event: string | null }) => (step.at ? at(step.at) : t('workflowLog.waitsForEvent'))
+</script>
+
+<template>
+  <AdminLayout active="projekte">
+    <ProjectShell :header="header" active="workflows">
+      <div class="grid grid-cols-[minmax(0,1fr)_320px] gap-8 max-[960px]:grid-cols-1">
+        <section class="min-w-0">
+          <div v-if="paused" class="mb-4 rounded-[7px] bg-due-bg py-2 pr-2 pl-3 text-small text-due">
+            <b class="font-semibold">{{ $t('workflowLog.pausedTitle') }}</b> {{ $t('workflowLog.pausedText') }}
+          </div>
+
+          <template v-if="entries.length">
+            <ChoiceGroup v-model="filter" class="mb-4" :options="filters" />
+
+            <ul class="m-0 list-none p-0">
+              <li v-for="entry in shown" :key="entry.id" class="grid grid-cols-[136px_minmax(0,1fr)_auto] items-baseline gap-4 border-b border-rule py-2">
+                <span class="text-small tabular-nums text-ink-2">{{ at(entry.at) }}</span>
+                <div class="min-w-0">
+                  <b class="block font-semibold">{{ $t(`workflowLog.result.${entry.result}`) }}: {{ entry.workflow }}</b>
+                  <span class="text-small text-ink-2">
+                    {{ [kind(entry), entry.reason, $t('workflowLog.version', { version: entry.version })].filter(Boolean).join(' · ') }}
+                  </span>
+                  <Link v-if="entry.draftId" class="ml-2 text-small" :href="`/posteingang/entwuerfe?entwurf=${entry.draftId}`">{{ $t('workflowLog.review') }}</Link>
+                </div>
+                <Chip v-if="tag(entry)">{{ tag(entry) }}</Chip>
+              </li>
+            </ul>
+
+            <Empty v-if="!shown.length" :text="$t(`workflowLog.none.${filter}`)">
+              <Link href="#" @click.prevent="filter = ''">{{ $t('workflowLog.clearFilter') }}</Link>
+            </Empty>
+          </template>
+
+          <Empty v-else-if="workflowsOn" :text="$t('workflowLog.newTitle')">
+            <p v-if="planned[0]" class="m-0 w-full text-body text-ink-2">
+              {{ $t('workflowLog.nextStep', { workflow: planned[0].workflow, date: when(planned[0]) }) }}
+            </p>
+          </Empty>
+
+          <Empty v-else :text="$t('workflowLog.offTitle')">
+            <p class="m-0 w-full text-body text-ink-2">{{ $t('workflowLog.offText') }}</p>
+            <Link href="/einstellungen/automationen">{{ $t('drafts.viewWorkflows') }}</Link>
+          </Empty>
+        </section>
+
+        <aside v-if="planned.length">
+          <RailSection :title="$t('workflowLog.plannedTitle')">
+            <RailItem v-for="(step, index) in planned" :key="index" :title="step.workflow" :meta="when(step)" />
+          </RailSection>
+        </aside>
+      </div>
+    </ProjectShell>
+  </AdminLayout>
+</template>

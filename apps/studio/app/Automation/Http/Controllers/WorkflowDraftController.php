@@ -1,0 +1,206 @@
+<?php
+
+namespace App\Automation\Http\Controllers;
+
+use App\Automation\Actions\Workflow\MessageAction;
+use App\Automation\Enums\WorkflowMode;
+use App\Automation\Enums\WorkflowReason;
+use App\Automation\Enums\WorkflowRunStatus;
+use App\Automation\Enums\WorkflowStepResult;
+use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Models\WorkflowDraft;
+use App\Automation\Models\WorkflowRun;
+use App\Automation\Notifications\AutomationReminder;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
+use App\Enums\Capability;
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Notifications\NotificationService;
+use App\Notifications\Support\NotificationPreferences;
+use App\Support\LiveUpdate;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+use Throwable;
+
+/** AURIC-143: the Entwürfe tab of the Posteingang, where workflow mails are checked, changed, sent or discarded. */
+class WorkflowDraftController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $this->authorizeInbox();
+
+        $drafts = self::open(auth('staff')->user())
+            ->with(['run.definition', 'case'])
+            ->oldest()
+            ->limit(200)
+            ->get();
+
+        return Inertia::render('Automation/Drafts', [
+            'drafts' => LiveUpdate::live($drafts->map(fn (WorkflowDraft $draft) => $this->row($draft))->values()->all()),
+            'openId' => (string) $request->query('entwurf', '') ?: null,
+            'workflowsOn' => LiveUpdate::live(WorkflowDefinition::query()->where('mode', '!=', WorkflowMode::Off)->exists()),
+            'nextStep' => LiveUpdate::live($this->nextStep()),
+        ]);
+    }
+
+    public function send(Request $request, WorkflowDraft $workflowDraft, NotificationService $notifications, NotificationPreferences $preferences): RedirectResponse
+    {
+        $this->authorizeDraft($workflowDraft);
+
+        $validated = $request->validate([
+            'subject' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:20000'],
+            'reviewed' => ['boolean'],
+        ]);
+
+        if ($workflowDraft->stale_at !== null && ! ($validated['reviewed'] ?? false)) {
+            throw ValidationException::withMessages(['body' => __('automation.draft_stale')]);
+        }
+
+        $recipients = $workflowDraft->contacts()->reject(fn (Contact $contact) => $preferences->unsubscribed($contact))->values();
+
+        if ($recipients->isEmpty()) {
+            throw ValidationException::withMessages(['body' => WorkflowReason::NoRecipient->label()]);
+        }
+
+        $user = auth('staff')->user();
+
+        // Claimed before sending: a second click finds nothing left to send.
+        $claimed = WorkflowDraft::query()
+            ->whereKey($workflowDraft->getKey())
+            ->where('status', 'open')
+            ->update([
+                'status' => 'sent',
+                'subject' => $validated['subject'],
+                'body' => $validated['body'],
+                'sent_unchanged' => $validated['subject'] === $workflowDraft->subject && $validated['body'] === $workflowDraft->body,
+                'decided_by' => $user->id,
+                'decided_at' => now(),
+            ]);
+
+        abort_if($claimed === 0, 404);
+
+        try {
+            foreach ($recipients as $contact) {
+                $notifications->send($contact, new AutomationReminder($validated['subject'], $validated['body']));
+            }
+        } catch (Throwable $e) {
+            $workflowDraft->forceFill(['status' => 'open', 'sent_unchanged' => null, 'decided_by' => null, 'decided_at' => null])->save();
+
+            throw ValidationException::withMessages(['body' => __('automation.draft_send_failed', ['error' => $e->getMessage()])]);
+        }
+
+        $workflowDraft->run->log($workflowDraft->node_id, WorkflowStepResult::Sent, channel: $workflowDraft->channel, text: __('automation.draft_approved_by', ['name' => $user->name]));
+
+        return redirect('/posteingang/entwuerfe');
+    }
+
+    public function discard(WorkflowDraft $workflowDraft): RedirectResponse
+    {
+        $this->authorizeDraft($workflowDraft);
+
+        $user = auth('staff')->user();
+
+        $claimed = WorkflowDraft::query()
+            ->whereKey($workflowDraft->getKey())
+            ->where('status', 'open')
+            ->update(['status' => 'discarded', 'decided_by' => $user->id, 'decided_at' => now()]);
+
+        abort_if($claimed === 0, 404);
+
+        $workflowDraft->run->log(
+            $workflowDraft->node_id,
+            WorkflowStepResult::Skipped,
+            WorkflowReason::Discarded,
+            $workflowDraft->channel,
+            text: __('automation.draft_discarded_by', ['name' => $user->name]),
+        );
+
+        return redirect('/posteingang/entwuerfe');
+    }
+
+    /** "Text neu aus Vorlage": the step's own template, filled from the case as it stands now. */
+    public function renew(WorkflowDraft $workflowDraft, MessageAction $message): RedirectResponse
+    {
+        $this->authorizeDraft($workflowDraft);
+
+        $node = collect($workflowDraft->run->version->graph['nodes'])->firstWhere('id', $workflowDraft->node_id);
+        abort_if($node === null, 404);
+
+        $mail = $message->write($node['params'], $workflowDraft->case);
+
+        $workflowDraft->update([
+            'subject' => $mail['subject'],
+            'body' => $mail['body'],
+            'contact_ids' => $mail['recipients']->pluck('id')->all(),
+            'missing' => $mail['missing'],
+            'stale_at' => null,
+            'stale_reason' => null,
+        ]);
+
+        return redirect('/posteingang/entwuerfe?entwurf='.$workflowDraft->public_id);
+    }
+
+    /** @return Builder<WorkflowDraft> the open drafts on cases this person may see */
+    public static function open(User $user): Builder
+    {
+        return WorkflowDraft::query()
+            ->where('status', 'open')
+            ->whereIn('case_id', ClientCase::query()->visibleTo($user)->select('cases.id'));
+    }
+
+    private function row(WorkflowDraft $draft): array
+    {
+        $contacts = $draft->contacts();
+        $case = $draft->case;
+
+        return [
+            'id' => $draft->public_id,
+            'workflow' => $draft->run->definition->name,
+            'channel' => $draft->channel,
+            'subject' => $draft->subject,
+            'body' => $draft->body,
+            'to' => $contacts->pluck('name')->join(', '),
+            'addresses' => $contacts->map(fn (Contact $contact) => "{$contact->name} <{$contact->email}>")->join(', '),
+            'caseName' => $case->name,
+            'caseHref' => $case->isBooked() ? "/auftraege/{$case->public_id}" : "/anfragen/{$case->public_id}",
+            'createdAt' => $draft->created_at->toIso8601String(),
+            'stale' => $draft->stale_reason?->label() ?? ($draft->stale_at === null ? null : WorkflowReason::Rescheduled->label()),
+            'missing' => $draft->missing,
+        ];
+    }
+
+    /** @return array{workflow: string, caseName: string, at: string}|null */
+    private function nextStep(): ?array
+    {
+        $run = WorkflowRun::query()
+            ->where('status', WorkflowRunStatus::Waiting)
+            ->whereNotNull('wake_at')
+            ->whereIn('case_id', ClientCase::query()->visibleTo(auth('staff')->user())->select('cases.id'))
+            ->with(['definition', 'case'])
+            ->orderBy('wake_at')
+            ->first();
+
+        return $run === null ? null : [
+            'workflow' => $run->definition->name,
+            'caseName' => $run->case->name,
+            'at' => $run->wake_at->toIso8601String(),
+        ];
+    }
+
+    private function authorizeDraft(WorkflowDraft $draft): void
+    {
+        $this->authorizeInbox();
+        $this->authorize('manageMessages', $draft->case);
+    }
+
+    private function authorizeInbox(): void
+    {
+        abort_unless(auth('staff')->user()?->can(Capability::ManageMessages->value) ?? false, 403);
+    }
+}

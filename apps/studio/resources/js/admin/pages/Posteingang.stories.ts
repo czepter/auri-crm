@@ -6,6 +6,7 @@ const meta = {
   component: Posteingang,
   parameters: { layout: 'fullscreen', url: '/posteingang' },
   args: {
+    workflowDrafts: 1,
     drafts: [
       {
         id: 'ar-run-1',

@@ -2,6 +2,8 @@
 
 namespace App\Crm\Screens;
 
+use App\Automation\Models\WorkflowRun;
+use App\Automation\Models\WorkflowRunLog;
 use App\Contracts\Enums\ContractState;
 use App\Contracts\Enums\ContractStatus;
 use App\Crm\Actions\BuildThread;
@@ -171,6 +173,7 @@ class CaseHeaderData extends Data
             auth('staff')->user()?->can('managePaymentPlan', $project)
                 ? $tab('invoices', 'project.invoices', '/rechnungen', $project->invoices()->with('installments')->get()->filter(fn ($invoice) => in_array($invoice->status(), ['open', 'partial', 'overdue'], true))->count())
                 : null,
+            self::workflowTab($project),
             self::infoTab($base),
         ]));
     }
@@ -188,8 +191,19 @@ class CaseHeaderData extends Data
             ['key' => 'overview', 'label' => 'project.overview', 'href' => $case, 'count' => null, 'countTo' => null],
             ['key' => 'quotes', 'label' => 'project.quotes', 'href' => "{$case}/angebot", 'count' => $project->quotes()->own()->where('status', QuoteStatus::Sent)->count(), 'countTo' => null],
             ['key' => 'messages', 'label' => 'project.messages', 'href' => "{$case}/nachrichten", 'count' => self::waitingThreads($project), 'countTo' => null],
+            self::workflowTab($project),
             self::infoTab($case),
         ];
+    }
+
+    /** AURIC-143: one route for inquiry and project alike, as /verlauf already is. */
+    private static function workflowTab(ClientCase $project): array
+    {
+        $count = WorkflowRunLog::query()
+            ->whereIn('workflow_run_id', WorkflowRun::query()->where('case_id', $project->id)->select('id'))
+            ->count();
+
+        return ['key' => 'workflows', 'label' => 'project.workflowLog', 'href' => "/auftraege/{$project->public_id}/automationen", 'count' => $count ?: null, 'countTo' => null];
     }
 
     private static function infoTab(string $base): array

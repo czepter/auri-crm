@@ -1,0 +1,8 @@
+<?php
+
+return [
+    'draft_stale' => 'Entwurf veraltet. Erst prüfen, dann senden.',
+    'draft_send_failed' => 'Mail nicht gesendet: :error',
+    'draft_approved_by' => 'Freigegeben von :name',
+    'draft_discarded_by' => 'Verworfen von :name',
+];
