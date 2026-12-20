@@ -63,6 +63,7 @@ class CaseHeaderData extends Data
         public bool $canManageMessages,
         public bool $portalVisible,
         public bool $canManagePortalVisibility,
+        public bool $reviewMarked,
         public bool $canManageQuotes,
         public bool $canManageContracts,
         public bool $canGenerateContract,
@@ -110,6 +111,7 @@ class CaseHeaderData extends Data
             canManageMessages: $user?->can('manageMessages', $project) ?? false,
             portalVisible: $project->portal_visible,
             canManagePortalVisibility: $user?->can('manageVisibility', $project) ?? false,
+            reviewMarked: $project->review_marked_at !== null,
             canManageQuotes: $user?->can('manageQuotes', $project) ?? false,
             canManageContracts: $user?->can('manageContracts', $project) ?? false,
             canGenerateContract: $project->isBooked()

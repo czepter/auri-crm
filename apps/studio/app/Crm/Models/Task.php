@@ -45,6 +45,7 @@ class Task extends Model
         'thread_id',
         'depends_on_task_id',
         'gallery_list_id',
+        'workflow_run_id',
     ];
 
     protected function casts(): array

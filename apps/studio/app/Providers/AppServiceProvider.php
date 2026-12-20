@@ -7,6 +7,7 @@ use App\Automation\Actions\RescheduleWaitingRuns;
 use App\Automation\Actions\Workflow\MessageAction;
 use App\Automation\Actions\Workflow\NoteAction;
 use App\Automation\Actions\Workflow\NotifyTeamAction;
+use App\Automation\Actions\Workflow\ReleaseQuestionnaireAction;
 use App\Automation\Actions\Workflow\SetStatusAction;
 use App\Automation\Actions\Workflow\TaskAction;
 use App\Automation\Jobs\DispatchWorkflowEvents;
@@ -141,6 +142,7 @@ class AppServiceProvider extends ServiceProvider
             $actions->register('note', NoteAction::class);
             $actions->register('set_status', SetStatusAction::class);
             $actions->register('notify_team', NotifyTeamAction::class);
+            $actions->register('release_questionnaire', ReleaseQuestionnaireAction::class);
 
             return $actions;
         });

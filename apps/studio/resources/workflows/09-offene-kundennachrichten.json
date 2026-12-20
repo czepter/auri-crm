@@ -1,7 +1,7 @@
 {
   "key": "offene-kundennachrichten",
   "name": "Offene Kundennachrichten",
-  "version": 1,
+  "version": 2,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -42,6 +42,18 @@
           "title": "Nachricht beantworten",
           "due_in_days": 0
         },
+        "next": "entwurf"
+      },
+      {
+        "id": "entwurf",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Nachricht",
+          "body": "danke für deine Nachricht.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
         "next": "ende"
       },
       {
@@ -51,5 +63,10 @@
       }
     ]
   },
-  "formal": {}
+  "formal": {
+    "entwurf": {
+      "subject": "Ihre Nachricht",
+      "body": "danke für Ihre Nachricht.\n\n{Signatur}"
+    }
+  }
 }

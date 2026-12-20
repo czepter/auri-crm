@@ -1,7 +1,7 @@
 {
   "key": "fragebogen",
   "name": "Fragebogen",
-  "version": 1,
+  "version": 2,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -72,7 +72,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Dein Fragebogen",
-          "body": "Hallo {Vorname},\n\ndein Fragebogen ist noch offen: {Fragebogen-Link}\n\n{Signatur}",
+          "body": "dein Fragebogen ist noch offen: {Fragebogen-Link}\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "ausgefuellt_spaet"
@@ -126,7 +126,7 @@
   "formal": {
     "erinnerung": {
       "subject": "Ihr Fragebogen",
-      "body": "Guten Tag {Vorname} {Nachname},\n\nIhr Fragebogen ist noch offen: {Fragebogen-Link}\n\n{Signatur}"
+      "body": "Ihr Fragebogen ist noch offen: {Fragebogen-Link}\n\n{Signatur}"
     }
   }
 }

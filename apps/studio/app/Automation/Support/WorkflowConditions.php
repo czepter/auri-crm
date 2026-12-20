@@ -8,6 +8,7 @@ use App\Crm\Enums\ConsentStatus;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\ContactConsent;
+use App\Engagement\Models\Message;
 use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Models\StudioSettings;
@@ -72,6 +73,8 @@ class WorkflowConditions
             'calendar_free' => $this->calendarIs($case, 'free'),
             'calendar_conflict' => $this->calendarIs($case, 'conflict'),
             'short_notice' => $this->calendar->shortNotice($case),
+            'contact_within_days' => $this->contactWithin($case, $rule['days']),
+            'review_marked' => $case->review_marked_at !== null,
             'care_mail_allowed' => $this->careMailAllowed($case),
             'sales_opt_in' => $this->salesAllowed($case),
             'project_type' => in_array($case->type?->key, $rule['values'], true),
@@ -100,6 +103,15 @@ class WorkflowConditions
         }
 
         return $shoot->date === null ? null : $question($shoot->date);
+    }
+
+    /** A message either way in the case's threads; a scheduled one counts once it is due. */
+    private function contactWithin(ClientCase $case, int $days): bool
+    {
+        return Message::query()
+            ->whereHas('thread', fn ($query) => $query->where('case_id', $case->id))
+            ->whereRaw('coalesce(scheduled_for, created_at) between ? and ?', [now()->subDays($days), now()])
+            ->exists();
     }
 
     private function calendarIs(ClientCase $case, string $status): ?bool

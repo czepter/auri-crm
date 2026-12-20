@@ -604,6 +604,16 @@ class CaseController extends Controller
         return back();
     }
 
+    /** AURIC-147: the customer was pleased, so the delivery workflow may ask for a review. */
+    public function toggleReviewMark(ClientCase $case): RedirectResponse
+    {
+        $this->authorize('manageMessages', $case);
+
+        $case->forceFill(['review_marked_at' => $case->review_marked_at === null ? now() : null])->save();
+
+        return back();
+    }
+
     /**
      * The shooting day that passed without its status moving, and the step
      * that closes it. The queue lists the case; the overview offers the step.

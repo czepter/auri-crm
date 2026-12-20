@@ -76,6 +76,8 @@ class ClientCase extends Model
             // Written only through AdvanceLeadStage::markLost() and reopen().
             'closed_at' => 'immutable_datetime',
             'close_outcome' => LeadOutcome::class,
+            // Written only through CaseController::toggleReviewMark().
+            'review_marked_at' => 'immutable_datetime',
         ];
     }
 

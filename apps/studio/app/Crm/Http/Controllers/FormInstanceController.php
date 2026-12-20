@@ -2,23 +2,19 @@
 
 namespace App\Crm\Http\Controllers;
 
-use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Actions\SeedFormInstanceFromTemplate;
+use App\Crm\Actions\ShareQuestionnaire;
 use App\Crm\Actions\SyncFormInstanceFields;
 use App\Crm\Data\CaseSuggestionData;
 use App\Crm\Data\FormInstanceData;
-use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\FormTemplate;
-use App\Crm\Notifications\QuestionnaireShared;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
-use App\Models\StudioSettings;
-use App\Notifications\NotificationService;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -140,22 +136,13 @@ class FormInstanceController extends Controller
      * Un-sharing hides the screen; it never deletes an answer the client
      * already gave. form_answers is append-only and stays that way.
      */
-    public function share(Request $request, FormInstance $formInstance, IssueClientDeepLink $issueLink, NotificationService $notifications): RedirectResponse
+    public function share(Request $request, FormInstance $formInstance, ShareQuestionnaire $share): RedirectResponse
     {
         $this->authorize('manageForms', $formInstance->case);
 
         $shared = $request->validate(['shared' => ['required', 'boolean']])['shared'];
-        $firstShare = $shared && ! $formInstance->isShared();
 
-        $formInstance->forceFill(['shared_at' => $shared ? now() : null])->save();
-
-        $contact = $formInstance->case->primaryContact();
-
-        if ($firstShare && filled($contact?->email) && StudioSettings::current()->mail_clients_enabled) {
-            $link = $issueLink($contact, $formInstance->case, DeepLinkTarget::Questionnaire, $formInstance->public_id);
-
-            $notifications->send($contact, new QuestionnaireShared($formInstance, $link));
-        }
+        $share($formInstance, $shared);
 
         AuditLogger::record(
             event: $shared ? 'form_instance.shared' : 'form_instance.unshared',

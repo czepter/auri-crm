@@ -1,7 +1,7 @@
 {
   "key": "angebot",
   "name": "Angebot",
-  "version": 1,
+  "version": 2,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -50,7 +50,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Dein Angebot",
-          "body": "Hallo {Vorname},\n\ndein Angebot gilt noch drei Tage: {Angebot-Link}\n\n{Signatur}",
+          "body": "dein Angebot gilt noch drei Tage: {Angebot-Link}\n\n{Signatur}",
           "stop_on_reply": true
         },
         "next": "ablauf"
@@ -113,7 +113,7 @@
   "formal": {
     "erinnerung": {
       "subject": "Ihr Angebot",
-      "body": "Guten Tag {Vorname} {Nachname},\n\nIhr Angebot gilt noch drei Tage: {Angebot-Link}\n\n{Signatur}"
+      "body": "Ihr Angebot gilt noch drei Tage: {Angebot-Link}\n\n{Signatur}"
     }
   }
 }

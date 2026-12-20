@@ -1,7 +1,7 @@
 {
   "key": "vorbereitung",
   "name": "Vorbereitung",
-  "version": 1,
+  "version": 2,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -68,7 +68,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Noch eine Woche",
-          "body": "Hallo {Vorname},\n\ngibt es vor dem {Shooting-Datum} noch etwas, das wir wissen sollten?\n\n{Signatur}",
+          "body": "gibt es vor dem {Shooting-Datum} noch etwas, das wir wissen sollten?\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "vorher_3"
@@ -131,7 +131,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Bis morgen",
-          "body": "Hallo {Vorname},\n\nwir freuen uns auf morgen.\n\n{Signatur}",
+          "body": "wir freuen uns auf morgen.\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "ende"
@@ -150,10 +150,10 @@
   },
   "formal": {
     "woche": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\ngibt es vor dem {Shooting-Datum} noch etwas, das wir wissen sollten?\n\n{Signatur}"
+      "body": "gibt es vor dem {Shooting-Datum} noch etwas, das wir wissen sollten?\n\n{Signatur}"
     },
     "morgen": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nwir freuen uns auf morgen.\n\n{Signatur}"
+      "body": "wir freuen uns auf morgen.\n\n{Signatur}"
     }
   }
 }

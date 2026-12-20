@@ -390,6 +390,9 @@
                       },
                       "assignee": {
                         "type": "string"
+                      },
+                      "waits_on_previous": {
+                        "type": "boolean"
                       }
                     },
                     "required": [

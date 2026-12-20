@@ -1,7 +1,7 @@
 {
   "key": "hochzeitstag",
   "name": "Hochzeitstag",
-  "version": 2,
+  "version": 3,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -80,7 +80,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Alles Liebe zum Hochzeitstag",
-          "body": "Hallo {Vorname},\n\nzu eurem ersten Hochzeitstag wünschen wir euch alles Liebe. Wenn ihr Lust auf ein Paarshooting habt, antwortet einfach auf diese Mail.\n\n{Signatur}\n\n{Abmelde-Link}",
+          "body": "zu eurem ersten Hochzeitstag wünschen wir euch alles Liebe. Wenn ihr Lust auf ein Paarshooting habt, antwortet einfach auf diese Mail.\n\n{Signatur}\n\n{Abmelde-Link}",
           "stop_on_reply": false,
           "sales": true
         },
@@ -98,7 +98,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Alles Liebe zum Hochzeitstag",
-          "body": "Hallo {Vorname},\n\nzu eurem Hochzeitstag wünschen wir euch alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}",
+          "body": "zu eurem Hochzeitstag wünschen wir euch alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}",
           "stop_on_reply": false
         },
         "next": "ohne_angebot"
@@ -115,7 +115,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Alles Liebe zum Hochzeitstag",
-          "body": "Hallo {Vorname},\n\nzu eurem Hochzeitstag wünschen wir euch alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}",
+          "body": "zu eurem Hochzeitstag wünschen wir euch alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}",
           "stop_on_reply": false
         },
         "next": "ende"
@@ -134,13 +134,13 @@
   },
   "formal": {
     "angebot": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nzu Ihrem ersten Hochzeitstag wünschen wir Ihnen alles Liebe. Wenn Sie Lust auf ein Paarshooting haben, antworten Sie einfach auf diese Mail.\n\n{Signatur}\n\n{Abmelde-Link}"
+      "body": "zu Ihrem ersten Hochzeitstag wünschen wir Ihnen alles Liebe. Wenn Sie Lust auf ein Paarshooting haben, antworten Sie einfach auf diese Mail.\n\n{Signatur}\n\n{Abmelde-Link}"
     },
     "glueckwunsch_1": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nzu Ihrem Hochzeitstag wünschen wir Ihnen alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}"
+      "body": "zu Ihrem Hochzeitstag wünschen wir Ihnen alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}"
     },
     "glueckwunsch": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nzu Ihrem Hochzeitstag wünschen wir Ihnen alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}"
+      "body": "zu Ihrem Hochzeitstag wünschen wir Ihnen alles Liebe.\n\n{Signatur}\n\n{Abmelde-Link}"
     }
   }
 }

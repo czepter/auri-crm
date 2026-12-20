@@ -430,6 +430,8 @@
     "portalToggle": "Portal-Sichtbarkeit umschalten",
     "portalShow": "Portal einblenden",
     "portalHide": "Portal ausblenden",
+    "reviewMark": "Bewertung anfragen",
+    "reviewUnmark": "Keine Bewertung anfragen",
     "history": "Verlauf",
     "nextPhase": "Weiter: {stage}",
     "nextStep": "Nächster Schritt",
@@ -3017,7 +3019,8 @@
       },
       "task": {
         "title": "Titel",
-        "due_in_days": "Fällig in Tagen"
+        "due_in_days": "Fällig in Tagen",
+        "waits_on_previous": "Wartet auf vorige Aufgabe"
       },
       "note": {
         "text": "Text"

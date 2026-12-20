@@ -59,6 +59,10 @@ function togglePortal() {
   router.post(`/auftraege/${props.header.id}/portal-sichtbarkeit`, {}, { preserveScroll: true })
 }
 
+function toggleReview() {
+  router.post(`/auftraege/${props.header.id}/bewertung`, {}, { preserveScroll: true })
+}
+
 const closing = ref(false)
 const deleting = ref(false)
 const closeForm = useForm({ outcome: 'lost', reason: '' })
@@ -166,7 +170,7 @@ usePageCommands(() => {
               <Switch id="portal-visible" :model-value="header.portalVisible" @update:model-value="togglePortal" />
             </div>
 
-            <DropdownMenu v-if="$slots.menu || header.canGenerateContract || (header.canComplete && !header.isCompleted) || (header.canClose && !header.outcomeLabel) || header.canDelete || header.canManagePortalVisibility">
+            <DropdownMenu v-if="$slots.menu || header.canGenerateContract || (header.canComplete && !header.isCompleted) || (header.canClose && !header.outcomeLabel) || header.canDelete || header.canManagePortalVisibility || (header.isBooked && header.canManageMessages)">
               <DropdownMenuTrigger as-child>
                 <Button variant="secondary" size="icon" type="button" class="max-[640px]:min-h-11 max-[640px]:min-w-11" :aria-label="$t('project.more')">
                   <Ellipsis class="size-4" />
@@ -179,6 +183,9 @@ usePageCommands(() => {
                 </DropdownMenuItem>
                 <DropdownMenuItem v-if="header.canManagePortalVisibility" class="min-[641px]:hidden" @select="togglePortal">
                   {{ $t(header.portalVisible ? 'project.portalHide' : 'project.portalShow') }}
+                </DropdownMenuItem>
+                <DropdownMenuItem v-if="header.isBooked && header.canManageMessages" @select="toggleReview">
+                  {{ $t(header.reviewMarked ? 'project.reviewUnmark' : 'project.reviewMark') }}
                 </DropdownMenuItem>
                 <DropdownMenuItem v-if="header.canComplete && !header.isCompleted" @select="complete">
                   {{ $t('project.completeMenu') }}
