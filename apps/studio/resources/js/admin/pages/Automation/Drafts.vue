@@ -149,7 +149,7 @@ const at = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digi
         <form v-if="open" class="max-w-[68ch]" @submit.prevent="send" @keydown.meta.enter="send" @keydown.ctrl.enter="send">
           <h1 class="m-0 text-title font-semibold">{{ $t('drafts.heading', { workflow: open.workflow, to: open.to }) }}</h1>
           <p v-if="open.caseHref" class="m-0 mt-1 text-small text-ink-2">
-            {{ open.caseName }} · <Link :href="open.caseHref">{{ $t('drafts.openCase') }}</Link>
+            {{ open.caseName }} · <Link class="text-ring no-underline hover:underline" :href="open.caseHref">{{ $t('drafts.openCase') }}</Link>
           </p>
 
           <div v-if="open.stale" class="mt-4 flex flex-wrap items-center gap-2 rounded-[7px] bg-due-bg py-2 pr-2 pl-3 text-small font-semibold text-due">
@@ -190,12 +190,12 @@ const at = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digi
           <p v-if="nextStep" class="m-0 w-full text-body text-ink-2">
             {{ $t('drafts.nextStep', { workflow: nextStep.workflow, case: nextStep.caseName, date: at(nextStep.at) }) }}
           </p>
-          <Link href="/einstellungen/automationen">{{ $t('drafts.viewWorkflows') }}</Link>
+          <Link class="text-ring no-underline hover:underline" href="/einstellungen/automationen">{{ $t('drafts.viewWorkflows') }}</Link>
         </Empty>
 
         <Empty v-else :text="$t('drafts.offTitle')">
           <p class="m-0 w-full text-body text-ink-2">{{ $t('drafts.offText') }}</p>
-          <Button :as="Link" href="/einstellungen/automationen">{{ $t('drafts.viewTemplates') }}</Button>
+          <Button :as="Link" href="/einstellungen/automationen">{{ $t('drafts.viewWorkflows') }}</Button>
         </Empty>
       </main>
     </Page>
