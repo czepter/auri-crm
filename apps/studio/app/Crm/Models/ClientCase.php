@@ -243,6 +243,11 @@ class ClientCase extends Model
         return $this->hasMany(Gallery::class);
     }
 
+    public function voucher(): HasOne
+    {
+        return $this->hasOne(Voucher::class);
+    }
+
     public function recurringDates(): HasMany
     {
         return $this->hasMany(RecurringDate::class)->orderBy('date');

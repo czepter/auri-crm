@@ -459,6 +459,7 @@ export const header: App.Crm.Screens.CaseHeaderData = {
     paymentPlan: null,
     galleries: [],
     recurringDates: [{ id: 'rd-hochzeit', kind: 'wedding_date', label: 'Hochzeitstag', date: '2025-06-14' }],
+    voucher: null,
     history: thread,
     nextAction: null,
 }
@@ -492,6 +493,7 @@ export const leadHeader: App.Crm.Screens.CaseHeaderData = {
     paymentPlan: null,
     galleries: [],
     recurringDates: [],
+    voucher: null,
     history: leadThread,
     nextAction: null,
 }

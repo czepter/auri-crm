@@ -20,7 +20,7 @@ use Carbon\CarbonInterface;
  * A date column is the start of that day in the studio's zone, a timestamp
  * keeps its time. null when the case has no such date: an open quote, rate,
  * task or gallery is what carries one, a recurring date is the occurrence
- * its yearly run serves, a campaign is the next one not yet past, and vouchers have no model yet.
+ * its yearly run serves, a campaign is the next one not yet past, a voucher is the case's own while it is open.
  */
 class WorkflowAnchors
 {
@@ -65,6 +65,7 @@ class WorkflowAnchors
                 ->where('status', $this->stages->anchored(StagePipeline::Project, StageAnchor::Delivered)?->key)
                 ->first()?->status_entered_at,
             'gallery_expiry' => $case->galleries()->whereNotNull('expires_at')->orderBy('expires_at')->first()?->expires_at,
+            'voucher_expiry' => ($voucher = $case->voucher) !== null && $voucher->isOpen() ? $voucher->expires_on->toDateString() : null,
             'campaign_date' => Campaign::query()->where('date', '>=', CarbonImmutable::now($zone)->toDateString())->orderBy('date')->first()?->date?->toDateString(),
             default => null,
         };

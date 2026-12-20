@@ -37,6 +37,8 @@ class MergeContacts
         'contract_signatures.contact_id',
         'dsgvo_requests.contact_id',
         'contact_consents.contact_id',
+        'vouchers.buyer_contact_id',
+        'vouchers.recipient_contact_id',
     ];
 
     /**

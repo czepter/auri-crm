@@ -9,15 +9,39 @@ import RailItem from "@/ui/page/RailItem.vue"
 import RailSection from "@/ui/page/RailSection.vue"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/ui/alert-dialog"
 import { Button } from "@/ui/button"
+import { Input } from "@/ui/input"
 import { DatePicker } from "@/ui/date-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select"
+import { computed, ref } from "vue"
+import { useI18n } from "vue-i18n"
 
 const props = defineProps<{ header: App.Crm.Screens.CaseHeaderData }>()
+const { t } = useI18n()
 
 const recurring = useForm({ kind: "wedding_date", date: "" })
 
 function addRecurring() {
     recurring.post(`/auftraege/${props.header.id}/jahrestage`, { preserveScroll: true, onSuccess: () => recurring.reset("date") })
+}
+
+const issuing = ref(false)
+const voucherRows = computed(() => {
+    const v = props.header.voucher
+    if (!v) return []
+    return [
+        { label: t("project.voucherCode"), value: v.code },
+        { label: t("project.voucherValue"), value: v.value },
+        ...(v.recipient ? [{ label: t("project.voucherRecipient"), value: v.recipient }] : []),
+        { label: t("project.voucherExpires"), value: shortDate(v.expiresOn) },
+        ...(v.redeemedAt ? [{ label: t("project.voucherRedeemed"), value: shortDate(v.redeemedAt) }] : []),
+    ]
+})
+const voucher = useForm({ code: "", euros: "", recipient_name: "", recipient_email: "", issued_on: "", expires_on: "" })
+
+function issueVoucher() {
+    voucher
+        .transform(({ euros, ...data }) => ({ ...data, value_cents: Math.round(Number(euros) * 100) }))
+        .post(`/auftraege/${props.header.id}/gutschein`, { preserveScroll: true, onSuccess: () => { issuing.value = false } })
 }
 
 const link = "block truncate text-small  text-ring no-underline hover:underline max-[1080px]:flex max-[1080px]:min-h-11 max-[1080px]:items-center"
@@ -109,6 +133,36 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
             <DatePicker id="recurring-date" v-model="recurring.date" />
             <p v-if="recurring.errors.date" class="m-0 text-small text-destructive">{{ recurring.errors.date }}</p>
             <Button type="submit" variant="secondary" :disabled="!recurring.date || recurring.processing">{{ $t('project.recurringAdd') }}</Button>
+        </form>
+    </RailSection>
+
+    <RailSection v-if="header.voucher || header.canManageMessages" :title="$t('project.voucher')">
+        <template v-if="header.voucher">
+            <div v-for="row in voucherRows" :key="row.label" class="flex gap-2 py-1 text-small">
+                <span class="min-w-0 flex-1 truncate text-ink-2">{{ row.label }}</span>
+                <span class="tabular-nums">{{ row.value }}</span>
+            </div>
+            <Button
+                v-if="!header.voucher.redeemedAt && header.canManageMessages"
+                variant="secondary"
+                class="mt-2"
+                @click="router.post(`/auftraege/${header.id}/gutschein/eingeloest`, {}, { preserveScroll: true })"
+            >{{ $t('project.voucherRedeem') }}</Button>
+        </template>
+
+        <Button v-else-if="!issuing" variant="secondary" @click="issuing = true">{{ $t('project.voucherIssue') }}</Button>
+
+        <form v-else class="flex flex-col gap-2" @submit.prevent="issueVoucher">
+            <Input v-model="voucher.code" :aria-label="$t('project.voucherCode')" :placeholder="$t('project.voucherCode')" required />
+            <Input v-model="voucher.euros" type="number" min="1" step="1" :aria-label="$t('project.voucherEuros')" :placeholder="$t('project.voucherEuros')" required />
+            <Input v-model="voucher.recipient_name" :aria-label="$t('project.voucherRecipient')" :placeholder="$t('project.voucherRecipient')" required />
+            <Input v-model="voucher.recipient_email" type="email" :aria-label="$t('project.voucherEmail')" :placeholder="$t('project.voucherEmail')" required />
+            <label for="voucher-issued" class="text-small">{{ $t('project.voucherIssued') }}</label>
+            <DatePicker id="voucher-issued" v-model="voucher.issued_on" />
+            <label for="voucher-expires" class="text-small">{{ $t('project.voucherExpires') }}</label>
+            <DatePicker id="voucher-expires" v-model="voucher.expires_on" />
+            <p v-for="error in voucher.errors" :key="error" class="m-0 text-small text-destructive">{{ error }}</p>
+            <Button type="submit" variant="secondary" :disabled="!voucher.issued_on || !voucher.expires_on || voucher.processing">{{ $t('project.voucherIssue') }}</Button>
         </form>
     </RailSection>
 

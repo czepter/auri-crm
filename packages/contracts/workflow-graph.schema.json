@@ -78,7 +78,8 @@
                                     "care_mail_allowed",
                                     "sales_opt_in",
                                     "review_marked",
-                                    "first_occurrence"
+                                    "first_occurrence",
+                                    "voucher_open"
                                   ]
                                 },
                                 "is": {
@@ -186,7 +187,8 @@
                                     "care_mail_allowed",
                                     "sales_opt_in",
                                     "review_marked",
-                                    "first_occurrence"
+                                    "first_occurrence",
+                                    "voucher_open"
                                   ]
                                 },
                                 "is": {
@@ -709,7 +711,8 @@
                                 "care_mail_allowed",
                                 "sales_opt_in",
                                 "review_marked",
-                                "first_occurrence"
+                                "first_occurrence",
+                                "voucher_open"
                               ]
                             },
                             "is": {

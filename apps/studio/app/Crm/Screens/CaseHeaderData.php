@@ -17,6 +17,7 @@ use App\Crm\Data\CaseQueueRowData;
 use App\Crm\Data\ThreadEntryData;
 use App\Crm\Models\ClientCase;
 use App\Crm\Support\CrmVocabulary;
+use App\Documents\Support\DocumentMergeData;
 use App\Enums\ContractMode;
 use App\Models\StudioSettings;
 use App\Payments\Data\PaymentPlanData;
@@ -42,6 +43,7 @@ class CaseHeaderData extends Data
      * @param  list<CasePersonData>  $people
      * @param  list<array{id: string, title: string|null, expiresAt: string|null}>  $galleries
      * @param  list<array{id: string, kind: string, label: string, date: string}>  $recurringDates
+     * @param  array{code: string, value: string, recipient: string|null, issuedOn: string, expiresOn: string, redeemedAt: string|null}|null  $voucher
      * @param  list<ThreadEntryData>  $history
      * @param  array{label: string, href: string|null, post: string|null}|null  $nextAction
      */
@@ -87,6 +89,7 @@ class CaseHeaderData extends Data
         public ?PaymentPlanData $paymentPlan,
         public array $galleries,
         public array $recurringDates,
+        public ?array $voucher,
         public array $history,
         public ?array $nextAction,
     ) {}
@@ -152,6 +155,14 @@ class CaseHeaderData extends Data
                 'label' => $date->kind->label(),
                 'date' => $date->date->format('Y-m-d'),
             ])->all(),
+            voucher: ($voucher = $project->voucher) === null ? null : [
+                'code' => $voucher->code,
+                'value' => DocumentMergeData::money($voucher->value_cents),
+                'recipient' => $voucher->recipient?->name,
+                'issuedOn' => $voucher->issued_on->format('Y-m-d'),
+                'expiresOn' => $voucher->expires_on->format('Y-m-d'),
+                'redeemedAt' => $voucher->redeemed_at?->toIso8601String(),
+            ],
             history: app(BuildThread::class)($project),
             nextAction: app(ReadNextAction::class)($project),
         );

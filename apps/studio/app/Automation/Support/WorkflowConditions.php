@@ -79,6 +79,7 @@ class WorkflowConditions
             'care_mail_allowed' => $this->careMailAllowed($case),
             'sales_opt_in' => $this->salesAllowed($case),
             'project_type' => in_array($case->type?->key, $rule['values'], true),
+            'voucher_open' => $case->voucher?->isOpen() === true,
             'first_occurrence' => $run?->occurrence === null ? null : $run->occurrence === 1,
             default => null,
         };

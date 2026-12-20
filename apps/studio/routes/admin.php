@@ -44,6 +44,7 @@ use App\Crm\Http\Controllers\TaskBoardController;
 use App\Crm\Http\Controllers\TaskController;
 use App\Crm\Http\Controllers\TaskTemplateController;
 use App\Crm\Http\Controllers\TimelineController;
+use App\Crm\Http\Controllers\VoucherController;
 use App\Crm\Models\Contact;
 use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Http\Controllers\DocumentTemplateController;
@@ -819,6 +820,10 @@ Route::middleware('audience:staff')->group(function () {
         Route::delete('/auftraege/{case}/jahrestage/{recurringDate}', [RecurringDateController::class, 'destroy'])
             ->scopeBindings()
             ->name('projects.recurring-dates.destroy');
+        Route::post('/auftraege/{case}/gutschein', [VoucherController::class, 'store'])
+            ->name('projects.voucher.store');
+        Route::post('/auftraege/{case}/gutschein/eingeloest', [VoucherController::class, 'redeem'])
+            ->name('projects.voucher.redeem');
 
         // E-06. The client is the only one who can start a thread (see
         // StartThread, reached from routes/portal.php) — this GET reads
