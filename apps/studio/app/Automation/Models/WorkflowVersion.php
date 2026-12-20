@@ -2,6 +2,7 @@
 
 namespace App\Automation\Models;
 
+use App\Automation\Casts\WorkflowGraph;
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
@@ -24,7 +25,7 @@ class WorkflowVersion extends Model
     {
         return [
             'status' => WorkflowVersionStatus::class,
-            'graph' => 'array',
+            'graph' => WorkflowGraph::class,
             'validated_at' => 'immutable_datetime',
             'published_at' => 'immutable_datetime',
         ];

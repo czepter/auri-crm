@@ -92,3 +92,17 @@ it('exports schema and placeholders for the api surface', async () => {
   }
   await expect(JSON.stringify(contract, null, 2) + '\n').toMatchFileSnapshot('../../../workflow/contract.json')
 })
+
+it('reports schema errors in German, on the node they belong to', () => {
+  const graph = {
+    schema_version: 1,
+    nodes: [
+      { id: 'start', type: 'trigger', params: { kind: 'event', event: 'inquiry_received', filters: [] }, next: 'ende' },
+      { id: 'ende', type: 'end', params: [] },
+    ],
+  }
+
+  expect(validate(graph, { channels: ['mail'], projectTypes: [] })).toEqual([
+    { nodeId: 'ende', code: 'invalid_shape', field: 'params', message: 'Ungültige Angabe in „params“.' },
+  ])
+})

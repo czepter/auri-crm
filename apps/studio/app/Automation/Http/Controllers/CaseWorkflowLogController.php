@@ -44,7 +44,7 @@ class CaseWorkflowLogController extends Controller
                 'at' => $log->occurred_at->toIso8601String(),
                 'result' => $log->result->value,
                 'workflow' => $log->run->definition->name,
-                'kind' => $this->node($log->run, $log->node_id)['params']['kind'] ?? null,
+                'kind' => ((array) ($this->node($log->run, $log->node_id)['params'] ?? []))['kind'] ?? null,
                 'channel' => $log->channel,
                 'reason' => $log->reason_text,
                 'version' => $log->version,
