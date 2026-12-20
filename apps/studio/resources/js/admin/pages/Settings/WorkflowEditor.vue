@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, toRaw, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
-import { EllipsisVertical, Lock, Minus, Plus, Redo2, Undo2, Workflow, X } from 'lucide-vue-next'
+import { EllipsisVertical, Lock, Redo2, Undo2, Workflow, X } from 'lucide-vue-next'
 import {
   canRedo,
   canUndo,
@@ -37,6 +37,7 @@ import Chip from '@/ui/page/Chip.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Toaster } from '@/ui/sonner'
 import { editorKey } from '@/admin/components/workflow/context'
+import WorkflowCanvas from '@/admin/components/workflow/WorkflowCanvas.vue'
 import WorkflowPanel from '@/admin/components/workflow/WorkflowPanel.vue'
 import WorkflowTree from '@/admin/components/workflow/WorkflowTree.vue'
 import TestRun, { type TestRunResult } from '@/admin/components/workflow/TestRun.vue'
@@ -73,7 +74,7 @@ const dirty = computed(() => JSON.stringify(graph.value) !== savedJson.value)
 const saving = ref(false)
 
 const desktop = useMediaQuery('(min-width: 768px)')
-const zoom = ref(100)
+const canvas = useTemplateRef<InstanceType<typeof WorkflowCanvas>>('canvas')
 const selectedId = ref<string | null>(null)
 const pendingDelete = ref<WorkflowNode | null>(null)
 const confirmClose = ref(false)
@@ -134,8 +135,11 @@ function closePanel() {
   const id = selectedId.value
   selectedId.value = null
   fresh.value = new Set([...fresh.value].filter((other) => other !== id))
-  nextTick(() => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)?.focus())
+  nextTick(() => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)?.focus({ preventScroll: true }))
 }
+
+const panelOpen = computed(() => desktop.value && (!!selected.value || !!testResult.value || showVersions.value))
+watch(selectedId, (id) => id && nextTick(() => canvas.value?.reveal(id)))
 
 function doRemove(node: WorkflowNode) {
   commit(removeNode(graph.value, node.id))
@@ -199,11 +203,7 @@ function refuse() {
   const id = firstErrorNodeId(graph.value, errors.value)
   if (id) {
     selectedId.value = id
-    nextTick(() => {
-      const card = document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)
-      card?.scrollIntoView({ block: 'center', inline: 'center' })
-      card?.focus()
-    })
+    nextTick(() => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)?.focus({ preventScroll: true }))
   }
   nextTick(() => (announcement.value = t('workflowEditor.errors', { n: errors.value.length })))
 }
@@ -290,15 +290,10 @@ function onKey(event: KeyboardEvent) {
   event.preventDefault()
 }
 
-onMounted(() => {
-  window.addEventListener('keydown', onKey)
-  // A branching graph is wider than the canvas, and a scroll box starts at its left edge, beside the trigger.
-  document.querySelector(`[data-node-id="${trigger.value?.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' })
-})
+onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
-const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.value + delta)))
 </script>
 
 <template>
@@ -353,26 +348,28 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
     </div>
 
     <div class="flex min-h-0 flex-1">
-      <main class="relative min-w-0 flex-1 overflow-auto bg-sunk bg-[radial-gradient(var(--line-hover)_1px,transparent_1px)] bg-[length:16px_16px]">
-        <p v-if="!desktop" class="m-0 px-4 pt-4 text-small text-muted-foreground">{{ $t('workflowEditor.mobileHint') }}</p>
-        <div :class="desktop ? 'flex w-max min-w-full justify-center px-4 py-8' : 'p-4'" :style="desktop ? { zoom: zoom / 100 } : undefined">
-          <ol :aria-label="workflow.name" class="m-0 flex list-none flex-col items-center p-0" :class="desktop ? '' : 'w-full'">
+      <WorkflowCanvas v-if="desktop" ref="canvas" :panel-open="panelOpen" @background="selectedId && closePanel()">
+        <ol :aria-label="workflow.name" class="m-0 flex list-none flex-col items-center p-0">
+          <WorkflowTree v-if="trigger" :node-id="trigger.id" />
+        </ol>
+        <template #tools>
+          <Button variant="ghost" size="icon" type="button" :disabled="!canUndo(history)" :aria-label="$t('common.undo')" @click="undo"><Undo2 /></Button>
+          <Button variant="ghost" size="icon" type="button" :disabled="!canRedo(history)" :aria-label="$t('workflowEditor.redo')" @click="redo"><Redo2 /></Button>
+        </template>
+        <template #panel>
+          <WorkflowPanel v-if="selected" :key="selected.id" :node="selected" />
+          <TestRun v-else-if="testResult" :result="testResult" :graph="graph" :cases="studio.testCases" @case="runTest" @close="testResult = null" />
+          <VersionList v-else-if="showVersions" :versions="versions" @close="showVersions = false" />
+        </template>
+      </WorkflowCanvas>
+      <main v-else class="min-w-0 flex-1 overflow-auto bg-sunk">
+        <p class="m-0 px-4 pt-4 text-small text-muted-foreground">{{ $t('workflowEditor.mobileHint') }}</p>
+        <div class="p-4">
+          <ol :aria-label="workflow.name" class="m-0 flex w-full list-none flex-col items-center p-0">
             <WorkflowTree v-if="trigger" :node-id="trigger.id" />
           </ol>
         </div>
-        <div v-if="desktop" class="sticky bottom-4 left-4 ml-4 inline-flex items-center gap-1 rounded-[var(--r)] border border-rule bg-background p-1">
-          <Button variant="ghost" size="icon" type="button" :disabled="!canUndo(history)" :aria-label="$t('common.undo')" @click="undo"><Undo2 /></Button>
-          <Button variant="ghost" size="icon" type="button" :disabled="!canRedo(history)" :aria-label="$t('workflowEditor.redo')" @click="redo"><Redo2 /></Button>
-          <span class="h-4 w-px bg-line-hover" aria-hidden="true" />
-          <Button variant="ghost" size="icon" type="button" :disabled="zoom <= 50" :aria-label="$t('workflowEditor.zoomOut')" @click="step(-10)"><Minus /></Button>
-          <span class="w-12 text-center text-small tabular-nums">{{ zoom }} %</span>
-          <Button variant="ghost" size="icon" type="button" :disabled="zoom >= 150" :aria-label="$t('workflowEditor.zoomIn')" @click="step(10)"><Plus /></Button>
-        </div>
       </main>
-
-      <WorkflowPanel v-if="desktop && selected" :key="selected.id" :node="selected" />
-      <TestRun v-else-if="desktop && testResult" :result="testResult" :graph="graph" :cases="studio.testCases" @case="runTest" @close="testResult = null" />
-      <VersionList v-else-if="desktop && showVersions" :versions="versions" @close="showVersions = false" />
     </div>
 
     <AlertDialog v-model:open="deleteOpen">

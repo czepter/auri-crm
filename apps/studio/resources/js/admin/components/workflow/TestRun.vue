@@ -44,7 +44,7 @@ const rows = computed(() =>
 </script>
 
 <template>
-  <aside class="flex w-80 shrink-0 flex-col gap-4 overflow-auto border-l border-rule p-4" :aria-label="$t('workflowEditor.testRun')">
+  <aside class="flex flex-col gap-4 overflow-auto p-4" :aria-label="$t('workflowEditor.testRun')">
     <div class="flex items-center justify-between gap-2">
       <h2 class="m-0 min-w-0 truncate text-body font-semibold">{{ $t('workflowEditor.run.title', { label: result.case.label }) }}</h2>
       <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="$emit('close')"><X /></Button>

@@ -37,7 +37,7 @@ const matches = (['all', 'any'] as const).map((value) => ({ value, label: t(`wor
 </script>
 
 <template>
-  <aside ref="root" tabindex="-1" class="flex w-80 shrink-0 flex-col gap-4 overflow-auto border-l border-rule p-4 outline-none" :aria-label="$t('workflowEditor.panel')" @keydown.esc="editor.closePanel()">
+  <aside ref="root" tabindex="-1" class="flex flex-col gap-4 overflow-auto p-4 outline-none" :aria-label="$t('workflowEditor.panel')" @keydown.esc="editor.closePanel()">
     <div class="flex items-center justify-between gap-2">
       <Chip>{{ blockTitle(t, node) }}</Chip>
       <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="editor.closePanel()"><X /></Button>
