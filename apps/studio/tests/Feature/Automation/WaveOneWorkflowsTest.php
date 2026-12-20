@@ -258,3 +258,19 @@ it('opens a task for an overdue rate, then drafts the reminder', function () {
         ->and(waveOneRun('zahlungen')->status)->toBe(WorkflowRunStatus::Done);
     waveOneNothingSent($case->primaryContact());
 });
+
+it('reads the share of drafts sent unchanged per workflow', function () {
+    waveOneActivate();
+    $this->travelTo(CarbonImmutable::parse('2027-03-01 08:00', 'UTC'));
+    $case = ClientCase::factory()->create();
+    $case->attachContact(Contact::factory()->create(['email' => 'lena@example.test']), CaseContactRole::Primary);
+    WorkflowEvent::record(WorkflowEventType::InquiryReceived, $case->id);
+    waveOneTick('2027-03-02 08:00');
+
+    WorkflowDraft::where('node_id', 'eingang')->update(['status' => 'sent', 'sent_unchanged' => true, 'decided_at' => now()]);
+    WorkflowDraft::where('node_id', 'nachfrage_1')->update(['status' => 'sent', 'sent_unchanged' => false, 'decided_at' => now()]);
+
+    test()->artisan('workflows:draft-stats')
+        ->expectsTable(['Workflow', 'Sent', 'Unchanged', 'Share'], [['anfrage', 2, 1, '50 %']])
+        ->assertSuccessful();
+});

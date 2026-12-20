@@ -5,6 +5,7 @@ use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
 use App\Automation\Console\Commands\SeedDefaultAutomationRulesCommand;
 use App\Automation\Console\Commands\SweepDateOffsetAutomationRulesCommand;
 use App\Automation\Console\Commands\TickWorkflowRunsCommand;
+use App\Automation\Console\Commands\WorkflowDraftStatsCommand;
 use App\Automation\Jobs\DispatchWorkflowEvents;
 use App\Crm\Console\Commands\SyncExternalCalendarsCommand;
 use App\Engagement\Console\Commands\PollInboundMailbox;
@@ -86,6 +87,7 @@ return Application::configure(basePath: dirname(__DIR__))
         SyncExternalCalendarsCommand::class,
         TickWorkflowRunsCommand::class,
         ActivateWaveOneWorkflowsCommand::class,
+        WorkflowDraftStatsCommand::class,
     ])
     ->withSchedule(function (Schedule $schedule) {
         // G-01a's one lifecycle rule (issue #50) — see the command's own
