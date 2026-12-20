@@ -32,7 +32,7 @@ class CutOverToWorkflows
     /** @return list<string> what stands in the way of the cutover */
     public function blockers(): array
     {
-        $mappings = LegacyRuleMigration::query()->get()->keyBy('automation_rule_id');
+        $mappings = LegacyRuleMigration::query()->with('definition')->get()->keyBy('automation_rule_id');
 
         return AutomationRule::query()->orderBy('id')->get()->flatMap(function (AutomationRule $rule) use ($mappings) {
             $mapping = $mappings->get($rule->id);
@@ -41,6 +41,7 @@ class CutOverToWorkflows
                 $mapping === null => ["{$rule->name}: nicht migriert"],
                 $mapping->outcome === LegacyRuleOutcome::Review => ["{$rule->name}: review"],
                 $mapping->checksum !== $this->migrate->checksum($rule) => ["{$rule->name}: changed_since_migration"],
+                $mapping->outcome === LegacyRuleOutcome::Inactive && $mapping->definition?->source_template_key !== null && $mapping->definition->mode !== WorkflowMode::Off => ["{$rule->name}: Regel deaktiviert, Standardschritt aktiv"],
                 default => [],
             };
         })->all();
