@@ -39,6 +39,7 @@ describe('Sidebar-Navigation', () => {
             'aufgaben',
             'abwesenheiten',
             'schliesszeiten',
+            'aktionen',
             'kontakte',
             'auswertungen',
         ])
@@ -58,7 +59,7 @@ describe('Sidebar-Navigation', () => {
 
     it('zeigt Schließzeiten unter Kalender nur mit Befugnis für Einstellungen', () => {
         expect(planung([])).toEqual(['kalender', 'abwesenheiten'])
-        expect(planung(['manage_settings'] as Cap[])).toEqual(['kalender', 'abwesenheiten', 'schliesszeiten'])
+        expect(planung(['manage_settings'] as Cap[])).toEqual(['kalender', 'abwesenheiten', 'schliesszeiten', 'aktionen'])
     })
 
     it('führt Aufgaben ohne Befugnis, weil der Screen keine verlangt', () => {

@@ -126,6 +126,13 @@ export function navItems(can: Capability[], counts: NavCounts = {}): NavEntry[] 
                     needs: 'manage_settings',
                     icon: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="m9.5 13.5 5 4M14.5 13.5l-5 4"/>',
                 },
+                {
+                    key: 'aktionen',
+                    label: 'Aktionen',
+                    href: '/aktionen',
+                    needs: 'manage_settings',
+                    icon: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M12 13v5M9.5 15.5h5"/>',
+                },
             ],
         },
         { group: 'Aufträge' },

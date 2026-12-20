@@ -9,7 +9,10 @@ use App\Support\AuditLogger;
 
 class ChangeWorkflowMode
 {
-    public function __construct(private readonly StartYearlyWorkflows $startYearly) {}
+    public function __construct(
+        private readonly StartYearlyWorkflows $startYearly,
+        private readonly RunStudioWorkflows $runStudio,
+    ) {}
 
     /** @param  array<string, mixed>  $context */
     public function __invoke(WorkflowDefinition $definition, WorkflowMode $mode, ?User $actor, array $context = []): void
@@ -31,6 +34,7 @@ class ChangeWorkflowMode
 
         if ($old === WorkflowMode::Off) {
             ($this->startYearly)();
+            ($this->runStudio)();
         }
     }
 }

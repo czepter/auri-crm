@@ -48,6 +48,7 @@ class Task extends Model
         'workflow_run_id',
         'workflow_node_id',
         'send_channel',
+        'workflow_effect_key',
     ];
 
     protected function casts(): array
