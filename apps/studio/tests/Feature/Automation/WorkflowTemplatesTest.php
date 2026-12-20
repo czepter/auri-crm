@@ -240,3 +240,31 @@ it('confirms a rate paid after the reminder', function () {
         ['ende', '06-18 15:00', null],
     ]);
 });
+
+it('redirects the old workflows address to the automations', function () {
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/einstellungen/workflows')->assertRedirect('/einstellungen/automationen');
+});
+
+it('lists the workflows with the templates in their numbered order', function () {
+    app(SeedWorkflowTemplates::class)();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/einstellungen/automationen')
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('workflows', function ($workflows) {
+                $names = collect($workflows)->pluck('name');
+
+                return $names->count() === 15 && $names->search('Anfrage') === 0 && $names->search('Angebot') < $names->search('Hochzeitstag');
+            }));
+});
+
+it('opens the copy in the editor when duplicated from there', function () {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'anfrage')->sole();
+
+    $response = $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->post("/einstellungen/workflows/{$workflow->public_id}/duplizieren", ['to_editor' => true]);
+
+    $copy = WorkflowDefinition::where('name', 'Anfrage (Kopie)')->sole();
+
+    $response->assertRedirect("/einstellungen/workflows/{$copy->public_id}");
+});

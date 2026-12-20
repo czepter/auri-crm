@@ -67,6 +67,8 @@ class AutomationRuleController extends Controller
             // die Spalte "letzter Lauf" liest, liest sie auf dieser Uhr.
             'timezone' => LiveUpdate::live(StudioSettings::current()->localTimezone()),
             'workflows' => WorkflowDefinition::query()->orderBy('name')->get()
+                ->sortBy(fn (WorkflowDefinition $workflow) => $workflow->source_template_key === null ? PHP_INT_MAX : (int) array_search($workflow->source_template_key, array_keys($templates), true))
+                ->values()
                 ->map(fn (WorkflowDefinition $workflow) => [
                     'id' => $workflow->public_id,
                     'name' => $workflow->name,

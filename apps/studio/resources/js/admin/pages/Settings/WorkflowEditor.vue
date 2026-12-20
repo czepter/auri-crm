@@ -4,7 +4,7 @@ import { router } from '@inertiajs/vue3'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
-import { Lock, Minus, Plus, Redo2, Undo2, Workflow, X } from 'lucide-vue-next'
+import { EllipsisVertical, Lock, Minus, Plus, Redo2, Undo2, Workflow, X } from 'lucide-vue-next'
 import {
   canRedo,
   canUndo,
@@ -34,6 +34,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from '@/ui/button'
 import { ChoiceGroup } from '@/ui/choice-group'
 import Chip from '@/ui/page/Chip.vue'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Toaster } from '@/ui/sonner'
 import { editorKey } from '@/admin/components/workflow/context'
 import WorkflowPanel from '@/admin/components/workflow/WorkflowPanel.vue'
@@ -46,6 +47,7 @@ const props = defineProps<{
     id: string
     name: string
     mode: 'off' | 'draft' | 'automatic' | 'paused'
+    resettable: boolean
     publishedVersion: number | null
     draftVersion: number | null
     revision: string | null
@@ -97,6 +99,7 @@ const announcement = ref('')
 const publishOpen = ref(false)
 const publishMode = ref('draft')
 const discardOpen = ref(false)
+const resetOpen = ref(false)
 const showVersions = ref(false)
 const testResult = ref<TestRunResult | null>(null)
 const testing = ref(false)
@@ -199,6 +202,9 @@ function publish() {
   else post()
 }
 
+const duplicate = () => router.post(`/einstellungen/workflows/${props.workflow.id}/duplizieren`, { to_editor: true })
+const resetToStandard = () => router.post(`/einstellungen/workflows/${props.workflow.id}/zuruecksetzen`, {}, { preserveState: false })
+
 const discardDraft = () => router.delete(`/einstellungen/workflows/${props.workflow.id}/entwurf`, { preserveScroll: true, preserveState: false })
 
 async function runTest() {
@@ -287,6 +293,15 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
             <Button variant="ghost" type="button" :disabled="!dirty || saving" @click="save()">{{ $t('workflowEditor.saveDraft') }}</Button>
             <Button type="button" :disabled="!canActivate || saving" @click="activate">{{ $t('workflowEditor.activate') }}</Button>
           </template>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button variant="ghost" size="icon" type="button" :aria-label="$t('workflowEditor.more')"><EllipsisVertical /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem @select="duplicate">{{ $t('automations.duplicate') }}</DropdownMenuItem>
+              <DropdownMenuItem v-if="workflow.resettable" @select="resetOpen = true">{{ $t('automations.reset') }}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </template>
         <span v-if="desktop" class="h-4 w-px bg-line-hover" aria-hidden="true" />
         <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="close"><X /></Button>
@@ -370,6 +385,19 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogAction tone="destructive" @click="discardDraft">{{ $t('workflowEditor.discard') }}</AlertDialogAction>
+          <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
+    <AlertDialog v-model:open="resetOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ $t('workflowEditor.resetTitle') }}</AlertDialogTitle>
+          <AlertDialogDescription>{{ $t('workflowEditor.resetBody') }}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogAction tone="destructive" @click="resetToStandard">{{ $t('workflowEditor.resetConfirm') }}</AlertDialogAction>
           <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>

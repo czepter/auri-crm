@@ -559,6 +559,7 @@ Route::middleware('audience:staff')->group(function () {
             ->name('automations.update');
         Route::delete('/einstellungen/automationen/{automationRule}', [AutomationRuleController::class, 'destroy'])
             ->name('automations.destroy');
+        Route::redirect('/einstellungen/workflows', '/einstellungen/automationen');
         Route::patch('/einstellungen/workflows/pause', [WorkflowModeController::class, 'pause'])
             ->name('workflows.pause');
         Route::patch('/einstellungen/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
