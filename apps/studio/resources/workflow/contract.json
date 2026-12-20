@@ -79,7 +79,8 @@
                                       "care_mail_allowed",
                                       "sales_opt_in",
                                       "review_marked",
-                                      "first_occurrence"
+                                      "first_occurrence",
+                                      "voucher_open"
                                     ]
                                   },
                                   "is": {
@@ -187,7 +188,8 @@
                                       "care_mail_allowed",
                                       "sales_opt_in",
                                       "review_marked",
-                                      "first_occurrence"
+                                      "first_occurrence",
+                                      "voucher_open"
                                     ]
                                   },
                                   "is": {
@@ -710,7 +712,8 @@
                                   "care_mail_allowed",
                                   "sales_opt_in",
                                   "review_marked",
-                                  "first_occurrence"
+                                  "first_occurrence",
+                                  "voucher_open"
                                 ]
                               },
                               "is": {
@@ -889,6 +892,9 @@
       "Portal-Link",
       "Galerie-Link",
       "Galerie-Bild",
+      "Gutschein-Code",
+      "Gutschein-Wert",
+      "Gutschein läuft ab",
       "Projekt",
       "Angebot gültig bis",
       "Galerie",
@@ -913,6 +919,9 @@
       "Portal-Link",
       "Galerie-Link",
       "Galerie-Bild",
+      "Gutschein-Code",
+      "Gutschein-Wert",
+      "Gutschein läuft ab",
       "Projekt",
       "Angebot gültig bis",
       "Galerie",
@@ -937,6 +946,9 @@
       "Portal-Link",
       "Galerie-Link",
       "Galerie-Bild",
+      "Gutschein-Code",
+      "Gutschein-Wert",
+      "Gutschein läuft ab",
       "Projekt",
       "Angebot gültig bis",
       "Galerie",
@@ -962,6 +974,9 @@
       "Portal-Link",
       "Galerie-Link",
       "Galerie-Bild",
+      "Gutschein-Code",
+      "Gutschein-Wert",
+      "Gutschein läuft ab",
       "Projekt",
       "Angebot gültig bis",
       "Galerie",

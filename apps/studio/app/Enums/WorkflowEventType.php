@@ -20,6 +20,7 @@ enum WorkflowEventType: string
     case MessageReceived = 'message_received';
     case StudioReplied = 'studio_replied';
     case TaskCompleted = 'task_completed';
+    case VoucherIssued = 'voucher_issued';
     case CaseClosed = 'case_closed';
     /** A note „Sache geklärt“: the matter was settled by phone or in person, and counts as the customer's reply. */
     case CaseSettled = 'case_settled';

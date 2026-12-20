@@ -1,0 +1,133 @@
+{
+  "key": "gutscheine",
+  "name": "Gutscheine",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "voucher_issued",
+          "filters": []
+        },
+        "next": "acht_wochen"
+      },
+      {
+        "id": "acht_wochen",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 8,
+          "unit": "weeks",
+          "direction": "before",
+          "anchor": "voucher_expiry",
+          "time": "09:00"
+        },
+        "next": "offen_1"
+      },
+      {
+        "id": "offen_1",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "voucher_open",
+              "is": true
+            },
+            {
+              "condition": "care_mail_allowed",
+              "is": true
+            }
+          ]
+        },
+        "then": "erinnerung_1",
+        "else": "ende_1"
+      },
+      {
+        "id": "erinnerung_1",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Euer Gutschein gilt bis zum {Gutschein läuft ab}",
+          "body": "euer Gutschein über {Gutschein-Wert} gilt noch bis zum {Gutschein läuft ab}. Mit dem Code {Gutschein-Code} könnt ihr bis dahin einen Termin bei uns buchen. Antwortet einfach auf diese Mail, dann finden wir einen passenden Tag.\n\n{Signatur}\n\n{Abmelde-Link}",
+          "stop_on_reply": false
+        },
+        "next": "zwei_wochen"
+      },
+      {
+        "id": "zwei_wochen",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 2,
+          "unit": "weeks",
+          "direction": "before",
+          "anchor": "voucher_expiry",
+          "time": "09:00"
+        },
+        "next": "offen_2"
+      },
+      {
+        "id": "offen_2",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "voucher_open",
+              "is": true
+            },
+            {
+              "condition": "care_mail_allowed",
+              "is": true
+            }
+          ]
+        },
+        "then": "erinnerung_2",
+        "else": "ende_2"
+      },
+      {
+        "id": "erinnerung_2",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Euer Gutschein läuft am {Gutschein läuft ab} ab",
+          "body": "euer Gutschein über {Gutschein-Wert} mit dem Code {Gutschein-Code} läuft am {Gutschein läuft ab} ab. Wenn ihr ihn noch nutzen möchtet, antwortet einfach auf diese Mail.\n\n{Signatur}\n\n{Abmelde-Link}",
+          "stop_on_reply": true
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "ende_1",
+        "type": "end",
+        "params": {}
+      },
+      {
+        "id": "ende_2",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {
+    "erinnerung_1": {
+      "subject": "Ihr Gutschein gilt bis zum {Gutschein läuft ab}",
+      "body": "Ihr Gutschein über {Gutschein-Wert} gilt noch bis zum {Gutschein läuft ab}. Mit dem Code {Gutschein-Code} können Sie bis dahin einen Termin bei uns buchen. Antworten Sie einfach auf diese Mail, dann finden wir einen passenden Tag.\n\n{Signatur}\n\n{Abmelde-Link}"
+    },
+    "erinnerung_2": {
+      "subject": "Ihr Gutschein läuft am {Gutschein läuft ab} ab",
+      "body": "Ihr Gutschein über {Gutschein-Wert} mit dem Code {Gutschein-Code} läuft am {Gutschein läuft ab} ab. Wenn Sie ihn noch nutzen möchten, antworten Sie einfach auf diese Mail.\n\n{Signatur}\n\n{Abmelde-Link}"
+    }
+  }
+}

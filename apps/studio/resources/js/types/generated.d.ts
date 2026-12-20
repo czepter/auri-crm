@@ -571,6 +571,14 @@ kind: string,
 label: string,
 date: string,
 }[],
+voucher: {
+code: string,
+value: string,
+recipient: string | null,
+issuedOn: string,
+expiresOn: string,
+redeemedAt: string | null,
+} | null,
 history: App.Crm.Data.ThreadEntryData[],
 nextAction: {
 label: string,
@@ -691,7 +699,7 @@ export type Capability = 'manage_leads' | 'manage_contacts' | 'view_all_cases' |
 export type ContractMode = 'always' | 'on_demand' | 'off';
 export type SchedulingEngine = 'legacy' | 'shadow' | 'engine';
 export type StaffRole = 'admin' | 'manager' | 'contributor' | 'reader';
-export type WorkflowEventType = 'inquiry_received' | 'quote_sent' | 'quote_accepted' | 'installment_created' | 'payment_received' | 'questionnaire_submitted' | 'shoot_scheduled' | 'shoot_status_changed' | 'shoot_completed' | 'shoot_rescheduled' | 'gallery_published' | 'album_ordered' | 'message_received' | 'studio_replied' | 'task_completed' | 'case_closed' | 'case_settled';
+export type WorkflowEventType = 'inquiry_received' | 'quote_sent' | 'quote_accepted' | 'installment_created' | 'payment_received' | 'questionnaire_submitted' | 'shoot_scheduled' | 'shoot_status_changed' | 'shoot_completed' | 'shoot_rescheduled' | 'gallery_published' | 'album_ordered' | 'message_received' | 'studio_replied' | 'task_completed' | 'voucher_issued' | 'case_closed' | 'case_settled';
 }
 namespace Gallery {
 namespace Data {

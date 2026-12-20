@@ -14,6 +14,9 @@ export const CUSTOMER_PLACEHOLDERS = [
   'Portal-Link',
   'Galerie-Link',
   'Galerie-Bild',
+  'Gutschein-Code',
+  'Gutschein-Wert',
+  'Gutschein läuft ab',
   'Projekt',
   'Angebot gültig bis',
   'Galerie',
@@ -95,6 +98,7 @@ export const SIMPLE_CONDITIONS = [
   'sales_opt_in',
   'review_marked',
   'first_occurrence',
+  'voucher_open',
 ] as const
 
 export const conditionSchema = z.discriminatedUnion('condition', [
