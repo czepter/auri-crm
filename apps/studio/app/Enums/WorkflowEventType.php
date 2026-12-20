@@ -8,11 +8,15 @@ enum WorkflowEventType: string
     case InquiryReceived = 'inquiry_received';
     case QuoteSent = 'quote_sent';
     case QuoteAccepted = 'quote_accepted';
+    case InstallmentCreated = 'installment_created';
     case PaymentReceived = 'payment_received';
     case QuestionnaireSubmitted = 'questionnaire_submitted';
+    case ShootScheduled = 'shoot_scheduled';
     case ShootStatusChanged = 'shoot_status_changed';
+    case ShootCompleted = 'shoot_completed';
     case ShootRescheduled = 'shoot_rescheduled';
     case GalleryPublished = 'gallery_published';
+    case AlbumOrdered = 'album_ordered';
     case MessageReceived = 'message_received';
     case StudioReplied = 'studio_replied';
     case TaskCompleted = 'task_completed';

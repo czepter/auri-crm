@@ -143,7 +143,7 @@ it('records a moved shoot date for the runs anchored on it', function () {
 
     $shoot->update(['date' => '2027-07-03']);
 
-    expect(WorkflowEvent::query()->sole())
+    expect(WorkflowEvent::query()->where('type', WorkflowEventType::ShootRescheduled)->sole())
         ->type->toBe(WorkflowEventType::ShootRescheduled)
         ->case_id->toBe($shoot->case_id)
         ->payload->toMatchArray(['from' => '2027-06-12', 'to' => '2027-07-03']);

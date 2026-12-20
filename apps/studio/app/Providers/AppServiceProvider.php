@@ -264,11 +264,15 @@ class AppServiceProvider extends ServiceProvider
 
                 app(RescheduleWaitingRuns::class)($shoot->case, 'shoot_date');
 
-                WorkflowEvent::record(WorkflowEventType::ShootRescheduled, $shoot->case_id, [
-                    'shoot' => $shoot->public_id,
-                    'from' => $shoot->getOriginal('date')?->toDateString(),
-                    'to' => $shoot->date?->toDateString(),
-                ]);
+                $from = $shoot->getOriginal('date')?->toDateString();
+
+                WorkflowEvent::record(
+                    $from === null ? WorkflowEventType::ShootScheduled : WorkflowEventType::ShootRescheduled,
+                    $shoot->case_id,
+                    $from === null
+                        ? ['shoot' => $shoot->public_id, 'date' => $shoot->date->toDateString()]
+                        : ['shoot' => $shoot->public_id, 'from' => $from, 'to' => $shoot->date?->toDateString()],
+                );
             }
         });
         PaymentInstallment::saved(function (PaymentInstallment $installment) {
