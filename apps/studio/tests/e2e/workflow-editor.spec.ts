@@ -87,7 +87,8 @@ test('the canvas pans and zooms while toolbar and cards stay put around the pane
     for (let py = y + 8; py < y + height - 8; py += 16) {
       for (let px = x + 8; px < x + width / 2; px += 16) {
         const el = document.elementFromPoint(px, py)
-        if (el && !el.closest('[data-node-id], [data-canvas-overlay], button, li')) return { x: px, y: py }
+        // The canvas pans from anything but cards, controls and overlays (WorkflowCanvas FREE), tree rows included.
+        if (el && !el.closest('button, a, input, textarea, select, [data-node-id], [data-canvas-overlay], [role="menu"]')) return { x: px, y: py }
       }
     }
     return null
