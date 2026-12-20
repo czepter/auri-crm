@@ -15,14 +15,14 @@ use stdClass;
  */
 class WorkflowGraph implements CastsAttributes
 {
-    public function get(Model $model, string $key, mixed $value, array $attributes): ?array
+    public function get(Model $model, string $key, mixed $value, array $attributes): array
     {
-        return $value === null ? null : $this->objectParams(json_decode($value, true));
+        return $this->objectParams(json_decode($value, true));
     }
 
-    public function set(Model $model, string $key, mixed $value, array $attributes): ?string
+    public function set(Model $model, string $key, mixed $value, array $attributes): string
     {
-        return $value === null ? null : json_encode($this->objectParams($value), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        return json_encode($this->objectParams($value), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
 
     /**
