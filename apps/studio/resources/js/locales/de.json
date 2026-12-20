@@ -2862,6 +2862,186 @@
     "anchorField": "Fällig ab",
     "typeSection": "Projekttyp"
   },
+  "workflowEditor": {
+    "back": "Zurück zu Automationen",
+    "saveDraft": "Als Entwurf speichern",
+    "conflict": "Entwurf wurde inzwischen geändert",
+    "unsavedTitle": "Änderungen speichern?",
+    "discard": "Verwerfen",
+    "guardrails": "Leitplanken",
+    "guardrail": {
+      "draft": "Entwurf als Standard",
+      "stopOnReply": "Stopp bei Antwort",
+      "facts": "Pflichtfakten aus dem Fall",
+      "consent": "Einwilligung bei Pflege-Mails"
+    },
+    "errors": "{n} Fehler",
+    "step": "Schritt {n} von {total}, {title}",
+    "cardMenu": "Menü für {title}",
+    "edit": "Bearbeiten",
+    "replace": "Aktion ersetzen",
+    "insert": "Schritt einfügen",
+    "openEdge": "Dieser Zweig endet nicht",
+    "notSetUp": "Nicht eingerichtet",
+    "branchGroup": "Zweig {label}",
+    "deleteTitle": "{title} löschen?",
+    "deleteBody": "{n} Schritte in beiden Zweigen werden entfernt.",
+    "deleted": "Schritt gelöscht",
+    "replaced": "{n} Schritte entfernt",
+    "panel": "Schritt bearbeiten",
+    "redo": "Wiederholen",
+    "zoomOut": "Verkleinern",
+    "zoomIn": "Vergrößern",
+    "mobileHint": "Bearbeiten am Computer",
+    "trigger": "Auslöser",
+    "wait": "Warten",
+    "filters": "{n} Filter",
+    "yes": "Wenn: ja",
+    "else": "Sonst",
+    "onEvent": "Ereignis",
+    "onTimeout": "Zeitlimit",
+    "groups": {
+      "contact": "Kontakt und Fall",
+      "message": "Nachricht",
+      "internal": "Intern",
+      "wait": "Warten",
+      "flow": "Bedingungen und Ende"
+    },
+    "blocks": {
+      "set_status": "Status setzen",
+      "release_questionnaire": "Fragebogen freigeben",
+      "message_mail": "Mail an Kunden",
+      "message_whatsapp": "WhatsApp an Kunden",
+      "manual_send": "Von Hand senden",
+      "note": "Notiz",
+      "task": "Aufgabe",
+      "notify_team": "Team benachrichtigen",
+      "wait_duration": "Feste Dauer",
+      "wait_relative_date": "Datum relativ zum Fall",
+      "wait_event": "Bis ein Ereignis eintritt",
+      "branch": "Wenn / Sonst",
+      "end": "Ende"
+    },
+    "units": {
+      "hours": "{n} Stunde | {n} Stunden",
+      "days": "{n} Tag | {n} Tage",
+      "weeks": "{n} Woche | {n} Wochen",
+      "months": "{n} Monat | {n} Monate"
+    },
+    "span": {
+      "at": "{span}, {time} Uhr",
+      "before": "{span} vor {anchor}",
+      "after": "{span} nach {anchor}",
+      "same": "Am {anchor}",
+      "until": "bis {event}",
+      "untilLimit": "bis {event}, höchstens {span}",
+      "yearly": "Jährlich, {anchor}",
+      "quarter": "Jedes Quartal",
+      "year": "Jedes Jahr"
+    },
+    "match": {
+      "all": " und ",
+      "any": " oder "
+    },
+    "events": {
+      "inquiry_received": "Anfrage eingegangen",
+      "quote_sent": "Angebot versendet",
+      "quote_accepted": "Angebot angenommen",
+      "installment_created": "Rate angelegt",
+      "payment_received": "Zahlung eingegangen",
+      "questionnaire_submitted": "Fragebogen abgeschickt",
+      "shoot_scheduled": "Shooting terminiert",
+      "shoot_status_changed": "Shooting-Status geändert",
+      "shoot_completed": "Shooting abgeschlossen",
+      "gallery_published": "Galerie veröffentlicht",
+      "album_ordered": "Album bestellt",
+      "message_received": "Nachricht eingegangen",
+      "task_completed": "Aufgabe erledigt",
+      "campaign_created": "Aktion angelegt",
+      "voucher_issued": "Gutschein ausgestellt"
+    },
+    "waitEvents": {
+      "customer_replied": "Kunde antwortet",
+      "studio_replied": "Studio antwortet",
+      "task_completed": "Aufgabe erledigt ist",
+      "quote_accepted": "Angebot angenommen ist",
+      "payment_received": "Zahlung eingeht",
+      "questionnaire_submitted": "Fragebogen abgeschickt ist",
+      "shoot_status_changed": "Shooting-Status wechselt"
+    },
+    "anchors": {
+      "inquiry_captured": "Anfrage-Eingang",
+      "quote_valid_until": "Angebotsende",
+      "installment_due": "Ratenfälligkeit",
+      "questionnaire_due": "Fragebogen-Frist",
+      "shoot_date": "Shooting-Datum",
+      "delivered": "Lieferung",
+      "gallery_expiry": "Galerie-Ablauf",
+      "recurring_date": "Wiederkehrender Termin",
+      "campaign_date": "Aktionsdatum",
+      "voucher_expiry": "Gutschein-Ablauf",
+      "wedding_date": "Hochzeitstag",
+      "birth_date": "Geburtstag"
+    },
+    "conditions": {
+      "customer_replied": {
+        "is": "Kunde hat geantwortet",
+        "not": "Kunde hat nicht geantwortet"
+      },
+      "appointment_exists": {
+        "is": "Termin vorhanden",
+        "not": "Kein Termin"
+      },
+      "appointment_past": {
+        "is": "Termin vorbei",
+        "not": "Termin nicht vorbei"
+      },
+      "quote_accepted": {
+        "is": "Angebot angenommen",
+        "not": "Angebot nicht angenommen"
+      },
+      "payment_open": {
+        "is": "Zahlung offen",
+        "not": "Zahlung nicht offen"
+      },
+      "questionnaire_open": {
+        "is": "Fragebogen offen",
+        "not": "Fragebogen nicht offen"
+      },
+      "gallery_published": {
+        "is": "Galerie veröffentlicht",
+        "not": "Galerie nicht veröffentlicht"
+      },
+      "calendar_free": {
+        "is": "Kalender frei",
+        "not": "Kalender nicht frei"
+      },
+      "care_mail_allowed": {
+        "is": "Pflege-Mails erlaubt",
+        "not": "Pflege-Mails nicht erlaubt"
+      },
+      "sales_opt_in": {
+        "is": "Werbe-Einwilligung vorhanden",
+        "not": "Keine Werbe-Einwilligung"
+      },
+      "review_marked": {
+        "is": "Bewertung vorgemerkt",
+        "not": "Bewertung nicht vorgemerkt"
+      },
+      "first_occurrence": {
+        "is": "Erstes Mal",
+        "not": "Nicht das erste Mal"
+      },
+      "contact_within_days": {
+        "is": "Kontakt in den letzten {days} Tagen",
+        "not": "Kein Kontakt in den letzten {days} Tagen"
+      },
+      "project_type": {
+        "is": "Projekttyp: {values}",
+        "not": "Projekttyp: {values}"
+      }
+    }
+  },
   "stages": {
     "title": "Projekt-Einstellungen",
     "entry": "Einstellungen",

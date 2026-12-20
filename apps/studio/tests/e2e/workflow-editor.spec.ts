@@ -1,0 +1,20 @@
+import { expect, test } from '@playwright/test'
+import { signIn } from './helpers'
+
+test('a step added on the canvas can be taken back', async ({ page }) => {
+  await signIn(page)
+
+  await page.goto('/einstellungen/automationen')
+  await page.getByRole('link', { name: 'Anfrage', exact: true }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Anfrage' })).toBeVisible()
+
+  const steps = page.getByRole('article')
+  const before = await steps.count()
+
+  await page.getByRole('button', { name: 'Schritt einfügen' }).first().click()
+  await page.getByRole('menuitem', { name: 'Notiz' }).click()
+  await expect(steps).toHaveCount(before + 1)
+
+  await page.getByRole('button', { name: 'Rückgängig' }).click()
+  await expect(steps).toHaveCount(before)
+})

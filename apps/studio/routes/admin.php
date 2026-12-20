@@ -4,6 +4,7 @@ use App\Automation\Http\Controllers\AutomationDraftController;
 use App\Automation\Http\Controllers\AutomationRuleController;
 use App\Automation\Http\Controllers\CaseWorkflowLogController;
 use App\Automation\Http\Controllers\WorkflowDraftController;
+use App\Automation\Http\Controllers\WorkflowEditorController;
 use App\Automation\Http\Controllers\WorkflowModeController;
 use App\Automation\Http\Controllers\WorkflowTemplateController;
 use App\Catalog\Http\Controllers\PackageController;
@@ -562,6 +563,10 @@ Route::middleware('audience:staff')->group(function () {
             ->name('workflows.pause');
         Route::patch('/einstellungen/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
             ->name('workflows.update');
+        Route::get('/einstellungen/workflows/{workflowDefinition}', [WorkflowEditorController::class, 'show'])
+            ->name('workflows.edit');
+        Route::put('/einstellungen/workflows/{workflowDefinition}/entwurf', [WorkflowEditorController::class, 'saveDraft'])
+            ->name('workflows.draft');
         Route::post('/einstellungen/workflows/{workflowDefinition}/duplizieren', [WorkflowTemplateController::class, 'duplicate'])
             ->name('workflows.duplicate');
         Route::post('/einstellungen/workflows/{workflowDefinition}/zuruecksetzen', [WorkflowTemplateController::class, 'reset'])

@@ -140,7 +140,7 @@ class WorkflowApiController extends Controller
 
             $draft = $this->draft($workflow);
 
-            if (($draft === null ? null : $this->revision($draft)) !== $input['expected_revision']) {
+            if ($draft?->revision() !== $input['expected_revision']) {
                 return false;
             }
 
@@ -295,7 +295,7 @@ class WorkflowApiController extends Controller
             ],
             'draft' => $draft === null ? null : [
                 'version' => $draft->version,
-                'revision' => $this->revision($draft),
+                'revision' => $draft->revision(),
                 'graph' => $draft->graph,
                 'errors' => $this->errors($draft->graph),
             ],
@@ -305,12 +305,6 @@ class WorkflowApiController extends Controller
     private function draft(WorkflowDefinition $definition): ?WorkflowVersion
     {
         return $definition->versions()->where('status', WorkflowVersionStatus::Draft)->first();
-    }
-
-    /** What expected_revision is compared against: changes with every save that changes the graph. */
-    private function revision(WorkflowVersion $draft): string
-    {
-        return substr(hash('sha256', $draft->version.json_encode($draft->graph)), 0, 16);
     }
 
     /**

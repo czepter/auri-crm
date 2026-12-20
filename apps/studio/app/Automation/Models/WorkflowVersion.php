@@ -35,6 +35,12 @@ class WorkflowVersion extends Model
         return $this->belongsTo(WorkflowDefinition::class, 'workflow_definition_id');
     }
 
+    /** What a save's expected_revision is compared against: changes with every save that changes the graph. */
+    public function revision(): string
+    {
+        return substr(hash('sha256', $this->version.json_encode($this->graph)), 0, 16);
+    }
+
     public function runs(): HasMany
     {
         return $this->hasMany(WorkflowRun::class);

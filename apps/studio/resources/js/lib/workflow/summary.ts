@@ -1,0 +1,70 @@
+import type { WorkflowNode } from './graph'
+import { kindOf } from './edit'
+import type { Condition } from './registry'
+
+export type Translate = (key: string, named?: Record<string, unknown>, plural?: number) => string
+
+const span = (t: Translate, amount: number, unit: string) => t(`workflowEditor.units.${unit}`, { n: amount }, amount)
+
+const condition = (t: Translate, c: Condition) => {
+  if (c.condition === 'project_type') return t('workflowEditor.conditions.project_type.is', { values: c.values.join(', ') })
+  const key = `workflowEditor.conditions.${c.condition}.${c.is ? 'is' : 'not'}`
+  return t(key, 'days' in c ? { days: c.days } : undefined)
+}
+
+export function blockTitle(t: Translate, node: WorkflowNode): string {
+  const kind = kindOf(node)
+  if (kind === 'trigger') return t('workflowEditor.trigger')
+  return kind.startsWith('wait_') ? t('workflowEditor.wait') : t(`workflowEditor.blocks.${kind}`)
+}
+
+export function filterCount(node: WorkflowNode): number {
+  return node.type === 'trigger' && node.params.kind !== 'schedule' ? node.params.filters.length : 0
+}
+
+const firstLine = (text: string) => text.split('\n')[0]!.trim()
+
+export function summary(t: Translate, node: WorkflowNode): string {
+  switch (node.type) {
+    case 'end':
+      return ''
+    case 'branch':
+      return node.params.rules.map((rule) => condition(t, rule)).join(t(`workflowEditor.match.${node.params.match}`))
+    case 'trigger': {
+      const p = node.params
+      if (p.kind === 'event') return t(`workflowEditor.events.${p.event}`)
+      return p.kind === 'yearly' ? t('workflowEditor.span.yearly', { anchor: t(`workflowEditor.anchors.${p.anchor}`) }) : t(`workflowEditor.span.${p.every}`)
+    }
+    case 'wait': {
+      const p = node.params
+      if (p.kind === 'duration') {
+        const text = span(t, p.amount, p.unit)
+        return p.time ? t('workflowEditor.span.at', { span: text, time: p.time }) : text
+      }
+      if (p.kind === 'relative_date') {
+        const anchor = t(`workflowEditor.anchors.${p.anchor}`)
+        return p.amount === 0 ? t('workflowEditor.span.same', { anchor }) : t(`workflowEditor.span.${p.direction}`, { span: span(t, p.amount, p.unit), anchor })
+      }
+      const event = t(`workflowEditor.waitEvents.${p.event}`)
+      return p.timeout ? t('workflowEditor.span.untilLimit', { event, span: span(t, p.timeout.amount, p.timeout.unit) }) : t('workflowEditor.span.until', { event })
+    }
+    case 'action': {
+      const p = node.params
+      switch (p.kind) {
+        case 'message':
+          return p.channel === 'mail' ? (p.subject ?? '') : firstLine(p.body)
+        case 'task':
+          return p.title
+        case 'set_status':
+          return p.stage
+        case 'note':
+        case 'notify_team':
+          return firstLine(p.text)
+        case 'manual_send':
+          return firstLine(p.body)
+        default:
+          return ''
+      }
+    }
+  }
+}
