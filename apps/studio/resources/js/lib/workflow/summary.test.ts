@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { insertAfter, nodeById } from './edit'
 import type { WorkflowGraph, WorkflowNode } from './graph'
-import { branchAnswer, stepPath, summary } from './summary'
+import { branchAnswer, resultText, stepPath, summary } from './summary'
 
 const t = (key: string) => key
 const branch = { id: 'datum', type: 'branch', params: { match: 'all', rules: [{ condition: 'wish_date_known', is: true }] }, then: 'kalender', else: 'termin_klaeren' } as WorkflowNode
@@ -36,4 +36,16 @@ it('names the branches above a step', () => {
   expect(nodeById(graph, id)?.type).toBe('action')
   expect(stepPath(t, graph, id)).toEqual(['workflowEditor.else', 'workflowEditor.blocks.message_mail'])
   expect(stepPath(t, graph, 'start')).toHaveLength(1)
+})
+
+describe('resultText', () => {
+  const action = (kind: string) => ({ id: 'a', type: 'action', params: { kind } }) as WorkflowNode
+
+  it('names what a non-message action would do', () => {
+    expect(resultText(t, action('task'), 'draft')).toBe('workflowEditor.run.resultKind.task')
+    expect(resultText(t, action('note'), 'sent')).toBe('workflowEditor.run.resultKind.note')
+    expect(resultText(t, action('message'), 'draft')).toBe('workflowEditor.run.result.draft')
+    expect(resultText(t, action('task'), 'skipped')).toBe('workflowEditor.run.result.skipped')
+    expect(resultText(t, undefined, 'sent')).toBe('workflowEditor.run.result.sent')
+  })
 })

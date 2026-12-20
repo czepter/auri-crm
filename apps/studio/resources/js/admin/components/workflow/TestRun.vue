@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { usePage } from '@inertiajs/vue3'
+import { Link, usePage } from '@inertiajs/vue3'
 import { X } from 'lucide-vue-next'
 import type { WorkflowGraph } from '@/lib/workflow/graph'
 import { nodeById } from '@/lib/workflow/edit'
-import { blockTitle, branchAnswer, summary } from '@/lib/workflow/summary'
+import { blockTitle, branchAnswer, resultText, summary } from '@/lib/workflow/summary'
 import { Button } from '@/ui/button'
 import { studioTime } from '@/admin/lib/dates'
 import FieldSelect from './FieldSelect.vue'
@@ -31,6 +31,8 @@ const reason = (step: TestRunResult['steps'][number]) => {
   const what = step.facts?.length ? step.facts.join(', ') : step.anchor ? t(`workflowEditor.anchors.${step.anchor}`) : ''
   return step.reason && what ? `${step.reason}: ${what}` : step.reason ?? ''
 }
+const missing = computed(() => props.result.missing.filter((key) => key !== 'campaign_date'))
+const noCampaign = computed(() => props.result.missing.includes('campaign_date'))
 
 const rows = computed(() =>
   props.result.steps.map((step, index) => {
@@ -42,7 +44,7 @@ const rows = computed(() =>
       text: node ? summary(t, node, props.graph) : '',
       outcome: step.result === 'checked'
         ? (step.calendar ?? '')
-        : [answer, step.result ? t(`workflowEditor.run.result.${step.result}`) : '', reason(step)].filter(Boolean).join(' · '),
+        : [answer, step.result ? resultText(t, node, step.result) : '', reason(step)].filter(Boolean).join(' · '),
     }
   }),
 )
@@ -60,7 +62,8 @@ const rows = computed(() =>
       :label="$t('workflowEditor.run.case')"
       @update:model-value="(id) => $emit('case', id)"
     />
-    <p v-if="result.missing.length" class="m-0 text-small">{{ $t('workflowEditor.run.missing', { anchors: anchors(result.missing) }) }}</p>
+    <p v-if="missing.length" class="m-0 text-small">{{ $t('workflowEditor.run.missing', { anchors: anchors(missing) }) }}</p>
+    <p v-if="noCampaign" class="m-0 text-small">{{ $t('workflowEditor.run.noCampaign') }} <Link href="/aktionen" class="underline">{{ $t('workflowEditor.run.campaigns') }}</Link></p>
     <p v-if="result.unsupported.length" class="m-0 text-small">{{ $t('workflowEditor.run.unsupported', { anchors: anchors(result.unsupported) }) }}</p>
     <ol class="m-0 flex list-none flex-col gap-4 p-0">
       <li v-for="row in rows" :key="row.nodeId" class="flex flex-col">

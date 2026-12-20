@@ -197,7 +197,7 @@ class WorkflowEditorController extends Controller
             ->pluck('params.anchor')
             ->map(fn (string $anchor) => $anchor === 'recurring_date' ? $occursOn ?? $anchor : $anchor)
             ->unique();
-        $known = [...WorkflowAnchors::FROM_CASE, ...($occursOn === null ? [] : [$occursOn])];
+        $known = [...WorkflowAnchors::FROM_CASE, 'campaign_date', ...($occursOn === null ? [] : [$occursOn])];
         $params = collect($input['graph']['nodes'])->pluck('params', 'id');
 
         return response()->json([

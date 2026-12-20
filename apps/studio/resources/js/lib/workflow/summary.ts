@@ -18,6 +18,16 @@ export function blockTitle(t: Translate, node: WorkflowNode): string {
   return kind.startsWith('wait_') ? t('workflowEditor.wait') : t(`workflowEditor.blocks.${kind}`)
 }
 
+const NOT_A_MESSAGE = ['task', 'manual_send', 'note', 'notify_team', 'set_status']
+
+/** The dry run logs every action as sent or draft; only a message or questionnaire is one. */
+export function resultText(t: Translate, node: WorkflowNode | undefined, result: string): string {
+  const kind = node?.type === 'action' ? node.params.kind : null
+  return kind && NOT_A_MESSAGE.includes(kind) && (result === 'sent' || result === 'draft')
+    ? t(`workflowEditor.run.resultKind.${kind}`)
+    : t(`workflowEditor.run.result.${result}`)
+}
+
 export function filterCount(node: WorkflowNode): number {
   return node.type === 'trigger' && node.params.kind !== 'schedule' ? node.params.filters.length : 0
 }

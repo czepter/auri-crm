@@ -2993,6 +2993,8 @@
       "case": "Testfall",
       "missing": "Fehlt im Fall: {anchors}",
       "unsupported": "Noch nicht erfasst: {anchors}",
+      "noCampaign": "Keine Aktion angelegt",
+      "campaigns": "Aktionen",
       "until": "Wartet bis {date}",
       "failed": "Testlauf nicht möglich",
       "yes": "Ja",
@@ -3004,6 +3006,13 @@
         "stopped": "Gestoppt",
         "failed": "Fehlgeschlagen",
         "rescheduled": "Neu terminiert"
+      },
+      "resultKind": {
+        "task": "Würde Aufgabe anlegen",
+        "manual_send": "Würde Aufgabe zum Senden anlegen",
+        "note": "Würde Notiz anlegen",
+        "notify_team": "Würde Team benachrichtigen",
+        "set_status": "Würde Status setzen"
       }
     },
     "fieldMissing": "{label} fehlt",
