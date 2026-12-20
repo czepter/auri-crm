@@ -1,13 +1,19 @@
 <?php
 
+use App\Automation\Enums\WorkflowMode;
+use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Models\WorkflowRun;
+use App\Automation\Models\WorkflowVersion;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
@@ -126,4 +132,155 @@ it('hides the preview from everyone but the owner', function (StaffRole $role) {
     $this->actingAs(staffMember($role), 'staff')
         ->postJson("/einstellungen/workflows/{$workflow->public_id}/vorschau", ['body' => 'Hallo'])
         ->assertNotFound();
+})->with([StaffRole::Manager, StaffRole::Contributor]);
+
+function editorDraft(WorkflowDefinition $workflow, ?array $graph = null): WorkflowVersion
+{
+    return $workflow->versions()->create([
+        'version' => (int) $workflow->versions()->max('version') + 1,
+        'status' => WorkflowVersionStatus::Draft,
+        'graph' => $graph ?? editorGraph('Neu'),
+    ]);
+}
+
+function editorRun(WorkflowDefinition $workflow, WorkflowVersion $version, WorkflowRunStatus $status, string $key): void
+{
+    WorkflowRun::create([
+        'workflow_definition_id' => $workflow->id,
+        'workflow_version_id' => $version->id,
+        'case_id' => ClientCase::factory()->create()->id,
+        'status' => $status,
+        'current_node_id' => 'start',
+        'dedupe_key' => $key,
+    ]);
+}
+
+it('lists every version with the runs still open on it', function () {
+    $workflow = publishedWorkflow();
+    $first = $workflow->published;
+    editorRun($workflow, $first, WorkflowRunStatus::Waiting, 'a');
+    editorRun($workflow, $first, WorkflowRunStatus::Running, 'b');
+    editorRun($workflow, $first, WorkflowRunStatus::Done, 'c');
+    editorDraft($workflow);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/einstellungen/workflows/{$workflow->public_id}")
+        ->assertInertia(fn ($page) => $page
+            ->where('versions.0', ['version' => 2, 'status' => 'draft', 'publishedAt' => null, 'runningCount' => 0])
+            ->where('versions.1.version', 1)
+            ->where('versions.1.status', 'published')
+            ->where('versions.1.runningCount', 2)
+            ->where('autoSend', false));
+});
+
+it('publishes the draft, archives the previous version and sets the mode', function () {
+    $workflow = publishedWorkflow();
+    $first = $workflow->published;
+    editorRun($workflow, $first, WorkflowRunStatus::Waiting, 'a');
+    $draft = editorDraft($workflow);
+    $owner = staffMember(StaffRole::Admin);
+
+    $this->actingAs($owner, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])
+        ->assertRedirect()->assertSessionHasNoErrors();
+
+    expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Published)
+        ->and($first->refresh()->status)->toBe(WorkflowVersionStatus::Archived)
+        ->and($workflow->refresh()->mode)->toBe(WorkflowMode::Draft)
+        ->and(AuditLog::where('event', 'workflow.published')->where('subject', $workflow->public_id)->count())->toBe(1);
+});
+
+it('refuses to publish an invalid graph and changes nothing', function () {
+    $workflow = publishedWorkflow();
+    $graph = editorGraph('Kreis');
+    $graph['nodes'][1]['next'] = 'start';
+    $draft = editorDraft($workflow, $graph);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])
+        ->assertSessionHasErrors('graph');
+
+    expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Draft)
+        ->and($workflow->published->version)->toBe(1)
+        ->and($workflow->refresh()->mode)->toBe(WorkflowMode::Off);
+});
+
+it('publishes as automatic only while automatic sending is allowed', function () {
+    $workflow = publishedWorkflow();
+    $draft = editorDraft($workflow);
+    $owner = staffMember(StaffRole::Admin);
+    config(['automation.workflow_auto_send' => false]);
+
+    $this->actingAs($owner, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic'])
+        ->assertSessionHasErrors('mode');
+
+    expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Draft)
+        ->and($workflow->refresh()->mode)->toBe(WorkflowMode::Off);
+
+    config(['automation.workflow_auto_send' => true]);
+
+    $this->actingAs($owner, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic'])
+        ->assertSessionHasNoErrors();
+
+    expect($workflow->refresh()->mode)->toBe(WorkflowMode::Automatic);
+});
+
+it('discards the draft and nothing else', function () {
+    $workflow = publishedWorkflow();
+    $draft = editorDraft($workflow);
+    $owner = staffMember(StaffRole::Admin);
+
+    $this->actingAs($owner, 'staff')->delete("/einstellungen/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
+
+    expect($draft->fresh())->toBeNull()
+        ->and($workflow->versions()->count())->toBe(1)
+        ->and($workflow->published)->not->toBeNull();
+
+    $this->actingAs($owner, 'staff')->delete("/einstellungen/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
+
+    expect($workflow->versions()->count())->toBe(1);
+});
+
+it('plays the editor graph through on the latest case without sending', function () {
+    Mail::fake();
+    Notification::fake();
+    $workflow = publishedWorkflow();
+    $case = ClientCase::factory()->create(['name' => 'Hochzeit Meier']);
+    $case->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => editorGraph('Probe')])
+        ->assertOk()
+        ->assertJsonPath('case.label', 'Hochzeit Meier')
+        ->assertJsonPath('steps.0.nodeId', 'start')
+        ->assertJsonPath('steps.1.nodeId', 'note')
+        ->assertJsonPath('steps.2.nodeId', 'end');
+
+    Mail::assertNothingSent();
+    Mail::assertNothingQueued();
+    Notification::assertNothingSent();
+    expect($workflow->versions()->count())->toBe(1)
+        ->and($workflow->runs()->count())->toBe(0);
+});
+
+it('refuses a test run of an invalid graph', function () {
+    $workflow = publishedWorkflow();
+    ClientCase::factory()->create();
+    $graph = editorGraph('Kreis');
+    $graph['nodes'][1]['next'] = 'start';
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph])
+        ->assertUnprocessable()
+        ->assertJsonFragment(['code' => 'cycle']);
+});
+
+it('hides publishing, discarding and the test run from everyone but the owner', function (StaffRole $role) {
+    $workflow = publishedWorkflow();
+    $draft = editorDraft($workflow);
+    ClientCase::factory()->create();
+    $staff = staffMember($role);
+
+    $this->actingAs($staff, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])->assertNotFound();
+    $this->actingAs($staff, 'staff')->delete("/einstellungen/workflows/{$workflow->public_id}/entwurf")->assertNotFound();
+    $this->actingAs($staff, 'staff')->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => editorGraph('x')])->assertNotFound();
+
+    expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Draft);
 })->with([StaffRole::Manager, StaffRole::Contributor]);

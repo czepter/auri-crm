@@ -43,13 +43,15 @@ const matches = (['all', 'any'] as const).map((value) => ({ value, label: t(`wor
       <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="editor.closePanel()"><X /></Button>
     </div>
 
-    <TriggerForm v-if="node.type === 'trigger'" :node="node" @update="update" />
-    <ActionForm v-else-if="node.type === 'action'" :node="node" @update="update" />
-    <WaitForm v-else-if="node.type === 'wait'" :node="node" @update="update" />
-    <div v-else-if="node.type === 'branch'" class="flex flex-col gap-4">
-      <FieldSelect v-if="node.params.rules.length > 1" :model-value="node.params.match" :options="matches" :aria-label="$t('workflowEditor.conditionForm.match')" @update:model-value="(match) => update({ ...node.params, match } as BranchParams)" />
-      <ConditionRows :model-value="node.params.rules" :min="1" :add-label="$t('workflowEditor.conditionForm.add')" :project-types="editor.projectTypes" @update:model-value="(rules: Condition[]) => update({ ...node.params, rules } as BranchParams)" />
-    </div>
+    <fieldset :disabled="editor.locked.value" class="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+      <TriggerForm v-if="node.type === 'trigger'" :node="node" @update="update" />
+      <ActionForm v-else-if="node.type === 'action'" :node="node" @update="update" />
+      <WaitForm v-else-if="node.type === 'wait'" :node="node" @update="update" />
+      <div v-else-if="node.type === 'branch'" class="flex flex-col gap-4">
+        <FieldSelect v-if="node.params.rules.length > 1" :model-value="node.params.match" :options="matches" :aria-label="$t('workflowEditor.conditionForm.match')" @update:model-value="(match) => update({ ...node.params, match } as BranchParams)" />
+        <ConditionRows :model-value="node.params.rules" :min="1" :add-label="$t('workflowEditor.conditionForm.add')" :project-types="editor.projectTypes" @update:model-value="(rules: Condition[]) => update({ ...node.params, rules } as BranchParams)" />
+      </div>
+    </fieldset>
 
     <ul v-if="loose.length" class="m-0 list-none p-0">
       <li v-for="error in loose" :key="error.code + (error.field ?? '')" class="text-small text-destructive">{{ error.message }}</li>

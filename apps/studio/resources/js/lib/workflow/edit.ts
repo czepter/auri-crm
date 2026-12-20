@@ -72,6 +72,12 @@ export function walk(graph: WorkflowGraph): WorkflowNode[] {
   return out
 }
 
+/** The first node in walk order that has an error; errors on nodes off the tree come last. */
+export function firstErrorNodeId(graph: WorkflowGraph, errors: readonly { nodeId: string | null }[]): string | null {
+  const ids = new Set(errors.map((e) => e.nodeId))
+  return walk(graph).find((node) => ids.has(node.id))?.id ?? errors.find((e) => e.nodeId !== null)?.nodeId ?? null
+}
+
 export function parentOf(graph: WorkflowGraph, id: string): { node: WorkflowNode; edge: EdgeName } | null {
   for (const node of graph.nodes) {
     for (const edge of edgesOf(node)) {

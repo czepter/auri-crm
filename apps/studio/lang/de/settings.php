@@ -54,6 +54,8 @@ return [
     'workflows_paused' => 'Alle Workflows pausiert.',
     'workflows_resumed' => 'Workflows laufen wieder.',
     'workflow_stale' => 'Der Entwurf wurde inzwischen geändert.',
+    'workflow_auto_locked' => 'Automatisch ist nicht freigeschaltet.',
+    'workflow_invalid' => 'Der Workflow hat Fehler.',
     'merge_groups' => [
         'project' => 'Projekt',
         'inquiry' => 'Anfrage',

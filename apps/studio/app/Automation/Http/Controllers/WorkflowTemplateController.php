@@ -8,15 +8,16 @@ use App\Automation\Models\WorkflowDefinition;
 use App\Enums\StaffRole;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 
 class WorkflowTemplateController extends Controller
 {
-    public function duplicate(WorkflowDefinition $workflowDefinition, DuplicateWorkflow $duplicate): RedirectResponse
+    public function duplicate(Request $request, WorkflowDefinition $workflowDefinition, DuplicateWorkflow $duplicate): RedirectResponse
     {
         $this->authorizeOwner();
-        $duplicate($workflowDefinition);
+        $copy = $duplicate($workflowDefinition);
 
-        return back();
+        return $request->boolean('to_editor') ? to_route('workflows.edit', $copy) : back();
     }
 
     public function reset(WorkflowDefinition $workflowDefinition, ResetWorkflowToTemplate $reset): RedirectResponse

@@ -23,7 +23,7 @@ const pick = (kind: BlockKind) => {
 <template>
   <div class="flex h-12 flex-col items-center">
     <span class="w-px flex-1 bg-line-hover" aria-hidden="true" />
-    <DropdownMenu v-model:open="open">
+    <DropdownMenu v-if="!editor.locked.value" v-model:open="open">
       <DropdownMenuTrigger as-child>
         <Button variant="outline" size="icon" type="button" :aria-label="$t('workflowEditor.insert')" class="group size-6 shrink-0">
           <Plus class="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 group-data-[state=open]:opacity-100" />

@@ -2,10 +2,16 @@
 
 namespace App\Automation\Http\Controllers;
 
+use App\Automation\Actions\ChangeWorkflowMode;
+use App\Automation\Actions\PublishWorkflowVersion;
 use App\Automation\Actions\SaveWorkflowDraft;
+use App\Automation\Actions\SimulateWorkflow;
+use App\Automation\Enums\WorkflowMode;
+use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowVersion;
+use App\Automation\Support\WorkflowGraphCheck;
 use App\Automation\Support\WorkflowPlaceholders;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
@@ -23,10 +29,11 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** AURIC-169: the owner's canvas for a workflow's draft. Publishing comes later. */
+/** AURIC-169: the owner's canvas for a workflow's draft; AURIC-171 publishes it from there. */
 class WorkflowEditorController extends Controller
 {
     public function show(WorkflowDefinition $workflowDefinition, CrmVocabulary $vocabulary): Response
@@ -42,11 +49,24 @@ class WorkflowEditorController extends Controller
                 'id' => $workflowDefinition->public_id,
                 'name' => $workflowDefinition->name,
                 'mode' => $workflowDefinition->mode->value,
+                'resettable' => $workflowDefinition->source_template_key !== null,
                 'publishedVersion' => $published?->version,
                 'draftVersion' => $draft?->version,
                 'revision' => $draft?->revision(),
                 'graph' => ($draft ?? $published)?->graph,
             ],
+            'versions' => $workflowDefinition->versions()
+                ->withCount(['runs as running_count' => fn ($query) => $query->whereIn('status', [WorkflowRunStatus::Running, WorkflowRunStatus::Waiting])])
+                ->orderByDesc('version')
+                ->get()
+                ->map(fn (WorkflowVersion $version) => [
+                    'version' => $version->version,
+                    'status' => $version->status->value,
+                    'publishedAt' => $version->published_at?->toIso8601String(),
+                    'runningCount' => (int) $version->running_count,
+                ])
+                ->all(),
+            'autoSend' => (bool) config('automation.workflow_auto_send'),
             'studio' => [
                 'channels' => $this->channels(),
                 'projectTypes' => ProjectType::query()->active()->orderBy('sort_order')->pluck('key')->all(),
@@ -88,6 +108,87 @@ class WorkflowEditorController extends Controller
         AuditLogger::record(event: 'workflow.draft_saved', actor: auth('staff')->user(), subject: $workflowDefinition->public_id);
 
         return back();
+    }
+
+    public function publish(Request $request, WorkflowDefinition $workflowDefinition, PublishWorkflowVersion $publish, ChangeWorkflowMode $change): RedirectResponse
+    {
+        $this->authorizeOwner();
+
+        $mode = WorkflowMode::from($request->validate([
+            'mode' => ['required', Rule::in([WorkflowMode::Draft->value, WorkflowMode::Automatic->value])],
+        ])['mode']);
+
+        if ($mode === WorkflowMode::Automatic && ! config('automation.workflow_auto_send')) {
+            return back()->withErrors(['mode' => __('settings.workflow_auto_locked')]);
+        }
+
+        $actor = auth('staff')->user();
+
+        $version = DB::transaction(function () use ($workflowDefinition, $publish, $change, $mode, $actor) {
+            $version = $publish($workflowDefinition);
+            $change($workflowDefinition, $mode, $actor);
+
+            return $version;
+        });
+
+        AuditLogger::record(event: 'workflow.published', actor: $actor, context: ['version' => $version->version, 'mode' => $mode->value], subject: $workflowDefinition->public_id);
+
+        return back();
+    }
+
+    /** Only the open draft goes; published and archived versions stay. */
+    public function discardDraft(WorkflowDefinition $workflowDefinition): RedirectResponse
+    {
+        $this->authorizeOwner();
+
+        $draft = $this->draft($workflowDefinition);
+
+        if ($draft !== null) {
+            $draft->delete();
+
+            AuditLogger::record(event: 'workflow.draft_discarded', actor: auth('staff')->user(), context: ['version' => $draft->version], subject: $workflowDefinition->public_id);
+        }
+
+        return back();
+    }
+
+    /** A dry run of the editor's graph on a real case. Nothing is sent. */
+    public function testRun(Request $request, WorkflowDefinition $workflowDefinition, SimulateWorkflow $simulate, WorkflowGraphCheck $check): JsonResponse
+    {
+        $this->authorizeOwner();
+
+        $input = $request->validate([
+            'graph' => ['required', 'array'],
+            'case' => ['nullable', 'string'],
+        ]);
+
+        $case = isset($input['case'])
+            ? ClientCase::query()->where('public_id', $input['case'])->firstOrFail()
+            : $this->sampleCase();
+
+        abort_if($case === null, 422);
+
+        $errors = $check->errors($input['graph']);
+
+        if ($errors !== []) {
+            return response()->json([
+                'message' => __('settings.workflow_invalid'),
+                'errors' => array_map(fn (array $error) => ['nodeId' => $error['node_id'], 'code' => $error['code'], 'message' => $error['message']], $errors),
+            ], 422);
+        }
+
+        $result = $simulate($input['graph'], $case, [], WorkflowMode::Draft);
+
+        return response()->json([
+            'case' => ['id' => $case->public_id, 'label' => $case->name],
+            'steps' => array_map(fn ($step) => [
+                'nodeId' => $step->nodeId,
+                'at' => $step->at->toIso8601String(),
+                'result' => $step->result?->value,
+                'reason' => $step->reason?->label(),
+                'until' => $step->until?->toIso8601String(),
+            ], $result->steps),
+        ]);
     }
 
     /** The text of one message block filled from a real case. Nothing is sent. */

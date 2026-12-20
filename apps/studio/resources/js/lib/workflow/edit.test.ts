@@ -6,6 +6,7 @@ import {
   canUndo,
   createHistory,
   edit,
+  firstErrorNodeId,
   insertAfter,
   kindOf,
   newNode,
@@ -256,5 +257,19 @@ describe('edit', () => {
     expect(h.past).toEqual([0, 2, 5])
     expect(undo(h).present).toBe(5)
     expect(edit(undo(h), 7, 'a').past).toEqual([0, 2, 5])
+  })
+})
+
+describe('firstErrorNodeId', () => {
+  it('picks the error that comes first on the canvas, not in the list', () => {
+    const graph = buchung()
+    const order = walk(graph).map((n) => n.id)
+    const errors = [{ nodeId: order[3]! }, { nodeId: null }, { nodeId: order[1]! }]
+    expect(firstErrorNodeId(graph, errors)).toBe(order[1])
+  })
+
+  it('has nothing to jump to without a node error', () => {
+    expect(firstErrorNodeId(buchung(), [{ nodeId: null }])).toBeNull()
+    expect(firstErrorNodeId(buchung(), [])).toBeNull()
   })
 })

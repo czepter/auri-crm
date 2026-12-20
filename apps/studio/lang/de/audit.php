@@ -193,6 +193,7 @@ return [
     'task_template.updated' => 'Aufgabenvorlage geändert',
     'workflow.created' => 'Workflow angelegt',
     'workflow.draft_saved' => 'Workflow-Entwurf gespeichert',
+    'workflow.draft_discarded' => 'Workflow-Entwurf verworfen',
     'workflow.mode_changed' => 'Workflow-Modus geändert',
     'workflow.published' => 'Workflow veröffentlicht',
 

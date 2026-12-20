@@ -11,6 +11,9 @@ test('a step added on the canvas can be taken back', async ({ page }) => {
   const steps = page.getByRole('article')
   const before = await steps.count()
 
+  await expect(page.getByRole('button', { name: 'Schritt einfügen' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+
   await page.getByRole('button', { name: 'Schritt einfügen' }).first().click()
   await page.getByRole('menuitem', { name: 'Notiz' }).click()
   await expect(steps).toHaveCount(before + 1)

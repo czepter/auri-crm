@@ -21,6 +21,7 @@ const title = computed(() => blockTitle(t, props.node))
 const text = computed(() => summary(t, props.node))
 const filters = computed(() => filterCount(props.node))
 const errors = computed(() => editor.errorsOf(props.node.id))
+const visited = computed(() => editor.visited.value.has(props.node.id))
 const selected = computed(() => editor.selectedId.value === props.node.id)
 const step = computed(() => editor.order.value.get(props.node.id) ?? 0)
 const isTrigger = computed(() => props.node.type === 'trigger')
@@ -53,7 +54,8 @@ const onReplace = (kind: BlockKind) => {
     :aria-label="$t('workflowEditor.step', { n: step, total: editor.order.value.size, title })"
     :aria-current="selected || undefined"
     :class="[
-      'rounded-[var(--r)] bg-background p-4 outline-2 outline-offset-0',
+      'rounded-[var(--r)] p-4 outline-2 outline-offset-0',
+      visited ? 'bg-ok-bg' : 'bg-background',
       editor.editable.value ? 'w-[340px] cursor-pointer' : 'w-full',
       errors.length ? 'outline outline-destructive' : selected ? 'outline outline-action' : 'outline-none',
     ]"
@@ -64,7 +66,7 @@ const onReplace = (kind: BlockKind) => {
       <component :is="BLOCK_ICONS[kindOf(node)]" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <h3 class="m-0 min-w-0 flex-1 truncate text-body font-semibold">{{ title }}</h3>
       <span v-if="errors.length" class="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-destructive text-small font-semibold text-destructive-foreground" aria-hidden="true">!</span>
-      <DropdownMenu v-if="editor.editable.value" :open="menuOpen" @update:open="onMenu">
+      <DropdownMenu v-if="editor.editable.value && !editor.locked.value" :open="menuOpen" @update:open="onMenu">
         <DropdownMenuTrigger as-child>
           <Button variant="ghost" size="icon" type="button" :aria-label="$t('workflowEditor.cardMenu', { title })" @click.stop>
             <EllipsisVertical />
