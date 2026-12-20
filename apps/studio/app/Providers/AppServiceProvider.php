@@ -80,6 +80,7 @@ use Aws\S3\S3Client;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Http\Request;
@@ -251,6 +252,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Registered by hand: auto-discovery only scans app/Listeners, and the
         // CRM keeps its listeners beside the events they answer to.
+        // The settings row sits in Redis for an hour; one cached before a migration lacks its new columns.
+        Event::listen(MigrationsEnded::class, fn () => StudioSettings::forgetCurrent());
         Event::listen(CaseBooked::class, ApplyTemplatesOnBooking::class);
         Event::listen(CaseBooked::class, RevealCaseOnBooking::class);
         Event::listen(CaseBooked::class, CreatePaymentPlanOnBooking::class);

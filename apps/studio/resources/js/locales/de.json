@@ -193,7 +193,7 @@
     "sendPortalAccess": "Zugang senden",
     "revokePortalAccessConfirm": "Portal-Zugang für {name} widerrufen? Beendet laufende Sitzungen und den Zugriff auf alle Projekte.",
     "consents": "Einwilligungen",
-    "consentRecord": "Eintragen",
+    "consentRecord": "Nicht erfasst",
     "consentStatus": {
       "granted": "Einwilligung",
       "objected": "Widerspruch"
@@ -1336,6 +1336,8 @@
       "opt_in": "Nur mit Einwilligung"
     },
     "careMailNotice": "Widerspruchshinweis",
+    "careMailBasisLabel": "Grundlage",
+    "calendarCheck": "Kalenderprüfung",
     "shortNoticeDays": "Kurzfristig unter (Tage)",
     "workflowActions": "Aktionen für {name}",
     "duplicate": "Duplizieren",

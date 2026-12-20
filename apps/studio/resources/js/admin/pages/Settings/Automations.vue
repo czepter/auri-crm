@@ -46,7 +46,7 @@ const modeLabel = (rule: App.Automation.Data.AutomationRuleData) => {
 }
 const create = () => router.post('/einstellungen/automationen')
 const pause = (paused: boolean) => router.patch('/einstellungen/workflows/pause', { paused }, { preserveScroll: true })
-const careMails = useForm({ basis: props.careMails.basis, notice: props.careMails.notice ?? '' })
+const careMails = useForm({ basis: props.careMails.basis, notice: props.careMails.notice ?? props.careMails.defaultNotice })
 const saveCareMails = () => careMails.patch('/einstellungen/workflows/pflege-mails', { preserveScroll: true })
 const shortNotice = useForm({ days: props.shortNoticeDays })
 const saveShortNotice = () => shortNotice.patch('/einstellungen/workflows/kurzfristig', { preserveScroll: true })
@@ -108,6 +108,7 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
         </section>
 
         <section v-if="canManageWorkflows" class="mb-8">
+          <h2 class="m-0 mb-2 text-small font-semibold text-foreground">{{ $t('automations.calendarCheck') }}</h2>
           <form class="flex items-end gap-4 surface-card p-4" @submit.prevent="saveShortNotice">
             <div class="flex flex-col gap-2">
               <label class="text-small font-semibold" for="short-notice-days">{{ $t('automations.shortNoticeDays') }}</label>
@@ -120,15 +121,18 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
         <section v-if="canManageWorkflows" class="mb-8">
           <h2 class="m-0 mb-2 text-small font-semibold text-foreground">{{ $t('automations.careMails') }}</h2>
           <form class="flex flex-col gap-4 surface-card p-4" @submit.prevent="saveCareMails">
-            <Select v-model="careMails.basis">
-              <SelectTrigger class="w-full" :aria-label="$t('automations.careMails')"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="basis in ['opt_out', 'opt_in']" :key="basis" :value="basis">{{ $t(`automations.careMailBasis.${basis}`) }}</SelectItem>
-              </SelectContent>
-            </Select>
+            <div class="flex flex-col gap-2">
+              <label class="text-small font-semibold" for="care-mail-basis">{{ $t('automations.careMailBasisLabel') }}</label>
+              <Select v-model="careMails.basis">
+                <SelectTrigger id="care-mail-basis" class="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="basis in ['opt_out', 'opt_in']" :key="basis" :value="basis">{{ $t(`automations.careMailBasis.${basis}`) }}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <div class="flex flex-col gap-2">
               <label class="text-small font-semibold" for="care-mail-notice">{{ $t('automations.careMailNotice') }}</label>
-              <Textarea id="care-mail-notice" v-model="careMails.notice" rows="4" :placeholder="props.careMails.defaultNotice" />
+              <Textarea id="care-mail-notice" v-model="careMails.notice" rows="4" />
             </div>
             <Button class="self-start" variant="secondary" type="submit" :disabled="careMails.processing || !careMails.isDirty">{{ $t('common.save') }}</Button>
           </form>

@@ -23,6 +23,7 @@ use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
+use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -179,6 +180,22 @@ it('lets the owner choose the basis and word the notice', function () {
     $this->actingAs(staffMember(StaffRole::Manager), 'staff')
         ->patch('/einstellungen/workflows/pflege-mails', ['basis' => 'opt_in'])
         ->assertNotFound();
+});
+
+it('keeps the unchanged standard notice unset so it follows the register', function () {
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch('/einstellungen/workflows/pflege-mails', ['basis' => 'opt_in', 'notice' => StudioSettings::current()->careMailNotice()]);
+
+    expect(StudioSettings::current()->care_mail_notice)->toBeNull();
+});
+
+it('drops the cached settings row once migrations ran', function () {
+    StudioSettings::current();
+    StudioSettings::query()->update(['short_notice_days' => 30]);
+
+    event(new MigrationsEnded('up'));
+
+    expect(StudioSettings::current()->short_notice_days)->toBe(30);
 });
 
 it('records a consent the studio enters on the contact', function () {
