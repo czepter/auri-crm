@@ -19,7 +19,7 @@ const { t } = useI18n()
 const editor = inject(editorKey)!
 
 const title = computed(() => blockTitle(t, props.node))
-const text = computed(() => summary(t, props.node))
+const text = computed(() => summary(t, props.node, editor.graph.value))
 const filters = computed(() => filterCount(props.node))
 const errors = computed(() => editor.errorsOf(props.node.id))
 const visited = computed(() => editor.visited.value.has(props.node.id))

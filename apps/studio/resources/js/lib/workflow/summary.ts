@@ -1,4 +1,4 @@
-import type { WorkflowNode } from './graph'
+import type { WorkflowGraph, WorkflowNode } from './graph'
 import { kindOf } from './edit'
 import type { Condition } from './registry'
 
@@ -24,7 +24,13 @@ export function filterCount(node: WorkflowNode): number {
 
 const firstLine = (text: string) => text.split('\n')[0]!.trim()
 
-export function summary(t: Translate, node: WorkflowNode): string {
+// A recurring date is the occurrence of the yearly trigger's date: the card names that date.
+const occursOn = (graph: WorkflowGraph | undefined) => {
+  const trigger = graph?.nodes.find((n) => n.type === 'trigger')
+  return trigger?.type === 'trigger' && trigger.params.kind === 'yearly' ? trigger.params.anchor : undefined
+}
+
+export function summary(t: Translate, node: WorkflowNode, graph?: WorkflowGraph): string {
   switch (node.type) {
     case 'end':
       return ''
@@ -44,8 +50,10 @@ export function summary(t: Translate, node: WorkflowNode): string {
         return p.time ? t('workflowEditor.span.at', { span: text, time: p.time }) : text
       }
       if (p.kind === 'relative_date') {
-        const anchor = t(`workflowEditor.anchors.${p.anchor}`)
-        return p.amount === 0 ? t('workflowEditor.span.same', { anchor }) : t(`workflowEditor.span.${p.direction}`, { span: span(t, p.amount, p.unit), anchor })
+        const key = p.anchor === 'recurring_date' ? (occursOn(graph) ?? p.anchor) : p.anchor
+        return p.amount === 0
+          ? t('workflowEditor.span.same', { anchor: t(`workflowEditor.anchors.${key}`) })
+          : t(`workflowEditor.span.${p.direction}`, { span: span(t, p.amount, p.unit), anchor: t(`workflowEditor.anchorsDative.${key}`) })
       }
       const event = t(`workflowEditor.waitEvents.${p.event}`)
       return p.timeout ? t('workflowEditor.span.untilLimit', { event, span: span(t, p.timeout.amount, p.timeout.unit) }) : t('workflowEditor.span.until', { event })

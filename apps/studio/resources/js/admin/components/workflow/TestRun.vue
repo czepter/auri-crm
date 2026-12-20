@@ -34,7 +34,7 @@ const rows = computed(() =>
     return {
       ...step,
       title: node ? blockTitle(t, node) : step.nodeId,
-      text: node ? summary(t, node) : '',
+      text: node ? summary(t, node, props.graph) : '',
       outcome: step.result === 'checked'
         ? (step.calendar ?? '')
         : [answer, step.result ? t(`workflowEditor.run.result.${step.result}`) : '', step.reason ?? ''].filter(Boolean).join(' · '),
