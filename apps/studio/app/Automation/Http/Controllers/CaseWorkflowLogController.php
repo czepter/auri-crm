@@ -14,6 +14,7 @@ use App\Crm\Screens\CaseHeaderData;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Support\LiveUpdate;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -36,6 +37,7 @@ class CaseWorkflowLogController extends Controller
             ->where('case_id', $case->id)
             ->where('status', 'open')
             ->pluck('public_id', 'effect_key');
+        $subjects = WorkflowDraft::query()->where('case_id', $case->id)->whereNotNull('subject')->pluck('subject', 'effect_key');
 
         return Inertia::render('Projects/Workflows', [
             'header' => LiveUpdate::live(CaseHeaderData::fromCase($case->load(['contacts', 'shoots', 'primaryShoot']), $position($case))),
@@ -43,7 +45,10 @@ class CaseWorkflowLogController extends Controller
                 'id' => $log->public_id,
                 'at' => $log->occurred_at->toIso8601String(),
                 'result' => $log->result->value,
+                'source' => 'workflow',
                 'workflow' => $log->run->definition->name,
+                'step' => $this->label($this->node($log->run, $log->node_id), $subjects->get($log->effect_key)),
+                'takenOver' => $this->takenOver($log->run),
                 'kind' => ((array) ($this->node($log->run, $log->node_id)['params'] ?? []))['kind'] ?? null,
                 'channel' => $log->channel,
                 'reason' => $log->reason_text,
@@ -53,11 +58,13 @@ class CaseWorkflowLogController extends Controller
             'planned' => LiveUpdate::live(WorkflowRun::query()
                 ->where('case_id', $case->id)
                 ->where('status', WorkflowRunStatus::Waiting)
-                ->with('definition')
+                ->with(['definition', 'version'])
                 ->orderBy('wake_at')
                 ->get()
                 ->map(fn (WorkflowRun $run) => [
                     'workflow' => $run->definition->name,
+                    'step' => $this->label($this->nextAction($run)),
+                    'takenOver' => $this->takenOver($run),
                     'at' => $run->wake_at?->toIso8601String(),
                     'event' => $run->wait_event['event'] ?? null,
                 ])
@@ -86,7 +93,10 @@ class CaseWorkflowLogController extends Controller
                     AutomationRunStatus::Failed => 'failed',
                     default => 'skipped',
                 },
+                'source' => 'rule',
                 'workflow' => $run->rule?->name ?? __('automation.rule_fallback'),
+                'step' => $run->subject,
+                'takenOver' => false,
                 'kind' => 'message',
                 'channel' => 'mail',
                 'reason' => $run->error,
@@ -100,5 +110,42 @@ class CaseWorkflowLogController extends Controller
     private function node(WorkflowRun $run, string $nodeId): ?array
     {
         return collect($run->version->graph['nodes'])->firstWhere('id', $nodeId);
+    }
+
+    private function takenOver(WorkflowRun $run): bool
+    {
+        return str_starts_with($run->dedupe_key, 'legacy:');
+    }
+
+    /** The first action after the wait, unless a branch comes first. */
+    private function nextAction(WorkflowRun $run): ?array
+    {
+        $node = $this->node($run, $run->current_node_id);
+
+        for ($hops = count($run->version->graph['nodes']); $hops > 0 && $node !== null; $hops--) {
+            $next = $node['next'] ?? null;
+            $node = $next === null ? null : $this->node($run, $next);
+
+            if (($node['type'] ?? null) === 'action') {
+                return $node;
+            }
+        }
+
+        return null;
+    }
+
+    /** @param  array<string, mixed>|null  $node */
+    private function label(?array $node, ?string $subject = null): ?string
+    {
+        $params = (array) ($node['params'] ?? []);
+        $text = match ($params['kind'] ?? null) {
+            'message' => $subject ?? $params['subject'] ?? null,
+            'task' => $params['title'] ?? null,
+            'manual_send' => $params['title'] ?? $params['body'] ?? null,
+            'notify_team', 'note' => $params['text'] ?? null,
+            default => null,
+        };
+
+        return $text === null ? null : (Str::of($text)->before("\n")->trim()->limit(60)->toString() ?: null);
     }
 }

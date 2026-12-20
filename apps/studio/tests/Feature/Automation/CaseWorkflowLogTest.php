@@ -2,10 +2,13 @@
 
 use App\Automation\Actions\AdvanceWorkflowRun;
 use App\Automation\Actions\StopWorkflowRun;
+use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
+use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
@@ -91,4 +94,45 @@ it('keeps the log from staff who cannot see the case', function () {
     $this->actingAs(staffMember(StaffRole::Contributor), 'staff')
         ->get("/auftraege/{$this->case->public_id}/automationen")
         ->assertForbidden();
+});
+
+it('names the workflow step each entry and planned item comes from', function () {
+    $definition = WorkflowDefinition::create(['key' => 'vorbereitung', 'name' => 'Vorbereitung', 'mode' => WorkflowMode::Draft]);
+    $version = $definition->versions()->create([
+        'version' => 1,
+        'status' => WorkflowVersionStatus::Published,
+        'graph' => ['schema_version' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'inquiry_received', 'filters' => []], 'next' => 'w'],
+            ['id' => 'w', 'type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => 4, 'unit' => 'days'], 'next' => 'a'],
+            ['id' => 'a', 'type' => 'action', 'params' => ['kind' => 'task', 'title' => 'Packliste prüfen', 'due_in_days' => 0], 'next' => 'm'],
+            ['id' => 'm', 'type' => 'action', 'params' => ['kind' => 'message', 'channel' => 'mail', 'subject' => 'Hallo {Vorname}', 'body' => 'Danke.', 'stop_on_reply' => false], 'next' => 'end'],
+            ['id' => 'end', 'type' => 'end', 'params' => []],
+        ]],
+        'published_at' => now(),
+    ]);
+    $run = fn (string $key, string $node, WorkflowRunStatus $status) => WorkflowRun::create([
+        'workflow_definition_id' => $definition->id,
+        'workflow_version_id' => $version->id,
+        'case_id' => $this->case->id,
+        'status' => $status,
+        'current_node_id' => $node,
+        'wake_at' => now()->addDay(),
+        'dedupe_key' => $key,
+    ]);
+
+    $own = $run('inquiry_received:2', 'a', WorkflowRunStatus::Stopped);
+    $own->log('a', WorkflowStepResult::Sent);
+    $own->log('m', WorkflowStepResult::Sent);
+    $run('legacy:abc', 'w', WorkflowRunStatus::Waiting)->log('a', WorkflowStepResult::Skipped);
+    AutomationRun::create(['idempotency_key' => 'r1', 'anchorable_type' => $this->case->getMorphClass(), 'anchorable_id' => $this->case->id, 'fired_at' => now(), 'status' => AutomationRunStatus::Sent, 'subject' => 'Bis bald']);
+
+    $this->actingAs($this->owner, 'staff')
+        ->get("/auftraege/{$this->case->public_id}/automationen")
+        ->assertInertia(fn ($page) => $page
+            ->where('entries', fn ($entries) => collect($entries)->where('step', 'Packliste prüfen')->where('takenOver', false)->count() === 1
+                && collect($entries)->where('step', 'Hallo {Vorname}')->count() === 1
+                && collect($entries)->where('takenOver', true)->count() === 1
+                && collect($entries)->where('source', 'rule')->where('step', 'Bis bald')->count() === 1)
+            ->where('planned.0.step', 'Packliste prüfen')
+            ->where('planned.0.takenOver', true));
 });

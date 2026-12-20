@@ -933,6 +933,8 @@
     },
     "clearFilter": "Filter löschen",
     "version": "Version {version}",
+    "rule": "Regel",
+    "takenOver": "Aus Regel übernommen",
     "review": "Prüfen",
     "plannedTitle": "Als Nächstes geplant",
     "waitsForEvent": "wartet auf Ereignis",

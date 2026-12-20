@@ -15,7 +15,10 @@ type Entry = {
   id: string
   at: string
   result: string
+  source: 'workflow' | 'rule'
   workflow: string
+  step: string | null
+  takenOver: boolean
   kind: string | null
   channel: string | null
   reason: string | null
@@ -26,7 +29,7 @@ type Entry = {
 const props = defineProps<{
   header: App.Crm.Screens.CaseHeaderData
   entries: Entry[]
-  planned: { workflow: string; at: string | null; event: string | null }[]
+  planned: { workflow: string; step: string | null; takenOver: boolean; at: string | null; event: string | null }[]
   workflowsOn: boolean
   paused: boolean
 }>()
@@ -40,6 +43,9 @@ const shown = computed(() => props.entries.filter((entry) => !filter.value || en
 
 const kind = (entry: Entry) => (entry.kind && te(`workflowLog.kind.${entry.kind}`) ? t(`workflowLog.kind.${entry.kind}`) : entry.kind)
 const tag = (entry: Entry) => (entry.channel && te(`drafts.channel.${entry.channel}`) ? t(`drafts.channel.${entry.channel}`) : kind(entry))
+
+const origin = (item: { workflow: string; step: string | null; source?: string }) =>
+  [item.source === 'rule' && t('workflowLog.rule'), item.workflow, item.step].filter(Boolean).join(' · ')
 
 const page = usePage()
 const at = (iso: string) => studioTime(iso, page.props.studioTimezone)
@@ -63,9 +69,9 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
               <li v-for="entry in shown" :key="entry.id" class="grid grid-cols-[136px_minmax(0,1fr)_auto] items-baseline gap-4 border-b border-rule py-2">
                 <span class="text-small tabular-nums text-ink-2">{{ at(entry.at) }}</span>
                 <div class="min-w-0">
-                  <b class="block font-semibold">{{ $t(`workflowLog.result.${entry.result}`) }}: {{ entry.workflow }}</b>
+                  <b class="block font-semibold">{{ $t(`workflowLog.result.${entry.result}`) }}: {{ origin(entry) }}</b>
                   <span class="text-small text-ink-2">
-                    {{ [kind(entry), entry.reason, entry.version && $t('workflowLog.version', { version: entry.version })].filter(Boolean).join(' · ') }}
+                    {{ [kind(entry), entry.reason, entry.version && $t('workflowLog.version', { version: entry.version }), entry.takenOver && $t('workflowLog.takenOver')].filter(Boolean).join(' · ') }}
                   </span>
                   <Link v-if="entry.draftId" class="ml-2 text-small text-ring no-underline hover:underline" :href="`/posteingang/entwuerfe?entwurf=${entry.draftId}`">{{ $t('workflowLog.review') }}</Link>
                 </div>
@@ -92,7 +98,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
 
         <aside v-if="planned.length">
           <RailSection :title="$t('workflowLog.plannedTitle')">
-            <RailItem v-for="(step, index) in planned" :key="index" :title="step.workflow" :meta="when(step)" />
+            <RailItem v-for="(step, index) in planned" :key="index" :title="origin(step)" :meta="[when(step), step.takenOver && $t('workflowLog.takenOver')].filter(Boolean).join(' · ')" />
           </RailSection>
         </aside>
       </div>
