@@ -180,14 +180,14 @@ export const leadTasks: App.Crm.Data.TaskRowData[] = [
 ]
 
 export const thread: App.Crm.Data.ThreadEntryData[] = [
-    { key: 'n-r2', at: '2026-03-02T09:12:00+01:00', body: 'Anzahlung eingegangen.', author: 'Christian Zepter', system: true, note: null },
-    { key: 'n-r1', at: '2026-02-24T18:40:00+01:00', body: 'Jana möchte die Trauung ab 14:30 fotografiert haben, Sektempfang im Innenhof.', author: 'Christian Zepter', system: false, note: null },
+    { key: 'n-r2', at: '2026-03-02T09:12:00+01:00', body: 'Anzahlung eingegangen.', author: 'Christian Zepter', system: true, note: null, href: null },
+    { key: 'n-r1', at: '2026-02-24T18:40:00+01:00', body: 'Jana möchte die Trauung ab 14:30 fotografiert haben, Sektempfang im Innenhof.', author: 'Christian Zepter', system: false, note: null, href: null },
 ]
 
 export const leadThread: App.Crm.Data.ThreadEntryData[] = [
-    { key: 'n-b3', at: '2026-09-08T11:02:00+02:00', body: 'Angebot 2026-0042 versendet.', author: 'Christian Zepter', system: true, note: null },
-    { key: 'n-b2', at: '2026-09-05T16:20:00+02:00', body: 'Telefonat: Kerstin Voß hält die freie Trauung, Beginn gegen 14 Uhr.', author: 'Christian Zepter', system: false, note: null },
-    { key: 'n-b1', at: '2026-09-04T08:45:00+02:00', body: 'Anfrage über die Website.', author: 'Christian Zepter', system: true, note: null },
+    { key: 'n-b3', at: '2026-09-08T11:02:00+02:00', body: 'Angebot 2026-0042 versendet.', author: 'Christian Zepter', system: true, note: null, href: null },
+    { key: 'n-b2', at: '2026-09-05T16:20:00+02:00', body: 'Telefonat: Kerstin Voß hält die freie Trauung, Beginn gegen 14 Uhr.', author: 'Christian Zepter', system: false, note: null, href: null },
+    { key: 'n-b1', at: '2026-09-04T08:45:00+02:00', body: 'Anfrage über die Website.', author: 'Christian Zepter', system: true, note: null, href: null },
 ]
 
 export const queue: { key: string; rows: App.Crm.Data.LeadQueueRowData[] }[] = [

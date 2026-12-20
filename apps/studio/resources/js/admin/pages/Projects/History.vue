@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { usePage } from '@inertiajs/vue3'
+import { Link, usePage } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import ProjectShell from '@/admin/components/crm/ProjectShell.vue'
 import { dayWithWeekday } from '@/admin/lib/dates'
@@ -31,7 +31,8 @@ const groups = computed(() =>
       <section v-for="group in groups" :key="group.key" class="mb-2">
         <h2 class="m-0 border-b border-rule pt-6 pb-2 text-body font-semibold">{{ group.key }}</h2>
         <div v-for="entry in group.items" :key="entry.key" class="border-b border-rule py-2">
-          <b class="block font-semibold">{{ entry.count > 1 ? $t('project.historyCount', { body: entry.body, count: entry.count }) : entry.body }}</b>
+          <Link v-if="entry.href" :href="entry.href" class="block font-semibold text-ring no-underline hover:underline">{{ entry.count > 1 ? $t('project.historyCount', { body: entry.body, count: entry.count }) : entry.body }}</Link>
+          <b v-else class="block font-semibold">{{ entry.count > 1 ? $t('project.historyCount', { body: entry.body, count: entry.count }) : entry.body }}</b>
           <span v-if="byline(entry.author)" class="text-small text-ink-2">{{ byline(entry.author) }}</span>
         </div>
       </section>
