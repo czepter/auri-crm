@@ -18,6 +18,7 @@ use App\Enums\StaffRole;
 use App\Enums\WorkflowEventType;
 use App\Models\StudioSettings;
 use App\Models\WorkflowEvent;
+use App\Notifications\Models\TelegramPending;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 
@@ -55,6 +56,21 @@ beforeEach(function () {
     ]));
 
     $this->draft = WorkflowDraft::query()->sole();
+});
+
+it('queues a new draft for the owner on Telegram without its text', function () {
+    config(['services.telegram' => ['bot_token' => 'T0KEN', 'bot_username' => 'auri_bot']]);
+    $this->owner->forceFill(['telegram_chat_id' => 4711])->save();
+    staffMember(StaffRole::Manager)->forceFill(['telegram_chat_id' => 4712])->save();
+
+    $this->draft->replicate(['public_id'])->fill(['effect_key' => 'zweiter'])->save();
+
+    expect(TelegramPending::query()->sole())
+        ->user_id->toBe($this->owner->id)
+        ->event->toBe('drafts')
+        ->title->toBe('Entwurf wartet')
+        ->line->toBe('Hochzeit Anna Meier')
+        ->url->toEndWith('/posteingang/entwuerfe');
 });
 
 it('lists the draft under Entwürfe and counts it on the Posteingang', function () {

@@ -5,10 +5,25 @@ namespace App\Engagement\Notifications\Studio;
 use App\Crm\Models\ClientCase;
 use App\Crm\Notifications\Studio\StudioEventNotification;
 use App\Engagement\Models\Message;
+use App\Notifications\Contracts\ReachesTelegram;
+use App\Notifications\Data\TelegramMessage;
+use App\Notifications\Enums\TelegramEvent;
 
-class ClientMessagePosted extends StudioEventNotification
+class ClientMessagePosted extends StudioEventNotification implements ReachesTelegram
 {
     public function __construct(private readonly Message $message) {}
+
+    /** @return list<string> */
+    public function via(object $notifiable): array
+    {
+        return [...parent::via($notifiable), 'telegram'];
+    }
+
+    /* The project's name, never the message: body() is the case name, and the text stays in Auri. */
+    public function telegram(): TelegramMessage
+    {
+        return new TelegramMessage(TelegramEvent::Reply, 'Kundenantwort eingegangen', $this->body(), url($this->url()));
+    }
 
     public function title(): string
     {

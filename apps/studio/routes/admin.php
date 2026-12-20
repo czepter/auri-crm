@@ -72,6 +72,8 @@ use App\Integration\Http\Controllers\StudioIntegrationController;
 use App\Media\Http\Controllers\FailedAssetController;
 use App\Media\Http\Controllers\MultipartUploadController;
 use App\Media\Http\Controllers\UploadPrecheckController;
+use App\Notifications\Http\Controllers\TelegramController;
+use App\Notifications\Http\Controllers\TelegramWebhookController;
 use App\Payments\Http\Controllers\CreditNoteImportController;
 use App\Payments\Http\Controllers\InvoiceController;
 use App\Payments\Http\Controllers\InvoiceExportController;
@@ -142,6 +144,12 @@ Route::match(CardDavController::METHODS, '/dav/{path?}', CardDavController::clas
     ->where('path', '.*')
     ->withoutMiddleware('web')
     ->name('carddav');
+
+// AURIC-145: Telegram calls this directly. The secret header set by
+// telegram:set-webhook is the credential; see TelegramWebhookController.
+Route::post('/telegram/webhook', TelegramWebhookController::class)
+    ->withoutMiddleware('web')
+    ->name('telegram.webhook');
 
 // N-04: the MCP HTTP transport's token exchange. Called by the MCP client
 // directly, off-browser — no staff cookie, so no `audience:staff`, and no
@@ -563,6 +571,10 @@ Route::middleware('audience:staff')->group(function () {
         Route::delete('/einstellungen/automationen/{automationRule}', [AutomationRuleController::class, 'destroy'])
             ->name('automations.destroy');
         Route::redirect('/einstellungen/workflows', '/einstellungen/automationen');
+        Route::get('/einstellungen/telegram', [TelegramController::class, 'show'])->name('settings.telegram');
+        Route::post('/einstellungen/telegram/verbinden', [TelegramController::class, 'connect'])->name('settings.telegram.connect');
+        Route::delete('/einstellungen/telegram', [TelegramController::class, 'disconnect'])->name('settings.telegram.disconnect');
+        Route::patch('/einstellungen/telegram', [TelegramController::class, 'update'])->name('settings.telegram.update');
         Route::patch('/einstellungen/workflows/pause', [WorkflowModeController::class, 'pause'])
             ->name('workflows.pause');
         Route::patch('/einstellungen/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])

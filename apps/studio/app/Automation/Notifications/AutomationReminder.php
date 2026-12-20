@@ -3,6 +3,8 @@
 namespace App\Automation\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
+use App\Notifications\Contracts\ReachesTelegram;
+use App\Notifications\Data\TelegramMessage;
 use App\Payments\Concerns\AttachesInvoicePdf;
 use App\Payments\Models\Invoice;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -16,7 +18,7 @@ use Illuminate\Support\HtmlString;
  * reminder is exactly the kind of "status update about something else" mail
  * T-11's quiet hours and preferences exist to hold back.
  */
-class AutomationReminder extends Notification
+class AutomationReminder extends Notification implements ReachesTelegram
 {
     use AppliesStudioMailIdentity;
     use AttachesInvoicePdf;
@@ -27,12 +29,19 @@ class AutomationReminder extends Notification
         private readonly ?Invoice $invoice = null,
         // Only the mail carries an invoice link token; the in-app copy keeps the plain body.
         private readonly ?string $mailBody = null,
+        // Set only by the team notice; TelegramTransport delivers to staff alone, so a client's copy never reaches it.
+        private readonly ?TelegramMessage $telegram = null,
     ) {}
 
     /** @return list<string> */
     public function via(object $notifiable): array
     {
-        return ['mail', 'in_app'];
+        return ['mail', 'in_app', 'telegram'];
+    }
+
+    public function telegram(): ?TelegramMessage
+    {
+        return $this->telegram;
     }
 
     public function toMail(object $notifiable): MailMessage

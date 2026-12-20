@@ -95,6 +95,7 @@ class User extends Authenticatable
         'mfa_secret',
         'mfa_recovery_codes',
         'calendar_token',
+        'telegram_link_token',
         'carddav_secret',
         'external_calendar_url',
     ];
@@ -110,6 +111,7 @@ class User extends Authenticatable
             'external_calendar_url' => 'encrypted',
             'mfa_confirmed_at' => 'immutable_datetime',
             'digest_sent_at' => 'immutable_datetime',
+            'telegram_link_expires_at' => 'immutable_datetime',
             'email_verified_at' => 'immutable_datetime',
         ];
     }
