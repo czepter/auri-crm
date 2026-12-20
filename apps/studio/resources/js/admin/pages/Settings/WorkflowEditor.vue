@@ -331,7 +331,7 @@ const MODES = ['off', 'draft', 'automatic', 'paused'] as const
 <template>
   <div class="flex h-dvh flex-col bg-background text-foreground">
     <header class="flex items-center gap-2 border-b border-rule px-4 py-2">
-      <h1 class="m-0 min-w-0 truncate text-body font-semibold">{{ workflow.name }}</h1>
+      <h1 class="m-0 min-w-24 truncate text-body font-semibold" :title="workflow.name">{{ workflow.name }}</h1>
       <Chip v-if="workflow.publishedVersion !== null" :title="modeHint">{{ chip }}</Chip>
       <Chip v-else :title="modeHint">{{ $t(`automations.modes.${workflow.mode}`) }}</Chip>
       <Select v-if="desktop" :model-value="workflow.mode" @update:model-value="(v) => setMode(String(v))">
@@ -341,17 +341,17 @@ const MODES = ['off', 'draft', 'automatic', 'paused'] as const
         </SelectContent>
       </Select>
       <Chip v-if="!locked && (workflow.draftVersion !== null || dirty)" tone="info">{{ $t('workflowEditor.draftChip', { n: nextVersion }) }}</Chip>
-      <button v-if="errors.length" type="button" class="rounded-[var(--r-sm)]" :title="errors.map((e) => readable(e).message).join('\n')" @click="refuse">
+      <button v-if="errors.length" type="button" class="flex-none rounded-[var(--r-sm)]" :title="errors.map((e) => readable(e).message).join('\n')" @click="refuse">
         <Chip tone="danger">{{ $t('workflowEditor.errors', { n: errors.length }) }}</Chip>
       </button>
       <div class="ml-auto flex items-center gap-4">
         <template v-if="desktop">
-          <Button variant="ghost" type="button" :disabled="!sampleCase || testing" @click="runTest()">{{ $t('workflowEditor.testRun') }}</Button>
-          <Button variant="ghost" type="button" :aria-expanded="showVersions" @click="openVersions">{{ $t('workflowEditor.versionsButton') }}</Button>
+          <Button variant="ghost" type="button" class="max-xl:hidden" :disabled="!sampleCase || testing" @click="runTest()">{{ $t('workflowEditor.testRun') }}</Button>
+          <Button variant="ghost" type="button" class="max-xl:hidden" :aria-expanded="showVersions" @click="openVersions">{{ $t('workflowEditor.versionsButton') }}</Button>
           <Button v-if="locked" type="button" @click="unlocked = true">{{ $t('workflowEditor.editNew') }}</Button>
           <template v-else>
-            <Button v-if="workflow.draftVersion !== null" variant="ghost" type="button" @click="discardOpen = true">{{ $t('workflowEditor.discardChanges') }}</Button>
-            <Button variant="ghost" type="button" :disabled="!dirty || saving" @click="save()">{{ $t('workflowEditor.saveDraft') }}</Button>
+            <Button v-if="workflow.draftVersion !== null" variant="ghost" type="button" class="max-xl:hidden" @click="discardOpen = true">{{ $t('workflowEditor.discardChanges') }}</Button>
+            <Button variant="ghost" type="button" class="max-xl:hidden" :disabled="!dirty || saving" @click="save()">{{ $t('workflowEditor.saveDraft') }}</Button>
             <Button type="button" :disabled="!canActivate || saving" @click="activate">{{ $t('workflowEditor.activate') }}</Button>
           </template>
           <DropdownMenu>
@@ -359,6 +359,12 @@ const MODES = ['off', 'draft', 'automatic', 'paused'] as const
               <Button variant="ghost" size="icon" type="button" :aria-label="$t('workflowEditor.more')"><EllipsisVertical /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem class="xl:hidden" :disabled="!sampleCase || testing" @select="runTest()">{{ $t('workflowEditor.testRun') }}</DropdownMenuItem>
+              <DropdownMenuItem class="xl:hidden" @select="openVersions">{{ $t('workflowEditor.versionsButton') }}</DropdownMenuItem>
+              <template v-if="!locked">
+                <DropdownMenuItem v-if="workflow.draftVersion !== null" class="xl:hidden" @select="discardOpen = true">{{ $t('workflowEditor.discardChanges') }}</DropdownMenuItem>
+                <DropdownMenuItem class="xl:hidden" :disabled="!dirty || saving" @select="save()">{{ $t('workflowEditor.saveDraft') }}</DropdownMenuItem>
+              </template>
               <DropdownMenuItem @select="duplicate">{{ $t('automations.duplicate') }}</DropdownMenuItem>
               <DropdownMenuItem v-if="workflow.resettable" @select="resetOpen = true">{{ $t('automations.reset') }}</DropdownMenuItem>
               <DropdownMenuItem @select="rulesOpen = true">{{ $t('workflowEditor.rules') }}</DropdownMenuItem>

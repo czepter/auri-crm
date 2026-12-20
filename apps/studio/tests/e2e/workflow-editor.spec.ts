@@ -169,3 +169,25 @@ test('a mail is written full screen', async ({ page }) => {
   await expect(editor).toBeHidden()
   await expect(page.getByRole('complementary', { name: 'Schritt bearbeiten' })).toContainText('bis bald.')
 })
+
+test('the header keeps title and error badge readable when it gets narrow', async ({ page }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await page.goto('/einstellungen/automationen')
+  await page.getByRole('link', { name: 'Anfrage', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await page.getByRole('button', { name: 'Schritt einfügen' }).first().click()
+  await page.getByRole('menuitem', { name: 'Notiz' }).click()
+
+  const header = page.locator('header').first()
+  await expect(header.getByRole('button', { name: 'Testlauf' })).toBeHidden()
+  await header.getByRole('button', { name: 'Mehr' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Testlauf' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await page.setViewportSize({ width: 640, height: 900 })
+  const badge = header.getByRole('button', { name: '1 Fehler' })
+  await expect(badge).toBeVisible()
+  expect((await badge.boundingBox())!.height).toBeLessThan(32)
+  expect((await header.getByRole('heading', { level: 1 }).boundingBox())!.width).toBeGreaterThanOrEqual(96)
+})
