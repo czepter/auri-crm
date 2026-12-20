@@ -59,3 +59,109 @@ test('a wide workflow opens on its trigger', async ({ page }) => {
 
   await expect(page.getByRole('article').first()).toBeInViewport()
 })
+
+test('the canvas pans and zooms while toolbar and cards stay put around the panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await signIn(page)
+  await page.goto('/einstellungen/automationen')
+  await page.getByRole('link', { name: 'Anfrage', exact: true }).first().click()
+
+  const cards = page.getByRole('article')
+  const boxes = async () => Promise.all((await cards.all()).map((card) => card.boundingBox()))
+  const toolbar = page.locator('[data-canvas-toolbar]')
+  const panel = page.getByRole('complementary', { name: 'Schritt bearbeiten' })
+  const canvas = page.getByRole('main')
+
+  const bar = await toolbar.boundingBox()
+  for (const [name, label] of [['Vergrößern', '200 %'], ['Verkleinern', '25 %'], ['Vergrößern', '50 %']] as const) {
+    const button = page.getByRole('button', { name })
+    while ((await toolbar.textContent())?.includes(label) === false && (await button.isEnabled())) await button.click()
+    await expect(toolbar).toContainText(label)
+    expect(await toolbar.boundingBox()).toEqual(bar)
+  }
+  await page.getByRole('button', { name: 'Einpassen' }).click()
+  await expect(cards.first()).toBeInViewport()
+
+  const area = (await canvas.boundingBox())!
+  const free = await page.evaluate(({ x, y, width, height }) => {
+    for (let py = y + 8; py < y + height - 8; py += 16) {
+      for (let px = x + 8; px < x + width / 2; px += 16) {
+        const el = document.elementFromPoint(px, py)
+        // The canvas pans from anything but cards, controls and overlays (WorkflowCanvas FREE), tree rows included.
+        if (el && !el.closest('button, a, input, textarea, select, [data-node-id], [data-canvas-overlay], [role="menu"]')) return { x: px, y: py }
+      }
+    }
+    return null
+  }, area)
+  expect(free).not.toBeNull()
+  // Einpassen glides for 200 ms; measure once the card has come to rest.
+  await expect.poll(async () => {
+    const before = (await cards.first().boundingBox())!.x
+    await page.waitForTimeout(50)
+    return (await cards.first().boundingBox())!.x - before
+  }).toBe(0)
+  const first = (await cards.first().boundingBox())!
+  await page.mouse.move(free!.x, free!.y)
+  await page.mouse.down()
+  await page.mouse.move(free!.x + 100, free!.y, { steps: 5 })
+  await page.mouse.up()
+  expect((await cards.first().boundingBox())!.x).toBeCloseTo(first.x + 100, 0)
+  await page.mouse.wheel(0, 40)
+  await expect.poll(async () => (await cards.first().boundingBox())!.y).toBeCloseTo(first.y - 40, 0)
+
+  const visible = (box: { x: number; y: number; width: number; height: number } | null, right: number) =>
+    !!box && box.x > area.x && box.x + box.width < right && box.y > area.y && box.y + box.height < area.y + area.height - 160
+
+  const stays = async () => {
+    const before = await boxes()
+    const clear = before.findIndex((box) => visible(box, 1600 - 600))
+    expect(clear).toBeGreaterThan(-1)
+    await cards.nth(clear).click()
+    await expect(panel).toBeVisible()
+    expect(await boxes()).toEqual(before)
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    expect(await boxes()).toEqual(before)
+    await cards.nth(clear).click()
+    await expect(panel).toBeVisible()
+    expect(await boxes()).toEqual(before)
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+  }
+
+  await stays()
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await stays()
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const covered = (await boxes()).findIndex((box) => visible(box, 1280) && box!.x + box!.width > 1280 - 600)
+  expect(covered).toBeGreaterThan(-1)
+  await cards.nth(covered).click()
+  await expect.poll(async () => { const box = (await cards.nth(covered).boundingBox())!; return box.x + box.width }).toBeLessThanOrEqual(1280 - 600 + 1)
+})
+
+test('a mail is written full screen', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/einstellungen/automationen')
+  await page.getByRole('link', { name: 'Anfrage', exact: true }).first().click()
+
+  const card = page.locator('[data-node-id="eingang"]')
+  const editor = page.getByRole('dialog', { name: 'Mail an Kunden' })
+  const text = editor.getByLabel('Text', { exact: true })
+
+  await page.getByRole('button', { name: 'Einpassen' }).click()
+  await card.dblclick()
+  await expect(editor.getByRole('button', { name: 'Zurück zum Workflow' })).toBeVisible()
+  await expect(text).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(editor).toBeHidden()
+
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await card.click()
+  await page.getByRole('complementary', { name: 'Schritt bearbeiten' }).getByRole('button', { name: 'Text bearbeiten' }).click()
+  await text.fill('Hallo {Vorname}, bis bald.')
+  await page.keyboard.press('Escape')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Übernehmen' }).click()
+  await expect(editor).toBeHidden()
+  await expect(page.getByRole('complementary', { name: 'Schritt bearbeiten' })).toContainText('bis bald.')
+})

@@ -16,7 +16,6 @@ import { editorKey } from './context'
 
 type Action = Extract<WorkflowNode, { type: 'action' }>
 
-const WHATSAPP_LIMIT = 1024
 const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
 
 const props = defineProps<{ node: Action }>()
@@ -26,9 +25,10 @@ const { t } = useI18n()
 const editor = inject(editorKey)!
 
 const params = computed(() => props.node.params as Record<string, unknown> & { kind: ActionKind })
-const fields = computed(() => fieldsOf(params.value.kind, params.value))
-const placeholders = computed(() => ACTIONS[params.value.kind].placeholders)
 const message = computed(() => params.value.kind === 'message')
+// A message's subject and text are written in the full-screen mail editor.
+const fields = computed(() => fieldsOf(params.value.kind, params.value).filter((f) => !(message.value && (f.type === 'text' || f.type === 'textarea'))))
+const placeholders = computed(() => ACTIONS[params.value.kind].placeholders)
 const channels = computed(() =>
   (['mail', 'whatsapp'] as const).map((value) => ({ value, label: t(`workflowEditor.channels.${value}`), disabled: !editor.channels.includes(value) && params.value.channel !== value })),
 )
@@ -58,7 +58,6 @@ const options = (name: string, values: readonly string[]) =>
         :label="label(field.name)"
         :placeholders="field.picker ? placeholders : []"
         :multiline="field.type === 'textarea'"
-        :max="message && params.channel === 'whatsapp' && field.name === 'body' ? WHATSAPP_LIMIT : undefined"
         :error="error(field.name)"
         @update:model-value="(v) => set(field.name, v, true)"
       />

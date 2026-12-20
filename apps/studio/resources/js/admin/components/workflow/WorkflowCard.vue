@@ -32,10 +32,14 @@ const menuOpen = ref(false)
 const replacing = ref(false)
 const expanded = ref(false)
 
+const isMail = computed(() => props.node.type === 'action' && props.node.params.kind === 'message')
+
 const onOpen = () => {
   if (editor.editable.value) editor.selectedId.value = props.node.id
   else expanded.value = !expanded.value
 }
+
+const onEdit = () => (isMail.value && editor.editable.value ? editor.openMail(props.node.id) : onOpen())
 
 const onMenu = (open: boolean) => {
   menuOpen.value = open
@@ -61,7 +65,8 @@ const onReplace = (kind: BlockKind) => {
       errors.length ? 'outline outline-destructive' : selected ? 'outline outline-action' : 'outline-none',
     ]"
     @click="onOpen"
-    @keydown.enter.self.prevent="onOpen"
+    @dblclick="isMail && onEdit()"
+    @keydown.enter.self.prevent="onEdit"
   >
     <div class="flex items-center gap-2">
       <component :is="BLOCK_ICONS[kindOf(node)]" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -76,7 +81,7 @@ const onReplace = (kind: BlockKind) => {
         <DropdownMenuContent align="end" class="max-h-80 w-64 overflow-y-auto">
           <BlockMenuItems v-if="replacing" :channels="editor.channels" :allow-end="allowEnd" @pick="onReplace" />
           <template v-else>
-            <DropdownMenuItem @select="editor.selectedId.value = node.id">{{ $t('workflowEditor.edit') }}</DropdownMenuItem>
+            <DropdownMenuItem @select="onEdit">{{ $t('workflowEditor.edit') }}</DropdownMenuItem>
             <template v-if="!isTrigger">
               <DropdownMenuItem @select.prevent="replacing = true">{{ $t('workflowEditor.replace') }}</DropdownMenuItem>
               <DropdownMenuItem class="text-destructive" @select="editor.remove(node)">{{ $t('common.delete') }}</DropdownMenuItem>

@@ -15,6 +15,7 @@ const props = defineProps<{
   multiline?: boolean
   max?: number
   error?: string
+  tall?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -37,6 +38,8 @@ function insert(name: string) {
     el?.setSelectionRange(from + token.length, from + token.length)
   })
 }
+
+defineExpose({ insert })
 </script>
 
 <template>
@@ -51,7 +54,7 @@ function insert(name: string) {
         :is="multiline ? Textarea : Input"
         :id="id"
         ref="control"
-        class="relative bg-transparent text-transparent caret-foreground"
+        :class="['relative bg-transparent text-transparent caret-foreground', tall && 'min-h-[480px]']"
         :model-value="modelValue"
         :aria-invalid="error ? true : undefined"
         :aria-describedby="error ? `${id}-error` : undefined"

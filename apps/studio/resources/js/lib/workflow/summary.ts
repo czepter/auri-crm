@@ -1,5 +1,5 @@
-import type { WorkflowGraph, WorkflowNode } from './graph'
-import { kindOf } from './edit'
+import type { EdgeName, WorkflowGraph, WorkflowNode } from './graph'
+import { edgesOf, kindOf, nodeById, parentsOf } from './edit'
 import type { Condition } from './registry'
 
 export type Translate = (key: string, named?: Record<string, unknown>, plural?: number) => string
@@ -83,4 +83,29 @@ export function summary(t: Translate, node: WorkflowNode, graph?: WorkflowGraph)
 export function branchAnswer(t: Translate, node: WorkflowNode, nextId: string | undefined): string {
   if (node.type !== 'branch' || nextId === undefined) return ''
   return t(nextId === node.then ? 'workflowEditor.run.yes' : 'workflowEditor.run.no')
+}
+
+export const EDGE_LABELS: Record<EdgeName, string> = {
+  next: '',
+  then: 'workflowEditor.yes',
+  else: 'workflowEditor.else',
+  on_event: 'workflowEditor.onEvent',
+  on_timeout: 'workflowEditor.onTimeout',
+  free: 'workflowEditor.calendarEdges.free',
+  booked: 'workflowEditor.calendarEdges.booked',
+  short_notice: 'workflowEditor.calendarEdges.short_notice',
+}
+
+/** The branches above a step, top first, ending with the step's own title. */
+export function stepPath(t: Translate, graph: WorkflowGraph, id: string): string[] {
+  const node = nodeById(graph, id)
+  if (!node) return []
+  const path = [blockTitle(t, node)]
+  const seen = new Set([id])
+  // Since branches can meet again (#868) a step may have several parents; the path follows the first.
+  for (let up = parentsOf(graph, id)[0]; up && !seen.has(up.node.id); up = parentsOf(graph, up.node.id)[0]) {
+    seen.add(up.node.id)
+    if (edgesOf(up.node).length > 1) path.unshift(t(EDGE_LABELS[up.edge]))
+  }
+  return path
 }

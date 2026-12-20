@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, inject, onMounted, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { X } from 'lucide-vue-next'
 import type { WorkflowNode } from '@/lib/workflow/graph'
@@ -11,7 +11,7 @@ import ActionForm from './ActionForm.vue'
 import ConditionRows from './ConditionRows.vue'
 import FieldNumber from './FieldNumber.vue'
 import FieldSelect from './FieldSelect.vue'
-import MailPreview from './MailPreview.vue'
+import PlaceholderText from './PlaceholderText.vue'
 import TriggerForm from './TriggerForm.vue'
 import WaitForm from './WaitForm.vue'
 import { editorKey } from './context'
@@ -25,7 +25,6 @@ const { t } = useI18n()
 const editor = inject(editorKey)!
 
 const root = useTemplateRef<HTMLElement>('root')
-const previewing = ref(false)
 
 onMounted(() => root.value?.focus())
 
@@ -34,15 +33,29 @@ const update = (params: WorkflowNode['params'], key?: string) => editor.update(p
 // Errors that no field of the form shows.
 const loose = computed(() => editor.errorsOf(props.node.id).filter((e) => !/^params\.[^.]+$/.test(e.field ?? '')))
 
-const mail = computed(() => (props.node.type === 'action' && (props.node.params.kind === 'message' || props.node.params.kind === 'manual_send') ? props.node.params : null))
+const mail = computed(() => (props.node.type === 'action' && props.node.params.kind === 'message' ? props.node.params : null))
 const matches = (['all', 'any'] as const).map((value) => ({ value, label: t(`workflowEditor.conditionForm.${value}`) }))
 </script>
 
 <template>
-  <aside ref="root" tabindex="-1" class="flex w-80 shrink-0 flex-col gap-4 overflow-auto border-l border-rule p-4 outline-none" :aria-label="$t('workflowEditor.panel')" @keydown.esc="editor.closePanel()">
+  <aside ref="root" tabindex="-1" class="flex flex-col gap-4 overflow-auto p-4 outline-none" :aria-label="$t('workflowEditor.panel')" @keydown.esc="editor.closePanel()">
     <div class="flex items-center justify-between gap-2">
       <Chip>{{ blockTitle(t, node) }}</Chip>
       <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="editor.closePanel()"><X /></Button>
+    </div>
+
+    <div v-if="mail" class="flex flex-col gap-4">
+      <div v-if="mail.channel === 'mail'" class="flex flex-col gap-2">
+        <p class="m-0 text-small font-semibold">{{ $t('workflowEditor.fields.message.subject') }}</p>
+        <p class="m-0 break-words text-body"><PlaceholderText :text="mail.subject ?? ''" /></p>
+        <p v-if="editor.fieldError(node.id, 'subject')" class="m-0 text-small text-destructive">{{ editor.fieldError(node.id, 'subject') }}</p>
+      </div>
+      <div class="flex flex-col gap-2">
+        <p class="m-0 text-small font-semibold">{{ $t('workflowEditor.fields.message.body') }}</p>
+        <p class="m-0 line-clamp-3 whitespace-pre-line break-words text-small text-muted-foreground"><PlaceholderText :text="mail.body" /></p>
+        <p v-if="editor.fieldError(node.id, 'body')" class="m-0 text-small text-destructive">{{ editor.fieldError(node.id, 'body') }}</p>
+      </div>
+      <Button variant="outline" class="self-start" type="button" @click="editor.openMail(node.id)">{{ $t('workflowEditor.mail.edit') }}</Button>
     </div>
 
     <fieldset :disabled="editor.locked.value" class="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
@@ -62,8 +75,6 @@ const matches = (['all', 'any'] as const).map((value) => ({ value, label: t(`wor
 
     <div class="flex flex-wrap items-center gap-2">
       <Button type="button" @click="editor.closePanel()">{{ $t('workflowEditor.done') }}</Button>
-      <Button v-if="mail" variant="outline" type="button" :aria-expanded="previewing" @click="previewing = !previewing">{{ $t(editor.sampleCase ? 'workflowEditor.preview' : 'workflowEditor.previewPlain') }}</Button>
     </div>
-    <MailPreview v-if="mail && previewing" :workflow-id="editor.workflowId" :subject="mail.kind === 'message' && mail.channel === 'mail' ? mail.subject : undefined" :body="mail.body" :local="!editor.sampleCase" />
   </aside>
 </template>
