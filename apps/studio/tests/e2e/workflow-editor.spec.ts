@@ -42,6 +42,7 @@ test('a seeded workflow runs a test and publishes a new version', async ({ page 
   await page.getByRole('menuitem', { name: 'Fragebogen freigeben' }).click()
 
   await page.getByRole('button', { name: 'Veröffentlichen', exact: true }).click()
+  await expect(page.getByRole('alertdialog')).toContainText('Version 2. Veröffentlichen schaltet den Workflow ein: bisher Aus')
   await page.getByRole('button', { name: 'Version 2 veröffentlichen' }).click()
 
   await expect(page.getByText('Version 2 ist veröffentlicht und schreibgeschützt.')).toBeVisible()
