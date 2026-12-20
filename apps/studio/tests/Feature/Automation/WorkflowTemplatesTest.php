@@ -125,7 +125,7 @@ it('offers a newer standard and resets the draft to it', function () {
     $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
     $workflow->update(['source_template_version' => 0]);
     $owner = staffMember(StaffRole::Admin);
-    $updated = fn () => $this->actingAs($owner, 'staff')->get('/einstellungen/automationen')
+    $updated = fn () => $this->actingAs($owner, 'staff')->get('/workflows')
         ->assertInertia(fn (AssertableInertia $page) => $page->where('workflows', fn ($workflows) => collect($workflows)->firstWhere('id', $workflow->public_id)['update'] !== null));
 
     $updated()->assertOk();
@@ -137,14 +137,14 @@ it('offers a newer standard and resets the draft to it', function () {
         ->and($update['draftVersion'])->toBeNull()
         ->and($update['nextVersion'])->toBe(2);
 
-    $this->actingAs($owner, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/zuruecksetzen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/zuruecksetzen")->assertRedirect();
 
     $draft = $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->sole();
 
     expect($draft->version)->toBe(2)
         ->and($draft->graph)->toEqual($templates->graph($templates->find('zahlungen')))
         ->and($workflow->refresh()->source_template_version)->toBe(2)
-        ->and(collect($this->actingAs($owner, 'staff')->get('/einstellungen/automationen')->inertiaProps('workflows'))->whereNotNull('update'))->toBeEmpty();
+        ->and(collect($this->actingAs($owner, 'staff')->get('/workflows')->inertiaProps('workflows'))->whereNotNull('update'))->toBeEmpty();
 });
 
 it('duplicates a workflow switched off, with its versions', function () {
@@ -152,7 +152,7 @@ it('duplicates a workflow switched off, with its versions', function () {
     $workflow = WorkflowDefinition::where('key', 'anfrage')->sole();
     $workflow->update(['mode' => WorkflowMode::Draft]);
 
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/duplizieren")->assertRedirect();
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/duplizieren")->assertRedirect();
 
     $copy = WorkflowDefinition::where('name', 'Anfrage (Kopie)')->sole();
 
@@ -167,8 +167,8 @@ it('lets only the owner duplicate or reset', function (StaffRole $role) {
     $workflow = WorkflowDefinition::where('key', 'anfrage')->sole();
     $staff = staffMember($role);
 
-    $this->actingAs($staff, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/duplizieren")->assertNotFound();
-    $this->actingAs($staff, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/zuruecksetzen")->assertNotFound();
+    $this->actingAs($staff, 'staff')->post("/workflows/{$workflow->public_id}/duplizieren")->assertNotFound();
+    $this->actingAs($staff, 'staff')->post("/workflows/{$workflow->public_id}/zuruecksetzen")->assertNotFound();
 
     expect(WorkflowDefinition::count())->toBe(18)
         ->and($workflow->versions()->count())->toBe(1);
@@ -294,14 +294,19 @@ it('confirms a rate paid after the reminder', function () {
     ]);
 });
 
-it('redirects the old workflows address to the automations', function () {
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/einstellungen/workflows')->assertRedirect('/einstellungen/automationen');
+it('redirects the old settings addresses to the workflows', function () {
+    $admin = staffMember(StaffRole::Admin);
+
+    $this->actingAs($admin, 'staff')->get('/einstellungen/automationen')->assertRedirect('/workflows');
+    $this->actingAs($admin, 'staff')->get('/einstellungen/automationen/ar1/vorschau')->assertRedirect('/workflows/regeln/ar1/vorschau');
+    $this->actingAs($admin, 'staff')->get('/einstellungen/workflows')->assertRedirect('/workflows');
+    $this->actingAs($admin, 'staff')->get('/einstellungen/workflows/wf1')->assertRedirect('/workflows/wf1');
 });
 
 it('lists the workflows with the templates in their numbered order', function () {
     app(SeedWorkflowTemplates::class)();
 
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/einstellungen/automationen')
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/workflows')
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->where('workflows', function ($workflows) {
                 $names = collect($workflows)->pluck('name');
@@ -315,9 +320,9 @@ it('opens the copy in the editor when duplicated from there', function () {
     $workflow = WorkflowDefinition::where('key', 'anfrage')->sole();
 
     $response = $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->post("/einstellungen/workflows/{$workflow->public_id}/duplizieren", ['to_editor' => true]);
+        ->post("/workflows/{$workflow->public_id}/duplizieren", ['to_editor' => true]);
 
     $copy = WorkflowDefinition::where('name', 'Anfrage (Kopie)')->sole();
 
-    $response->assertRedirect("/einstellungen/workflows/{$copy->public_id}");
+    $response->assertRedirect("/workflows/{$copy->public_id}");
 });

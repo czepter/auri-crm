@@ -36,7 +36,7 @@ it('neither activates nor fires a client rule without a confirmed preview', func
     markBooked($project);
     Shoot::factory()->for($project, 'case')->create(['date' => now()->addDays(7)->toDateString()]);
     $rule = AutomationRule::factory()->inactive()->create();
-    $url = "/einstellungen/automationen/{$rule->public_id}";
+    $url = "/workflows/regeln/{$rule->public_id}";
 
     $this->actingAs($owner, 'staff')->patch($url, rulePayload($rule))->assertSessionHasErrors('is_active');
     app(SweepDateOffsetAutomationRules::class)();
@@ -58,7 +58,7 @@ it('pauses an edited client rule until its preview is confirmed', function () {
     markBooked($project);
     Shoot::factory()->for($project, 'case')->create(['date' => now()->addDays(7)->toDateString()]);
     $rule = AutomationRule::factory()->create();
-    $url = "/einstellungen/automationen/{$rule->public_id}";
+    $url = "/workflows/regeln/{$rule->public_id}";
     $edited = ['notification_body' => 'Neuer Text'];
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->patch($url, rulePayload($rule, $edited))->assertSessionHasNoErrors();
@@ -76,7 +76,7 @@ it('pauses an edited client rule until its preview is confirmed', function () {
 
 it('asks for the preview on the next activation of an edited client rule', function () {
     $rule = AutomationRule::factory()->create();
-    $url = "/einstellungen/automationen/{$rule->public_id}";
+    $url = "/workflows/regeln/{$rule->public_id}";
     $edited = ['notification_body' => 'Neuer Text'];
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->patch($url, rulePayload($rule, $edited))->assertSessionHasNoErrors();
@@ -92,7 +92,7 @@ it('keeps a client rule running when only offset or name change', function () {
     $rule = AutomationRule::factory()->create();
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->patch("/einstellungen/automationen/{$rule->public_id}", rulePayload($rule, ['offset_days' => 5, 'name' => 'Anderer Name']))
+        ->patch("/workflows/regeln/{$rule->public_id}", rulePayload($rule, ['offset_days' => 5, 'name' => 'Anderer Name']))
         ->assertSessionHasNoErrors();
     app(SweepDateOffsetAutomationRules::class)();
 
@@ -104,7 +104,7 @@ it('asks for the preview when a running studio rule turns to the client', functi
     $rule = AutomationRule::factory()->create(['recipient_type' => AutomationRecipient::Studio, 'previewed_at' => now()]);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->patch("/einstellungen/automationen/{$rule->public_id}", rulePayload($rule, ['recipient_type' => 'client']))
+        ->patch("/workflows/regeln/{$rule->public_id}", rulePayload($rule, ['recipient_type' => 'client']))
         ->assertSessionHasErrors('is_active');
 });
 
@@ -112,7 +112,7 @@ it('activates a studio rule without a preview', function () {
     $rule = AutomationRule::factory()->inactive()->create(['recipient_type' => AutomationRecipient::Studio]);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->patch("/einstellungen/automationen/{$rule->public_id}", rulePayload($rule))
+        ->patch("/workflows/regeln/{$rule->public_id}", rulePayload($rule))
         ->assertSessionHasNoErrors();
 
     expect($rule->fresh()->is_active)->toBeTrue();

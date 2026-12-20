@@ -260,6 +260,6 @@ it('tells the workflow editor whether AI is active', function (bool $connected) 
     }
     $workflow = WorkflowDefinition::create(['key' => 'anfrage', 'name' => 'Anfrage']);
 
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/einstellungen/workflows/{$workflow->public_id}")
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/workflows/{$workflow->public_id}")
         ->assertInertia(fn ($page) => $page->where('studio.ai', $connected));
 })->with(['active' => true, 'off' => false]);

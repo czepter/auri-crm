@@ -4,7 +4,7 @@ import { signIn } from './helpers'
 test('a step added on the canvas can be taken back', async ({ page }) => {
   await signIn(page)
 
-  await page.goto('/einstellungen/automationen')
+  await page.goto('/workflows')
   await page.getByRole('link', { name: 'Anfrage', exact: true }).first().click()
   await expect(page.getByRole('heading', { level: 1, name: 'Anfrage' })).toBeVisible()
 
@@ -35,7 +35,7 @@ test('a step added on the canvas can be taken back', async ({ page }) => {
 test('a seeded workflow runs a test and publishes a new version', async ({ page }) => {
   await signIn(page)
 
-  await page.goto('/einstellungen/automationen')
+  await page.goto('/workflows')
   await page.getByRole('link', { name: 'Angebot', exact: true }).first().click()
   await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
 
@@ -58,7 +58,7 @@ test('a seeded workflow runs a test and publishes a new version', async ({ page 
 test('a wide workflow opens on its trigger', async ({ page }) => {
   await signIn(page)
 
-  await page.goto('/einstellungen/automationen')
+  await page.goto('/workflows')
   await page.getByRole('link', { name: 'Lieferung', exact: true }).first().click()
 
   await expect(page.getByRole('article').first()).toBeInViewport()
@@ -67,7 +67,7 @@ test('a wide workflow opens on its trigger', async ({ page }) => {
 test('the canvas pans and zooms while toolbar and cards stay put around the panel', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await signIn(page)
-  await page.goto('/einstellungen/automationen')
+  await page.goto('/workflows')
   await page.getByRole('link', { name: 'Anfrage', exact: true }).first().click()
 
   const cards = page.getByRole('article')
@@ -146,7 +146,7 @@ test('the canvas pans and zooms while toolbar and cards stay put around the pane
 
 test('a mail is written full screen', async ({ page }) => {
   await signIn(page)
-  await page.goto('/einstellungen/automationen')
+  await page.goto('/workflows')
   await page.getByRole('link', { name: 'Anfrage', exact: true }).first().click()
 
   const card = page.locator('[data-node-id="eingang"]')
@@ -173,7 +173,7 @@ test('a mail is written full screen', async ({ page }) => {
 test('the header keeps title and error badge readable when it gets narrow', async ({ page }) => {
   await signIn(page)
   await page.setViewportSize({ width: 1024, height: 900 })
-  await page.goto('/einstellungen/automationen')
+  await page.goto('/workflows')
   await page.getByRole('link', { name: 'Anfrage', exact: true }).first().click()
   await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
   await page.getByRole('button', { name: 'Schritt einfügen' }).first().click()

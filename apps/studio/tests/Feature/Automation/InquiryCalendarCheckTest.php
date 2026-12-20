@@ -114,7 +114,7 @@ it('writes the calendar check into the test run and the case history', function 
     $admin = staffMember(StaffRole::Admin);
 
     $steps = collect($this->actingAs($admin, 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $workflow->published->graph, 'case' => $case->public_id])
+        ->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => $workflow->published->graph, 'case' => $case->public_id])
         ->assertOk()
         ->json('steps'));
 
@@ -137,7 +137,7 @@ it('stops at the calendar block without a requested date', function () {
     $workflow = WorkflowDefinition::where('key', 'anfrage')->sole();
 
     $steps = collect($this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
+        ->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
         ->assertOk()
         ->json('steps'));
 
@@ -152,7 +152,7 @@ it('takes the short notice threshold from the block, else from the studio', func
     $admin = staffMember(StaffRole::Admin);
 
     $line = fn (array $graph) => collect($this->actingAs($admin, 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
+        ->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
         ->assertOk()
         ->json('steps'))->firstWhere('nodeId', 'n2')['calendar'];
 

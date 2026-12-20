@@ -221,7 +221,7 @@ it('records an instance whose day has passed as not sent and shows it on the set
         ->and(WorkflowDraft::where('case_id', $case->id)->count())->toBe(0);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->get('/einstellungen/automationen')
+        ->get('/workflows')
         ->assertInertia(fn ($page) => $page
             ->missing('rules')
             ->where('notSent', fn ($items) => collect($items)->contains(fn ($item) => $item['case'] === ['id' => $case->public_id, 'name' => 'Hochzeit Berg'] && $item['rule'] === 'Eigene Erinnerung' && $item['date'] === '28.02.2027')));
@@ -319,31 +319,31 @@ it('shows only workflows once the engine runs and answers the rule routes with 4
     $owner = staffMember(StaffRole::Admin);
     $rule = AutomationRule::where('key', 'quote-no-reply')->sole();
 
-    $this->actingAs($owner, 'staff')->get('/einstellungen/automationen')->assertInertia(fn ($page) => $page->has('rules', 17));
+    $this->actingAs($owner, 'staff')->get('/workflows')->assertInertia(fn ($page) => $page->has('rules', 17));
 
     StudioSettings::current()->forceFill(['scheduling_engine' => SchedulingEngine::Engine])->save();
     StudioSettings::forgetCurrent();
 
-    $this->actingAs($owner, 'staff')->get('/einstellungen/automationen')->assertInertia(fn ($page) => $page->component('Settings/Automations')->missing('rules'));
-    $this->actingAs($owner, 'staff')->get("/einstellungen/automationen/{$rule->public_id}")->assertNotFound();
-    $this->actingAs($owner, 'staff')->post('/einstellungen/automationen')->assertNotFound();
-    $this->actingAs($owner, 'staff')->patch("/einstellungen/automationen/{$rule->public_id}", [])->assertNotFound();
-    $this->actingAs($owner, 'staff')->delete("/einstellungen/automationen/{$rule->public_id}")->assertNotFound();
+    $this->actingAs($owner, 'staff')->get('/workflows')->assertInertia(fn ($page) => $page->component('Settings/Automations')->missing('rules'));
+    $this->actingAs($owner, 'staff')->get("/workflows/regeln/{$rule->public_id}")->assertNotFound();
+    $this->actingAs($owner, 'staff')->post('/workflows/regeln')->assertNotFound();
+    $this->actingAs($owner, 'staff')->patch("/workflows/regeln/{$rule->public_id}", [])->assertNotFound();
+    $this->actingAs($owner, 'staff')->delete("/workflows/regeln/{$rule->public_id}")->assertNotFound();
 });
 
 it('creates a switched-off workflow of its own and opens its editor', function () {
     $owner = staffMember(StaffRole::Admin);
 
-    $response = $this->actingAs($owner, 'staff')->post('/einstellungen/workflows');
+    $response = $this->actingAs($owner, 'staff')->post('/workflows');
     $definition = WorkflowDefinition::where('key', 'like', 'eigener-%')->sole();
 
-    $response->assertRedirect("/einstellungen/workflows/{$definition->public_id}");
+    $response->assertRedirect("/workflows/{$definition->public_id}");
     expect($definition->name)->toBe('Neuer Workflow')
         ->and($definition->mode)->toBe(WorkflowMode::Off)
         ->and($definition->versions()->where('status', WorkflowVersionStatus::Draft)->sole()->graph['nodes'][0]['params']['event'])->toBe('inquiry_received')
         ->and(app(WorkflowGraphCheck::class)->errors($definition->versions()->sole()->graph))->toBe([]);
 
-    $this->actingAs(staffMember(StaffRole::Manager), 'staff')->post('/einstellungen/workflows')->assertNotFound();
+    $this->actingAs(staffMember(StaffRole::Manager), 'staff')->post('/workflows')->assertNotFound();
 });
 
 function cutoverStepRun(WorkflowMode $mode): WorkflowRun
