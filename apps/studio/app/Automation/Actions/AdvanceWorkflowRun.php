@@ -235,20 +235,15 @@ class AdvanceWorkflowRun
         $params = $node['params'];
         $now = now();
 
-        $anchor = $params['kind'] === 'relative_date' ? $this->anchors->date($params['anchor'], $case) : null;
+        $wake = $params['kind'] === 'relative_date' ? $this->anchors->wake($params, $case) : null;
 
-        if ($params['kind'] === 'relative_date' && $anchor === null) {
+        if ($params['kind'] === 'relative_date' && $wake === null) {
             return $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::AnchorMissing);
         }
 
         $until = match ($params['kind']) {
             'duration' => ['wake_at' => $this->clock->offset($now, $params['amount'], $params['unit'], $params['time'] ?? null)],
-            'relative_date' => ['wake_at' => $this->clock->offset(
-                $anchor,
-                $params['direction'] === 'before' ? -$params['amount'] : $params['amount'],
-                $params['unit'],
-                $params['time'] ?? null,
-            )],
+            'relative_date' => ['wake_at' => $wake, 'wait_anchor' => $params['anchor']],
             'event' => [
                 'wait_event' => ['event' => $params['event'], 'since' => $now->utc()->toIso8601String()],
                 'wait_deadline' => isset($params['timeout'])

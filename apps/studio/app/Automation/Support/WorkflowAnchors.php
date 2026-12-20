@@ -22,7 +22,27 @@ use Carbon\CarbonInterface;
  */
 class WorkflowAnchors
 {
-    public function __construct(private readonly CrmVocabulary $stages) {}
+    public function __construct(
+        private readonly CrmVocabulary $stages,
+        private readonly WorkflowClock $clock,
+    ) {}
+
+    /**
+     * When a relative_date wait wakes, null while its anchor has no date.
+     *
+     * @param  array<string, mixed>  $params
+     */
+    public function wake(array $params, ClientCase $case): ?CarbonImmutable
+    {
+        $anchor = $this->date($params['anchor'], $case);
+
+        return $anchor === null ? null : $this->clock->offset(
+            $anchor,
+            $params['direction'] === 'before' ? -$params['amount'] : $params['amount'],
+            $params['unit'],
+            $params['time'] ?? null,
+        );
+    }
 
     public function date(string $anchor, ClientCase $case): ?CarbonImmutable
     {

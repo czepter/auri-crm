@@ -9,4 +9,5 @@ enum WorkflowStepResult: string
     case Skipped = 'skipped';
     case Stopped = 'stopped';
     case Failed = 'failed';
+    case Rescheduled = 'rescheduled';
 }
