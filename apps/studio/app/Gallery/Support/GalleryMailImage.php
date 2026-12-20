@@ -5,6 +5,7 @@ namespace App\Gallery\Support;
 use App\Crm\Models\ClientCase;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
+use App\Gallery\Models\PrivateAsset;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\RouteCollection;
 
@@ -25,7 +26,8 @@ class GalleryMailImage
     {
         $gallery = $case->galleries()->with('currentVersion')->latest()->get()
             ->first(fn (Gallery $gallery) => self::shows($gallery));
-        $key = $gallery === null ? null : $gallery->homeCoverKey($gallery->currentVersion);
+        $keys = $gallery === null ? [] : self::keys($gallery->currentVersion);
+        $key = in_array($gallery?->currentVersion->cover_key, $keys, true) ? $gallery->currentVersion->cover_key : ($keys[0] ?? null);
 
         if ($key === null) {
             return null;
@@ -57,6 +59,20 @@ class GalleryMailImage
     {
         $gallery = $version->gallery;
 
-        return self::shows($gallery) && $gallery->currentVersion->is($version) && $version->sees($key, false);
+        return self::shows($gallery) && $gallery->currentVersion->is($version) && in_array($key, self::keys($version), true);
+    }
+
+    /**
+     * What the case's contacts see, the mail's readers: sets for project
+     * contacts too, which is where a new set starts. A picture they made
+     * private stays out of a link that can be forwarded.
+     *
+     * @return list<string>
+     */
+    private static function keys(GalleryVersion $version): array
+    {
+        $private = PrivateAsset::query()->where('gallery_id', $version->gallery_id)->pluck('asset_key')->all();
+
+        return array_values(array_diff(array_column($version->assetsFor(true), 'key'), $private));
     }
 }
