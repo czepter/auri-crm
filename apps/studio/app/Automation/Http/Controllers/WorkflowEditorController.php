@@ -17,6 +17,7 @@ use App\Automation\Support\WorkflowActions;
 use App\Automation\Support\WorkflowAnchors;
 use App\Automation\Support\WorkflowGraphCheck;
 use App\Automation\Support\WorkflowPlaceholders;
+use App\Automation\Support\WorkflowTemplates;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
 use App\Crm\Models\ClientCase;
@@ -42,7 +43,7 @@ use Inertia\Response;
 /** AURIC-169: the owner's canvas for a workflow's draft; AURIC-171 publishes it from there. */
 class WorkflowEditorController extends Controller
 {
-    public function show(WorkflowDefinition $workflowDefinition, CrmVocabulary $vocabulary): Response
+    public function show(WorkflowDefinition $workflowDefinition, CrmVocabulary $vocabulary, WorkflowTemplates $templates): Response
     {
         $this->authorizeOwner();
 
@@ -60,7 +61,9 @@ class WorkflowEditorController extends Controller
                 'draftVersion' => $draft?->version,
                 'revision' => $draft?->revision(),
                 'graph' => ($draft ?? $published)?->graph,
+                'update' => $templates->update($workflowDefinition),
             ],
+            'workflowsPaused' => StudioSettings::current()->workflows_paused,
             'versions' => $workflowDefinition->versions()
                 ->withCount(['runs as running_count' => fn ($query) => $query->whereIn('status', [WorkflowRunStatus::Running, WorkflowRunStatus::Waiting])])
                 ->orderByDesc('version')

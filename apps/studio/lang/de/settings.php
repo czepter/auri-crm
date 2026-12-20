@@ -53,6 +53,7 @@ return [
     'preview_missing' => 'Vorschau nicht bestätigt',
     'workflows_paused' => 'Alle Workflows pausiert.',
     'workflows_resumed' => 'Workflows laufen wieder.',
+    'workflow_standard_applied' => 'Änderungen übernommen. Der Workflow läuft ab jetzt mit der neuen Version.',
     'workflow_stale' => 'Der Entwurf wurde inzwischen geändert.',
     'workflow_auto_locked' => 'Automatisch ist nicht freigeschaltet.',
     'workflow_invalid' => 'Der Workflow hat Fehler.',

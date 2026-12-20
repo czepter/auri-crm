@@ -4,12 +4,15 @@ namespace App\Automation\Http\Controllers;
 
 use App\Automation\Actions\CreateBlankWorkflow;
 use App\Automation\Actions\DuplicateWorkflow;
+use App\Automation\Actions\PublishWorkflowVersion;
 use App\Automation\Actions\ResetWorkflowToTemplate;
 use App\Automation\Models\WorkflowDefinition;
 use App\Enums\StaffRole;
 use App\Http\Controllers\Controller;
+use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class WorkflowTemplateController extends Controller
 {
@@ -34,6 +37,36 @@ class WorkflowTemplateController extends Controller
         $reset($workflowDefinition);
 
         return back();
+    }
+
+    public function applyStandard(WorkflowDefinition $workflowDefinition, ResetWorkflowToTemplate $reset, PublishWorkflowVersion $publish): RedirectResponse
+    {
+        $this->authorizeOwner();
+
+        $version = DB::transaction(function () use ($workflowDefinition, $reset, $publish) {
+            $reset($workflowDefinition);
+
+            return $publish($workflowDefinition);
+        });
+
+        AuditLogger::record(event: 'workflow.published', actor: auth('staff')->user(), context: ['version' => $version->version, 'standard' => true], subject: $workflowDefinition->public_id);
+
+        return back()->with('status', __('settings.workflow_standard_applied'));
+    }
+
+    public function destroy(WorkflowDefinition $workflowDefinition): RedirectResponse
+    {
+        $this->authorizeOwner();
+
+        // Runs pin their version with ON DELETE RESTRICT, so they go before the versions the cascade removes.
+        DB::transaction(function () use ($workflowDefinition) {
+            $workflowDefinition->runs()->delete();
+            $workflowDefinition->delete();
+        });
+
+        AuditLogger::record(event: 'workflow.deleted', actor: auth('staff')->user(), context: ['name' => $workflowDefinition->name], subject: $workflowDefinition->public_id);
+
+        return to_route('automations.index');
     }
 
     private function authorizeOwner(): void
