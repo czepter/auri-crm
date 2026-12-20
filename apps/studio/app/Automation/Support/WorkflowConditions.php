@@ -3,6 +3,7 @@
 namespace App\Automation\Support;
 
 use App\Automation\Enums\AutomationCondition;
+use App\Automation\Models\WorkflowRun;
 use App\Crm\Enums\ConsentPurpose;
 use App\Crm\Enums\ConsentStatus;
 use App\Crm\Models\ClientCase;
@@ -34,9 +35,9 @@ class WorkflowConditions
      * @param  list<array<string, mixed>>  $rules
      * @param  CarbonInterface|null  $since  when the run started; a trigger filter has none, so a reply cannot be asked there
      */
-    public function holds(string $match, array $rules, ClientCase $case, ?CarbonInterface $since = null): ?bool
+    public function holds(string $match, array $rules, ClientCase $case, ?CarbonInterface $since = null, ?WorkflowRun $run = null): ?bool
     {
-        $results = array_map(fn (array $rule) => $this->rule($rule, $case, $since), $rules);
+        $results = array_map(fn (array $rule) => $this->rule($rule, $case, $since, $run), $rules);
 
         if (in_array(null, $results, true)) {
             return null;
@@ -58,7 +59,7 @@ class WorkflowConditions
     }
 
     /** @param  array<string, mixed>  $rule */
-    private function rule(array $rule, ClientCase $case, ?CarbonInterface $since): ?bool
+    private function rule(array $rule, ClientCase $case, ?CarbonInterface $since, ?WorkflowRun $run): ?bool
     {
         $value = match ($rule['condition']) {
             'customer_replied' => $since === null ? null : $this->reply($case, $since) !== null,
@@ -78,6 +79,7 @@ class WorkflowConditions
             'care_mail_allowed' => $this->careMailAllowed($case),
             'sales_opt_in' => $this->salesAllowed($case),
             'project_type' => in_array($case->type?->key, $rule['values'], true),
+            'first_occurrence' => $run?->occurrence === null ? null : $run->occurrence === 1,
             default => null,
         };
 

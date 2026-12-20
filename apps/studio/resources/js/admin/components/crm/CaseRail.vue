@@ -1,14 +1,23 @@
 <script setup lang="ts">
-import { Link, router } from "@inertiajs/vue3"
+import { Link, router, useForm } from "@inertiajs/vue3"
 import RailHistory from "@/admin/components/crm/RailHistory.vue"
 import SettlePlanDialog from "@/admin/components/payments/SettlePlanDialog.vue"
-import { dayWithWeekday as day } from "@/admin/lib/dates"
+import { dayWithWeekday as day, shortDate } from "@/admin/lib/dates"
 import { roleLabel } from "@/admin/lib/roles"
 import { formatEurosRounded } from "@/lib/money"
 import RailItem from "@/ui/page/RailItem.vue"
 import RailSection from "@/ui/page/RailSection.vue"
+import { Button } from "@/ui/button"
+import { DatePicker } from "@/ui/date-picker"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select"
 
-defineProps<{ header: App.Crm.Screens.CaseHeaderData }>()
+const props = defineProps<{ header: App.Crm.Screens.CaseHeaderData }>()
+
+const recurring = useForm({ kind: "wedding_date", date: "" })
+
+function addRecurring() {
+    recurring.post(`/auftraege/${props.header.id}/jahrestage`, { preserveScroll: true, onSuccess: () => recurring.reset("date") })
+}
 
 const link = "block truncate text-small  text-ring no-underline hover:underline max-[1080px]:flex max-[1080px]:min-h-11 max-[1080px]:items-center"
 </script>
@@ -64,6 +73,33 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
             :href="`/galerien/${gallery.id}`"
             :meta="gallery.expiresAt ? $t('contacts.expiresOn', { date: day(gallery.expiresAt) }) : null"
         />
+    </RailSection>
+
+    <RailSection v-if="header.isBooked && (header.recurringDates.length || header.canManageMessages)" :title="$t('project.recurringDates')">
+        <div v-for="recurringDate in header.recurringDates" :key="recurringDate.id" class="flex gap-2 py-1 text-small">
+            <span class="min-w-0 flex-1 truncate">{{ recurringDate.label }}</span>
+            <span class="tabular-nums">{{ shortDate(recurringDate.date) }}</span>
+            <button
+                v-if="header.canManageMessages"
+                type="button"
+                class="cursor-pointer border-0 bg-transparent p-0 text-small text-ring hover:underline"
+                @click="router.delete(`/auftraege/${header.id}/jahrestage/${recurringDate.id}`, { preserveScroll: true })"
+            >{{ $t('common.remove') }}</button>
+        </div>
+
+        <form v-if="header.canManageMessages" class="mt-2 flex flex-col gap-2" @submit.prevent="addRecurring">
+            <Select v-model="recurring.kind">
+                <SelectTrigger :aria-label="$t('project.recurringKind')"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="wedding_date">{{ $t('project.recurringWedding') }}</SelectItem>
+                    <SelectItem value="birth_date">{{ $t('project.recurringBirth') }}</SelectItem>
+                </SelectContent>
+            </Select>
+            <label for="recurring-date" class="sr-only">{{ $t('project.recurringDate') }}</label>
+            <DatePicker id="recurring-date" v-model="recurring.date" />
+            <p v-if="recurring.errors.date" class="m-0 text-small text-destructive">{{ recurring.errors.date }}</p>
+            <Button type="submit" variant="secondary" :disabled="!recurring.date || recurring.processing">{{ $t('project.recurringAdd') }}</Button>
+        </form>
     </RailSection>
 
     <RailHistory :entries="header.history" />

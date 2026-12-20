@@ -33,7 +33,7 @@ class RescheduleWaitingRuns
             ->get()
             ->each(function (WorkflowRun $run) use ($case, $zone) {
                 $node = collect($run->version->graph['nodes'])->firstWhere('id', $run->current_node_id);
-                $wake = $node === null ? null : $this->anchors->wake($node['params'], $case);
+                $wake = $node === null ? null : $this->anchors->wake($node['params'], $case, $run);
 
                 // No date right now (no sent quote between two revisions) keeps the old time.
                 if ($wake === null || $wake->equalTo($run->wake_at)) {

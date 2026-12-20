@@ -35,6 +35,7 @@ use App\Crm\Http\Controllers\LeadStageController;
 use App\Crm\Http\Controllers\PaletteSearchController;
 use App\Crm\Http\Controllers\ProjectFieldController;
 use App\Crm\Http\Controllers\ProjectTypeController;
+use App\Crm\Http\Controllers\RecurringDateController;
 use App\Crm\Http\Controllers\ShootController;
 use App\Crm\Http\Controllers\ShotListItemController;
 use App\Crm\Http\Controllers\StageController;
@@ -806,6 +807,11 @@ Route::middleware('audience:staff')->group(function () {
             ->name('projects.portal-visibility.toggle');
         Route::post('/auftraege/{case}/bewertung', [CaseController::class, 'toggleReviewMark'])
             ->name('projects.review-mark.toggle');
+        Route::post('/auftraege/{case}/jahrestage', [RecurringDateController::class, 'store'])
+            ->name('projects.recurring-dates.store');
+        Route::delete('/auftraege/{case}/jahrestage/{recurringDate}', [RecurringDateController::class, 'destroy'])
+            ->scopeBindings()
+            ->name('projects.recurring-dates.destroy');
 
         // E-06. The client is the only one who can start a thread (see
         // StartThread, reached from routes/portal.php) — this GET reads

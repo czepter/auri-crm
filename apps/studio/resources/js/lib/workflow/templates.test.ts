@@ -20,7 +20,7 @@ const templates: Template[] = readdirSync(dir)
   .map((file) => JSON.parse(readFileSync(new URL(file, dir), 'utf8')))
 
 it('ships one seed per key', () => {
-  expect(templates.length).toBe(16)
+  expect(templates.length).toBe(17)
   expect(new Set(templates.map((t) => t.key)).size).toBe(templates.length)
 })
 

@@ -41,6 +41,7 @@ class CaseHeaderData extends Data
      * @param  list<array{key: string, rows: list<CaseQueueRowData>}>  $queue
      * @param  list<CasePersonData>  $people
      * @param  list<array{id: string, title: string|null, expiresAt: string|null}>  $galleries
+     * @param  list<array{id: string, kind: string, label: string, date: string}>  $recurringDates
      * @param  list<ThreadEntryData>  $history
      * @param  array{label: string, href: string|null, post: string|null}|null  $nextAction
      */
@@ -85,6 +86,7 @@ class CaseHeaderData extends Data
         public array $people,
         public ?PaymentPlanData $paymentPlan,
         public array $galleries,
+        public array $recurringDates,
         public array $history,
         public ?array $nextAction,
     ) {}
@@ -143,6 +145,12 @@ class CaseHeaderData extends Data
                 'id' => $gallery->public_id,
                 'title' => $gallery->title,
                 'expiresAt' => $gallery->expires_at?->format('Y-m-d'),
+            ])->all(),
+            recurringDates: $project->recurringDates->map(fn ($date) => [
+                'id' => $date->public_id,
+                'kind' => $date->kind->value,
+                'label' => $date->kind->label(),
+                'date' => $date->date->format('Y-m-d'),
             ])->all(),
             history: app(BuildThread::class)($project),
             nextAction: app(ReadNextAction::class)($project),

@@ -1,7 +1,7 @@
 {
   "key": "kinder-und-familie",
   "name": "Kinder und Familie",
-  "version": 1,
+  "version": 2,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -41,7 +41,7 @@
           ]
         },
         "then": "familienshooting",
-        "else": "jahresfoto"
+        "else": "spaeter"
       },
       {
         "id": "familienshooting",
@@ -59,17 +59,7 @@
         "params": {}
       },
       {
-        "id": "jahresfoto",
-        "type": "action",
-        "params": {
-          "kind": "task",
-          "title": "Jahresfoto anbieten",
-          "due_in_days": 0
-        },
-        "next": "jahresfoto_ende"
-      },
-      {
-        "id": "jahresfoto_ende",
+        "id": "spaeter",
         "type": "end",
         "params": {}
       }
