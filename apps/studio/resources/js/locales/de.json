@@ -2968,6 +2968,9 @@
     },
     "run": {
       "title": "Testlauf mit {label}",
+      "case": "Testfall",
+      "missing": "Fehlt im Fall: {anchors}",
+      "unsupported": "Noch nicht erfasst: {anchors}",
       "until": "Wartet bis {date}",
       "failed": "Testlauf nicht möglich",
       "result": {

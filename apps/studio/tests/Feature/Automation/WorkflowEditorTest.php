@@ -260,6 +260,23 @@ it('plays the editor graph through on the latest case without sending', function
         ->and($workflow->runs()->count())->toBe(0);
 });
 
+it('runs the test on the chosen case and names the dates it lacks', function () {
+    $workflow = publishedWorkflow();
+    $chosen = ClientCase::factory()->create(['name' => 'Familie Roth']);
+    ClientCase::factory()->create();
+    $wait = fn (string $id, string $anchor, string $next) => ['id' => $id, 'type' => 'wait', 'params' => ['kind' => 'relative_date', 'amount' => 6, 'unit' => 'weeks', 'direction' => 'before', 'anchor' => $anchor, 'time' => '09:00'], 'next' => $next];
+    $graph = editorGraph('Probe');
+    $graph['nodes'][0]['next'] = 'shoot';
+    array_splice($graph['nodes'], 1, 0, [$wait('shoot', 'shoot_date', 'campaign'), $wait('campaign', 'campaign_date', 'note')]);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $chosen->public_id])
+        ->assertOk()
+        ->assertJsonPath('case.label', 'Familie Roth')
+        ->assertJsonPath('missing', ['shoot_date'])
+        ->assertJsonPath('unsupported', ['campaign_date']);
+});
+
 it('refuses a test run of an invalid graph', function () {
     $workflow = publishedWorkflow();
     ClientCase::factory()->create();
