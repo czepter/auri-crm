@@ -31,6 +31,7 @@ class SimulateWorkflow
     public function __construct(
         private readonly AdvanceWorkflowRun $advance,
         private readonly StopFollowUps $stopFollowUps,
+        private readonly StartYearlyWorkflows $yearly,
     ) {}
 
     /**
@@ -124,13 +125,16 @@ class SimulateWorkflow
             'published_at' => now(),
         ]);
 
+        $trigger = collect($graph['nodes'])->firstWhere('type', 'trigger');
+
         return WorkflowRun::create([
             'workflow_definition_id' => $definition->id,
             'workflow_version_id' => $version->id,
             'case_id' => $case->id,
             'status' => WorkflowRunStatus::Running,
-            'current_node_id' => collect($graph['nodes'])->firstWhere('type', 'trigger')['id'],
+            'current_node_id' => $trigger['id'],
             'dedupe_key' => 'simulation',
+            ...($trigger['params']['kind'] === 'yearly' ? $this->yearly->occurrence($trigger['params']['anchor'], $case) ?? [] : []),
         ]);
     }
 }

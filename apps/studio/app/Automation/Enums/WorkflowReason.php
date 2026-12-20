@@ -31,6 +31,7 @@ enum WorkflowReason: string implements HasLabel
     case Rescheduled = 'rescheduled';
     case Discarded = 'discarded';
     case NoWishDate = 'no_wish_date';
+    case CareMailQuota = 'care_mail_quota';
 
     public static function forReply(WorkflowEventType $reply): self
     {
@@ -63,6 +64,7 @@ enum WorkflowReason: string implements HasLabel
             self::Rescheduled => 'Neu terminiert',
             self::Discarded => 'Verworfen',
             self::NoWishDate => 'Kein Wunschtermin',
+            self::CareMailQuota => 'Quartal hat schon eine Pflege-Mail',
         };
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Automation\Support;
 
+use App\Automation\Models\WorkflowRun;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
 use App\Crm\Enums\TaskAudience;
@@ -17,8 +18,8 @@ use Carbon\CarbonInterface;
  * The date a relative_date wait counts from, on the studio's wall clock.
  * A date column is the start of that day in the studio's zone, a timestamp
  * keeps its time. null when the case has no such date: an open quote, rate,
- * task or gallery is what carries one, and recurring dates, campaigns and
- * vouchers have no model yet.
+ * task or gallery is what carries one, a recurring date is the occurrence
+ * its yearly run serves, and campaigns and vouchers have no model yet.
  */
 class WorkflowAnchors
 {
@@ -32,9 +33,9 @@ class WorkflowAnchors
      *
      * @param  array<string, mixed>  $params
      */
-    public function wake(array $params, ClientCase $case): ?CarbonImmutable
+    public function wake(array $params, ClientCase $case, ?WorkflowRun $run = null): ?CarbonImmutable
     {
-        $anchor = $this->date($params['anchor'], $case);
+        $anchor = $this->date($params['anchor'], $case, $run);
 
         return $anchor === null ? null : $this->clock->offset(
             $anchor,
@@ -44,9 +45,10 @@ class WorkflowAnchors
         );
     }
 
-    public function date(string $anchor, ClientCase $case): ?CarbonImmutable
+    public function date(string $anchor, ClientCase $case, ?WorkflowRun $run = null): ?CarbonImmutable
     {
         $value = match ($anchor) {
+            'recurring_date' => $run?->occurs_on?->toDateString(),
             'inquiry_captured' => $case->lead?->captured_at,
             'quote_valid_until' => $case->quotes()->where('status', QuoteStatus::Sent)->whereNotNull('valid_until')->first()?->valid_until?->toDateString(),
             'installment_due' => $case->paymentPlan?->installments()

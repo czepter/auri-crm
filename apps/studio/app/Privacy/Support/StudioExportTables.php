@@ -58,7 +58,7 @@ final class StudioExportTables
             'absences', 'asset_comments', 'asset_favorites', 'asset_hides', 'contact_consents', 'contract_signatures', 'contract_signers',
             'contracts', 'crew_assignments', 'dsgvo_requests', 'form_answers', 'form_instance_fields',
             'form_instance_files', 'form_instances', 'gallery_guests', 'gallery_list_items', 'gallery_lists',
-            'gallery_prerelease_signups', 'internal_notes', 'payment_plans', 'private_assets', 'project_fields',
+            'gallery_prerelease_signups', 'internal_notes', 'payment_plans', 'private_assets', 'project_fields', 'recurring_dates',
             'service_suggestions', 'shot_list_items', 'tasks', 'thread_participants', 'timeline_entries',
         ],
     ];

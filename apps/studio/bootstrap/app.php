@@ -3,6 +3,7 @@
 use App\Automation\Console\Commands\ActivateWaveOneWorkflowsCommand;
 use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
 use App\Automation\Console\Commands\SeedDefaultAutomationRulesCommand;
+use App\Automation\Console\Commands\StartYearlyWorkflowsCommand;
 use App\Automation\Console\Commands\SweepDateOffsetAutomationRulesCommand;
 use App\Automation\Console\Commands\TickWorkflowRunsCommand;
 use App\Automation\Console\Commands\WorkflowDraftStatsCommand;
@@ -88,6 +89,7 @@ return Application::configure(basePath: dirname(__DIR__))
         EraseExpiredInquiries::class,
         SyncExternalCalendarsCommand::class,
         TickWorkflowRunsCommand::class,
+        StartYearlyWorkflowsCommand::class,
         ActivateWaveOneWorkflowsCommand::class,
         WorkflowDraftStatsCommand::class,
         SendTelegramBundlesCommand::class,
@@ -125,6 +127,15 @@ return Application::configure(basePath: dirname(__DIR__))
         // AURIC-158: wakes due runs. Safe on several instances (SKIP LOCKED);
         // withoutOverlapping only keeps a slow pass from stacking processes.
         $schedule->command(TickWorkflowRunsCommand::class)->everyMinute()->withoutOverlapping();
+
+        // AURIC-150: today's yearly runs, on the studio's calendar day.
+        $schedule->command(StartYearlyWorkflowsCommand::class)
+            ->dailyAt('05:30')
+            ->timezone(rescue(
+                fn () => StudioSettings::current()->localTimezone(),
+                config('app.timezone'),
+                report: false,
+            ));
 
         // AURIC-161: delivers outbox events whose queued dispatch was lost.
         $schedule->job(new DispatchWorkflowEvents)->everyMinute();

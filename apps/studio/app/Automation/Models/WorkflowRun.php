@@ -28,12 +28,16 @@ class WorkflowRun extends Model
         'wait_anchor',
         'wait_deadline',
         'dedupe_key',
+        'recurring_date_id',
+        'occurs_on',
+        'occurrence',
     ];
 
     protected function casts(): array
     {
         return [
             'status' => WorkflowRunStatus::class,
+            'occurs_on' => 'immutable_date',
             'wake_at' => 'immutable_datetime',
             'wait_event' => 'array',
             'wait_deadline' => 'immutable_datetime',

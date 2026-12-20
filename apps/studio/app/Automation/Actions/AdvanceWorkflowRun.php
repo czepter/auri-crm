@@ -217,7 +217,7 @@ class AdvanceWorkflowRun
     /** @param  array<string, mixed>  $node */
     private function branch(WorkflowRun $run, string $owner, array $node, ClientCase $case): ?string
     {
-        $holds = $this->conditions->holds($node['params']['match'], $node['params']['rules'], $case, $run->created_at);
+        $holds = $this->conditions->holds($node['params']['match'], $node['params']['rules'], $case, $run->created_at, $run);
 
         if ($holds === null) {
             return $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::ConditionUnknown);
@@ -252,7 +252,7 @@ class AdvanceWorkflowRun
         $params = $node['params'];
         $now = now();
 
-        $wake = $params['kind'] === 'relative_date' ? $this->anchors->wake($params, $case) : null;
+        $wake = $params['kind'] === 'relative_date' ? $this->anchors->wake($params, $case, $run) : null;
 
         if ($params['kind'] === 'relative_date' && $wake === null) {
             return $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::AnchorMissing);
@@ -413,7 +413,8 @@ class AdvanceWorkflowRun
      * pause switch, and consent before any customer channel. A skip lets the
      * run go on to its next node; an unsubscribe ends it. A message marked as
      * selling never goes out without opt-in (AURIC-149), whatever the graph's
-     * branches say.
+     * branches say, and a yearly run's mail needs care consent and the
+     * quarter's quota.
      */
     private function guardrail(WorkflowRun $run, ?string $channel, ClientCase $case, bool $sales): ?WorkflowReason
     {
@@ -450,6 +451,36 @@ class AdvanceWorkflowRun
             return WorkflowReason::Unsubscribed;
         }
 
-        return $sales && ! $this->conditions->salesAllowed($case) ? WorkflowReason::NoConsent : null;
+        if ($sales && ! $this->conditions->salesAllowed($case)) {
+            return WorkflowReason::NoConsent;
+        }
+
+        if ($run->occurs_on === null) {
+            return null;
+        }
+
+        if (! $this->conditions->careMailAllowed($case)) {
+            return WorkflowReason::NoConsent;
+        }
+
+        return $this->careMailThisQuarter($case) ? WorkflowReason::CareMailQuota : null;
+    }
+
+    /**
+     * AURIC-150: one care mail per contact and quarter across every yearly
+     * workflow. A draft counts as written, since nobody can tell yet whether
+     * the studio sends it.
+     */
+    private function careMailThisQuarter(ClientCase $case): bool
+    {
+        $contacts = $case->contacts()->select('contacts.id');
+
+        return WorkflowRunLog::query()
+            ->where('channel', 'mail')
+            ->whereIn('result', [WorkflowStepResult::Sent, WorkflowStepResult::Draft])
+            ->where('occurred_at', '>=', now(StudioSettings::current()->localTimezone())->startOfQuarter())
+            ->whereHas('run', fn ($query) => $query->whereNotNull('occurs_on')
+                ->whereHas('case.contacts', fn ($query) => $query->whereIn('contacts.id', $contacts)))
+            ->exists();
     }
 }

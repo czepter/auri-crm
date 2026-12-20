@@ -243,6 +243,11 @@ class ClientCase extends Model
         return $this->hasMany(Gallery::class);
     }
 
+    public function recurringDates(): HasMany
+    {
+        return $this->hasMany(RecurringDate::class)->orderBy('date');
+    }
+
     public function quotes(): HasMany
     {
         return $this->hasMany(Quote::class)->latest();
