@@ -17,8 +17,10 @@ class UpdateStudioSetting
      *
      * A no-op write (old === new) leaves neither an audit row nor a cache
      * bust: "every change" in the acceptance criteria, not every request.
+     *
+     * @param  array<string, mixed>  $context
      */
-    public function __invoke(string $key, mixed $value, ?User $actor = null): void
+    public function __invoke(string $key, mixed $value, ?User $actor = null, array $context = []): void
     {
         $row = StudioSettings::query()->firstOrFail();
         $old = $row->{$key};
@@ -34,7 +36,7 @@ class UpdateStudioSetting
         AuditLogger::record(
             event: 'studio_settings.updated',
             actor: $actor,
-            context: ['key' => $key, 'old' => $old, 'new' => $value],
+            context: ['key' => $key, 'old' => $old, 'new' => $value, ...$context],
             subject: $row->public_id,
         );
     }

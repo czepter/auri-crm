@@ -1,0 +1,891 @@
+{
+  "graph": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schema_version": {
+        "type": "number",
+        "const": 1
+      },
+      "nodes": {
+        "minItems": 1,
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "type": "string",
+                  "const": "trigger"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "params": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "event"
+                        },
+                        "event": {
+                          "type": "string",
+                          "enum": [
+                            "inquiry_received",
+                            "quote_sent",
+                            "quote_accepted",
+                            "installment_created",
+                            "payment_received",
+                            "questionnaire_submitted",
+                            "shoot_scheduled",
+                            "shoot_status_changed",
+                            "shoot_completed",
+                            "gallery_published",
+                            "album_ordered",
+                            "message_received",
+                            "task_completed",
+                            "campaign_created",
+                            "voucher_issued"
+                          ]
+                        },
+                        "filters": {
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "condition": {
+                                    "type": "string",
+                                    "enum": [
+                                      "customer_replied",
+                                      "appointment_exists",
+                                      "appointment_past",
+                                      "quote_accepted",
+                                      "payment_open",
+                                      "questionnaire_open",
+                                      "gallery_published",
+                                      "calendar_free",
+                                      "care_mail_allowed",
+                                      "sales_opt_in",
+                                      "review_marked",
+                                      "first_occurrence"
+                                    ]
+                                  },
+                                  "is": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "is"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "condition": {
+                                    "type": "string",
+                                    "const": "project_type"
+                                  },
+                                  "values": {
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "values"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "condition": {
+                                    "type": "string",
+                                    "const": "contact_within_days"
+                                  },
+                                  "days": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 365
+                                  },
+                                  "is": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "days",
+                                  "is"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "event",
+                        "filters"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "yearly"
+                        },
+                        "anchor": {
+                          "type": "string",
+                          "enum": [
+                            "wedding_date",
+                            "birth_date",
+                            "shoot_date"
+                          ]
+                        },
+                        "filters": {
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "condition": {
+                                    "type": "string",
+                                    "enum": [
+                                      "customer_replied",
+                                      "appointment_exists",
+                                      "appointment_past",
+                                      "quote_accepted",
+                                      "payment_open",
+                                      "questionnaire_open",
+                                      "gallery_published",
+                                      "calendar_free",
+                                      "care_mail_allowed",
+                                      "sales_opt_in",
+                                      "review_marked",
+                                      "first_occurrence"
+                                    ]
+                                  },
+                                  "is": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "is"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "condition": {
+                                    "type": "string",
+                                    "const": "project_type"
+                                  },
+                                  "values": {
+                                    "minItems": 1,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "values"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "condition": {
+                                    "type": "string",
+                                    "const": "contact_within_days"
+                                  },
+                                  "days": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 365
+                                  },
+                                  "is": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "condition",
+                                  "days",
+                                  "is"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "anchor",
+                        "filters"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "schedule"
+                        },
+                        "every": {
+                          "type": "string",
+                          "enum": [
+                            "quarter",
+                            "year"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "every"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "next": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "type": "string",
+                  "const": "action"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "params": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "message"
+                        },
+                        "channel": {
+                          "type": "string",
+                          "enum": [
+                            "mail",
+                            "whatsapp"
+                          ]
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "body": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "stop_on_reply": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "channel",
+                        "body",
+                        "stop_on_reply"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "manual_send"
+                        },
+                        "channel": {
+                          "type": "string",
+                          "enum": [
+                            "whatsapp",
+                            "sms",
+                            "instagram"
+                          ]
+                        },
+                        "body": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "channel",
+                        "body"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "task"
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "due_in_days": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 365
+                        },
+                        "assignee": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "title",
+                        "due_in_days"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "note"
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "set_status"
+                        },
+                        "stage": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "stage"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "notify_team"
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "release_questionnaire"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "next": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "type": "string",
+                  "const": "wait"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "params": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "duration"
+                        },
+                        "amount": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "hours",
+                            "days",
+                            "weeks",
+                            "months"
+                          ]
+                        },
+                        "time": {
+                          "type": "string",
+                          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "amount",
+                        "unit"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "relative_date"
+                        },
+                        "amount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "unit": {
+                          "type": "string",
+                          "enum": [
+                            "days",
+                            "weeks",
+                            "months"
+                          ]
+                        },
+                        "direction": {
+                          "type": "string",
+                          "enum": [
+                            "before",
+                            "after"
+                          ]
+                        },
+                        "anchor": {
+                          "type": "string",
+                          "enum": [
+                            "inquiry_captured",
+                            "quote_valid_until",
+                            "installment_due",
+                            "questionnaire_due",
+                            "shoot_date",
+                            "delivered",
+                            "gallery_expiry",
+                            "recurring_date",
+                            "campaign_date",
+                            "voucher_expiry"
+                          ]
+                        },
+                        "time": {
+                          "type": "string",
+                          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "amount",
+                        "unit",
+                        "direction",
+                        "anchor"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "event"
+                        },
+                        "event": {
+                          "type": "string",
+                          "enum": [
+                            "customer_replied",
+                            "studio_replied",
+                            "task_completed",
+                            "quote_accepted",
+                            "payment_received",
+                            "questionnaire_submitted",
+                            "shoot_status_changed"
+                          ]
+                        },
+                        "timeout": {
+                          "type": "object",
+                          "properties": {
+                            "amount": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "unit": {
+                              "type": "string",
+                              "enum": [
+                                "hours",
+                                "days",
+                                "weeks",
+                                "months"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "unit"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "event"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "next": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "on_event": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "on_timeout": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "type": "string",
+                  "const": "branch"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "params": {
+                  "type": "object",
+                  "properties": {
+                    "match": {
+                      "type": "string",
+                      "enum": [
+                        "all",
+                        "any"
+                      ]
+                    },
+                    "rules": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "condition": {
+                                "type": "string",
+                                "enum": [
+                                  "customer_replied",
+                                  "appointment_exists",
+                                  "appointment_past",
+                                  "quote_accepted",
+                                  "payment_open",
+                                  "questionnaire_open",
+                                  "gallery_published",
+                                  "calendar_free",
+                                  "care_mail_allowed",
+                                  "sales_opt_in",
+                                  "review_marked",
+                                  "first_occurrence"
+                                ]
+                              },
+                              "is": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "condition",
+                              "is"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "condition": {
+                                "type": "string",
+                                "const": "project_type"
+                              },
+                              "values": {
+                                "minItems": 1,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              }
+                            },
+                            "required": [
+                              "condition",
+                              "values"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "condition": {
+                                "type": "string",
+                                "const": "contact_within_days"
+                              },
+                              "days": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 365
+                              },
+                              "is": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "condition",
+                              "days",
+                              "is"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "match",
+                    "rules"
+                  ],
+                  "additionalProperties": false
+                },
+                "then": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "else": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "params"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "type": "string",
+                  "const": "end"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "params": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "params"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "schema_version",
+      "nodes"
+    ],
+    "additionalProperties": false
+  },
+  "placeholders": {
+    "message": [
+      "Vorname",
+      "Nachname",
+      "Projekttyp",
+      "Wunschtermin",
+      "Shooting-Datum",
+      "Betrag",
+      "Fälligkeit",
+      "Angebot-Link",
+      "Portal-Link",
+      "Galerie-Link",
+      "Fragebogen-Link",
+      "Abmelde-Link",
+      "Studio",
+      "Signatur"
+    ],
+    "manual_send": [
+      "Vorname",
+      "Nachname",
+      "Projekttyp",
+      "Wunschtermin",
+      "Shooting-Datum",
+      "Betrag",
+      "Fälligkeit",
+      "Angebot-Link",
+      "Portal-Link",
+      "Galerie-Link",
+      "Fragebogen-Link",
+      "Abmelde-Link",
+      "Studio",
+      "Signatur"
+    ],
+    "task": [
+      "Vorname",
+      "Nachname",
+      "Projekttyp",
+      "Wunschtermin",
+      "Shooting-Datum",
+      "Betrag",
+      "Fälligkeit",
+      "Angebot-Link",
+      "Portal-Link",
+      "Galerie-Link",
+      "Fragebogen-Link",
+      "Abmelde-Link",
+      "Studio",
+      "Signatur",
+      "Fall-Link"
+    ],
+    "note": [
+      "Vorname",
+      "Nachname",
+      "Projekttyp",
+      "Wunschtermin",
+      "Shooting-Datum",
+      "Betrag",
+      "Fälligkeit",
+      "Angebot-Link",
+      "Portal-Link",
+      "Galerie-Link",
+      "Fragebogen-Link",
+      "Abmelde-Link",
+      "Studio",
+      "Signatur",
+      "Fall-Link"
+    ],
+    "set_status": [],
+    "notify_team": [
+      "Fall-Link",
+      "Projekttyp",
+      "Studio"
+    ],
+    "release_questionnaire": []
+  }
+}
