@@ -705,7 +705,8 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                         <Panel v-if="events.length" :title="$t('project.history')" :count="events.length > 5 ? events.length : null">
                             <CappedList v-slot="{ item: entry, index }" :items="events" :limit="5" :more-href="`${base}/verlauf`">
                                 <div class="py-2" :class="index === 0 && 'text-foreground'">
-                                    <b class="block font-semibold">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</b>
+                                    <Link v-if="entry.href" :href="entry.href" class="block font-semibold text-ring no-underline hover:underline">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</Link>
+                                    <b v-else class="block font-semibold">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</b>
                                     <span class="text-small text-ink-2">
                                         {{ [entry.at ? day(entry.at) : null, byline(entry.author)].filter(Boolean).join(" · ") }}
                                     </span>
