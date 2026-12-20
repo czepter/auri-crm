@@ -30,7 +30,7 @@ import type { EdgeName, WorkflowGraph, WorkflowNode } from '@/lib/workflow/graph
 import type { Channel } from '@/lib/workflow/registry'
 import { blockTitle } from '@/lib/workflow/summary'
 import { validate } from '@/lib/workflow/validate'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
+import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
 import { ChoiceGroup } from '@/ui/choice-group'
 import Chip from '@/ui/page/Chip.vue'
@@ -82,6 +82,16 @@ const unlocked = ref(false)
 const locked = computed(() => props.workflow.publishedVersion !== null && props.workflow.draftVersion === null && !unlocked.value)
 const nextVersion = computed(() => props.workflow.draftVersion ?? Math.max(0, ...props.versions.map((v) => v.version)) + 1)
 const runningOn = (version: number | null) => props.versions.find((v) => v.version === version)?.runningCount ?? 0
+
+const publishText = computed(() => {
+  const running = runningOn(props.workflow.publishedVersion)
+
+  return [
+    t('workflowEditor.publishBody', { version: nextVersion.value }),
+    props.workflow.mode === 'off' || props.workflow.mode === 'paused' ? t('workflowEditor.publishSwitchesOn', { mode: t(`automations.modes.${props.workflow.mode}`) }) : '',
+    running ? t('workflowEditor.publishRunning', { n: running, v: props.workflow.publishedVersion }, running) : '',
+  ].filter(Boolean).join(' ')
+})
 const canActivate = computed(() => !locked.value && (dirty.value || props.workflow.draftVersion !== null))
 const chip = computed(() => t('workflowEditor.modeChip', { mode: t(`automations.modes.${props.workflow.mode}`), n: props.workflow.publishedVersion }))
 
@@ -363,13 +373,11 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{{ $t('workflowEditor.publishTitle', { n: nextVersion }) }}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {{ $t('workflowEditor.publishBody', { version: nextVersion }) }}
-            <template v-if="workflow.mode === 'off' || workflow.mode === 'paused'">{{ $t('workflowEditor.publishSwitchesOn', { mode: $t(`automations.modes.${workflow.mode}`) }) }}</template>
-            <template v-if="runningOn(workflow.publishedVersion)">{{ $t('workflowEditor.publishRunning', { n: runningOn(workflow.publishedVersion), v: workflow.publishedVersion }, runningOn(workflow.publishedVersion)) }}</template>
-          </AlertDialogDescription>
+          <AlertDialogDescription>{{ publishText }}</AlertDialogDescription>
         </AlertDialogHeader>
-        <ChoiceGroup v-model="publishMode" :options="modes" :label="$t('workflowEditor.publishMode')" />
+        <AlertDialogBody>
+          <ChoiceGroup v-model="publishMode" :options="modes" :label="$t('workflowEditor.publishMode')" />
+        </AlertDialogBody>
         <AlertDialogFooter>
           <AlertDialogAction @click="publish">{{ $t('workflowEditor.publish', { n: nextVersion }) }}</AlertDialogAction>
           <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>

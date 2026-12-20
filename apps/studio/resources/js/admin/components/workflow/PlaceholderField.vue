@@ -6,6 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Textarea } from '@/ui/textarea'
+import PlaceholderText from './PlaceholderText.vue'
 
 const props = defineProps<{
   modelValue: string
@@ -18,6 +19,12 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const control = useTemplateRef<{ $el: HTMLInputElement | HTMLTextAreaElement }>('control')
+const mirror = useTemplateRef<HTMLElement>('mirror')
+
+function follow(event: Event) {
+  const el = event.target as HTMLElement
+  mirror.value?.scrollTo(el.scrollLeft, el.scrollTop)
+}
 
 function insert(name: string) {
   const el = control.value?.$el
@@ -34,15 +41,24 @@ function insert(name: string) {
 
 <template>
   <Field v-slot="{ id }" :label="label" :error="error">
-    <component
-      :is="multiline ? Textarea : Input"
-      :id="id"
-      ref="control"
-      :model-value="modelValue"
-      :aria-invalid="error ? true : undefined"
-      :aria-describedby="error ? `${id}-error` : undefined"
-      @update:model-value="(v: string | number) => emit('update:modelValue', String(v))"
-    />
+    <div class="relative rounded-[6px] bg-background">
+      <div
+        ref="mirror"
+        aria-hidden="true"
+        :class="['pointer-events-none absolute inset-0 border border-transparent px-3 py-2 font-sans text-body text-foreground', multiline ? 'overflow-auto whitespace-pre-wrap break-words' : 'overflow-hidden whitespace-pre']"
+      ><PlaceholderText :text="modelValue + '\u200b'" braces /></div>
+      <component
+        :is="multiline ? Textarea : Input"
+        :id="id"
+        ref="control"
+        class="relative bg-transparent text-transparent caret-foreground"
+        :model-value="modelValue"
+        :aria-invalid="error ? true : undefined"
+        :aria-describedby="error ? `${id}-error` : undefined"
+        @update:model-value="(v: string | number) => emit('update:modelValue', String(v))"
+        @scroll="follow"
+      />
+    </div>
     <div v-if="placeholders.length || max" class="flex items-center justify-between gap-2">
       <DropdownMenu v-if="placeholders.length">
         <DropdownMenuTrigger as-child>
