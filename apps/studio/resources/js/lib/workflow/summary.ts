@@ -70,3 +70,9 @@ export function summary(t: Translate, node: WorkflowNode): string {
     }
   }
 }
+
+/** AURIC-206: in a test run, whether a condition held, read off the step the run took after it. */
+export function branchAnswer(t: Translate, node: WorkflowNode, nextId: string | undefined): string {
+  if (node.type !== 'branch' || nextId === undefined) return ''
+  return t(nextId === node.then ? 'workflowEditor.run.yes' : 'workflowEditor.run.no')
+}

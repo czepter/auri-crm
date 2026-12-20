@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { X } from 'lucide-vue-next'
 import type { WorkflowGraph } from '@/lib/workflow/graph'
 import { nodeById } from '@/lib/workflow/edit'
-import { blockTitle, summary } from '@/lib/workflow/summary'
+import { blockTitle, branchAnswer, summary } from '@/lib/workflow/summary'
 import { Button } from '@/ui/button'
 import FieldSelect from './FieldSelect.vue'
 
@@ -25,15 +25,16 @@ const when = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-di
 const anchors = (keys: string[]) => keys.map((key) => t(`workflowEditor.anchors.${key}`)).join(', ')
 
 const rows = computed(() =>
-  props.result.steps.map((step) => {
+  props.result.steps.map((step, index) => {
     const node = nodeById(props.graph, step.nodeId)
+    const answer = node ? branchAnswer(t, node, props.result.steps[index + 1]?.nodeId) : ''
     return {
       ...step,
       title: node ? blockTitle(t, node) : step.nodeId,
       text: node ? summary(t, node) : '',
       outcome: step.result === 'checked'
         ? (step.calendar ?? '')
-        : [step.result ? t(`workflowEditor.run.result.${step.result}`) : '', step.reason ?? ''].filter(Boolean).join(' · '),
+        : [answer, step.result ? t(`workflowEditor.run.result.${step.result}`) : '', step.reason ?? ''].filter(Boolean).join(' · '),
     }
   }),
 )
