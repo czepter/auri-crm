@@ -318,7 +318,14 @@ class AdvanceWorkflowRun
         }
 
         $missing = $handler->missingFacts($params, $case);
-        $send = $run->definition->mode === WorkflowMode::Automatic && $missing === [];
+        $wantsSend = $run->definition->mode === WorkflowMode::Automatic && $missing === [];
+        $locked = $wantsSend && $channel !== null && ! config('automation.workflow_auto_send');
+        $send = $wantsSend && ! $locked;
+        $reason = match (true) {
+            $missing !== [] => WorkflowReason::MissingFacts,
+            $locked => WorkflowReason::AutoSendLocked,
+            default => null,
+        };
         $sendable = $send && $channel !== null ? $this->clock->sendable(now()) : null;
 
         if ($sendable?->isFuture()) {
@@ -333,7 +340,7 @@ class AdvanceWorkflowRun
         }
 
         if ($this->dry) {
-            $run->log($node['id'], $send ? WorkflowStepResult::Sent : WorkflowStepResult::Draft, $missing === [] ? null : WorkflowReason::MissingFacts, $channel, $effectKey);
+            $run->log($node['id'], $send ? WorkflowStepResult::Sent : WorkflowStepResult::Draft, $reason, $channel, $effectKey);
 
             return $node['next'];
         }
@@ -352,8 +359,8 @@ class AdvanceWorkflowRun
             return $this->fail($run, $owner, $node['id'], WorkflowReason::StepFailed);
         }
 
-        DB::transaction(function () use ($run, $node, $result, $missing, $channel, $effectKey) {
-            $run->log($node['id'], $result, $missing === [] ? null : WorkflowReason::MissingFacts, $channel, $effectKey);
+        DB::transaction(function () use ($run, $node, $result, $reason, $channel, $effectKey) {
+            $run->log($node['id'], $result, $reason, $channel, $effectKey);
             WorkflowRun::query()->whereKey($run->getKey())->update(['effect_node_id' => null]);
         });
 

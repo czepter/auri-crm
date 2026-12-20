@@ -66,7 +66,7 @@ class MergeContacts
         'notification_preferences.notifiable',
     ];
 
-    public const JSON_LISTS = ['automation_runs.contact_ids'];
+    public const JSON_LISTS = ['automation_runs.contact_ids', 'workflow_drafts.contact_ids'];
 
     /** @param array<string, 'survivor'|'duplicate'> $choices */
     public function __invoke(Contact $survivor, Contact $duplicate, array $choices, ?User $actor = null): Contact
@@ -190,13 +190,15 @@ class MergeContacts
 
     private function rewriteAutomationRuns(Contact $survivor, Contact $duplicate): void
     {
-        DB::table('automation_runs')
-            ->whereJsonContains('contact_ids', $duplicate->id)
-            ->get(['id', 'contact_ids'])
-            ->each(fn ($run) => DB::table('automation_runs')->where('id', $run->id)->update([
-                'contact_ids' => json_encode(collect(json_decode($run->contact_ids))
-                    ->map(fn (int $id) => $id === $duplicate->id ? $survivor->id : $id)
-                    ->unique()->values()->all()),
-            ]));
+        foreach (['automation_runs', 'workflow_drafts'] as $table) {
+            DB::table($table)
+                ->whereJsonContains('contact_ids', $duplicate->id)
+                ->get(['id', 'contact_ids'])
+                ->each(fn ($row) => DB::table($table)->where('id', $row->id)->update([
+                    'contact_ids' => json_encode(collect(json_decode($row->contact_ids))
+                        ->map(fn (int $id) => $id === $duplicate->id ? $survivor->id : $id)
+                        ->unique()->values()->all()),
+                ]));
+        }
     }
 }

@@ -61,6 +61,7 @@ beforeEach(function () {
     RecordingWorkflowAction::$missing = [];
     RecordingWorkflowAction::$during = null;
     app(WorkflowActions::class)->register('message', RecordingWorkflowAction::class);
+    config(['automation.workflow_auto_send' => true]);
     app(WorkflowActions::class)->register('task', RecordingWorkflowAction::class);
     Notification::fake();
 });

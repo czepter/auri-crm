@@ -375,6 +375,9 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 365
+                      },
+                      "assignee": {
+                        "type": "string"
                       }
                     },
                     "required": [

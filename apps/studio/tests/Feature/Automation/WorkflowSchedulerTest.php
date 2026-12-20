@@ -46,6 +46,7 @@ class CountingWorkflowAction implements WorkflowAction
 beforeEach(function () {
     CountingWorkflowAction::$steps = [];
     app(WorkflowActions::class)->register('message', CountingWorkflowAction::class);
+    config(['automation.workflow_auto_send' => true]);
     Notification::fake();
     studioSettings(['timezone' => 'Europe/Berlin']);
 });

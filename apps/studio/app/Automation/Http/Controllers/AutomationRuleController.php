@@ -12,6 +12,7 @@ use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\AutomationTriggerType;
 use App\Automation\Models\AutomationRule;
+use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Notifications\AutomationReminder;
 use App\Catalog\Support\InquiryMergeData;
 use App\Concerns\AuthorizesStaffSettings;
@@ -21,6 +22,7 @@ use App\Crm\Models\ProjectType;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MergeFieldResolver;
 use App\Documents\Support\MergeFieldVocabulary;
+use App\Enums\StaffRole;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Models\User;
@@ -62,6 +64,11 @@ class AutomationRuleController extends Controller
             // Der Sweep laeuft in Studiozeit, nicht in Containerzeit. Wer
             // die Spalte "letzter Lauf" liest, liest sie auf dieser Uhr.
             'timezone' => LiveUpdate::live(StudioSettings::current()->localTimezone()),
+            'workflows' => WorkflowDefinition::query()->orderBy('name')->get()
+                ->map(fn (WorkflowDefinition $workflow) => ['id' => $workflow->public_id, 'name' => $workflow->name, 'mode' => $workflow->mode->value])
+                ->all(),
+            'workflowsPaused' => StudioSettings::current()->workflows_paused,
+            'canManageWorkflows' => auth('staff')->user()?->role === StaffRole::Admin,
         ]);
     }
 

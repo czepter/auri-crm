@@ -7,6 +7,12 @@ const meta = {
   parameters: { layout: 'fullscreen', url: '/einstellungen/automatisierungen' },
   args: {
     timezone: 'Europe/Berlin',
+    workflows: [
+      { id: 'wf1', name: 'Anfrage', mode: 'draft' },
+      { id: 'wf2', name: 'Galerie', mode: 'off' },
+    ],
+    workflowsPaused: false,
+    canManageWorkflows: true,
     rules: [
       {
         id: 'ar1',

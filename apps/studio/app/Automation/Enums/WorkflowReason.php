@@ -12,6 +12,7 @@ enum WorkflowReason: string implements HasLabel
     case ModePaused = 'mode_paused';
     case StudioPaused = 'studio_paused';
     case MissingFacts = 'missing_facts';
+    case AutoSendLocked = 'auto_send_locked';
     case NoRecipient = 'no_recipient';
     case NoConsent = 'no_consent';
     case Unsubscribed = 'unsubscribed';
@@ -40,6 +41,7 @@ enum WorkflowReason: string implements HasLabel
             self::ModePaused => 'Workflow pausiert',
             self::StudioPaused => 'Alle Workflows pausiert',
             self::MissingFacts => 'Angaben fehlen',
+            self::AutoSendLocked => 'Automatischer Versand gesperrt',
             self::NoRecipient => 'Kein Empfänger',
             self::NoConsent => 'Keine Einwilligung',
             self::Unsubscribed => 'Abgemeldet',

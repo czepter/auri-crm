@@ -39,6 +39,7 @@ class ForbiddenWorkflowAction implements WorkflowAction
 
 beforeEach(function () {
     app(WorkflowActions::class)->register('message', ForbiddenWorkflowAction::class);
+    config(['automation.workflow_auto_send' => true]);
     Notification::fake();
     Mail::fake();
     Queue::fake();
