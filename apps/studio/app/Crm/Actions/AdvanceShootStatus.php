@@ -82,6 +82,12 @@ class AdvanceShootStatus
             'to' => $next->key,
         ]);
 
+        $shot = $backwards ? null : Stage::anchored(StagePipeline::Project, StageAnchor::Shot);
+
+        if ($shot !== null && $from->sort_order < $shot->sort_order && $shot->sort_order <= $next->sort_order && $next->anchor !== StageAnchor::Archived) {
+            WorkflowEvent::record(WorkflowEventType::ShootCompleted, $shoot->case_id, ['shoot' => $shoot->public_id]);
+        }
+
         ShootStatusChanged::dispatch($shoot, $from, $next);
 
         return $shoot;

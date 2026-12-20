@@ -44,7 +44,7 @@ class FormInstance extends Model
 
     protected function casts(): array
     {
-        return ['shared_at' => 'immutable_datetime', 'closed_at' => 'immutable_datetime'];
+        return ['shared_at' => 'immutable_datetime', 'closed_at' => 'immutable_datetime', 'submitted_at' => 'immutable_datetime'];
     }
 
     /**

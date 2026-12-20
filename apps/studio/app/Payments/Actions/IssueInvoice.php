@@ -6,8 +6,10 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
+use App\Enums\WorkflowEventType;
 use App\Models\StudioSettings;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Numbering\Actions\AllocateDocumentNumber;
 use App\Numbering\Enums\DocumentType;
 use App\Payments\Data\PaymentPlanData;
@@ -162,12 +164,16 @@ class IssueInvoice
                 $free = $invoice->items()->whereNull('payment_installment_id')->get();
 
                 if ($free->isNotEmpty()) {
-                    PaymentInstallment::create([
+                    $installment = PaymentInstallment::create([
                         'invoice_id' => $invoice->id,
                         'amount' => InvoiceFigures::forPositions($free, $invoice->discount_type, $invoice->discount_value)->gross,
                         'due_on' => $dueOn,
                         'status' => PaymentInstallmentStatus::Invoiced,
                     ]);
+
+                    if ($invoice->case_id !== null) {
+                        WorkflowEvent::record(WorkflowEventType::InstallmentCreated, $invoice->case_id, ['installment' => $installment->public_id]);
+                    }
                 }
             },
             $actor,

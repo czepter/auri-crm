@@ -16,6 +16,7 @@ use App\Portal\Notifications\Studio\QuestionnaireSubmitted;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -105,36 +106,46 @@ class QuestionnaireController extends Controller
 
         $this->assertRequiredAnswered($instance, $answers);
 
-        $changed = 0;
+        $changed = DB::transaction(function () use ($instance, $answers, $contact) {
+            $changed = 0;
 
-        foreach ($instance->fields as $field) {
-            if (in_array($field->type, [FormFieldType::File, FormFieldType::Section], true)) {
-                continue;
+            foreach ($instance->fields as $field) {
+                if (in_array($field->type, [FormFieldType::File, FormFieldType::Section], true)) {
+                    continue;
+                }
+
+                $value = $this->valueFor($field, $answers);
+
+                if ($value === $field->currentAnswer?->value) {
+                    continue;
+                }
+
+                $field->answer($value, $contact);
+                $changed++;
             }
 
-            $value = $this->valueFor($field, $answers);
-
-            if ($value === $field->currentAnswer?->value) {
-                continue;
+            if ($changed > 0) {
+                AuditLogger::record(
+                    event: 'portal.questionnaire.answered',
+                    context: ['contact' => $contact?->public_id, 'fields' => $changed],
+                    subject: $instance->public_id,
+                    projectId: $instance->case_id,
+                );
             }
 
-            $field->answer($value, $contact);
-            $changed++;
-        }
+            // The one submit button is the handing-in; only the first one is the event.
+            if ($instance->submitted_at === null) {
+                $instance->forceFill(['submitted_at' => now()])->save();
 
+                WorkflowEvent::record(WorkflowEventType::QuestionnaireSubmitted, $instance->case_id, ['questionnaire' => $instance->public_id]);
+            }
+
+            return $changed;
+        });
+
+        // T-11. On any change, not only on the first submit: the studio is
+        // told the answers moved and reads the current ones on the screen.
         if ($changed > 0) {
-            AuditLogger::record(
-                event: 'portal.questionnaire.answered',
-                context: ['contact' => $contact?->public_id, 'fields' => $changed],
-                subject: $instance->public_id,
-                projectId: $instance->case_id,
-            );
-
-            WorkflowEvent::record(WorkflowEventType::QuestionnaireSubmitted, $instance->case_id, ['questionnaire' => $instance->public_id]);
-
-            // T-11. On any change, not only on the last one: a questionnaire
-            // has no "handed in" state, so the studio is told the answers
-            // moved and reads the current ones on the screen.
             ($this->notifyStudio)(new QuestionnaireSubmitted($instance));
         }
 

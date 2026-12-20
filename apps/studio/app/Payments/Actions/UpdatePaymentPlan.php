@@ -2,6 +2,8 @@
 
 namespace App\Payments\Actions;
 
+use App\Enums\WorkflowEventType;
+use App\Models\WorkflowEvent;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
@@ -48,12 +50,14 @@ class UpdatePaymentPlan
                 $row = $existing->pull($payload['public_id'] ?? '');
 
                 if ($row === null) {
-                    $plan->installments()->create([
+                    $installment = $plan->installments()->create([
                         'amount' => $payload['amount'],
                         'due_on' => $payload['due_on'],
                         'status' => $payload['status'] ?? PaymentInstallmentStatus::Scheduled->value,
                         'sort_order' => $index,
                     ]);
+
+                    WorkflowEvent::record(WorkflowEventType::InstallmentCreated, $plan->case_id, ['installment' => $installment->public_id]);
 
                     continue;
                 }

@@ -5,7 +5,9 @@ namespace App\Gallery\Actions;
 use App\Crm\Actions\CreateTask;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\Contact;
+use App\Enums\WorkflowEventType;
 use App\Gallery\Models\GalleryList;
+use App\Models\WorkflowEvent;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 
@@ -34,6 +36,8 @@ class SendGalleryList
                 'audience' => TaskAudience::Internal->value,
                 'gallery_list_id' => $list->id,
             ]);
+
+            WorkflowEvent::record(WorkflowEventType::AlbumOrdered, $list->gallery->case_id, ['list' => $list->public_id]);
 
             AuditLogger::record(
                 event: 'gallery.list.sent',
