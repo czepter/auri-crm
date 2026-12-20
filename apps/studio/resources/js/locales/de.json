@@ -3002,6 +3002,8 @@
       }
     },
     "guardrails": "Leitplanken",
+    "fieldMissing": "{label} fehlt",
+    "manualSendHint": "Wird zur Aufgabe: per {channel} senden",
     "guardrail": {
       "draft": "Entwurf als Standard",
       "stopOnReply": "Stopp bei Antwort",
