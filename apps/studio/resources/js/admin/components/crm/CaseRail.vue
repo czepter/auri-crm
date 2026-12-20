@@ -7,6 +7,7 @@ import { roleLabel } from "@/admin/lib/roles"
 import { formatEurosRounded } from "@/lib/money"
 import RailItem from "@/ui/page/RailItem.vue"
 import RailSection from "@/ui/page/RailSection.vue"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/ui/alert-dialog"
 import { Button } from "@/ui/button"
 import { DatePicker } from "@/ui/date-picker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select"
@@ -79,12 +80,21 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
         <div v-for="recurringDate in header.recurringDates" :key="recurringDate.id" class="flex gap-2 py-1 text-small">
             <span class="min-w-0 flex-1 truncate">{{ recurringDate.label }}</span>
             <span class="tabular-nums">{{ shortDate(recurringDate.date) }}</span>
-            <button
-                v-if="header.canManageMessages"
-                type="button"
-                class="cursor-pointer border-0 bg-transparent p-0 text-small text-ring hover:underline"
-                @click="router.delete(`/auftraege/${header.id}/jahrestage/${recurringDate.id}`, { preserveScroll: true })"
-            >{{ $t('common.remove') }}</button>
+            <AlertDialog v-if="header.canManageMessages">
+                <AlertDialogTrigger as-child>
+                    <button type="button" class="cursor-pointer border-0 bg-transparent p-0 text-small text-ring hover:underline">{{ $t('common.remove') }}</button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{{ $t('project.recurringRemoveTitle', { label: recurringDate.label }) }}</AlertDialogTitle>
+                        <AlertDialogDescription>{{ $t('project.recurringRemoveBody') }}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogAction tone="destructive" @click="router.delete(`/auftraege/${header.id}/jahrestage/${recurringDate.id}`, { preserveScroll: true })">{{ $t('common.remove') }}</AlertDialogAction>
+                        <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
 
         <form v-if="header.canManageMessages" class="mt-2 flex flex-col gap-2" @submit.prevent="addRecurring">
