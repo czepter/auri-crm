@@ -13,7 +13,6 @@ import SettingsNav from '@/admin/components/settings/SettingsNav.vue'
 import { Button } from '@/ui/button'
 import { Switch } from '@/ui/switch'
 import { Textarea } from '@/ui/textarea'
-import { Input } from '@/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import Chip from '@/ui/page/Chip.vue'
 import { timezoneLabel } from '@/admin/lib/timezones'
@@ -22,11 +21,11 @@ import { EllipsisVertical } from 'lucide-vue-next'
 import TemplateUpdate, { type TemplateUpdateData } from '@/admin/components/workflow/TemplateUpdate.vue'
 
 const props = defineProps<{
-  rules: App.Automation.Data.AutomationRuleData[]
+  rules?: App.Automation.Data.AutomationRuleData[]
+  notSent: { id: string; case: { id: string; name: string } | null; rule: string | null; date: string }[]
   timezone: string
   workflows: { id: string; name: string; mode: 'off' | 'draft' | 'automatic' | 'paused'; resettable: boolean; update: TemplateUpdateData | null }[]
   workflowsPaused: boolean
-  shortNoticeDays: number
   careMails: { basis: 'opt_out' | 'opt_in'; notice: string | null; defaultNotice: string }
   canManageWorkflows: boolean
   autoSend: boolean
@@ -34,7 +33,7 @@ const props = defineProps<{
 
 const groups = computed(() => {
   const byGroup = new Map<string, App.Automation.Data.AutomationRuleData[]>()
-  for (const rule of [...props.rules].sort((a, b) => a.order - b.order)) byGroup.set(rule.group, [...(byGroup.get(rule.group) ?? []), rule])
+  for (const rule of [...(props.rules ?? [])].sort((a, b) => a.order - b.order)) byGroup.set(rule.group, [...(byGroup.get(rule.group) ?? []), rule])
 
   return [...byGroup]
 })
@@ -47,11 +46,10 @@ const modeLabel = (rule: App.Automation.Data.AutomationRuleData) => {
   return rule.recipient === 'client' ? 'automations.modes.draft' : 'automations.modes.automatic'
 }
 const create = () => router.post('/einstellungen/automationen')
+const createWorkflow = () => router.post('/einstellungen/workflows')
 const pause = (paused: boolean) => router.patch('/einstellungen/workflows/pause', { paused }, { preserveScroll: true })
 const careMails = useForm({ basis: props.careMails.basis, notice: props.careMails.notice ?? props.careMails.defaultNotice })
 const saveCareMails = () => careMails.patch('/einstellungen/workflows/pflege-mails', { preserveScroll: true })
-const shortNotice = useForm({ days: props.shortNoticeDays })
-const saveShortNotice = () => shortNotice.patch('/einstellungen/workflows/kurzfristig', { preserveScroll: true })
 const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workflows/${id}`, { mode }, { preserveScroll: true })
 const duplicate = (id: string) => router.post(`/einstellungen/workflows/${id}/duplizieren`, {}, { preserveScroll: true })
 const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruecksetzen`, {}, { preserveScroll: true })
@@ -63,10 +61,15 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
       :kicker="$t('settings.kicker')" :title="$t('automations.title')" wide
     >
       <template #head>
-        <Button class="ml-auto" type="button" @click="create">
-          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
-          {{ $t('automations.add') }}
-        </Button>
+        <div class="ml-auto flex items-center gap-2">
+          <Button v-if="canManageWorkflows" type="button" @click="createWorkflow">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+            {{ $t('automations.newWorkflow') }}
+          </Button>
+          <Button v-if="rules" variant="secondary" type="button" @click="create">
+            {{ $t('automations.add') }}
+          </Button>
+        </div>
       </template>
 
       <template #nav><SettingsNav active="automations" /></template>
@@ -113,16 +116,16 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
           </div>
         </section>
 
-        <section v-if="canManageWorkflows" id="kalenderpruefung" class="mb-8">
-          <h2 class="m-0 mb-2 text-small font-semibold text-foreground">{{ $t('automations.calendarCheck') }}</h2>
-          <form class="flex items-end gap-4 surface-card p-4" @submit.prevent="saveShortNotice">
-            <div class="flex flex-col gap-2">
-              <label class="text-small font-semibold" for="short-notice-days">{{ $t('automations.shortNoticeDays') }}</label>
-              <Input id="short-notice-days" v-model.number="shortNotice.days" class="w-32" type="number" min="0" max="365" aria-describedby="short-notice-hint" />
+        <section v-if="notSent.length" class="mb-8">
+          <h2 class="m-0 mb-2 text-small font-semibold text-foreground">{{ $t('automations.notSent') }}</h2>
+          <div class="overflow-hidden surface-card">
+            <div v-for="item in notSent" :key="item.id" class="flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0">
+              <Link v-if="item.case" :href="`/auftraege/${item.case.id}`" class="min-h-11 min-w-0 flex-1 content-center truncate text-body text-foreground no-underline hover:underline">{{ item.case.name }}</Link>
+              <span v-else class="flex-1" />
+              <span class="text-small text-ink-2">{{ item.rule }}</span>
+              <span class="text-small text-faint">{{ item.date }}</span>
             </div>
-            <Button variant="secondary" type="submit" :disabled="shortNotice.processing || !shortNotice.isDirty">{{ $t('common.save') }}</Button>
-          </form>
-          <p id="short-notice-hint" class="m-0 mt-2 text-small text-muted-foreground">{{ $t('automations.shortNoticeHint', { days: shortNotice.days }) }}</p>
+          </div>
         </section>
 
         <section v-if="canManageWorkflows" class="mb-8">
@@ -145,11 +148,11 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
           </form>
         </section>
 
-        <Empty v-if="!rules.length">
+        <Empty v-if="rules && !rules.length">
           <Button variant="secondary" type="button" @click="create">{{ $t('automations.add') }}</Button>
         </Empty>
 
-        <template v-else>
+        <template v-else-if="rules">
           <section v-for="[group, list] in groups" :key="group" class="mb-6 last:mb-0">
             <h2 class="m-0 mb-2 text-small  font-semibold text-foreground">{{ group }}</h2>
             <div class="overflow-hidden surface-card">

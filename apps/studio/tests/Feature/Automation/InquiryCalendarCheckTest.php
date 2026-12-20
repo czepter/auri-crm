@@ -105,14 +105,6 @@ it('chooses no text block and asks the studio when the date is missing or past',
         ->and(calendarInquiry('2027-02-01')[0])->toBe(['eingang_offen']);
 });
 
-it('lets the owner set the short notice threshold', function () {
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->patch('/einstellungen/workflows/kurzfristig', ['days' => 30])
-        ->assertRedirect();
-
-    expect(StudioSettings::current()->short_notice_days)->toBe(30);
-});
-
 it('writes the calendar check into the test run and the case history', function (string $date, bool $booked, string $line) {
     calendarOther('2027-09-18', $booked);
     $case = ClientCase::factory()->create();

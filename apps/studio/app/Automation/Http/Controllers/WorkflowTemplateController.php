@@ -2,6 +2,7 @@
 
 namespace App\Automation\Http\Controllers;
 
+use App\Automation\Actions\CreateBlankWorkflow;
 use App\Automation\Actions\DuplicateWorkflow;
 use App\Automation\Actions\ResetWorkflowToTemplate;
 use App\Automation\Models\WorkflowDefinition;
@@ -12,6 +13,13 @@ use Illuminate\Http\Request;
 
 class WorkflowTemplateController extends Controller
 {
+    public function store(CreateBlankWorkflow $create): RedirectResponse
+    {
+        $this->authorizeOwner();
+
+        return to_route('workflows.edit', $create());
+    }
+
     public function duplicate(Request $request, WorkflowDefinition $workflowDefinition, DuplicateWorkflow $duplicate): RedirectResponse
     {
         $this->authorizeOwner();
