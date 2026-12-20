@@ -7,6 +7,7 @@ use App\Automation\Enums\WorkflowMode;
 use App\Automation\Models\WorkflowDefinition;
 use App\Enums\StaffRole;
 use App\Http\Controllers\Controller;
+use App\Models\StudioSettings;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,8 +36,12 @@ class WorkflowModeController extends Controller
             'notice' => ['nullable', 'string', 'max:2000'],
         ]);
 
+        $notice = trim($validated['notice'] ?? '');
+        $default = StudioSettings::defaultCareMailNotice(StudioSettings::current()->client_register);
+
         $settings('care_mail_basis', $validated['basis'], auth('staff')->user());
-        $settings('care_mail_notice', filled($validated['notice'] ?? null) ? $validated['notice'] : null, auth('staff')->user());
+        // The unchanged standard text stays unset, so it keeps following the studio's Du or Sie.
+        $settings('care_mail_notice', $notice === '' || $notice === $default ? null : $notice, auth('staff')->user());
 
         return back();
     }
