@@ -35,6 +35,12 @@ class WorkflowGraphCheck
             }
 
             $byId[$node['id']] = $node;
+
+            $days = ((array) ($node['params'] ?? []))['short_notice_days'] ?? null;
+
+            if ($node['type'] === 'calendar' && $days !== null && (! is_int($days) || $days < 1 || $days > 365)) {
+                $errors[] = $this->error($node['id'], 'invalid_shape', 'Ungültige Angabe in „short_notice_days“.');
+            }
         }
 
         $triggers = array_values(array_filter($graph['nodes'], fn (array $node) => $node['type'] === 'trigger'));

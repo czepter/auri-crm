@@ -1,0 +1,24 @@
+{
+  "Kalenderprüfung mit Schwelle": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": { "kind": "event", "event": "inquiry_received", "filters": [] },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "calendar",
+        "params": { "short_notice_days": 30 },
+        "free": "n3",
+        "booked": "n4",
+        "short_notice": "n5"
+      },
+      { "id": "n3", "type": "end", "params": {} },
+      { "id": "n4", "type": "end", "params": {} },
+      { "id": "n5", "type": "end", "params": {} }
+    ]
+  }
+}

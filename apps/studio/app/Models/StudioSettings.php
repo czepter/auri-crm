@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Enums\ContractMode;
+use App\Enums\SchedulingEngine;
 use App\Notifications\Enums\TelegramEvent;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -287,6 +288,8 @@ class StudioSettings extends Model
             'workflows_paused' => 'boolean',
             'workflow_grace_hours' => 'integer',
             'short_notice_days' => 'integer',
+            'scheduling_engine' => SchedulingEngine::class,
+            'scheduling_cutover_at' => 'datetime',
             'mail_clients_enabled' => 'boolean',
             'mail_defaults' => 'array',
             'mail_header_name' => 'boolean',

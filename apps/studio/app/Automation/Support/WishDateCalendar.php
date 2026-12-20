@@ -31,7 +31,7 @@ class WishDateCalendar
      *
      * @return array{0: 'free'|'booked'|'short_notice', 1: string}|null
      */
-    public function check(ClientCase $case): ?array
+    public function check(ClientCase $case, ?int $shortNoticeDays = null): ?array
     {
         $date = $this->date($case);
 
@@ -47,7 +47,7 @@ class WishDateCalendar
 
         $days = $this->daysUntil($date);
 
-        return $days < StudioSettings::current()->short_notice_days
+        return $days < ($shortNoticeDays ?? StudioSettings::current()->short_notice_days)
             ? ['short_notice', 'Wunschtermin: kurzfristig ('.($days === 1 ? 'in 1 Tag' : "in {$days} Tagen").')']
             : ['free', 'Wunschtermin: frei'];
     }

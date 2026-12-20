@@ -151,3 +151,22 @@ it('stops at the calendar block without a requested date', function () {
 
     expect($steps->firstWhere('nodeId', 'n2'))->toMatchArray(['result' => 'stopped', 'calendar' => 'Kein Wunschtermin']);
 });
+
+it('takes the short notice threshold from the block, else from the studio', function () {
+    $graph = json_decode(file_get_contents(__DIR__.'/../../Fixtures/workflow-graphs/calendar-short-notice-days.json'), true)['Kalenderprüfung mit Schwelle'];
+    $case = ClientCase::factory()->create();
+    Shoot::factory()->for($case, 'case')->primary()->on('2027-03-21')->create();
+    $workflow = WorkflowDefinition::where('key', 'anfrage')->sole();
+    $admin = staffMember(StaffRole::Admin);
+
+    $line = fn (array $graph) => collect($this->actingAs($admin, 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
+        ->assertOk()
+        ->json('steps'))->firstWhere('nodeId', 'n2')['calendar'];
+
+    expect($line($graph))->toBe('Wunschtermin: kurzfristig (in 20 Tagen)');
+
+    $graph['nodes'][1]['params'] = [];
+
+    expect($line($graph))->toBe('Wunschtermin: frei');
+});

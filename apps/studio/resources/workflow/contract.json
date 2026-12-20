@@ -810,7 +810,13 @@
                 },
                 "params": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "short_notice_days": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 365
+                    }
+                  },
                   "additionalProperties": false
                 },
                 "free": {
@@ -882,6 +888,12 @@
       "Angebot-Link",
       "Portal-Link",
       "Galerie-Link",
+      "Projekt",
+      "Angebot gültig bis",
+      "Galerie",
+      "Galerie läuft ab",
+      "Kontoinhaber",
+      "IBAN",
       "Fragebogen-Link",
       "Abmelde-Link",
       "Widerspruchshinweis",
@@ -899,6 +911,12 @@
       "Angebot-Link",
       "Portal-Link",
       "Galerie-Link",
+      "Projekt",
+      "Angebot gültig bis",
+      "Galerie",
+      "Galerie läuft ab",
+      "Kontoinhaber",
+      "IBAN",
       "Fragebogen-Link",
       "Abmelde-Link",
       "Widerspruchshinweis",
@@ -916,6 +934,12 @@
       "Angebot-Link",
       "Portal-Link",
       "Galerie-Link",
+      "Projekt",
+      "Angebot gültig bis",
+      "Galerie",
+      "Galerie läuft ab",
+      "Kontoinhaber",
+      "IBAN",
       "Fragebogen-Link",
       "Abmelde-Link",
       "Widerspruchshinweis",
@@ -934,6 +958,12 @@
       "Angebot-Link",
       "Portal-Link",
       "Galerie-Link",
+      "Projekt",
+      "Angebot gültig bis",
+      "Galerie",
+      "Galerie läuft ab",
+      "Kontoinhaber",
+      "IBAN",
       "Fragebogen-Link",
       "Abmelde-Link",
       "Widerspruchshinweis",
@@ -944,6 +974,7 @@
     "set_status": [],
     "notify_team": [
       "Fall-Link",
+      "Projekt",
       "Projekttyp",
       "Studio"
     ],

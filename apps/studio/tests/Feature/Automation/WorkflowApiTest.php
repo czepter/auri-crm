@@ -176,6 +176,6 @@ it('serves the graph schema with placeholders per action', function () {
     $this->getJson('/api/workflows/schema')
         ->assertOk()
         ->assertJsonPath('data.graph.properties.schema_version.const', 1)
-        ->assertJsonPath('data.placeholders.notify_team', ['Fall-Link', 'Projekttyp', 'Studio'])
+        ->assertJsonPath('data.placeholders.notify_team', ['Fall-Link', 'Projekt', 'Projekttyp', 'Studio'])
         ->assertJsonPath('data.modes', array_column(WorkflowMode::cases(), 'value'));
 });

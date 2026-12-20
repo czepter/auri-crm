@@ -8,10 +8,13 @@ use App\Documents\Support\DocumentMergeData;
 use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
+use Illuminate\Support\Arr;
 
 /** Fills the {Name} placeholders of the graph registry from a case. */
 class WorkflowPlaceholders
 {
+    public function __construct(private readonly DocumentMergeData $merge) {}
+
     /**
      * Placeholders without a value stay as {Name} in the text.
      *
@@ -51,6 +54,12 @@ class WorkflowPlaceholders
             'Betrag' => ($installment = $this->nextInstallment($case)) === null ? null : DocumentMergeData::money($installment->remaining()),
             'Fälligkeit' => $this->nextInstallment($case)?->due_on?->format('d.m.Y'),
             'Galerie-Link' => $case->galleries()->whereNull('unpublished_at')->whereHas('versions')->latest()->first()?->publicUrl(),
+            'Projekt' => $case->name,
+            'Angebot gültig bis' => $this->merged($case, 'quote.validUntil'),
+            'Galerie' => $this->merged($case, 'gallery.title'),
+            'Galerie läuft ab' => $this->merged($case, 'gallery.expiresOn'),
+            'Kontoinhaber' => $this->merged($case, 'studio.bankHolder'),
+            'IBAN' => $this->merged($case, 'studio.bankIban'),
             'Studio' => StudioSettings::current()->display_name,
             // The mail layout's footer already carries mail_signature; here it stands for the closing line.
             'Signatur' => self::closing(),
@@ -59,6 +68,11 @@ class WorkflowPlaceholders
             // The per-contact tokens behind these links do not exist for workflows yet.
             default => null,
         };
+    }
+
+    private function merged(ClientCase $case, string $path): ?string
+    {
+        return Arr::get($this->merge->forCase($case), $path);
     }
 
     public static function closing(): string

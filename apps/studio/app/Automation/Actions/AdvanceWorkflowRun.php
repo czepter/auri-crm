@@ -229,7 +229,7 @@ class AdvanceWorkflowRun
     /** @param  array<string, mixed>  $node */
     private function calendarCheck(WorkflowRun $run, string $owner, array $node, ClientCase $case): ?string
     {
-        $check = $this->calendar->check($case);
+        $check = $this->calendar->check($case, ((array) $node['params'])['short_notice_days'] ?? null);
 
         if ($check === null) {
             return $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::NoWishDate);

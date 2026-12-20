@@ -9,6 +9,7 @@ import { Button } from '@/ui/button'
 import Chip from '@/ui/page/Chip.vue'
 import ActionForm from './ActionForm.vue'
 import ConditionRows from './ConditionRows.vue'
+import FieldNumber from './FieldNumber.vue'
 import FieldSelect from './FieldSelect.vue'
 import MailPreview from './MailPreview.vue'
 import TriggerForm from './TriggerForm.vue'
@@ -16,6 +17,7 @@ import WaitForm from './WaitForm.vue'
 import { editorKey } from './context'
 
 type BranchParams = Extract<WorkflowNode, { type: 'branch' }>['params']
+type CalendarParams = Extract<WorkflowNode, { type: 'calendar' }>['params']
 
 const props = defineProps<{ node: WorkflowNode }>()
 
@@ -51,11 +53,7 @@ const matches = (['all', 'any'] as const).map((value) => ({ value, label: t(`wor
         <FieldSelect v-if="node.params.rules.length > 1" :model-value="node.params.match" :options="matches" :aria-label="$t('workflowEditor.conditionForm.match')" @update:model-value="(match) => update({ ...node.params, match } as BranchParams)" />
         <ConditionRows :model-value="node.params.rules" :min="1" :add-label="$t('workflowEditor.conditionForm.add')" :project-types="editor.projectTypes" @update:model-value="(rules: Condition[]) => update({ ...node.params, rules } as BranchParams)" />
       </div>
-      <p v-else-if="node.type === 'calendar'" class="m-0 text-small">
-        {{ $t('workflowEditor.calendarThreshold', { days: editor.shortNoticeDays }) }}
-        <!-- A new tab: the editor has no guard for unsaved changes. -->
-        <a class="ml-2 text-ring no-underline hover:underline" href="/einstellungen/automationen#kalenderpruefung" target="_blank">{{ $t('workflowEditor.calendarThresholdChange') }}</a>
-      </p>
+      <FieldNumber v-else-if="node.type === 'calendar'" :model-value="node.params.short_notice_days ?? editor.shortNoticeDays" :label="$t('workflowEditor.calendarDays')" :min="1" :max="365" :error="editor.fieldError(node.id, 'short_notice_days')" @update:model-value="(short_notice_days) => update({ ...node.params, short_notice_days } as CalendarParams)" />
     </fieldset>
 
     <ul v-if="loose.length" class="m-0 list-none p-0">

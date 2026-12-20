@@ -3143,8 +3143,7 @@
       "flow": "Bedingungen und Ende"
     },
     "calendarSummary": "Wunschtermin frei, belegt oder kurzfristig",
-    "calendarThreshold": "Kurzfristig = unter {days} Tagen",
-    "calendarThresholdChange": "Ändern",
+    "calendarDays": "Kurzfristig unter (Tage)",
     "calendarEdges": {
       "free": "Frei",
       "booked": "Belegt",
