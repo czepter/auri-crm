@@ -10,6 +10,7 @@ describe('fieldsOf', () => {
     expect(fieldsOf('task', {})).toEqual([
       { name: 'title', type: 'text', picker: true, optional: false },
       { name: 'due_in_days', type: 'number', picker: false, optional: false, min: 0, max: 365 },
+      { name: 'waits_on_previous', type: 'switch', picker: false, optional: true },
     ])
     expect(fieldsOf('manual_send', {})[0]).toMatchObject({ name: 'channel', type: 'select', options: ['whatsapp', 'sms', 'instagram'] })
     expect(names('release_questionnaire')).toEqual([])

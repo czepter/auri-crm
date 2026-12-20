@@ -10,6 +10,7 @@ use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowVersion;
 use App\Automation\Support\WorkflowConditions;
+use App\Engagement\Actions\CloseSettledThreads;
 use App\Enums\WorkflowEventType;
 use App\Models\WorkflowEvent;
 
@@ -31,6 +32,7 @@ class DeliverWorkflowEvent
         private readonly StopWorkflowRun $stop,
         private readonly StopFollowUps $stopFollowUps,
         private readonly WorkflowConditions $conditions,
+        private readonly CloseSettledThreads $closeThreads,
     ) {}
 
     public function __invoke(WorkflowEvent $event): void
@@ -52,6 +54,17 @@ class DeliverWorkflowEvent
                     ->whereNull('stale_at')
                     ->where('created_at', '<=', $event->occurred_at)
                     ->update(['stale_at' => now(), 'stale_reason' => $reason]);
+            }
+
+            if ($event->type === WorkflowEventType::CaseSettled) {
+                ($this->closeThreads)($event->case_id, $event->occurred_at);
+
+                // A run waiting for the studio's answer (AURIC-147, Vorlage 9) has nothing left to ask once the matter is settled.
+                $this->openRuns($event)
+                    ->filter(fn (WorkflowRun $run) => $run->status === WorkflowRunStatus::Waiting
+                        && ($run->wait_event['event'] ?? null) === WorkflowEventType::StudioReplied->value
+                        && $run->created_at->lte($event->occurred_at))
+                    ->each(fn (WorkflowRun $run) => ($this->stop)($run, WorkflowReason::CaseSettled));
             }
 
             // Before starting: a run this event starts must not be woken by it.

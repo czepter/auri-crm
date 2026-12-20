@@ -804,6 +804,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('projects.reopen');
         Route::post('/auftraege/{case}/portal-sichtbarkeit', [CaseController::class, 'togglePortalVisibility'])
             ->name('projects.portal-visibility.toggle');
+        Route::post('/auftraege/{case}/bewertung', [CaseController::class, 'toggleReviewMark'])
+            ->name('projects.review-mark.toggle');
 
         // E-06. The client is the only one who can start a thread (see
         // StartThread, reached from routes/portal.php) — this GET reads

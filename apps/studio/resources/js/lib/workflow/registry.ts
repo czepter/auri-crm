@@ -171,6 +171,8 @@ export const ACTIONS = {
       title: required,
       due_in_days: z.int().min(0).max(365),
       assignee: z.string().optional(),
+      // AURIC-147: blocked until the task this run made before it is done.
+      waits_on_previous: z.boolean().optional(),
     }),
     placeholders: PLACEHOLDERS,
     textFields: ['title'],

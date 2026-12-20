@@ -1,7 +1,7 @@
 {
   "key": "buchung",
   "name": "Buchung",
-  "version": 2,
+  "version": 3,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -22,7 +22,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Danke für deine Buchung",
-          "body": "Hallo {Vorname},\n\ndanke für deine Buchung. Deinen Zahlungsplan findest du im Portal: {Portal-Link}\n\n{Signatur}\n\n{Widerspruchshinweis}",
+          "body": "danke für deine Buchung. Deinen Zahlungsplan findest du im Portal: {Portal-Link}\n\n{Signatur}\n\n{Widerspruchshinweis}",
           "stop_on_reply": false
         },
         "next": "buchen"
@@ -98,7 +98,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Ein kurzer Gruß",
-          "body": "Hallo {Vorname},\n\nwir freuen uns schon auf den {Shooting-Datum}.\n\n{Signatur}",
+          "body": "wir freuen uns schon auf den {Shooting-Datum}.\n\n{Signatur}",
           "stop_on_reply": true
         },
         "next": "ende"
@@ -113,10 +113,10 @@
   "formal": {
     "danke": {
       "subject": "Danke für Ihre Buchung",
-      "body": "Guten Tag {Vorname} {Nachname},\n\ndanke für Ihre Buchung. Ihren Zahlungsplan finden Sie im Portal: {Portal-Link}\n\n{Signatur}\n\n{Widerspruchshinweis}"
+      "body": "danke für Ihre Buchung. Ihren Zahlungsplan finden Sie im Portal: {Portal-Link}\n\n{Signatur}\n\n{Widerspruchshinweis}"
     },
     "lebenszeichen": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nwir freuen uns schon auf den {Shooting-Datum}.\n\n{Signatur}"
+      "body": "wir freuen uns schon auf den {Shooting-Datum}.\n\n{Signatur}"
     }
   }
 }

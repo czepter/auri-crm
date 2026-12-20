@@ -55,12 +55,12 @@ function simulateTemplate(string $key, ClientCase $case, string $start, array $e
 }
 
 it('seeds every standard workflow switched off and published, once', function () {
-    expect(app(SeedWorkflowTemplates::class)())->toBe(15)
+    expect(app(SeedWorkflowTemplates::class)())->toBe(16)
         ->and(app(SeedWorkflowTemplates::class)())->toBe(0);
 
     $definitions = WorkflowDefinition::with('published')->get();
 
-    expect($definitions)->toHaveCount(15)
+    expect($definitions)->toHaveCount(16)
         ->and($definitions->pluck('mode')->unique()->all())->toBe([WorkflowMode::Off])
         ->and($definitions->every(fn (WorkflowDefinition $definition) => $definition->published?->version === 1
             && $definition->source_template_key === $definition->key
@@ -117,7 +117,7 @@ it('seeds the workflows when onboarding completes', function () {
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post('/einrichtung/studio/abschluss')->assertRedirect('/');
 
-    expect(WorkflowDefinition::where('mode', WorkflowMode::Off)->count())->toBe(15);
+    expect(WorkflowDefinition::where('mode', WorkflowMode::Off)->count())->toBe(16);
 });
 
 it('offers a newer standard and resets the draft to it', function () {
@@ -165,7 +165,7 @@ it('lets only the owner duplicate or reset', function (StaffRole $role) {
     $this->actingAs($staff, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/duplizieren")->assertNotFound();
     $this->actingAs($staff, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/zuruecksetzen")->assertNotFound();
 
-    expect(WorkflowDefinition::count())->toBe(15)
+    expect(WorkflowDefinition::count())->toBe(16)
         ->and($workflow->versions()->count())->toBe(1);
 })->with([StaffRole::Manager, StaffRole::Contributor]);
 
@@ -282,7 +282,7 @@ it('lists the workflows with the templates in their numbered order', function ()
             ->where('workflows', function ($workflows) {
                 $names = collect($workflows)->pluck('name');
 
-                return $names->count() === 15 && $names->search('Anfrage') === 0 && $names->search('Angebot') < $names->search('Hochzeitstag');
+                return $names->count() === 16 && $names->search('Anfrage') === 0 && $names->search('Angebot') < $names->search('Hochzeitstag');
             }));
 });
 

@@ -1,7 +1,7 @@
 {
   "key": "lieferung",
   "name": "Lieferung",
-  "version": 1,
+  "version": 2,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -22,7 +22,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Deine Galerie",
-          "body": "Hallo {Vorname},\n\ndeine Galerie ist online: {Galerie-Link}\n\n{Signatur}",
+          "body": "deine Galerie ist online: {Galerie-Link}\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "blog"
@@ -105,7 +105,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Eine Bitte",
-          "body": "Hallo {Vorname},\n\nwürdest du uns eine kurze Bewertung schreiben?\n\n{Signatur}",
+          "body": "würdest du uns eine kurze Bewertung schreiben?\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "ende"
@@ -142,7 +142,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Eine Bitte",
-          "body": "Hallo {Vorname},\n\nwürdest du uns eine kurze Bewertung schreiben?\n\n{Signatur}",
+          "body": "würdest du uns eine kurze Bewertung schreiben?\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "blog_erledigt_spaeta"
@@ -242,13 +242,13 @@
   "formal": {
     "galerie": {
       "subject": "Ihre Galerie",
-      "body": "Guten Tag {Vorname} {Nachname},\n\nIhre Galerie ist online: {Galerie-Link}\n\n{Signatur}"
+      "body": "Ihre Galerie ist online: {Galerie-Link}\n\n{Signatur}"
     },
     "bitte": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nwürden Sie uns eine kurze Bewertung schreiben?\n\n{Signatur}"
+      "body": "würden Sie uns eine kurze Bewertung schreiben?\n\n{Signatur}"
     },
     "bitte_spaet": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nwürden Sie uns eine kurze Bewertung schreiben?\n\n{Signatur}"
+      "body": "würden Sie uns eine kurze Bewertung schreiben?\n\n{Signatur}"
     }
   }
 }

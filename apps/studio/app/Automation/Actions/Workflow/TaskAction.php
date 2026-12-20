@@ -10,6 +10,7 @@ use App\Crm\Actions\AssignTask;
 use App\Crm\Actions\CreateTask;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Task;
 use App\Models\StudioSettings;
 
 class TaskAction implements WorkflowAction
@@ -28,8 +29,15 @@ class TaskAction implements WorkflowAction
     {
         [$title] = $this->placeholders->fill($params['title'], $step->case, $step->case->primaryContact());
 
+        // A chain (Gestalten → Bestellen → Ausliefern) waits on the task this run made before.
+        $previous = ($params['waits_on_previous'] ?? false)
+            ? Task::query()->where('workflow_run_id', $step->run->id)->latest('id')->value('id')
+            : null;
+
         ($this->tasks)([
             'case_id' => $step->case->id,
+            'workflow_run_id' => $step->run->id,
+            'depends_on_task_id' => $previous,
             'title' => $title,
             'audience' => TaskAudience::Internal,
             'due_on' => now(StudioSettings::current()->localTimezone())->addDays($params['due_in_days'])->toDateString(),

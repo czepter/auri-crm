@@ -415,6 +415,7 @@ const permissions = {
     canManageNotes: true,
     canManageMessages: true,
     canManagePortalVisibility: true,
+    reviewMarked: false,
     canManageQuotes: true,
     canManageContracts: true,
     canGenerateContract: false,
