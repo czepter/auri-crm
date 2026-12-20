@@ -7,6 +7,8 @@ return [
     'absence.deleted' => 'Abwesenheit gelöscht',
     'api_token.call' => 'API-Aufruf',
     'api_token.rate_limited' => 'API-Aufruf gedrosselt',
+    'automation.cutover' => 'Auf Workflows umgestellt',
+    'automation.cutover_rolled_back' => 'Umstellung zurückgenommen',
     'contact.created' => 'Kontakt angelegt',
     'contact.dsgvo_erased' => 'Kontakt gelöscht (DSGVO)',
     'contact.email_changed' => 'E-Mail des Kontakts geändert',

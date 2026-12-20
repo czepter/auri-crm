@@ -19,6 +19,8 @@ use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -59,8 +61,8 @@ class SweepDateOffsetAutomationRules
         foreach (AutomationRule::query()->active()->dateOffset()->get() as $rule) {
             $targetDate = $this->targetDateFor($rule, $today);
 
-            foreach ($this->anchorsFor($rule, $targetDate) as $anchor) {
-                if (($this->fire)($rule, $anchor, $targetDate->toDateString()) !== null) {
+            foreach ($this->anchorsBetween($rule, $targetDate, $targetDate) as [$anchor, $day]) {
+                if (($this->fire)($rule, $anchor, $day) !== null) {
                     $fired++;
                 }
             }
@@ -77,97 +79,93 @@ class SweepDateOffsetAutomationRules
     }
 
     /**
-     * What this rule fires against today. Two shapes of query, kept apart by
-     * the anchor rather than by a flag: shoots carry the date for the first
-     * two, a sent quote's validity carries it for the third.
+     * What this rule fires against for anchor dates from $from to $to, each
+     * with its anchor date. Two shapes of query, kept apart by the anchor
+     * rather than by a flag: shoots carry the date for the first two, a sent
+     * quote's validity carries it for the third.
      *
-     * @return iterable<int, Model>
+     * @return list<array{0: Model, 1: string}>
      */
-    private function anchorsFor(AutomationRule $rule, CarbonImmutable $targetDate): iterable
+    public function anchorsBetween(AutomationRule $rule, CarbonImmutable $from, CarbonImmutable $to): array
     {
-        $day = $targetDate->toDateString();
-
         // E-16: three more dates, each with its own "still open" filter — the
         // same shape uncancelled() gives the shoots below. A paid rate and a
         // deleted gallery are not reminded about.
         if ($rule->anchor === AutomationAnchor::InstallmentDue) {
-            return PaymentInstallment::query()
+            return $this->dated(PaymentInstallment::query()
                 ->own()
                 ->notAwaitingInvoice()
                 ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Invoiced])
-                ->whereDate('due_on', $day)
-                ->with('plan.case')
-                ->get();
+                ->with('plan.case'), 'due_on', $from, $to);
         }
 
         if ($rule->anchor === AutomationAnchor::GalleryExpiry) {
-            return Gallery::query()
-                ->whereDate('expires_at', $day)
-                ->with('case')
-                ->get();
+            return $this->dated(Gallery::query()->with('case'), 'expires_at', $from, $to);
         }
 
         if ($rule->anchor === AutomationAnchor::QuestionnaireDue) {
-            return Task::query()
+            return $this->dated(Task::query()
                 ->open()
                 ->where('audience', TaskAudience::Client)
-                ->whereDate('due_on', $day)
-                ->with('case')
-                ->get();
+                ->with('case'), 'due_on', $from, $to);
         }
 
         if ($rule->anchor === AutomationAnchor::Delivered) {
-            return Shoot::query()
+            return $this->dated(Shoot::query()
                 ->uncancelled()
                 ->where('is_primary', true)
                 ->where('status', $this->stages->anchored(StagePipeline::Project, StageAnchor::Delivered)?->key)
-                ->whereDate('status_entered_at', $day)
-                ->with('case')
-                ->get()
-                ->map(fn (Shoot $shoot) => $shoot->case);
+                ->with('case'), 'status_entered_at', $from, $to, fn (Shoot $shoot) => $shoot->case);
         }
 
         if ($rule->anchor === AutomationAnchor::QuoteSent) {
-            return Quote::query()
+            return $this->dated(Quote::query()
                 ->own()
                 ->where('status', QuoteStatus::Sent)
-                ->whereDate('sent_at', $day)
-                ->with('case')
-                ->get()
-                ->map(fn (Quote $quote) => $quote->case);
+                ->with('case'), 'sent_at', $from, $to, fn (Quote $quote) => $quote->case);
         }
 
         if ($rule->anchor === AutomationAnchor::InquiryCaptured) {
-            return Lead::query()
+            return $this->dated(Lead::query()
                 ->open()
                 ->unbooked()
                 ->where('stage', $this->stages->anchored(StagePipeline::Lead, StageAnchor::Entry)?->key)
-                ->whereDate('captured_at', $day)
-                ->with('case')
-                ->get()
-                ->map(fn (Lead $lead) => $lead->case);
+                ->with('case'), 'captured_at', $from, $to, fn (Lead $lead) => $lead->case);
         }
 
         if ($rule->anchor === AutomationAnchor::QuoteValidity) {
-            return Quote::query()
+            return $this->dated(Quote::query()
                 ->own()
                 ->where('status', QuoteStatus::Sent)
-                ->whereDate('valid_until', $targetDate->toDateString())
-                ->with('case')
-                ->get()
-                ->map(fn (Quote $quote) => $quote->case);
+                ->with('case'), 'valid_until', $from, $to, fn (Quote $quote) => $quote->case);
         }
 
         $isPrimary = $rule->anchor === AutomationAnchor::PrimaryShoot;
 
-        return Shoot::query()
+        return $this->dated(Shoot::query()
             ->uncancelled()
             // An inquiry's requested date is a shoot row too; only a booking has a shooting to remind of.
             ->whereHas('case', fn ($project) => $project->booked())
-            ->whereDate('date', $targetDate->toDateString())
             ->when($isPrimary, fn ($query) => $query->where('is_primary', true))
-            ->with('case')
+            ->with('case'), 'date', $from, $to, fn (Shoot $shoot) => $isPrimary ? $shoot->case : $shoot);
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @param  (Closure(Model): ?Model)|null  $anchor
+     * @return list<array{0: Model, 1: string}>
+     */
+    private function dated(Builder $query, string $column, CarbonImmutable $from, CarbonImmutable $to, ?Closure $anchor = null): array
+    {
+        $qualified = $query->getModel()->qualifyColumn($column);
+
+        return $query
+            ->whereDate($column, '>=', $from->toDateString())
+            ->whereDate($column, '<=', $to->toDateString())
+            ->select($query->getModel()->qualifyColumn('*'))
+            ->selectRaw($query->getQuery()->getGrammar()->wrap($qualified).'::date as anchor_day')
             ->get()
-            ->map(fn (Shoot $shoot) => $isPrimary ? $shoot->case : $shoot);
+            ->map(fn (Model $model) => [$anchor === null ? $model : $anchor($model), (string) $model->getAttribute('anchor_day')])
+            ->all();
     }
 }

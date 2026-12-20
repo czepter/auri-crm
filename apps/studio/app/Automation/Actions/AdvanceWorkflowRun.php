@@ -2,10 +2,12 @@
 
 namespace App\Automation\Actions;
 
+use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowStepResult;
+use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowRunLog;
 use App\Automation\Notifications\AutomationReminder;
@@ -43,6 +45,9 @@ class AdvanceWorkflowRun
 
     /** Claims of an expired lease (a crash, or a RetryableStepFailure) before the run fails. */
     public const MAX_FAILURES = 3;
+
+    /** Action kinds that only touch the studio's own side. */
+    private const INTERNAL = ['task', 'notify_team', 'note'];
 
     private bool $dry = false;
 
@@ -302,6 +307,12 @@ class AdvanceWorkflowRun
             return $node['next'];
         }
 
+        if ($this->madeByLegacy($run)) {
+            $run->log($node['id'], WorkflowStepResult::Skipped, WorkflowReason::LegacySent, $channel, $effectKey);
+
+            return $node['next'];
+        }
+
         $reply = ($params['stop_on_reply'] ?? false) && ! $this->answersReply($run, $node['id'])
             ? $this->conditions->reply($case, $run->created_at)
             : null;
@@ -319,7 +330,7 @@ class AdvanceWorkflowRun
             return $node['next'];
         }
 
-        $guard = $this->guardrail($run, $channel, $case, $params['sales'] ?? false);
+        $guard = $this->guardrail($run, $params['kind'], $channel, $case, $params['sales'] ?? false);
 
         if ($guard === WorkflowReason::Unsubscribed) {
             return $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, $guard);
@@ -391,6 +402,16 @@ class AdvanceWorkflowRun
         return $node['next'];
     }
 
+    /** A run taken over from the old system must not repeat what the old system already produced for its instance. */
+    private function madeByLegacy(WorkflowRun $run): bool
+    {
+        return str_starts_with($run->dedupe_key, 'legacy:')
+            && AutomationRun::query()
+                ->where('idempotency_key', substr($run->dedupe_key, 7))
+                ->whereIn('status', [AutomationRunStatus::Pending, AutomationRunStatus::Sent, AutomationRunStatus::AwaitingApproval])
+                ->exists();
+    }
+
     /** A step on the on_event side of a wait for the reply exists because of that reply, which therefore cannot stop it. */
     private function answersReply(WorkflowRun $run, string $nodeId): bool
     {
@@ -409,13 +430,15 @@ class AdvanceWorkflowRun
 
     /**
      * What the graph cannot switch off: the definition's mode, the studio's
-     * pause switch, and consent before any customer channel. A skip lets the
+     * pause switch, and consent before any customer channel. Only a customer
+     * channel obeys the pause: a task, a hint to the team and a note run in a
+     * paused workflow and while all workflows are paused. A skip lets the
      * run go on to its next node; an unsubscribe ends it. A message marked as
      * selling never goes out without opt-in (AURIC-149), whatever the graph's
      * branches say, and a yearly run's mail needs care consent and the
      * quarter's quota.
      */
-    private function guardrail(WorkflowRun $run, ?string $channel, ClientCase $case, bool $sales): ?WorkflowReason
+    private function guardrail(WorkflowRun $run, string $kind, ?string $channel, ClientCase $case, bool $sales): ?WorkflowReason
     {
         $mode = $run->definition->mode;
 
@@ -423,11 +446,13 @@ class AdvanceWorkflowRun
             return WorkflowReason::ModeOff;
         }
 
-        if ($mode === WorkflowMode::Paused) {
+        $internal = in_array($kind, self::INTERNAL, true);
+
+        if ($mode === WorkflowMode::Paused && ! $internal) {
             return WorkflowReason::ModePaused;
         }
 
-        if (StudioSettings::current()->workflows_paused) {
+        if (StudioSettings::current()->workflows_paused && ! $internal) {
             return WorkflowReason::StudioPaused;
         }
 

@@ -52,7 +52,7 @@ class MigrateAutomationRules
     /** The tail of a standard text that a replacement must not lose. */
     private const KEPT = ['{Signatur}', '{Widerspruchshinweis}', '{Abmelde-Link}'];
 
-    private const EDGES = ['next', 'then', 'else', 'on_event', 'on_timeout', 'free', 'booked', 'short_notice'];
+    public const EDGES = ['next', 'then', 'else', 'on_event', 'on_timeout', 'free', 'booked', 'short_notice'];
 
     public function __construct(
         private readonly SeedWorkflowTemplates $seed,
@@ -363,7 +363,7 @@ class MigrateAutomationRules
         return $value instanceof BackedEnum ? $value->value : $value;
     }
 
-    private function checksum(AutomationRule $rule): string
+    public function checksum(AutomationRule $rule): string
     {
         return hash('sha256', json_encode(array_map(fn (string $column) => $rule->getRawOriginal($column), self::COLUMNS)));
     }

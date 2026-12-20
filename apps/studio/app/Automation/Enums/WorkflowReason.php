@@ -32,6 +32,8 @@ enum WorkflowReason: string implements HasLabel
     case Discarded = 'discarded';
     case NoWishDate = 'no_wish_date';
     case CareMailQuota = 'care_mail_quota';
+    case Rollback = 'rollback';
+    case LegacySent = 'legacy_sent';
 
     public static function forReply(WorkflowEventType $reply): self
     {
@@ -65,6 +67,8 @@ enum WorkflowReason: string implements HasLabel
             self::Discarded => 'Verworfen',
             self::NoWishDate => 'Kein Wunschtermin',
             self::CareMailQuota => 'Quartal hat schon eine Pflege-Mail',
+            self::Rollback => 'Umstellung zurückgenommen',
+            self::LegacySent => 'Schon vom alten System erzeugt',
         };
     }
 }

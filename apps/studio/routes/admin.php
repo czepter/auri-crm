@@ -581,6 +581,8 @@ Route::middleware('audience:staff')->group(function () {
         Route::delete('/einstellungen/automationen/{automationRule}', [AutomationRuleController::class, 'destroy'])
             ->name('automations.destroy');
         Route::redirect('/einstellungen/workflows', '/einstellungen/automationen');
+        Route::post('/einstellungen/workflows', [WorkflowTemplateController::class, 'store'])
+            ->name('workflows.store');
         Route::get('/einstellungen/telegram', [TelegramController::class, 'show'])->name('settings.telegram');
         Route::post('/einstellungen/telegram/verbinden', [TelegramController::class, 'connect'])->name('settings.telegram.connect');
         Route::delete('/einstellungen/telegram', [TelegramController::class, 'disconnect'])->name('settings.telegram.disconnect');
@@ -589,8 +591,6 @@ Route::middleware('audience:staff')->group(function () {
             ->name('workflows.pause');
         Route::patch('/einstellungen/workflows/pflege-mails', [WorkflowModeController::class, 'careMails'])
             ->name('workflows.care-mails');
-        Route::patch('/einstellungen/workflows/kurzfristig', [WorkflowModeController::class, 'shortNotice'])
-            ->name('workflows.short-notice');
         Route::patch('/einstellungen/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
             ->name('workflows.update');
         Route::get('/einstellungen/workflows/{workflowDefinition}', [WorkflowEditorController::class, 'show'])

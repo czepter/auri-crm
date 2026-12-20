@@ -2,6 +2,8 @@
 
 namespace App\Automation\Http\Controllers;
 
+use App\Automation\Actions\FireAutomationRule;
+use App\Automation\Actions\TakeOverLegacyInstances;
 use App\Automation\Data\AutomationRuleData;
 use App\Automation\Data\AutomationRunData;
 use App\Automation\Enums\AutomationAction;
@@ -13,6 +15,7 @@ use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\AutomationTriggerType;
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\AutomationRule;
+use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Notifications\AutomationReminder;
 use App\Automation\Support\WorkflowTemplates;
@@ -24,6 +27,7 @@ use App\Crm\Models\ProjectType;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MergeFieldResolver;
 use App\Documents\Support\MergeFieldVocabulary;
+use App\Enums\SchedulingEngine;
 use App\Enums\StaffRole;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
@@ -76,13 +80,18 @@ class AutomationRuleController extends Controller
             ];
         };
 
+        $engine = StudioSettings::current()->scheduling_engine === SchedulingEngine::Engine;
+        $zone = StudioSettings::current()->localTimezone();
+
         return Inertia::render('Settings/Automations', [
-            'rules' => LiveUpdate::live(AutomationRuleData::collect(
+            // After the cutover the old rules are read-only history, shown nowhere.
+            ...($engine ? [] : ['rules' => LiveUpdate::live(AutomationRuleData::collect(
                 AutomationRule::query()->withCount(['runs as drafts_count' => fn ($runs) => $runs->where('status', AutomationRunStatus::AwaitingApproval)])->orderBy('name')->get()->map(AutomationRuleData::fromModel(...))
-            )),
+            ))]),
+            'notSent' => $engine ? $this->notSent($zone) : [],
             // Der Sweep laeuft in Studiozeit, nicht in Containerzeit. Wer
             // die Spalte "letzter Lauf" liest, liest sie auf dieser Uhr.
-            'timezone' => LiveUpdate::live(StudioSettings::current()->localTimezone()),
+            'timezone' => LiveUpdate::live($zone),
             'workflows' => WorkflowDefinition::query()->orderBy('name')->get()
                 ->sortBy(fn (WorkflowDefinition $workflow) => $workflow->source_template_key === null ? PHP_INT_MAX : (int) array_search($workflow->source_template_key, array_keys($templates), true))
                 ->values()
@@ -95,7 +104,6 @@ class AutomationRuleController extends Controller
                 ])
                 ->all(),
             'workflowsPaused' => StudioSettings::current()->workflows_paused,
-            'shortNoticeDays' => StudioSettings::current()->short_notice_days,
             'careMails' => [
                 'basis' => StudioSettings::current()->care_mail_basis,
                 'notice' => StudioSettings::current()->care_mail_notice,
@@ -106,9 +114,40 @@ class AutomationRuleController extends Controller
         ]);
     }
 
-    public function edit(AutomationRule $automationRule): Response
+    /**
+     * What the cutover found already past its day and sent to nobody.
+     *
+     * @return list<array{id: string, case: ?array{id: string, name: string}, rule: ?string, date: string}>
+     */
+    private function notSent(string $zone): array
+    {
+        return AutomationRun::query()
+            ->where('error', TakeOverLegacyInstances::OVERDUE)
+            ->with(['rule', 'anchorable'])
+            ->orderBy('fired_at')
+            ->get()
+            ->map(function (AutomationRun $run) use ($zone) {
+                $case = $run->anchorable === null ? null : FireAutomationRule::projectOf($run->anchorable);
+
+                return [
+                    'id' => $run->public_id,
+                    'case' => $case === null ? null : ['id' => $case->public_id, 'name' => $case->name],
+                    'rule' => $run->rule?->name,
+                    'date' => $run->fired_at->setTimezone($zone)->format('d.m.Y'),
+                ];
+            })
+            ->all();
+    }
+
+    private function authorizeRules(): void
     {
         $this->authorizeSettings();
+        abort_if(StudioSettings::current()->scheduling_engine === SchedulingEngine::Engine, 404);
+    }
+
+    public function edit(AutomationRule $automationRule): Response
+    {
+        $this->authorizeRules();
         $automationRule->loadCount(['runs as drafts_count' => fn ($runs) => $runs->where('status', AutomationRunStatus::AwaitingApproval)]);
 
         return Inertia::render('Settings/AutomationRule', [
@@ -145,7 +184,7 @@ class AutomationRuleController extends Controller
 
     public function store(): RedirectResponse
     {
-        $this->authorizeSettings();
+        $this->authorizeRules();
 
         $informal = StudioSettings::current()->client_register === 'informal';
 
@@ -169,7 +208,7 @@ class AutomationRuleController extends Controller
 
     public function update(Request $request, AutomationRule $automationRule): RedirectResponse
     {
-        $this->authorizeSettings();
+        $this->authorizeRules();
 
         $live = $automationRule->is_active && $automationRule->recipient_type === AutomationRecipient::Client;
         $confirmed = $request->boolean('previewed');
@@ -191,7 +230,7 @@ class AutomationRuleController extends Controller
 
     public function preview(Request $request, AutomationRule $automationRule, DocumentMergeData $merge, ClientAudience $clients): JsonResponse
     {
-        $this->authorizeSettings();
+        $this->authorizeRules();
 
         $validator = Validator::make($request->query(), [
             'subject' => ['nullable', 'string', 'max:255'],
@@ -232,7 +271,7 @@ class AutomationRuleController extends Controller
 
     public function testMail(Request $request, AutomationRule $automationRule, DocumentMergeData $merge): RedirectResponse
     {
-        $this->authorizeSettings();
+        $this->authorizeRules();
 
         $knownFields = $this->knownFields($automationRule, $request->input('anchor') === AutomationAnchor::InstallmentDue->value);
         $input = $request->validate([
@@ -253,7 +292,7 @@ class AutomationRuleController extends Controller
 
     public function destroy(AutomationRule $automationRule): RedirectResponse
     {
-        $this->authorizeSettings();
+        $this->authorizeRules();
 
         $automationRule->delete();
 
