@@ -17,7 +17,7 @@ use App\Automation\Models\WorkflowRun;
  */
 class StopFollowUps
 {
-    private const EDGES = ['next', 'then', 'else', 'on_event', 'on_timeout'];
+    private const EDGES = ['next', 'then', 'else', 'on_event', 'on_timeout', 'free', 'booked', 'short_notice'];
 
     public function __construct(private readonly StopWorkflowRun $stop) {}
 

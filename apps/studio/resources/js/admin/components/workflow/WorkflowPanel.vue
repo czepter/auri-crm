@@ -51,6 +51,7 @@ const matches = (['all', 'any'] as const).map((value) => ({ value, label: t(`wor
         <FieldSelect v-if="node.params.rules.length > 1" :model-value="node.params.match" :options="matches" :aria-label="$t('workflowEditor.conditionForm.match')" @update:model-value="(match) => update({ ...node.params, match } as BranchParams)" />
         <ConditionRows :model-value="node.params.rules" :min="1" :add-label="$t('workflowEditor.conditionForm.add')" :project-types="editor.projectTypes" @update:model-value="(rules: Condition[]) => update({ ...node.params, rules } as BranchParams)" />
       </div>
+      <p v-else-if="node.type === 'calendar'" class="m-0 text-small">{{ $t('workflowEditor.calendarThreshold', { days: editor.shortNoticeDays }) }}</p>
     </fieldset>
 
     <ul v-if="loose.length" class="m-0 list-none p-0">

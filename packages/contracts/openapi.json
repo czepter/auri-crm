@@ -15042,7 +15042,8 @@
                                                                     "skipped",
                                                                     "stopped",
                                                                     "failed",
-                                                                    "rescheduled"
+                                                                    "rescheduled",
+                                                                    "checked"
                                                                 ]
                                                             },
                                                             "reasonCode": {

@@ -55,7 +55,7 @@ const props = defineProps<{
   }
   versions: VersionRow[]
   autoSend: boolean
-  studio: { channels: Channel[]; ai: boolean; projectTypes: string[]; stages: { key: string; name: string }[]; sampleCase: { id: string; label: string } | null }
+  studio: { channels: Channel[]; ai: boolean; projectTypes: string[]; shortNoticeDays: number; stages: { key: string; name: string }[]; sampleCase: { id: string; label: string } | null }
 }>()
 
 const { t } = useI18n()
@@ -143,6 +143,7 @@ provide(editorKey, {
   ai: props.studio.ai,
   workflowId: props.workflow.id,
   projectTypes: props.studio.projectTypes,
+  shortNoticeDays: props.studio.shortNoticeDays,
   stages: props.studio.stages,
   sampleCase: props.studio.sampleCase,
   order,

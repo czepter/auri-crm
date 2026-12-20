@@ -25,6 +25,7 @@ use App\Integration\Enums\IntegrationKind;
 use App\Integration\Enums\IntegrationStatus;
 use App\Integration\Http\Controllers\StudioIntegrationController;
 use App\Integration\Models\StudioIntegration;
+use App\Models\StudioSettings;
 use App\Support\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -72,6 +73,7 @@ class WorkflowEditorController extends Controller
                 'channels' => $this->channels(),
                 'ai' => StudioIntegrationController::aiStatus()->active,
                 'projectTypes' => ProjectType::query()->active()->orderBy('sort_order')->pluck('key')->all(),
+                'shortNoticeDays' => StudioSettings::current()->short_notice_days,
                 'stages' => $vocabulary->ordered(StagePipeline::Lead)
                     ->filter(fn (Stage $stage) => $stage->is_active && $stage->anchor !== StageAnchor::Won)
                     ->map(fn (Stage $stage) => ['key' => $stage->key, 'name' => $stage->name])

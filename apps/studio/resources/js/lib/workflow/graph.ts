@@ -24,6 +24,16 @@ export const nodeSchema = z.discriminatedUnion('type', [
     then: nodeId.optional(),
     else: nodeId.optional(),
   }),
+  // AURIC-199: the requested date against the studio's calendar, one exit per answer.
+  z.strictObject({
+    id: nodeId,
+    type: z.literal('calendar'),
+    label,
+    params: z.strictObject({}),
+    free: nodeId.optional(),
+    booked: nodeId.optional(),
+    short_notice: nodeId.optional(),
+  }),
   z.strictObject({ id: nodeId, type: z.literal('end'), label, params: z.strictObject({}) }),
 ])
 
@@ -34,7 +44,7 @@ export const workflowGraphSchema = z.strictObject({
 
 export type WorkflowNode = z.infer<typeof nodeSchema>
 export type WorkflowGraph = z.infer<typeof workflowGraphSchema>
-export type EdgeName = 'next' | 'then' | 'else' | 'on_event' | 'on_timeout'
+export type EdgeName = 'next' | 'then' | 'else' | 'on_event' | 'on_timeout' | 'free' | 'booked' | 'short_notice'
 
 export function expectedEdges(node: WorkflowNode): EdgeName[] {
   switch (node.type) {
@@ -42,6 +52,8 @@ export function expectedEdges(node: WorkflowNode): EdgeName[] {
       return []
     case 'branch':
       return ['then', 'else']
+    case 'calendar':
+      return ['free', 'booked', 'short_notice']
     case 'wait':
       return node.params.kind === 'event' ? ['on_event', 'on_timeout'] : ['next']
     default:

@@ -13,6 +13,7 @@ export interface EditorContext {
   ai: boolean
   workflowId: string
   projectTypes: readonly string[]
+  shortNoticeDays: number
   stages: readonly { key: string; name: string }[]
   sampleCase: { id: string; label: string } | null
   order: ComputedRef<Map<string, number>>
