@@ -69,6 +69,7 @@ class AutomationRuleController extends Controller
                 ->all(),
             'workflowsPaused' => StudioSettings::current()->workflows_paused,
             'canManageWorkflows' => auth('staff')->user()?->role === StaffRole::Admin,
+            'autoSend' => (bool) config('automation.workflow_auto_send'),
         ]);
     }
 

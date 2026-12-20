@@ -21,6 +21,7 @@ const props = defineProps<{
   workflows: { id: string; name: string; mode: 'off' | 'draft' | 'automatic' | 'paused' }[]
   workflowsPaused: boolean
   canManageWorkflows: boolean
+  autoSend: boolean
 }>()
 
 const groups = computed(() => {
@@ -31,6 +32,12 @@ const groups = computed(() => {
 })
 
 const paused = (rule: App.Automation.Data.AutomationRuleData) => !rule.isActive || (rule.recipient === 'client' && !rule.previewed)
+const modeLabel = (rule: App.Automation.Data.AutomationRuleData) => {
+  if (rule.lastRunFailed) return 'automations.error'
+  if (paused(rule)) return 'automations.modes.paused'
+
+  return rule.recipient === 'client' ? 'automations.modes.draft' : 'automations.modes.automatic'
+}
 const create = () => router.post('/einstellungen/automationen')
 const pause = (paused: boolean) => router.patch('/einstellungen/workflows/pause', { paused }, { preserveScroll: true })
 const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workflows/${id}`, { mode }, { preserveScroll: true })
@@ -63,7 +70,10 @@ const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workf
               <Select :model-value="workflow.mode" @update:model-value="(v) => setMode(workflow.id, String(v))">
                 <SelectTrigger class="w-48" :aria-label="workflow.name"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem v-for="mode in ['off', 'draft', 'automatic', 'paused']" :key="mode" :value="mode">{{ $t(`automations.modes.${mode}`) }}</SelectItem>
+                  <SelectItem v-for="mode in ['off', 'draft', 'automatic', 'paused']" :key="mode" :value="mode" :disabled="mode === 'automatic' && !autoSend">
+                    {{ $t(`automations.modes.${mode}`) }}
+                    <span v-if="mode === 'automatic' && !autoSend" class="text-small text-faint">{{ $t('automations.autoLocked') }}</span>
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -98,7 +108,7 @@ const setMode = (id: string, mode: string) => router.patch(`/einstellungen/workf
                   <Link v-if="rule.drafts > 0" class="relative z-10 inline-flex min-h-11 items-center text-foreground underline underline-offset-2" href="/posteingang">{{ $t('automations.draftsOpen', rule.drafts) }}</Link>
                   <Chip
                     :tone="rule.lastRunFailed ? 'danger' : paused(rule) ? 'neutral' : 'success'"
-                  >{{ rule.lastRunFailed ? $t('automations.error') : paused(rule) ? $t('automations.paused') : $t('automations.active') }}</Chip>
+                  >{{ $t(modeLabel(rule)) }}</Chip>
                 </div>
               </div>
             </div>

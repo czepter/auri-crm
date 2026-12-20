@@ -17,7 +17,6 @@ import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
-import { Switch } from '@/ui/switch'
 import MessageField from '@/admin/components/automation/MessageField.vue'
 import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
 
@@ -130,16 +129,33 @@ watch(locked, (value) => {
   if (value) form.is_active = false
 }, { immediate: true })
 
+const client = computed(() => form.recipient_type === 'client')
+const runMode = computed(() => (!form.is_active || paused.value ? 'paused' : client.value ? 'draft' : 'automatic'))
+
+function setRunMode(value: string) {
+  form.is_active = value !== 'paused'
+  if (form.is_active && (locked.value || paused.value)) openPreview()
+}
+
+function closePreview() {
+  sample.value = null
+  if (locked.value) form.is_active = false
+}
+
 const sample = ref<{ subject: string; html: string } | null>(null)
 
 async function openPreview() {
-  if (subjectError.value || bodyError.value) return focusError()
+  if (subjectError.value || bodyError.value) {
+    if (locked.value) form.is_active = false
+    return focusError()
+  }
 
   const query = new URLSearchParams({ subject: form.notification_subject, body: form.notification_body, ...sampleParams() })
   query.delete('project')
   query.delete('q')
   const response = await fetch(`/einstellungen/automationen/${props.rule.id}/vorschau?${query}`, { headers: { Accept: 'application/json' } }).catch(() => null)
   if (!response?.ok) {
+    if (locked.value) form.is_active = false
     previewError.value = t('automations.previewFailed')
     return
   }
@@ -334,10 +350,18 @@ function chipTone(status: string): ChipTone {
               class="flex-none rounded-[var(--r-sm)] bg-due-bg px-2 py-1 text-small  font-semibold text-due"
             >{{ $t('settings.unsaved') }}</span>
             <Link v-if="rule.drafts > 0" class="text-small text-foreground underline underline-offset-2" href="/posteingang">{{ $t('automations.draftsOpen', rule.drafts) }}</Link>
-            <Chip v-if="paused" tone="neutral">{{ $t('automations.paused') }}</Chip>
             <Button v-if="unconfirmed" variant="outline" type="button" @click="openPreview">{{ $t('automations.preview') }}</Button>
-            <Switch id="sw-rule-active" v-model="form.is_active" :disabled="locked" />
-            <label class="text-small" for="sw-rule-active">{{ $t('automations.active') }}</label>
+            <Select :model-value="runMode" @update:model-value="(v) => setRunMode(String(v))">
+              <SelectTrigger class="w-auto" :aria-label="$t('automations.mode')"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="paused">{{ $t('automations.modes.paused') }}</SelectItem>
+                <SelectItem v-if="client" value="draft">{{ $t('automations.modes.draft') }}</SelectItem>
+                <SelectItem value="automatic" :disabled="client">
+                  {{ $t('automations.modes.automatic') }}
+                  <span v-if="client" class="text-small text-faint">{{ $t('automations.autoLockedClient') }}</span>
+                </SelectItem>
+              </SelectContent>
+            </Select>
             <Button class="max-w-full min-w-0" :class="{ 'animate-pulse': sending }" variant="outline" type="button" :disabled="sending" :aria-busy="sending" @click="sendTest">
               <span class="truncate">{{ $t('automations.testMailTo', { email: testRecipient }) }}</span>
             </Button>
@@ -566,7 +590,7 @@ function chipTone(status: string): ChipTone {
       </div>
     </Page>
 
-    <Dialog :open="sample !== null" @update:open="sample = null">
+    <Dialog :open="sample !== null" @update:open="closePreview">
       <DialogContent v-if="sample">
         <DialogHeader>
           <DialogTitle>{{ $t('automations.preview') }}</DialogTitle>

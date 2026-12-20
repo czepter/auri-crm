@@ -13,6 +13,7 @@ const meta = {
     ],
     workflowsPaused: false,
     canManageWorkflows: true,
+    autoSend: false,
     rules: [
       {
         id: 'ar1',
