@@ -229,7 +229,7 @@ it('discards the draft and nothing else', function () {
 
     $this->actingAs($owner, 'staff')->delete("/einstellungen/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
 
-    expect($draft->exists())->toBeFalse()
+    expect($draft->fresh())->toBeNull()
         ->and($workflow->versions()->count())->toBe(1)
         ->and($workflow->published)->not->toBeNull();
 
