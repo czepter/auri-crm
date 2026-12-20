@@ -19,6 +19,7 @@ use App\Crm\Enums\RecurringDateKind;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Task;
+use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -145,4 +146,25 @@ it('stores a yearly date from the case and stops its runs when it goes', functio
 
     expect(WorkflowRun::sole()->status)->toBe(WorkflowRunStatus::Stopped)
         ->and($case->recurringDates()->exists())->toBeFalse();
+});
+
+it('asks the test run for the yearly date, not for the recurring one', function () {
+    $workflow = WorkflowDefinition::where('key', 'hochzeitstag')->sole();
+    $graph = $workflow->published->graph;
+    $dated = recurringCase();
+    $dated->recurringDates()->create(['kind' => RecurringDateKind::Wedding, 'date' => '2020-07-01']);
+    $undated = recurringCase();
+    $owner = staffMember(StaffRole::Admin);
+
+    $this->actingAs($owner, 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $dated->public_id])
+        ->assertOk()
+        ->assertJsonPath('missing', [])
+        ->assertJsonPath('unsupported', []);
+
+    $this->actingAs($owner, 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $undated->public_id])
+        ->assertOk()
+        ->assertJsonPath('missing', ['wedding_date'])
+        ->assertJsonPath('unsupported', []);
 });

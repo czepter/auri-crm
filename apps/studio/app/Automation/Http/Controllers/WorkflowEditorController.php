@@ -6,6 +6,7 @@ use App\Automation\Actions\ChangeWorkflowMode;
 use App\Automation\Actions\PublishWorkflowVersion;
 use App\Automation\Actions\SaveWorkflowDraft;
 use App\Automation\Actions\SimulateWorkflow;
+use App\Automation\Actions\StartYearlyWorkflows;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowVersionStatus;
@@ -161,7 +162,7 @@ class WorkflowEditorController extends Controller
     }
 
     /** A dry run of the editor's graph on a real case. Nothing is sent. */
-    public function testRun(Request $request, WorkflowDefinition $workflowDefinition, SimulateWorkflow $simulate, WorkflowGraphCheck $check, WorkflowAnchors $anchors): JsonResponse
+    public function testRun(Request $request, WorkflowDefinition $workflowDefinition, SimulateWorkflow $simulate, WorkflowGraphCheck $check, WorkflowAnchors $anchors, StartYearlyWorkflows $yearly): JsonResponse
     {
         $this->authorizeOwner();
 
@@ -186,10 +187,15 @@ class WorkflowEditorController extends Controller
         }
 
         $result = $simulate($input['graph'], $case, [], WorkflowMode::Draft);
+        $trigger = collect($input['graph']['nodes'])->firstWhere('type', 'trigger');
+        // A recurring date is the occurrence of the yearly trigger's date, so that date is what the case must carry.
+        $occursOn = $trigger['params']['kind'] === 'yearly' ? $trigger['params']['anchor'] : null;
         $dated = collect($input['graph']['nodes'])
             ->filter(fn (array $node) => $node['type'] === 'wait' && $node['params']['kind'] === 'relative_date')
             ->pluck('params.anchor')
+            ->map(fn (string $anchor) => $anchor === 'recurring_date' ? $occursOn ?? $anchor : $anchor)
             ->unique();
+        $known = [...WorkflowAnchors::FROM_CASE, ...($occursOn === null ? [] : [$occursOn])];
 
         return response()->json([
             'case' => ['id' => $case->public_id, 'label' => $case->name],
@@ -201,8 +207,11 @@ class WorkflowEditorController extends Controller
                 'until' => $step->until?->toIso8601String(),
                 'calendar' => $step->calendar,
             ], $result->steps),
-            'missing' => $dated->intersect(WorkflowAnchors::FROM_CASE)->filter(fn (string $anchor) => $anchors->date($anchor, $case) === null)->values()->all(),
-            'unsupported' => $dated->diff(WorkflowAnchors::FROM_CASE)->values()->all(),
+            'missing' => $dated->intersect($known)
+                ->filter(fn (string $anchor) => $anchor === $occursOn ? $yearly->occurrence($anchor, $case) === null : $anchors->date($anchor, $case) === null)
+                ->values()
+                ->all(),
+            'unsupported' => $dated->diff($known)->values()->all(),
         ]);
     }
 
