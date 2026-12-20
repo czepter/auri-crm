@@ -8,13 +8,20 @@ export interface EditorContext {
   graph: ComputedRef<WorkflowGraph>
   editable: ComputedRef<boolean>
   channels: readonly Channel[]
+  workflowId: string
+  projectTypes: readonly string[]
+  stages: readonly { key: string; name: string }[]
+  sampleCase: { id: string; label: string } | null
   order: ComputedRef<Map<string, number>>
   selectedId: Ref<string | null>
   errorsOf: (id: string) => ValidationError[]
+  fieldError: (id: string, field: string) => string | undefined
   openEdgeError: (id: string) => ValidationError | undefined
   insert: (parentId: string, edge: EdgeName, kind: BlockKind) => void
   replace: (id: string, kind: BlockKind) => void
   remove: (node: WorkflowNode) => void
+  update: (id: string, params: WorkflowNode['params'], key?: string) => void
+  closePanel: () => void
 }
 
 export const editorKey: InjectionKey<EditorContext> = Symbol('workflow-editor')

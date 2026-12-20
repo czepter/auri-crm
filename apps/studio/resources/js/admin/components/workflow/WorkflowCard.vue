@@ -49,6 +49,7 @@ const onReplace = (kind: BlockKind) => {
 <template>
   <article
     tabindex="0"
+    :data-node-id="node.id"
     :aria-label="$t('workflowEditor.step', { n: step, total: editor.order.value.size, title })"
     :aria-current="selected || undefined"
     :class="[

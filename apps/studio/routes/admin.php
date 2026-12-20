@@ -567,6 +567,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('workflows.edit');
         Route::put('/einstellungen/workflows/{workflowDefinition}/entwurf', [WorkflowEditorController::class, 'saveDraft'])
             ->name('workflows.draft');
+        Route::post('/einstellungen/workflows/{workflowDefinition}/vorschau', [WorkflowEditorController::class, 'preview'])
+            ->name('workflows.preview');
         Route::post('/einstellungen/workflows/{workflowDefinition}/duplizieren', [WorkflowTemplateController::class, 'duplicate'])
             ->name('workflows.duplicate');
         Route::post('/einstellungen/workflows/{workflowDefinition}/zuruecksetzen', [WorkflowTemplateController::class, 'reset'])
