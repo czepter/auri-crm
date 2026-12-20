@@ -1,7 +1,7 @@
 {
   "key": "anfrage",
   "name": "Anfrage",
-  "version": 7,
+  "version": 8,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -102,7 +102,22 @@
           "unit": "days",
           "time": "09:00"
         },
-        "next": "nachfrage_4"
+        "next": "datum_4"
+      },
+      {
+        "id": "datum_4",
+        "type": "branch",
+        "params": {
+          "match": "all",
+          "rules": [
+            {
+              "condition": "wish_date_known",
+              "is": true
+            }
+          ]
+        },
+        "then": "nachfrage_4",
+        "else": "warten_14"
       },
       {
         "id": "nachfrage_4",

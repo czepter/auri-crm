@@ -193,6 +193,7 @@ it('runs the inquiry follow-ups on days 1, 4, 14 and 34', function () {
         ['warten_1', '03-01 08:00', null],
         ['nachfrage_1', '03-02 08:00', 'draft'],
         ['warten_4', '03-02 08:00', null],
+        ['datum_4', '03-05 08:00', null],
         ['nachfrage_4', '03-05 08:00', 'draft'],
         ['warten_14', '03-05 08:00', null],
         ['nachfrage_14', '03-15 08:00', 'draft'],
@@ -209,7 +210,17 @@ it('joins the short-notice branch into the same follow-ups', function () {
     [$status, $steps] = simulateTemplate('anfrage', templateCase(), '2027-09-01 08:00');
 
     expect($status)->toBe(WorkflowRunStatus::Done)
-        ->and(array_column($steps, 0))->toBe(['start', 'datum', 'kalender', 'eingang_kurz', 'antwort', 'warten_1', 'nachfrage_1', 'warten_4', 'nachfrage_4', 'warten_14', 'nachfrage_14', 'warten_34', 'nachfrage_34', 'ende']);
+        ->and(array_column($steps, 0))->toBe(['start', 'datum', 'kalender', 'eingang_kurz', 'antwort', 'warten_1', 'nachfrage_1', 'warten_4', 'datum_4', 'nachfrage_4', 'warten_14', 'nachfrage_14', 'warten_34', 'nachfrage_34', 'ende']);
+});
+
+it('asks about the wish date only when there is one', function () {
+    $case = templateCase();
+    $case->primaryShoot->update(['date' => null]);
+
+    [$status, $steps] = simulateTemplate('anfrage', $case->refresh(), '2027-03-01 08:00');
+
+    expect($status)->toBe(WorkflowRunStatus::Done)
+        ->and(array_column($steps, 0))->toBe(['start', 'datum', 'termin_klaeren', 'eingang_offen', 'antwort', 'warten_1', 'nachfrage_1', 'warten_4', 'datum_4', 'warten_14', 'nachfrage_14', 'warten_34', 'nachfrage_34', 'ende']);
 });
 
 it('stops the inquiry follow-ups on a reply', function () {
