@@ -10,6 +10,7 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
+use App\Models\StudioSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -41,6 +42,26 @@ it('fires exactly one AutomationRun when the same rule/anchor/date is processed 
 
     expect(AutomationRun::count())->toBe(1)
         ->and(AutomationRun::sole()->contact_ids)->toBe([$contact->id]);
+});
+
+it('fires nothing while all workflows are paused and fires once they run again', function () {
+    Notification::fake();
+
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $project->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+    $shoot = Shoot::factory()->for($project, 'case')->create();
+    $rule = AutomationRule::factory()
+        ->dateOffset(AutomationAnchor::PerShoot, 7, AutomationOffsetDirection::Before)
+        ->create();
+
+    StudioSettings::current()->forceFill(['workflows_paused' => true])->save();
+    StudioSettings::forgetCurrent();
+    expect(app(FireAutomationRule::class)($rule, $shoot, '2026-06-08'))->toBeNull()
+        ->and(AutomationRun::count())->toBe(0);
+
+    StudioSettings::current()->forceFill(['workflows_paused' => false])->save();
+    StudioSettings::forgetCurrent();
+    expect(app(FireAutomationRule::class)($rule, $shoot, '2026-06-08'))->not->toBeNull();
 });
 
 it('never re-fires when the daily sweep is re-run for the same day, as a redeployed scheduler would', function () {

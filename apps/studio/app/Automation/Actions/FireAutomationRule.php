@@ -25,6 +25,7 @@ use App\Crm\Support\StudioAudience;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MergeFieldResolver;
 use App\Gallery\Models\Gallery;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
@@ -72,6 +73,11 @@ class FireAutomationRule
 
     public function __invoke(AutomationRule $rule, Model $anchor, string $triggerDate): ?AutomationRun
     {
+        // Unclaimed, so a trigger still due after the pause fires then.
+        if (StudioSettings::current()->workflows_paused) {
+            return null;
+        }
+
         $key = AutomationRun::idempotencyKey($rule, $anchor, $triggerDate);
 
         if (AutomationRun::query()->where('idempotency_key', $key)->exists()) {

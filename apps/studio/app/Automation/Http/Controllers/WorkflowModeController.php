@@ -19,9 +19,10 @@ class WorkflowModeController extends Controller
     {
         $this->authorizeOwner();
 
-        $settings('workflows_paused', $request->validate(['paused' => ['required', 'boolean']])['paused'], auth('staff')->user());
+        $paused = $request->validate(['paused' => ['required', 'boolean']])['paused'];
+        $settings('workflows_paused', $paused, auth('staff')->user());
 
-        return back();
+        return back()->with('status', __($paused ? 'settings.workflows_paused' : 'settings.workflows_resumed'));
     }
 
     public function update(Request $request, WorkflowDefinition $workflowDefinition): RedirectResponse
