@@ -1,6 +1,7 @@
 <?php
 
 use App\Automation\Console\Commands\ActivateWaveOneWorkflowsCommand;
+use App\Automation\Console\Commands\MigrateAutomationRulesCommand;
 use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
 use App\Automation\Console\Commands\RunStudioWorkflowsCommand;
 use App\Automation\Console\Commands\SeedDefaultAutomationRulesCommand;
@@ -77,6 +78,7 @@ return Application::configure(basePath: dirname(__DIR__))
         CutoverSnapshotCommand::class,
         CutoverRestoreCommand::class,
         SweepDateOffsetAutomationRulesCommand::class,
+        MigrateAutomationRulesCommand::class,
         SeedDefaultAutomationRulesCommand::class,
         PollInboundMailbox::class,
         CreateApiTokenCommand::class,

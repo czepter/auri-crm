@@ -13,6 +13,12 @@ export const CUSTOMER_PLACEHOLDERS = [
   'Angebot-Link',
   'Portal-Link',
   'Galerie-Link',
+  'Projekt',
+  'Angebot gültig bis',
+  'Galerie',
+  'Galerie läuft ab',
+  'Kontoinhaber',
+  'IBAN',
   'Fragebogen-Link',
   'Abmelde-Link',
   'Widerspruchshinweis',
@@ -21,7 +27,7 @@ export const CUSTOMER_PLACEHOLDERS = [
 ] as const
 
 // Telegram messages carry no customer content (AURIC-145): no name, no text, only a link.
-export const TEAM_PLACEHOLDERS = ['Fall-Link', 'Projekttyp', 'Studio'] as const
+export const TEAM_PLACEHOLDERS = ['Fall-Link', 'Projekt', 'Projekttyp', 'Studio'] as const
 
 export const PLACEHOLDERS = [...CUSTOMER_PLACEHOLDERS, 'Fall-Link'] as const
 export type Placeholder = (typeof PLACEHOLDERS)[number]

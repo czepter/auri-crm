@@ -47,7 +47,7 @@ final class StudioExportTables
         ],
         'Einstellungen und Vorlagen' => [
             'automation_rules', 'catalog_items', 'document_templates', 'form_fields', 'form_templates',
-            'gallery_presets', 'number_ranges', 'package_items', 'package_payment_stages', 'packages',
+            'gallery_presets', 'legacy_rule_migrations', 'number_ranges', 'package_items', 'package_payment_stages', 'packages',
             'project_types', 'studio_closures', 'studio_settings', 'task_templates', 'workflow_definitions',
             'workflow_versions',
         ],
