@@ -24,6 +24,10 @@ test('a step added on the canvas can be taken back', async ({ page }) => {
   await expect(page.getByText('Pflichtfeld')).toHaveCount(0)
   await expect(page.getByText('Text fehlt')).toHaveCount(0)
 
+  await page.getByRole('button', { name: '1 Fehler' }).click()
+  await expect(page.locator('article[aria-current]')).toContainText('Text fehlt')
+  await expect(page.getByRole('complementary')).toContainText('Text fehlt')
+
   await page.getByRole('button', { name: 'Rückgängig' }).click()
   await expect(steps).toHaveCount(before)
 })
