@@ -1267,7 +1267,7 @@
     },
     "mode": "Modus",
     "autoLocked": "nicht freigeschaltet",
-    "autoLockedClient": "nur als Entwurf an Kunden",
+    "autoLockedClient": "für Kunden-Mails nicht freigeschaltet",
     "add": "Regel anlegen",
     "error": "Fehler",
     "ruleName": "Regelname",

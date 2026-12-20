@@ -405,18 +405,20 @@ function chipTone(status: string): ChipTone {
               <span v-else>{{ eventClause }}</span>
 
               <span>{{ $t('automations.to') }}</span>
-              <Select :model-value="form.recipient_type" @update:model-value="(v) => setRecipient(String(v))">
-                <SelectTrigger class="w-auto" :aria-label="$t('automations.recipient')"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="option in recipients" :key="option.value" :value="option.value">
-                    {{ $t(`automations.recipientTo.${option.value}`) }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
+              <span class="inline-flex items-center">
+                <Select :model-value="form.recipient_type" @update:model-value="(v) => setRecipient(String(v))">
+                  <SelectTrigger class="w-auto" :aria-label="$t('automations.recipient')"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem v-for="option in recipients" :key="option.value" :value="option.value">
+                      {{ $t(`automations.recipientTo.${option.value}`) }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <span v-if="client && (form.project_type !== null || form.condition !== null)">,</span>
+              </span>
 
-              <span>{{ $t('automations.as') }}</span>
-              <span v-if="form.recipient_type === 'client'">{{ $t('automations.draft') }}{{ form.project_type !== null || form.condition !== null ? ',' : '' }}</span>
-              <span v-else class="inline-flex items-center">
+              <span v-if="!client">{{ $t('automations.as') }}</span>
+              <span v-if="!client" class="inline-flex items-center">
                 <Select :model-value="form.action" @update:model-value="(v) => (form.action = String(v))">
                   <SelectTrigger class="w-auto" :aria-label="$t('automations.action')"><SelectValue /></SelectTrigger>
                   <SelectContent>
