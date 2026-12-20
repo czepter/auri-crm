@@ -78,6 +78,7 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
                   <SelectItem v-for="mode in ['off', 'draft', 'automatic', 'paused']" :key="mode" :value="mode" :disabled="mode === 'automatic' && !autoSend">
                     {{ $t(`automations.modes.${mode}`) }}
                     <span v-if="mode === 'automatic' && !autoSend" class="text-small text-faint">{{ $t('automations.autoLocked') }}</span>
+                    <span v-if="mode === 'off' || mode === 'paused'" class="text-small text-faint">{{ $t(`automations.modeHints.${mode}`) }}</span>
                   </SelectItem>
                 </SelectContent>
               </Select>

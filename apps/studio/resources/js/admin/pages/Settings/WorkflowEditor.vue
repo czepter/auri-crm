@@ -97,6 +97,7 @@ const selected = computed(() => (selectedId.value ? nodeById(graph.value, select
 
 const announcement = ref('')
 const publishOpen = ref(false)
+const modeHint = computed(() => (props.workflow.mode === 'off' || props.workflow.mode === 'paused' ? t(`automations.modeHints.${props.workflow.mode}`) : undefined))
 const publishMode = ref('draft')
 const discardOpen = ref(false)
 const resetOpen = ref(false)
@@ -279,8 +280,8 @@ const step = (delta: number) => (zoom.value = Math.min(150, Math.max(50, zoom.va
     <header class="flex items-center gap-2 border-b border-rule px-4 py-2">
       <Workflow class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <h1 class="m-0 min-w-0 truncate text-body font-semibold">{{ workflow.name }}</h1>
-      <Chip v-if="workflow.publishedVersion !== null">{{ chip }}</Chip>
-      <Chip v-else>{{ $t(`automations.modes.${workflow.mode}`) }}</Chip>
+      <Chip v-if="workflow.publishedVersion !== null" :title="modeHint">{{ chip }}</Chip>
+      <Chip v-else :title="modeHint">{{ $t(`automations.modes.${workflow.mode}`) }}</Chip>
       <Chip v-if="!locked && (workflow.draftVersion !== null || dirty)" tone="info">{{ $t('workflowEditor.draftChip', { n: nextVersion }) }}</Chip>
       <Chip v-if="errors.length" tone="danger">{{ $t('workflowEditor.errors', { n: errors.length }) }}</Chip>
       <div class="ml-auto flex items-center gap-4">

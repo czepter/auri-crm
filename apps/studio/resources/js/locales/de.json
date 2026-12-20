@@ -1332,6 +1332,10 @@
       "automatic": "Automatisch",
       "paused": "Pausiert"
     },
+    "modeHints": {
+      "off": "Startet nichts, offene Schritte entfallen",
+      "paused": "Startet weiter, fällige Schritte entfallen"
+    },
     "mode": "Modus",
     "autoLocked": "nicht freigeschaltet",
     "autoLockedClient": "für Kunden-Mails nicht freigeschaltet",
@@ -2980,6 +2984,8 @@
       "whatsapp": "WhatsApp"
     },
     "insertPlaceholder": "Platzhalter einfügen",
+    "placeholder": "Platzhalter",
+    "previewPlain": "Vorschau",
     "charCount": "{n} / {max}",
     "guardrailsFixed": "Leitplanken, fest",
     "fields": {
