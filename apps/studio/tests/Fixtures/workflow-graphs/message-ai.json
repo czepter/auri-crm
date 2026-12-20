@@ -1,0 +1,24 @@
+{
+  "Mail mit KI formuliert": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": { "kind": "event", "event": "inquiry_received", "filters": [] },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "action",
+        "params": { "kind": "message", "channel": "mail", "subject": "Deine Anfrage", "body": "Danke für deine Anfrage zum {Wunschtermin}.", "stop_on_reply": false, "ai": true },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  }
+}

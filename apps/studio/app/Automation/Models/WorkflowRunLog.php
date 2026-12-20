@@ -26,12 +26,14 @@ class WorkflowRunLog extends Model
         'channel',
         'effect_key',
         'version',
+        'ai_used',
     ];
 
     protected function casts(): array
     {
         return [
             'result' => WorkflowStepResult::class,
+            'ai_used' => 'boolean',
             'occurred_at' => 'immutable_datetime',
         ];
     }

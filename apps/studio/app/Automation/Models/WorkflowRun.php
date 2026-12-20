@@ -74,6 +74,7 @@ class WorkflowRun extends Model
         ?string $channel = null,
         ?string $effectKey = null,
         ?string $text = null,
+        bool $aiUsed = false,
     ): WorkflowRunLog {
         return $this->logs()->create([
             'node_id' => $nodeId,
@@ -84,6 +85,7 @@ class WorkflowRun extends Model
             'channel' => $channel,
             'effect_key' => $effectKey,
             'version' => $this->version->version,
+            'ai_used' => $aiUsed,
         ]);
     }
 }
