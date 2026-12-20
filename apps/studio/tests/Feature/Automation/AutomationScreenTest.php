@@ -33,7 +33,7 @@ it('lists the rules and edits one', function () {
 
     $this->actingAs($owner, 'staff')
         ->get('/einstellungen/automationen')
-        ->assertInertia(fn ($page) => $page->component('Settings/Automations')->has('rules', 1));
+        ->assertInertia(fn ($page) => $page->component('Settings/Automations')->has('rules', 1)->where('autoSend', false));
 
     $this->actingAs($owner, 'staff')
         ->patch("/einstellungen/automationen/{$rule->public_id}", [
