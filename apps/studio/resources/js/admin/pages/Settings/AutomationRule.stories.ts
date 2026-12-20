@@ -4,7 +4,7 @@ import AutomationRule from './AutomationRule.vue'
 const meta = {
   title: 'Bildschirme/Einstellungen/Automatisierung',
   component: AutomationRule,
-  parameters: { layout: 'fullscreen', url: '/einstellungen/automatisierungen/ar1' },
+  parameters: { layout: 'fullscreen', url: '/workflows/regeln/ar1' },
   args: {
     rule: {
       id: 'ar1',

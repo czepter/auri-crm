@@ -23,7 +23,7 @@ export type NavCounts = {
 }
 
 /** Die Zeilen, die "Studio" zuklappt. */
-export const studioKeys = ['pakete', 'vorlagen', 'team', 'einstellungen']
+export const studioKeys = ['pakete', 'vorlagen', 'workflows', 'team', 'einstellungen']
 
 // C-02 (#236), jetzt in vier Bloecken statt einem. Oben steht, was ohne
 // einzelnen Auftrag gilt; "Arbeit" ist, was heute ansteht, "Auftraege" sind
@@ -217,6 +217,14 @@ export function navItems(can: Capability[], counts: NavCounts = {}): NavEntry[] 
             ],
             studio: true,
             icon: '<rect x="4" y="3" width="12" height="16" rx="2"/><path d="M8 8h4M8 12h4M19 7v12a2 2 0 0 1-2 2H8"/>',
+        },
+        {
+            key: 'workflows',
+            label: 'Workflows',
+            href: '/workflows',
+            needs: 'manage_settings',
+            studio: true,
+            icon: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H15a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h6.5"/>',
         },
         {
             key: 'team',

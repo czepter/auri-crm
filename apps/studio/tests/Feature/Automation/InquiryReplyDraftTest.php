@@ -72,8 +72,8 @@ it('offers the inquiry fields on the inquiry rule alone', function () {
     $fields = ['name' => 'x', 'recipient_type' => 'client', 'notification_subject' => 'x', 'notification_body' => '{{ inquiry.package }}', 'is_active' => true, 'previewed' => true];
 
     $this->actingAs($owner, 'staff')
-        ->patch("/einstellungen/automationen/{$reply->public_id}", $fields)
+        ->patch("/workflows/regeln/{$reply->public_id}", $fields)
         ->assertSessionHasNoErrors();
-    $this->patch("/einstellungen/automationen/{$other->public_id}", $fields)
+    $this->patch("/workflows/regeln/{$other->public_id}", $fields)
         ->assertSessionHasErrors('notification_body');
 });

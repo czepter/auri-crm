@@ -107,7 +107,7 @@ it('fills the photo in the editor preview of the case', function () {
     $workflow = WorkflowDefinition::query()->create(['key' => 'test', 'name' => 'Test']);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/vorschau", ['body' => '{Galerie-Bild}', 'case' => $case->public_id])
+        ->postJson("/workflows/{$workflow->public_id}/vorschau", ['body' => '{Galerie-Bild}', 'case' => $case->public_id])
         ->assertOk()
         ->assertJsonPath('missing', [])
         ->assertJsonPath('body', fn (string $body) => str_contains($body, "/mail-bild/{$version->public_id}/galleries/g/cover.jpg?signature="));

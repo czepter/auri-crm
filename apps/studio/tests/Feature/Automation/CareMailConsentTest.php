@@ -170,7 +170,7 @@ it('lets the owner choose the basis and word the notice', function () {
     $owner = staffMember(StaffRole::Admin);
 
     $this->actingAs($owner, 'staff')
-        ->patch('/einstellungen/workflows/pflege-mails', ['basis' => 'opt_out', 'notice' => 'Eigener Hinweis.'])
+        ->patch('/workflows/pflege-mails', ['basis' => 'opt_out', 'notice' => 'Eigener Hinweis.'])
         ->assertRedirect();
 
     expect(StudioSettings::current())
@@ -178,13 +178,13 @@ it('lets the owner choose the basis and word the notice', function () {
         ->careMailNotice()->toBe('Eigener Hinweis.');
 
     $this->actingAs(staffMember(StaffRole::Manager), 'staff')
-        ->patch('/einstellungen/workflows/pflege-mails', ['basis' => 'opt_in'])
+        ->patch('/workflows/pflege-mails', ['basis' => 'opt_in'])
         ->assertNotFound();
 });
 
 it('keeps the unchanged standard notice unset so it follows the register', function () {
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->patch('/einstellungen/workflows/pflege-mails', ['basis' => 'opt_in', 'notice' => StudioSettings::current()->careMailNotice()]);
+        ->patch('/workflows/pflege-mails', ['basis' => 'opt_in', 'notice' => StudioSettings::current()->careMailNotice()]);
 
     expect(StudioSettings::current()->care_mail_notice)->toBeNull();
 });

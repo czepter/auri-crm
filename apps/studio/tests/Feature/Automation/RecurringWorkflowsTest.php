@@ -157,13 +157,13 @@ it('asks the test run for the yearly date, not for the recurring one', function 
     $owner = staffMember(StaffRole::Admin);
 
     $this->actingAs($owner, 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $dated->public_id])
+        ->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $dated->public_id])
         ->assertOk()
         ->assertJsonPath('missing', [])
         ->assertJsonPath('unsupported', []);
 
     $this->actingAs($owner, 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $undated->public_id])
+        ->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $undated->public_id])
         ->assertOk()
         ->assertJsonPath('missing', ['wedding_date'])
         ->assertJsonPath('unsupported', []);

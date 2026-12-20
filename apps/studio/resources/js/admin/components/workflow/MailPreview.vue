@@ -21,7 +21,7 @@ const load = useDebounceFn(async () => {
   const id = ++latest
   const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? ''
   try {
-    const response = await fetch(`/einstellungen/workflows/${props.workflowId}/vorschau`, {
+    const response = await fetch(`/workflows/${props.workflowId}/vorschau`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token, Accept: 'application/json' },
       body: JSON.stringify({ subject: props.subject, body: props.body, case: props.caseId }),

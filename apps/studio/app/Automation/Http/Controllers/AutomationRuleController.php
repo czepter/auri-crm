@@ -203,7 +203,7 @@ class AutomationRuleController extends Controller
             'trigger_type' => AutomationTriggerType::DateOffset,
         ]);
 
-        return redirect("/einstellungen/automationen/{$rule->public_id}");
+        return redirect("/workflows/regeln/{$rule->public_id}");
     }
 
     public function update(Request $request, AutomationRule $automationRule): RedirectResponse
@@ -296,7 +296,7 @@ class AutomationRuleController extends Controller
 
         $automationRule->delete();
 
-        return redirect('/einstellungen/automationen');
+        return redirect('/workflows');
     }
 
     /**

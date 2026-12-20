@@ -4,7 +4,7 @@ import Automations from './Automations.vue'
 const meta = {
   title: 'Bildschirme/Einstellungen/Automatisierungen',
   component: Automations,
-  parameters: { layout: 'fullscreen', url: '/einstellungen/automatisierungen' },
+  parameters: { layout: 'fullscreen', url: '/workflows' },
   args: {
     timezone: 'Europe/Berlin',
     workflows: [

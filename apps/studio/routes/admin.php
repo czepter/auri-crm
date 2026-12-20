@@ -567,49 +567,53 @@ Route::middleware('audience:staff')->group(function () {
 
         // E-14: die Fläche, die es zu E-08 nicht gab — Regeln entstanden bis
         // hierhin nur über das Seed-Kommando.
-        Route::get('/einstellungen/automationen', [AutomationRuleController::class, 'index'])
+        Route::get('/workflows', [AutomationRuleController::class, 'index'])
             ->name('automations.index');
-        Route::post('/einstellungen/automationen', [AutomationRuleController::class, 'store'])
+        Route::post('/workflows/regeln', [AutomationRuleController::class, 'store'])
             ->name('automations.store');
-        Route::get('/einstellungen/automationen/{automationRule}', [AutomationRuleController::class, 'edit'])
+        Route::get('/workflows/regeln/{automationRule}', [AutomationRuleController::class, 'edit'])
             ->name('automations.edit');
-        Route::get('/einstellungen/automationen/{automationRule}/vorschau', [AutomationRuleController::class, 'preview'])
+        Route::get('/workflows/regeln/{automationRule}/vorschau', [AutomationRuleController::class, 'preview'])
             ->name('automations.preview');
-        Route::post('/einstellungen/automationen/{automationRule}/testmail', [AutomationRuleController::class, 'testMail'])
+        Route::post('/workflows/regeln/{automationRule}/testmail', [AutomationRuleController::class, 'testMail'])
             ->name('automations.test-mail');
-        Route::patch('/einstellungen/automationen/{automationRule}', [AutomationRuleController::class, 'update'])
+        Route::patch('/workflows/regeln/{automationRule}', [AutomationRuleController::class, 'update'])
             ->name('automations.update');
-        Route::delete('/einstellungen/automationen/{automationRule}', [AutomationRuleController::class, 'destroy'])
+        Route::delete('/workflows/regeln/{automationRule}', [AutomationRuleController::class, 'destroy'])
             ->name('automations.destroy');
-        Route::redirect('/einstellungen/workflows', '/einstellungen/automationen');
-        Route::post('/einstellungen/workflows', [WorkflowTemplateController::class, 'store'])
+        Route::post('/workflows', [WorkflowTemplateController::class, 'store'])
             ->name('workflows.store');
         Route::get('/einstellungen/telegram', [TelegramController::class, 'show'])->name('settings.telegram');
         Route::post('/einstellungen/telegram/verbinden', [TelegramController::class, 'connect'])->name('settings.telegram.connect');
         Route::delete('/einstellungen/telegram', [TelegramController::class, 'disconnect'])->name('settings.telegram.disconnect');
         Route::patch('/einstellungen/telegram', [TelegramController::class, 'update'])->name('settings.telegram.update');
-        Route::patch('/einstellungen/workflows/pause', [WorkflowModeController::class, 'pause'])
+        Route::patch('/workflows/pause', [WorkflowModeController::class, 'pause'])
             ->name('workflows.pause');
-        Route::patch('/einstellungen/workflows/pflege-mails', [WorkflowModeController::class, 'careMails'])
+        Route::patch('/workflows/pflege-mails', [WorkflowModeController::class, 'careMails'])
             ->name('workflows.care-mails');
-        Route::patch('/einstellungen/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
+        Route::patch('/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
             ->name('workflows.update');
-        Route::get('/einstellungen/workflows/{workflowDefinition}', [WorkflowEditorController::class, 'show'])
+        Route::get('/workflows/{workflowDefinition}', [WorkflowEditorController::class, 'show'])
             ->name('workflows.edit');
-        Route::put('/einstellungen/workflows/{workflowDefinition}/entwurf', [WorkflowEditorController::class, 'saveDraft'])
+        Route::put('/workflows/{workflowDefinition}/entwurf', [WorkflowEditorController::class, 'saveDraft'])
             ->name('workflows.draft');
-        Route::delete('/einstellungen/workflows/{workflowDefinition}/entwurf', [WorkflowEditorController::class, 'discardDraft'])
+        Route::delete('/workflows/{workflowDefinition}/entwurf', [WorkflowEditorController::class, 'discardDraft'])
             ->name('workflows.draft.discard');
-        Route::post('/einstellungen/workflows/{workflowDefinition}/veroeffentlichen', [WorkflowEditorController::class, 'publish'])
+        Route::post('/workflows/{workflowDefinition}/veroeffentlichen', [WorkflowEditorController::class, 'publish'])
             ->name('workflows.publish');
-        Route::post('/einstellungen/workflows/{workflowDefinition}/testlauf', [WorkflowEditorController::class, 'testRun'])
+        Route::post('/workflows/{workflowDefinition}/testlauf', [WorkflowEditorController::class, 'testRun'])
             ->name('workflows.test-run');
-        Route::post('/einstellungen/workflows/{workflowDefinition}/vorschau', [WorkflowEditorController::class, 'preview'])
+        Route::post('/workflows/{workflowDefinition}/vorschau', [WorkflowEditorController::class, 'preview'])
             ->name('workflows.preview');
-        Route::post('/einstellungen/workflows/{workflowDefinition}/duplizieren', [WorkflowTemplateController::class, 'duplicate'])
+        Route::post('/workflows/{workflowDefinition}/duplizieren', [WorkflowTemplateController::class, 'duplicate'])
             ->name('workflows.duplicate');
-        Route::post('/einstellungen/workflows/{workflowDefinition}/zuruecksetzen', [WorkflowTemplateController::class, 'reset'])
+        Route::post('/workflows/{workflowDefinition}/zuruecksetzen', [WorkflowTemplateController::class, 'reset'])
             ->name('workflows.reset');
+
+        Route::redirect('/einstellungen/automationen', '/workflows');
+        Route::redirect('/einstellungen/automationen/{path}', '/workflows/regeln/{path}')->where('path', '.*');
+        Route::redirect('/einstellungen/workflows', '/workflows');
+        Route::redirect('/einstellungen/workflows/{path}', '/workflows/{path}')->where('path', '.*');
 
         Route::redirect('/einstellungen/zahlungen', '/einstellungen/zahlung');
         Route::patch('/einstellungen/zahlung/stripe', [PaymentSettingsController::class, 'update'])

@@ -44,7 +44,7 @@ function publishedWorkflow(): WorkflowDefinition
 it('shows the owner the published graph until a draft exists', function () {
     $workflow = publishedWorkflow();
 
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/einstellungen/workflows/{$workflow->public_id}")
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/workflows/{$workflow->public_id}")
         ->assertInertia(fn ($page) => $page
             ->component('Settings/WorkflowEditor')
             ->where('workflow.name', 'Anfrage')
@@ -60,8 +60,8 @@ it('hides the editor from everyone but the owner', function (StaffRole $role) {
     $workflow = publishedWorkflow();
     $staff = staffMember($role);
 
-    $this->actingAs($staff, 'staff')->get("/einstellungen/workflows/{$workflow->public_id}")->assertNotFound();
-    $this->actingAs($staff, 'staff')->put("/einstellungen/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('x'), 'expected_revision' => null])->assertNotFound();
+    $this->actingAs($staff, 'staff')->get("/workflows/{$workflow->public_id}")->assertNotFound();
+    $this->actingAs($staff, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('x'), 'expected_revision' => null])->assertNotFound();
 
     expect($workflow->versions()->count())->toBe(1);
 })->with([StaffRole::Manager, StaffRole::Contributor]);
@@ -70,7 +70,7 @@ it('saves a draft next to the published version, then updates it by revision', f
     $workflow = publishedWorkflow();
     $owner = staffMember(StaffRole::Admin);
 
-    $this->actingAs($owner, 'staff')->put("/einstellungen/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Entwurf'), 'expected_revision' => null])
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Entwurf'), 'expected_revision' => null])
         ->assertRedirect()->assertSessionHasNoErrors();
 
     $draft = $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->firstOrFail();
@@ -78,10 +78,10 @@ it('saves a draft next to the published version, then updates it by revision', f
         ->and($workflow->published->graph['nodes'][1]['params']['text'])->toBe('Live')
         ->and(AuditLog::where('event', 'workflow.draft_saved')->where('subject', $workflow->public_id)->count())->toBe(1);
 
-    $this->actingAs($owner, 'staff')->get("/einstellungen/workflows/{$workflow->public_id}")
+    $this->actingAs($owner, 'staff')->get("/workflows/{$workflow->public_id}")
         ->assertInertia(fn ($page) => $page->where('workflow.revision', $draft->revision())->where('workflow.graph.nodes.1.params.text', 'Entwurf'));
 
-    $this->actingAs($owner, 'staff')->put("/einstellungen/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Neu'), 'expected_revision' => $draft->revision()])
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Neu'), 'expected_revision' => $draft->revision()])
         ->assertSessionHasNoErrors();
 
     expect($draft->refresh()->graph['nodes'][1]['params']['text'])->toBe('Neu')
@@ -91,11 +91,11 @@ it('saves a draft next to the published version, then updates it by revision', f
 it('refuses a save on a stale revision', function () {
     $workflow = publishedWorkflow();
     $owner = staffMember(StaffRole::Admin);
-    $this->actingAs($owner, 'staff')->put("/einstellungen/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Eins'), 'expected_revision' => null]);
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Eins'), 'expected_revision' => null]);
 
-    $this->actingAs($owner, 'staff')->put("/einstellungen/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Zwei'), 'expected_revision' => 'veraltet'])
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Zwei'), 'expected_revision' => 'veraltet'])
         ->assertSessionHasErrors('graph');
-    $this->actingAs($owner, 'staff')->put("/einstellungen/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Zwei'), 'expected_revision' => null])
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Zwei'), 'expected_revision' => null])
         ->assertSessionHasErrors('graph');
 
     expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->firstOrFail()->graph['nodes'][1]['params']['text'])->toBe('Eins');
@@ -108,7 +108,7 @@ it('fills a message with the latest case and lists what stays empty', function (
     $case->attachContact(Contact::factory()->create(['name' => 'Anna Meier']), CaseContactRole::Primary);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/vorschau", ['subject' => 'Hallo {Vorname}', 'body' => 'Termin {Wunschtermin}'])
+        ->postJson("/workflows/{$workflow->public_id}/vorschau", ['subject' => 'Hallo {Vorname}', 'body' => 'Termin {Wunschtermin}'])
         ->assertOk()
         ->assertExactJson([
             'case' => ['id' => $case->public_id, 'label' => 'Hochzeit Meier'],
@@ -122,7 +122,7 @@ it('previews nothing without a case', function () {
     $workflow = publishedWorkflow();
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/vorschau", ['body' => 'Hallo'])
+        ->postJson("/workflows/{$workflow->public_id}/vorschau", ['body' => 'Hallo'])
         ->assertUnprocessable();
 });
 
@@ -131,7 +131,7 @@ it('hides the preview from everyone but the owner', function (StaffRole $role) {
     ClientCase::factory()->create();
 
     $this->actingAs(staffMember($role), 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/vorschau", ['body' => 'Hallo'])
+        ->postJson("/workflows/{$workflow->public_id}/vorschau", ['body' => 'Hallo'])
         ->assertNotFound();
 })->with([StaffRole::Manager, StaffRole::Contributor]);
 
@@ -164,7 +164,7 @@ it('lists every version with the runs still open on it', function () {
     editorRun($workflow, $first, WorkflowRunStatus::Done, 'c');
     editorDraft($workflow);
 
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/einstellungen/workflows/{$workflow->public_id}")
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/workflows/{$workflow->public_id}")
         ->assertInertia(fn ($page) => $page
             ->where('versions.0', ['version' => 2, 'status' => 'draft', 'publishedAt' => null, 'runningCount' => 0])
             ->where('versions.1.version', 1)
@@ -180,7 +180,7 @@ it('publishes the draft, archives the previous version and sets the mode', funct
     $draft = editorDraft($workflow);
     $owner = staffMember(StaffRole::Admin);
 
-    $this->actingAs($owner, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])
         ->assertRedirect()->assertSessionHasNoErrors();
 
     expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Published)
@@ -195,7 +195,7 @@ it('refuses to publish an invalid graph and changes nothing', function () {
     $graph['nodes'][1]['next'] = 'start';
     $draft = editorDraft($workflow, $graph);
 
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])
         ->assertSessionHasErrors('graph');
 
     expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Draft)
@@ -209,7 +209,7 @@ it('publishes as automatic only while automatic sending is allowed', function ()
     $owner = staffMember(StaffRole::Admin);
     config(['automation.workflow_auto_send' => false]);
 
-    $this->actingAs($owner, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic'])
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic'])
         ->assertSessionHasErrors('mode');
 
     expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Draft)
@@ -217,7 +217,7 @@ it('publishes as automatic only while automatic sending is allowed', function ()
 
     config(['automation.workflow_auto_send' => true]);
 
-    $this->actingAs($owner, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic'])
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic'])
         ->assertSessionHasNoErrors();
 
     expect($workflow->refresh()->mode)->toBe(WorkflowMode::Automatic);
@@ -228,13 +228,13 @@ it('discards the draft and nothing else', function () {
     $draft = editorDraft($workflow);
     $owner = staffMember(StaffRole::Admin);
 
-    $this->actingAs($owner, 'staff')->delete("/einstellungen/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
+    $this->actingAs($owner, 'staff')->delete("/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
 
     expect($draft->fresh())->toBeNull()
         ->and($workflow->versions()->count())->toBe(1)
         ->and($workflow->published)->not->toBeNull();
 
-    $this->actingAs($owner, 'staff')->delete("/einstellungen/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
+    $this->actingAs($owner, 'staff')->delete("/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
 
     expect($workflow->versions()->count())->toBe(1);
 });
@@ -247,7 +247,7 @@ it('plays the editor graph through on the latest case without sending', function
     $case->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => editorGraph('Probe')])
+        ->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => editorGraph('Probe')])
         ->assertOk()
         ->assertJsonPath('case.label', 'Hochzeit Meier')
         ->assertJsonPath('steps.0.nodeId', 'start')
@@ -271,7 +271,7 @@ it('runs the test on the chosen case and names the dates it lacks', function () 
     array_splice($graph['nodes'], 1, 0, [$wait('shoot', 'shoot_date', 'campaign'), $wait('campaign', 'campaign_date', 'note')]);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $chosen->public_id])
+        ->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $chosen->public_id])
         ->assertOk()
         ->assertJsonPath('case.label', 'Familie Roth')
         ->assertJsonPath('missing', ['shoot_date', 'campaign_date'])
@@ -283,7 +283,7 @@ it('runs the seasonal template to its task on the next campaign date', function 
     $case = ClientCase::factory()->create();
     $graph = json_decode(file_get_contents(base_path('resources/workflows/13-saison-und-aktionen.json')), true)['graph'];
     $run = fn () => $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
+        ->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
         ->assertOk();
 
     $run()->assertJsonPath('missing', ['campaign_date']);
@@ -305,7 +305,7 @@ it('names what each test step lacks', function () {
     ]];
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
+        ->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
         ->assertOk()
         ->assertJsonPath('steps.1.facts', ['Fragebogen'])
         ->assertJsonPath('steps.2.anchor', 'shoot_date');
@@ -318,7 +318,7 @@ it('refuses a test run of an invalid graph', function () {
     $graph['nodes'][1]['next'] = 'start';
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph])
+        ->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph])
         ->assertUnprocessable()
         ->assertJsonFragment(['code' => 'cycle']);
 });
@@ -329,9 +329,9 @@ it('hides publishing, discarding and the test run from everyone but the owner', 
     ClientCase::factory()->create();
     $staff = staffMember($role);
 
-    $this->actingAs($staff, 'staff')->post("/einstellungen/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])->assertNotFound();
-    $this->actingAs($staff, 'staff')->delete("/einstellungen/workflows/{$workflow->public_id}/entwurf")->assertNotFound();
-    $this->actingAs($staff, 'staff')->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => editorGraph('x')])->assertNotFound();
+    $this->actingAs($staff, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])->assertNotFound();
+    $this->actingAs($staff, 'staff')->delete("/workflows/{$workflow->public_id}/entwurf")->assertNotFound();
+    $this->actingAs($staff, 'staff')->postJson("/workflows/{$workflow->public_id}/testlauf", ['graph' => editorGraph('x')])->assertNotFound();
 
     expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Draft);
 })->with([StaffRole::Manager, StaffRole::Contributor]);
