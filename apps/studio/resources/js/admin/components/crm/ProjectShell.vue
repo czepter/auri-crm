@@ -16,7 +16,6 @@ import { Label } from '@/ui/label'
 import { Switch } from '@/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
-import { HoldToConfirm } from '@/ui/hold-to-confirm'
 import { toast } from 'vue-sonner'
 import { SlidingIndicator, useSlidingIndicator } from '@/ui/sliding-indicator'
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
@@ -285,7 +284,7 @@ usePageCommands(() => {
             <AlertDialogTitle>{{ $t('project.deleteTitle') }}</AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <HoldToConfirm tone="destructive" @confirm="deleting = false; destroy()">{{ $t('common.delete') }}</HoldToConfirm>
+            <AlertDialogAction tone="destructive" @click="destroy">{{ $t('common.delete') }}</AlertDialogAction>
             <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
