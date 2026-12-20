@@ -14,6 +14,8 @@ const draft = {
   createdAt: '2026-12-19T09:00:00+01:00',
   stale: null,
   missing: [],
+  aiUsed: false,
+  aiNotice: null,
 }
 
 const meta = {
@@ -25,6 +27,7 @@ const meta = {
     openId: null,
     workflowsOn: true,
     nextStep: null,
+    aiActive: false,
   },
 } satisfies Meta<typeof Drafts>
 
@@ -35,3 +38,5 @@ export const Liste: Story = {}
 export const Veraltet: Story = { args: { openId: 'wd-2' } }
 export const Leer: Story = { args: { drafts: [], nextStep: { workflow: 'Anfrage', caseName: 'Jonas Kern', at: '2026-12-29T09:00:00+01:00' } } }
 export const WorkflowsAus: Story = { args: { drafts: [], workflowsOn: false } }
+export const MitKi: Story = { args: { aiActive: true, drafts: [{ ...draft, aiUsed: true }] } }
+export const KiVerworfen: Story = { args: { aiActive: true, drafts: [{ ...draft, aiNotice: 'KI-Text verworfen, Vorlagentext verwendet' }] } }

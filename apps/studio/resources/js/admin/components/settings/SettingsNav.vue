@@ -48,6 +48,7 @@ const items: { group?: string; key?: string; href?: string; label?: string; exte
 
   { group: 'settings.groupInterfaces' },
   { key: 'export', href: '/einstellungen/export', label: 'settings.navExport' },
+  { key: 'ai', href: '/einstellungen/ki', label: 'settings.navAi' },
 
   // Ganz unten, abgesetzt von allen Gruppen und nur für den Inhaber.
   { key: 'audit', href: '/einstellungen/protokoll', label: 'settings.navAudit', owner: true, apart: true },

@@ -446,6 +446,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('workflow-drafts.discard');
         Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/erneuern', [WorkflowDraftController::class, 'renew'])
             ->name('workflow-drafts.renew');
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/ki', [WorkflowDraftController::class, 'improve'])
+            ->name('workflow-drafts.improve');
         Route::get('/posteingang/entwuerfe/{automationRun}/senden', [AutomationDraftController::class, 'compose'])
             ->name('automation-drafts.compose');
         Route::post('/posteingang/entwuerfe/{automationRun}/versenden', [AutomationDraftController::class, 'send'])
@@ -517,6 +519,7 @@ Route::middleware('audience:staff')->group(function () {
 
         // AURIC-172: status for every staff role and the workflow editor;
         // writes 404 without ManageSettings (StudioIntegrationController).
+        Route::get('/einstellungen/ki', [StudioIntegrationController::class, 'edit'])->name('settings.ai');
         Route::get('/integrationen/status', [StudioIntegrationController::class, 'status'])->name('integrations.status');
         Route::put('/einstellungen/integrationen/{kind}', [StudioIntegrationController::class, 'update'])->name('settings.integrations.update');
         Route::post('/einstellungen/integrationen/{kind}/test', [StudioIntegrationController::class, 'test'])->name('settings.integrations.test');
