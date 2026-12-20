@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormSection from '@/ui/page/FormSection.vue'
@@ -25,6 +25,9 @@ const props = defineProps<{
 
 const form = useForm({ events: Object.fromEntries(props.events.map(({ key, on, when }) => [key, { on, when }])) as Record<EventKey, { on: boolean; when: When }> })
 
+const anyConnected = computed(() => props.people.some((person) => person.status === 'connected'))
+const live = computed(() => props.enabled && anyConnected.value)
+
 const TONE = { connected: 'success', pending: 'warn', none: 'neutral' } as const
 
 const initials = (name: string) =>
@@ -42,7 +45,15 @@ watch(() => props.link, (link) => link && window.open(link, '_blank', 'noopener'
     <FormShell :kicker="$t('settings.kicker')" :title="$t('settings.telegramTitle')" :state="canEdit ? saveState([form]) : undefined">
       <template #nav><SettingsNav active="telegram" /></template>
 
-      <div class="min-w-0">
+      <div v-if="!enabled" class="flex flex-col gap-1">
+        <p class="m-0 text-body">{{ $t('settings.telegramNotConfigured') }}</p>
+        <p class="m-0 text-small text-ink-2">
+          {{ $t('settings.telegramNotConfiguredHint') }}
+          <a class="text-ink underline" href="https://t.me/BotFather" target="_blank" rel="noopener">{{ $t('settings.telegramBotFather') }}</a>
+        </p>
+      </div>
+
+      <div v-else class="min-w-0">
         <FormSection :title="$t('settings.telegramLink')">
           <div
             v-for="person in people"
@@ -63,7 +74,7 @@ watch(() => props.link, (link) => link && window.open(link, '_blank', 'noopener'
 
             <template v-if="person.self">
               <Button v-if="person.status === 'connected'" variant="ghost" @click="disconnect">{{ $t('settings.telegramDisconnect') }}</Button>
-              <template v-else-if="enabled">
+              <template v-else>
                 <Button v-if="link" as="a" :href="link" target="_blank" rel="noopener" variant="secondary">{{ $t('settings.telegramOpen') }}</Button>
                 <Button v-else-if="person.status === 'pending'" variant="ghost" @click="connect">{{ $t('settings.telegramRenew') }}</Button>
                 <Button v-else variant="secondary" @click="connect">{{ $t('settings.telegramConnect') }}</Button>
@@ -82,10 +93,11 @@ watch(() => props.link, (link) => link && window.open(link, '_blank', 'noopener'
             class="flex items-center gap-4 py-2 border-t border-rule first:border-t-0"
           >
             <template v-if="canEdit">
-              <Switch :id="`telegram-${event.key}`" v-model="form.events[event.key].on" @update:model-value="save" />
+              <Switch v-if="live" :id="`telegram-${event.key}`" v-model="form.events[event.key].on" @update:model-value="save" />
+              <Switch v-else :id="`telegram-${event.key}`" :model-value="false" disabled />
               <label class="min-w-0 flex-1 text-body" :for="`telegram-${event.key}`">{{ $t(`settings.telegramEvent${event.key[0].toUpperCase()}${event.key.slice(1)}`) }}</label>
               <Select v-model="form.events[event.key].when" @update:model-value="save">
-                <SelectTrigger class="w-[200px]" :disabled="!form.events[event.key].on">
+                <SelectTrigger class="w-[200px]" :disabled="!live || !form.events[event.key].on">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -96,7 +108,7 @@ watch(() => props.link, (link) => link && window.open(link, '_blank', 'noopener'
             </template>
             <template v-else>
               <span class="min-w-0 flex-1 text-body">{{ $t(`settings.telegramEvent${event.key[0].toUpperCase()}${event.key.slice(1)}`) }}</span>
-              <span class="w-[200px] text-body text-ink-2">{{ event.on ? $t(event.when === 'hourly' ? 'settings.telegramHourly' : 'settings.telegramImmediate') : $t('settings.telegramOff') }}</span>
+              <span class="w-[200px] text-body text-ink-2">{{ live && event.on ? $t(event.when === 'hourly' ? 'settings.telegramHourly' : 'settings.telegramImmediate') : $t('settings.telegramOff') }}</span>
             </template>
           </div>
         </FormSection>
