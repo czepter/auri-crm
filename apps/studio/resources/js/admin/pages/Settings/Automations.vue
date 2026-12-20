@@ -4,31 +4,36 @@
  * sie hört, die Bedingung und der letzte Lauf. Bearbeitet wird eine Regel
  * auf ihrer eigenen Seite — hier steht nur, was man vergleicht.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import Empty from '@/ui/page/Empty.vue'
 import { Button } from '@/ui/button'
-import { Switch } from '@/ui/switch'
 import { Textarea } from '@/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import Chip from '@/ui/page/Chip.vue'
 import { timezoneLabel } from '@/admin/lib/timezones'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
-import { EllipsisVertical } from 'lucide-vue-next'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
+import { EllipsisVertical, TriangleAlert } from 'lucide-vue-next'
 import TemplateUpdate, { type TemplateUpdateData } from '@/admin/components/workflow/TemplateUpdate.vue'
+import WorkflowSwitch from '@/admin/components/workflow/WorkflowSwitch.vue'
+import { isActive, relativeAgo, sortWorkflows, type LastRun, type WorkflowMode } from '@/admin/lib/workflowList'
 
 const props = defineProps<{
   rules?: App.Automation.Data.AutomationRuleData[]
   notSent: { id: string; case: { id: string; name: string } | null; rule: string | null; date: string }[]
   timezone: string
-  workflows: { id: string; name: string; mode: 'off' | 'draft' | 'automatic' | 'paused'; resettable: boolean; update: TemplateUpdateData | null }[]
+  workflows: { id: string; name: string; mode: WorkflowMode; resettable: boolean; update: TemplateUpdateData | null; lastRun: LastRun | null }[]
   workflowsPaused: boolean
   careMails: { basis: 'opt_out' | 'opt_in'; notice: string | null; defaultNotice: string }
   canManageWorkflows: boolean
   autoSend: boolean
 }>()
+
+const i18n = useI18n()
 
 const groups = computed(() => {
   const byGroup = new Map<string, App.Automation.Data.AutomationRuleData[]>()
@@ -49,9 +54,25 @@ const createWorkflow = () => router.post('/workflows')
 const pause = (paused: boolean) => router.patch('/workflows/pause', { paused }, { preserveScroll: true })
 const careMails = useForm({ basis: props.careMails.basis, notice: props.careMails.notice ?? props.careMails.defaultNotice })
 const saveCareMails = () => careMails.patch('/workflows/pflege-mails', { preserveScroll: true })
-const setMode = (id: string, mode: string) => router.patch(`/workflows/${id}`, { mode }, { preserveScroll: true })
 const duplicate = (id: string) => router.post(`/workflows/${id}/duplizieren`, {}, { preserveScroll: true })
 const reset = (id: string) => router.post(`/workflows/${id}/zuruecksetzen`, {}, { preserveScroll: true })
+const deleting = ref<{ id: string; name: string } | null>(null)
+const deleteOpen = computed({
+  get: () => deleting.value !== null,
+  set: (open) => {
+    if (!open) deleting.value = null
+  },
+})
+const destroy = () => deleting.value && router.delete(`/workflows/${deleting.value.id}`, { preserveScroll: true })
+
+const sorted = computed(() => sortWorkflows(props.workflows))
+const statusText = (mode: WorkflowMode) => {
+  const status = i18n.t(isActive(mode) ? 'automations.status.active' : 'automations.status.paused')
+
+  return props.workflowsPaused ? i18n.t('automations.status.global', { status }) : status
+}
+const absoluteTime = (at: string) => new Date(at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone: props.timezone })
+const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.justNow')
 </script>
 
 <template>
@@ -77,40 +98,59 @@ const reset = (id: string) => router.post(`/workflows/${id}/zuruecksetzen`, {}, 
           <Link class="text-foreground underline underline-offset-2" href="/einstellungen/allgemein">{{ $t('automations.changeTimezone') }}</Link>
         </p>
         <section v-if="canManageWorkflows" class="mb-8">
-          <h2 class="m-0 mb-2 text-small font-semibold text-foreground">{{ $t('automations.workflows') }}</h2>
-          <div class="overflow-hidden surface-card">
-            <div class="flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0">
-              <Switch id="sw-workflows-paused" :model-value="workflowsPaused" @update:model-value="(v) => pause(Boolean(v))" />
-              <label class="min-h-11 flex-1 content-center text-body" for="sw-workflows-paused">{{ $t('automations.pauseAll') }}</label>
-            </div>
-            <div v-for="workflow in workflows" :key="workflow.id" class="flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0">
-              <Link :href="`/workflows/${workflow.id}`" class="min-h-11 min-w-0 flex-1 content-center truncate text-body text-foreground no-underline hover:underline">{{ workflow.name }}</Link>
-              <TemplateUpdate v-if="workflow.update" :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" />
-              <Select :model-value="workflow.mode" @update:model-value="(v) => setMode(workflow.id, String(v))">
-                <SelectTrigger class="w-48" :aria-label="workflow.name"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="mode in ['off', 'draft', 'automatic', 'paused']" :key="mode" :value="mode" :disabled="mode === 'automatic' && !autoSend">
-                    {{ $t(`automations.modes.${mode}`) }}
-                    <template #hint>
-                      <span v-if="mode === 'automatic' && !autoSend" class="text-small text-faint">{{ $t('automations.autoLocked') }}</span>
-                      <span v-else-if="mode !== 'automatic'" class="text-small text-faint">{{ $t(`automations.modeHints.${mode}`) }}</span>
-                    </template>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
+          <div class="mb-2 flex items-center justify-between gap-4">
+            <h2 class="m-0 text-small font-semibold text-foreground">{{ $t('automations.workflows') }}</h2>
+            <Button v-if="!workflowsPaused" variant="secondary" type="button" @click="pause(true)">{{ $t('automations.pauseAll') }}</Button>
+          </div>
+          <div v-if="workflowsPaused" role="status" class="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-[var(--r-sm)] bg-due-bg px-4 py-2 text-body text-due">
+            <span>{{ $t('automations.pausedBanner') }}</span>
+            <Button variant="secondary" type="button" @click="pause(false)">{{ $t('automations.resume') }}</Button>
+          </div>
+          <Empty v-if="!workflows.length" :text="$t('automations.noWorkflows')" />
+          <ul v-else class="m-0 list-none overflow-hidden p-0 surface-card">
+            <li v-for="workflow in sorted" :key="workflow.id" class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 border-b border-rule px-4 py-2 last:border-b-0 sm:grid-cols-[auto_minmax(0,1fr)_12rem_20rem_auto]">
+              <WorkflowSwitch :workflow-id="workflow.id" :name="workflow.name" :mode="workflow.mode" :auto-send="autoSend" :globally-paused="workflowsPaused" />
+              <div class="flex min-w-0 flex-col items-start">
+                <Link :href="`/workflows/${workflow.id}`" class="min-h-11 max-w-full content-center truncate text-body text-foreground no-underline hover:underline">{{ workflow.name }}</Link>
+                <TemplateUpdate v-if="workflow.update" :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" />
+              </div>
+              <div class="flex flex-wrap items-center gap-x-2 text-small text-ink-2 max-sm:col-span-2 max-sm:col-start-2 sm:contents">
+                <span>{{ statusText(workflow.mode) }}</span>
+                <span class="sm:hidden" aria-hidden="true">·</span>
+                <span v-if="!workflow.lastRun" class="text-faint">{{ $t('automations.lastRun.never') }}</span>
+                <span v-else class="flex flex-wrap items-center gap-x-2" :class="{ 'text-destructive': workflow.lastRun.failed }">
+                  <span :title="absoluteTime(workflow.lastRun.at)">{{ agoText(workflow.lastRun.at) }}</span>
+                  <span aria-hidden="true">·</span>
+                  <span v-if="workflow.lastRun.failed" class="inline-flex items-center gap-1"><TriangleAlert class="size-4" aria-hidden="true" />{{ $t('automations.lastRun.failed') }}</span>
+                  <span v-else>{{ $t('automations.lastRun.ok') }}</span>
+                  <Link v-if="workflow.lastRun.failed && workflow.lastRun.case" :href="`/auftraege/${workflow.lastRun.case}/automationen`" class="inline-flex min-h-11 items-center text-foreground underline underline-offset-2">{{ $t('automations.lastRun.view') }}</Link>
+                </span>
+              </div>
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
-                  <Button variant="ghost" size="icon" type="button" :aria-label="$t('automations.workflowActions', { name: workflow.name })">
+                  <Button class="max-sm:col-start-3 max-sm:row-start-1" variant="ghost" size="icon" type="button" :aria-label="$t('automations.workflowActions', { name: workflow.name })">
                     <EllipsisVertical />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem @select="duplicate(workflow.id)">{{ $t('automations.duplicate') }}</DropdownMenuItem>
                   <DropdownMenuItem v-if="workflow.resettable" @select="reset(workflow.id)">{{ $t('automations.reset') }}</DropdownMenuItem>
+                  <DropdownMenuItem @select="deleting = workflow">{{ $t('common.delete') }}</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            </div>
-          </div>
+            </li>
+          </ul>
+          <AlertDialog v-model:open="deleteOpen">
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{{ $t('automations.deleteTitle', { name: deleting?.name }) }}</AlertDialogTitle>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogAction tone="destructive" @click="destroy">{{ $t('common.delete') }}</AlertDialogAction>
+                <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </section>
 
         <section v-if="notSent.length" class="mb-8">

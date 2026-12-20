@@ -1371,30 +1371,53 @@
     "workflowActions": "Aktionen für {name}",
     "duplicate": "Duplizieren",
     "reset": "Auf Standard zurücksetzen",
-    "templateUpdated": "Standard wurde aktualisiert",
+    "viewChanges": "Änderungen ansehen",
     "whatsNew": "Was ist neu in {name}?",
-    "changes": {
-      "added": "Neu",
-      "changed": "Geändert",
-      "removed": "Entfällt"
+    "columns": {
+      "live": "Aktuell live",
+      "standard": "Neuer Standard"
     },
-    "noChanges": "Ablauf unverändert",
-    "becomesDraft": "Wird Entwurf Version {n}.",
-    "replacesDraft": "Ersetzt Entwurf Version {n}.",
-    "applyStandard": "Neuen Standard übernehmen",
+    "marks": {
+      "added": "neu",
+      "changed": "geändert",
+      "removed": "entfernt"
+    },
+    "apply": "Übernehmen",
+    "notNow": "Jetzt nicht",
+    "applied": "Änderungen übernommen. Der Workflow läuft ab jetzt mit der neuen Version.",
+    "state": {
+      "active": "aktiv",
+      "paused": "pausiert"
+    },
+    "status": {
+      "active": "Aktiv",
+      "paused": "Pausiert",
+      "global": "{status} (global pausiert)"
+    },
+    "enable": "Workflow {name} aktivieren",
+    "disable": "Workflow {name} pausieren",
+    "globalPausedTitle": "Global pausiert",
+    "toggled": "{name} ist {state}.",
+    "toggleFailed": "Das hat nicht geklappt. {name} ist weiterhin {state}. Versuch es bitte nochmal.",
+    "offline": "Keine Verbindung. Änderung nicht gespeichert.",
+    "pausedBanner": "Alle Workflows sind pausiert. Es werden keine Nachrichten automatisch versendet.",
+    "resume": "Fortsetzen",
+    "noWorkflows": "Noch keine Workflows. Sie werden mit deinem Paket angelegt.",
+    "lastRun": {
+      "never": "noch nie gelaufen",
+      "justNow": "gerade eben",
+      "ok": "ok",
+      "failed": "Fehler",
+      "view": "Lauf ansehen"
+    },
+    "deleteTitle": "{name} löschen?",
     "modes": {
       "off": "Aus",
       "draft": "Entwurf",
       "automatic": "Automatisch",
       "paused": "Pausiert"
     },
-    "modeHints": {
-      "off": "Startet nichts, offene Schritte entfallen",
-      "draft": "Mails warten als Entwurf auf Freigabe",
-      "paused": "Startet weiter, fällige Schritte entfallen"
-    },
     "mode": "Modus",
-    "autoLocked": "nicht freigeschaltet",
     "autoLockedClient": "für Kunden-Mails nicht freigeschaltet",
     "add": "Regel anlegen",
     "error": "Fehler",
@@ -2987,7 +3010,7 @@
     "discardTitle": "Version {n} verwerfen?",
     "testRun": "Testlauf",
     "versionsButton": "Versionen",
-    "modeChip": "{mode} · Version {n}",
+    "versionChip": "Version {n}",
     "draftChip": "Entwurf Version {n}",
     "locked": "Version {v} ist veröffentlicht und schreibgeschützt.",
     "lockedRunning": "{n} Fall läuft mit Version {v}. | {n} Fälle laufen mit Version {v}.",
@@ -3045,7 +3068,6 @@
       "apply": "Übernehmen",
       "keepEditing": "Weiter bearbeiten"
     },
-    "mode": "Modus",
     "publishRules": "Mails gehen als Entwurf zur Freigabe, Pflege-Mails nur mit Einwilligung.",
     "guardrail": {
       "draft": "Entwurf als Standard",
