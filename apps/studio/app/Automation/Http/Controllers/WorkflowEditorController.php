@@ -8,10 +8,12 @@ use App\Automation\Actions\SaveWorkflowDraft;
 use App\Automation\Actions\SimulateWorkflow;
 use App\Automation\Actions\StartYearlyWorkflows;
 use App\Automation\Enums\WorkflowMode;
+use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowVersion;
+use App\Automation\Support\WorkflowActions;
 use App\Automation\Support\WorkflowAnchors;
 use App\Automation\Support\WorkflowGraphCheck;
 use App\Automation\Support\WorkflowPlaceholders;
@@ -162,7 +164,7 @@ class WorkflowEditorController extends Controller
     }
 
     /** A dry run of the editor's graph on a real case. Nothing is sent. */
-    public function testRun(Request $request, WorkflowDefinition $workflowDefinition, SimulateWorkflow $simulate, WorkflowGraphCheck $check, WorkflowAnchors $anchors, StartYearlyWorkflows $yearly): JsonResponse
+    public function testRun(Request $request, WorkflowDefinition $workflowDefinition, SimulateWorkflow $simulate, WorkflowGraphCheck $check, WorkflowAnchors $anchors, StartYearlyWorkflows $yearly, WorkflowActions $actions): JsonResponse
     {
         $this->authorizeOwner();
 
@@ -196,6 +198,7 @@ class WorkflowEditorController extends Controller
             ->map(fn (string $anchor) => $anchor === 'recurring_date' ? $occursOn ?? $anchor : $anchor)
             ->unique();
         $known = [...WorkflowAnchors::FROM_CASE, ...($occursOn === null ? [] : [$occursOn])];
+        $params = collect($input['graph']['nodes'])->pluck('params', 'id');
 
         return response()->json([
             'case' => ['id' => $case->public_id, 'label' => $case->name],
@@ -206,6 +209,10 @@ class WorkflowEditorController extends Controller
                 'reason' => $step->reason?->label(),
                 'until' => $step->until?->toIso8601String(),
                 'calendar' => $step->calendar,
+                'facts' => $step->reason === WorkflowReason::MissingFacts ? $actions->for($params[$step->nodeId]['kind'])?->missingFacts($params[$step->nodeId], $case) ?? [] : [],
+                'anchor' => $step->reason === WorkflowReason::AnchorMissing
+                    ? ($params[$step->nodeId]['anchor'] === 'recurring_date' ? $occursOn ?? 'recurring_date' : $params[$step->nodeId]['anchor'])
+                    : null,
             ], $result->steps),
             'missing' => $dated->intersect($known)
                 ->filter(fn (string $anchor) => $anchor === $occursOn ? $yearly->occurrence($anchor, $case) === null : $anchors->date($anchor, $case) === null)

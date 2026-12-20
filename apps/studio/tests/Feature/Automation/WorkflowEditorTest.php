@@ -277,6 +277,23 @@ it('runs the test on the chosen case and names the dates it lacks', function () 
         ->assertJsonPath('unsupported', ['campaign_date']);
 });
 
+it('names what each test step lacks', function () {
+    $workflow = publishedWorkflow();
+    $case = ClientCase::factory()->create();
+    $graph = ['schema_version' => 1, 'nodes' => [
+        ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'inquiry_received', 'filters' => []], 'next' => 'bogen'],
+        ['id' => 'bogen', 'type' => 'action', 'params' => ['kind' => 'release_questionnaire'], 'next' => 'shoot'],
+        ['id' => 'shoot', 'type' => 'wait', 'params' => ['kind' => 'relative_date', 'amount' => 6, 'unit' => 'weeks', 'direction' => 'before', 'anchor' => 'shoot_date', 'time' => '09:00'], 'next' => 'end'],
+        ['id' => 'end', 'type' => 'end', 'params' => []],
+    ]];
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
+        ->assertOk()
+        ->assertJsonPath('steps.1.facts', ['Fragebogen'])
+        ->assertJsonPath('steps.2.anchor', 'shoot_date');
+});
+
 it('refuses a test run of an invalid graph', function () {
     $workflow = publishedWorkflow();
     ClientCase::factory()->create();
