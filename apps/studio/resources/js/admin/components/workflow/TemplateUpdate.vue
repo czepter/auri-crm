@@ -8,7 +8,7 @@ import { walk } from '@/lib/workflow/edit'
 import type { WorkflowGraph } from '@/lib/workflow/graph'
 import { blockTitle, summary } from '@/lib/workflow/summary'
 import { Button } from '@/ui/button'
-import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/dialog'
+import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/dialog'
 import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
 import PlaceholderText from './PlaceholderText.vue'
 
@@ -54,6 +54,7 @@ const apply = () =>
     <DialogContent class="max-w-3xl" :aria-describedby="undefined">
       <DialogHeader>
         <DialogTitle>{{ $t('automations.whatsNew', { name }) }}</DialogTitle>
+        <DialogDescription v-if="update.draftVersion !== null">{{ $t('automations.replacesDraft', { n: update.draftVersion }) }}</DialogDescription>
       </DialogHeader>
       <DialogBody>
         <div class="grid gap-4 sm:grid-cols-2">
