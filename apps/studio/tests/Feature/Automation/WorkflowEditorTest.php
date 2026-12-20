@@ -3,6 +3,7 @@
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Models\Campaign;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowVersion;
@@ -273,8 +274,24 @@ it('runs the test on the chosen case and names the dates it lacks', function () 
         ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $chosen->public_id])
         ->assertOk()
         ->assertJsonPath('case.label', 'Familie Roth')
-        ->assertJsonPath('missing', ['shoot_date'])
-        ->assertJsonPath('unsupported', ['campaign_date']);
+        ->assertJsonPath('missing', ['shoot_date', 'campaign_date'])
+        ->assertJsonPath('unsupported', []);
+});
+
+it('runs the seasonal template to its task on the next campaign date', function () {
+    $workflow = publishedWorkflow();
+    $case = ClientCase::factory()->create();
+    $graph = json_decode(file_get_contents(base_path('resources/workflows/13-saison-und-aktionen.json')), true)['graph'];
+    $run = fn () => $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->postJson("/einstellungen/workflows/{$workflow->public_id}/testlauf", ['graph' => $graph, 'case' => $case->public_id])
+        ->assertOk();
+
+    $run()->assertJsonPath('missing', ['campaign_date']);
+
+    Campaign::create(['name' => 'Minisessions', 'date' => now()->addMonths(3)->toDateString()]);
+
+    $run()->assertJsonPath('missing', [])->assertJsonPath('unsupported', [])
+        ->assertJsonPath('steps.2.nodeId', 'kundenliste');
 });
 
 it('names what each test step lacks', function () {
