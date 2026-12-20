@@ -10,6 +10,7 @@ export interface EditorContext {
   locked: ComputedRef<boolean>
   visited: ComputedRef<ReadonlySet<string>>
   channels: readonly Channel[]
+  ai: boolean
   workflowId: string
   projectTypes: readonly string[]
   stages: readonly { key: string; name: string }[]

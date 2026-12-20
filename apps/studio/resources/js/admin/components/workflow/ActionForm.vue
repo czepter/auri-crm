@@ -11,6 +11,7 @@ import { Switch } from '@/ui/switch'
 import FieldNumber from './FieldNumber.vue'
 import FieldSelect from './FieldSelect.vue'
 import PlaceholderField from './PlaceholderField.vue'
+import AiToggle from './AiToggle.vue'
 import { editorKey } from './context'
 
 type Action = Extract<WorkflowNode, { type: 'action' }>
@@ -63,6 +64,7 @@ const options = (name: string, values: readonly string[]) =>
       />
       <FieldNumber v-else-if="field.type === 'number'" :model-value="Number(params[field.name] ?? 0)" :label="label(field.name)" :min="field.min" :max="field.max" :error="error(field.name)" @update:model-value="(v) => set(field.name, v, true)" />
       <FieldSelect v-else-if="field.type === 'select'" :model-value="String(params[field.name] ?? '')" :options="options(field.name, field.options ?? [])" :label="label(field.name)" :error="error(field.name)" @update:model-value="(v) => set(field.name, v)" />
+      <AiToggle v-else-if="field.name === 'ai'" :model-value="params.ai === true" :label="label(field.name)" @update:model-value="(v) => set(field.name, v)" />
       <Field v-else v-slot="{ id }" class="flex-row items-center justify-between">
         <Label :for="id">{{ label(field.name) }}</Label>
         <Switch :id="id" :model-value="params[field.name] === true" @update:model-value="(v) => set(field.name, v)" />
