@@ -44,6 +44,17 @@ it('names an unbooked project an Anfrage and a booked one a Projekt', function (
         ->and(recent()[0]['kind'])->toBe('projekt');
 });
 
+it('forgets a deleted inquiry for everyone who opened it', function () {
+    $inquiry = ClientCase::factory()->create(['name' => 'TEST Entwurf']);
+    $colleague = User::factory()->withMfa()->create();
+    $this->get("/auftraege/{$inquiry->public_id}")->assertOk();
+    $this->actingAs($colleague, 'staff')->get("/auftraege/{$inquiry->public_id}")->assertOk();
+
+    $this->delete("/auftraege/{$inquiry->public_id}")->assertRedirect('/anfragen');
+
+    expect(RecentView::query()->count())->toBe(0);
+});
+
 it('keeps twenty, and drops the oldest rather than growing', function () {
     // Named by hand: two factory-random names can collide, and the assertion
     // below is about which row fell out, not about how many share a name.
