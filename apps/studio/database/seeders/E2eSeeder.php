@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Automation\Actions\SeedWorkflowTemplates;
 use App\Catalog\Models\Package;
 use App\Catalog\Models\PackageItem;
 use App\Crm\Enums\BookedVia;
@@ -104,6 +105,7 @@ class E2eSeeder extends Seeder
             ],
         );
 
+        app(SeedWorkflowTemplates::class)();
         $this->seedInvitation();
         $this->seedProjectFields();
         $this->seedOccupiedDate();

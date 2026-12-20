@@ -70,7 +70,7 @@ const reset = (id: string) => router.post(`/einstellungen/workflows/${id}/zuruec
               <label class="min-h-11 flex-1 content-center text-body" for="sw-workflows-paused">{{ $t('automations.pauseAll') }}</label>
             </div>
             <div v-for="workflow in workflows" :key="workflow.id" class="flex items-center gap-4 border-b border-rule px-4 py-1 last:border-b-0">
-              <span class="min-h-11 min-w-0 flex-1 content-center truncate text-body">{{ workflow.name }}</span>
+              <Link :href="`/einstellungen/workflows/${workflow.id}`" class="min-h-11 min-w-0 flex-1 content-center truncate text-body text-foreground no-underline hover:underline">{{ workflow.name }}</Link>
               <Chip v-if="workflow.templateUpdated" tone="info">{{ $t('automations.templateUpdated') }}</Chip>
               <Select :model-value="workflow.mode" @update:model-value="(v) => setMode(workflow.id, String(v))">
                 <SelectTrigger class="w-48" :aria-label="workflow.name"><SelectValue /></SelectTrigger>

@@ -53,6 +53,7 @@ return [
     'preview_missing' => 'Vorschau nicht bestätigt',
     'workflows_paused' => 'Alle Workflows pausiert.',
     'workflows_resumed' => 'Workflows laufen wieder.',
+    'workflow_stale' => 'Der Entwurf wurde inzwischen geändert.',
     'merge_groups' => [
         'project' => 'Projekt',
         'inquiry' => 'Anfrage',
