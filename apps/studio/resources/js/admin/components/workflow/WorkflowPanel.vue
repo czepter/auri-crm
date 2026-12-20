@@ -32,7 +32,7 @@ const update = (params: WorkflowNode['params'], key?: string) => editor.update(p
 // Errors that no field of the form shows.
 const loose = computed(() => editor.errorsOf(props.node.id).filter((e) => !/^params\.[^.]+$/.test(e.field ?? '')))
 
-const mail = computed(() => (props.node.type === 'action' && props.node.params.kind === 'message' ? props.node.params : null))
+const mail = computed(() => (props.node.type === 'action' && (props.node.params.kind === 'message' || props.node.params.kind === 'manual_send') ? props.node.params : null))
 const matches = (['all', 'any'] as const).map((value) => ({ value, label: t(`workflowEditor.conditionForm.${value}`) }))
 </script>
 
@@ -66,6 +66,6 @@ const matches = (['all', 'any'] as const).map((value) => ({ value, label: t(`wor
       <Button type="button" @click="editor.closePanel()">{{ $t('workflowEditor.done') }}</Button>
       <Button v-if="mail" variant="outline" type="button" :aria-expanded="previewing" @click="previewing = !previewing">{{ $t(editor.sampleCase ? 'workflowEditor.preview' : 'workflowEditor.previewPlain') }}</Button>
     </div>
-    <MailPreview v-if="mail && previewing" :workflow-id="editor.workflowId" :subject="mail.channel === 'mail' ? mail.subject : undefined" :body="mail.body" :local="!editor.sampleCase" />
+    <MailPreview v-if="mail && previewing" :workflow-id="editor.workflowId" :subject="mail.kind === 'message' && mail.channel === 'mail' ? mail.subject : undefined" :body="mail.body" :local="!editor.sampleCase" />
   </aside>
 </template>

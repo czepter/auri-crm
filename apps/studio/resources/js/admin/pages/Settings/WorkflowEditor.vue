@@ -29,7 +29,7 @@ import {
 import type { EdgeName, WorkflowGraph, WorkflowNode } from '@/lib/workflow/graph'
 import type { Channel } from '@/lib/workflow/registry'
 import { blockTitle } from '@/lib/workflow/summary'
-import { validate } from '@/lib/workflow/validate'
+import { validate, type ValidationError } from '@/lib/workflow/validate'
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
 import { ChoiceGroup } from '@/ui/choice-group'
@@ -58,7 +58,7 @@ const props = defineProps<{
   studio: { channels: Channel[]; ai: boolean; projectTypes: string[]; shortNoticeDays: number; stages: { key: string; name: string }[]; sampleCase: { id: string; label: string } | null; testCases: { id: string; label: string }[] }
 }>()
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const sampleCase = props.studio.sampleCase
 
 const EMPTY: WorkflowGraph = {
@@ -96,6 +96,14 @@ const canActivate = computed(() => !locked.value && (dirty.value || props.workfl
 const chip = computed(() => t('workflowEditor.modeChip', { mode: t(`automations.modes.${props.workflow.mode}`), n: props.workflow.publishedVersion }))
 
 const errors = computed(() => validate(graph.value, props.studio))
+// A block just inserted is empty by design; its field errors wait until the panel is closed or publishing is tried.
+const fresh = ref(new Set<string>())
+const readable = (error: ValidationError): ValidationError => {
+  const node = error.code === 'field_required' && error.nodeId ? nodeById(graph.value, error.nodeId) : undefined
+  const key = node?.type === 'action' ? `workflowEditor.fields.${node.params.kind}.${error.field?.split('.').at(-1)}` : ''
+  return key && te(key) ? { ...error, message: t('workflowEditor.fieldMissing', { label: t(key) }) } : error
+}
+const shown = (id: string) => errors.value.filter((e) => e.nodeId === id && !(fresh.value.has(id) && e.code === 'field_required')).map(readable)
 const graphErrors = computed(() => errors.value.filter((e) => e.nodeId === null))
 const order = computed(() => new Map(walk(graph.value).map((node, i) => [node.id, i + 1])))
 const trigger = computed(() => graph.value.nodes.find((n) => n.type === 'trigger'))
@@ -125,6 +133,7 @@ const offerUndo = (message: string) => toast(message, { action: { label: t('comm
 function closePanel() {
   const id = selectedId.value
   selectedId.value = null
+  fresh.value = new Set([...fresh.value].filter((other) => other !== id))
   nextTick(() => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)?.focus())
 }
 
@@ -148,10 +157,14 @@ provide(editorKey, {
   sampleCase: props.studio.sampleCase,
   order,
   selectedId,
-  errorsOf: (id: string) => errors.value.filter((e) => e.nodeId === id && e.code !== 'path_not_ending'),
-  fieldError: (id: string, field: string) => errors.value.find((e) => e.nodeId === id && e.field === `params.${field}`)?.message,
+  errorsOf: (id: string) => shown(id).filter((e) => e.code !== 'path_not_ending'),
+  fieldError: (id: string, field: string) => shown(id).find((e) => e.field === `params.${field}`)?.message,
   openEdgeError: (id: string) => errors.value.find((e) => e.nodeId === id && e.code === 'path_not_ending'),
-  insert: (parentId: string, edge: EdgeName, kind: BlockKind) => commit(insertAfter(graph.value, parentId, edge, kind).graph),
+  insert: (parentId: string, edge: EdgeName, kind: BlockKind) => {
+    const inserted = insertAfter(graph.value, parentId, edge, kind)
+    commit(inserted.graph)
+    fresh.value = new Set([...fresh.value, inserted.id])
+  },
   replace: (id: string, kind: BlockKind) => {
     const lost = replaceLoss(graph.value, id, kind)
     commit(replaceNode(graph.value, id, kind))
@@ -182,6 +195,7 @@ const close = () => (dirty.value ? (confirmClose.value = true) : leave())
 
 function refuse() {
   announcement.value = ''
+  fresh.value = new Set()
   const id = firstErrorNodeId(graph.value, errors.value)
   if (id) {
     selectedId.value = id

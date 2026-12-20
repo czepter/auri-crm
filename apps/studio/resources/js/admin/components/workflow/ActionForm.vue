@@ -70,6 +70,7 @@ const options = (name: string, values: readonly string[]) =>
         <Switch :id="id" :model-value="params[field.name] === true" @update:model-value="(v) => set(field.name, v)" />
       </Field>
     </template>
+    <p v-if="params.kind === 'manual_send'" class="m-0 text-small text-muted-foreground">{{ $t('workflowEditor.manualSendHint', { channel: $t(`workflowEditor.fieldOptions.manual_send.channel.${params.channel}`) }) }}</p>
     <div v-if="message" class="flex flex-col gap-2 rounded-[var(--r-sm)] bg-sunk p-4">
       <p class="m-0 text-small font-semibold">{{ $t('workflowEditor.guardrailsFixed') }}</p>
       <p class="m-0 text-small text-muted-foreground">{{ GUARDRAILS.map((key) => $t(`workflowEditor.guardrail.${key}`)).join(', ') }}</p>
