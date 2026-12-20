@@ -28,6 +28,8 @@ use App\Crm\Events\LeadCaptured;
 return [
     // Off unless an installation opts in, so dev and test studios never mail real customers.
     'workflow_auto_send' => (bool) env('WORKFLOW_AUTO_SEND', false),
+    // AURIC-146: tenant ids (config/tenancy.php) whose installation may run workflows:activate-wave-1.
+    'wave_1_studios' => array_values(array_filter(array_map('trim', explode(',', (string) env('WORKFLOW_WAVE_1_STUDIOS', ''))))),
     'inquiry_reply' => [
         'date_free' => [
             'formal' => 'Ihr Wunschtermin am :date ist bei uns noch frei.',

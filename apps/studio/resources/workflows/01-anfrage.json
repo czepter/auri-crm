@@ -1,7 +1,7 @@
 {
   "key": "anfrage",
   "name": "Anfrage",
-  "version": 1,
+  "version": 2,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -22,7 +22,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Deine Anfrage",
-          "body": "Hallo {Vorname},\n\ndanke für deine Anfrage. Bis morgen bekommst du von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\n{Signatur}",
+          "body": "danke für deine Anfrage. Bis morgen bekommst du von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "antwort"
@@ -55,7 +55,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Deine Anfrage",
-          "body": "Hallo {Vorname},\n\nkonntest du dir unseren Vorschlag schon ansehen?\n\n{Signatur}",
+          "body": "konntest du dir unseren Vorschlag schon ansehen?\n\n{Signatur}",
           "stop_on_reply": true
         },
         "next": "warten_4"
@@ -78,7 +78,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Dein Wunschtermin",
-          "body": "Hallo {Vorname},\n\nist der {Wunschtermin} für euch noch aktuell?\n\n{Signatur}",
+          "body": "ist der {Wunschtermin} für euch noch aktuell?\n\n{Signatur}",
           "stop_on_reply": true
         },
         "next": "warten_14"
@@ -101,7 +101,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Lieber telefonieren?",
-          "body": "Hallo {Vorname},\n\nwenn ein Telefonat einfacher ist, schick uns eine Uhrzeit, die dir passt.\n\n{Signatur}",
+          "body": "wenn ein Telefonat einfacher ist, schick uns eine Uhrzeit, die dir passt.\n\n{Signatur}",
           "stop_on_reply": true
         },
         "next": "warten_34"
@@ -124,7 +124,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Deine Anfrage",
-          "body": "Hallo {Vorname},\n\nwir legen deine Anfrage vorerst ab, bis du dich meldest.\n\n{Signatur}",
+          "body": "wir legen deine Anfrage vorerst ab, bis du dich meldest.\n\n{Signatur}",
           "stop_on_reply": true
         },
         "next": "ende"
@@ -139,22 +139,22 @@
   "formal": {
     "eingang": {
       "subject": "Ihre Anfrage",
-      "body": "Guten Tag {Vorname} {Nachname},\n\ndanke für Ihre Anfrage. Bis morgen bekommen Sie von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\n{Signatur}"
+      "body": "danke für Ihre Anfrage. Bis morgen bekommen Sie von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\n{Signatur}"
     },
     "nachfrage_1": {
       "subject": "Ihre Anfrage",
-      "body": "Guten Tag {Vorname} {Nachname},\n\nkonnten Sie sich unseren Vorschlag schon ansehen?\n\n{Signatur}"
+      "body": "konnten Sie sich unseren Vorschlag schon ansehen?\n\n{Signatur}"
     },
     "nachfrage_4": {
       "subject": "Ihr Wunschtermin",
-      "body": "Guten Tag {Vorname} {Nachname},\n\nist der {Wunschtermin} für Sie noch aktuell?\n\n{Signatur}"
+      "body": "ist der {Wunschtermin} für Sie noch aktuell?\n\n{Signatur}"
     },
     "nachfrage_14": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nwenn ein Telefonat einfacher ist, schicken Sie uns eine Uhrzeit, die Ihnen passt.\n\n{Signatur}"
+      "body": "wenn ein Telefonat einfacher ist, schicken Sie uns eine Uhrzeit, die Ihnen passt.\n\n{Signatur}"
     },
     "nachfrage_34": {
       "subject": "Ihre Anfrage",
-      "body": "Guten Tag {Vorname} {Nachname},\n\nwir legen Ihre Anfrage vorerst ab, bis Sie sich melden.\n\n{Signatur}"
+      "body": "wir legen Ihre Anfrage vorerst ab, bis Sie sich melden.\n\n{Signatur}"
     }
   }
 }

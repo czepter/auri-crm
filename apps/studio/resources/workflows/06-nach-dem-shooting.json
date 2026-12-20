@@ -1,7 +1,7 @@
 {
   "key": "nach-dem-shooting",
   "name": "Nach dem Shooting",
-  "version": 1,
+  "version": 2,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -33,7 +33,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Danke",
-          "body": "Hallo {Vorname},\n\ndanke für den schönen Tag mit euch.\n\n{Signatur}",
+          "body": "danke für den schönen Tag mit euch.\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "tag_3"
@@ -107,7 +107,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Zwischenstand",
-          "body": "Hallo {Vorname},\n\nwir sitzen gerade an der Auswahl eurer Bilder.\n\n{Signatur}",
+          "body": "wir sitzen gerade an der Auswahl eurer Bilder.\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "tag_39"
@@ -150,7 +150,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Galerie fast fertig",
-          "body": "Hallo {Vorname},\n\nin den nächsten Tagen ist eure Galerie fertig.\n\n{Signatur}",
+          "body": "in den nächsten Tagen ist eure Galerie fertig.\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "woche_6"
@@ -234,13 +234,13 @@
   },
   "formal": {
     "danke": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\ndanke für den schönen Tag mit Ihnen.\n\n{Signatur}"
+      "body": "danke für den schönen Tag mit Ihnen.\n\n{Signatur}"
     },
     "zwischenstand": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nwir sitzen gerade an der Auswahl Ihrer Bilder.\n\n{Signatur}"
+      "body": "wir sitzen gerade an der Auswahl Ihrer Bilder.\n\n{Signatur}"
     },
     "fast_fertig": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nin den nächsten Tagen ist Ihre Galerie fertig.\n\n{Signatur}"
+      "body": "in den nächsten Tagen ist Ihre Galerie fertig.\n\n{Signatur}"
     }
   }
 }

@@ -63,7 +63,7 @@ it('seeds every standard workflow switched off and published, once', function ()
         ->and($definitions->pluck('mode')->unique()->all())->toBe([WorkflowMode::Off])
         ->and($definitions->every(fn (WorkflowDefinition $definition) => $definition->published?->version === 1
             && $definition->source_template_key === $definition->key
-            && $definition->source_template_version === 1))->toBeTrue();
+            && $definition->source_template_version === app(WorkflowTemplates::class)->find($definition->key)['version']))->toBeTrue();
 });
 
 it('passes the publish check in both registers', function (string $register) {
@@ -85,7 +85,7 @@ it('writes the studio’s register into the seeded texts', function () {
     $node = collect(WorkflowDefinition::where('key', 'anfrage')->sole()->published->graph['nodes'])->firstWhere('id', 'eingang');
 
     expect($node['params']['subject'])->toBe('Ihre Anfrage')
-        ->and($node['params']['body'])->toStartWith('Guten Tag {Vorname} {Nachname},');
+        ->and($node['params']['body'])->toStartWith('danke für Ihre Anfrage.');
 });
 
 it('seeds the workflows when onboarding completes', function () {
@@ -115,7 +115,7 @@ it('offers a newer standard and resets the draft to it', function () {
 
     expect($draft->version)->toBe(2)
         ->and($draft->graph)->toEqual($templates->graph($templates->find('zahlungen')))
-        ->and($workflow->refresh()->source_template_version)->toBe(1)
+        ->and($workflow->refresh()->source_template_version)->toBe(2)
         ->and(collect($this->actingAs($owner, 'staff')->get('/einstellungen/automationen')->inertiaProps('workflows'))->where('templateUpdated', true))->toBeEmpty();
 });
 

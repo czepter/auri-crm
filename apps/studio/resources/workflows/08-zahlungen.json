@@ -1,7 +1,7 @@
 {
   "key": "zahlungen",
   "name": "Zahlungen",
-  "version": 1,
+  "version": 2,
   "graph": {
     "schema_version": 1,
     "nodes": [
@@ -50,7 +50,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Rate fällig am {Fälligkeit}",
-          "body": "Hallo {Vorname},\n\nam {Fälligkeit} ist die nächste Rate über {Betrag} fällig.\n\n{Signatur}",
+          "body": "am {Fälligkeit} ist die nächste Rate über {Betrag} fällig.\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "bezahlt"
@@ -76,7 +76,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Zahlung erhalten",
-          "body": "Hallo {Vorname},\n\ndeine Zahlung ist angekommen, danke.\n\n{Signatur}",
+          "body": "deine Zahlung ist angekommen, danke.\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "ende"
@@ -129,7 +129,7 @@
           "kind": "message",
           "channel": "mail",
           "subject": "Offene Rate",
-          "body": "Hallo {Vorname},\n\ndie Rate über {Betrag} ist bei uns noch nicht eingegangen.\n\n{Signatur}",
+          "body": "die Rate über {Betrag} ist bei uns noch nicht eingegangen.\n\n{Signatur}",
           "stop_on_reply": false
         },
         "next": "erinnert"
@@ -153,13 +153,13 @@
   },
   "formal": {
     "erinnerung": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nam {Fälligkeit} ist die nächste Rate über {Betrag} fällig.\n\n{Signatur}"
+      "body": "am {Fälligkeit} ist die nächste Rate über {Betrag} fällig.\n\n{Signatur}"
     },
     "bestaetigung": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\nIhre Zahlung ist angekommen, danke.\n\n{Signatur}"
+      "body": "Ihre Zahlung ist angekommen, danke.\n\n{Signatur}"
     },
     "ueberfaellig": {
-      "body": "Guten Tag {Vorname} {Nachname},\n\ndie Rate über {Betrag} ist bei uns noch nicht eingegangen.\n\n{Signatur}"
+      "body": "die Rate über {Betrag} ist bei uns noch nicht eingegangen.\n\n{Signatur}"
     }
   }
 }
