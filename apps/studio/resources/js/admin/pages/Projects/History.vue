@@ -25,7 +25,7 @@ const groups = computed(() =>
 </script>
 
 <template>
-  <AdminLayout active="projekte">
+  <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="overview">
       <template #rail><div /></template>
       <section v-for="group in groups" :key="group.key" class="mb-2">

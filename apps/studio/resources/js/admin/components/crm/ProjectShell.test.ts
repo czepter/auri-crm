@@ -23,8 +23,10 @@ const settle = async () => {
 const byText = (selector: string, text: string) =>
   [...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.textContent?.trim() === text)!
 
-it('deletes the inquiry on a plain click in the confirm dialog', async () => {
+it('deletes the inquiry on a plain click, without reloading the deleted page for its own live update', async () => {
   const destroy = vi.spyOn(router, 'delete')
+  const off = vi.fn()
+  const on = vi.spyOn(router, 'on').mockReturnValue(off)
   const root = document.createElement('div')
   document.body.append(root)
   createApp({ render: () => h(ProjectShell, { header: leadHeader, active: 'overview' }) })
@@ -41,5 +43,12 @@ it('deletes the inquiry on a plain click in the confirm dialog', async () => {
   byText('[role=alertdialog] button', de.common.delete).click()
   await settle()
 
-  expect(destroy).toHaveBeenCalledWith(`/auftraege/${leadHeader.id}`, expect.anything())
+  expect(destroy).toHaveBeenCalledWith(`/auftraege/${leadHeader.id}`, expect.objectContaining({ onFinish: off }))
+
+  // The Storybook router's `on` takes no arguments, so its mock calls are typed empty.
+  const calls = on.mock.calls as unknown as [string, (event: Event) => void][]
+  const [, handler] = calls.find(([name]) => name === 'live')!
+  const live = new Event('inertia:live', { cancelable: true })
+  handler(live)
+  expect(live.defaultPrevented).toBe(true)
 })

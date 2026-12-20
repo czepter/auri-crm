@@ -45,7 +45,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
 </script>
 
 <template>
-  <AdminLayout active="projekte">
+  <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="workflows">
       <div class="@container">
       <div class="grid items-start gap-8" :class="{ '@[900px]:grid-cols-[minmax(0,1fr)_320px]': planned.length }">

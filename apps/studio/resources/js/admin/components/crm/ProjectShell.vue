@@ -86,7 +86,10 @@ function reopenProject() {
 }
 
 function destroy() {
-  router.delete(`/auftraege/${props.header.id}`, { onError: (errors) => toast.error(errors.project) })
+  // The delete publishes a live update; reloading this page for it would 404
+  // before the redirect to /anfragen lands.
+  const ignoreLive = router.on('live', (event) => event.preventDefault())
+  router.delete(`/auftraege/${props.header.id}`, { onError: (errors) => toast.error(errors.project), onFinish: ignoreLive })
 }
 
 const { t } = useI18n()
