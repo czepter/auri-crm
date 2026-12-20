@@ -2,22 +2,12 @@
 import { computed, inject } from 'vue'
 import { edgesOf, joinOf, nodeById, targetOf } from '@/lib/workflow/edit'
 import type { EdgeName } from '@/lib/workflow/graph'
+import { EDGE_LABELS } from '@/lib/workflow/summary'
 import EdgeConnector from './EdgeConnector.vue'
 import WorkflowCard from './WorkflowCard.vue'
 import { editorKey } from './context'
 
 const props = withDefaults(defineProps<{ nodeId: string; path?: string[]; stop?: string[] }>(), { path: () => [], stop: () => [] })
-
-const LABELS: Record<EdgeName, string> = {
-  next: '',
-  then: 'workflowEditor.yes',
-  else: 'workflowEditor.else',
-  on_event: 'workflowEditor.onEvent',
-  on_timeout: 'workflowEditor.onTimeout',
-  free: 'workflowEditor.calendarEdges.free',
-  booked: 'workflowEditor.calendarEdges.booked',
-  short_notice: 'workflowEditor.calendarEdges.short_notice',
-}
 
 const editor = inject(editorKey)!
 const node = computed(() => nodeById(editor.graph.value, props.nodeId))
@@ -52,7 +42,7 @@ const side = computed(() => editor.editable.value)
         v-for="(edge, i) in edges"
         :key="edge"
         :role="branching ? 'group' : undefined"
-        :aria-label="branching ? $t('workflowEditor.branchGroup', { label: $t(LABELS[edge]) }) : undefined"
+        :aria-label="branching ? $t('workflowEditor.branchGroup', { label: $t(EDGE_LABELS[edge]) }) : undefined"
         :class="
           branching
             ? side
@@ -65,7 +55,7 @@ const side = computed(() => editor.editable.value)
       >
         <span v-if="branching && side" :class="['absolute top-0 h-px bg-line-hover', i === 0 ? 'left-1/2 right-0' : i === edges.length - 1 ? 'left-0 right-1/2' : 'left-0 right-0']" aria-hidden="true" />
         <span v-if="branching && side" class="h-6 w-px bg-line-hover" aria-hidden="true" />
-        <p v-if="branching" class="m-0 rounded-[var(--r-sm)] bg-sunk-2 px-2 py-1 text-small font-semibold text-muted-foreground">{{ $t(LABELS[edge]) }}</p>
+        <p v-if="branching" class="m-0 rounded-[var(--r-sm)] bg-sunk-2 px-2 py-1 text-small font-semibold text-muted-foreground">{{ $t(EDGE_LABELS[edge]) }}</p>
         <EdgeConnector v-if="side" :parent-id="node.id" :edge="edge" />
         <ol v-if="!ends(edge)" :class="['m-0 flex list-none flex-col items-center p-0', side ? '' : 'w-full']">
           <WorkflowTree v-if="target(edge)" :node-id="target(edge)!" :path="below" :stop="stops" />

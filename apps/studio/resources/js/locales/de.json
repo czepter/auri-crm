@@ -3006,6 +3006,17 @@
     "fieldMissing": "{label} fehlt",
     "manualSendHint": "Wird zur Aufgabe: per {channel} senden",
     "rules": "Regeln für alle Workflows",
+    "mail": {
+      "edit": "Text bearbeiten",
+      "back": "Zurück zum Workflow",
+      "previewWith": "Vorschau mit",
+      "preview": "Vorschau",
+      "desktop": "Computer",
+      "phone": "Handy",
+      "unsaved": "Änderungen übernehmen?",
+      "apply": "Übernehmen",
+      "keepEditing": "Weiter bearbeiten"
+    },
     "mode": "Modus",
     "publishRules": "Mails gehen als Entwurf zur Freigabe, Pflege-Mails nur mit Einwilligung.",
     "guardrail": {
@@ -3034,7 +3045,6 @@
     "fit": "Einpassen",
     "mobileHint": "Bearbeiten am Computer",
     "done": "Fertig",
-    "preview": "Vorschau mit Beispielfall",
     "sampleCase": "Beispielfall: {label}",
     "missing": "Fehlt: {names}",
     "previewFailed": "Vorschau nicht verfügbar",
@@ -3045,7 +3055,6 @@
     },
     "insertPlaceholder": "Platzhalter einfügen",
     "placeholder": "Platzhalter",
-    "previewPlain": "Vorschau",
     "charCount": "{n} / {max}",
     "guardrailsFixed": "Leitplanken, fest",
     "fields": {

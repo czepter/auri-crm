@@ -70,32 +70,44 @@ test('the canvas pans and zooms while toolbar and cards stay put around the pane
   const boxes = async () => Promise.all((await cards.all()).map((card) => card.boundingBox()))
   const toolbar = page.locator('[data-canvas-toolbar]')
   const panel = page.getByRole('complementary', { name: 'Schritt bearbeiten' })
+  const canvas = page.getByRole('main')
 
   const bar = await toolbar.boundingBox()
-  await page.keyboard.press('0')
-  await expect(toolbar).toContainText('100 %')
-  for (const [button, times, label] of [['Verkleinern', 2, '50 %'], ['Vergrößern', 6, '200 %']] as const) {
-    for (let i = 0; i < times; i++) await page.getByRole('button', { name: button }).click()
+  for (const [name, label] of [['Vergrößern', '200 %'], ['Verkleinern', '25 %'], ['Vergrößern', '50 %']] as const) {
+    const button = page.getByRole('button', { name })
+    while ((await toolbar.textContent())?.includes(label) === false && (await button.isEnabled())) await button.click()
     await expect(toolbar).toContainText(label)
     expect(await toolbar.boundingBox()).toEqual(bar)
   }
-  await page.keyboard.press('0')
-  await expect(toolbar).toContainText('100 %')
+  await page.getByRole('button', { name: 'Einpassen' }).click()
+  await expect(cards.first()).toBeInViewport()
 
-  const first = await cards.first().boundingBox()
-  const canvas = page.getByRole('main')
   const area = (await canvas.boundingBox())!
-  await page.mouse.move(area.x + 116, area.y + area.height / 2)
+  const free = await page.evaluate(({ x, y, width, height }) => {
+    for (let py = y + 8; py < y + height - 8; py += 16) {
+      for (let px = x + 8; px < x + width / 2; px += 16) {
+        const el = document.elementFromPoint(px, py)
+        if (el && !el.closest('[data-node-id], [data-canvas-overlay], button, li')) return { x: px, y: py }
+      }
+    }
+    return null
+  }, area)
+  expect(free).not.toBeNull()
+  const first = (await cards.first().boundingBox())!
+  await page.mouse.move(free!.x, free!.y)
   await page.mouse.down()
-  await page.mouse.move(area.x + 16, area.y + area.height / 2 + 40, { steps: 5 })
+  await page.mouse.move(free!.x + 100, free!.y, { steps: 5 })
   await page.mouse.up()
-  expect((await cards.first().boundingBox())!.x).toBeCloseTo(first!.x - 100, 0)
+  expect((await cards.first().boundingBox())!.x).toBeCloseTo(first.x + 100, 0)
   await page.mouse.wheel(0, 40)
-  await expect.poll(async () => (await cards.first().boundingBox())!.y).toBeCloseTo(first!.y, 0)
+  await expect.poll(async () => (await cards.first().boundingBox())!.y).toBeCloseTo(first.y - 40, 0)
+
+  const visible = (box: { x: number; y: number; width: number; height: number } | null, right: number) =>
+    !!box && box.x > area.x && box.x + box.width < right && box.y > area.y && box.y + box.height < area.y + area.height - 160
 
   const stays = async () => {
     const before = await boxes()
-    const clear = before.findIndex((box, i) => i > 0 && box!.x + box!.width < 1600 - 600 && box!.y > area.y && box!.y + box!.height < area.y + area.height)
+    const clear = before.findIndex((box) => visible(box, 1600 - 600))
     expect(clear).toBeGreaterThan(-1)
     await cards.nth(clear).click()
     await expect(panel).toBeVisible()
@@ -107,6 +119,7 @@ test('the canvas pans and zooms while toolbar and cards stay put around the pane
     await expect(panel).toBeVisible()
     expect(await boxes()).toEqual(before)
     await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
   }
 
   await stays()
@@ -114,8 +127,34 @@ test('the canvas pans and zooms while toolbar and cards stay put around the pane
   await stays()
 
   await page.setViewportSize({ width: 1280, height: 900 })
-  const trigger = cards.first()
-  expect((await trigger.boundingBox())!.x + (await trigger.boundingBox())!.width).toBeGreaterThan(1280 - 600)
-  await trigger.click()
-  await expect.poll(async () => { const box = (await trigger.boundingBox())!; return box.x + box.width }).toBeLessThanOrEqual(1280 - 600 + 1)
+  const covered = (await boxes()).findIndex((box) => visible(box, 1280) && box!.x + box!.width > 1280 - 600)
+  expect(covered).toBeGreaterThan(-1)
+  await cards.nth(covered).click()
+  await expect.poll(async () => { const box = (await cards.nth(covered).boundingBox())!; return box.x + box.width }).toBeLessThanOrEqual(1280 - 600 + 1)
+})
+
+test('a mail is written full screen', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/einstellungen/automationen')
+  await page.getByRole('link', { name: 'Anfrage', exact: true }).first().click()
+
+  const card = page.locator('[data-node-id="eingang"]')
+  const editor = page.getByRole('dialog', { name: 'Mail an Kunden' })
+  const text = editor.getByLabel('Text', { exact: true })
+
+  await page.getByRole('button', { name: 'Einpassen' }).click()
+  await card.dblclick()
+  await expect(editor.getByRole('button', { name: 'Zurück zum Workflow' })).toBeVisible()
+  await expect(text).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(editor).toBeHidden()
+
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await card.click()
+  await page.getByRole('complementary', { name: 'Schritt bearbeiten' }).getByRole('button', { name: 'Text bearbeiten' }).click()
+  await text.fill('Hallo {Vorname}, bis bald.')
+  await page.keyboard.press('Escape')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Übernehmen' }).click()
+  await expect(editor).toBeHidden()
+  await expect(page.getByRole('complementary', { name: 'Schritt bearbeiten' })).toContainText('bis bald.')
 })

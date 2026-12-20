@@ -26,6 +26,7 @@ export interface EditorContext {
   remove: (node: WorkflowNode) => void
   update: (id: string, params: WorkflowNode['params'], key?: string) => void
   closePanel: () => void
+  openMail: (id: string) => void
 }
 
 export const editorKey: InjectionKey<EditorContext> = Symbol('workflow-editor')

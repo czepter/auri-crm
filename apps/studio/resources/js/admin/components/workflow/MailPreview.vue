@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import PlaceholderText from './PlaceholderText.vue'
 
-const props = defineProps<{ workflowId: string; subject?: string; body: string; local?: boolean }>()
+const props = defineProps<{ workflowId: string; subject?: string; body: string; local?: boolean; caseId?: string }>()
 
 interface Preview {
   case: { id: string; label: string }
@@ -24,7 +24,7 @@ const load = useDebounceFn(async () => {
     const response = await fetch(`/einstellungen/workflows/${props.workflowId}/vorschau`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token, Accept: 'application/json' },
-      body: JSON.stringify({ subject: props.subject, body: props.body }),
+      body: JSON.stringify({ subject: props.subject, body: props.body, case: props.caseId }),
     })
     if (id !== latest) return
     failed.value = !response.ok
@@ -34,7 +34,7 @@ const load = useDebounceFn(async () => {
   }
 }, 300)
 
-watch(() => [props.subject, props.body], load, { immediate: true })
+watch(() => [props.subject, props.body, props.caseId], load, { immediate: true })
 </script>
 
 <template>

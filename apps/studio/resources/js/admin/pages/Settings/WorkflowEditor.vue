@@ -28,7 +28,7 @@ import {
 } from '@/lib/workflow/edit'
 import type { EdgeName, WorkflowGraph, WorkflowNode } from '@/lib/workflow/graph'
 import type { Channel } from '@/lib/workflow/registry'
-import { blockTitle } from '@/lib/workflow/summary'
+import { blockTitle, stepPath } from '@/lib/workflow/summary'
 import { validate, type ValidationError } from '@/lib/workflow/validate'
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
@@ -38,6 +38,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { Toaster } from '@/ui/sonner'
 import { editorKey } from '@/admin/components/workflow/context'
+import MailEditor, { type MailText } from '@/admin/components/workflow/MailEditor.vue'
 import WorkflowCanvas from '@/admin/components/workflow/WorkflowCanvas.vue'
 import WorkflowPanel from '@/admin/components/workflow/WorkflowPanel.vue'
 import WorkflowTree from '@/admin/components/workflow/WorkflowTree.vue'
@@ -141,6 +142,29 @@ function closePanel() {
   nextTick(() => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)?.focus({ preventScroll: true }))
 }
 
+const mailId = ref<string | null>(null)
+const mail = computed(() => {
+  const node = mailId.value ? nodeById(graph.value, mailId.value) : undefined
+  return node?.type === 'action' && node.params.kind === 'message' ? { id: node.id, node, params: node.params } : undefined
+})
+const mailCases = sampleCase ? [sampleCase] : []
+
+function openMail(id: string) {
+  selectedId.value = id
+  mailId.value = id
+}
+
+function closeMail() {
+  const id = mailId.value
+  mailId.value = null
+  nextTick(() => document.querySelector<HTMLElement>(`[data-node-id="${id}"]`)?.focus({ preventScroll: true }))
+}
+
+function applyMail(text: MailText) {
+  if (mail.value) commit(setParams(graph.value, mail.value.id, { ...mail.value.params, ...text }))
+  closeMail()
+}
+
 const panelOpen = computed(() => desktop.value && (!!selected.value || !!testResult.value || showVersions.value))
 watch(selectedId, (id) => id && nextTick(() => canvas.value?.reveal(id)))
 
@@ -187,6 +211,7 @@ provide(editorKey, {
     if (lost) offerUndo(t('workflowEditor.replaced', { n: lost }))
   },
   closePanel,
+  openMail,
 })
 
 const deleteOpen = computed({
@@ -284,6 +309,7 @@ function save(done?: () => void) {
 }
 
 function onKey(event: KeyboardEvent) {
+  if (mailId.value) return
   const target = event.target as HTMLElement | null
   if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
   const mod = event.ctrlKey || event.metaKey
@@ -376,6 +402,23 @@ const MODES = ['off', 'draft', 'automatic', 'paused'] as const
         </div>
       </main>
     </div>
+
+    <MailEditor
+      v-if="desktop && mail"
+      :key="mail.id"
+      :workflow-id="workflow.id"
+      :title="blockTitle(t, mail.node)"
+      :path="[workflow.name, ...stepPath(t, graph, mail.id)].join(' › ')"
+      :badge="locked ? null : $t('workflowEditor.draftChip', { n: nextVersion })"
+      :locked="locked"
+      :channel="mail.params.channel"
+      :text="{ subject: mail.params.channel === 'mail' ? mail.params.subject : undefined, body: mail.params.body }"
+      :cases="mailCases"
+      :subject-error="errors.find((e) => e.nodeId === mail!.id && e.field === 'params.subject')?.message"
+      :body-error="errors.find((e) => e.nodeId === mail!.id && e.field === 'params.body')?.message"
+      @done="applyMail"
+      @close="closeMail"
+    />
 
     <AlertDialog v-model:open="deleteOpen">
       <AlertDialogContent>

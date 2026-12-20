@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { insertAfter, nodeById } from './edit'
 import type { WorkflowGraph, WorkflowNode } from './graph'
-import { branchAnswer, summary } from './summary'
+import { branchAnswer, stepPath, summary } from './summary'
 
 const t = (key: string) => key
 const branch = { id: 'datum', type: 'branch', params: { match: 'all', rules: [{ condition: 'wish_date_known', is: true }] }, then: 'kalender', else: 'termin_klaeren' } as WorkflowNode
@@ -23,4 +24,16 @@ describe('summary', () => {
     expect(summary(named, wait, graph)).toBe('workflowEditor.span.before(workflowEditor.units.days(7)|workflowEditor.anchorsDative.wedding_date)')
     expect(summary(named, wait)).toBe('workflowEditor.span.before(workflowEditor.units.days(7)|workflowEditor.anchorsDative.recurring_date)')
   })
+})
+
+it('names the branches above a step', () => {
+  const start: WorkflowGraph = {
+    schema_version: 1,
+    nodes: [{ id: 'start', type: 'trigger', params: { kind: 'event', event: 'inquiry_received', filters: [] } }],
+  }
+  const branched = insertAfter(start, 'start', 'next', 'branch')
+  const { graph, id } = insertAfter(branched.graph, branched.id, 'else', 'message_mail')
+  expect(nodeById(graph, id)?.type).toBe('action')
+  expect(stepPath(t, graph, id)).toEqual(['workflowEditor.else', 'workflowEditor.blocks.message_mail'])
+  expect(stepPath(t, graph, 'start')).toHaveLength(1)
 })
