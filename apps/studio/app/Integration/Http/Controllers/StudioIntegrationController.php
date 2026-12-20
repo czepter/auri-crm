@@ -3,6 +3,7 @@
 namespace App\Integration\Http\Controllers;
 
 use App\Concerns\AuthorizesStaffSettings;
+use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Integration\Actions\RemoveIntegration;
 use App\Integration\Actions\SaveIntegration;
@@ -16,6 +17,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 
 /**
  * AURIC-172. status() is read by staff, the workflow editor and api tokens;
@@ -37,6 +40,26 @@ class StudioIntegrationController extends Controller
                 IntegrationKind::cases(),
             ),
         ]]);
+    }
+
+    /** AURIC-174: every staff role sees the status; ManageSettings edits. */
+    public function edit(): InertiaResponse
+    {
+        return Inertia::render('Settings/Ai', [
+            'ai' => self::aiStatus(),
+            'configured' => IntegrationCipher::fromConfig()->configured(),
+            'canManage' => auth('staff')->user()?->can(Capability::ManageSettings->value) ?? false,
+            'models' => AiClient::MODELS,
+        ]);
+    }
+
+    public static function aiStatus(): IntegrationStatusData
+    {
+        return IntegrationStatusData::fromModel(
+            IntegrationKind::Ai,
+            StudioIntegration::query()->where('kind', IntegrationKind::Ai)->first(),
+            IntegrationCipher::fromConfig()->configured(),
+        );
     }
 
     public function update(Request $request, IntegrationKind $kind, SaveIntegration $save): JsonResponse

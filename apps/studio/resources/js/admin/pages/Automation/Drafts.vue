@@ -27,6 +27,8 @@ type Draft = {
   createdAt: string
   stale: string | null
   missing: string[]
+  aiUsed: boolean
+  aiNotice: string | null
 }
 
 const props = defineProps<{
@@ -34,6 +36,7 @@ const props = defineProps<{
   openId: string | null
   workflowsOn: boolean
   nextStep: { workflow: string; caseName: string; at: string } | null
+  aiActive: boolean
 }>()
 
 const { t } = useI18n()
@@ -92,6 +95,18 @@ function renew() {
   if (open.value) router.post(`/posteingang/workflow-entwuerfe/${open.value.id}/erneuern`, {}, { preserveScroll: true })
 }
 
+const improving = ref(false)
+
+function improve() {
+  if (!open.value) return
+
+  router.post(`/posteingang/workflow-entwuerfe/${open.value.id}/ki`, {}, {
+    preserveScroll: true,
+    onStart: () => (improving.value = true),
+    onFinish: () => (improving.value = false),
+  })
+}
+
 const at = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 </script>
 
@@ -139,6 +154,8 @@ const at = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digi
           <div class="mt-4 flex flex-wrap gap-2">
             <Chip>{{ $t('drafts.channelTag', { channel: $t(`drafts.channel.${open.channel}`) }) }}</Chip>
             <Chip v-if="open.missing.length">{{ $t('drafts.missing', { facts: open.missing.join(', ') }) }}</Chip>
+            <Chip v-if="open.aiUsed">{{ $t('drafts.aiUsed') }}</Chip>
+            <Chip v-if="open.aiNotice">{{ open.aiNotice }}</Chip>
           </div>
 
           <div class="mt-4 grid gap-4">
@@ -155,6 +172,7 @@ const at = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digi
 
           <div class="mt-6 flex items-center gap-2">
             <Button type="submit" :disabled="locked || form.processing" :state="form.processing ? 'loading' : 'idle'">{{ $t('inbox.send') }}</Button>
+            <Button v-if="aiActive && !locked" variant="outline" type="button" :state="improving ? 'loading' : 'idle'" @click="improve">{{ $t('drafts.improve') }}</Button>
             <Button class="ml-auto" variant="ghost" type="button" @click="discard">{{ $t('inbox.discard') }}</Button>
           </div>
         </form>

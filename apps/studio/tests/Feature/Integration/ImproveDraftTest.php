@@ -214,3 +214,42 @@ it('drops the AI mark when the draft is written anew from its template', functio
 
     expect($draft->fresh())->ai_used->toBeFalse()->ai_notice->toBeNull()->body->toContain("\n\nDanke, Lena.\n\n");
 });
+
+it('offers the AI action under Entwürfe only while AI is active', function (bool $connected) {
+    Notification::fake();
+    if ($connected) {
+        aiIntegration();
+    }
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/posteingang/entwuerfe')
+        ->assertInertia(fn ($page) => $page->where('aiActive', $connected));
+})->with(['active' => true, 'off' => false]);
+
+it('rewrites an open draft from its template with AI, sending only the template', function () {
+    Notification::fake();
+    aiWorkflowRun(['kind' => 'message', 'channel' => 'mail', 'subject' => 'Anfrage', 'body' => 'Danke, {Vorname}.', 'stop_on_reply' => false]);
+    $draft = WorkflowDraft::query()->sole();
+    aiIntegration();
+    aiAnswers('Wie schön, von dir zu hören, {Vorname}.');
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/posteingang/workflow-entwuerfe/{$draft->public_id}/ki")
+        ->assertRedirect("/posteingang/entwuerfe?entwurf={$draft->public_id}");
+
+    expect($draft->fresh())->ai_used->toBeTrue()->body->toContain("\n\nWie schön, von dir zu hören, Lena.\n\n");
+    Http::assertSent(fn (Request $request) => str_contains($request->body(), 'Danke, {Vorname}.') && ! str_contains($request->body(), 'Lena'));
+});
+
+it('keeps the template text and shows why when the AI answer breaks a placeholder', function () {
+    Notification::fake();
+    aiWorkflowRun(['kind' => 'message', 'channel' => 'mail', 'subject' => 'Anfrage', 'body' => 'Danke, {Vorname}.', 'stop_on_reply' => false]);
+    $draft = WorkflowDraft::query()->sole();
+    aiIntegration();
+    aiAnswers('Danke dir.');
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/posteingang/workflow-entwuerfe/{$draft->public_id}/ki");
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/posteingang/entwuerfe')
+        ->assertInertia(fn ($page) => $page->where('drafts.0.aiUsed', false)
+            ->where('drafts.0.aiNotice', DraftImprovement::REJECTED)
+            ->where('drafts.0.body', fn (string $body) => str_contains($body, 'Danke, Lena.')));
+});

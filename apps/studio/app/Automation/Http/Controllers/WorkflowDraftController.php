@@ -15,9 +15,11 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
+use App\Integration\Http\Controllers\StudioIntegrationController;
 use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
+use App\Support\DraftImprover;
 use App\Support\LiveUpdate;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -45,6 +47,7 @@ class WorkflowDraftController extends Controller
             'openId' => (string) $request->query('entwurf', '') ?: null,
             'workflowsOn' => LiveUpdate::live(WorkflowDefinition::query()->where('mode', '!=', WorkflowMode::Off)->exists()),
             'nextStep' => LiveUpdate::live($this->nextStep()),
+            'aiActive' => StudioIntegrationController::aiStatus()->active,
         ]);
     }
 
@@ -127,12 +130,27 @@ class WorkflowDraftController extends Controller
     /** "Text neu aus Vorlage": the step's own template, filled from the case as it stands now. */
     public function renew(WorkflowDraft $workflowDraft, MessageAction $message): RedirectResponse
     {
+        return $this->rewrite($workflowDraft, $message, null);
+    }
+
+    /** AURIC-174: as renew, with the template improved first, so the provider never sees the case. */
+    public function improve(WorkflowDraft $workflowDraft, MessageAction $message, DraftImprover $improve): RedirectResponse
+    {
+        return $this->rewrite($workflowDraft, $message, $improve);
+    }
+
+    private function rewrite(WorkflowDraft $workflowDraft, MessageAction $message, ?DraftImprover $improve): RedirectResponse
+    {
         $this->authorizeDraft($workflowDraft);
 
         $node = collect($workflowDraft->run->version->graph['nodes'])->firstWhere('id', $workflowDraft->node_id);
         abort_if($node === null, 404);
 
-        $mail = $message->write($node['params'], $workflowDraft->case);
+        $params = $node['params'];
+        $improvement = $improve === null ? null : $improve(config('tenancy.tenant_id'), $params['body']);
+        $params['body'] = $improvement?->text ?? $params['body'];
+
+        $mail = $message->write($params, $workflowDraft->case);
 
         $workflowDraft->update([
             'subject' => $mail['subject'],
@@ -141,8 +159,8 @@ class WorkflowDraftController extends Controller
             'missing' => $mail['missing'],
             'stale_at' => null,
             'stale_reason' => null,
-            'ai_used' => false,
-            'ai_notice' => null,
+            'ai_used' => $improvement?->aiUsed ?? false,
+            'ai_notice' => $improvement?->notice,
         ]);
 
         return redirect('/posteingang/entwuerfe?entwurf='.$workflowDraft->public_id);
@@ -174,6 +192,8 @@ class WorkflowDraftController extends Controller
             'createdAt' => $draft->created_at->toIso8601String(),
             'stale' => $draft->stale_reason?->label() ?? ($draft->stale_at === null ? null : WorkflowReason::Rescheduled->label()),
             'missing' => $draft->missing,
+            'aiUsed' => $draft->ai_used,
+            'aiNotice' => $draft->ai_notice,
         ];
     }
 
