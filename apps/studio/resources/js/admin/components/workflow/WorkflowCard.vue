@@ -11,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import BlockMenuItems from './BlockMenuItems.vue'
 import { BLOCK_ICONS } from './blockIcons'
 import { editorKey } from './context'
+import PlaceholderText from './PlaceholderText.vue'
 
 const props = defineProps<{ node: WorkflowNode }>()
 
@@ -84,7 +85,7 @@ const onReplace = (kind: BlockKind) => {
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
-    <p v-if="text" :class="['m-0 mt-1 text-small text-muted-foreground', expanded ? 'break-words' : 'truncate']">{{ text }}</p>
+    <p v-if="text" :class="['m-0 mt-1 text-small text-muted-foreground', expanded ? 'break-words' : 'truncate']"><PlaceholderText :text="text" /></p>
     <Chip v-if="filters" class="mt-2">{{ $t('workflowEditor.filters', { n: filters }) }}</Chip>
     <ul v-if="errors.length" class="m-0 mt-2 list-none p-0">
       <li v-for="error in errors" :key="error.code + (error.field ?? '')" class="text-small text-destructive">{{ error.message }}</li>

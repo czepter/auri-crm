@@ -27,6 +27,7 @@ const forwarded = useForwardProps(delegatedProps)
     <SelectItemText>
       <slot />
     </SelectItemText>
+    <slot name="hint" />
     <SelectItemIndicator class="absolute right-[11px] flex items-center justify-center">
       <Check class="size-[13px]" />
     </SelectItemIndicator>
