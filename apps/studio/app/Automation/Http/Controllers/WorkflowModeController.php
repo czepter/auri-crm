@@ -2,12 +2,12 @@
 
 namespace App\Automation\Http\Controllers;
 
+use App\Automation\Actions\ChangeWorkflowMode;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Models\WorkflowDefinition;
 use App\Enums\StaffRole;
 use App\Http\Controllers\Controller;
 use App\Settings\Actions\UpdateStudioSetting;
-use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -25,7 +25,7 @@ class WorkflowModeController extends Controller
         return back()->with('status', __($paused ? 'settings.workflows_paused' : 'settings.workflows_resumed'));
     }
 
-    public function update(Request $request, WorkflowDefinition $workflowDefinition): RedirectResponse
+    public function update(Request $request, WorkflowDefinition $workflowDefinition, ChangeWorkflowMode $change): RedirectResponse
     {
         $this->authorizeOwner();
 
@@ -33,17 +33,7 @@ class WorkflowModeController extends Controller
             'mode' => ['required', Rule::enum(WorkflowMode::class)],
         ])['mode']);
 
-        $old = $workflowDefinition->mode;
-        $workflowDefinition->update(['mode' => $mode]);
-
-        if ($old !== $mode) {
-            AuditLogger::record(
-                event: 'workflow.mode_changed',
-                actor: auth('staff')->user(),
-                context: ['old' => $old->value, 'new' => $mode->value],
-                subject: $workflowDefinition->public_id,
-            );
-        }
+        $change($workflowDefinition, $mode, auth('staff')->user());
 
         return back();
     }

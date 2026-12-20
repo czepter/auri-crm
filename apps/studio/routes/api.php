@@ -1,5 +1,6 @@
 <?php
 
+use App\Automation\Http\Controllers\WorkflowApiController;
 use App\Crm\Http\Controllers\PublicInquiryController;
 use App\Engagement\Http\Controllers\InboundMailController;
 use App\Enums\Capability;
@@ -633,6 +634,29 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManagePortalAccess->valu
 // could not see. Setting a key has no api route at all.
 Route::middleware('audience:api')->get('/integrations/status', [StudioIntegrationController::class, 'status'])
     ->name('api.integrations.status');
+
+// AURIC-166: workflows, for the editor's agents and the MCP tools. Settings
+// work like the screen beside the automation rules; the controller holds
+// what a token may never do (automatic mode, resuming, lifting the pause).
+Route::middleware(['audience:api', 'scope:'.Capability::ManageSettings->value])->group(function () {
+    Route::get('/workflows', [WorkflowApiController::class, 'index'])->name('api.workflows.index');
+    Route::get('/workflows/schema', [WorkflowApiController::class, 'schema'])->name('api.workflows.schema');
+    Route::get('/workflows/{workflow:public_id}', [WorkflowApiController::class, 'show'])->name('api.workflows.show');
+    Route::post('/workflows/{workflow:public_id}/validate', [WorkflowApiController::class, 'validateGraph'])->name('api.workflows.validate');
+    Route::post('/workflows/{workflow:public_id}/simulate', [WorkflowApiController::class, 'simulate'])->name('api.workflows.simulate');
+    Route::get('/workflows/{workflow:public_id}/runs', [WorkflowApiController::class, 'runs'])->name('api.workflows.runs');
+    Route::get('/cases/{case:public_id}/workflow-runs', [WorkflowApiController::class, 'caseRuns'])->name('api.cases.workflow-runs');
+    Route::get('/workflow-runs/{run:public_id}', [WorkflowApiController::class, 'run'])->name('api.workflow-runs.show');
+});
+
+Route::middleware(['audience:api', 'scope:'.Capability::ManageSettings->value, 'idempotent'])->group(function () {
+    Route::post('/workflows', [WorkflowApiController::class, 'store'])->name('api.workflows.store');
+    Route::patch('/workflows/pause', [WorkflowApiController::class, 'pause'])->name('api.workflows.pause');
+    Route::post('/workflows/{workflow:public_id}/duplicate', [WorkflowApiController::class, 'duplicate'])->name('api.workflows.duplicate');
+    Route::put('/workflows/{workflow:public_id}/draft', [WorkflowApiController::class, 'saveDraft'])->name('api.workflows.draft');
+    Route::post('/workflows/{workflow:public_id}/publish', [WorkflowApiController::class, 'publish'])->name('api.workflows.publish');
+    Route::patch('/workflows/{workflow:public_id}/mode', [WorkflowApiController::class, 'mode'])->name('api.workflows.mode');
+});
 
 // #406: the studio's own settings, closures, number ranges and staff —
 // reads a token needs to reason about the studio, not act as it.

@@ -14247,6 +14247,1594 @@
                     }
                 }
             }
+        },
+        "/workflows": {
+            "get": {
+                "operationId": "workflows.index",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "string"
+                                                    },
+                                                    "key": {
+                                                        "type": "string"
+                                                    },
+                                                    "name": {
+                                                        "type": "string"
+                                                    },
+                                                    "mode": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "off",
+                                                            "draft",
+                                                            "automatic",
+                                                            "paused"
+                                                        ]
+                                                    },
+                                                    "publishedVersion": {
+                                                        "type": [
+                                                            "integer",
+                                                            "null"
+                                                        ]
+                                                    },
+                                                    "draftVersion": {
+                                                        "type": [
+                                                            "integer",
+                                                            "null"
+                                                        ]
+                                                    }
+                                                },
+                                                "required": [
+                                                    "id",
+                                                    "key",
+                                                    "name",
+                                                    "mode",
+                                                    "publishedVersion",
+                                                    "draftVersion"
+                                                ]
+                                            }
+                                        },
+                                        "paused": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "data",
+                                        "paused"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "operationId": "workflows.store",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string",
+                                        "maxLength": 120
+                                    },
+                                    "key": {
+                                        "type": "string",
+                                        "maxLength": 80
+                                    },
+                                    "graph": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    }
+                                },
+                                "required": [
+                                    "name"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "mode": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "off",
+                                                        "draft",
+                                                        "automatic",
+                                                        "paused"
+                                                    ]
+                                                },
+                                                "sourceTemplateKey": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "published": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "publishedAt": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "publishedAt",
+                                                        "graph"
+                                                    ]
+                                                },
+                                                "draft": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "revision": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "errors": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "revision",
+                                                        "graph",
+                                                        "errors"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "key",
+                                                "name",
+                                                "mode",
+                                                "sourceTemplateKey",
+                                                "published",
+                                                "draft"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/workflows/schema": {
+            "get": {
+                "operationId": "workflows.schema",
+                "summary": "The graph's JSON Schema and each action's placeholders, exported by resources/js/lib/workflow/validate.test.ts",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "modes": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                }
+                                            },
+                                            "required": [
+                                                "modes"
+                                            ],
+                                            "additionalProperties": {}
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/workflows/{workflow}": {
+            "get": {
+                "operationId": "workflows.show",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "workflow",
+                        "in": "path",
+                        "required": true,
+                        "description": "The workflow public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "mode": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "off",
+                                                        "draft",
+                                                        "automatic",
+                                                        "paused"
+                                                    ]
+                                                },
+                                                "sourceTemplateKey": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "published": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "publishedAt": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "publishedAt",
+                                                        "graph"
+                                                    ]
+                                                },
+                                                "draft": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "revision": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "errors": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "revision",
+                                                        "graph",
+                                                        "errors"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "key",
+                                                "name",
+                                                "mode",
+                                                "sourceTemplateKey",
+                                                "published",
+                                                "draft"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/workflows/{workflow}/validate": {
+            "post": {
+                "operationId": "workflows.validate",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "workflow",
+                        "in": "path",
+                        "required": true,
+                        "description": "The workflow public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "graph": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "valid": {
+                                                    "type": "boolean"
+                                                },
+                                                "errors": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                }
+                                            },
+                                            "required": [
+                                                "valid",
+                                                "errors"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/workflows/{workflow}/simulate": {
+            "post": {
+                "operationId": "workflows.simulate",
+                "summary": "A dry run on the draft, or on a graph sent along, for one real case",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "workflow",
+                        "in": "path",
+                        "required": true,
+                        "description": "The workflow public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "case": {
+                                        "type": "string"
+                                    },
+                                    "graph": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "mode": {
+                                        "type": "string",
+                                        "enum": [
+                                            "draft",
+                                            "automatic"
+                                        ]
+                                    },
+                                    "events": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "object",
+                                            "properties": {
+                                                "at": {
+                                                    "type": "string",
+                                                    "format": "date-time"
+                                                },
+                                                "event": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "at",
+                                                "event"
+                                            ]
+                                        }
+                                    }
+                                },
+                                "required": [
+                                    "case"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "status": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "running",
+                                                        "waiting",
+                                                        "done",
+                                                        "stopped",
+                                                        "failed"
+                                                    ]
+                                                },
+                                                "steps": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                }
+                                            },
+                                            "required": [
+                                                "status",
+                                                "steps"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/workflows/{workflow}/runs": {
+            "get": {
+                "operationId": "workflows.runs",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "workflow",
+                        "in": "path",
+                        "required": true,
+                        "description": "The workflow public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/cases/{case}/workflow-runs": {
+            "get": {
+                "operationId": "cases.workflow-runs",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "case",
+                        "in": "path",
+                        "required": true,
+                        "description": "The case public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/workflow-runs/{run}": {
+            "get": {
+                "operationId": "workflow-runs.show",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "run",
+                        "in": "path",
+                        "required": true,
+                        "description": "The run public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "workflow": {
+                                                    "type": "string"
+                                                },
+                                                "workflowName": {
+                                                    "type": "string"
+                                                },
+                                                "case": {
+                                                    "type": "string"
+                                                },
+                                                "version": {
+                                                    "type": "integer"
+                                                },
+                                                "status": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "running",
+                                                        "waiting",
+                                                        "done",
+                                                        "stopped",
+                                                        "failed"
+                                                    ]
+                                                },
+                                                "currentNodeId": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "wakeAt": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "waitDeadline": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "startedAt": {
+                                                    "type": "string"
+                                                },
+                                                "log": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "nodeId": {
+                                                                "type": "string"
+                                                            },
+                                                            "occurredAt": {
+                                                                "type": "string"
+                                                            },
+                                                            "result": {
+                                                                "type": "string",
+                                                                "enum": [
+                                                                    "sent",
+                                                                    "draft",
+                                                                    "skipped",
+                                                                    "stopped",
+                                                                    "failed",
+                                                                    "rescheduled"
+                                                                ]
+                                                            },
+                                                            "reasonCode": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "reasonText": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "channel": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "version": {
+                                                                "type": "integer"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "nodeId",
+                                                            "occurredAt",
+                                                            "result",
+                                                            "reasonCode",
+                                                            "reasonText",
+                                                            "channel",
+                                                            "version"
+                                                        ]
+                                                    }
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "workflow",
+                                                "workflowName",
+                                                "case",
+                                                "version",
+                                                "status",
+                                                "currentNodeId",
+                                                "wakeAt",
+                                                "waitDeadline",
+                                                "startedAt",
+                                                "log"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/workflows/pause": {
+            "patch": {
+                "operationId": "workflows.pause",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "paused": {
+                                        "type": "boolean"
+                                    }
+                                },
+                                "required": [
+                                    "paused"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "paused": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "paused"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                "Die Pause hebt nur der Inhaber auf."
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
+        "/workflows/{workflow}/duplicate": {
+            "post": {
+                "operationId": "workflows.duplicate",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "workflow",
+                        "in": "path",
+                        "required": true,
+                        "description": "The workflow public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string",
+                                        "maxLength": 120
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "mode": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "off",
+                                                        "draft",
+                                                        "automatic",
+                                                        "paused"
+                                                    ]
+                                                },
+                                                "sourceTemplateKey": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "published": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "publishedAt": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "publishedAt",
+                                                        "graph"
+                                                    ]
+                                                },
+                                                "draft": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "revision": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "errors": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "revision",
+                                                        "graph",
+                                                        "errors"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "key",
+                                                "name",
+                                                "mode",
+                                                "sourceTemplateKey",
+                                                "published",
+                                                "draft"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/workflows/{workflow}/draft": {
+            "put": {
+                "operationId": "workflows.draft",
+                "summary": "Saving keeps an invalid graph; only publishing refuses one",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "workflow",
+                        "in": "path",
+                        "required": true,
+                        "description": "The workflow public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "graph": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "minItems": 1
+                                    },
+                                    "expected_revision": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    }
+                                },
+                                "required": [
+                                    "graph",
+                                    "expected_revision"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "mode": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "off",
+                                                        "draft",
+                                                        "automatic",
+                                                        "paused"
+                                                    ]
+                                                },
+                                                "sourceTemplateKey": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "published": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "publishedAt": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "publishedAt",
+                                                        "graph"
+                                                    ]
+                                                },
+                                                "draft": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "revision": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "errors": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "revision",
+                                                        "graph",
+                                                        "errors"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "key",
+                                                "name",
+                                                "mode",
+                                                "sourceTemplateKey",
+                                                "published",
+                                                "draft"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                "Der Entwurf wurde inzwischen ge\u00e4ndert. Lies ihn neu und speichere dann."
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/workflows/{workflow}/publish": {
+            "post": {
+                "operationId": "workflows.publish",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "workflow",
+                        "in": "path",
+                        "required": true,
+                        "description": "The workflow public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "mode": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "off",
+                                                        "draft",
+                                                        "automatic",
+                                                        "paused"
+                                                    ]
+                                                },
+                                                "sourceTemplateKey": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "published": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "publishedAt": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "publishedAt",
+                                                        "graph"
+                                                    ]
+                                                },
+                                                "draft": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "revision": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "errors": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "revision",
+                                                        "graph",
+                                                        "errors"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "key",
+                                                "name",
+                                                "mode",
+                                                "sourceTemplateKey",
+                                                "published",
+                                                "draft"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "const": "Der Entwurf hat Fehler."
+                                                },
+                                                "errors": {
+                                                    "type": "array",
+                                                    "items": {}
+                                                }
+                                            },
+                                            "required": [
+                                                "message",
+                                                "errors"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "description": "Error overview.",
+                                                    "examples": [
+                                                        "Kein Entwurf vorhanden."
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/workflows/{workflow}/mode": {
+            "patch": {
+                "operationId": "workflows.mode",
+                "tags": [
+                    "WorkflowApi"
+                ],
+                "parameters": [
+                    {
+                        "name": "workflow",
+                        "in": "path",
+                        "required": true,
+                        "description": "The workflow public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "mode": {
+                                        "$ref": "#/components/schemas/WorkflowMode"
+                                    }
+                                },
+                                "required": [
+                                    "mode"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "key": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "mode": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "off",
+                                                        "draft",
+                                                        "automatic",
+                                                        "paused"
+                                                    ]
+                                                },
+                                                "sourceTemplateKey": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "published": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "publishedAt": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "publishedAt",
+                                                        "graph"
+                                                    ]
+                                                },
+                                                "draft": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "version": {
+                                                            "type": "integer"
+                                                        },
+                                                        "revision": {
+                                                            "type": "string"
+                                                        },
+                                                        "graph": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        },
+                                                        "errors": {
+                                                            "type": "array",
+                                                            "items": {}
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "version",
+                                                        "revision",
+                                                        "graph",
+                                                        "errors"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "key",
+                                                "name",
+                                                "mode",
+                                                "sourceTemplateKey",
+                                                "published",
+                                                "draft"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "An error\n\nAn error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "description": "Error overview.",
+                                                    "examples": [
+                                                        "Automatisch stellt nur der Inhaber in Auri ein."
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "message": {
+                                                    "type": "string",
+                                                    "description": "Error overview.",
+                                                    "examples": [
+                                                        "Einen pausierten Workflow setzt nur der Inhaber fort."
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "message"
+                                            ]
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -15087,6 +16675,16 @@
                     }
                 },
                 "title": "UpdateQuote"
+            },
+            "WorkflowMode": {
+                "type": "string",
+                "enum": [
+                    "off",
+                    "draft",
+                    "automatic",
+                    "paused"
+                ],
+                "title": "WorkflowMode"
             },
             "ZipBuildSize": {
                 "type": "string",

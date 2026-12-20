@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { workflowGraphJsonSchema } from './graph'
+import { ACTIONS } from './registry'
 import { TEMPLATES } from './templates.fixture'
 import { ERROR_CODES, validate, type ErrorCode, type StudioContext } from './validate'
 
@@ -82,4 +83,12 @@ it('exports the JSON Schema for MCP and editor', async () => {
   await expect(JSON.stringify(workflowGraphJsonSchema(), null, 2) + '\n').toMatchFileSnapshot(
     '../../../../../../packages/contracts/workflow-graph.schema.json',
   )
+})
+
+it('exports schema and placeholders for the api surface', async () => {
+  const contract = {
+    graph: workflowGraphJsonSchema(),
+    placeholders: Object.fromEntries(Object.entries(ACTIONS).map(([kind, action]) => [kind, action.placeholders])),
+  }
+  await expect(JSON.stringify(contract, null, 2) + '\n').toMatchFileSnapshot('../../../workflow/contract.json')
 })
