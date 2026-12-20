@@ -4,12 +4,14 @@ namespace App\Crm\Http\Controllers;
 
 use App\Crm\Actions\IssueVoucher;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Voucher;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
-/** AURIC-203: the one voucher a case sells, and its redemption. */
+/** AURIC-203: the one voucher a case sells, its corrections and its redemption. */
 class VoucherController extends Controller
 {
     public function store(Request $request, ClientCase $case, IssueVoucher $issue): RedirectResponse
@@ -17,18 +19,45 @@ class VoucherController extends Controller
         $this->authorize('manageMessages', $case);
         abort_if($case->voucher()->exists(), 409);
 
-        $data = $request->validate([
-            'code' => ['required', 'string', 'max:64', Rule::unique('vouchers', 'code')->where('tenant_id', config('tenancy.tenant_id'))],
+        $issue($case, $this->validated($request, null));
+
+        return back();
+    }
+
+    public function update(Request $request, ClientCase $case, IssueVoucher $issue): RedirectResponse
+    {
+        $this->authorize('manageMessages', $case);
+        $voucher = $case->voucher()->firstOrFail();
+
+        $issue($case, $this->validated($request, $voucher));
+
+        return back();
+    }
+
+    public function destroy(ClientCase $case): RedirectResponse
+    {
+        $this->authorize('manageMessages', $case);
+        $voucher = $case->voucher()->firstOrFail();
+
+        DB::transaction(function () use ($case, $voucher) {
+            IssueVoucher::detachRecipient($case, $voucher);
+            $voucher->delete();
+        });
+
+        return back();
+    }
+
+    /** @return array{code: string, value_cents: int, recipient_name: string, recipient_email: string, issued_on: string, expires_on: string} */
+    private function validated(Request $request, ?Voucher $voucher): array
+    {
+        return $request->validate([
+            'code' => ['required', 'string', 'max:64', Rule::unique('vouchers', 'code')->where('tenant_id', config('tenancy.tenant_id'))->ignore($voucher?->id)],
             'value_cents' => ['required', 'integer', 'min:1'],
             'recipient_name' => ['required', 'string', 'max:255'],
             'recipient_email' => ['required', 'email', 'max:255'],
             'issued_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'expires_on' => ['required', 'date_format:Y-m-d', 'after:issued_on'],
         ]);
-
-        $issue($case, $data);
-
-        return back();
     }
 
     public function redeem(ClientCase $case): RedirectResponse

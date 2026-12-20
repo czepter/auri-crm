@@ -102,3 +102,36 @@ it('writes no reminder without care consent', function () {
 
     expect(WorkflowDraft::count())->toBe(0);
 });
+
+it('corrects a voucher: the new expiry moves the reminder and a new recipient replaces the old one on the case', function () {
+    $case = voucherCase();
+
+    $this->put("/auftraege/{$case->public_id}/gutschein", [
+        'code' => 'WEIHNACHT-7',
+        'value_cents' => 20000,
+        'recipient_name' => 'Mia Berg',
+        'recipient_email' => 'mia@example.test',
+        'issued_on' => '2027-01-04',
+        'expires_on' => '2027-07-31',
+    ])->assertRedirect();
+
+    expect($case->contacts()->pluck('email')->sort()->values()->all())->toBe(['lena@example.test', 'mia@example.test'])
+        ->and(Contact::where('email', 'max@example.test')->exists())->toBeTrue();
+
+    voucherTick('2027-05-05 09:01');
+    expect(WorkflowDraft::count())->toBe(0);
+
+    voucherTick('2027-06-05 09:01');
+    expect(WorkflowDraft::sole()->body)->toContain('200,00')->toContain('31.07.2027');
+});
+
+it('deletes a voucher with its recipient on the case, and writes no reminder', function () {
+    $case = voucherCase();
+
+    $this->delete("/auftraege/{$case->public_id}/gutschein")->assertRedirect();
+    voucherTick('2027-05-05 09:01');
+
+    expect(Voucher::count())->toBe(0)
+        ->and($case->contacts()->pluck('email')->all())->toBe(['lena@example.test'])
+        ->and(WorkflowDraft::count())->toBe(0);
+});
