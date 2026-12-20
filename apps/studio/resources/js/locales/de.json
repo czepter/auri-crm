@@ -1335,6 +1335,8 @@
   },
   "automations": {
     "title": "Automationen",
+    "utcHint": "Alle Uhrzeiten gelten in UTC.",
+    "changeTimezone": "Zeitzone ändern",
     "workflows": "Workflows",
     "pauseAll": "Alle Workflows pausieren",
     "careMails": "Pflege-Mails",
