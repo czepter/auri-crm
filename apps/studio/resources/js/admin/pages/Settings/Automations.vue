@@ -82,11 +82,11 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
     >
       <template #head>
         <div class="ml-auto flex items-center gap-2">
-          <Button v-if="canManageWorkflows" type="button" @click="createWorkflow">
+          <Button v-if="canManageWorkflows" class="max-sm:h-11" type="button" @click="createWorkflow">
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
             {{ $t('automations.newWorkflow') }}
           </Button>
-          <Button v-if="rules" variant="secondary" type="button" @click="create">
+          <Button v-if="rules" class="max-sm:h-11" variant="secondary" type="button" @click="create">
             {{ $t('automations.add') }}
           </Button>
         </div>
@@ -95,16 +95,16 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
       <div class="min-w-0">
         <p v-if="timezone === 'UTC'" class="m-0 mb-8 text-body">
           {{ $t('automations.utcHint') }}
-          <Link class="text-foreground underline underline-offset-2" href="/einstellungen/allgemein">{{ $t('automations.changeTimezone') }}</Link>
+          <Link class="text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center underline underline-offset-2" href="/einstellungen/allgemein">{{ $t('automations.changeTimezone') }}</Link>
         </p>
         <section v-if="canManageWorkflows" class="mb-8">
           <div class="mb-2 flex items-center justify-between gap-4">
             <h2 class="m-0 text-small font-semibold text-foreground">{{ $t('automations.workflows') }}</h2>
-            <Button v-if="!workflowsPaused" variant="secondary" type="button" @click="pause(true)">{{ $t('automations.pauseAll') }}</Button>
+            <Button v-if="!workflowsPaused" class="max-sm:h-11" variant="secondary" type="button" @click="pause(true)">{{ $t('automations.pauseAll') }}</Button>
           </div>
           <div v-if="workflowsPaused" role="status" class="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-[var(--r-sm)] bg-due-bg px-4 py-2 text-body text-due">
             <span>{{ $t('automations.pausedBanner') }}</span>
-            <Button variant="secondary" type="button" @click="pause(false)">{{ $t('automations.resume') }}</Button>
+            <Button class="max-sm:h-11" variant="secondary" type="button" @click="pause(false)">{{ $t('automations.resume') }}</Button>
           </div>
           <Empty v-if="!workflows.length" :text="$t('automations.noWorkflows')" />
           <ul v-else class="m-0 list-none overflow-hidden p-0 surface-card">
@@ -133,9 +133,9 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem @select="duplicate(workflow.id)">{{ $t('automations.duplicate') }}</DropdownMenuItem>
-                  <DropdownMenuItem v-if="workflow.resettable" @select="reset(workflow.id)">{{ $t('automations.reset') }}</DropdownMenuItem>
-                  <DropdownMenuItem @select="deleting = workflow">{{ $t('common.delete') }}</DropdownMenuItem>
+                  <DropdownMenuItem class="max-sm:min-h-11" @select="duplicate(workflow.id)">{{ $t('automations.duplicate') }}</DropdownMenuItem>
+                  <DropdownMenuItem v-if="workflow.resettable" class="max-sm:min-h-11" @select="reset(workflow.id)">{{ $t('automations.reset') }}</DropdownMenuItem>
+                  <DropdownMenuItem class="max-sm:min-h-11" @select="deleting = workflow">{{ $t('common.delete') }}</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </li>
@@ -146,8 +146,8 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
                 <AlertDialogTitle>{{ $t('automations.deleteTitle', { name: deleting?.name }) }}</AlertDialogTitle>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogAction tone="destructive" @click="destroy">{{ $t('common.delete') }}</AlertDialogAction>
-                <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+                <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="destroy">{{ $t('common.delete') }}</AlertDialogAction>
+                <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
@@ -171,9 +171,9 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
             <div class="flex flex-col gap-2">
               <label class="text-small font-semibold" for="care-mail-basis">{{ $t('automations.careMailBasisLabel') }}</label>
               <Select v-model="careMails.basis">
-                <SelectTrigger id="care-mail-basis" class="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="care-mail-basis" class="w-full max-sm:h-11"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem v-for="basis in ['opt_out', 'opt_in']" :key="basis" :value="basis">{{ $t(`automations.careMailBasis.${basis}`) }}</SelectItem>
+                  <SelectItem class="max-sm:min-h-11" v-for="basis in ['opt_out', 'opt_in']" :key="basis" :value="basis">{{ $t(`automations.careMailBasis.${basis}`) }}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -181,12 +181,12 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
               <label class="text-small font-semibold" for="care-mail-notice">{{ $t('automations.careMailNotice') }}</label>
               <Textarea id="care-mail-notice" v-model="careMails.notice" rows="4" />
             </div>
-            <Button class="self-start" variant="secondary" type="submit" :disabled="careMails.processing || !careMails.isDirty">{{ $t('common.save') }}</Button>
+            <Button class="self-start max-sm:h-11" variant="secondary" type="submit" :disabled="careMails.processing || !careMails.isDirty">{{ $t('common.save') }}</Button>
           </form>
         </section>
 
         <Empty v-if="rules && !rules.length">
-          <Button variant="secondary" type="button" @click="create">{{ $t('automations.add') }}</Button>
+          <Button class="max-sm:h-11" variant="secondary" type="button" @click="create">{{ $t('automations.add') }}</Button>
         </Empty>
 
         <template v-else-if="rules">

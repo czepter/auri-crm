@@ -346,33 +346,33 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
       </button>
       <div class="ml-auto flex items-center gap-4">
         <template v-if="desktop">
-          <Button variant="ghost" type="button" class="max-xl:hidden" :disabled="!sampleCase || testing" @click="runTest()">{{ $t('workflowEditor.testRun') }}</Button>
+          <Button variant="ghost" type="button" class="max-xl:hidden max-sm:h-11" :disabled="!sampleCase || testing" @click="runTest()">{{ $t('workflowEditor.testRun') }}</Button>
           <Button variant="ghost" type="button" class="max-xl:hidden" :aria-expanded="showVersions" @click="openVersions">{{ $t('workflowEditor.versionsButton') }}</Button>
-          <Button v-if="locked" type="button" @click="unlocked = true">{{ $t('workflowEditor.editNew') }}</Button>
+          <Button v-if="locked" type="button" class="max-sm:h-11" @click="unlocked = true">{{ $t('workflowEditor.editNew') }}</Button>
           <template v-else>
             <Button v-if="workflow.draftVersion !== null" variant="ghost" type="button" class="max-xl:hidden" @click="discardOpen = true">{{ $t('workflowEditor.discardChanges') }}</Button>
             <Button variant="ghost" type="button" class="max-xl:hidden" :disabled="!dirty || saving" @click="save()">{{ $t('workflowEditor.saveDraft') }}</Button>
-            <Button type="button" :disabled="!canActivate || saving" @click="activate">{{ $t('workflowEditor.activate') }}</Button>
+            <Button type="button" class="max-sm:h-11" :disabled="!canActivate || saving" @click="activate">{{ $t('workflowEditor.activate') }}</Button>
           </template>
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button variant="ghost" size="icon" type="button" :aria-label="$t('workflowEditor.more')"><EllipsisVertical /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem class="xl:hidden" :disabled="!sampleCase || testing" @select="runTest()">{{ $t('workflowEditor.testRun') }}</DropdownMenuItem>
-              <DropdownMenuItem class="xl:hidden" @select="openVersions">{{ $t('workflowEditor.versionsButton') }}</DropdownMenuItem>
-              <template v-if="!locked">
-                <DropdownMenuItem v-if="workflow.draftVersion !== null" class="xl:hidden" @select="discardOpen = true">{{ $t('workflowEditor.discardChanges') }}</DropdownMenuItem>
-                <DropdownMenuItem class="xl:hidden" :disabled="!dirty || saving" @select="save()">{{ $t('workflowEditor.saveDraft') }}</DropdownMenuItem>
-              </template>
-              <DropdownMenuItem @select="duplicate">{{ $t('automations.duplicate') }}</DropdownMenuItem>
-              <DropdownMenuItem v-if="workflow.resettable" @select="resetOpen = true">{{ $t('automations.reset') }}</DropdownMenuItem>
-              <DropdownMenuItem @select="rulesOpen = true">{{ $t('workflowEditor.rules') }}</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </template>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button variant="ghost" size="icon" type="button" class="max-sm:size-11" :aria-label="$t('workflowEditor.more')"><EllipsisVertical /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem class="max-md:hidden max-sm:min-h-11 xl:hidden" :disabled="!sampleCase || testing" @select="runTest()">{{ $t('workflowEditor.testRun') }}</DropdownMenuItem>
+            <DropdownMenuItem class="max-sm:min-h-11 xl:hidden" @select="openVersions">{{ $t('workflowEditor.versionsButton') }}</DropdownMenuItem>
+            <template v-if="!locked">
+              <DropdownMenuItem v-if="workflow.draftVersion !== null" class="max-md:hidden max-sm:min-h-11 xl:hidden" @select="discardOpen = true">{{ $t('workflowEditor.discardChanges') }}</DropdownMenuItem>
+              <DropdownMenuItem class="max-md:hidden max-sm:min-h-11 xl:hidden" :disabled="!dirty || saving" @select="save()">{{ $t('workflowEditor.saveDraft') }}</DropdownMenuItem>
+            </template>
+            <DropdownMenuItem class="max-sm:min-h-11" @select="duplicate">{{ $t('automations.duplicate') }}</DropdownMenuItem>
+            <DropdownMenuItem v-if="workflow.resettable" class="max-sm:min-h-11" @select="resetOpen = true">{{ $t('automations.reset') }}</DropdownMenuItem>
+            <DropdownMenuItem class="max-sm:min-h-11" @select="rulesOpen = true">{{ $t('workflowEditor.rules') }}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <span v-if="desktop" class="h-4 w-px bg-line-hover" aria-hidden="true" />
-        <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="close"><X /></Button>
+        <Button variant="ghost" size="icon" type="button" class="max-sm:size-11" :aria-label="$t('common.close')" @click="close"><X /></Button>
       </div>
     </header>
 
@@ -405,6 +405,7 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
         </template>
       </WorkflowCanvas>
       <main v-else class="min-w-0 flex-1 overflow-auto bg-sunk">
+        <VersionList v-if="showVersions" :workflow-id="workflow.id" :versions="versions" class="m-4 rounded-[var(--r)] border border-rule bg-background" @close="showVersions = false" />
         <p class="m-0 px-4 pt-4 text-small text-muted-foreground">{{ $t('workflowEditor.mobileHint') }}</p>
         <div class="p-4">
           <ol :aria-label="workflow.name" class="m-0 flex w-full list-none flex-col items-center p-0">
@@ -438,8 +439,8 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
           <AlertDialogDescription>{{ $t('workflowEditor.deleteBody', { n: removedCount }) }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogAction tone="destructive" @click="pendingDelete && doRemove(pendingDelete)">{{ $t('common.delete') }}</AlertDialogAction>
-          <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+          <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="pendingDelete && doRemove(pendingDelete)">{{ $t('common.delete') }}</AlertDialogAction>
+          <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -454,8 +455,8 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
           <ChoiceGroup v-model="publishMode" :options="modes" :label="$t('workflowEditor.publishMode')" />
         </AlertDialogBody>
         <AlertDialogFooter>
-          <AlertDialogAction @click="publish">{{ $t('workflowEditor.publish', { n: nextVersion }) }}</AlertDialogAction>
-          <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+          <AlertDialogAction class="max-sm:h-11" @click="publish">{{ $t('workflowEditor.publish', { n: nextVersion }) }}</AlertDialogAction>
+          <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -466,8 +467,8 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
           <AlertDialogTitle>{{ $t('workflowEditor.discardTitle', { n: workflow.draftVersion }) }}</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogAction tone="destructive" @click="discardDraft">{{ $t('workflowEditor.discard') }}</AlertDialogAction>
-          <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+          <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="discardDraft">{{ $t('workflowEditor.discard') }}</AlertDialogAction>
+          <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -479,8 +480,8 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
           <AlertDialogDescription>{{ $t('workflowEditor.resetBody') }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogAction tone="destructive" @click="resetToStandard">{{ $t('workflowEditor.resetConfirm') }}</AlertDialogAction>
-          <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+          <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="resetToStandard">{{ $t('workflowEditor.resetConfirm') }}</AlertDialogAction>
+          <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -496,7 +497,7 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
           </ul>
         </AlertDialogBody>
         <AlertDialogFooter>
-          <AlertDialogCancel>{{ $t('common.close') }}</AlertDialogCancel>
+          <AlertDialogCancel class="max-sm:h-11">{{ $t('common.close') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -507,9 +508,9 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
           <AlertDialogTitle>{{ $t('workflowEditor.unsavedTitle') }}</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogAction @click="save(leave)">{{ $t('common.save') }}</AlertDialogAction>
-          <AlertDialogAction tone="destructive" @click="leave">{{ $t('workflowEditor.discard') }}</AlertDialogAction>
-          <AlertDialogCancel>{{ $t('common.back') }}</AlertDialogCancel>
+          <AlertDialogAction class="max-sm:h-11" @click="save(leave)">{{ $t('common.save') }}</AlertDialogAction>
+          <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="leave">{{ $t('workflowEditor.discard') }}</AlertDialogAction>
+          <AlertDialogCancel class="max-sm:h-11">{{ $t('common.back') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

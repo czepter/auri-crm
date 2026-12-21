@@ -36,22 +36,22 @@ const line = (row: VersionRow) =>
   <aside class="flex flex-col gap-4 overflow-auto p-4" :aria-label="$t('workflowEditor.versionsButton')">
     <div class="flex items-center justify-between gap-2">
       <h2 class="m-0 text-body font-semibold">{{ $t('workflowEditor.versionsButton') }}</h2>
-      <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="$emit('close')"><X /></Button>
+      <Button variant="ghost" size="icon" type="button" class="max-sm:size-11" :aria-label="$t('common.close')" @click="$emit('close')"><X /></Button>
     </div>
     <ul class="m-0 flex list-none flex-col gap-2 p-0">
       <li v-for="row in versions" :key="row.version" class="flex items-center justify-between gap-2 text-small">
         <span>{{ line(row) }}</span>
         <AlertDialog v-if="row.status === 'archived'">
           <AlertDialogTrigger as-child>
-            <Button variant="secondary" type="button">{{ $t('workflowEditor.versions.restore') }}</Button>
+            <Button class="max-sm:h-11" variant="secondary" type="button">{{ $t('workflowEditor.versions.restore') }}</Button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{{ $t('workflowEditor.versions.restoreTitle', { n: row.version }) }}</AlertDialogTitle>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogAction @click="restoreWorkflowVersion(props.workflowId, row.version, t('workflowEditor.versions.restored', { n: row.version }))">{{ $t('workflowEditor.versions.restore') }}</AlertDialogAction>
-              <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+              <AlertDialogAction class="max-sm:h-11" @click="restoreWorkflowVersion(props.workflowId, row.version, t('workflowEditor.versions.restored', { n: row.version }))">{{ $t('workflowEditor.versions.restore') }}</AlertDialogAction>
+              <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
