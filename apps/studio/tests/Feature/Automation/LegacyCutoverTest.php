@@ -294,7 +294,7 @@ it('locks the key of a run that already drafted when the cutover is rolled back'
 
 it('keeps every workflow mode and gives an own workflow the mode its rule showed', function () {
     app(MigrateAutomationRules::class)(true);
-    WorkflowDefinition::where('key', 'vorbereitung')->update(['mode' => WorkflowMode::Paused]);
+    WorkflowDefinition::where('key', 'vorbereitung')->update(['mode' => WorkflowMode::Off]);
     WorkflowDefinition::where('key', 'anfrage')->update(['mode' => WorkflowMode::Automatic]);
     $own = fn (string $key) => WorkflowDefinition::where('key', 'regel-'.AutomationRule::where('key', $key)->value('public_id'));
     $standard = WorkflowDefinition::where('key', 'not like', 'regel-%')->pluck('mode', 'key');
@@ -376,7 +376,7 @@ function cutoverStepRun(WorkflowMode $mode): WorkflowRun
     ]);
 }
 
-it('runs an internal step while the workflow or the studio is paused and holds back the message', function (WorkflowMode $mode, bool $studioPaused, ?WorkflowReason $held) {
+it('runs an internal step while the studio is paused and holds back the message', function (WorkflowMode $mode, bool $studioPaused, ?WorkflowReason $held) {
     StudioSettings::current()->forceFill(['workflows_paused' => $studioPaused])->save();
     StudioSettings::forgetCurrent();
     $run = cutoverStepRun($mode);
@@ -386,10 +386,9 @@ it('runs an internal step while the workflow or the studio is paused and holds b
     expect(Task::where('case_id', $run->case_id)->count())->toBe($mode === WorkflowMode::Off ? 0 : 1)
         ->and($run->logs()->where('node_id', 'mail')->first()?->reason_code)->toBe($held?->value);
 })->with([
-    'paused workflow' => [WorkflowMode::Paused, false, WorkflowReason::ModePaused],
     'all workflows paused' => [WorkflowMode::Draft, true, WorkflowReason::StudioPaused],
     'draft' => [WorkflowMode::Draft, false, null],
-    'off' => [WorkflowMode::Off, false, WorkflowReason::ModeOff],
+    'off' => [WorkflowMode::Off, false, null],
 ]);
 
 it('skips a step the legacy system already produced for the instance', function () {

@@ -83,9 +83,6 @@ it('keeps automatic mode and lifting the pause away from agents', function () {
         ->and(callWorkflowTool('set_workflow_mode', ['workflow' => $id, 'mode' => 'automatic'])['error'])->toContain('403')
         ->and(collect(CrmServer::definitions())->pluck('name'))->not->toContain('resume_workflows');
 
-    callWorkflowTool('set_workflow_mode', ['workflow' => $id, 'mode' => 'paused']);
-    expect(callWorkflowTool('set_workflow_mode', ['workflow' => $id, 'mode' => 'draft'])['error'])->toContain('403');
-
     expect(callWorkflowTool('pause_all_workflows')['data']['paused'])->toBeTrue();
 });
 

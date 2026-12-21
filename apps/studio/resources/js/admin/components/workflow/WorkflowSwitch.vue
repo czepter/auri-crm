@@ -20,7 +20,7 @@ function toggle(on: boolean) {
   pending.value = on
   router.patch(
     `/workflows/${props.workflowId}`,
-    { mode: on ? (props.autoSend ? 'automatic' : 'draft') : 'paused' },
+    { mode: on ? (props.autoSend ? 'automatic' : 'draft') : 'off' },
     {
       preserveScroll: true,
       preserveState: true,

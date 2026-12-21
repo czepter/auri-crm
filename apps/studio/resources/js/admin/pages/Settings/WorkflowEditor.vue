@@ -51,7 +51,7 @@ const props = defineProps<{
   workflow: {
     id: string
     name: string
-    mode: 'off' | 'draft' | 'automatic' | 'paused'
+    mode: 'off' | 'draft' | 'automatic'
     resettable: boolean
     publishedVersion: number | null
     draftVersion: number | null
@@ -95,7 +95,7 @@ const publishText = computed(() => {
 
   return [
     t('workflowEditor.publishBody', { version: nextVersion.value }),
-    props.workflow.mode === 'off' || props.workflow.mode === 'paused' ? t('workflowEditor.publishSwitchesOn', { mode: t(`automations.modes.${props.workflow.mode}`) }) : '',
+    props.workflow.mode === 'off' ? t('workflowEditor.publishSwitchesOn', { mode: t(`automations.modes.${props.workflow.mode}`) }) : '',
     running ? t('workflowEditor.publishRunning', { n: running, v: props.workflow.publishedVersion }, running) : '',
     t('workflowEditor.publishRules'),
   ].filter(Boolean).join(' ')

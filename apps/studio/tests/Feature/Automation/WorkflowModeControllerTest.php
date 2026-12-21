@@ -33,3 +33,11 @@ it('hides both controls from everyone but the owner', function (StaffRole $role)
     expect($workflow->refresh()->mode)->toBe(WorkflowMode::Off)
         ->and(StudioSettings::current()->workflows_paused)->toBeFalse();
 })->with([StaffRole::Manager, StaffRole::Contributor]);
+
+it('has no paused mode', function () {
+    $workflow = WorkflowDefinition::create(['key' => 'anfrage', 'name' => 'Anfrage']);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch("/workflows/{$workflow->public_id}", ['mode' => 'paused'])
+        ->assertSessionHasErrors('mode');
+});

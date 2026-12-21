@@ -4,13 +4,13 @@ import { relativeAgo, sortWorkflows, type WorkflowMode } from './workflowList'
 const workflow = (name: string, mode: WorkflowMode, failed?: boolean) => ({ name, mode, lastRun: failed === undefined ? null : { at: '2026-01-01T00:00:00Z', failed, status: failed ? ('failed' as const) : ('done' as const), case: null } })
 
 describe('sortWorkflows', () => {
-  it('puts failed first, then active, then paused, each by name', () => {
+  it('puts failed first, then active, then off, each by name', () => {
     const sorted = sortWorkflows([
-      workflow('Zahlung', 'paused'),
+      workflow('Zahlung', 'off'),
       workflow('Anfrage', 'off'),
       workflow('Galerie', 'draft'),
       workflow('Vertrag', 'automatic', false),
-      workflow('Rechnung', 'paused', true),
+      workflow('Rechnung', 'off', true),
       workflow('Angebot', 'draft', true),
     ])
 

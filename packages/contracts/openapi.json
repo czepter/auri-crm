@@ -14321,8 +14321,7 @@
                                                         "enum": [
                                                             "off",
                                                             "draft",
-                                                            "automatic",
-                                                            "paused"
+                                                            "automatic"
                                                         ]
                                                     },
                                                     "publishedVersion": {
@@ -14421,8 +14420,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -14588,8 +14586,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -15244,8 +15241,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -15405,8 +15401,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -15558,8 +15553,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -15747,8 +15741,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -15828,41 +15821,22 @@
                         }
                     },
                     "403": {
-                        "description": "An error\n\nAn error",
+                        "description": "An error",
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "anyOf": [
-                                        {
-                                            "type": "object",
-                                            "properties": {
-                                                "message": {
-                                                    "type": "string",
-                                                    "description": "Error overview.",
-                                                    "examples": [
-                                                        "Automatisch stellt nur der Inhaber in Auri ein."
-                                                    ]
-                                                }
-                                            },
-                                            "required": [
-                                                "message"
-                                            ]
-                                        },
-                                        {
-                                            "type": "object",
-                                            "properties": {
-                                                "message": {
-                                                    "type": "string",
-                                                    "description": "Error overview.",
-                                                    "examples": [
-                                                        "Einen pausierten Workflow setzt nur der Inhaber fort."
-                                                    ]
-                                                }
-                                            },
-                                            "required": [
-                                                "message"
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                "Automatisch stellt nur der Inhaber in Auri ein."
                                             ]
                                         }
+                                    },
+                                    "required": [
+                                        "message"
                                     ]
                                 }
                             }
@@ -16722,8 +16696,7 @@
                 "enum": [
                     "off",
                     "draft",
-                    "automatic",
-                    "paused"
+                    "automatic"
                 ],
                 "title": "WorkflowMode"
             },

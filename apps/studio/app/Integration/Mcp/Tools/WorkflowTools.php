@@ -121,12 +121,12 @@ final class WorkflowTools
             new ToolDefinition(
                 name: 'set_workflow_mode',
                 title: 'Set a workflow\'s mode',
-                description: 'draft prepares messages for the studio to send and needs a published version; paused and off stop it. Automatic mode and resuming a paused workflow are the owner\'s, in the app.',
+                description: 'draft prepares messages for the studio to send and needs a published version; off stops it and its open runs for good. Automatic mode is the owner\'s, in the app.',
                 method: 'PATCH',
                 path: '/workflows/{workflow}/mode',
                 schema: fn (JsonSchema $schema) => [
                     'workflow' => $schema->string()->description('The workflow public id')->required(),
-                    'mode' => $schema->string()->enum(['draft', 'paused', 'off'])->required(),
+                    'mode' => $schema->string()->enum(['draft', 'off'])->required(),
                 ],
                 annotations: ToolDefinition::OVERWRITES,
             ),

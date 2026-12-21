@@ -4,6 +4,7 @@ use App\Automation\Actions\AdvanceWorkflowRun;
 use App\Automation\Actions\PublishWorkflowVersion;
 use App\Automation\Actions\SaveWorkflowDraft;
 use App\Automation\Actions\WakeWorkflowRun;
+use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Enums\WorkflowVersionStatus;
@@ -91,7 +92,7 @@ function publishGraph(WorkflowDefinition $definition, array $graph): WorkflowVer
 }
 
 it('keeps a running run on its version after a new one is published', function () {
-    $definition = WorkflowDefinition::create(['key' => 'anfrage', 'name' => 'Anfrage']);
+    $definition = WorkflowDefinition::create(['key' => 'anfrage', 'name' => 'Anfrage', 'mode' => WorkflowMode::Draft]);
     $first = publishGraph($definition, versionGraph(['old_a', 'old_b']));
 
     $old = app(AdvanceWorkflowRun::class)(startRun($definition));

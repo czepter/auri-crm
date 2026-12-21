@@ -148,6 +148,12 @@ class AdvanceWorkflowRun
 
             $this->trace?->__invoke($node['id']);
 
+            if (! $this->dry && $run->definition->mode === WorkflowMode::Off) {
+                $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::ModeOff);
+
+                return;
+            }
+
             if ($case->isClosed()) {
                 $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::CaseClosed);
 
@@ -498,8 +504,9 @@ class AdvanceWorkflowRun
     /**
      * What the graph cannot switch off: the definition's mode, the studio's
      * pause switch, and consent before any customer channel. Only a customer
-     * channel obeys the pause: a task, a hint to the team and a note run in a
-     * paused workflow and while all workflows are paused. A skip lets the
+     * channel obeys the pause: a task, a hint to the team and a note run while
+     * all workflows are paused. An off workflow stops its runs before any step
+     * (walk); only a simulation still reaches the mode here. A skip lets the
      * run go on to its next node; an unsubscribe ends it. A message marked as
      * selling never goes out without opt-in (AURIC-149), whatever the graph's
      * branches say, and a yearly run's mail needs care consent and the
@@ -514,10 +521,6 @@ class AdvanceWorkflowRun
         }
 
         $internal = in_array($kind, self::INTERNAL, true);
-
-        if ($mode === WorkflowMode::Paused && ! $internal) {
-            return WorkflowReason::ModePaused;
-        }
 
         if (StudioSettings::current()->workflows_paused && ! $internal) {
             return WorkflowReason::StudioPaused;
