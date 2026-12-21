@@ -134,7 +134,8 @@ class WorkflowApiController extends Controller
         $input = $request->validate([
             'graph' => ['required', 'array'],
             'expected_revision' => ['present', 'nullable', 'string'],
-        ]);
+            ...WorkflowGraphCheck::AMOUNT_RULES,
+        ], WorkflowGraphCheck::AMOUNT_MESSAGES);
 
         $before = null;
 

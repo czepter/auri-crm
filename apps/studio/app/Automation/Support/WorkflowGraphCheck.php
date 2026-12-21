@@ -12,6 +12,17 @@ class WorkflowGraphCheck
 {
     private const EDGES = ['next', 'then', 'else', 'on_event', 'on_timeout', 'free', 'booked', 'short_notice'];
 
+    /** A draft is never stored with an empty wait amount, so it cannot turn into 0 on the way. */
+    public const AMOUNT_RULES = [
+        'graph.nodes.*.params.amount' => ['sometimes', 'integer', 'min:0'],
+        'graph.nodes.*.params.timeout.amount' => ['sometimes', 'integer', 'min:1'],
+    ];
+
+    public const AMOUNT_MESSAGES = [
+        'graph.nodes.*.params.amount' => 'Bitte eine Anzahl eingeben.',
+        'graph.nodes.*.params.timeout.amount' => 'Bitte eine Anzahl eingeben.',
+    ];
+
     /**
      * @param  array<string, mixed>  $graph
      * @return list<array{node_id: ?string, code: string, message: string}>
@@ -35,6 +46,10 @@ class WorkflowGraphCheck
             }
 
             $byId[$node['id']] = $node;
+
+            if ($node['type'] === 'wait' && ! $this->amountValid((array) ($node['params'] ?? []))) {
+                $errors[] = $this->error($node['id'], 'invalid_shape', 'Bitte eine Anzahl eingeben.');
+            }
 
             $days = ((array) ($node['params'] ?? []))['short_notice_days'] ?? null;
 
@@ -128,6 +143,17 @@ class WorkflowGraphCheck
     }
 
     /** @return array{node_id: ?string, code: string, message: string} */
+    /** @param  array<string, mixed>  $params */
+    private function amountValid(array $params): bool
+    {
+        return match ($params['kind'] ?? null) {
+            'duration' => is_int($params['amount'] ?? null) && $params['amount'] >= 1,
+            'relative_date' => is_int($params['amount'] ?? null) && $params['amount'] >= 0,
+            'event' => ! isset($params['timeout']) || (is_int(((array) $params['timeout'])['amount'] ?? null) && ((array) $params['timeout'])['amount'] >= 1),
+            default => true,
+        };
+    }
+
     private function error(?string $nodeId, string $code, string $message): array
     {
         return ['node_id' => $nodeId, 'code' => $code, 'message' => $message];

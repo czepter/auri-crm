@@ -61,7 +61,7 @@ function setTime(value: string) {
         </template>
         <Field v-slot="{ id }" :label="$t('workflowEditor.waitForm.time')" :error="error('time')">
           <div class="flex items-center gap-2">
-            <TimePicker :id="id" class="flex-1" :model-value="params.time" @update:model-value="setTime" />
+            <TimePicker :id="id" class="flex-1" :model-value="params.time" :disabled="editor.locked.value" @update:model-value="setTime" />
             <Button v-if="params.time" variant="ghost" size="icon" type="button" :aria-label="$t('common.remove')" @click="setTime('')"><X /></Button>
           </div>
         </Field>

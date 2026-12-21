@@ -24,6 +24,13 @@ describe('summary', () => {
     expect(summary(named, wait, graph)).toBe('workflowEditor.span.before(workflowEditor.units.days(7)|workflowEditor.anchorsDative.wedding_date)')
     expect(summary(named, wait)).toBe('workflowEditor.span.before(workflowEditor.units.days(7)|workflowEditor.anchorsDative.recurring_date)')
   })
+
+  it('shows a dash for an emptied amount, in the plural', () => {
+    const wait = { id: 'warten', type: 'wait', params: { kind: 'duration', amount: null, unit: 'days' }, next: 'ende' } as unknown as WorkflowNode
+    const named = (key: string, values?: Record<string, unknown>, plural?: number) => `${key}(${values?.n}|${plural})`
+
+    expect(summary(named, wait)).toContain('workflowEditor.units.days(–|2)')
+  })
 })
 
 it('names the branches above a step', () => {

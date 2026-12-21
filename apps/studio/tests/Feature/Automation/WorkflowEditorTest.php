@@ -7,6 +7,7 @@ use App\Automation\Models\Campaign;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowVersion;
+use App\Automation\Support\WorkflowGraphCheck;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -335,3 +336,23 @@ it('hides publishing, discarding and the test run from everyone but the owner', 
 
     expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Draft);
 })->with([StaffRole::Manager, StaffRole::Contributor]);
+
+it('refuses a draft and a publish with an empty wait amount', function (?int $amount, bool $refused) {
+    $workflow = publishedWorkflow();
+    $graph = ['schema_version' => 1, 'nodes' => [
+        ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'inquiry_received', 'filters' => []], 'next' => 'warten'],
+        ['id' => 'warten', 'type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => $amount, 'unit' => 'days'], 'next' => 'end'],
+        ['id' => 'end', 'type' => 'end', 'params' => []],
+    ]];
+
+    $response = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => $graph, 'expected_revision' => null]);
+
+    $refused
+        ? $response->assertSessionHasErrors(['graph.nodes.1.params.amount' => 'Bitte eine Anzahl eingeben.'])
+        : $response->assertSessionHasNoErrors();
+    expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->exists())->toBe(! $refused)
+        ->and(collect(app(WorkflowGraphCheck::class)->errors($graph))->pluck('message')->contains('Bitte eine Anzahl eingeben.'))->toBe($refused);
+})->with([
+    'empty' => [null, true],
+    'two days' => [2, false],
+]);
