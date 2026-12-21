@@ -145,7 +145,7 @@ class AuditLogController extends Controller
         return array_values(array_filter([
             isset($context['version']) ? __('audit.version', ['n' => (int) $context['version']]) : null,
             isset($context['from']) ? __('audit.restored_from', ['n' => (int) $context['from']]) : null,
-            isset($context['mode']) ? __('audit.mode').': '.self::value($context['mode']) : null,
+            isset($context['mode']) ? __('audit.mode').': '.self::mode($context['mode']) : null,
             ...self::stepLines($context),
         ]));
     }
@@ -154,8 +154,13 @@ class AuditLogController extends Controller
     private static function modeDetail(array $context): array
     {
         return isset($context['old'], $context['new'])
-            ? [self::value($context['old']).' → '.self::value($context['new'])]
+            ? [self::mode($context['old']).' → '.self::mode($context['new'])]
             : [];
+    }
+
+    private static function mode(mixed $mode): string
+    {
+        return is_string($mode) && trans()->has("audit.modes.{$mode}") ? __("audit.modes.{$mode}") : self::value($mode);
     }
 
     /** @return list<string> */

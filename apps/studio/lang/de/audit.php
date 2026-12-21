@@ -233,10 +233,14 @@ return [
         'set_status' => 'Status setzen',
         'release_questionnaire' => 'Fragebogen freigeben',
     ],
+    'modes' => [
+        'off' => 'Aus',
+        'draft' => 'Aktiv (Entwurf)',
+        'automatic' => 'Aktiv (automatisch)',
+        'paused' => 'Pausiert',
+    ],
     'values' => [
         'off' => 'Aus',
-        'draft' => 'Entwurf',
-        'automatic' => 'Automatisch',
         'paused' => 'Pausiert',
         'opt_out' => 'Mit Widerspruchsrecht',
         'opt_in' => 'Nur mit Einwilligung',
