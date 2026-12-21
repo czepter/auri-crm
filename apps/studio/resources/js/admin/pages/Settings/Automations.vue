@@ -128,7 +128,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
-                  <Button class="max-sm:col-start-3 max-sm:row-start-1" variant="ghost" size="icon" type="button" :aria-label="$t('automations.workflowActions', { name: workflow.name })">
+                  <Button class="max-sm:col-start-3 max-sm:row-start-1 max-sm:size-11" variant="ghost" size="icon" type="button" :aria-label="$t('automations.workflowActions', { name: workflow.name })">
                     <EllipsisVertical />
                   </Button>
                 </DropdownMenuTrigger>

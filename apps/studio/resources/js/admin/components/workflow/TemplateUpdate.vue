@@ -64,7 +64,7 @@ const apply = () =>
 <template>
   <Dialog>
     <DialogTrigger as-child>
-      <button type="button" class="w-fit cursor-pointer rounded-[var(--r-sm)] border-0 bg-transparent p-0 text-small text-foreground underline underline-offset-2">{{ $t('automations.viewChanges') }}</button>
+      <button type="button" class="w-fit cursor-pointer max-sm:inline-flex max-sm:min-h-11 max-sm:items-center rounded-[var(--r-sm)] border-0 bg-transparent p-0 text-small text-foreground underline underline-offset-2">{{ $t('automations.viewChanges') }}</button>
     </DialogTrigger>
     <DialogContent class="max-w-3xl" :aria-describedby="undefined">
       <DialogHeader>
