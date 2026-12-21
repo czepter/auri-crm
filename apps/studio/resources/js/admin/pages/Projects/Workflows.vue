@@ -10,7 +10,7 @@ import RailItem from '@/ui/page/RailItem.vue'
 import RailSection from '@/ui/page/RailSection.vue'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { studioTime } from '@/admin/lib/dates'
-import { logKind, logResult } from '@/admin/lib/workflowLog'
+import { logKind, logMatches, logResult } from '@/admin/lib/workflowLog'
 
 type Entry = {
   id: string
@@ -40,7 +40,7 @@ const { t, te } = useI18n()
 const FILTERS = ['sent', 'draft', 'skipped', 'stopped'] as const
 const filter = ref('')
 const filters = computed(() => [{ value: '', label: t('workflowLog.all') }, ...FILTERS.map((value) => ({ value, label: t(`workflowLog.result.${value}`) }))])
-const shown = computed(() => props.entries.filter((entry) => !filter.value || entry.result === filter.value))
+const shown = computed(() => props.entries.filter((entry) => logMatches(filter.value, entry.result, entry.kind)))
 
 const kind = (entry: Entry) => logKind(t, te, entry.kind)
 const tag = (entry: Entry) => (entry.channel && te(`drafts.channel.${entry.channel}`) ? t(`drafts.channel.${entry.channel}`) : kind(entry))
