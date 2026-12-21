@@ -943,7 +943,6 @@
     },
     "resultKind": {
       "task": "Angelegt",
-      "manual_send": "Angelegt",
       "note": "Notiert",
       "set_status": "Status gesetzt",
       "release_questionnaire": "Freigegeben"

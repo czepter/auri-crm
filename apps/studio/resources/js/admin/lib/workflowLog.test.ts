@@ -20,6 +20,7 @@ describe('logResult', () => {
     expect(logResult(t, 'sent', 'task')).toBe('workflowLog.resultKind.task')
     expect(logResult(t, 'sent', 'message')).toBe('workflowLog.result.sent')
     expect(logResult(t, 'sent', 'notify_team')).toBe('workflowLog.result.sent')
+    expect(logResult(t, 'sent', 'manual_send')).toBe('workflowLog.result.sent')
     expect(logResult(t, 'skipped', 'task')).toBe('workflowLog.result.skipped')
   })
 })

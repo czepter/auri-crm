@@ -1,7 +1,7 @@
 type Translate = (key: string) => string
 type Exists = (key: string) => boolean
 
-const ACTION_RESULTS = ['task', 'manual_send', 'note', 'set_status', 'release_questionnaire']
+const ACTION_RESULTS = ['task', 'note', 'set_status', 'release_questionnaire']
 
 export function logKind(t: Translate, te: Exists, kind: string | null): string | null {
   if (!kind) return null
