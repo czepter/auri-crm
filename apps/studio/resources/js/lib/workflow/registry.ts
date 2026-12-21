@@ -43,6 +43,7 @@ export const TRIGGER_EVENTS = [
   'inquiry_received',
   'quote_sent',
   'quote_accepted',
+  'case_booked',
   'installment_created',
   'payment_received',
   'questionnaire_submitted',

@@ -9,7 +9,9 @@ use App\Crm\Events\CaseBooked;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Shoot;
 use App\Crm\Support\CrmVocabulary;
+use App\Enums\WorkflowEventType;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Support\AuditLogger;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -86,6 +88,8 @@ class BookCase
                 projectId: $project->id,
                 occurredAt: $at,
             );
+
+            WorkflowEvent::record(WorkflowEventType::CaseBooked, $project->id, ['via' => $via->value]);
 
             return true;
         });

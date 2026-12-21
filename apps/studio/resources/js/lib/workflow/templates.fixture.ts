@@ -85,7 +85,7 @@ export const TEMPLATES: Record<string, ReturnType<typeof flow>> = {
     ], [end()]),
   ),
   '3 Buchung': flow(
-    on('quote_accepted'),
+    on('case_booked'),
     mail('Danke für deine Buchung', 'Hallo {Vorname}, dein Zahlungsplan steht im Portal: {Portal-Link}\n\n{Signatur}'),
     task('Projekt als gebucht markieren'),
     task('Vertrag prüfen', 2),

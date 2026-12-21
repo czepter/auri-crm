@@ -8,6 +8,7 @@ enum WorkflowEventType: string
     case InquiryReceived = 'inquiry_received';
     case QuoteSent = 'quote_sent';
     case QuoteAccepted = 'quote_accepted';
+    case CaseBooked = 'case_booked';
     case InstallmentCreated = 'installment_created';
     case PaymentReceived = 'payment_received';
     case QuestionnaireSubmitted = 'questionnaire_submitted';
