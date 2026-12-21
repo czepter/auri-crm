@@ -55,6 +55,20 @@ function simulateTemplate(string $key, ClientCase $case, string $start, array $e
     return [$simulation->status, array_map(fn (WorkflowSimulationStep $step) => [$step->nodeId, $step->at->utc()->format('m-d H:i'), $step->result?->value], $simulation->steps)];
 }
 
+function zahlungenWithMailBody(Closure $body): WorkflowDefinition
+{
+    $templates = app(WorkflowTemplates::class);
+    $template = $templates->find('zahlungen');
+    $graph = $templates->graph($template);
+    $mail = collect($graph['nodes'])->search(fn ($node) => data_get($node, 'params.channel') === 'mail');
+    $graph['nodes'][$mail]['params']['body'] = $body($graph['nodes'][$mail]['params']['body']);
+    $workflow = WorkflowDefinition::create(['key' => 'zahlungen', 'name' => $template['name'], 'mode' => WorkflowMode::Off, 'source_template_key' => 'zahlungen', 'source_template_version' => 0]);
+    $workflow->versions()->create(['version' => 1, 'status' => WorkflowVersionStatus::Published, 'graph' => $graph, 'source_template_version' => 0, 'validated_at' => now(), 'published_at' => now()]);
+    app(SeedWorkflowTemplates::class)();
+
+    return $workflow;
+}
+
 it('seeds every standard workflow switched off and published, once', function () {
     expect(app(SeedWorkflowTemplates::class)())->toBe(18)
         ->and(app(SeedWorkflowTemplates::class)())->toBe(0);
@@ -122,10 +136,7 @@ it('seeds the workflows when onboarding completes', function () {
 });
 
 it('offers a newer standard and resets the draft to it', function () {
-    app(SeedWorkflowTemplates::class)();
-    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
-    $workflow->update(['source_template_version' => 0]);
-    $workflow->published->update(['source_template_version' => 0]);
+    $workflow = zahlungenWithMailBody(fn (string $body) => $body.' Alt.');
     $owner = staffMember(StaffRole::Admin);
     $updated = fn () => $this->actingAs($owner, 'staff')->get('/workflows')
         ->assertInertia(fn (AssertableInertia $page) => $page->where('workflows', fn ($workflows) => collect($workflows)->firstWhere('id', $workflow->public_id)['update'] !== null));
@@ -164,6 +175,15 @@ it('offers a newer standard and resets the draft to it', function () {
         ->and($offered())->toBe(0);
 });
 
+it('offers an update only when the copy differs by more than a typed greeting', function (Closure $body, bool $offered) {
+    $workflow = zahlungenWithMailBody($body);
+
+    expect(app(WorkflowTemplates::class)->update($workflow) !== null)->toBe($offered);
+})->with([
+    'greeting' => [fn (string $body) => "Hallo {Vorname},\n\n".$body, false],
+    'greeting and text' => [fn (string $body) => "Hallo {Vorname},\n\n".$body.' Neu.', true],
+]);
+
 it('repairs a definition bumped past its live version, once', function () {
     app(SeedWorkflowTemplates::class)();
     $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
@@ -200,9 +220,7 @@ it('keeps the version that was live before applying the standard', function () {
 });
 
 it('restores an archived version as a new live one and offers the standard again', function () {
-    app(SeedWorkflowTemplates::class)();
-    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
-    $workflow->update(['source_template_version' => 0]);
+    $workflow = zahlungenWithMailBody(fn (string $body) => $body.' Alt.');
     $old = $workflow->published;
     $owner = staffMember(StaffRole::Admin);
 
@@ -247,10 +265,8 @@ it('keeps the whole history after applying the standard and restoring', function
 });
 
 it('offers the standard again after restoring a version from before the template column', function () {
-    app(SeedWorkflowTemplates::class)();
-    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
+    $workflow = zahlungenWithMailBody(fn (string $body) => $body.' Alt.');
     $owner = staffMember(StaffRole::Admin);
-    $workflow->update(['source_template_version' => 0]);
     $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
     DB::table('workflow_versions')->where('workflow_definition_id', $workflow->id)->where('version', 1)->update(['source_template_version' => null]);
     expect($workflow->refresh()->source_template_version)->toBeGreaterThan(0);

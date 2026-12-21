@@ -38,7 +38,7 @@ class MessageAction implements WorkflowAction
         $addressee = $this->addressee($case, $recipients);
 
         [, $missingSubject] = $this->placeholders->fill($params['subject'] ?? '', $case, $addressee);
-        [, $missingBody] = $this->placeholders->fill($this->withoutTypedGreeting($params['body']), $case, $addressee);
+        [, $missingBody] = $this->placeholders->fill(self::withoutTypedGreeting($params['body']), $case, $addressee);
 
         return array_values(array_unique([
             ...(trim($params['subject'] ?? '') === '' ? ['subject'] : []),
@@ -93,7 +93,7 @@ class MessageAction implements WorkflowAction
         $addressee = $this->addressee($case, $recipients);
 
         [$subject, $missingSubject] = $this->placeholders->fill($params['subject'] ?? '', $case, $addressee);
-        [$body, $missingBody] = $this->placeholders->fill($this->withoutTypedGreeting($params['body']), $case, $addressee);
+        [$body, $missingBody] = $this->placeholders->fill(self::withoutTypedGreeting($params['body']), $case, $addressee);
 
         return [
             'subject' => $subject,
@@ -103,7 +103,7 @@ class MessageAction implements WorkflowAction
         ];
     }
 
-    private function withoutTypedGreeting(string $body): string
+    public static function withoutTypedGreeting(string $body): string
     {
         foreach (self::TYPED_GREETINGS as $greeting) {
             if (str_starts_with($body, $greeting)) {
