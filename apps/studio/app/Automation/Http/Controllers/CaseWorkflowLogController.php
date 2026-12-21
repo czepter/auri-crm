@@ -8,12 +8,14 @@ use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowRunLog;
+use App\Automation\Support\WorkflowPlaceholders;
 use App\Crm\Actions\DeriveCasePosition;
 use App\Crm\Models\ClientCase;
 use App\Crm\Screens\CaseHeaderData;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Support\LiveUpdate;
+use Closure;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -21,9 +23,14 @@ use Inertia\Response;
 /** AURIC-143: the Verlauf tab of a case, every workflow step with its time, channel and result. */
 class CaseWorkflowLogController extends Controller
 {
-    public function __invoke(ClientCase $case, DeriveCasePosition $position): Response
+    /** @var Closure(string): string */
+    private Closure $fill;
+
+    public function __invoke(ClientCase $case, DeriveCasePosition $position, WorkflowPlaceholders $placeholders): Response
     {
         $this->authorize('view', $case);
+        $contact = $case->primaryContact();
+        $this->fill = fn (string $text) => $placeholders->fill($text, $case, $contact)[0];
 
         $logs = WorkflowRunLog::query()
             ->whereIn('workflow_run_id', WorkflowRun::query()->where('case_id', $case->id)->select('id'))
@@ -146,6 +153,6 @@ class CaseWorkflowLogController extends Controller
             default => null,
         };
 
-        return $text === null ? null : (Str::of($text)->before("\n")->trim()->limit(60)->toString() ?: null);
+        return $text === null ? null : (Str::of(($this->fill)($text))->before("\n")->trim()->limit(60)->toString() ?: null);
     }
 }

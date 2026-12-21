@@ -96,7 +96,9 @@ it('keeps the log from staff who cannot see the case', function () {
         ->assertForbidden();
 });
 
-it('names the workflow step each entry and planned item comes from', function () {
+it('names the workflow step each entry and planned item comes from, placeholders filled', function () {
+    $this->case->update(['name' => 'Hochzeit Meier']);
+    $this->case->primaryContact()->update(['name' => 'Anna Meier']);
     $definition = WorkflowDefinition::create(['key' => 'vorbereitung', 'name' => 'Vorbereitung', 'mode' => WorkflowMode::Draft]);
     $version = $definition->versions()->create([
         'version' => 1,
@@ -104,7 +106,7 @@ it('names the workflow step each entry and planned item comes from', function ()
         'graph' => ['schema_version' => 1, 'nodes' => [
             ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'inquiry_received', 'filters' => []], 'next' => 'w'],
             ['id' => 'w', 'type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => 4, 'unit' => 'days'], 'next' => 'a'],
-            ['id' => 'a', 'type' => 'action', 'params' => ['kind' => 'task', 'title' => 'Packliste prüfen', 'due_in_days' => 0], 'next' => 'm'],
+            ['id' => 'a', 'type' => 'action', 'params' => ['kind' => 'task', 'title' => 'Packliste {Projekt}', 'due_in_days' => 0], 'next' => 'm'],
             ['id' => 'm', 'type' => 'action', 'params' => ['kind' => 'message', 'channel' => 'mail', 'subject' => 'Hallo {Vorname}', 'body' => 'Danke.', 'stop_on_reply' => false], 'next' => 'end'],
             ['id' => 'end', 'type' => 'end', 'params' => []],
         ]],
@@ -129,10 +131,10 @@ it('names the workflow step each entry and planned item comes from', function ()
     $this->actingAs($this->owner, 'staff')
         ->get("/auftraege/{$this->case->public_id}/automationen")
         ->assertInertia(fn ($page) => $page
-            ->where('entries', fn ($entries) => collect($entries)->where('step', 'Packliste prüfen')->where('takenOver', false)->count() === 1
-                && collect($entries)->where('step', 'Hallo {Vorname}')->count() === 1
+            ->where('entries', fn ($entries) => collect($entries)->where('step', 'Packliste Hochzeit Meier')->where('takenOver', false)->count() === 1
+                && collect($entries)->where('step', 'Hallo Anna')->count() === 1
                 && collect($entries)->where('takenOver', true)->count() === 1
                 && collect($entries)->where('source', 'rule')->where('step', 'Bis bald')->count() === 1)
-            ->where('planned.0.step', 'Packliste prüfen')
+            ->where('planned.0.step', 'Packliste Hochzeit Meier')
             ->where('planned.0.takenOver', true));
 });
