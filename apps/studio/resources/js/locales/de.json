@@ -1420,8 +1420,6 @@
     "lastRun": {
       "never": "noch nie gelaufen",
       "justNow": "gerade eben",
-      "ok": "ok",
-      "failed": "Fehler",
       "view": "Lauf ansehen"
     },
     "deleteTitle": "{name} löschen?",

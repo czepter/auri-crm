@@ -99,6 +99,7 @@ class AutomationRuleController extends Controller
                     'lastRun' => ($run = $lastRuns->get($workflow->id)) === null ? null : [
                         'at' => $run->updated_at->setTimezone($zone)->toIso8601String(),
                         'failed' => $run->status === WorkflowRunStatus::Failed,
+                        'status' => $run->status->value,
                         'case' => $run->case?->public_id,
                     ],
                 ])
