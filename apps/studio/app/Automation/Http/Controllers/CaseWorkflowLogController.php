@@ -57,8 +57,10 @@ class CaseWorkflowLogController extends Controller
                 'step' => $this->label($this->node($log->run, $log->node_id), $subjects->get($log->effect_key)),
                 'takenOver' => $this->takenOver($log->run),
                 'kind' => ((array) ($this->node($log->run, $log->node_id)['params'] ?? []))['kind'] ?? null,
+                'wait' => $this->wait($log->run, $this->node($log->run, $log->node_id)),
                 'channel' => $log->channel,
                 'reason' => $log->reason_text,
+                'reasonCode' => $log->reason_code,
                 'version' => $log->version,
                 'draftId' => $log->effect_key === null ? null : $openDrafts->get($log->effect_key),
             ])->concat($this->ruleEntries($case))->sortByDesc('at')->values()->all()),
@@ -105,8 +107,10 @@ class CaseWorkflowLogController extends Controller
                 'step' => $run->subject,
                 'takenOver' => false,
                 'kind' => 'message',
+                'wait' => null,
                 'channel' => 'mail',
                 'reason' => $run->error,
+                'reasonCode' => null,
                 'version' => null,
                 'draftId' => $run->status === AutomationRunStatus::AwaitingApproval ? $run->public_id : null,
             ])
@@ -117,6 +121,28 @@ class CaseWorkflowLogController extends Controller
     private function node(WorkflowRun $run, string $nodeId): ?array
     {
         return collect($run->version->graph['nodes'])->firstWhere('id', $nodeId);
+    }
+
+    /**
+     * The params of a wait node, a recurring date resolved to the date the yearly trigger counts from.
+     *
+     * @param  array<string, mixed>|null  $node
+     * @return array<string, mixed>|null
+     */
+    private function wait(WorkflowRun $run, ?array $node): ?array
+    {
+        if (($node['type'] ?? null) !== 'wait') {
+            return null;
+        }
+
+        $params = $node['params'];
+        $trigger = collect($run->version->graph['nodes'])->firstWhere('type', 'trigger');
+
+        if (($params['anchor'] ?? null) === 'recurring_date' && ($trigger['params']['kind'] ?? null) === 'yearly') {
+            $params['anchor'] = $trigger['params']['anchor'];
+        }
+
+        return $params;
     }
 
     private function takenOver(WorkflowRun $run): bool

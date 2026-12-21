@@ -168,3 +168,33 @@ it('plans the next step that is switched on and shows its title in full', functi
         ->get("/auftraege/{$this->case->public_id}/automationen")
         ->assertInertia(fn ($page) => $page->where('planned.0.step', $title));
 });
+
+it('hands the wait params of a stopped wait step to the log, a recurring date resolved to the yearly date', function () {
+    $definition = WorkflowDefinition::create(['key' => 'jahrestag', 'name' => 'Hochzeitstag', 'mode' => WorkflowMode::Draft]);
+    $version = $definition->versions()->create([
+        'version' => 1,
+        'status' => WorkflowVersionStatus::Published,
+        'graph' => ['schema_version' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'yearly', 'anchor' => 'wedding_date', 'filters' => []], 'next' => 'w'],
+            ['id' => 'w', 'type' => 'wait', 'params' => ['kind' => 'relative_date', 'amount' => 7, 'unit' => 'days', 'direction' => 'before', 'anchor' => 'recurring_date'], 'next' => 'end'],
+            ['id' => 'end', 'type' => 'end', 'params' => []],
+        ]],
+        'published_at' => now(),
+    ]);
+    $run = WorkflowRun::create([
+        'workflow_definition_id' => $definition->id,
+        'workflow_version_id' => $version->id,
+        'case_id' => $this->case->id,
+        'status' => WorkflowRunStatus::Stopped,
+        'current_node_id' => 'w',
+        'dedupe_key' => 'yearly:1',
+    ]);
+    $run->log('w', WorkflowStepResult::Stopped, WorkflowReason::AnchorMissing);
+
+    $this->actingAs($this->owner, 'staff')
+        ->get("/auftraege/{$this->case->public_id}/automationen")
+        ->assertInertia(fn ($page) => $page
+            ->where('entries.0.reasonCode', 'anchor_missing')
+            ->where('entries.0.wait.anchor', 'wedding_date')
+            ->where('entries.0.wait.amount', 7));
+});
