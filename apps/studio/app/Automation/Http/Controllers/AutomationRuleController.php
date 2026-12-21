@@ -38,6 +38,7 @@ use App\Notifications\Support\MailPreview;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Support\InvoiceMergeData;
 use App\Portal\Support\ClientAudience;
+use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -207,6 +208,8 @@ class AutomationRuleController extends Controller
             'trigger_type' => AutomationTriggerType::DateOffset,
         ]);
 
+        AuditLogger::record('automation_rule.created', auth('staff')->user(), ['name' => $rule->name], $rule->key);
+
         return redirect("/workflows/regeln/{$rule->public_id}");
     }
 
@@ -228,6 +231,8 @@ class AutomationRuleController extends Controller
         if ($confirmed) {
             $automationRule->forceFill(['previewed_at' => now(), 'previewed_by_id' => auth('staff')->id()])->save();
         }
+
+        AuditLogger::record('automation_rule.updated', auth('staff')->user(), ['name' => $automationRule->name], $automationRule->key);
 
         return back();
     }
@@ -299,6 +304,8 @@ class AutomationRuleController extends Controller
         $this->authorizeRules();
 
         $automationRule->delete();
+
+        AuditLogger::record('automation_rule.deleted', auth('staff')->user(), ['name' => $automationRule->name], $automationRule->key);
 
         return redirect('/workflows');
     }

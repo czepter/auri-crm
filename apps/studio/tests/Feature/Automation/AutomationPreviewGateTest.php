@@ -10,6 +10,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
+use App\Models\AuditLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -140,4 +141,18 @@ it('marks the rules already running as previewed on migration', function () {
     expect($running->fresh()->is_active)->toBeTrue()
         ->and($running->fresh()->previewed_at)->not->toBeNull()
         ->and($paused->fresh()->previewed_at)->toBeNull();
+});
+
+it('audits creating, changing and deleting a rule with its key', function () {
+    $owner = staffMember(StaffRole::Admin);
+    $this->actingAs($owner, 'staff')->post('/workflows/regeln')->assertRedirect();
+    $rule = AutomationRule::query()->latest('id')->firstOrFail();
+
+    $this->actingAs($owner, 'staff')
+        ->patch("/workflows/regeln/{$rule->public_id}", rulePayload($rule, ['name' => 'Umbenannt', 'is_active' => false]))
+        ->assertSessionHasNoErrors();
+    $this->actingAs($owner, 'staff')->delete("/workflows/regeln/{$rule->public_id}")->assertRedirect();
+
+    expect(AuditLog::where('subject', $rule->key)->where('actor_id', $owner->id)->orderBy('id')->pluck('event')->all())
+        ->toBe(['automation_rule.created', 'automation_rule.updated', 'automation_rule.deleted']);
 });
