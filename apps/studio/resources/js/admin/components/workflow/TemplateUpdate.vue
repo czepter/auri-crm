@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
+import { ChevronRight } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { changedLines, graphChanges, withoutTypedGreeting } from '@/lib/workflow/diff'
 import { walk } from '@/lib/workflow/edit'
@@ -101,8 +102,8 @@ const apply = () =>
                   <span class="min-w-0 break-words"><span class="font-semibold">{{ row.title }}</span><template v-if="row.text"> · <span :class="row.subjectChanged ? HIGHLIGHT[column.key] : ''"><template v-if="row.subjectChanged"><span aria-hidden="true">{{ SIGN[column.key].symbol }} </span><span class="sr-only">{{ $t(`automations.marks.${SIGN[column.key].mark}`) }} </span></template><PlaceholderText :text="row.text" /></span></template></span>
                   <Chip v-if="row.mark" :tone="TONE[row.mark]">{{ $t(`automations.marks.${row.mark}`) }}</Chip>
                 </div>
-                <details v-if="row.body.length" :open="!!row.mark">
-                  <summary class="cursor-pointer max-sm:flex max-sm:min-h-11 max-sm:items-center">{{ $t('automations.mailText') }}</summary>
+                <details v-if="row.body.length" class="group" :open="!!row.mark">
+                  <summary class="flex cursor-pointer list-none items-center gap-1 max-sm:min-h-11 [&::-webkit-details-marker]:hidden"><ChevronRight class="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />{{ $t('automations.mailText') }}</summary>
                   <div class="mt-2 whitespace-pre-wrap break-words"><template v-for="(l, i) in row.body" :key="i"><span :class="l.changed ? HIGHLIGHT[column.key] : ''"><template v-if="l.changed"><span aria-hidden="true">{{ SIGN[column.key].symbol }} </span><span class="sr-only">{{ $t(`automations.marks.${SIGN[column.key].mark}`) }} </span></template><PlaceholderText :text="l.line" /></span>{{ i < row.body.length - 1 ? '\n' : '' }}</template></div>
                 </details>
               </li>
