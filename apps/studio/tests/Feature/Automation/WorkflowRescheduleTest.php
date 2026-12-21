@@ -62,7 +62,7 @@ function rescheduleRun(ClientCase $case, array $wait): WorkflowRun
         'status' => WorkflowVersionStatus::Published,
         'published_at' => now(),
         'graph' => ['schema_version' => 1, 'nodes' => [
-            ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'inquiry_received', 'filters' => []], 'next' => 'a1'],
+            ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'case_booked', 'filters' => []], 'next' => 'a1'],
             $mail('a1', 'w'),
             ['id' => 'w', 'type' => 'wait', 'params' => $wait, 'next' => 'a2'],
             $mail('a2', 'end'),

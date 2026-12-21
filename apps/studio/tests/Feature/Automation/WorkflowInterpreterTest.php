@@ -17,6 +17,7 @@ use App\Automation\Support\RetryableStepFailure;
 use App\Automation\Support\WorkflowAction;
 use App\Automation\Support\WorkflowActions;
 use App\Automation\Support\WorkflowStep;
+use App\Crm\Enums\BookedVia;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Models\ClientCase;
@@ -337,6 +338,17 @@ it('stops on a closed case and on a stop from outside', function () {
         ->and(WorkflowRunLog::query()->where('workflow_run_id', $waiting->id)->sole())
         ->result->toBe(WorkflowStepResult::Stopped)
         ->reason_text->toBe('Kunde hat geantwortet')
+        ->and(RecordingWorkflowAction::$steps)->toBe([]);
+});
+
+it('stops a lead-phase run that wakes on a case booked before, and sends nothing', function () {
+    $run = advance(interpreterRun(['a' => ['type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => 2, 'unit' => 'days'], 'next' => 'b'], 'b' => mailNode()], WorkflowMode::Automatic));
+    $run->case->forceFill(['booked_at' => now(), 'booked_via' => BookedVia::Manual])->save();
+
+    app(WakeWorkflowRun::class)($run->refresh());
+
+    expect($run->refresh())->status->toBe(WorkflowRunStatus::Stopped)
+        ->and($run->logs()->sole()->reason_code)->toBe(WorkflowReason::CaseBooked->value)
         ->and(RecordingWorkflowAction::$steps)->toBe([]);
 });
 

@@ -35,6 +35,7 @@ enum WorkflowReason: string implements HasLabel
     case Rollback = 'rollback';
     case LegacySent = 'legacy_sent';
     case StepOff = 'step_off';
+    case CaseBooked = 'case_booked';
 
     public static function forReply(WorkflowEventType $reply): self
     {
@@ -71,6 +72,7 @@ enum WorkflowReason: string implements HasLabel
             self::Rollback => 'Umstellung zurückgenommen',
             self::LegacySent => 'Schon vom alten System erzeugt',
             self::StepOff => 'Schritt ausgeschaltet',
+            self::CaseBooked => 'Projekt gebucht',
         };
     }
 }

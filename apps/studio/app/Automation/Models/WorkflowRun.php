@@ -17,6 +17,9 @@ class WorkflowRun extends Model
     use BelongsToTenant;
     use HasPublicId;
 
+    /** Triggers of the lead phase, which booking ends. */
+    public const LEAD_EVENTS = ['inquiry_received', 'quote_sent'];
+
     protected $fillable = [
         'workflow_definition_id',
         'workflow_version_id',
@@ -63,6 +66,13 @@ class WorkflowRun extends Model
     public function logs(): HasMany
     {
         return $this->hasMany(WorkflowRunLog::class);
+    }
+
+    public function isLeadPhase(): bool
+    {
+        $trigger = collect($this->version->graph['nodes'])->firstWhere('type', 'trigger');
+
+        return in_array($trigger['params']['event'] ?? null, self::LEAD_EVENTS, true);
     }
 
     /** The idempotency reference of an action node: the same on every retry, unique per studio. */

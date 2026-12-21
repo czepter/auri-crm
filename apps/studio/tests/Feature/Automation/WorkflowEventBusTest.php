@@ -9,6 +9,7 @@ use App\Automation\Jobs\DispatchWorkflowEvents;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowRun;
 use App\Crm\Actions\AdvanceLeadStage;
+use App\Crm\Actions\BookCase;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
@@ -136,6 +137,25 @@ it('stops every open run with its reason when the case closes, and drops them wi
     $other->delete();
 
     expect($definition->runs()->whereIn('status', [WorkflowRunStatus::Running, WorkflowRunStatus::Waiting])->count())->toBe(0);
+});
+
+it('stops the lead-phase runs of a booked case and starts the booking workflow', function () {
+    $lead = eventWorkflow();
+    $offer = eventWorkflow('quote_sent');
+    $other = eventWorkflow('payment_received');
+    $booking = eventWorkflow('case_booked');
+    $case = ClientCase::factory()->create();
+    WorkflowEvent::record(WorkflowEventType::InquiryReceived, $case->id);
+    WorkflowEvent::record(WorkflowEventType::QuoteSent, $case->id);
+    WorkflowEvent::record(WorkflowEventType::PaymentReceived, $case->id);
+
+    app(BookCase::class)($case);
+
+    expect($lead->runs()->sole())->status->toBe(WorkflowRunStatus::Stopped)
+        ->and($lead->runs()->sole()->logs()->sole()->reason_code)->toBe(WorkflowReason::CaseBooked->value)
+        ->and($offer->runs()->sole())->status->toBe(WorkflowRunStatus::Stopped)
+        ->and($other->runs()->sole())->status->toBe(WorkflowRunStatus::Waiting)
+        ->and($booking->runs()->sole())->status->toBe(WorkflowRunStatus::Waiting);
 });
 
 it('records a moved shoot date for the runs anchored on it', function () {

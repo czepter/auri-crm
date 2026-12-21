@@ -153,6 +153,12 @@ class AdvanceWorkflowRun
                 return;
             }
 
+            if ($case->isBooked() && $run->isLeadPhase()) {
+                $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::CaseBooked);
+
+                return;
+            }
+
             $next = match ($node['type']) {
                 'trigger' => $node['next'],
                 'action' => $this->action($run, $owner, $node, $case),
