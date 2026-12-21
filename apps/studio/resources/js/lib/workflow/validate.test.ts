@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { workflowGraphJsonSchema } from './graph'
 import { ACTIONS } from './registry'
 import { TEMPLATES } from './templates.fixture'
-import { ERROR_CODES, validate, type ErrorCode, type StudioContext } from './validate'
+import { ERROR_CODES, hasEmptyNumber, validate, type ErrorCode, type StudioContext } from './validate'
 
 const studio: StudioContext = { channels: ['mail', 'telegram'], projectTypes: ['Hochzeit', 'Paar', 'Familie'] }
 
@@ -135,4 +135,22 @@ it('asks for a number when a wait amount is invalid', () => {
 
   delete (graph.nodes[1].params as { amount?: number }).amount
   expect(validate(graph, { channels: ['mail'], projectTypes: [] }).map((e) => e.message)).toEqual(['Bitte eine Anzahl eingeben.'])
+})
+
+it('keeps an emptied wait amount empty, reports it and blocks saving', () => {
+  const graph = {
+    schema_version: 1,
+    nodes: [
+      { id: 'start', type: 'trigger', params: { kind: 'event', event: 'inquiry_received', filters: [] }, next: 'warten' },
+      { id: 'warten', type: 'wait', params: { kind: 'duration', amount: null, unit: 'days' }, next: 'ende' },
+      { id: 'ende', type: 'end', params: {} },
+    ],
+  }
+  const errors = validate(graph, { channels: ['mail'], projectTypes: [] })
+
+  expect(errors.map((e) => e.message)).toEqual(['Bitte eine Anzahl eingeben.'])
+  expect(hasEmptyNumber(graph, errors)).toBe(true)
+
+  graph.nodes[1].params.amount = 2 as never
+  expect(hasEmptyNumber(graph, validate(graph, { channels: ['mail'], projectTypes: [] }))).toBe(false)
 })

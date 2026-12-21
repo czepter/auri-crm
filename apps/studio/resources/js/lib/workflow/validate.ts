@@ -69,7 +69,7 @@ function fromIssue(issue: core.$ZodIssue, input: unknown): ValidationError {
   if (issue.code === 'invalid_union' && issue.discriminator === 'kind' && rawNode?.type === 'action') {
     return { nodeId, code: 'action_unknown', field, message: 'Unbekannte Aktion.' }
   }
-  const empty = issue.input === undefined || (issue.code === 'too_small' && issue.origin === 'string')
+  const empty = issue.input === undefined || issue.input === null || (issue.code === 'too_small' && issue.origin === 'string')
   if (empty && field) {
     return required(nodeId, field)
   }
@@ -218,4 +218,10 @@ function actionErrors(
     }
   }
   return errors
+}
+
+/** A number field left empty: a draft is not saved with it, so it never turns into 0 on the way. */
+export function hasEmptyNumber(input: unknown, errors: readonly ValidationError[]): boolean {
+  const nodes = (input as { nodes?: { id: string; params?: Record<string, unknown> }[] }).nodes ?? []
+  return errors.some((e) => e.nodeId !== null && e.field?.startsWith('params.') && nodes.find((n) => n.id === e.nodeId)?.params?.[e.field.slice(7)] === null)
 }

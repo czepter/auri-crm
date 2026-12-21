@@ -59,7 +59,7 @@ function toggle(index: number, rule: Extract<Condition, { condition: 'project_ty
         :label="$t('workflowEditor.conditionForm.days')"
         :min="1"
         :max="365"
-        @update:model-value="(days) => change(index, { ...rule, days })"
+        @update:model-value="(days) => change(index, { ...rule, days } as typeof rule)"
       />
       <fieldset v-if="rule.condition === 'project_type'" class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
         <legend class="mb-2 text-small font-semibold">{{ $t('workflowEditor.conditionForm.projectTypes') }}</legend>
