@@ -2,9 +2,9 @@
 
 namespace App\Settings\Http\Controllers;
 
+use App\Automation\Models\WorkflowDefinition;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
-use App\Automation\Models\WorkflowDefinition;
 use App\Documents\Models\DocumentTemplate;
 use App\Enums\StaffRole;
 use App\Http\Controllers\Controller;
