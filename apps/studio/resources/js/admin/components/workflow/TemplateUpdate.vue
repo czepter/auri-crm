@@ -3,9 +3,9 @@ import { computed, ref } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
-import { graphChanges } from '@/lib/workflow/diff'
+import { changedLines, graphChanges } from '@/lib/workflow/diff'
 import { walk } from '@/lib/workflow/edit'
-import type { WorkflowGraph } from '@/lib/workflow/graph'
+import type { WorkflowGraph, WorkflowNode } from '@/lib/workflow/graph'
 import { blockTitle, summary } from '@/lib/workflow/summary'
 import { Button } from '@/ui/button'
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/dialog'
@@ -20,20 +20,35 @@ const { t } = useI18n()
 const applying = ref(false)
 
 const TONE: Record<string, ChipTone> = { added: 'success', changed: 'warn', removed: 'danger' }
+const HIGHLIGHT: Record<string, string> = { live: 'bg-late-bg', standard: 'bg-ok-bg' }
+
+const messageOf = (node: WorkflowNode | undefined) =>
+  node?.type === 'action' && node.params.kind === 'message' ? { subject: node.params.channel === 'mail' ? (node.params.subject ?? '') : '', body: node.params.body } : undefined
 
 const columns = computed(() => {
   const current = props.update.current ?? ({ schema_version: 1, nodes: [] } as unknown as WorkflowGraph)
   const changes = graphChanges(current, props.update.standard)
-  const column = (key: string, graph: WorkflowGraph, marks: string[]) => ({
+  const column = (key: string, graph: WorkflowGraph, other: WorkflowGraph, marks: string[]) => ({
     key,
     rows: walk(graph).map((node) => {
       const mark = changes.find((c) => c.node.id === node.id && marks.includes(c.change))?.change
+      const message = messageOf(node)
+      const counterpart = messageOf(other.nodes.find((n) => n.id === node.id))
+      const lines = message?.body.split('\n') ?? []
+      const marked = counterpart ? changedLines(message!.body, counterpart.body) : []
 
-      return { id: node.id, title: blockTitle(t, node), text: summary(t, node, graph), mark }
+      return {
+        id: node.id,
+        title: blockTitle(t, node),
+        text: summary(t, node, graph),
+        mark,
+        subjectChanged: !!message && !!counterpart && message.subject !== counterpart.subject,
+        body: message?.body ? lines.map((line, i) => ({ line, changed: marked[i] ?? false })) : [],
+      }
     }),
   })
 
-  return [column('live', current, ['changed', 'removed']), column('standard', props.update.standard, ['changed', 'added'])]
+  return [column('live', current, props.update.standard, ['changed', 'removed']), column('standard', props.update.standard, current, ['changed', 'added'])]
 })
 
 const apply = () =>
@@ -61,9 +76,15 @@ const apply = () =>
           <section v-for="column in columns" :key="column.key" class="min-w-0">
             <h3 class="m-0 mb-2 text-small font-semibold">{{ $t(`automations.columns.${column.key}`) }}</h3>
             <ol class="m-0 flex list-none flex-col gap-2 p-0">
-              <li v-for="row in column.rows" :key="row.id" class="flex min-w-0 items-start justify-between gap-2 rounded-[var(--r-sm)] border border-rule p-2 text-small">
-                <span class="min-w-0 break-words"><span class="font-semibold">{{ row.title }}</span><template v-if="row.text"> · <PlaceholderText :text="row.text" /></template></span>
-                <Chip v-if="row.mark" :tone="TONE[row.mark]">{{ $t(`automations.marks.${row.mark}`) }}</Chip>
+              <li v-for="row in column.rows" :key="row.id" class="flex min-w-0 flex-col gap-2 rounded-[var(--r-sm)] border border-rule p-2 text-small">
+                <div class="flex min-w-0 items-start justify-between gap-2">
+                  <span class="min-w-0 break-words"><span class="font-semibold">{{ row.title }}</span><template v-if="row.text"> · <span :class="row.subjectChanged ? HIGHLIGHT[column.key] : ''"><PlaceholderText :text="row.text" /></span></template></span>
+                  <Chip v-if="row.mark" :tone="TONE[row.mark]">{{ $t(`automations.marks.${row.mark}`) }}</Chip>
+                </div>
+                <details v-if="row.body.length" :open="!!row.mark">
+                  <summary class="cursor-pointer">{{ $t('automations.mailText') }}</summary>
+                  <div class="mt-2 whitespace-pre-wrap break-words"><template v-for="(l, i) in row.body" :key="i"><span :class="l.changed ? HIGHLIGHT[column.key] : ''"><PlaceholderText :text="l.line" /></span>{{ i < row.body.length - 1 ? '\n' : '' }}</template></div>
+                </details>
               </li>
             </ol>
           </section>
