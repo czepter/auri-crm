@@ -173,6 +173,7 @@ it('names the step and the direction of a workflow change without writing mail t
         'graph' => $graph(true),
         'expected_revision' => $workflow->versions()->first()->revision(),
     ])->assertSessionHasNoErrors();
+    AuditLogger::record('workflow.mode_changed', $owner, ['old' => 'paused', 'new' => 'automatic'], $workflow->public_id);
     AuditLogger::record('workflow.mode_changed', $owner, ['old' => 'off', 'new' => 'draft'], $workflow->public_id);
     AuditLogger::record('studio_settings.updated', $owner, ['key' => 'care_mail_basis', 'old' => 'opt_out', 'new' => 'opt_in']);
     AuditLogger::record('workflow.draft_saved', $owner, [], $workflow->public_id);
@@ -185,8 +186,9 @@ it('names the step and the direction of a workflow change without writing mail t
         ->and($entries[1]['detail'])->toBe(['Widerspruchshinweis'])
         ->and($entries[2]['detail'])->toBe([])
         ->and($entries[3]['detail'])->toBe(['Pflege-Mails: Grundlage: Mit Widerspruchsrecht → Nur mit Einwilligung'])
-        ->and($entries[4]['detail'])->toBe(['Aus → Entwurf'])
-        ->and($entries[5]['detail'])->toBe(['Mail an Kunden (Schritt 2): an → aus'])
+        ->and($entries[4]['detail'])->toBe(['Aus → Aktiv (Entwurf)'])
+        ->and($entries[5]['detail'])->toBe(['Pausiert → Aktiv (automatisch)'])
+        ->and($entries[6]['detail'])->toBe(['Mail an Kunden (Schritt 2): an → aus'])
         ->and(json_encode($entries))->not->toContain('Marker')
         ->and(json_encode(AuditLog::where('event', '!=', 'studio_settings.updated')->pluck('context')))->not->toContain('Marker')
         ->and(json_encode(AuditLog::latest('id')->first()->context))->not->toContain('Marker');
