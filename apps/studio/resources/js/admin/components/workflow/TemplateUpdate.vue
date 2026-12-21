@@ -102,7 +102,7 @@ const apply = () =>
                   <Chip v-if="row.mark" :tone="TONE[row.mark]">{{ $t(`automations.marks.${row.mark}`) }}</Chip>
                 </div>
                 <details v-if="row.body.length" :open="!!row.mark">
-                  <summary class="cursor-pointer">{{ $t('automations.mailText') }}</summary>
+                  <summary class="cursor-pointer max-sm:flex max-sm:min-h-11 max-sm:items-center">{{ $t('automations.mailText') }}</summary>
                   <div class="mt-2 whitespace-pre-wrap break-words"><template v-for="(l, i) in row.body" :key="i"><span :class="l.changed ? HIGHLIGHT[column.key] : ''"><template v-if="l.changed"><span aria-hidden="true">{{ SIGN[column.key].symbol }} </span><span class="sr-only">{{ $t(`automations.marks.${SIGN[column.key].mark}`) }} </span></template><PlaceholderText :text="l.line" /></span>{{ i < row.body.length - 1 ? '\n' : '' }}</template></div>
                 </details>
               </li>
@@ -111,9 +111,9 @@ const apply = () =>
         </div>
       </DialogBody>
       <DialogFooter>
-        <Button type="button" :disabled="applying" @click="apply">{{ $t('automations.apply') }}</Button>
+        <Button class="max-sm:h-11" type="button" :disabled="applying" @click="apply">{{ $t('automations.apply') }}</Button>
         <DialogClose as-child>
-          <Button variant="secondary" type="button">{{ $t('automations.notNow') }}</Button>
+          <Button class="max-sm:h-11" variant="secondary" type="button">{{ $t('automations.notNow') }}</Button>
         </DialogClose>
       </DialogFooter>
     </DialogContent>
