@@ -160,6 +160,7 @@ it('never puts an integer identifier into the document template screens', functi
 it('detects an integer id when one is present', function () {
     expect(integerIdPaths(['data' => ['id' => 7, 'name' => 'x']]))->toBe(['$.data.id']);
     expect(integerIdPaths(['data' => ['id' => 'abc', 'name' => 'x']]))->toBe([]);
+    expect(integerIdPaths(['caseId' => 1, 'case_id' => 2, 'tagIds' => 3, 'counts' => ['l5knf8w4r6lbnlluj6zzeqid' => 4]]))->toBe(['$.caseId', '$.case_id', '$.tagIds']);
 });
 
 it('never puts an integer identifier into the portal switcher', function () {

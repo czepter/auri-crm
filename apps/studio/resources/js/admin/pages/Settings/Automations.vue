@@ -29,7 +29,7 @@ const props = defineProps<{
   rules?: App.Automation.Data.AutomationRuleData[]
   notSent: { id: string; case: { id: string; name: string } | null; rule: string | null; date: string }[]
   timezone: string
-  workflows: { id: string; name: string; mode: WorkflowMode; resettable: boolean; update: TemplateUpdateData | null; lastRun: LastRun | null }[]
+  workflows: { id: string; name: string; mode: WorkflowMode; resettable: boolean; update: TemplateUpdateData | null; draftVersion: number | null; nextVersion: number; lastRun: LastRun | null }[]
   workflowsPaused: boolean
   careMails: { basis: 'opt_out' | 'opt_in'; notice: string | null; defaultNotice: string }
   canManageWorkflows: boolean
@@ -60,13 +60,13 @@ const pause = (paused: boolean) => router.patch('/workflows/pause', { paused }, 
 const careMails = useForm({ basis: props.careMails.basis, notice: props.careMails.notice ?? props.careMails.defaultNotice })
 const saveCareMails = () => careMails.patch('/workflows/pflege-mails', { preserveScroll: true })
 const duplicate = (id: string) => router.post(`/workflows/${id}/duplizieren`, {}, { preserveScroll: true })
-const resetting = ref<string | null>(null)
+const resetting = ref<{ id: string; draftVersion: number | null; nextVersion: number } | null>(null)
 const resetOpen = ref(false)
-const askReset = (id: string) => {
-  resetting.value = id
+const askReset = (workflow: { id: string; draftVersion: number | null; nextVersion: number }) => {
+  resetting.value = workflow
   resetOpen.value = true
 }
-const reset = () => router.post(`/workflows/${resetting.value}/zuruecksetzen`, {}, { preserveScroll: true })
+const reset = () => router.post(`/workflows/${resetting.value?.id}/zuruecksetzen`, {}, { preserveScroll: true })
 const deleting = ref<{ id: string; name: string } | null>(null)
 const deleteOpen = ref(false)
 const destroy = () => deleting.value && router.delete(`/workflows/${deleting.value.id}`, { preserveScroll: true })
@@ -118,6 +118,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
               <WorkflowSwitch :workflow-id="workflow.id" :name="workflow.name" :mode="workflow.mode" :auto-send="autoSend" :globally-paused="workflowsPaused" />
               <div class="flex min-w-0 flex-col items-start">
                 <Link :href="`/workflows/${workflow.id}`" class="min-h-11 max-w-full content-center truncate text-body text-foreground no-underline hover:underline">{{ workflow.name }}</Link>
+                <Chip v-if="workflow.draftVersion !== null" tone="info">{{ $t('workflowEditor.draftChip', { n: workflow.draftVersion }) }}</Chip>
                 <TemplateUpdate v-if="workflow.update" :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" />
               </div>
               <div class="flex flex-wrap items-center gap-x-2 text-small text-ink-2 max-sm:col-span-2 max-sm:col-start-2 sm:contents">
@@ -141,7 +142,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem as-child class="max-sm:min-h-11"><Link :href="`/workflows/${workflow.id}/laeufe`">{{ $t('automations.viewRuns') }}</Link></DropdownMenuItem>
                   <DropdownMenuItem class="max-sm:min-h-11" @select="duplicate(workflow.id)">{{ $t('automations.duplicate') }}</DropdownMenuItem>
-                  <DropdownMenuItem v-if="workflow.resettable" class="max-sm:min-h-11" @select="askReset(workflow.id)">{{ $t('automations.reset') }}</DropdownMenuItem>
+                  <DropdownMenuItem v-if="workflow.resettable" class="max-sm:min-h-11" @select="askReset(workflow)">{{ $t('automations.reset') }}</DropdownMenuItem>
                   <DropdownMenuItem class="max-sm:min-h-11" @select="(deleting = workflow), (deleteOpen = true)">{{ $t('common.delete') }}</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -151,7 +152,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>{{ $t('workflowEditor.resetTitle') }}</AlertDialogTitle>
-                <AlertDialogDescription>{{ $t('workflowEditor.resetBody') }}</AlertDialogDescription>
+                <AlertDialogDescription v-if="resetting">{{ resetting.draftVersion === null ? $t('workflowEditor.resetBodyNew', { n: resetting.nextVersion }) : $t('workflowEditor.resetBody', { n: resetting.draftVersion }) }}</AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="reset">{{ $t('workflowEditor.resetConfirm') }}</AlertDialogAction>
@@ -167,7 +168,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
               <DialogBody>
                 <form id="new-workflow-form" @submit.prevent="createWorkflow">
                   <Field v-slot="{ id }" :label="$t('automations.workflowName')" :error="newForm.errors.name">
-                    <Input :id="id" v-model="newForm.name" type="text" maxlength="120" required />
+                    <Input :id="id" v-model="newForm.name" class="max-sm:h-11" type="text" maxlength="120" required />
                   </Field>
                 </form>
               </DialogBody>

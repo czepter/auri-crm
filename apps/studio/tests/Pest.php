@@ -364,7 +364,8 @@ function integerIdPaths(mixed $node, string $path = '$'): array
     foreach ($node as $key => $value) {
         $childPath = $path.'.'.$key;
 
-        if (is_string($key) && (str_ends_with($key, 'id') || str_ends_with($key, 'ids')) && is_int($value)) {
+        // Only id-shaped keys: a map keyed by public ids (e.g. "…zzeqid") must not match by accident.
+        if (is_string($key) && preg_match('/(^ids?|_ids?|Ids?)$/', $key) && is_int($value)) {
             $found[] = $childPath;
         }
 
