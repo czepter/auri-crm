@@ -1,5 +1,6 @@
 export type WorkflowMode = 'off' | 'draft' | 'automatic' | 'paused'
-export type LastRun = { at: string; failed: boolean; case: string | null }
+export type RunStatus = 'running' | 'waiting' | 'done' | 'stopped' | 'failed'
+export type LastRun = { at: string; failed: boolean; status: RunStatus; case: string | null }
 
 export const isActive = (mode: WorkflowMode) => mode === 'draft' || mode === 'automatic'
 

@@ -127,8 +127,8 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
                 <span v-else class="flex flex-wrap items-center gap-x-2" :class="{ 'text-destructive': workflow.lastRun.failed }">
                   <span :title="absoluteTime(workflow.lastRun.at)">{{ agoText(workflow.lastRun.at) }}</span>
                   <span aria-hidden="true">·</span>
-                  <span v-if="workflow.lastRun.failed" class="inline-flex items-center gap-1"><TriangleAlert class="size-4" aria-hidden="true" />{{ $t('automations.lastRun.failed') }}</span>
-                  <span v-else>{{ $t('automations.lastRun.ok') }}</span>
+                  <span v-if="workflow.lastRun.failed" class="inline-flex items-center gap-1"><TriangleAlert class="size-4" aria-hidden="true" />{{ $t('automations.runStatus.failed') }}</span>
+                  <span v-else>{{ $t(`automations.runStatus.${workflow.lastRun.status}`) }}</span>
                   <Link v-if="workflow.lastRun.failed && workflow.lastRun.case" :href="`/auftraege/${workflow.lastRun.case}/automationen`" class="inline-flex min-h-11 items-center text-foreground underline underline-offset-2">{{ $t('automations.lastRun.view') }}</Link>
                 </span>
               </div>
