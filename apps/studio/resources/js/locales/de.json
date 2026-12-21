@@ -960,6 +960,8 @@
     "review": "Prüfen",
     "plannedTitle": "Als Nächstes geplant",
     "waitsForEvent": "wartet auf Ereignis",
+    "wait": "Warten {what}",
+    "anchorMissing": "{anchor} fehlt",
     "newTitle": "Noch nichts passiert",
     "nextStep": "Nächster geplanter Schritt: {workflow}, {date}",
     "offTitle": "Keine Workflows an",

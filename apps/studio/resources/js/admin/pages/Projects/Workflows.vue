@@ -10,7 +10,7 @@ import RailItem from '@/ui/page/RailItem.vue'
 import RailSection from '@/ui/page/RailSection.vue'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { studioTime } from '@/admin/lib/dates'
-import { logKind, logMatches, logResult } from '@/admin/lib/workflowLog'
+import { logKind, logMatches, logReason, logResult, waitName } from '@/admin/lib/workflowLog'
 
 type Entry = {
   id: string
@@ -21,8 +21,10 @@ type Entry = {
   step: string | null
   takenOver: boolean
   kind: string | null
+  wait: Record<string, unknown> | null
   channel: string | null
   reason: string | null
+  reasonCode: string | null
   version: number | null
   draftId: string | null
 }
@@ -42,8 +44,10 @@ const filter = ref('')
 const filters = computed(() => [{ value: '', label: t('workflowLog.all') }, ...FILTERS.map((value) => ({ value, label: t(`workflowLog.result.${value}`) }))])
 const shown = computed(() => props.entries.filter((entry) => logMatches(filter.value, entry.result, entry.kind)))
 
-const kind = (entry: Entry) => logKind(t, te, entry.kind)
+const kind = (entry: Entry) => (entry.wait ? null : logKind(t, te, entry.kind))
 const tag = (entry: Entry) => (entry.channel && te(`drafts.channel.${entry.channel}`) ? t(`drafts.channel.${entry.channel}`) : kind(entry))
+const step = (entry: Entry) => (entry.wait ? waitName(t, entry.wait) : entry.step)
+const reason = (entry: Entry) => logReason(t, entry.reason, entry.reasonCode, entry.wait)
 
 const origin = (item: { workflow: string; step: string | null; source?: string }) =>
   [item.source === 'rule' && t('workflowLog.rule'), item.workflow, item.step].filter(Boolean).join(' · ')
@@ -70,9 +74,9 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
               <li v-for="entry in shown" :key="entry.id" class="grid grid-cols-[136px_minmax(0,1fr)_auto] items-baseline gap-4 border-b border-rule py-2">
                 <span class="text-small tabular-nums text-ink-2">{{ at(entry.at) }}</span>
                 <div class="min-w-0">
-                  <b class="block font-semibold">{{ logResult(t, entry.result, entry.kind) }}: {{ origin(entry) }}</b>
+                  <b class="block font-semibold">{{ logResult(t, entry.result, entry.kind) }}: {{ origin({ ...entry, step: step(entry) }) }}</b>
                   <span class="text-small text-ink-2">
-                    {{ [kind(entry), entry.reason, entry.version && $t('workflowLog.version', { version: entry.version }), entry.takenOver && $t('workflowLog.takenOver')].filter(Boolean).join(' · ') }}
+                    {{ [tag(entry) !== kind(entry) && kind(entry), reason(entry), entry.version && $t('workflowLog.version', { version: entry.version }), entry.takenOver && $t('workflowLog.takenOver')].filter(Boolean).join(' · ') }}
                   </span>
                   <Link v-if="entry.draftId" class="ml-2 text-small text-ring no-underline hover:underline" :href="`/posteingang/entwuerfe?entwurf=${entry.draftId}`">{{ $t('workflowLog.review') }}</Link>
                 </div>

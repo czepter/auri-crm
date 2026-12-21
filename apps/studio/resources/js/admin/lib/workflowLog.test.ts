@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { logKind, logMatches, logResult } from './workflowLog'
+import { logKind, logMatches, logReason, logResult, waitName } from './workflowLog'
 
 const keys = new Set(['workflowLog.kind.task', 'workflowEditor.blocks.wait_relative_date', 'workflowEditor.blocks.release_questionnaire'])
 const t = (key: string) => key
@@ -31,5 +31,17 @@ describe('logMatches', () => {
     expect(logMatches('sent', 'sent', 'message')).toBe(true)
     expect(logMatches('', 'sent', 'task')).toBe(true)
     expect(logMatches('skipped', 'skipped', 'task')).toBe(true)
+  })
+})
+
+describe('waitName and logReason', () => {
+  const named = (key: string, values?: Record<string, unknown>) => (values ? `${key}(${Object.values(values).join('|')})` : key)
+  const wait = { kind: 'relative_date', amount: 6, unit: 'months', direction: 'before', anchor: 'shoot_date' }
+
+  it('names a wait by its span and the missing date by its anchor', () => {
+    expect(waitName(named, wait)).toBe('workflowLog.wait(workflowEditor.span.before(workflowEditor.units.months(6)|workflowEditor.anchorsDative.shoot_date))')
+    expect(logReason(named, 'Datum fehlt', 'anchor_missing', wait)).toBe('workflowLog.anchorMissing(workflowEditor.anchors.shoot_date)')
+    expect(logReason(named, 'Kein Empfänger', 'no_recipient', wait)).toBe('Kein Empfänger')
+    expect(logReason(named, 'Datum fehlt', 'anchor_missing', null)).toBe('Datum fehlt')
   })
 })

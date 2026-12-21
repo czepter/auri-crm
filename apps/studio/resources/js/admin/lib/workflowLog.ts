@@ -1,3 +1,6 @@
+import type { WorkflowNode } from '@/lib/workflow/graph'
+import { summary, type Translate as Named } from '@/lib/workflow/summary'
+
 type Translate = (key: string) => string
 type Exists = (key: string) => boolean
 
@@ -17,4 +20,13 @@ export function logResult(t: Translate, result: string, kind: string | null): st
 
 export function logMatches(filter: string, result: string, kind: string | null): boolean {
   return !filter || (result === filter && !actionDone(result, kind))
+}
+
+export function waitName(t: Named, params: Record<string, unknown>): string {
+  return t('workflowLog.wait', { what: summary(t, { id: '', type: 'wait', params } as WorkflowNode) })
+}
+
+/** The anchor-missing reason names which date is missing; every other reason reads as logged. */
+export function logReason(t: Named, reason: string | null, code: string | null, wait: Record<string, unknown> | null): string | null {
+  return code === 'anchor_missing' && typeof wait?.anchor === 'string' ? t('workflowLog.anchorMissing', { anchor: t(`workflowEditor.anchors.${wait.anchor}`) }) : reason
 }
