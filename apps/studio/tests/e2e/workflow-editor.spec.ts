@@ -210,3 +210,14 @@ test('the editor fits a 375 px phone without sideways scrolling', async ({ page 
   const close = (await page.locator('header').first().getByRole('button', { name: 'Schließen' }).boundingBox())!
   expect(close.x + close.width).toBeLessThanOrEqual(375)
 })
+
+test('a new workflow asks for its name', async ({ page }) => {
+  await signIn(page)
+
+  await page.goto('/workflows')
+  await page.getByRole('button', { name: 'Neuer Workflow' }).click()
+  await page.getByLabel('Name').fill('Testablauf')
+  await page.getByRole('button', { name: 'Anlegen' }).click()
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Testablauf' })).toBeVisible()
+})

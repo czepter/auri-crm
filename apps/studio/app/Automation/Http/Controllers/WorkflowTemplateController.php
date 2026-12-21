@@ -18,11 +18,12 @@ use Illuminate\Support\Facades\DB;
 
 class WorkflowTemplateController extends Controller
 {
-    public function store(CreateBlankWorkflow $create): RedirectResponse
+    public function store(Request $request, CreateBlankWorkflow $create): RedirectResponse
     {
         $this->authorizeOwner();
+        $input = $request->validate(['name' => ['required', 'string', 'max:120']]);
 
-        return to_route('workflows.edit', $create());
+        return to_route('workflows.edit', $create($input['name']));
     }
 
     public function duplicate(Request $request, WorkflowDefinition $workflowDefinition, DuplicateWorkflow $duplicate): RedirectResponse

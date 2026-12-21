@@ -1367,6 +1367,8 @@
     "careMailNotice": "Widerspruchshinweis",
     "careMailBasisLabel": "Grundlage",
     "newWorkflow": "Neuer Workflow",
+    "workflowName": "Name",
+    "createWorkflow": "Anlegen",
     "notSent": "Beim Umstellen nicht gesendet",
     "workflowActions": "Aktionen für {name}",
     "duplicate": "Duplizieren",

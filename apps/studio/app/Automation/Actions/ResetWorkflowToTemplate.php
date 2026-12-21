@@ -23,7 +23,6 @@ class ResetWorkflowToTemplate
         DB::transaction(function () use ($definition, $template) {
             $draft = ($this->save)($definition, $this->templates->graph($template));
             $draft->update(['source_template_version' => $template['version']]);
-            $definition->update(['source_template_version' => $template['version']]);
         });
     }
 }

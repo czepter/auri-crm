@@ -334,16 +334,20 @@ it('shows only workflows once the engine runs and answers the rule routes with 4
 it('creates a switched-off workflow of its own and opens its editor', function () {
     $owner = staffMember(StaffRole::Admin);
 
-    $response = $this->actingAs($owner, 'staff')->post('/workflows');
+    $response = $this->actingAs($owner, 'staff')->post('/workflows', ['name' => 'Nachfassen Hochzeit']);
     $definition = WorkflowDefinition::where('key', 'like', 'eigener-%')->sole();
 
     $response->assertRedirect("/workflows/{$definition->public_id}");
-    expect($definition->name)->toBe('Neuer Workflow')
+    expect($definition->name)->toBe('Nachfassen Hochzeit')
         ->and($definition->mode)->toBe(WorkflowMode::Off)
         ->and($definition->versions()->where('status', WorkflowVersionStatus::Draft)->sole()->graph['nodes'][0]['params']['event'])->toBe('inquiry_received')
         ->and(app(WorkflowGraphCheck::class)->errors($definition->versions()->sole()->graph))->toBe([]);
 
-    $this->actingAs(staffMember(StaffRole::Manager), 'staff')->post('/workflows')->assertNotFound();
+    $this->actingAs($owner, 'staff')->post('/workflows', ['name' => ' '])->assertSessionHasErrors('name');
+    $this->actingAs($owner, 'staff')->post('/workflows')->assertSessionHasErrors('name');
+    expect(WorkflowDefinition::where('key', 'like', 'eigener-%')->count())->toBe(1);
+
+    $this->actingAs(staffMember(StaffRole::Manager), 'staff')->post('/workflows', ['name' => 'Fremd'])->assertNotFound();
 });
 
 function cutoverStepRun(WorkflowMode $mode): WorkflowRun

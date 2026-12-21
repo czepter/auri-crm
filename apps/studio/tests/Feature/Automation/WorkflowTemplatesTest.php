@@ -125,6 +125,7 @@ it('offers a newer standard and resets the draft to it', function () {
     app(SeedWorkflowTemplates::class)();
     $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
     $workflow->update(['source_template_version' => 0]);
+    $workflow->published->update(['source_template_version' => 0]);
     $owner = staffMember(StaffRole::Admin);
     $updated = fn () => $this->actingAs($owner, 'staff')->get('/workflows')
         ->assertInertia(fn (AssertableInertia $page) => $page->where('workflows', fn ($workflows) => collect($workflows)->firstWhere('id', $workflow->public_id)['update'] !== null));
@@ -144,8 +145,43 @@ it('offers a newer standard and resets the draft to it', function () {
 
     expect($draft->version)->toBe(2)
         ->and($draft->graph)->toEqual($templates->graph($templates->find('zahlungen')))
-        ->and($workflow->refresh()->source_template_version)->toBe(2)
-        ->and(collect($this->actingAs($owner, 'staff')->get('/workflows')->inertiaProps('workflows'))->whereNotNull('update'))->toBeEmpty();
+        ->and($draft->source_template_version)->toBe($templates->find('zahlungen')['version'])
+        ->and($workflow->refresh()->source_template_version)->toBe(0);
+
+    $offered = fn () => collect($this->actingAs($owner, 'staff')->get('/workflows')->inertiaProps('workflows'))->whereNotNull('update')->count();
+
+    expect($offered())->toBe(1);
+
+    $this->actingAs($owner, 'staff')->delete("/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
+
+    expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->exists())->toBeFalse()
+        ->and($offered())->toBe(1);
+
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/zuruecksetzen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])->assertRedirect();
+
+    expect($workflow->refresh()->source_template_version)->toBe($templates->find('zahlungen')['version'])
+        ->and($offered())->toBe(0);
+});
+
+it('repairs a definition bumped past its live version, once', function () {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
+    $workflow->published->update(['source_template_version' => 0]);
+    $workflow->update(['source_template_version' => 5]);
+    $other = WorkflowDefinition::where('key', '!=', 'zahlungen')->first();
+    $untouched = $other->source_template_version;
+    $migration = require database_path('migrations/2026_12_21_150000_repair_workflow_source_template_version.php');
+
+    $migration->up();
+
+    expect($workflow->refresh()->source_template_version)->toBe(0)
+        ->and($other->refresh()->source_template_version)->toBe($untouched);
+
+    $migration->up();
+
+    expect($workflow->refresh()->source_template_version)->toBe(0)
+        ->and($workflow->versions()->count())->toBe(1);
 });
 
 it('keeps the version that was live before applying the standard', function () {

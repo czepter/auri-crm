@@ -11,12 +11,15 @@ import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import Empty from '@/ui/page/Empty.vue'
 import { Button } from '@/ui/button'
+import { Input } from '@/ui/input'
+import { Field } from '@/ui/field'
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Textarea } from '@/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import Chip from '@/ui/page/Chip.vue'
 import { timezoneLabel } from '@/admin/lib/timezones'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { EllipsisVertical, TriangleAlert } from 'lucide-vue-next'
 import TemplateUpdate, { type TemplateUpdateData } from '@/admin/components/workflow/TemplateUpdate.vue'
 import WorkflowSwitch from '@/admin/components/workflow/WorkflowSwitch.vue'
@@ -50,12 +53,20 @@ const modeLabel = (rule: App.Automation.Data.AutomationRuleData) => {
   return rule.recipient === 'client' ? 'automations.modes.draft' : 'automations.modes.automatic'
 }
 const create = () => router.post('/workflows/regeln')
-const createWorkflow = () => router.post('/workflows')
+const newOpen = ref(false)
+const newForm = useForm({ name: '' })
+const createWorkflow = () => newForm.post('/workflows')
 const pause = (paused: boolean) => router.patch('/workflows/pause', { paused }, { preserveScroll: true })
 const careMails = useForm({ basis: props.careMails.basis, notice: props.careMails.notice ?? props.careMails.defaultNotice })
 const saveCareMails = () => careMails.patch('/workflows/pflege-mails', { preserveScroll: true })
 const duplicate = (id: string) => router.post(`/workflows/${id}/duplizieren`, {}, { preserveScroll: true })
-const reset = (id: string) => router.post(`/workflows/${id}/zuruecksetzen`, {}, { preserveScroll: true })
+const resetting = ref<string | null>(null)
+const resetOpen = ref(false)
+const askReset = (id: string) => {
+  resetting.value = id
+  resetOpen.value = true
+}
+const reset = () => router.post(`/workflows/${resetting.value}/zuruecksetzen`, {}, { preserveScroll: true })
 const deleting = ref<{ id: string; name: string } | null>(null)
 const deleteOpen = computed({
   get: () => deleting.value !== null,
@@ -82,7 +93,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
     >
       <template #head>
         <div class="ml-auto flex items-center gap-2">
-          <Button v-if="canManageWorkflows" class="max-sm:h-11" type="button" @click="createWorkflow">
+          <Button v-if="canManageWorkflows" class="max-sm:h-11" type="button" @click="newOpen = true">
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
             {{ $t('automations.newWorkflow') }}
           </Button>
@@ -135,12 +146,42 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem as-child class="max-sm:min-h-11"><Link :href="`/workflows/${workflow.id}/laeufe`">{{ $t('automations.viewRuns') }}</Link></DropdownMenuItem>
                   <DropdownMenuItem class="max-sm:min-h-11" @select="duplicate(workflow.id)">{{ $t('automations.duplicate') }}</DropdownMenuItem>
-                  <DropdownMenuItem v-if="workflow.resettable" class="max-sm:min-h-11" @select="reset(workflow.id)">{{ $t('automations.reset') }}</DropdownMenuItem>
+                  <DropdownMenuItem v-if="workflow.resettable" class="max-sm:min-h-11" @select="askReset(workflow.id)">{{ $t('automations.reset') }}</DropdownMenuItem>
                   <DropdownMenuItem class="max-sm:min-h-11" @select="deleting = workflow">{{ $t('common.delete') }}</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </li>
           </ul>
+          <AlertDialog v-model:open="resetOpen">
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{{ $t('workflowEditor.resetTitle') }}</AlertDialogTitle>
+                <AlertDialogDescription>{{ $t('workflowEditor.resetBody') }}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="reset">{{ $t('workflowEditor.resetConfirm') }}</AlertDialogAction>
+                <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+          <Dialog v-model:open="newOpen">
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{{ $t('automations.newWorkflow') }}</DialogTitle>
+              </DialogHeader>
+              <DialogBody>
+                <form id="new-workflow-form" @submit.prevent="createWorkflow">
+                  <Field v-slot="{ id }" :label="$t('automations.workflowName')" :error="newForm.errors.name">
+                    <Input :id="id" v-model="newForm.name" type="text" maxlength="120" required />
+                  </Field>
+                </form>
+              </DialogBody>
+              <DialogFooter>
+                <Button class="max-sm:h-11" type="submit" form="new-workflow-form" :disabled="newForm.processing">{{ $t('automations.createWorkflow') }}</Button>
+                <Button class="max-sm:h-11" variant="secondary" type="button" @click="newOpen = false">{{ $t('common.cancel') }}</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
           <AlertDialog v-model:open="deleteOpen">
             <AlertDialogContent>
               <AlertDialogHeader>

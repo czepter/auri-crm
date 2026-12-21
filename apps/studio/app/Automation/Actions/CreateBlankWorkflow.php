@@ -12,12 +12,12 @@ class CreateBlankWorkflow
 {
     public function __construct(private readonly SaveWorkflowDraft $save) {}
 
-    public function __invoke(): WorkflowDefinition
+    public function __invoke(string $name): WorkflowDefinition
     {
-        return DB::transaction(function () {
+        return DB::transaction(function () use ($name) {
             $definition = WorkflowDefinition::create([
                 'key' => 'eigener-'.Str::lower(Str::random(8)),
-                'name' => 'Neuer Workflow',
+                'name' => $name,
                 'mode' => WorkflowMode::Off,
             ]);
 
