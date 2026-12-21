@@ -19,6 +19,9 @@ use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
+// Midday keeps UTC and the studio zone on one calendar date; the sweep counts days in the studio zone.
+beforeEach(fn () => $this->travelTo(now()->setTime(12, 0)));
+
 it('runs from the artisan command, reporting how many rules it fired', function () {
     Notification::fake();
 

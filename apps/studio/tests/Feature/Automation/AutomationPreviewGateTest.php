@@ -14,6 +14,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+// Midday keeps UTC and the studio zone on one calendar date; the sweep counts days in the studio zone.
+beforeEach(fn () => $this->travelTo(now()->setTime(12, 0)));
+
 function rulePayload(AutomationRule $rule, array $changes = []): array
 {
     return [
