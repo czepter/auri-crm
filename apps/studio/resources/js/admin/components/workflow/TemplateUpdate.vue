@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
-import { changedLines, graphChanges } from '@/lib/workflow/diff'
+import { changedLines, graphChanges, withoutTypedGreeting } from '@/lib/workflow/diff'
 import { walk } from '@/lib/workflow/edit'
 import type { WorkflowGraph, WorkflowNode } from '@/lib/workflow/graph'
 import { blockTitle, summary } from '@/lib/workflow/summary'
@@ -27,9 +27,21 @@ const HIGHLIGHT: Record<string, string> = { live: 'bg-late-bg', standard: 'bg-ok
 const messageOf = (node: WorkflowNode | undefined) =>
   node?.type === 'action' && node.params.kind === 'message' ? { subject: node.params.channel === 'mail' ? (node.params.subject ?? '') : '', body: node.params.body } : undefined
 
+const withoutGreetings = (graph: WorkflowGraph): WorkflowGraph => ({
+  ...graph,
+  nodes: graph.nodes.map((node) =>
+    node.type === 'action' && node.params.kind === 'message' && node.params.channel === 'mail'
+      ? { ...node, params: { ...node.params, body: withoutTypedGreeting(node.params.body) } }
+      : node,
+  ),
+})
+
+const SIGN: Record<string, { symbol: string; mark: string }> = { live: { symbol: '−', mark: 'removed' }, standard: { symbol: '+', mark: 'added' } }
+
 const columns = computed(() => {
-  const current = props.update.current ?? ({ schema_version: 1, nodes: [] } as unknown as WorkflowGraph)
-  const changes = graphChanges(current, props.update.standard)
+  const current = withoutGreetings(props.update.current ?? ({ schema_version: 1, nodes: [] } as unknown as WorkflowGraph))
+  const standard = withoutGreetings(props.update.standard)
+  const changes = graphChanges(current, standard)
   const column = (key: string, graph: WorkflowGraph, other: WorkflowGraph, marks: string[]) => ({
     key,
     rows: walk(graph).map((node) => {
@@ -50,7 +62,7 @@ const columns = computed(() => {
     }),
   })
 
-  return [column('live', current, props.update.standard, ['changed', 'removed']), column('standard', props.update.standard, current, ['changed', 'added'])]
+  return [column('live', current, standard, ['changed', 'removed']), column('standard', standard, current, ['changed', 'added'])]
 })
 
 const apply = () =>
@@ -86,12 +98,12 @@ const apply = () =>
             <ol class="m-0 flex list-none flex-col gap-2 p-0">
               <li v-for="row in column.rows" :key="row.id" class="flex min-w-0 flex-col gap-2 rounded-[var(--r-sm)] border border-rule p-2 text-small">
                 <div class="flex min-w-0 items-start justify-between gap-2">
-                  <span class="min-w-0 break-words"><span class="font-semibold">{{ row.title }}</span><template v-if="row.text"> · <span :class="row.subjectChanged ? HIGHLIGHT[column.key] : ''"><PlaceholderText :text="row.text" /></span></template></span>
+                  <span class="min-w-0 break-words"><span class="font-semibold">{{ row.title }}</span><template v-if="row.text"> · <span :class="row.subjectChanged ? HIGHLIGHT[column.key] : ''"><template v-if="row.subjectChanged"><span aria-hidden="true">{{ SIGN[column.key].symbol }} </span><span class="sr-only">{{ $t(`automations.marks.${SIGN[column.key].mark}`) }} </span></template><PlaceholderText :text="row.text" /></span></template></span>
                   <Chip v-if="row.mark" :tone="TONE[row.mark]">{{ $t(`automations.marks.${row.mark}`) }}</Chip>
                 </div>
                 <details v-if="row.body.length" :open="!!row.mark">
                   <summary class="cursor-pointer">{{ $t('automations.mailText') }}</summary>
-                  <div class="mt-2 whitespace-pre-wrap break-words"><template v-for="(l, i) in row.body" :key="i"><span :class="l.changed ? HIGHLIGHT[column.key] : ''"><PlaceholderText :text="l.line" /></span>{{ i < row.body.length - 1 ? '\n' : '' }}</template></div>
+                  <div class="mt-2 whitespace-pre-wrap break-words"><template v-for="(l, i) in row.body" :key="i"><span :class="l.changed ? HIGHLIGHT[column.key] : ''"><template v-if="l.changed"><span aria-hidden="true">{{ SIGN[column.key].symbol }} </span><span class="sr-only">{{ $t(`automations.marks.${SIGN[column.key].mark}`) }} </span></template><PlaceholderText :text="l.line" /></span>{{ i < row.body.length - 1 ? '\n' : '' }}</template></div>
                 </details>
               </li>
             </ol>

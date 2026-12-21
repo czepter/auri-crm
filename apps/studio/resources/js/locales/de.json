@@ -2998,6 +2998,7 @@
   },
   "workflowEditor": {
     "back": "Zurück zu Workflows",
+    "autoGreeting": "Anrede wird automatisch ergänzt",
     "saveDraft": "Als Entwurf speichern",
     "conflict": "Entwurf wurde inzwischen geändert",
     "unsavedTitle": "Änderungen speichern?",

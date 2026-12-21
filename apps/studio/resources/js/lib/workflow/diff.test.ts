@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { changedLines, graphChanges, groupChanges } from './diff'
+import { changedLines, graphChanges, groupChanges, withoutTypedGreeting } from './diff'
 import type { WorkflowGraph } from './graph'
 
 const graph = (nodes: unknown[]) => ({ schema_version: 1, nodes }) as WorkflowGraph
@@ -41,4 +41,11 @@ it('groups changes by kind, added before changed before removed, one node per gr
 
 it('marks the lines missing from the other text and skips empty ones', () => {
   expect(changedLines('Hallo\n\n  Neu  \nBis bald', 'Hallo\nAlt\nBis bald')).toEqual([false, false, true, false])
+})
+
+it('strips only the two typed greetings at the start of a body', () => {
+  expect(withoutTypedGreeting('Hallo {Vorname},\n\nText')).toBe('Text')
+  expect(withoutTypedGreeting('Guten Tag {Vorname} {Nachname},\n\nText')).toBe('Text')
+  expect(withoutTypedGreeting('Liebe {Vorname},\n\nText')).toBe('Liebe {Vorname},\n\nText')
+  expect(withoutTypedGreeting('Text\nHallo {Vorname},\n\nMehr')).toBe('Text\nHallo {Vorname},\n\nMehr')
 })
