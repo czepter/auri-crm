@@ -6,6 +6,8 @@ use App\Automation\Actions\CreateBlankWorkflow;
 use App\Automation\Actions\DuplicateWorkflow;
 use App\Automation\Actions\PublishWorkflowVersion;
 use App\Automation\Actions\ResetWorkflowToTemplate;
+use App\Automation\Actions\SaveWorkflowDraft;
+use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDefinition;
 use App\Enums\StaffRole;
 use App\Http\Controllers\Controller;
@@ -50,6 +52,27 @@ class WorkflowTemplateController extends Controller
         });
 
         AuditLogger::record(event: 'workflow.published', actor: auth('staff')->user(), context: ['version' => $version->version, 'standard' => true], subject: $workflowDefinition->public_id);
+
+        return back();
+    }
+
+    public function restore(WorkflowDefinition $workflowDefinition, int $version, SaveWorkflowDraft $save, PublishWorkflowVersion $publish): RedirectResponse
+    {
+        $this->authorizeOwner();
+
+        $old = $workflowDefinition->versions()->where('version', $version)->where('status', WorkflowVersionStatus::Archived)->firstOrFail();
+
+        $published = DB::transaction(function () use ($workflowDefinition, $old, $save, $publish) {
+            $save($workflowDefinition, $old->graph)->update(['source_template_version' => $old->source_template_version]);
+
+            if ($old->source_template_version !== null) {
+                $workflowDefinition->update(['source_template_version' => $old->source_template_version]);
+            }
+
+            return $publish($workflowDefinition);
+        });
+
+        AuditLogger::record(event: 'workflow.restored', actor: auth('staff')->user(), context: ['version' => $published->version, 'from' => $old->version], subject: $workflowDefinition->public_id);
 
         return back();
     }

@@ -3,6 +3,8 @@ import { useI18n } from 'vue-i18n'
 import { usePage } from '@inertiajs/vue3'
 import { X } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
+import { restoreWorkflowVersion } from '@/admin/lib/workflowRestore'
 import { shortDate } from '@/admin/lib/dates'
 
 export interface VersionRow {
@@ -12,7 +14,7 @@ export interface VersionRow {
   runningCount: number
 }
 
-defineProps<{ versions: VersionRow[] }>()
+const props = defineProps<{ workflowId: string; versions: VersionRow[] }>()
 defineEmits<{ close: [] }>()
 
 const { t } = useI18n()
@@ -37,7 +39,23 @@ const line = (row: VersionRow) =>
       <Button variant="ghost" size="icon" type="button" :aria-label="$t('common.close')" @click="$emit('close')"><X /></Button>
     </div>
     <ul class="m-0 flex list-none flex-col gap-2 p-0">
-      <li v-for="row in versions" :key="row.version" class="text-small">{{ line(row) }}</li>
+      <li v-for="row in versions" :key="row.version" class="flex items-center justify-between gap-2 text-small">
+        <span>{{ line(row) }}</span>
+        <AlertDialog v-if="row.status === 'archived'">
+          <AlertDialogTrigger as-child>
+            <Button variant="secondary" type="button">{{ $t('workflowEditor.versions.restore') }}</Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{{ $t('workflowEditor.versions.restoreTitle', { n: row.version }) }}</AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogAction @click="restoreWorkflowVersion(props.workflowId, row.version, t('workflowEditor.versions.restored', { n: row.version }))">{{ $t('workflowEditor.versions.restore') }}</AlertDialogAction>
+              <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </li>
     </ul>
   </aside>
 </template>

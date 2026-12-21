@@ -38,6 +38,7 @@ class SeedWorkflowTemplates
                     'version' => 1,
                     'status' => WorkflowVersionStatus::Published,
                     'graph' => $this->templates->graph($template),
+                    'source_template_version' => $template['version'],
                     'validated_at' => now(),
                     'published_at' => now(),
                 ]);

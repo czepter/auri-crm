@@ -3027,6 +3027,9 @@
       "draft": "Entwurf",
       "published": "Veröffentlicht am {date}",
       "archived": "Archiviert",
+      "restore": "Wiederherstellen",
+      "restoreTitle": "Version {n} wiederherstellen?",
+      "restored": "Version {n} ist wieder live.",
       "running": "{n} laufender Fall | {n} laufende Fälle"
     },
     "run": {

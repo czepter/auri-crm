@@ -21,7 +21,8 @@ class ResetWorkflowToTemplate
         abort_if($template === null, 404);
 
         DB::transaction(function () use ($definition, $template) {
-            ($this->save)($definition, $this->templates->graph($template));
+            $draft = ($this->save)($definition, $this->templates->graph($template));
+            $draft->update(['source_template_version' => $template['version']]);
             $definition->update(['source_template_version' => $template['version']]);
         });
     }

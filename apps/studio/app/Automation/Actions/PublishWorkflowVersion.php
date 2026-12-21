@@ -12,7 +12,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Freezes the draft as the published version and archives the one before.
  * Runs keep their pinned version; only runs started afterwards take the new
- * one. Archived versions no run points at any more are deleted here.
+ * one. Older archived versions no run points at any more are deleted here;
+ * the one archived just now stays, so a restore has something to go back to.
  */
 class PublishWorkflowVersion
 {
@@ -35,9 +36,11 @@ class PublishWorkflowVersion
                 throw ValidationException::withMessages(['graph' => array_column($errors, 'message')]);
             }
 
-            $definition->versions()
+            $previousIds = $definition->versions()
                 ->where('status', WorkflowVersionStatus::Published)
-                ->update(['status' => WorkflowVersionStatus::Archived]);
+                ->pluck('id');
+
+            $definition->versions()->whereIn('id', $previousIds)->update(['status' => WorkflowVersionStatus::Archived]);
 
             $draft->update([
                 'status' => WorkflowVersionStatus::Published,
@@ -47,6 +50,7 @@ class PublishWorkflowVersion
 
             $definition->versions()
                 ->where('status', WorkflowVersionStatus::Archived)
+                ->whereNotIn('id', $previousIds)
                 ->whereDoesntHave('runs')
                 ->delete();
 
