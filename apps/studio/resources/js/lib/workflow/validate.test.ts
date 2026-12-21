@@ -52,6 +52,14 @@ describe('validate', () => {
     expect(validate(base(), studio)).toEqual([])
   })
 
+  it('accepts a switched-off action and only a boolean', () => {
+    const g = base()
+    node(g, 'm').params.off = true
+    expect(validate(g, studio)).toEqual([])
+    node(g, 'm').params.off = 'ja'
+    expect(validate(g, studio).map((e) => e.code)).toEqual(['invalid_shape'])
+  })
+
   it('lets branches merge', () => {
     const graph = base()
     node(graph, 'b').else = 'n'

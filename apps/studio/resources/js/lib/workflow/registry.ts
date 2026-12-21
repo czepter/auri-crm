@@ -148,12 +148,15 @@ interface ActionDefinition<S extends z.ZodObject> {
   missing?: (params: z.infer<S>) => string[]
 }
 
+const off = z.boolean().optional()
+
 const action = <S extends z.ZodObject>(definition: ActionDefinition<S>) => definition
 
 export const ACTIONS = {
   message: action({
     params: z.strictObject({
       kind: z.literal('message'),
+      off,
       channel: z.enum(['mail', 'whatsapp']),
       subject: z.string().optional(),
       body: required,
@@ -170,6 +173,7 @@ export const ACTIONS = {
   manual_send: action({
     params: z.strictObject({
       kind: z.literal('manual_send'),
+      off,
       channel: z.enum(['whatsapp', 'sms', 'instagram']),
       body: required,
     }),
@@ -179,6 +183,7 @@ export const ACTIONS = {
   task: action({
     params: z.strictObject({
       kind: z.literal('task'),
+      off,
       title: required,
       due_in_days: z.int().min(0).max(365),
       assignee: z.string().optional(),
@@ -189,23 +194,23 @@ export const ACTIONS = {
     textFields: ['title'],
   }),
   note: action({
-    params: z.strictObject({ kind: z.literal('note'), text: required }),
+    params: z.strictObject({ kind: z.literal('note'), off, text: required }),
     placeholders: PLACEHOLDERS,
     textFields: ['text'],
   }),
   set_status: action({
-    params: z.strictObject({ kind: z.literal('set_status'), stage: required }),
+    params: z.strictObject({ kind: z.literal('set_status'), off, stage: required }),
     placeholders: [],
     textFields: [],
   }),
   notify_team: action({
-    params: z.strictObject({ kind: z.literal('notify_team'), text: required }),
+    params: z.strictObject({ kind: z.literal('notify_team'), off, text: required }),
     placeholders: TEAM_PLACEHOLDERS,
     textFields: ['text'],
     channel: () => 'telegram',
   }),
   release_questionnaire: action({
-    params: z.strictObject({ kind: z.literal('release_questionnaire') }),
+    params: z.strictObject({ kind: z.literal('release_questionnaire'), off }),
     placeholders: [],
     textFields: [],
   }),

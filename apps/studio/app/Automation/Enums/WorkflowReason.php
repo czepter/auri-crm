@@ -34,6 +34,7 @@ enum WorkflowReason: string implements HasLabel
     case CareMailQuota = 'care_mail_quota';
     case Rollback = 'rollback';
     case LegacySent = 'legacy_sent';
+    case StepOff = 'step_off';
 
     public static function forReply(WorkflowEventType $reply): self
     {
@@ -69,6 +70,7 @@ enum WorkflowReason: string implements HasLabel
             self::CareMailQuota => 'Quartal hat schon eine Pflege-Mail',
             self::Rollback => 'Umstellung zurückgenommen',
             self::LegacySent => 'Schon vom alten System erzeugt',
+            self::StepOff => 'Schritt ausgeschaltet',
         };
     }
 }

@@ -39,6 +39,11 @@ const error = (name: string) => editor.fieldError(props.node.id, name)
 const set = (name: string, value: unknown, typed = false) =>
   emit('update', { ...params.value, [name]: value } as Action['params'], typed ? `${props.node.id}:${name}` : undefined)
 
+function setActive(active: boolean) {
+  const { off: _, ...rest } = params.value
+  emit('update', (active ? rest : { ...rest, off: true }) as Action['params'])
+}
+
 function setChannel(channel: string) {
   const { subject: _, ...rest } = params.value
   emit('update', (channel === 'mail' ? { ...rest, channel, subject: '' } : { ...rest, channel }) as Action['params'])
@@ -50,6 +55,10 @@ const options = (name: string, values: readonly string[]) =>
 
 <template>
   <div class="flex flex-col gap-4">
+    <Field v-slot="{ id }" class="flex-row items-center justify-between max-sm:min-h-11">
+      <Label :for="id">{{ $t('workflowEditor.stepActive') }}</Label>
+      <Switch :id="id" :model-value="params.off !== true" @update:model-value="setActive" />
+    </Field>
     <ChoiceGroup v-if="message" :model-value="String(params.channel)" :label="$t('workflowEditor.channel')" :options="channels" @update:model-value="setChannel" />
     <template v-for="field in fields" :key="field.name">
       <PlaceholderField

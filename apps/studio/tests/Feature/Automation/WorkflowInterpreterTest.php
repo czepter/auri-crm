@@ -265,6 +265,20 @@ it('skips actions while the definition or the studio is paused', function (Workf
     'studio paused' => [WorkflowMode::Automatic, true, WorkflowReason::StudioPaused],
 ]);
 
+it('skips a switched-off step and goes on to the next', function () {
+    $run = advance(interpreterRun([
+        'a' => [...mailNode('b'), 'params' => [...mailNode()['params'], 'off' => true]],
+        'b' => ['type' => 'action', 'params' => ['kind' => 'task', 'title' => 'Nachfassen', 'due_in_days' => 1], 'next' => 'end'],
+    ], WorkflowMode::Automatic));
+
+    expect($run->status)->toBe(WorkflowRunStatus::Done)
+        ->and(RecordingWorkflowAction::$steps)->toHaveCount(1)
+        ->and(RecordingWorkflowAction::$steps[0]->nodeId)->toBe('b')
+        ->and($run->logs()->where('node_id', 'a')->sole())
+        ->result->toBe(WorkflowStepResult::Skipped)
+        ->reason_code->toBe(WorkflowReason::StepOff->value);
+});
+
 it('stops when every recipient has unsubscribed', function () {
     $case = ClientCase::factory()->create();
     $contact = Contact::factory()->create();

@@ -32,6 +32,7 @@ const menuOpen = ref(false)
 const replacing = ref(false)
 const expanded = ref(false)
 
+const off = computed(() => props.node.type === 'action' && props.node.params.off === true)
 const isMail = computed(() => props.node.type === 'action' && props.node.params.kind === 'message')
 
 const onOpen = () => {
@@ -61,6 +62,7 @@ const onReplace = (kind: BlockKind) => {
     :class="[
       'rounded-[var(--r)] p-4 outline-2 outline-offset-0',
       visited ? 'bg-ok-bg' : 'bg-background',
+      off && 'opacity-60',
       editor.editable.value ? 'w-[340px] cursor-pointer' : 'w-full',
       errors.length ? 'outline outline-destructive' : selected ? 'outline outline-action' : 'outline-none',
     ]"
@@ -71,6 +73,7 @@ const onReplace = (kind: BlockKind) => {
     <div class="flex items-center gap-2">
       <component :is="BLOCK_ICONS[kindOf(node)]" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <h3 class="m-0 min-w-0 flex-1 truncate text-body font-semibold">{{ title }}</h3>
+      <Chip v-if="off">{{ $t('workflowEditor.stepOff') }}</Chip>
       <span v-if="errors.length" class="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-destructive text-small font-semibold text-destructive-foreground" aria-hidden="true">!</span>
       <DropdownMenu v-if="editor.editable.value && !editor.locked.value" :open="menuOpen" @update:open="onMenu">
         <DropdownMenuTrigger as-child>

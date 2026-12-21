@@ -3127,6 +3127,8 @@
     "placeholder": "Platzhalter",
     "charCount": "{n} / {max}",
     "guardrailsFixed": "Leitplanken, fest",
+    "stepActive": "Schritt aktiv",
+    "stepOff": "aus",
     "fields": {
       "message": {
         "subject": "Betreff",

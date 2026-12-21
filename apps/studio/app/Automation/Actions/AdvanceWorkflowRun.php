@@ -307,6 +307,12 @@ class AdvanceWorkflowRun
             return $node['next'];
         }
 
+        if (($node['params']['off'] ?? false) === true) {
+            $run->log($node['id'], WorkflowStepResult::Skipped, WorkflowReason::StepOff, $channel, $effectKey);
+
+            return $node['next'];
+        }
+
         if ($this->madeByLegacy($run)) {
             $run->log($node['id'], WorkflowStepResult::Skipped, WorkflowReason::LegacySent, $channel, $effectKey);
 

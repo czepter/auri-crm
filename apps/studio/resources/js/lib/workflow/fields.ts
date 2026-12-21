@@ -22,7 +22,7 @@ export function fieldsOf(kind: ActionKind, params: Record<string, unknown>): Fie
   const shape = (definition.params as z.ZodObject).shape as Record<string, z.ZodType>
 
   return Object.entries(shape).flatMap(([name, schema]): FieldSpec[] => {
-    if (name === 'kind' || SKIPPED.has(`${kind}.${name}`) || (name === 'subject' && params.channel !== 'mail')) return []
+    if (name === 'kind' || name === 'off' || SKIPPED.has(`${kind}.${name}`) || (name === 'subject' && params.channel !== 'mail')) return []
 
     const optional = schema._zod.def.type === 'optional'
     const inner = (optional ? (schema._zod.def as unknown as { innerType: z.ZodType }).innerType : schema) as z.ZodType
