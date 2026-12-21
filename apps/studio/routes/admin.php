@@ -7,6 +7,7 @@ use App\Automation\Http\Controllers\CaseWorkflowLogController;
 use App\Automation\Http\Controllers\WorkflowDraftController;
 use App\Automation\Http\Controllers\WorkflowEditorController;
 use App\Automation\Http\Controllers\WorkflowModeController;
+use App\Automation\Http\Controllers\WorkflowRunsController;
 use App\Automation\Http\Controllers\WorkflowTemplateController;
 use App\Catalog\Http\Controllers\PackageController;
 use App\Catalog\Http\Controllers\PackageImportController;
@@ -595,6 +596,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('workflows.update');
         Route::get('/workflows/{workflowDefinition}', [WorkflowEditorController::class, 'show'])
             ->name('workflows.edit');
+        Route::get('/workflows/{workflowDefinition}/laeufe', WorkflowRunsController::class)
+            ->name('workflows.runs');
         Route::put('/workflows/{workflowDefinition}/entwurf', [WorkflowEditorController::class, 'saveDraft'])
             ->name('workflows.draft');
         Route::delete('/workflows/{workflowDefinition}/entwurf', [WorkflowEditorController::class, 'discardDraft'])

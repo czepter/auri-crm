@@ -1370,6 +1370,16 @@
     "notSent": "Beim Umstellen nicht gesendet",
     "workflowActions": "Aktionen für {name}",
     "duplicate": "Duplizieren",
+    "viewRuns": "Läufe ansehen",
+    "runsTitle": "Läufe: {name}",
+    "runVersion": "Version {n}",
+    "runStatus": {
+      "running": "läuft",
+      "waiting": "wartet",
+      "done": "fertig",
+      "stopped": "gestoppt",
+      "failed": "fehlgeschlagen"
+    },
     "reset": "Auf Standard zurücksetzen",
     "viewChanges": "Änderungen ansehen",
     "mailText": "Mailtext",
