@@ -38,9 +38,9 @@ const model = useVModel(props, "modelValue", emits, { passive: true })
  */
 const name = useId()
 
-const CONTAINER = "relative flex h-8 max-w-full overflow-x-auto whitespace-nowrap rounded-[var(--r-sm)] bg-sunk p-1 [scrollbar-width:none]"
+const CONTAINER = "relative flex h-8 max-w-full overflow-x-auto whitespace-nowrap max-sm:h-auto max-sm:flex-wrap max-sm:gap-1 rounded-[var(--r-sm)] bg-sunk p-1 [scrollbar-width:none]"
 
-const ITEM = "flex h-full cursor-pointer items-center rounded-[calc(var(--r-sm)-2px)] px-3 text-small font-semibold text-ink-2 transition-colors duration-[120ms] ease-out peer-checked:text-foreground peer-disabled:cursor-not-allowed peer-disabled:opacity-50"
+const ITEM = "flex h-full max-sm:h-11 cursor-pointer items-center rounded-[calc(var(--r-sm)-2px)] px-3 text-small font-semibold text-ink-2 transition-colors duration-[120ms] ease-out peer-checked:text-foreground peer-disabled:cursor-not-allowed peer-disabled:opacity-50"
 
 /* Ein Zeichen füllt keine Textzeile: es steht mittig in einem Feld, das so
    hoch ist wie breit, sonst liegt es in einer flachen Pille. */
@@ -52,7 +52,7 @@ const track = computed(() => (props.label ? rail.value : root.value))
 const { rect, animate } = useSlidingIndicator(track, () => model.value, { selector: "label:has(:checked)" })
 
 const ICON_ITEM
-  = "flex size-[26px] cursor-pointer items-center justify-center rounded-[calc(var(--r-sm)-2px)] text-foreground transition-colors duration-[120ms] ease-out border border-transparent peer-checked:border-border peer-checked:bg-paper [&_svg]:size-[15px] [&_svg]:stroke-[1.75]"
+  = "flex size-[26px] max-sm:size-11 cursor-pointer items-center justify-center rounded-[calc(var(--r-sm)-2px)] text-foreground transition-colors duration-[120ms] ease-out border border-transparent peer-checked:border-border peer-checked:bg-paper [&_svg]:size-[15px] [&_svg]:stroke-[1.75]"
 </script>
 
 <template>

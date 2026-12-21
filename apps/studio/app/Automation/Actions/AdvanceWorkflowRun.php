@@ -166,7 +166,7 @@ class AdvanceWorkflowRun
                 'branch' => $this->branch($run, $owner, $node, $case),
                 'calendar' => $this->calendarCheck($run, $owner, $node, $case),
                 'wait' => $this->onlySwitchedOffAhead($node, $nodes)
-                    ? $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Done)
+                    ? $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Done, WorkflowReason::StepOff, WorkflowStepResult::Skipped)
                     : $this->wait($run, $owner, $node, $case),
                 'end' => $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Done),
             };
@@ -237,9 +237,9 @@ class AdvanceWorkflowRun
      * Ends the run where it stands. A stop or failure writes its log row in
      * the same transaction, so the reason is never missing from the history.
      */
-    private function finish(WorkflowRun $run, string $owner, string $nodeId, WorkflowRunStatus $status, ?WorkflowReason $reason = null): null
+    private function finish(WorkflowRun $run, string $owner, string $nodeId, WorkflowRunStatus $status, ?WorkflowReason $reason = null, ?WorkflowStepResult $result = null): null
     {
-        DB::transaction(function () use ($run, $owner, $nodeId, $status, $reason) {
+        DB::transaction(function () use ($run, $owner, $nodeId, $status, $reason, $result) {
             $finished = $this->guarded($run, $owner)->update([
                 'status' => $status,
                 'current_node_id' => $nodeId,
@@ -249,7 +249,7 @@ class AdvanceWorkflowRun
             ]) === 1;
 
             if ($finished && $reason !== null) {
-                $run->log($nodeId, $status === WorkflowRunStatus::Failed ? WorkflowStepResult::Failed : WorkflowStepResult::Stopped, $reason);
+                $run->log($nodeId, $result ?? ($status === WorkflowRunStatus::Failed ? WorkflowStepResult::Failed : WorkflowStepResult::Stopped), $reason);
             }
         });
 
