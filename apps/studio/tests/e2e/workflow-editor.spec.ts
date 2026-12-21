@@ -191,3 +191,18 @@ test('the header keeps title and error badge readable when it gets narrow', asyn
   expect((await badge.boundingBox())!.height).toBeLessThan(32)
   expect((await header.getByRole('heading', { level: 1 }).boundingBox())!.width).toBeGreaterThanOrEqual(96)
 })
+
+test('the editor fits a 375 px phone without sideways scrolling', async ({ page }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+
+  await page.goto('/workflows')
+  await page.getByRole('link', { name: 'Angebot', exact: true }).first().click()
+  const heading = page.getByRole('heading', { level: 1, name: 'Angebot' })
+  await expect(heading).toBeVisible()
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const close = (await page.locator('header').first().getByRole('button', { name: 'Schließen' }).boundingBox())!
+  expect(close.x + close.width).toBeLessThanOrEqual(375)
+})
