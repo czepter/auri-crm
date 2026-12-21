@@ -1417,6 +1417,7 @@
     "pausedBanner": "Alle Workflows sind pausiert. Es werden keine Nachrichten automatisch versendet.",
     "resume": "Fortsetzen",
     "noWorkflows": "Noch keine Workflows. Sie werden mit deinem Paket angelegt.",
+    "noRuns": "Noch keine Läufe",
     "lastRun": {
       "never": "noch nie gelaufen",
       "justNow": "gerade eben",
