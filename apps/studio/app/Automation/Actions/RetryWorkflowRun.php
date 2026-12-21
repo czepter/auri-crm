@@ -6,7 +6,6 @@ use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Models\WorkflowRun;
-use App\Automation\Models\WorkflowRunLog;
 
 /**
  * Takes a failed run up again at the step where it failed. A failure is
