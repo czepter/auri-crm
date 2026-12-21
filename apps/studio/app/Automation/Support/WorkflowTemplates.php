@@ -2,6 +2,8 @@
 
 namespace App\Automation\Support;
 
+use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Models\WorkflowDefinition;
 use App\Models\StudioSettings;
 use stdClass;
 
@@ -46,5 +48,25 @@ class WorkflowTemplates
         }
 
         return $graph;
+    }
+
+    /** What a newer standard would change in a studio's copy; null while the copy is current. */
+    public function update(WorkflowDefinition $workflow): ?array
+    {
+        $template = $workflow->source_template_key === null ? null : $this->find($workflow->source_template_key);
+
+        if ($template === null || $workflow->source_template_version >= $template['version']) {
+            return null;
+        }
+
+        $versions = $workflow->versions()->orderByDesc('version')->get();
+        $draft = $versions->firstWhere('status', WorkflowVersionStatus::Draft);
+
+        return [
+            'current' => ($versions->firstWhere('status', WorkflowVersionStatus::Published) ?? $draft)?->graph,
+            'standard' => $this->graph($template),
+            'draftVersion' => $draft?->version,
+            'nextVersion' => $draft?->version ?? ($versions->first()?->version ?? 0) + 1,
+        ];
     }
 }

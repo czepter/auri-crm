@@ -13,10 +13,11 @@ use App\Automation\Enums\AutomationOffsetDirection;
 use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\AutomationTriggerType;
-use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Models\WorkflowRun;
 use App\Automation\Notifications\AutomationReminder;
 use App\Automation\Support\WorkflowTemplates;
 use App\Catalog\Support\InquiryMergeData;
@@ -62,26 +63,20 @@ class AutomationRuleController extends Controller
     public function index(WorkflowTemplates $workflowTemplates): Response
     {
         $this->authorizeSettings();
-        $all = $workflowTemplates->all();
-        $templates = array_column($all, 'version', 'key');
-        $update = function (WorkflowDefinition $workflow) use ($all, $workflowTemplates) {
-            $template = collect($all)->firstWhere('key', $workflow->source_template_key);
-            if ($template === null || $workflow->source_template_version >= $template['version']) {
-                return null;
-            }
-            $versions = $workflow->versions()->orderByDesc('version')->get();
-            $draft = $versions->firstWhere('status', WorkflowVersionStatus::Draft);
-
-            return [
-                'current' => ($draft ?? $versions->firstWhere('status', WorkflowVersionStatus::Published))?->graph,
-                'standard' => $workflowTemplates->graph($template),
-                'draftVersion' => $draft?->version,
-                'nextVersion' => $draft?->version ?? ($versions->first()?->version ?? 0) + 1,
-            ];
-        };
+        $templates = array_column($workflowTemplates->all(), 'version', 'key');
 
         $engine = StudioSettings::current()->scheduling_engine === SchedulingEngine::Engine;
         $zone = StudioSettings::current()->localTimezone();
+
+        $definitions = WorkflowDefinition::query()->orderBy('name')->get();
+        $lastRuns = WorkflowRun::query()
+            ->selectRaw('distinct on (workflow_definition_id) workflow_runs.*')
+            ->whereIn('workflow_definition_id', $definitions->modelKeys())
+            ->orderBy('workflow_definition_id')
+            ->orderByDesc('updated_at')
+            ->with('case:id,public_id')
+            ->get()
+            ->keyBy('workflow_definition_id');
 
         return Inertia::render('Settings/Automations', [
             // After the cutover the old rules are read-only history, shown nowhere.
@@ -92,7 +87,7 @@ class AutomationRuleController extends Controller
             // Der Sweep laeuft in Studiozeit, nicht in Containerzeit. Wer
             // die Spalte "letzter Lauf" liest, liest sie auf dieser Uhr.
             'timezone' => LiveUpdate::live($zone),
-            'workflows' => WorkflowDefinition::query()->orderBy('name')->get()
+            'workflows' => $definitions
                 ->sortBy(fn (WorkflowDefinition $workflow) => $workflow->source_template_key === null ? PHP_INT_MAX : (int) array_search($workflow->source_template_key, array_keys($templates), true))
                 ->values()
                 ->map(fn (WorkflowDefinition $workflow) => [
@@ -100,7 +95,12 @@ class AutomationRuleController extends Controller
                     'name' => $workflow->name,
                     'mode' => $workflow->mode->value,
                     'resettable' => $workflow->source_template_key !== null,
-                    'update' => $update($workflow),
+                    'update' => $workflowTemplates->update($workflow),
+                    'lastRun' => ($run = $lastRuns->get($workflow->id)) === null ? null : [
+                        'at' => $run->updated_at->setTimezone($zone)->toIso8601String(),
+                        'failed' => $run->status === WorkflowRunStatus::Failed,
+                        'case' => $run->case?->public_id,
+                    ],
                 ])
                 ->all(),
             'workflowsPaused' => StudioSettings::current()->workflows_paused,

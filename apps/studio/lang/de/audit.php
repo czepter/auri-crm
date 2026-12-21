@@ -202,6 +202,7 @@ return [
     'workflow.draft_discarded' => 'Workflow-Entwurf verworfen',
     'workflow.mode_changed' => 'Workflow-Modus geändert',
     'workflow.published' => 'Workflow veröffentlicht',
+    'workflow.deleted' => 'Workflow gelöscht',
 
     'values' => [
         'off' => 'Aus',

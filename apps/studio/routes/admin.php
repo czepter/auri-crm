@@ -609,6 +609,10 @@ Route::middleware('audience:staff')->group(function () {
             ->name('workflows.duplicate');
         Route::post('/workflows/{workflowDefinition}/zuruecksetzen', [WorkflowTemplateController::class, 'reset'])
             ->name('workflows.reset');
+        Route::post('/workflows/{workflowDefinition}/standard-uebernehmen', [WorkflowTemplateController::class, 'applyStandard'])
+            ->name('workflows.apply-standard');
+        Route::delete('/workflows/{workflowDefinition}', [WorkflowTemplateController::class, 'destroy'])
+            ->name('workflows.destroy');
 
         Route::redirect('/einstellungen/automationen', '/workflows');
         Route::redirect('/einstellungen/automationen/{path}', '/workflows/regeln/{path}')->where('path', '.*');

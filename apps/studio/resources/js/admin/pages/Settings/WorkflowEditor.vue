@@ -35,8 +35,10 @@ import { Button } from '@/ui/button'
 import { ChoiceGroup } from '@/ui/choice-group'
 import Chip from '@/ui/page/Chip.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { Toaster } from '@/ui/sonner'
+import { isActive } from '@/admin/lib/workflowList'
+import TemplateUpdate, { type TemplateUpdateData } from '@/admin/components/workflow/TemplateUpdate.vue'
+import WorkflowSwitch from '@/admin/components/workflow/WorkflowSwitch.vue'
 import { editorKey } from '@/admin/components/workflow/context'
 import MailEditor, { type MailText } from '@/admin/components/workflow/MailEditor.vue'
 import WorkflowCanvas from '@/admin/components/workflow/WorkflowCanvas.vue'
@@ -55,9 +57,11 @@ const props = defineProps<{
     draftVersion: number | null
     revision: string | null
     graph: WorkflowGraph | null
+    update: TemplateUpdateData | null
   }
   versions: VersionRow[]
   autoSend: boolean
+  workflowsPaused: boolean
   studio: { channels: Channel[]; ai: boolean; projectTypes: string[]; shortNoticeDays: number; stages: { key: string; name: string }[]; sampleCase: { id: string; label: string } | null; testCases: { id: string; label: string }[] }
 }>()
 
@@ -97,7 +101,12 @@ const publishText = computed(() => {
   ].filter(Boolean).join(' ')
 })
 const canActivate = computed(() => !locked.value && (dirty.value || props.workflow.draftVersion !== null))
-const chip = computed(() => t('workflowEditor.modeChip', { mode: t(`automations.modes.${props.workflow.mode}`), n: props.workflow.publishedVersion }))
+
+const statusText = computed(() => {
+  const status = t(isActive(props.workflow.mode) ? 'automations.status.active' : 'automations.status.paused')
+
+  return props.workflowsPaused ? t('automations.status.global', { status }) : status
+})
 
 const errors = computed(() => validate(graph.value, props.studio))
 // A block just inserted is empty by design; its field errors wait until the panel is closed or publishing is tried.
@@ -115,7 +124,6 @@ const selected = computed(() => (selectedId.value ? nodeById(graph.value, select
 
 const announcement = ref('')
 const publishOpen = ref(false)
-const modeHint = computed(() => (props.workflow.mode === 'automatic' ? undefined : t(`automations.modeHints.${props.workflow.mode}`)))
 const publishMode = ref('draft')
 const discardOpen = ref(false)
 const resetOpen = ref(false)
@@ -253,8 +261,6 @@ function publish() {
   else post()
 }
 
-const setMode = (mode: string) => router.patch(`/workflows/${props.workflow.id}`, { mode }, { preserveScroll: true, preserveState: true })
-
 const duplicate = () => router.post(`/workflows/${props.workflow.id}/duplizieren`, { to_editor: true })
 const resetToStandard = () => router.post(`/workflows/${props.workflow.id}/zuruecksetzen`, {}, { preserveState: false })
 
@@ -325,21 +331,15 @@ onMounted(() => window.addEventListener('keydown', onKey))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
-const MODES = ['off', 'draft', 'automatic', 'paused'] as const
 </script>
 
 <template>
   <div class="flex h-dvh flex-col bg-background text-foreground">
     <header class="flex items-center gap-2 border-b border-rule px-4 py-2">
       <h1 class="m-0 min-w-24 truncate text-body font-semibold" :title="workflow.name">{{ workflow.name }}</h1>
-      <Chip v-if="workflow.publishedVersion !== null" :title="modeHint">{{ chip }}</Chip>
-      <Chip v-else :title="modeHint">{{ $t(`automations.modes.${workflow.mode}`) }}</Chip>
-      <Select v-if="desktop" :model-value="workflow.mode" @update:model-value="(v) => setMode(String(v))">
-        <SelectTrigger class="w-40" :aria-label="$t('workflowEditor.mode')"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem v-for="mode in MODES" :key="mode" :value="mode" :disabled="mode === 'automatic' && !autoSend">{{ $t(`automations.modes.${mode}`) }}</SelectItem>
-        </SelectContent>
-      </Select>
+      <WorkflowSwitch :workflow-id="workflow.id" :name="workflow.name" :mode="workflow.mode" :auto-send="autoSend" :globally-paused="workflowsPaused" />
+      <span class="flex-none text-small text-ink-2">{{ statusText }}</span>
+      <Chip v-if="workflow.publishedVersion !== null">{{ $t('workflowEditor.versionChip', { n: workflow.publishedVersion }) }}</Chip>
       <Chip v-if="!locked && (workflow.draftVersion !== null || dirty)" tone="info">{{ $t('workflowEditor.draftChip', { n: nextVersion }) }}</Chip>
       <button v-if="errors.length" type="button" class="flex-none rounded-[var(--r-sm)]" :title="errors.map((e) => readable(e).message).join('\n')" @click="refuse">
         <Chip tone="danger">{{ $t('workflowEditor.errors', { n: errors.length }) }}</Chip>
@@ -376,6 +376,9 @@ const MODES = ['off', 'draft', 'automatic', 'paused'] as const
       </div>
     </header>
 
+    <div v-if="workflow.update && !dirty" class="border-b border-rule bg-sunk px-4 py-2">
+      <TemplateUpdate :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" />
+    </div>
     <p class="sr-only" aria-live="polite">{{ errors.length ? $t('workflowEditor.errors', { n: errors.length }) : '' }}</p>
     <p class="sr-only" aria-live="assertive">{{ announcement }}</p>
     <p v-if="locked" class="m-0 border-b border-rule bg-sunk px-4 py-2 text-small">
