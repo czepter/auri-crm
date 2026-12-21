@@ -218,6 +218,12 @@ return [
     'step_added' => 'hinzugefügt',
     'step_changed' => 'geändert',
     'step_removed' => 'entfernt',
+    'units' => [
+        'hours' => '{1} :n Stunde|[2,*] :n Stunden',
+        'days' => '{1} :n Tag|[2,*] :n Tage',
+        'weeks' => '{1} :n Woche|[2,*] :n Wochen',
+        'months' => '{1} :n Monat|[2,*] :n Monate',
+    ],
     'steps' => [
         'trigger' => 'Auslöser',
         'wait' => 'Warten',

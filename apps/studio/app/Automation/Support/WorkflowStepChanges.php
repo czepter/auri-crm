@@ -33,7 +33,7 @@ final class WorkflowStepChanges
     /**
      * @param  ?array<string, mixed>  $old
      * @param  array<string, mixed>  $new
-     * @return list<array{id: string, kind: string, position: int, change: string, off?: array{bool, bool}}>
+     * @return list<array{id: string, kind: string, position: int, change: string, off?: array{bool, bool}, span?: array{array{int, string}, array{int, string}}}>
      */
     public static function between(?array $old, array $new): array
     {
@@ -52,7 +52,7 @@ final class WorkflowStepChanges
             $isOff = self::off($node);
 
             if (self::canonical($before[$id][1]) !== self::canonical($node)) {
-                $steps[] = ['id' => $id, 'kind' => self::kind($node), 'position' => $position, 'change' => 'changed', ...($wasOff !== $isOff ? ['off' => [$wasOff, $isOff]] : [])];
+                $steps[] = ['id' => $id, 'kind' => self::kind($node), 'position' => $position, 'change' => 'changed', ...($wasOff !== $isOff ? ['off' => [$wasOff, $isOff]] : []), ...self::span($before[$id][1], $node)];
             }
         }
 
@@ -61,6 +61,25 @@ final class WorkflowStepChanges
         }
 
         return $steps;
+    }
+
+    /** @return array{span?: array{array{int, string}, array{int, string}}} */
+    private static function span(array $old, array $new): array
+    {
+        if ($new['type'] !== 'wait' || $old['type'] !== 'wait') {
+            return [];
+        }
+
+        $was = (array) ($old['params'] ?? []);
+        $is = (array) ($new['params'] ?? []);
+
+        if (! in_array($was['kind'] ?? null, ['duration', 'relative_date'], true) || ! in_array($is['kind'] ?? null, ['duration', 'relative_date'], true)
+            || ! is_int($was['amount'] ?? null) || ! is_int($is['amount'] ?? null) || ! is_string($was['unit'] ?? null) || ! is_string($is['unit'] ?? null)
+            || ($was['amount'] === $is['amount'] && $was['unit'] === $is['unit'])) {
+            return [];
+        }
+
+        return ['span' => [[$was['amount'], $was['unit']], [$is['amount'], $is['unit']]]];
     }
 
     /** @return array<string, array{int, array<string, mixed>}> */

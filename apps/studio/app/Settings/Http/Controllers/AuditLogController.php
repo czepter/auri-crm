@@ -164,11 +164,26 @@ class AuditLogController extends Controller
         return array_map(function (array $step): string {
             $name = __('audit.steps.'.$step['kind']).' ('.__('audit.step', ['n' => (int) $step['position']]).')';
             $off = $step['off'] ?? null;
+            $span = self::span($step['span'] ?? null);
 
-            return $name.': '.($off !== null
-                ? __($off[0] ? 'audit.step_off' : 'audit.step_on').' → '.__($off[1] ? 'audit.step_off' : 'audit.step_on')
-                : __('audit.step_'.$step['change']));
+            return $name.': '.match (true) {
+                $off !== null => __($off[0] ? 'audit.step_off' : 'audit.step_on').' → '.__($off[1] ? 'audit.step_off' : 'audit.step_on'),
+                $span !== null => $span,
+                default => __('audit.step_'.$step['change']),
+            };
         }, array_filter($context['steps'] ?? [], fn ($step) => is_array($step) && isset($step['kind'], $step['position'], $step['change']) && trans()->has('audit.steps.'.$step['kind'])));
+    }
+
+    private static function span(mixed $span): ?string
+    {
+        $part = fn (mixed $p): ?string => is_array($p) && is_int($p[0] ?? null) && is_string($p[1] ?? null) && trans()->has("audit.units.{$p[1]}")
+            ? trans_choice("audit.units.{$p[1]}", $p[0], ['n' => $p[0]])
+            : null;
+
+        $was = $part($span[0] ?? null);
+        $is = $part($span[1] ?? null);
+
+        return $was !== null && $is !== null ? "{$was} → {$is}" : null;
     }
 
     /** @return list<string> */
