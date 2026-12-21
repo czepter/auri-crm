@@ -4,6 +4,7 @@ use App\Automation\Models\WorkflowDefinition;
 use App\Crm\Models\ClientCase;
 use App\Documents\Models\DocumentTemplate;
 use App\Enums\StaffRole;
+use App\Models\AuditLog;
 use App\Support\AuditLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -155,4 +156,31 @@ it('names the workflow and its version, and keeps the name of a deleted one', fu
         ->and($entries[1]['detail'])->toBe(['Version 2'])
         ->and($entries[2]['detail'])->toBe(['Version 3', 'aus Version 1 wiederhergestellt'])
         ->and(json_encode($entries))->not->toContain('context-marker');
+});
+
+it('names the step and the direction of a workflow change without writing mail text', function () {
+    $owner = staffMember(StaffRole::Admin);
+    $workflow = WorkflowDefinition::create(['key' => 'anfrage', 'name' => 'Anfrage']);
+    $graph = fn (bool $off) => ['schema_version' => 1, 'nodes' => [
+        ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'inquiry_received', 'filters' => []], 'next' => 'mail'],
+        ['id' => 'mail', 'type' => 'action', 'params' => ['kind' => 'message', 'channel' => 'mail', 'subject' => 'Betreff-Marker', 'body' => 'Text-Marker', 'off' => $off], 'next' => 'end'],
+        ['id' => 'end', 'type' => 'end', 'params' => []],
+    ]];
+    $workflow->versions()->create(['version' => 1, 'status' => 'draft', 'graph' => $graph(false)]);
+
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", [
+        'graph' => $graph(true),
+        'expected_revision' => $workflow->versions()->first()->revision(),
+    ])->assertSessionHasNoErrors();
+    AuditLogger::record('workflow.mode_changed', $owner, ['old' => 'off', 'new' => 'draft'], $workflow->public_id);
+    AuditLogger::record('studio_settings.updated', $owner, ['key' => 'care_mail_basis', 'old' => 'opt_out', 'new' => 'opt_in']);
+    AuditLogger::record('workflow.draft_saved', $owner, [], $workflow->public_id);
+
+    $entries = auditEntries();
+
+    expect($entries[0]['detail'])->toBe([])
+        ->and($entries[1]['detail'])->toBe(['Pflege-Mails: Grundlage: Mit Widerspruchsrecht → Nur mit Einwilligung'])
+        ->and($entries[2]['detail'])->toBe(['Aus → Entwurf'])
+        ->and($entries[3]['detail'])->toBe(['Mail an Kunden (Schritt 2): an → aus'])
+        ->and(json_encode(AuditLog::all()->pluck('context')))->not->toContain('Marker');
 });

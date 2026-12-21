@@ -82,6 +82,8 @@ class AuditLogController extends Controller
                 'detail' => match ($log->event) {
                     'studio_settings.updated' => self::settingsDetail($log->context ?? []),
                     'workflow.published', 'workflow.restored' => self::versionDetail($log->context ?? []),
+                    'workflow.mode_changed' => self::modeDetail($log->context ?? []),
+                    'workflow.draft_saved' => self::stepLines($log->context ?? []),
                     default => [],
                 },
                 'target' => match (true) {
@@ -142,7 +144,30 @@ class AuditLogController extends Controller
         return array_values(array_filter([
             isset($context['version']) ? __('audit.version', ['n' => (int) $context['version']]) : null,
             isset($context['from']) ? __('audit.restored_from', ['n' => (int) $context['from']]) : null,
+            isset($context['mode']) ? __('audit.mode').': '.self::value($context['mode']) : null,
+            ...self::stepLines($context),
         ]));
+    }
+
+    /** @return list<string> */
+    private static function modeDetail(array $context): array
+    {
+        return isset($context['old'], $context['new'])
+            ? [self::value($context['old']).' → '.self::value($context['new'])]
+            : [];
+    }
+
+    /** @return list<string> */
+    private static function stepLines(array $context): array
+    {
+        return array_map(function (array $step): string {
+            $name = __('audit.steps.'.$step['kind']).' ('.__('audit.step', ['n' => (int) $step['position']]).')';
+            $off = $step['off'] ?? null;
+
+            return $name.': '.($off !== null
+                ? __($off[0] ? 'audit.step_off' : 'audit.step_on').' → '.__($off[1] ? 'audit.step_off' : 'audit.step_on')
+                : __('audit.step_'.$step['change']));
+        }, array_filter($context['steps'] ?? [], fn ($step) => is_array($step) && isset($step['kind'], $step['position'], $step['change']) && trans()->has('audit.steps.'.$step['kind'])));
     }
 
     /** @return list<string> */
