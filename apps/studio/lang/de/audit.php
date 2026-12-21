@@ -241,7 +241,7 @@ return [
     ],
     'modes' => [
         'off' => 'Aus',
-        'draft' => 'Aktiv (Entwurf)',
+        'draft' => 'Aktiv',
         'automatic' => 'Aktiv (automatisch)',
         'paused' => 'Pausiert',
     ],

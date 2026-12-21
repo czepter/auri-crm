@@ -186,7 +186,7 @@ it('names the step and the direction of a workflow change without writing mail t
         ->and($entries[1]['detail'])->toBe(['Widerspruchshinweis'])
         ->and($entries[2]['detail'])->toBe([])
         ->and($entries[3]['detail'])->toBe(['Pflege-Mails: Grundlage: Mit Widerspruchsrecht → Nur mit Einwilligung'])
-        ->and($entries[4]['detail'])->toBe(['Aus → Aktiv (Entwurf)'])
+        ->and($entries[4]['detail'])->toBe(['Aus → Aktiv'])
         ->and($entries[5]['detail'])->toBe(['Pausiert → Aktiv (automatisch)'])
         ->and($entries[6]['detail'])->toBe(['Mail an Kunden (Schritt 2): an → aus'])
         ->and(json_encode($entries))->not->toContain('Marker')
