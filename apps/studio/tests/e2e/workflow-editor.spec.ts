@@ -221,3 +221,24 @@ test('a new workflow asks for its name', async ({ page }) => {
 
   await expect(page.getByRole('heading', { level: 1, name: 'Testablauf' })).toBeVisible()
 })
+
+test('a never published workflow is deleted from the list', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/workflows')
+  await page.getByRole('button', { name: 'Neuer Workflow' }).click()
+  await page.getByLabel('Name').fill('Löschprobe')
+  await page.getByRole('button', { name: 'Anlegen' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Löschprobe' })).toBeVisible()
+
+  await page.goto('/workflows')
+  const rows = page.getByRole('link', { name: 'Löschprobe', exact: true })
+  await expect(rows.first()).toBeVisible()
+  const before = await rows.count()
+
+  await page.getByRole('button', { name: 'Aktionen für Löschprobe' }).first().click()
+  await page.getByRole('menuitem', { name: 'Löschen' }).click()
+  const request = page.waitForRequest((r) => r.method() === 'DELETE' && /\/workflows\/[^/]+$/.test(r.url()))
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Löschen' }).click()
+  await request
+  await expect(rows).toHaveCount(before - 1)
+})
