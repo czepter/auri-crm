@@ -19,6 +19,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
@@ -158,6 +159,29 @@ it('keeps every archived version, pinned by a run or not', function () {
 
     expect($definition->versions()->pluck('version')->sort()->values()->all())->toBe([1, 2, 3, 4, 5])
         ->and($definition->versions()->where('status', WorkflowVersionStatus::Archived)->count())->toBe(4);
+});
+
+it('backfills restored_from from the audit trail, once', function () {
+    $definition = WorkflowDefinition::create(['key' => 'angebot', 'name' => 'Angebot']);
+    foreach (['a', 'b', 'c'] as $step) {
+        publishGraph($definition, versionGraph([$step]));
+    }
+
+    $definition->versions()->where('version', 2)->update(['restored_from' => 1]);
+    DB::table('audit_logs')->insert([
+        'tenant_id' => config('tenancy.tenant_id'),
+        'public_id' => 'al_restore_backfill',
+        'event' => 'workflow.restored',
+        'subject' => $definition->public_id,
+        'context' => json_encode(['version' => 3, 'from' => 1]),
+        'created_at' => now(),
+    ]);
+
+    $backfill = require database_path('migrations/2026_12_21_140000_backfill_workflow_version_restored_from.php');
+    $backfill->up();
+    $backfill->up();
+
+    expect($definition->versions()->orderBy('version')->pluck('restored_from', 'version')->all())->toBe([1 => null, 2 => 1, 3 => 1]);
 });
 
 it('reads every graph shape ever published', function (array $graph) {
