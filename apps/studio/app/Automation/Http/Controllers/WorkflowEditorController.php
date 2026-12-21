@@ -18,6 +18,7 @@ use App\Automation\Support\WorkflowActions;
 use App\Automation\Support\WorkflowAnchors;
 use App\Automation\Support\WorkflowGraphCheck;
 use App\Automation\Support\WorkflowPlaceholders;
+use App\Automation\Support\WorkflowStepChanges;
 use App\Automation\Support\WorkflowTemplates;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
@@ -105,13 +106,16 @@ class WorkflowEditorController extends Controller
             'expected_revision' => ['present', 'nullable', 'string'],
         ]);
 
-        $saved = DB::transaction(function () use ($workflowDefinition, $input, $save) {
+        $before = null;
+
+        $saved = DB::transaction(function () use ($workflowDefinition, $input, $save, &$before) {
             WorkflowDefinition::query()->whereKey($workflowDefinition->getKey())->lockForUpdate()->first();
 
             if ($this->draft($workflowDefinition)?->revision() !== $input['expected_revision']) {
                 return false;
             }
 
+            $before = WorkflowStepChanges::base($workflowDefinition);
             $save($workflowDefinition, $input['graph']);
 
             return true;
@@ -121,7 +125,7 @@ class WorkflowEditorController extends Controller
             return back()->withErrors(['graph' => __('settings.workflow_stale')]);
         }
 
-        AuditLogger::record(event: 'workflow.draft_saved', actor: auth('staff')->user(), subject: $workflowDefinition->public_id);
+        AuditLogger::record(event: 'workflow.draft_saved', actor: auth('staff')->user(), context: WorkflowStepChanges::context($before, $input['graph']), subject: $workflowDefinition->public_id);
 
         return back();
     }
@@ -140,6 +144,8 @@ class WorkflowEditorController extends Controller
 
         $actor = auth('staff')->user();
 
+        $before = $workflowDefinition->published?->graph;
+
         $version = DB::transaction(function () use ($workflowDefinition, $publish, $change, $mode, $actor) {
             $version = $publish($workflowDefinition);
             $change($workflowDefinition, $mode, $actor);
@@ -147,7 +153,7 @@ class WorkflowEditorController extends Controller
             return $version;
         });
 
-        AuditLogger::record(event: 'workflow.published', actor: $actor, context: ['version' => $version->version, 'mode' => $mode->value], subject: $workflowDefinition->public_id);
+        AuditLogger::record(event: 'workflow.published', actor: $actor, context: ['version' => $version->version, 'mode' => $mode->value, ...WorkflowStepChanges::context($before, $version->graph)], subject: $workflowDefinition->public_id);
 
         return back();
     }

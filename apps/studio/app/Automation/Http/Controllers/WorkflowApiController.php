@@ -13,6 +13,7 @@ use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowRunLog;
 use App\Automation\Models\WorkflowVersion;
 use App\Automation\Support\WorkflowGraphCheck;
+use App\Automation\Support\WorkflowStepChanges;
 use App\Crm\Models\ClientCase;
 use App\Http\Controllers\Controller;
 use App\Integration\Models\ApiToken;
@@ -135,7 +136,9 @@ class WorkflowApiController extends Controller
             'expected_revision' => ['present', 'nullable', 'string'],
         ]);
 
-        $saved = DB::transaction(function () use ($workflow, $input, $save) {
+        $before = null;
+
+        $saved = DB::transaction(function () use ($workflow, $input, $save, &$before) {
             WorkflowDefinition::query()->whereKey($workflow->getKey())->lockForUpdate()->first();
 
             $draft = $this->draft($workflow);
@@ -144,6 +147,7 @@ class WorkflowApiController extends Controller
                 return false;
             }
 
+            $before = WorkflowStepChanges::base($workflow);
             $save($workflow, $input['graph']);
 
             return true;
@@ -151,7 +155,7 @@ class WorkflowApiController extends Controller
 
         abort_unless($saved, 409, 'Der Entwurf wurde inzwischen geändert. Lies ihn neu und speichere dann.');
 
-        AuditLogger::record(event: 'workflow.draft_saved', actor: $this->actor(), context: $this->agentContext(), subject: $workflow->public_id);
+        AuditLogger::record(event: 'workflow.draft_saved', actor: $this->actor(), context: [...$this->agentContext(), ...WorkflowStepChanges::context($before, $input['graph'])], subject: $workflow->public_id);
 
         return response()->json(['data' => $this->detail($workflow)]);
     }
@@ -176,9 +180,10 @@ class WorkflowApiController extends Controller
             return response()->json(['message' => 'Der Entwurf hat Fehler.', 'errors' => $errors], 422);
         }
 
+        $before = $workflow->published?->graph;
         $version = $publish($workflow);
 
-        AuditLogger::record(event: 'workflow.published', actor: $this->actor(), context: [...$this->agentContext(), 'version' => $version->version], subject: $workflow->public_id);
+        AuditLogger::record(event: 'workflow.published', actor: $this->actor(), context: [...$this->agentContext(), 'version' => $version->version, ...WorkflowStepChanges::context($before, $version->graph)], subject: $workflow->public_id);
 
         return response()->json(['data' => $this->detail($workflow)]);
     }
