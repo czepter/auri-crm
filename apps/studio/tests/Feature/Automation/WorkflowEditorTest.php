@@ -350,7 +350,7 @@ it('refuses a draft and a publish with an empty wait amount', function (?int $am
     $refused
         ? $response->assertSessionHasErrors(['graph.nodes.1.params.amount' => 'Bitte eine Anzahl eingeben.'])
         : $response->assertSessionHasNoErrors();
-    expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->exists())->toBe(! $refused)
+    expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->first()?->graph)->toEqual($refused ? null : $graph)
         ->and(collect(app(WorkflowGraphCheck::class)->errors($graph))->pluck('message')->contains('Bitte eine Anzahl eingeben.'))->toBe($refused);
 })->with([
     'empty' => [null, true],
