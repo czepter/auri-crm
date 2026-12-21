@@ -133,6 +133,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem as-child class="max-sm:min-h-11"><Link :href="`/workflows/${workflow.id}/laeufe`">{{ $t('automations.viewRuns') }}</Link></DropdownMenuItem>
                   <DropdownMenuItem class="max-sm:min-h-11" @select="duplicate(workflow.id)">{{ $t('automations.duplicate') }}</DropdownMenuItem>
                   <DropdownMenuItem v-if="workflow.resettable" class="max-sm:min-h-11" @select="reset(workflow.id)">{{ $t('automations.reset') }}</DropdownMenuItem>
                   <DropdownMenuItem class="max-sm:min-h-11" @select="deleting = workflow">{{ $t('common.delete') }}</DropdownMenuItem>

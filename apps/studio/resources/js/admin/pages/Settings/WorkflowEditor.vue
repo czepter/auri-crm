@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
-import { router } from '@inertiajs/vue3'
+import { Link, router } from '@inertiajs/vue3'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
@@ -368,6 +368,7 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
               <DropdownMenuItem v-if="workflow.draftVersion !== null" class="max-md:hidden max-sm:min-h-11 xl:hidden" @select="discardOpen = true">{{ $t('workflowEditor.discardChanges') }}</DropdownMenuItem>
               <DropdownMenuItem class="max-md:hidden max-sm:min-h-11 xl:hidden" :disabled="!dirty || saving" @select="save()">{{ $t('workflowEditor.saveDraft') }}</DropdownMenuItem>
             </template>
+            <DropdownMenuItem as-child class="max-sm:min-h-11"><Link :href="`/workflows/${workflow.id}/laeufe`">{{ $t('automations.viewRuns') }}</Link></DropdownMenuItem>
             <DropdownMenuItem class="max-sm:min-h-11" @select="duplicate">{{ $t('automations.duplicate') }}</DropdownMenuItem>
             <DropdownMenuItem v-if="workflow.resettable" class="max-sm:min-h-11" @select="resetOpen = true">{{ $t('automations.reset') }}</DropdownMenuItem>
             <DropdownMenuItem class="max-sm:min-h-11" @select="rulesOpen = true">{{ $t('workflowEditor.rules') }}</DropdownMenuItem>
