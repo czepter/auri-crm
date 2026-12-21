@@ -1381,6 +1381,8 @@
     "viewRuns": "Läufe ansehen",
     "runsTitle": "Läufe: {name}",
     "runVersion": "Version {n}",
+    "runsAll": "Alle",
+    "retryRun": "Erneut ausführen",
     "runStatus": {
       "running": "läuft",
       "waiting": "wartet",

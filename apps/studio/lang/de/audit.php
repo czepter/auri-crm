@@ -204,6 +204,7 @@ return [
     'workflow.published' => 'Workflow veröffentlicht',
     'workflow.restored' => 'Workflow-Version wiederhergestellt',
     'workflow.deleted' => 'Workflow gelöscht',
+    'workflow.run_retried' => 'Workflow-Lauf erneut ausgeführt',
 
     'version' => 'Version :n',
     'restored_from' => 'aus Version :n wiederhergestellt',
