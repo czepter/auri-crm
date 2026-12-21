@@ -335,8 +335,9 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
 
 <template>
   <div class="flex h-dvh flex-col bg-background text-foreground">
-    <header class="flex items-center gap-2 border-b border-rule px-4 py-2">
-      <h1 class="m-0 min-w-24 truncate text-body font-semibold" :title="workflow.name">{{ workflow.name }}</h1>
+    <header class="flex items-center gap-2 border-b border-rule px-4 py-2 max-sm:flex-wrap">
+      <h1 class="m-0 min-w-24 truncate text-body font-semibold max-sm:flex-1" :title="workflow.name">{{ workflow.name }}</h1>
+      <div class="contents max-sm:order-1 max-sm:flex max-sm:basis-full max-sm:flex-wrap max-sm:items-center max-sm:gap-2">
       <WorkflowSwitch :workflow-id="workflow.id" :name="workflow.name" :mode="workflow.mode" :auto-send="autoSend" :globally-paused="workflowsPaused" />
       <span class="flex-none text-small text-ink-2">{{ statusText }}</span>
       <Chip v-if="workflow.publishedVersion !== null">{{ $t('workflowEditor.versionChip', { n: workflow.publishedVersion }) }}</Chip>
@@ -344,7 +345,8 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
       <button v-if="errors.length" type="button" class="flex-none rounded-[var(--r-sm)]" :title="errors.map((e) => readable(e).message).join('\n')" @click="refuse">
         <Chip tone="danger">{{ $t('workflowEditor.errors', { n: errors.length }) }}</Chip>
       </button>
-      <div class="ml-auto flex items-center gap-4">
+      </div>
+      <div class="ml-auto flex items-center gap-4 max-sm:gap-2">
         <template v-if="desktop">
           <Button variant="ghost" type="button" class="max-xl:hidden max-sm:h-11" :disabled="!sampleCase || testing" @click="runTest()">{{ $t('workflowEditor.testRun') }}</Button>
           <Button variant="ghost" type="button" class="max-xl:hidden" :aria-expanded="showVersions" @click="openVersions">{{ $t('workflowEditor.versionsButton') }}</Button>
