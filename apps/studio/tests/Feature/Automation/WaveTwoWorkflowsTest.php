@@ -200,7 +200,7 @@ it('asks the studio to release the questionnaire, reminds after a week and opens
     [$case, $contact] = waveTwoCase('2027-03-01 10:00');
     Shoot::factory()->for($case, 'case')->primary()->on('2027-08-14')->create();
     $questionnaire = FormInstance::factory()->for($case, 'case')->create();
-    WorkflowEvent::record(WorkflowEventType::QuoteAccepted, $case->id);
+    WorkflowEvent::record(WorkflowEventType::CaseBooked, $case->id);
 
     waveTwoTick('2027-07-03 07:00');
     expect(waveTwoTasks($case))->toBe(['Fragebogen freigeben'])
@@ -224,13 +224,44 @@ it('keeps the questionnaire closed in automatic mode while automatic sending is 
     [$case, $contact] = waveTwoCase('2027-03-01 10:00');
     Shoot::factory()->for($case, 'case')->primary()->on('2027-08-14')->create();
     $questionnaire = FormInstance::factory()->for($case, 'case')->create();
-    WorkflowEvent::record(WorkflowEventType::QuoteAccepted, $case->id);
+    WorkflowEvent::record(WorkflowEventType::CaseBooked, $case->id);
 
     waveTwoTick('2027-07-03 07:00');
 
     expect(waveTwoTasks($case))->toBe(['Fragebogen freigeben'])
         ->and($questionnaire->fresh()->shared_at)->toBeNull();
     waveTwoNothingSent($contact);
+});
+
+it('starts the questionnaire workflow only on booking, once, however many triggers fire', function () {
+    waveTwoOn('fragebogen');
+    [$case] = waveTwoCase('2027-03-01 10:00');
+    Shoot::factory()->for($case, 'case')->primary()->on('2027-08-14')->create();
+    $quote = Quote::factory()->for($case, 'case')->create(['status' => QuoteStatus::Sent]);
+    $accept = fn (StaffRole $role) => $this->actingAs(User::factory()->withMfa()->create(['role' => $role]), 'staff')
+        ->post("/angebote/{$quote->public_id}/angenommen")->assertRedirect();
+    $runs = fn () => WorkflowDefinition::where('key', 'fragebogen')->sole()->runs()->count();
+
+    $accept(StaffRole::Manager);
+    expect($quote->fresh()->status)->toBe(QuoteStatus::Accepted)
+        ->and($runs())->toBe(0);
+
+    $accept(StaffRole::Admin);
+    $accept(StaffRole::Admin);
+    expect($case->fresh()->isBooked())->toBeTrue()
+        ->and($runs())->toBe(1);
+});
+
+it('starts the questionnaire workflow when a project is booked without a quote', function () {
+    waveTwoOn('fragebogen');
+    [$case] = waveTwoCase('2027-03-01 10:00');
+    Shoot::factory()->for($case, 'case')->primary()->on('2027-08-14')->create();
+    FormInstance::factory()->for($case, 'case')->create();
+
+    $this->actingAs(User::factory()->withMfa()->create(), 'staff')->post("/auftraege/{$case->public_id}/buchung")->assertRedirect();
+    waveTwoTick('2027-07-03 07:00');
+
+    expect(waveTwoTasks($case))->toBe(['Fragebogen freigeben']);
 });
 
 it('prepares the shoot and sends the eve reminder only while the shoot stands', function () {

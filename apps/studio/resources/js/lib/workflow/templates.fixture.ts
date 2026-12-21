@@ -92,7 +92,7 @@ export const TEMPLATES: Record<string, ReturnType<typeof flow>> = {
     end(),
   ),
   '4 Fragebogen': flow(
-    on('quote_accepted'),
+    on('case_booked'),
     at(6, 'weeks', 'before', 'shoot_date'),
     { type: 'action', params: { kind: 'release_questionnaire' } },
     until('questionnaire_submitted', 7, 'days', [task('Antworten prüfen', 1), end()], [
