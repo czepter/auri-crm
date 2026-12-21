@@ -32,7 +32,7 @@ type Entry = {
 const props = defineProps<{
   header: App.Crm.Screens.CaseHeaderData
   entries: Entry[]
-  planned: { workflow: string; step: string | null; takenOver: boolean; at: string | null; event: string | null }[]
+  planned: { workflow: string; step: string | null; wait: Record<string, unknown> | null; takenOver: boolean; at: string | null; event: string | null }[]
   workflowsOn: boolean
   paused: boolean
 }>()
@@ -104,7 +104,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
 
         <aside v-if="planned.length">
           <RailSection :title="$t('workflowLog.plannedTitle')">
-            <RailItem v-for="(step, index) in planned" :key="index" :title="origin(step)" :meta="[when(step), step.takenOver && $t('workflowLog.takenOver')].filter(Boolean).join(' · ')" />
+            <RailItem v-for="(step, index) in planned" :key="index" :title="origin({ ...step, step: step.step ?? (step.wait ? waitName(t, step.wait) : null) })" :meta="[when(step), step.takenOver && $t('workflowLog.takenOver')].filter(Boolean).join(' · ')" />
           </RailSection>
         </aside>
       </div>

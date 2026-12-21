@@ -73,6 +73,7 @@ class CaseWorkflowLogController extends Controller
                 ->map(fn (WorkflowRun $run) => [
                     'workflow' => $run->definition->name,
                     'step' => $this->label($this->nextAction($run)),
+                    'wait' => $this->wait($run, $this->node($run, $run->current_node_id)),
                     'takenOver' => $this->takenOver($run),
                     'at' => $run->wake_at?->toIso8601String(),
                     'event' => $run->wait_event['event'] ?? null,

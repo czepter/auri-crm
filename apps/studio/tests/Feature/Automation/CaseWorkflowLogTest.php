@@ -198,3 +198,31 @@ it('hands the wait params of a stopped wait step to the log, a recurring date re
             ->where('entries.0.wait.anchor', 'wedding_date')
             ->where('entries.0.wait.amount', 7));
 });
+
+it('names the wait a run sits in when a branch follows it', function () {
+    $definition = WorkflowDefinition::create(['key' => 'buchung', 'name' => 'Buchung', 'mode' => WorkflowMode::Draft]);
+    $version = $definition->versions()->create([
+        'version' => 1,
+        'status' => WorkflowVersionStatus::Published,
+        'graph' => ['schema_version' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'case_booked', 'filters' => []], 'next' => 'w'],
+            ['id' => 'w', 'type' => 'wait', 'params' => ['kind' => 'relative_date', 'amount' => 6, 'unit' => 'months', 'direction' => 'before', 'anchor' => 'shoot_date'], 'next' => 'b'],
+            ['id' => 'b', 'type' => 'branch', 'params' => ['match' => 'all', 'rules' => [['condition' => 'contact_within_days', 'days' => 30, 'is' => true]]], 'then' => 'end', 'else' => 'end'],
+            ['id' => 'end', 'type' => 'end', 'params' => []],
+        ]],
+        'published_at' => now(),
+    ]);
+    WorkflowRun::create([
+        'workflow_definition_id' => $definition->id,
+        'workflow_version_id' => $version->id,
+        'case_id' => $this->case->id,
+        'status' => WorkflowRunStatus::Waiting,
+        'current_node_id' => 'w',
+        'wake_at' => now()->addDay(),
+        'dedupe_key' => 'case_booked:1',
+    ]);
+
+    $this->actingAs($this->owner, 'staff')
+        ->get("/auftraege/{$this->case->public_id}/automationen")
+        ->assertInertia(fn ($page) => $page->where('planned.0.step', null)->where('planned.0.wait.anchor', 'shoot_date'));
+});
