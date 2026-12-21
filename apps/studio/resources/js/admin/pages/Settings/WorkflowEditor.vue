@@ -29,7 +29,7 @@ import {
 import type { EdgeName, WorkflowGraph, WorkflowNode } from '@/lib/workflow/graph'
 import type { Channel } from '@/lib/workflow/registry'
 import { blockTitle, stepPath } from '@/lib/workflow/summary'
-import { validate, type ValidationError } from '@/lib/workflow/validate'
+import { hasEmptyNumber, validate, type ValidationError } from '@/lib/workflow/validate'
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
 import { ChoiceGroup } from '@/ui/choice-group'
@@ -296,6 +296,7 @@ function openVersions() {
 watch(graph, () => (testResult.value = null))
 
 function save(done?: () => void) {
+  if (hasEmptyNumber(graph.value, errors.value)) return refuse()
   const sent = JSON.stringify(graph.value)
   saving.value = true
   router.put(
