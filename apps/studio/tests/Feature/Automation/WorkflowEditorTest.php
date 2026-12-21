@@ -113,7 +113,7 @@ it('fills a message with the latest case and lists what stays empty', function (
         ->assertExactJson([
             'case' => ['id' => $case->public_id, 'label' => 'Hochzeit Meier'],
             'subject' => 'Hallo Anna',
-            'body' => "Hallo Anna,\n\nTermin {Wunschtermin}\n\nViele Grüße",
+            'body' => "Guten Tag Anna Meier,\n\nTermin {Wunschtermin}\n\nFreundliche Grüße",
             'missing' => ['Wunschtermin'],
         ]);
 });
