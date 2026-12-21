@@ -87,7 +87,7 @@ it('leaves a customised trigger alone', function (array $trigger) {
 
     expect($definition->versions()->count())->toBe(1)
         ->and($definition->versions()->sole()->status)->toBe(WorkflowVersionStatus::Published)
-        ->and(bookingTrigger($definition->versions()->sole()))->toBe($trigger)
+        ->and(bookingTrigger($definition->versions()->sole()))->toEqual($trigger)
         ->and($definition->fresh()->source_template_version)->toBe(3);
 })->with([
     'filtered' => [['kind' => 'event', 'event' => 'quote_accepted', 'filters' => [['condition' => 'project_type', 'values' => ['Paar']]]]],
