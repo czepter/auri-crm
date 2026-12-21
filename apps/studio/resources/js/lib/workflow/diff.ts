@@ -44,6 +44,15 @@ export function groupChanges(changes: GraphChange[]): ChangeGroup[] {
   return [...groups.values()].sort((a, b) => ORDER.indexOf(a.change) - ORDER.indexOf(b.change))
 }
 
+// Twin of MessageAction::TYPED_GREETINGS; the sender strips these, so the diff must not show them.
+const TYPED_GREETINGS = ['Hallo {Vorname},\n\n', 'Guten Tag {Vorname} {Nachname},\n\n']
+
+export function withoutTypedGreeting(body: string): string {
+  const greeting = TYPED_GREETINGS.find((g) => body.startsWith(g))
+
+  return greeting === undefined ? body : body.slice(greeting.length)
+}
+
 /** Per line of `text`, whether it is missing from `other`; trimmed, empty lines never count. */
 export function changedLines(text: string, other: string): boolean[] {
   const known = new Set(other.split('\n').map((line) => line.trim()))

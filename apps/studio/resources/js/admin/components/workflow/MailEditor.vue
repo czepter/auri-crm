@@ -104,6 +104,7 @@ function onKey(event: KeyboardEvent) {
           tall
           @focusin="target = 'body'"
         />
+        <p v-if="mail" class="m-0 -mt-4 text-small text-muted-foreground">{{ $t('workflowEditor.autoGreeting') }}</p>
         <div class="flex flex-col gap-2">
           <p class="m-0 text-small font-semibold">{{ $t('workflowEditor.placeholder') }}</p>
           <ul class="m-0 flex list-none flex-wrap gap-2 p-0">
