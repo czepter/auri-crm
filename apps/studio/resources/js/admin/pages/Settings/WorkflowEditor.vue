@@ -52,6 +52,7 @@ const props = defineProps<{
     id: string
     name: string
     mode: 'off' | 'draft' | 'automatic'
+    stopped: boolean
     resettable: boolean
     publishedVersion: number | null
     draftVersion: number | null
@@ -103,6 +104,8 @@ const publishText = computed(() => {
 const canActivate = computed(() => !locked.value && (dirty.value || props.workflow.draftVersion !== null))
 
 const statusText = computed(() => {
+  if (props.workflow.stopped) return t('automations.status.errorStop')
+
   const status = t(isActive(props.workflow.mode) ? 'automations.status.active' : 'automations.status.paused')
 
   return props.workflowsPaused ? t('automations.status.global', { status }) : status

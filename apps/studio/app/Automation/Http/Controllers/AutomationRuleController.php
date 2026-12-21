@@ -96,6 +96,7 @@ class AutomationRuleController extends Controller
                     'id' => $workflow->public_id,
                     'name' => $workflow->name,
                     'mode' => $workflow->mode->value,
+                    'stopped' => $workflow->stopped_at === null ? null : ['reason' => $workflow->stopped_reason, 'failures' => $workflow->consecutive_failures],
                     'resettable' => $workflow->source_template_key !== null,
                     'update' => $workflowTemplates->update($workflow),
                     'draftVersion' => $draft = $workflow->versions->firstWhere('status', WorkflowVersionStatus::Draft)?->version,

@@ -208,6 +208,8 @@ return [
     'workflow.restored' => 'Workflow-Version wiederhergestellt',
     'workflow.deleted' => 'Workflow gelöscht',
     'workflow.run_retried' => 'Workflow-Lauf erneut ausgeführt',
+    'workflow.stopped_on_errors' => 'Workflow wegen Fehlern gestoppt',
+    'workflow.resumed' => 'Workflow fortgesetzt',
 
     'version' => 'Version :n',
     'restored_from' => 'aus Version :n wiederhergestellt',

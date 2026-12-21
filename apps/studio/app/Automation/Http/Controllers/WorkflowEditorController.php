@@ -58,6 +58,7 @@ class WorkflowEditorController extends Controller
                 'id' => $workflowDefinition->public_id,
                 'name' => $workflowDefinition->name,
                 'mode' => $workflowDefinition->mode->value,
+                'stopped' => $workflowDefinition->stopped_at !== null,
                 'resettable' => $workflowDefinition->source_template_key !== null,
                 'publishedVersion' => $published?->version,
                 'draftVersion' => $draft?->version,

@@ -3,6 +3,7 @@
 namespace App\Automation\Http\Controllers;
 
 use App\Automation\Actions\ChangeWorkflowMode;
+use App\Automation\Actions\ResumeWorkflow;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Models\WorkflowDefinition;
 use App\Enums\StaffRole;
@@ -55,6 +56,15 @@ class WorkflowModeController extends Controller
         ])['mode']);
 
         $change($workflowDefinition, $mode, auth('staff')->user());
+
+        return back();
+    }
+
+    public function resume(WorkflowDefinition $workflowDefinition, ResumeWorkflow $resume): RedirectResponse
+    {
+        $this->authorizeOwner();
+
+        $resume($workflowDefinition, auth('staff')->user());
 
         return back();
     }

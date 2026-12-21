@@ -39,7 +39,7 @@ const props = defineProps<{
 
 const { t, te } = useI18n()
 
-const FILTERS = ['sent', 'draft', 'skipped', 'stopped'] as const
+const FILTERS = ['sent', 'draft', 'skipped', 'stopped', 'failed'] as const
 const filter = ref('')
 const filters = computed(() => [{ value: '', label: t('workflowLog.all') }, ...FILTERS.map((value) => ({ value, label: t(`workflowLog.result.${value}`) }))])
 const shown = computed(() => props.entries.filter((entry) => logMatches(filter.value, entry.result, entry.kind)))

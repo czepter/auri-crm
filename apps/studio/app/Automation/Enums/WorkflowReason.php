@@ -37,6 +37,7 @@ enum WorkflowReason: string implements HasLabel
     case StepOff = 'step_off';
     case CaseBooked = 'case_booked';
     case Retried = 'retried';
+    case ErrorStop = 'error_stop';
 
     public static function forReply(WorkflowEventType $reply): self
     {
@@ -75,6 +76,7 @@ enum WorkflowReason: string implements HasLabel
             self::StepOff => 'Schritt ausgeschaltet',
             self::CaseBooked => 'Projekt gebucht',
             self::Retried => 'Nach Fehler erneut ausgeführt',
+            self::ErrorStop => 'Workflow wegen Fehlern gestoppt',
         };
     }
 }

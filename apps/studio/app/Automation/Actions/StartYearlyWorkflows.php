@@ -37,7 +37,7 @@ class StartYearlyWorkflows
         $versions = WorkflowVersion::query()
             ->where('status', WorkflowVersionStatus::Published)
             ->whereRaw("graph->'nodes' @> ?::jsonb", [json_encode([['type' => 'trigger', 'params' => ['kind' => 'yearly']]])])
-            ->whereHas('definition', fn ($query) => $query->where('mode', '!=', WorkflowMode::Off))
+            ->whereHas('definition', fn ($query) => $query->where('mode', '!=', WorkflowMode::Off)->whereNull('stopped_at'))
             ->orderByDesc('version')
             ->get()
             ->unique('workflow_definition_id');

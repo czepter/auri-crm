@@ -15,13 +15,13 @@ class WorkflowDefinition extends Model
     use BelongsToTenant;
     use HasPublicId;
 
-    protected $fillable = ['key', 'name', 'mode', 'source_template_key', 'source_template_version'];
+    protected $fillable = ['key', 'name', 'mode', 'source_template_key', 'source_template_version', 'consecutive_failures', 'stopped_at', 'stopped_reason'];
 
     protected $attributes = ['mode' => 'off'];
 
     protected function casts(): array
     {
-        return ['mode' => WorkflowMode::class];
+        return ['mode' => WorkflowMode::class, 'stopped_at' => 'immutable_datetime'];
     }
 
     public function versions(): HasMany

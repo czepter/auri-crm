@@ -64,6 +64,7 @@ class AdvanceWorkflowRun
         private readonly WorkflowClock $clock,
         private readonly WorkflowAnchors $anchors,
         private readonly WishDateCalendar $calendar,
+        private readonly CountWorkflowFailure $failures,
     ) {}
 
     /**
@@ -150,6 +151,12 @@ class AdvanceWorkflowRun
 
             if (! $this->dry && $run->definition->mode === WorkflowMode::Off) {
                 $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::ModeOff);
+
+                return;
+            }
+
+            if (! $this->dry && $run->definition->stopped_at !== null) {
+                $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::ErrorStop);
 
                 return;
             }
@@ -245,7 +252,7 @@ class AdvanceWorkflowRun
      */
     private function finish(WorkflowRun $run, string $owner, string $nodeId, WorkflowRunStatus $status, ?WorkflowReason $reason = null, ?WorkflowStepResult $result = null): null
     {
-        DB::transaction(function () use ($run, $owner, $nodeId, $status, $reason, $result) {
+        $finished = DB::transaction(function () use ($run, $owner, $nodeId, $status, $reason, $result) {
             $finished = $this->guarded($run, $owner)->update([
                 'status' => $status,
                 'current_node_id' => $nodeId,
@@ -257,7 +264,17 @@ class AdvanceWorkflowRun
             if ($finished && $reason !== null) {
                 $run->log($nodeId, $result ?? ($status === WorkflowRunStatus::Failed ? WorkflowStepResult::Failed : WorkflowStepResult::Stopped), $reason);
             }
+
+            return $finished;
         });
+
+        if ($finished && ! $this->dry) {
+            match ($status) {
+                WorkflowRunStatus::Failed => $this->failures->failed($run),
+                WorkflowRunStatus::Done => $this->failures->done($run),
+                default => null,
+            };
+        }
 
         return null;
     }

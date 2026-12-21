@@ -4,11 +4,13 @@ export type LastRun = { at: string; failed: boolean; status: RunStatus; case: st
 
 export const isActive = (mode: WorkflowMode) => mode === 'draft' || mode === 'automatic'
 
-type Sortable = { name: string; mode: WorkflowMode; lastRun: LastRun | null }
+export type Stopped = { reason: string | null; failures: number }
 
-const rank = (workflow: Sortable) => (workflow.lastRun?.failed ? 0 : isActive(workflow.mode) ? 1 : 2)
+type Sortable = { name: string; mode: WorkflowMode; stopped: Stopped | null; lastRun: LastRun | null }
 
-/** Failed last run first, then active, then off; by name within each group. */
+const rank = (workflow: Sortable) => (workflow.stopped || workflow.lastRun?.failed ? 0 : isActive(workflow.mode) ? 1 : 2)
+
+/** Stopped or failed last run first, then active, then off; by name within each group. */
 export function sortWorkflows<T extends Sortable>(workflows: T[]): T[] {
   return [...workflows].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'de'))
 }
