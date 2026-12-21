@@ -90,7 +90,7 @@ it('refuses a draft save against a revision that is no longer current', function
     expect($this->getJson("/api/workflows/{$id}")->json('data.draft.graph.nodes.1.params.text'))->toBe('Erste Fassung');
 });
 
-it('lets a token set draft, off and paused but never automatic or back from paused', function () {
+it('lets a token set draft and off but never automatic or paused', function () {
     $id = workflowWrite('POST', '/api/workflows', ['name' => 'Anfrage', 'graph' => noteGraph()])->json('data.id');
 
     workflowWrite('PATCH', "/api/workflows/{$id}/mode", ['mode' => 'draft'])->assertUnprocessable();
@@ -98,11 +98,10 @@ it('lets a token set draft, off and paused but never automatic or back from paus
 
     workflowWrite('PATCH', "/api/workflows/{$id}/mode", ['mode' => 'automatic'])->assertForbidden();
     workflowWrite('PATCH', "/api/workflows/{$id}/mode", ['mode' => 'draft'])->assertOk()->assertJsonPath('data.mode', 'draft');
-    workflowWrite('PATCH', "/api/workflows/{$id}/mode", ['mode' => 'paused'])->assertOk();
-    workflowWrite('PATCH', "/api/workflows/{$id}/mode", ['mode' => 'draft'])->assertForbidden();
+    workflowWrite('PATCH', "/api/workflows/{$id}/mode", ['mode' => 'paused'])->assertUnprocessable();
     workflowWrite('PATCH', "/api/workflows/{$id}/mode", ['mode' => 'off'])->assertOk()->assertJsonPath('data.mode', 'off');
 
-    expect(AuditLog::query()->where('event', 'workflow.mode_changed')->count())->toBe(3);
+    expect(AuditLog::query()->where('event', 'workflow.mode_changed')->count())->toBe(2);
 });
 
 it('lets a token pause every workflow but not lift the pause', function () {

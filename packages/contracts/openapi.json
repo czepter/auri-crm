@@ -14321,8 +14321,7 @@
                                                         "enum": [
                                                             "off",
                                                             "draft",
-                                                            "automatic",
-                                                            "paused"
+                                                            "automatic"
                                                         ]
                                                     },
                                                     "publishedVersion": {
@@ -14421,8 +14420,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -14588,8 +14586,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -15244,8 +15241,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -15405,8 +15401,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -15558,8 +15553,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -15747,8 +15741,7 @@
                                                     "enum": [
                                                         "off",
                                                         "draft",
-                                                        "automatic",
-                                                        "paused"
+                                                        "automatic"
                                                     ]
                                                 },
                                                 "sourceTemplateKey": {
@@ -16722,8 +16715,7 @@
                 "enum": [
                     "off",
                     "draft",
-                    "automatic",
-                    "paused"
+                    "automatic"
                 ],
                 "title": "WorkflowMode"
             },

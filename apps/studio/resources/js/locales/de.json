@@ -1418,15 +1418,15 @@
     "replacesDraft": "Beim Übernehmen geht dein Entwurf Version {n} verloren.",
     "state": {
       "active": "aktiv",
-      "paused": "pausiert"
+      "paused": "aus"
     },
     "status": {
       "active": "Aktiv",
-      "paused": "Pausiert",
+      "paused": "Aus",
       "global": "{status} (global pausiert)"
     },
     "enable": "Workflow {name} aktivieren",
-    "disable": "Workflow {name} pausieren",
+    "disable": "Workflow {name} ausschalten",
     "globalPausedTitle": "Global pausiert",
     "toggled": "{name} ist {state}.",
     "toggleFailed": "Das hat nicht geklappt. {name} ist weiterhin {state}. Versuch es bitte nochmal.",

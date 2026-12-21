@@ -1,4 +1,4 @@
-export type WorkflowMode = 'off' | 'draft' | 'automatic' | 'paused'
+export type WorkflowMode = 'off' | 'draft' | 'automatic'
 export type RunStatus = 'running' | 'waiting' | 'done' | 'stopped' | 'failed'
 export type LastRun = { at: string; failed: boolean; status: RunStatus; case: string | null }
 
@@ -8,7 +8,7 @@ type Sortable = { name: string; mode: WorkflowMode; lastRun: LastRun | null }
 
 const rank = (workflow: Sortable) => (workflow.lastRun?.failed ? 0 : isActive(workflow.mode) ? 1 : 2)
 
-/** Failed last run first, then active, then paused; by name within each group. */
+/** Failed last run first, then active, then off; by name within each group. */
 export function sortWorkflows<T extends Sortable>(workflows: T[]): T[] {
   return [...workflows].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'de'))
 }

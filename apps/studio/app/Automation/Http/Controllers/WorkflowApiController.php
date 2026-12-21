@@ -31,8 +31,8 @@ use Illuminate\Validation\Rule;
 /**
  * AURIC-166: the api surface's workflow endpoints, which the MCP tools call.
  * Every caller here is a token, so every caller counts as an agent: it may
- * stop things but never start sending on its own. Automatic mode, resuming a
- * paused workflow and lifting the global pause stay with the owner's screen.
+ * stop things but never start sending on its own. Automatic mode and lifting
+ * the global pause stay with the owner's screen.
  */
 class WorkflowApiController extends Controller
 {
@@ -190,11 +190,6 @@ class WorkflowApiController extends Controller
         ])['mode']);
 
         abort_if($mode === WorkflowMode::Automatic, 403, 'Automatisch stellt nur der Inhaber in Auri ein.');
-        abort_if(
-            $workflow->mode === WorkflowMode::Paused && $mode === WorkflowMode::Draft,
-            403,
-            'Einen pausierten Workflow setzt nur der Inhaber fort.',
-        );
         abort_if($mode === WorkflowMode::Draft && $workflow->published === null, 422, 'Erst veröffentlichen.');
 
         $change($workflow, $mode, $this->actor(), $this->agentContext());

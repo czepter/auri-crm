@@ -1,8 +1,10 @@
 <?php
 
 use App\Automation\Actions\AdvanceWorkflowRun;
+use App\Automation\Actions\ChangeWorkflowMode;
 use App\Automation\Actions\RecoverWorkflowRuns;
 use App\Automation\Actions\StopWorkflowRun;
+use App\Automation\Actions\TickWorkflowRuns;
 use App\Automation\Actions\WakeWorkflowRun;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
@@ -249,22 +251,56 @@ it('reckons a duration wait in studio time', function () {
     expect($run->wake_at->utc()->toDateTimeString())->toBe('2026-10-25 13:00:00');
 });
 
-it('skips actions while the definition or the studio is paused', function (WorkflowMode $mode, bool $studioPaused, WorkflowReason $reason) {
-    StudioSettings::current()->forceFill(['workflows_paused' => $studioPaused])->save();
+it('skips actions while the studio is paused', function () {
+    StudioSettings::current()->forceFill(['workflows_paused' => true])->save();
     StudioSettings::forgetCurrent();
 
-    $run = advance(interpreterRun(['a' => mailNode()], $mode));
+    $run = advance(interpreterRun(['a' => mailNode()], WorkflowMode::Automatic));
 
     expect(RecordingWorkflowAction::$steps)->toBe([])
         ->and($run->status)->toBe(WorkflowRunStatus::Done)
         ->and($run->logs()->sole())
         ->result->toBe(WorkflowStepResult::Skipped)
-        ->reason_code->toBe($reason->value);
-})->with([
-    'off' => [WorkflowMode::Off, false, WorkflowReason::ModeOff],
-    'paused' => [WorkflowMode::Paused, false, WorkflowReason::ModePaused],
-    'studio paused' => [WorkflowMode::Automatic, true, WorkflowReason::StudioPaused],
-]);
+        ->reason_code->toBe(WorkflowReason::StudioPaused->value);
+});
+
+it('stops a run of an off workflow before any step, also after the workflow is switched on again', function () {
+    $run = interpreterRun(['a' => ['type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => 2, 'unit' => 'days'], 'next' => 'b'], 'b' => mailNode()]);
+    $run = advance($run);
+    $run->definition->update(['mode' => WorkflowMode::Off]);
+
+    $this->travel(3)->days();
+    app(WakeWorkflowRun::class)($run->refresh());
+    $run->definition->update(['mode' => WorkflowMode::Automatic]);
+    advance($run->refresh());
+    app(TickWorkflowRuns::class)();
+
+    expect(RecordingWorkflowAction::$steps)->toBe([])
+        ->and($run->refresh()->status)->toBe(WorkflowRunStatus::Stopped)
+        ->and($run->logs()->latest('id')->first())
+        ->result->toBe(WorkflowStepResult::Stopped)
+        ->reason_code->toBe(WorkflowReason::ModeOff->value);
+});
+
+it('stops the open runs when a workflow is switched off and leaves its tasks', function () {
+    $run = advance(interpreterRun([
+        'a' => ['type' => 'action', 'params' => ['kind' => 'task', 'title' => 'Nachfassen', 'due_in_days' => 1], 'next' => 'w'],
+        'w' => ['type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => 2, 'unit' => 'days'], 'next' => 'b'],
+        'b' => mailNode(),
+    ]));
+    $task = Task::factory()->create(['workflow_run_id' => $run->id]);
+
+    app(ChangeWorkflowMode::class)($run->definition, WorkflowMode::Off, null);
+    $run->definition->update(['mode' => WorkflowMode::Draft]);
+    $this->travel(3)->days();
+    app(TickWorkflowRuns::class)();
+
+    expect($run->refresh()->status)->toBe(WorkflowRunStatus::Stopped)
+        ->and($run->wake_at)->toBeNull()
+        ->and(RecordingWorkflowAction::$steps)->toHaveCount(1)
+        ->and($task->fresh())->not->toBeNull()
+        ->and($run->logs()->where('reason_code', WorkflowReason::ModeOff->value)->count())->toBe(1);
+});
 
 it('skips a switched-off step and goes on to the next', function () {
     $run = advance(interpreterRun([
