@@ -11,6 +11,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Models\User;
+use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\LiveUpdate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -182,7 +183,7 @@ class AuditLogController extends Controller
         foreach ($context['keys'] ?? array_keys($changes) as $key) {
             $label = trans()->has("audit.fields.{$key}") ? __("audit.fields.{$key}") : $key;
 
-            $lines[] = isset($changes[$key])
+            $lines[] = isset($changes[$key]) && ! in_array($key, UpdateStudioSetting::WORDING, true)
                 ? "{$label}: ".self::value($changes[$key][0], $key).' → '.self::value($changes[$key][1], $key)
                 : $label;
         }
