@@ -68,12 +68,7 @@ const askReset = (id: string) => {
 }
 const reset = () => router.post(`/workflows/${resetting.value}/zuruecksetzen`, {}, { preserveScroll: true })
 const deleting = ref<{ id: string; name: string } | null>(null)
-const deleteOpen = computed({
-  get: () => deleting.value !== null,
-  set: (open) => {
-    if (!open) deleting.value = null
-  },
-})
+const deleteOpen = ref(false)
 const destroy = () => deleting.value && router.delete(`/workflows/${deleting.value.id}`, { preserveScroll: true })
 
 const sorted = computed(() => sortWorkflows(props.workflows))
@@ -147,7 +142,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
                   <DropdownMenuItem as-child class="max-sm:min-h-11"><Link :href="`/workflows/${workflow.id}/laeufe`">{{ $t('automations.viewRuns') }}</Link></DropdownMenuItem>
                   <DropdownMenuItem class="max-sm:min-h-11" @select="duplicate(workflow.id)">{{ $t('automations.duplicate') }}</DropdownMenuItem>
                   <DropdownMenuItem v-if="workflow.resettable" class="max-sm:min-h-11" @select="askReset(workflow.id)">{{ $t('automations.reset') }}</DropdownMenuItem>
-                  <DropdownMenuItem class="max-sm:min-h-11" @select="deleting = workflow">{{ $t('common.delete') }}</DropdownMenuItem>
+                  <DropdownMenuItem class="max-sm:min-h-11" @select="(deleting = workflow), (deleteOpen = true)">{{ $t('common.delete') }}</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </li>

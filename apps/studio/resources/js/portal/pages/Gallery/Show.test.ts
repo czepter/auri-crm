@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createApp, h, nextTick } from 'vue'
+import { type App, createApp, h, nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import de from '@/locales/de.json'
@@ -10,13 +10,15 @@ vi.mock('@inertiajs/vue3', async (importOriginal) => ({
   usePage: () => ({ props: { portalBranding: { displayName: 'Studio' } } }),
 }))
 
+const apps: App[] = []
+
 const assets = ['a', 'b', 'c'].map((key) => ({ key, width: 300, height: 200, src: `/galerie-bilder/v1/${key}`, private: key === 'c' }))
 
 function mountShow(lists: { id: string; listId: string; name: string | null; keys: string[]; covers: string[]; changedAt: string }[] | null, extra: Record<string, unknown> = {}) {
   const root = document.createElement('div')
   document.body.appendChild(root)
 
-  createApp({
+  const app = createApp({
     render: () =>
       h(Show, {
         gallery: { id: 'g1', title: 'Hochzeit', date: null, venue: null, expiresAt: null, url: 'https://x.test/g' },
@@ -45,14 +47,16 @@ function mountShow(lists: { id: string; listId: string; name: string | null; key
         ...extra,
       }),
   })
-    .use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
-    .mount(root)
+  apps.push(app)
+  app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
 
   return root
 }
 
 describe('Gallery/Show', () => {
   beforeEach(() => {
+    // Apps left mounted keep their slideshow timers and render into the next test's body.
+    apps.splice(0).forEach((app) => app.unmount())
     document.body.innerHTML = ''
   })
 
@@ -100,13 +104,13 @@ describe('Gallery/Show', () => {
     await nextTick()
     await nextTick()
 
-    const end = [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Beenden')!
+    const end = [...document.body.querySelectorAll<HTMLButtonElement>('[aria-label="Diashow"] button')].find((b) => b.textContent?.trim() === 'Beenden')!
     end.click()
-    await nextTick()
-    await nextTick()
 
-    expect(document.body.querySelector('[role="dialog"][aria-label="Diashow"]')).toBeNull()
-    expect(document.body.textContent).toContain('Bild 2 von 3')
+    await vi.waitFor(() => {
+      expect(document.body.querySelector('[role="dialog"][aria-label="Diashow"]')).toBeNull()
+      expect(document.body.textContent).toContain('Bild 2 von 3')
+    })
   })
 
   it('presses Favorit only for the heart, not for a named list', async () => {
