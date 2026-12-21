@@ -23,13 +23,13 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { EllipsisVertical, TriangleAlert } from 'lucide-vue-next'
 import TemplateUpdate, { type TemplateUpdateData } from '@/admin/components/workflow/TemplateUpdate.vue'
 import WorkflowSwitch from '@/admin/components/workflow/WorkflowSwitch.vue'
-import { isActive, relativeAgo, sortWorkflows, type LastRun, type WorkflowMode } from '@/admin/lib/workflowList'
+import { isActive, relativeAgo, sortWorkflows, type LastRun, type Stopped, type WorkflowMode } from '@/admin/lib/workflowList'
 
 const props = defineProps<{
   rules?: App.Automation.Data.AutomationRuleData[]
   notSent: { id: string; case: { id: string; name: string } | null; rule: string | null; date: string }[]
   timezone: string
-  workflows: { id: string; name: string; mode: WorkflowMode; resettable: boolean; update: TemplateUpdateData | null; draftVersion: number | null; nextVersion: number; lastRun: LastRun | null }[]
+  workflows: { id: string; name: string; mode: WorkflowMode; stopped: Stopped | null; resettable: boolean; update: TemplateUpdateData | null; draftVersion: number | null; nextVersion: number; lastRun: LastRun | null }[]
   workflowsPaused: boolean
   careMails: { basis: 'opt_out' | 'opt_in'; notice: string | null; defaultNotice: string }
   canManageWorkflows: boolean
@@ -72,7 +72,10 @@ const deleteOpen = ref(false)
 const destroy = () => deleting.value && router.delete(`/workflows/${deleting.value.id}`, { preserveScroll: true })
 
 const sorted = computed(() => sortWorkflows(props.workflows))
-const statusText = (mode: WorkflowMode) => {
+const resumeWorkflow = (id: string) => router.post(`/workflows/${id}/fortsetzen`, {}, { preserveScroll: true })
+const statusText = (mode: WorkflowMode, stopped: Stopped | null) => {
+  if (stopped) return i18n.t('automations.status.errorStop')
+
   const status = i18n.t(isActive(mode) ? 'automations.status.active' : 'automations.status.paused')
 
   return props.workflowsPaused ? i18n.t('automations.status.global', { status }) : status
@@ -122,7 +125,11 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
                 <TemplateUpdate v-if="workflow.update" :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" />
               </div>
               <div class="flex flex-wrap items-center gap-x-2 text-small text-ink-2 max-sm:col-span-2 max-sm:col-start-2 sm:contents">
-                <span>{{ statusText(workflow.mode) }}</span>
+                <span class="flex flex-col items-start">
+                  <span :class="{ 'text-destructive': workflow.stopped }">{{ statusText(workflow.mode, workflow.stopped) }}</span>
+                  <span v-if="workflow.stopped">{{ $t('automations.stoppedFailures', { n: workflow.stopped.failures }) }}</span>
+                  <Button v-if="workflow.stopped && canManageWorkflows" class="max-sm:h-11" variant="secondary" type="button" @click="resumeWorkflow(workflow.id)">{{ $t('automations.resume') }}</Button>
+                </span>
                 <span class="sm:hidden" aria-hidden="true">·</span>
                 <span v-if="!workflow.lastRun" class="text-faint">{{ $t('automations.lastRun.never') }}</span>
                 <span v-else class="flex flex-wrap items-center gap-x-2" :class="{ 'text-destructive': workflow.lastRun.failed }">

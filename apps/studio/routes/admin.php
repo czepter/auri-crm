@@ -595,6 +595,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('workflows.care-mails');
         Route::patch('/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
             ->name('workflows.update');
+        Route::post('/workflows/{workflowDefinition}/fortsetzen', [WorkflowModeController::class, 'resume'])
+            ->name('workflows.resume');
         Route::get('/workflows/{workflowDefinition}', [WorkflowEditorController::class, 'show'])
             ->name('workflows.edit');
         Route::get('/workflows/{workflowDefinition}/laeufe', WorkflowRunsController::class)

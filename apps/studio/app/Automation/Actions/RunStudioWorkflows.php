@@ -42,7 +42,7 @@ class RunStudioWorkflows
 
         $versions = WorkflowVersion::query()
             ->where('status', WorkflowVersionStatus::Published)
-            ->whereHas('definition', fn ($query) => $query->where('mode', '!=', WorkflowMode::Off))
+            ->whereHas('definition', fn ($query) => $query->where('mode', '!=', WorkflowMode::Off)->whereNull('stopped_at'))
             ->with('definition')
             ->orderByDesc('version')
             ->get()

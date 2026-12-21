@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { relativeAgo, sortWorkflows, type WorkflowMode } from './workflowList'
 
-const workflow = (name: string, mode: WorkflowMode, failed?: boolean) => ({ name, mode, lastRun: failed === undefined ? null : { at: '2026-01-01T00:00:00Z', failed, status: failed ? ('failed' as const) : ('done' as const), case: null } })
+const workflow = (name: string, mode: WorkflowMode, failed?: boolean, stopped = false) => ({ name, mode, stopped: stopped ? { reason: 'errors', failures: 5 } : null, lastRun: failed === undefined ? null : { at: '2026-01-01T00:00:00Z', failed, status: failed ? ('failed' as const) : ('done' as const), case: null } })
 
 describe('sortWorkflows', () => {
   it('puts failed first, then active, then off, each by name', () => {
@@ -12,9 +12,10 @@ describe('sortWorkflows', () => {
       workflow('Vertrag', 'automatic', false),
       workflow('Rechnung', 'off', true),
       workflow('Angebot', 'draft', true),
+      workflow('Mappe', 'automatic', false, true),
     ])
 
-    expect(sorted.map((w) => w.name)).toEqual(['Angebot', 'Rechnung', 'Galerie', 'Vertrag', 'Anfrage', 'Zahlung'])
+    expect(sorted.map((w) => w.name)).toEqual(['Angebot', 'Mappe', 'Rechnung', 'Galerie', 'Vertrag', 'Anfrage', 'Zahlung'])
   })
 })
 

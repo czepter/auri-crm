@@ -951,7 +951,8 @@
       "sent": "Nichts gesendet",
       "draft": "Kein Entwurf",
       "skipped": "Nichts übersprungen",
-      "stopped": "Nichts gestoppt"
+      "stopped": "Nichts gestoppt",
+      "failed": "Nichts fehlgeschlagen"
     },
     "clearFilter": "Filter löschen",
     "version": "Version {version}",
@@ -1423,8 +1424,10 @@
     "status": {
       "active": "Aktiv",
       "paused": "Aus",
-      "global": "{status} (global pausiert)"
+      "global": "{status} (global pausiert)",
+      "errorStop": "Gestoppt wegen Fehler"
     },
+    "stoppedFailures": "{n} Läufe in Folge fehlgeschlagen",
     "enable": "Workflow {name} aktivieren",
     "disable": "Workflow {name} ausschalten",
     "globalPausedTitle": "Global pausiert",
