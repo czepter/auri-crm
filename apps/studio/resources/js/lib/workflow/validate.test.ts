@@ -132,4 +132,7 @@ it('asks for a number when a wait amount is invalid', () => {
   }
 
   expect(validate(graph, { channels: ['mail'], projectTypes: [] }).map((e) => e.message)).toEqual(['Bitte eine Anzahl eingeben.'])
+
+  delete (graph.nodes[1].params as { amount?: number }).amount
+  expect(validate(graph, { channels: ['mail'], projectTypes: [] }).map((e) => e.message)).toEqual(['Bitte eine Anzahl eingeben.'])
 })

@@ -55,6 +55,8 @@ export function validate(input: unknown, studio: StudioContext): ValidationError
   return [...structureErrors(parsed.data), ...parsed.data.nodes.flatMap((node) => nodeErrors(node, studio))]
 }
 
+const AMOUNT = 'Bitte eine Anzahl eingeben.'
+
 function fromIssue(issue: core.$ZodIssue, input: unknown): ValidationError {
   const [root, index, ...rest] = issue.path
   const rawNode = root === 'nodes' && typeof index === 'number' ? (input as WorkflowGraph).nodes[index] : null
@@ -72,12 +74,13 @@ function fromIssue(issue: core.$ZodIssue, input: unknown): ValidationError {
     return required(nodeId, field)
   }
   const last = field?.split('.').at(-1)
-  const message = last === 'amount' ? 'Bitte eine Anzahl eingeben.' : last ? `Ungültige Angabe in „${last}“.` : 'Ungültige Angabe.'
+  const message = last === 'amount' ? AMOUNT : last ? `Ungültige Angabe in „${last}“.` : 'Ungültige Angabe.'
   return { nodeId, code: 'invalid_shape', field, message }
 }
 
 function required(nodeId: string | null, field: string): ValidationError {
-  return { nodeId, code: 'field_required', field, message: `Pflichtfeld „${field.split('.').at(-1)}“ fehlt.` }
+  const last = field.split('.').at(-1)
+  return { nodeId, code: 'field_required', field, message: last === 'amount' ? AMOUNT : `Pflichtfeld „${last}“ fehlt.` }
 }
 
 function structureErrors(graph: WorkflowGraph): ValidationError[] {
