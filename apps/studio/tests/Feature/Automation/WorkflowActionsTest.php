@@ -110,16 +110,16 @@ it('puts the closing where {Signatur} stands, once', function () {
     expect(WorkflowDraft::query()->sole()->body)->toBe("Hallo Lena,\n\nDanke.\n\nViele Grüße");
 });
 
-it('drops the greeting that copies seeded before #851 typed into the body', function (string $register, string $typed, string $greeting) {
+it('drops the greeting that copies seeded before #851 typed into the body', function (string $register, string $typed, string $greeting, string $closing) {
     wfaSettings(['client_register' => $register]);
     [$case] = wfaCase();
 
     wfaAdvance(wfaRun([wfaMail($typed."Danke.\n\n{Signatur}")], WorkflowMode::Draft, $case));
 
-    expect(WorkflowDraft::query()->sole()->body)->toBe($greeting."\n\nDanke.\n\nViele Grüße");
+    expect(WorkflowDraft::query()->sole()->body)->toBe($greeting."\n\nDanke.\n\n".$closing);
 })->with([
-    'informal' => ['informal', "Hallo {Vorname},\n\n", 'Hallo Lena,'],
-    'formal' => ['formal', "Guten Tag {Vorname} {Nachname},\n\n", 'Guten Tag Lena Berger,'],
+    'informal' => ['informal', "Hallo {Vorname},\n\n", 'Hallo Lena,', 'Viele Grüße'],
+    'formal' => ['formal', "Guten Tag {Vorname} {Nachname},\n\n", 'Guten Tag Lena Berger,', 'Freundliche Grüße'],
 ]);
 
 it('keeps a greeting the studio wrote itself', function () {
