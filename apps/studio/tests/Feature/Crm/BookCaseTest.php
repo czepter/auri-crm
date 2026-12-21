@@ -10,8 +10,10 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
+use App\Enums\WorkflowEventType;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Payments\Models\PaymentPlan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
@@ -102,6 +104,16 @@ it('fires CaseBooked exactly once and writes the audit row', function () {
 
     Event::assertDispatchedTimes(CaseBooked::class, 1);
     expect(AuditLog::where('event', 'project.booked')->sole()->subject)->toBe($project->public_id);
+});
+
+it('records one case_booked workflow event per booking', function () {
+    $project = ClientCase::factory()->create();
+
+    app(BookCase::class)($project, User::factory()->create(), BookedVia::Contract);
+    app(BookCase::class)(ClientCase::find($project->id), User::factory()->create());
+
+    $event = WorkflowEvent::where('case_id', $project->id)->where('type', WorkflowEventType::CaseBooked)->sole();
+    expect($event->payload)->toBe(['via' => BookedVia::Contract->value]);
 });
 
 it('is a no-op on a project that is already booked', function () {

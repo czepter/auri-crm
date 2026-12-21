@@ -18,8 +18,10 @@ use App\Crm\Models\Task;
 use App\Engagement\Actions\StartThread;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
+use App\Enums\StaffRole;
 use App\Enums\WorkflowEventType;
 use App\Models\StudioSettings;
+use App\Models\User;
 use App\Models\WorkflowEvent;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -127,11 +129,11 @@ it('drops the quote reminder once the customer replied', function () {
     waveTwoNothingSent($contact);
 });
 
-it('thanks for the booking without booking the case and sends a sign of life half a year ahead', function () {
+it('thanks for the booking and sends a sign of life half a year ahead', function () {
     waveTwoOn('buchung');
     [$case, $contact] = waveTwoCase('2027-03-01 10:00');
     Shoot::factory()->for($case, 'case')->primary()->on('2027-10-02')->create();
-    WorkflowEvent::record(WorkflowEventType::QuoteAccepted, $case->id);
+    WorkflowEvent::record(WorkflowEventType::CaseBooked, $case->id);
 
     expect(waveTwoDrafts($case))->toBe(['danke'])
         ->and(waveTwoTasks($case))->toBe(['Buchung im Projekt bestätigen', 'Vertrag prüfen'])
@@ -147,7 +149,7 @@ it('opens a task instead of the sign of life after recent contact, and stops it 
     waveTwoOn('buchung');
     [$case, $contact] = waveTwoCase('2027-03-01 10:00');
     Shoot::factory()->for($case, 'case')->primary()->on('2027-10-02')->create();
-    WorkflowEvent::record(WorkflowEventType::QuoteAccepted, $case->id);
+    WorkflowEvent::record(WorkflowEventType::CaseBooked, $case->id);
 
     $this->travelTo(CarbonImmutable::parse('2027-03-20 10:00', 'UTC'));
     Message::create(['thread_id' => Thread::factory()->create(['case_id' => $case->id])->id, 'author_id' => staffMember()->id, 'body' => 'Bis bald.']);
@@ -158,12 +160,39 @@ it('opens a task instead of the sign of life after recent contact, and stops it 
 
     [$other, $partner] = waveTwoCase('2027-03-01 10:00');
     Shoot::factory()->for($other, 'case')->primary()->on('2027-10-02')->create();
-    WorkflowEvent::record(WorkflowEventType::QuoteAccepted, $other->id);
+    WorkflowEvent::record(WorkflowEventType::CaseBooked, $other->id);
     waveTwoReply($other, $partner, '2027-03-10 10:00');
 
     expect(waveTwoStoppedBy(WorkflowRun::where('case_id', $other->id)->sole(), WorkflowReason::CustomerReplied))->toBeTrue();
     waveTwoNothingSent($contact);
     waveTwoNothingSent($partner);
+});
+
+it('starts the booking workflow only on booking, once, however many triggers fire', function () {
+    waveTwoOn('buchung');
+    [$case] = waveTwoCase('2027-03-01 10:00');
+    $quote = Quote::factory()->for($case, 'case')->create(['status' => QuoteStatus::Sent]);
+    $accept = fn (StaffRole $role) => $this->actingAs(User::factory()->withMfa()->create(['role' => $role]), 'staff')
+        ->post("/angebote/{$quote->public_id}/angenommen")->assertRedirect();
+    $runs = fn () => WorkflowDefinition::where('key', 'buchung')->sole()->runs()->count();
+
+    $accept(StaffRole::Manager);
+    expect($quote->fresh()->status)->toBe(QuoteStatus::Accepted)
+        ->and($runs())->toBe(0);
+
+    $accept(StaffRole::Admin);
+    $accept(StaffRole::Admin);
+    expect($case->fresh()->isBooked())->toBeTrue()
+        ->and($runs())->toBe(1);
+});
+
+it('starts the booking workflow when a project is booked without a quote', function () {
+    waveTwoOn('buchung');
+    [$case] = waveTwoCase('2027-03-01 10:00');
+
+    $this->actingAs(User::factory()->withMfa()->create(), 'staff')->post("/auftraege/{$case->public_id}/buchung")->assertRedirect();
+
+    expect(waveTwoDrafts($case))->toBe(['danke']);
 });
 
 it('asks the studio to release the questionnaire, reminds after a week and opens the review', function () {
