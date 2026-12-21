@@ -48,6 +48,10 @@ class PublishWorkflowVersion
                 'published_at' => now(),
             ]);
 
+            if ($draft->source_template_version !== null) {
+                $definition->update(['source_template_version' => $draft->source_template_version]);
+            }
+
             return $draft;
         });
     }
