@@ -23,7 +23,7 @@ class WorkflowRunsController extends Controller
             'runs' => WorkflowRun::query()
                 ->where('workflow_definition_id', $workflowDefinition->id)
                 ->with(['case', 'version'])
-                ->latest()
+                ->latest('updated_at')
                 ->latest('id')
                 ->limit(200)
                 ->get()
@@ -31,7 +31,7 @@ class WorkflowRunsController extends Controller
                     'id' => $run->public_id,
                     'case' => $run->case === null ? null : ['id' => $run->case->public_id, 'name' => $run->case->name],
                     'status' => $run->status->value,
-                    'at' => $run->created_at->toIso8601String(),
+                    'at' => $run->updated_at->toIso8601String(),
                     'version' => $run->version->version,
                 ])
                 ->all(),
