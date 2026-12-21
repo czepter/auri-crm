@@ -139,7 +139,8 @@ it('never produces the same message in both systems across the cutover', functio
     expect(AutomationRun::count())->toBe($legacy)
         ->and(AutomationRun::where('status', AutomationRunStatus::AwaitingApproval)->count())->toBe(0)
         ->and(cutoverDrafts('vorbereitung', 'woche'))->toBe(1)
-        ->and(cutoverDrafts('angebot', 'erinnerung'))->toBe(1)
+        ->and(cutoverDrafts('angebot', 'erinnerung'))->toBe(0)
+        ->and(cutoverRun('angebot')->status)->toBe(WorkflowRunStatus::Stopped)
         ->and(cutoverDrafts('anfrage', 'eingang'))->toBe(1)
         ->and(WorkflowDraft::where('case_id', $booked->id)->where('node_id', 'woche')->count())->toBe(1);
 });
@@ -358,7 +359,7 @@ function cutoverStepRun(WorkflowMode $mode): WorkflowRun
         'status' => WorkflowVersionStatus::Published,
         'published_at' => now(),
         'graph' => ['schema_version' => 1, 'nodes' => [
-            ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'inquiry_received', 'filters' => []], 'next' => 'aufgabe'],
+            ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'case_booked', 'filters' => []], 'next' => 'aufgabe'],
             ['id' => 'aufgabe', 'type' => 'action', 'params' => ['kind' => 'task', 'title' => 'Anrufen', 'due_in_days' => 0], 'next' => 'mail'],
             ['id' => 'mail', 'type' => 'action', 'params' => ['kind' => 'message', 'channel' => 'mail', 'subject' => 'Hallo', 'body' => 'Hallo', 'stop_on_reply' => false], 'next' => 'ende'],
             ['id' => 'ende', 'type' => 'end', 'params' => []],
