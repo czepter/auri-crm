@@ -12,6 +12,7 @@ export interface VersionRow {
   status: 'draft' | 'published' | 'archived'
   publishedAt: string | null
   runningCount: number
+  restoredFrom: number | null
 }
 
 const props = defineProps<{ workflowId: string; versions: VersionRow[] }>()
@@ -26,6 +27,7 @@ const line = (row: VersionRow) =>
     row.status === 'published' && row.publishedAt
       ? t('workflowEditor.versions.published', { date: shortDate(row.publishedAt, page.props.studioTimezone) })
       : t(`workflowEditor.versions.${row.status}`),
+    row.restoredFrom ? t('workflowEditor.versions.restoredFrom', { n: row.restoredFrom }) : '',
     row.runningCount ? t('workflowEditor.versions.running', { n: row.runningCount }, row.runningCount) : '',
   ]
     .filter(Boolean)

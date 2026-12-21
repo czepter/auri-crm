@@ -63,11 +63,9 @@ class WorkflowTemplateController extends Controller
         $old = $workflowDefinition->versions()->where('version', $version)->where('status', WorkflowVersionStatus::Archived)->firstOrFail();
 
         $published = DB::transaction(function () use ($workflowDefinition, $old, $save, $publish) {
-            $save($workflowDefinition, $old->graph)->update(['source_template_version' => $old->source_template_version]);
+            $save($workflowDefinition, $old->graph)->update(['source_template_version' => $old->source_template_version, 'restored_from' => $old->version]);
 
-            if ($old->source_template_version !== null) {
-                $workflowDefinition->update(['source_template_version' => $old->source_template_version]);
-            }
+            $workflowDefinition->update(['source_template_version' => $old->source_template_version ?? 0]);
 
             return $publish($workflowDefinition);
         });

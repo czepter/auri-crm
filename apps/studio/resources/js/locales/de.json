@@ -3031,6 +3031,7 @@
       "restore": "Wiederherstellen",
       "restoreTitle": "Version {n} wiederherstellen?",
       "restored": "Version {n} ist wieder live.",
+      "restoredFrom": "aus Version {n} wiederhergestellt",
       "running": "{n} laufender Fall | {n} laufende Fälle"
     },
     "run": {

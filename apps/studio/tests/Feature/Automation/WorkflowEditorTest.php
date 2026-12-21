@@ -166,7 +166,7 @@ it('lists every version with the runs still open on it', function () {
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/workflows/{$workflow->public_id}")
         ->assertInertia(fn ($page) => $page
-            ->where('versions.0', ['version' => 2, 'status' => 'draft', 'publishedAt' => null, 'runningCount' => 0])
+            ->where('versions.0', ['version' => 2, 'status' => 'draft', 'publishedAt' => null, 'runningCount' => 0, 'restoredFrom' => null])
             ->where('versions.1.version', 1)
             ->where('versions.1.status', 'published')
             ->where('versions.1.runningCount', 2)

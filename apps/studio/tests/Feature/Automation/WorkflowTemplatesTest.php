@@ -181,12 +181,48 @@ it('restores an archived version as a new live one and offers the standard again
         ->and($live->graph)->toEqual($old->graph)
         ->and($live->source_template_version)->toBe(0)
         ->and($workflow->source_template_version)->toBe(0)
-        ->and($workflow->versions()->where('status', WorkflowVersionStatus::Archived)->pluck('version')->sort()->values()->all())->toBe([2])
+        ->and($workflow->versions()->where('status', WorkflowVersionStatus::Archived)->pluck('version')->sort()->values()->all())->toBe([1, 2])
+        ->and($workflow->versions()->where('version', 3)->value('restored_from'))->toBe(1)
         ->and(AuditLog::where('event', 'workflow.restored')->where('subject', $workflow->public_id)->count())->toBe(1)
         ->and(collect($this->actingAs($owner, 'staff')->get('/workflows')->inertiaProps('workflows'))->firstWhere('id', $workflow->public_id)['update']['liveVersion'])->toBe(3);
 
     $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/3/wiederherstellen")->assertNotFound();
     $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/9/wiederherstellen")->assertNotFound();
+});
+
+it('keeps the whole history after applying the standard and restoring', function () {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
+    $workflow->update(['source_template_version' => 0]);
+    $owner = staffMember(StaffRole::Admin);
+
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/2/wiederherstellen")->assertRedirect();
+
+    expect($workflow->versions()->orderBy('version')->pluck('version')->all())->toBe([1, 2, 3, 4])
+        ->and($workflow->versions()->where('version', 4)->value('restored_from'))->toBe(2);
+
+    $this->actingAs($owner, 'staff')->get("/workflows/{$workflow->public_id}")
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('versions.0.version', 4)
+            ->where('versions.0.restoredFrom', 2)
+            ->where('versions.3.restoredFrom', null));
+});
+
+it('offers the standard again after restoring a version from before the template column', function () {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
+    $owner = staffMember(StaffRole::Admin);
+    $workflow->update(['source_template_version' => 0]);
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
+    DB::table('workflow_versions')->where('workflow_definition_id', $workflow->id)->where('version', 1)->update(['source_template_version' => null]);
+    expect($workflow->refresh()->source_template_version)->toBeGreaterThan(0);
+
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen")->assertRedirect();
+
+    expect($workflow->refresh()->source_template_version)->toBe(0)
+        ->and(collect($this->actingAs($owner, 'staff')->get('/workflows')->inertiaProps('workflows'))->firstWhere('id', $workflow->public_id)['update'])->not->toBeNull();
 });
 
 it('lets only the owner restore a version', function (StaffRole $role) {
