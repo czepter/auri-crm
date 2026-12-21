@@ -41,6 +41,9 @@ const absoluteTime = (at: string) => new Date(at).toLocaleString('de-DE', { date
         </li>
       </ul>
       <Empty v-else-if="!runs.length" :text="$t('automations.noRuns')" />
+      <Empty v-else :text="$t(`automations.runNone.${filter}`)">
+        <button type="button" class="cursor-pointer border-0 bg-transparent p-0 text-body text-ring hover:underline" @click="filter = ''">{{ $t('workflowLog.clearFilter') }}</button>
+      </Empty>
     </FormShell>
   </AdminLayout>
 </template>

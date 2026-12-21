@@ -1,12 +1,14 @@
 <?php
 
 use App\Automation\Actions\AdvanceWorkflowRun;
+use App\Automation\Actions\Workflow\MessageAction;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Support\WorkflowAction;
 use App\Automation\Support\WorkflowActions;
@@ -159,6 +161,24 @@ it('retries the failed step once and not the steps before it', function () {
         ->and($run->logs()->where('effect_key', $run->effectKey('b'))->count())->toBe(1)
         ->and($run->logs()->where('effect_key', $run->effectKey('a'))->count())->toBe(1)
         ->and(AuditLog::where('event', 'workflow.run_retried')->where('subject', $run->definition->public_id)->count())->toBe(1);
+});
+
+it('retries a failed mail of an automatic workflow as one draft and sends nothing', function () {
+    Notification::fake();
+    $run = retryRun();
+    app(WorkflowActions::class)->register('message', MessageAction::class);
+    $run->case->primaryContact()->update(['email' => 'lena@example.com']);
+    $run->update(['status' => WorkflowRunStatus::Failed, 'current_node_id' => 'a']);
+    $run->log('a', WorkflowStepResult::Failed, WorkflowReason::StepFailed);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post(retryUrl($run))->assertRedirect();
+
+    $log = $run->logs()->where('effect_key', $run->effectKey('a'))->sole();
+    expect(WorkflowDraft::query()->where('node_id', 'a')->count())->toBe(1)
+        ->and($log->result)->toBe(WorkflowStepResult::Draft)
+        ->and($log->reason_code)->toBe('retried')
+        ->and($run->logs()->where('result', WorkflowStepResult::Sent)->count())->toBe(0);
+    Notification::assertNothingSent();
 });
 
 it('refuses to retry a run that did not fail or whose step was interrupted', function () {
