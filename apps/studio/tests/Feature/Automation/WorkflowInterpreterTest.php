@@ -289,7 +289,10 @@ it('ends at a wait when every step behind it is switched off', function () {
     expect($run->status)->toBe(WorkflowRunStatus::Done)
         ->and($run->current_node_id)->toBe('w')
         ->and($run->wake_at)->toBeNull()
-        ->and($run->logs()->count())->toBe(0);
+        ->and($run->logs()->sole())
+        ->node_id->toBe('w')
+        ->result->toBe(WorkflowStepResult::Skipped)
+        ->reason_code->toBe(WorkflowReason::StepOff->value);
 
     $run = advance(interpreterRun(['w' => $wait, 'b' => mailNode('end')], first: 'w'));
 
