@@ -146,6 +146,7 @@ test('the canvas pans and zooms while toolbar and cards stay put around the pane
 
 test('a mail is written full screen', async ({ page }) => {
   await signIn(page)
+  await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/workflows')
   await page.getByRole('link', { name: 'Anfrage', exact: true }).first().click()
 
@@ -157,12 +158,15 @@ test('a mail is written full screen', async ({ page }) => {
   await card.dblclick()
   await expect(editor.getByRole('button', { name: 'Zurück zum Workflow' })).toBeVisible()
   await expect(text).toBeDisabled()
+  await expect(editor.getByText('Anrede wird automatisch ergänzt')).toBeInViewport()
   await page.keyboard.press('Escape')
   await expect(editor).toBeHidden()
 
   await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
   await card.click()
   await page.getByRole('complementary', { name: 'Schritt bearbeiten' }).getByRole('button', { name: 'Text bearbeiten' }).click()
+  await text.fill('Hallo {Vorname},\n\nbis bald.')
+  await expect(editor.getByText('Getippte Anrede wird beim Senden ersetzt')).toBeInViewport()
   await text.fill('Hallo {Vorname}, bis bald.')
   await page.keyboard.press('Escape')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Übernehmen' }).click()

@@ -16,6 +16,7 @@ const props = defineProps<{
   max?: number
   error?: string
   tall?: boolean
+  note?: string
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -44,6 +45,7 @@ defineExpose({ insert })
 
 <template>
   <Field v-slot="{ id }" :label="label" :error="error">
+    <p v-if="note" :id="`${id}-note`" class="m-0 text-small text-muted-foreground">{{ note }}</p>
     <div class="relative rounded-[6px] bg-background">
       <div
         ref="mirror"
@@ -57,7 +59,7 @@ defineExpose({ insert })
         :class="['relative bg-transparent text-transparent caret-foreground', tall && 'min-h-[480px]']"
         :model-value="modelValue"
         :aria-invalid="error ? true : undefined"
-        :aria-describedby="error ? `${id}-error` : undefined"
+        :aria-describedby="[note && `${id}-note`, error && `${id}-error`].filter(Boolean).join(' ') || undefined"
         @update:model-value="(v: string | number) => emit('update:modelValue', String(v))"
         @scroll="follow"
       />

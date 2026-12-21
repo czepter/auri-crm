@@ -86,10 +86,10 @@ const apply = () =>
     <DialogTrigger as-child>
       <button type="button" class="w-fit cursor-pointer max-sm:inline-flex max-sm:min-h-11 max-sm:items-center rounded-[var(--r-sm)] border-0 bg-transparent p-0 text-small text-foreground underline underline-offset-2">{{ $t('automations.viewChanges') }}</button>
     </DialogTrigger>
-    <DialogContent class="max-w-3xl" :aria-describedby="undefined">
+    <DialogContent class="max-w-3xl">
       <DialogHeader>
         <DialogTitle>{{ $t('automations.whatsNew', { name }) }}</DialogTitle>
-        <DialogDescription v-if="update.draftVersion !== null">{{ $t('automations.replacesDraft', { n: update.draftVersion }) }}</DialogDescription>
+        <DialogDescription>{{ $t('workflowEditor.autoGreeting') }}<template v-if="update.draftVersion !== null"> · {{ $t('automations.replacesDraft', { n: update.draftVersion }) }}</template></DialogDescription>
       </DialogHeader>
       <DialogBody>
         <div class="grid gap-4 sm:grid-cols-2">

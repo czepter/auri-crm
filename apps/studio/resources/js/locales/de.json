@@ -2999,6 +2999,7 @@
   "workflowEditor": {
     "back": "Zurück zu Workflows",
     "autoGreeting": "Anrede wird automatisch ergänzt",
+    "typedGreeting": "Getippte Anrede wird beim Senden ersetzt",
     "saveDraft": "Als Entwurf speichern",
     "conflict": "Entwurf wurde inzwischen geändert",
     "unsavedTitle": "Änderungen speichern?",
