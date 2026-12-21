@@ -25,6 +25,7 @@ use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
 use Closure;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -184,7 +185,7 @@ class AdvanceWorkflowRun
      * are passed through; a wait with no step behind it still waits.
      *
      * @param  array<string, mixed>  $wait
-     * @param  \Illuminate\Support\Collection<string, array<string, mixed>>  $nodes
+     * @param  Collection<string, array<string, mixed>>  $nodes
      */
     private function onlySwitchedOffAhead(array $wait, $nodes): bool
     {
