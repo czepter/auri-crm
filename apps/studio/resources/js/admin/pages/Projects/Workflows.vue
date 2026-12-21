@@ -10,6 +10,7 @@ import RailItem from '@/ui/page/RailItem.vue'
 import RailSection from '@/ui/page/RailSection.vue'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { studioTime } from '@/admin/lib/dates'
+import { logKind, logResult } from '@/admin/lib/workflowLog'
 
 type Entry = {
   id: string
@@ -41,7 +42,7 @@ const filter = ref('')
 const filters = computed(() => [{ value: '', label: t('workflowLog.all') }, ...FILTERS.map((value) => ({ value, label: t(`workflowLog.result.${value}`) }))])
 const shown = computed(() => props.entries.filter((entry) => !filter.value || entry.result === filter.value))
 
-const kind = (entry: Entry) => (entry.kind && te(`workflowLog.kind.${entry.kind}`) ? t(`workflowLog.kind.${entry.kind}`) : entry.kind)
+const kind = (entry: Entry) => logKind(t, te, entry.kind)
 const tag = (entry: Entry) => (entry.channel && te(`drafts.channel.${entry.channel}`) ? t(`drafts.channel.${entry.channel}`) : kind(entry))
 
 const origin = (item: { workflow: string; step: string | null; source?: string }) =>
@@ -69,7 +70,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
               <li v-for="entry in shown" :key="entry.id" class="grid grid-cols-[136px_minmax(0,1fr)_auto] items-baseline gap-4 border-b border-rule py-2">
                 <span class="text-small tabular-nums text-ink-2">{{ at(entry.at) }}</span>
                 <div class="min-w-0">
-                  <b class="block font-semibold">{{ $t(`workflowLog.result.${entry.result}`) }}: {{ origin(entry) }}</b>
+                  <b class="block font-semibold">{{ logResult(t, entry.result, entry.kind) }}: {{ origin(entry) }}</b>
                   <span class="text-small text-ink-2">
                     {{ [kind(entry), entry.reason, entry.version && $t('workflowLog.version', { version: entry.version }), entry.takenOver && $t('workflowLog.takenOver')].filter(Boolean).join(' · ') }}
                   </span>

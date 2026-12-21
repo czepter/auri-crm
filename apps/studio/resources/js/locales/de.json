@@ -941,6 +941,12 @@
       "set_status": "Status",
       "notify_team": "Team benachrichtigt"
     },
+    "resultKind": {
+      "task": "Angelegt",
+      "note": "Notiert",
+      "set_status": "Status gesetzt",
+      "release_questionnaire": "Freigegeben"
+    },
     "none": {
       "sent": "Nichts gesendet",
       "draft": "Kein Entwurf",
