@@ -110,6 +110,26 @@ it('puts the closing where {Signatur} stands, once', function () {
     expect(WorkflowDraft::query()->sole()->body)->toBe("Hallo Lena,\n\nDanke.\n\nViele Grüße");
 });
 
+it('drops the greeting that copies seeded before #851 typed into the body', function (string $register, string $typed, string $greeting) {
+    wfaSettings(['client_register' => $register]);
+    [$case] = wfaCase();
+
+    wfaAdvance(wfaRun([wfaMail($typed."Danke.\n\n{Signatur}")], WorkflowMode::Draft, $case));
+
+    expect(WorkflowDraft::query()->sole()->body)->toBe($greeting."\n\nDanke.\n\nViele Grüße");
+})->with([
+    'informal' => ['informal', "Hallo {Vorname},\n\n", 'Hallo Lena,'],
+    'formal' => ['formal', "Guten Tag {Vorname} {Nachname},\n\n", 'Guten Tag Lena Berger,'],
+]);
+
+it('keeps a greeting the studio wrote itself', function () {
+    [$case] = wfaCase();
+
+    wfaAdvance(wfaRun([wfaMail("Liebe {Vorname},\n\nDanke.\n\n{Signatur}")], WorkflowMode::Draft, $case));
+
+    expect(WorkflowDraft::query()->sole()->body)->toBe("Hallo Lena,\n\nLiebe Lena,\n\nDanke.\n\nViele Grüße");
+});
+
 it('sends an automatic mail with the studio register once auto send is on', function (string $register, string $greeting) {
     config(['automation.workflow_auto_send' => true]);
     wfaSettings(['client_register' => $register]);
