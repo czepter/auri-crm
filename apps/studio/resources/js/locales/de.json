@@ -1392,6 +1392,13 @@
       "stopped": "gestoppt",
       "failed": "fehlgeschlagen"
     },
+    "runNone": {
+      "running": "Kein Lauf aktiv",
+      "waiting": "Kein Lauf wartet",
+      "done": "Kein Lauf fertig",
+      "stopped": "Kein Lauf gestoppt",
+      "failed": "Kein Lauf fehlgeschlagen"
+    },
     "reset": "Auf Standard zurücksetzen",
     "viewChanges": "Änderungen ansehen",
     "mailText": "Mailtext",
