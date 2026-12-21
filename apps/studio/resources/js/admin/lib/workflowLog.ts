@@ -9,6 +9,12 @@ export function logKind(t: Translate, te: Exists, kind: string | null): string |
   return key ? t(key) : kind
 }
 
+const actionDone = (result: string, kind: string | null): kind is string => result === 'sent' && !!kind && ACTION_RESULTS.includes(kind)
+
 export function logResult(t: Translate, result: string, kind: string | null): string {
-  return result === 'sent' && kind && ACTION_RESULTS.includes(kind) ? t(`workflowLog.resultKind.${kind}`) : t(`workflowLog.result.${result}`)
+  return actionDone(result, kind) ? t(`workflowLog.resultKind.${kind}`) : t(`workflowLog.result.${result}`)
+}
+
+export function logMatches(filter: string, result: string, kind: string | null): boolean {
+  return !filter || (result === filter && !actionDone(result, kind))
 }
