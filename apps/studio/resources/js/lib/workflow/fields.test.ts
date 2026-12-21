@@ -22,6 +22,10 @@ describe('fieldsOf', () => {
     expect(fieldsOf('message', { channel: 'mail' }).at(-1)).toMatchObject({ type: 'switch' })
   })
 
+  it('leaves the step switch to its own control', () => {
+    expect(names('task')).not.toContain('off')
+  })
+
   it('has a German label for every field it offers', () => {
     const fields = de.workflowEditor.fields as Record<string, Record<string, string>>
     const missing = (Object.keys(ACTIONS) as ActionKind[]).flatMap((kind) =>
