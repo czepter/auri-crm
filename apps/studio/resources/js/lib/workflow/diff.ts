@@ -43,3 +43,10 @@ export function groupChanges(changes: GraphChange[]): ChangeGroup[] {
 
   return [...groups.values()].sort((a, b) => ORDER.indexOf(a.change) - ORDER.indexOf(b.change))
 }
+
+/** Per line of `text`, whether it is missing from `other`; trimmed, empty lines never count. */
+export function changedLines(text: string, other: string): boolean[] {
+  const known = new Set(other.split('\n').map((line) => line.trim()))
+
+  return text.split('\n').map((line) => line.trim() !== '' && !known.has(line.trim()))
+}

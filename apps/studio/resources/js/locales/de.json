@@ -1372,6 +1372,7 @@
     "duplicate": "Duplizieren",
     "reset": "Auf Standard zurücksetzen",
     "viewChanges": "Änderungen ansehen",
+    "mailText": "Mailtext",
     "whatsNew": "Was ist neu in {name}?",
     "columns": {
       "live": "Aktuell live",

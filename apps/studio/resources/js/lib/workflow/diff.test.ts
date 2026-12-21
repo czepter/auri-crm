@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { graphChanges, groupChanges } from './diff'
+import { changedLines, graphChanges, groupChanges } from './diff'
 import type { WorkflowGraph } from './graph'
 
 const graph = (nodes: unknown[]) => ({ schema_version: 1, nodes }) as WorkflowGraph
@@ -37,4 +37,8 @@ it('groups changes by kind, added before changed before removed, one node per gr
     ['changed', 'note', ['n']],
     ['removed', 'message_mail', ['a', 'b', 'd']],
   ])
+})
+
+it('marks the lines missing from the other text and skips empty ones', () => {
+  expect(changedLines('Hallo\n\n  Neu  \nBis bald', 'Hallo\nAlt\nBis bald')).toEqual([false, false, true, false])
 })
