@@ -401,7 +401,7 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
         <template #panel>
           <WorkflowPanel v-if="selected" :key="selected.id" :node="selected" />
           <TestRun v-else-if="testResult" :result="testResult" :graph="graph" :cases="studio.testCases" @case="runTest" @close="testResult = null" />
-          <VersionList v-else-if="showVersions" :versions="versions" @close="showVersions = false" />
+          <VersionList v-else-if="showVersions" :workflow-id="workflow.id" :versions="versions" @close="showVersions = false" />
         </template>
       </WorkflowCanvas>
       <main v-else class="min-w-0 flex-1 overflow-auto bg-sunk">

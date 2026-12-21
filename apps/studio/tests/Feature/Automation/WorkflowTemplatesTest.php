@@ -14,6 +14,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
+use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
@@ -146,6 +147,58 @@ it('offers a newer standard and resets the draft to it', function () {
         ->and($workflow->refresh()->source_template_version)->toBe(2)
         ->and(collect($this->actingAs($owner, 'staff')->get('/workflows')->inertiaProps('workflows'))->whereNotNull('update'))->toBeEmpty();
 });
+
+it('keeps the version that was live before applying the standard', function () {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
+    $workflow->update(['source_template_version' => 0]);
+    $old = $workflow->published;
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
+
+    $templates = app(WorkflowTemplates::class);
+
+    expect($old->refresh()->status)->toBe(WorkflowVersionStatus::Archived)
+        ->and($workflow->refresh()->published->version)->toBe(2)
+        ->and($workflow->published->source_template_version)->toBe($templates->find('zahlungen')['version']);
+});
+
+it('restores an archived version as a new live one and offers the standard again', function () {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
+    $workflow->update(['source_template_version' => 0]);
+    $old = $workflow->published;
+    $owner = staffMember(StaffRole::Admin);
+
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
+    $old->refresh()->update(['source_template_version' => 0]);
+
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen")->assertRedirect();
+
+    $live = $workflow->refresh()->published;
+
+    expect($live->version)->toBe(3)
+        ->and($live->graph)->toEqual($old->graph)
+        ->and($live->source_template_version)->toBe(0)
+        ->and($workflow->source_template_version)->toBe(0)
+        ->and($workflow->versions()->where('status', WorkflowVersionStatus::Archived)->pluck('version')->sort()->values()->all())->toBe([1, 2])
+        ->and(AuditLog::where('event', 'workflow.restored')->where('subject', $workflow->public_id)->count())->toBe(1)
+        ->and(collect($this->actingAs($owner, 'staff')->get('/workflows')->inertiaProps('workflows'))->firstWhere('id', $workflow->public_id)['update']['liveVersion'])->toBe(3);
+
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/3/wiederherstellen")->assertNotFound();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/9/wiederherstellen")->assertNotFound();
+});
+
+it('lets only the owner restore a version', function (StaffRole $role) {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
+    $owner = staffMember(StaffRole::Admin);
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
+
+    $this->actingAs(staffMember($role), 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen")->assertNotFound();
+
+    expect($workflow->versions()->count())->toBe(2);
+})->with([StaffRole::Manager, StaffRole::Contributor]);
 
 it('duplicates a workflow switched off, with its versions', function () {
     app(SeedWorkflowTemplates::class)();

@@ -19,7 +19,7 @@ class WorkflowVersion extends Model
     use BelongsToTenant;
     use HasPublicId;
 
-    protected $fillable = ['workflow_definition_id', 'version', 'status', 'graph', 'validated_at', 'published_at'];
+    protected $fillable = ['workflow_definition_id', 'version', 'status', 'graph', 'validated_at', 'published_at', 'source_template_version'];
 
     protected function casts(): array
     {

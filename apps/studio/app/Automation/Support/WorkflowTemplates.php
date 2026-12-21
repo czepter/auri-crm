@@ -65,6 +65,7 @@ class WorkflowTemplates
         return [
             'current' => ($versions->firstWhere('status', WorkflowVersionStatus::Published) ?? $draft)?->graph,
             'standard' => $this->graph($template),
+            'liveVersion' => $versions->firstWhere('status', WorkflowVersionStatus::Published)?->version,
             'draftVersion' => $draft?->version,
             'nextVersion' => $draft?->version ?? ($versions->first()?->version ?? 0) + 1,
         ];

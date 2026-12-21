@@ -8,7 +8,7 @@ const meta = {
   args: {
     timezone: 'Europe/Berlin',
     workflows: [
-      { id: 'wf1', name: 'Anfrage', mode: 'draft', resettable: true, update: { current: { schema_version: 1, nodes: [{ id: 'e', type: 'end', params: {} }] }, standard: { schema_version: 1, nodes: [{ id: 'n', type: 'action', params: { kind: 'note', text: 'Anfrage prüfen' }, next: 'e' }, { id: 'e', type: 'end', params: {} }] }, draftVersion: null, nextVersion: 2 }, lastRun: { at: '2026-09-04T07:00:00+02:00', failed: true, case: 'c1' } },
+      { id: 'wf1', name: 'Anfrage', mode: 'draft', resettable: true, update: { current: { schema_version: 1, nodes: [{ id: 'e', type: 'end', params: {} }] }, standard: { schema_version: 1, nodes: [{ id: 'n', type: 'action', params: { kind: 'note', text: 'Anfrage prüfen' }, next: 'e' }, { id: 'e', type: 'end', params: {} }] }, liveVersion: 1, draftVersion: null, nextVersion: 2 }, lastRun: { at: '2026-09-04T07:00:00+02:00', failed: true, case: 'c1' } },
       { id: 'wf2', name: 'Galerie', mode: 'off', resettable: false, update: null, lastRun: null },
     ],
     workflowsPaused: false,

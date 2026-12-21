@@ -10,9 +10,11 @@ import { blockTitle, summary } from '@/lib/workflow/summary'
 import { Button } from '@/ui/button'
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/dialog'
 import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
+import { UNDO_WINDOW_MS } from '@/admin/lib/deferredDelete'
+import { restoreWorkflowVersion } from '@/admin/lib/workflowRestore'
 import PlaceholderText from './PlaceholderText.vue'
 
-export type TemplateUpdateData = { current: WorkflowGraph | null; standard: WorkflowGraph; draftVersion: number | null; nextVersion: number }
+export type TemplateUpdateData = { current: WorkflowGraph | null; standard: WorkflowGraph; liveVersion: number | null; draftVersion: number | null; nextVersion: number }
 
 const props = defineProps<{ workflowId: string; name: string; update: TemplateUpdateData }>()
 
@@ -56,7 +58,13 @@ const apply = () =>
     preserveScroll: true,
     preserveState: false,
     onStart: () => (applying.value = true),
-    onSuccess: () => toast.success(t('automations.applied')),
+    onSuccess: () => {
+      const live = props.update.liveVersion
+      toast.success(t('automations.applied'), {
+        duration: UNDO_WINDOW_MS,
+        action: live === null ? undefined : { label: t('common.undo'), onClick: () => restoreWorkflowVersion(props.workflowId, live, t('workflowEditor.versions.restored', { n: live })) },
+      })
+    },
     onFinish: () => (applying.value = false),
   })
 </script>
