@@ -56,6 +56,7 @@ it('lists the latest run of each workflow with the case of a failed one', functi
     listedRun($fixed, WorkflowRunStatus::Failed, $now->subDays(2), 'c');
     listedRun($fixed, WorkflowRunStatus::Done, $now->subHour(), 'd');
     listedRun(listedWorkflow('Wartend'), WorkflowRunStatus::Waiting, $now, 'e');
+    $broken->versions()->create(['version' => 2, 'status' => WorkflowVersionStatus::Draft, 'graph' => $broken->published->graph]);
 
     $workflows = collect($this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/workflows')->inertiaProps('workflows'))->keyBy('name');
 
@@ -65,6 +66,10 @@ it('lists the latest run of each workflow with the case of a failed one', functi
         ->and($workflows['Repariert']['lastRun']['failed'])->toBeFalse()
         ->and($workflows['Repariert']['lastRun']['status'])->toBe('done')
         ->and($workflows['Wartend']['lastRun']['status'])->toBe('waiting')
+        ->and($workflows['Ruhig']['draftVersion'])->toBeNull()
+        ->and($workflows['Ruhig']['nextVersion'])->toBe(2)
+        ->and($workflows['Kaputt']['draftVersion'])->toBe(2)
+        ->and($workflows['Kaputt']['nextVersion'])->toBe(2)
         ->and(CarbonImmutable::parse($workflows['Repariert']['lastRun']['at'])->diffInMinutes($now->subHour(), true))->toBeLessThan(1);
 });
 

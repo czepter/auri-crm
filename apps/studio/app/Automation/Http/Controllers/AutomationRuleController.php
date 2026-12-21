@@ -14,6 +14,7 @@ use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\AutomationTriggerType;
 use App\Automation\Enums\WorkflowRunStatus;
+use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDefinition;
@@ -68,7 +69,7 @@ class AutomationRuleController extends Controller
         $engine = StudioSettings::current()->scheduling_engine === SchedulingEngine::Engine;
         $zone = StudioSettings::current()->localTimezone();
 
-        $definitions = WorkflowDefinition::query()->orderBy('name')->get();
+        $definitions = WorkflowDefinition::query()->with('versions:id,workflow_definition_id,version,status')->orderBy('name')->get();
         $lastRuns = WorkflowRun::query()
             ->selectRaw('distinct on (workflow_definition_id) workflow_runs.*')
             ->whereIn('workflow_definition_id', $definitions->modelKeys())
@@ -96,6 +97,8 @@ class AutomationRuleController extends Controller
                     'mode' => $workflow->mode->value,
                     'resettable' => $workflow->source_template_key !== null,
                     'update' => $workflowTemplates->update($workflow),
+                    'draftVersion' => $draft = $workflow->versions->firstWhere('status', WorkflowVersionStatus::Draft)?->version,
+                    'nextVersion' => $draft ?? (int) $workflow->versions->max('version') + 1,
                     'lastRun' => ($run = $lastRuns->get($workflow->id)) === null ? null : [
                         'at' => $run->updated_at->setTimezone($zone)->toIso8601String(),
                         'failed' => $run->status === WorkflowRunStatus::Failed,

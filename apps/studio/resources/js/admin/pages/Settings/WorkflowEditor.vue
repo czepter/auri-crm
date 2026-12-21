@@ -480,7 +480,7 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{{ $t('workflowEditor.resetTitle') }}</AlertDialogTitle>
-          <AlertDialogDescription>{{ $t('workflowEditor.resetBody') }}</AlertDialogDescription>
+          <AlertDialogDescription>{{ workflow.draftVersion === null ? $t('workflowEditor.resetBodyNew', { n: nextVersion }) : $t('workflowEditor.resetBody', { n: workflow.draftVersion }) }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="resetToStandard">{{ $t('workflowEditor.resetConfirm') }}</AlertDialogAction>
