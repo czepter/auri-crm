@@ -147,24 +147,17 @@ it('refuses to publish an invalid graph or a missing draft', function () {
     expect(fn () => app(PublishWorkflowVersion::class)($definition))->toThrow(ValidationException::class);
 });
 
-it('keeps the version archived last and deletes older ones no run points at', function () {
+it('keeps every archived version, pinned by a run or not', function () {
     $definition = WorkflowDefinition::create(['key' => 'anfrage', 'name' => 'Anfrage']);
-    $pinned = publishGraph($definition, versionGraph(['a', 'b']));
-    $run = app(AdvanceWorkflowRun::class)(startRun($definition));
-    $unused = publishGraph($definition, versionGraph(['c']));
-    publishGraph($definition, versionGraph(['d']));
+    publishGraph($definition, versionGraph(['a', 'b']));
+    app(AdvanceWorkflowRun::class)(startRun($definition));
 
-    expect(WorkflowVersion::find($pinned->id))->not->toBeNull()
-        ->and(WorkflowVersion::find($unused->id))->not->toBeNull();
+    foreach (['c', 'd', 'e', 'f'] as $node) {
+        publishGraph($definition, versionGraph([$node]));
+    }
 
-    publishGraph($definition, versionGraph(['e']));
-
-    expect(WorkflowVersion::find($unused->id))->toBeNull();
-
-    $run->delete();
-    publishGraph($definition, versionGraph(['f']));
-
-    expect($definition->versions()->pluck('version')->sort()->values()->all())->toBe([4, 5]);
+    expect($definition->versions()->pluck('version')->sort()->values()->all())->toBe([1, 2, 3, 4, 5])
+        ->and($definition->versions()->where('status', WorkflowVersionStatus::Archived)->count())->toBe(4);
 });
 
 it('reads every graph shape ever published', function (array $graph) {

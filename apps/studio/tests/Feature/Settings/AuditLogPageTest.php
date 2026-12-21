@@ -1,5 +1,6 @@
 <?php
 
+use App\Automation\Models\WorkflowDefinition;
 use App\Crm\Models\ClientCase;
 use App\Documents\Models\DocumentTemplate;
 use App\Enums\StaffRole;
@@ -136,4 +137,22 @@ it('leaves portal link events out unless asked for, and names a legal text inste
     expect($entries)->toHaveCount(1)
         ->and($entries[0]['detail'])->toBe(['Widerruf: — → Widerrufsbelehrung'])
         ->and(auditEntries(['ereignis' => 'portal.link_issued']))->toHaveCount(1);
+});
+
+it('names the workflow and its version, and keeps the name of a deleted one', function () {
+    $owner = staffMember(StaffRole::Admin);
+    $workflow = WorkflowDefinition::create(['key' => 'anfrage', 'name' => 'Anfrage']);
+
+    AuditLogger::record('workflow.restored', $owner, ['version' => 3, 'from' => 1, 'note' => 'context-marker'], $workflow->public_id);
+    AuditLogger::record('workflow.published', $owner, ['version' => 2], $workflow->public_id);
+    AuditLogger::record('workflow.deleted', $owner, ['name' => 'Alt'], 'gone');
+
+    $this->actingAs($owner, 'staff');
+    $entries = auditEntries();
+
+    expect($entries[0]['target'])->toBe(['name' => 'Alt', 'href' => null])
+        ->and($entries[1]['target'])->toBe(['name' => 'Anfrage', 'href' => "/workflows/{$workflow->public_id}"])
+        ->and($entries[1]['detail'])->toBe(['Version 2'])
+        ->and($entries[2]['detail'])->toBe(['Version 3', 'aus Version 1 wiederhergestellt'])
+        ->and(json_encode($entries))->not->toContain('context-marker');
 });

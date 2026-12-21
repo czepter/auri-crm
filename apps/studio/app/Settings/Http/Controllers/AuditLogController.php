@@ -2,6 +2,7 @@
 
 namespace App\Settings\Http\Controllers;
 
+use App\Automation\Models\WorkflowDefinition;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Models\DocumentTemplate;
@@ -20,7 +21,8 @@ use Inertia\Response;
 /**
  * Read-only view of audit_logs for the owner. `context` is never sent: it can
  * carry personal data. The one exception is a settings change, where old and
- * new value are the whole point of the row.
+ * new value are the whole point of the row. A workflow version number is
+ * safe too: only `version` and `from` are read from its context.
  */
 class AuditLogController extends Controller
 {
@@ -66,6 +68,10 @@ class AuditLogController extends Controller
         $projects = ClientCase::query()->whereIn('id', $logs->pluck('case_id')->filter())->get()->keyBy('id');
         $contacts = Contact::query()->whereIn('public_id', $logs->pluck('subject')->filter())->get()->keyBy('public_id');
 
+        $workflows = WorkflowDefinition::query()
+            ->whereIn('public_id', $logs->filter(fn (AuditLog $log) => str_starts_with($log->event, 'workflow.'))->pluck('subject')->filter())
+            ->pluck('name', 'public_id');
+
         return Inertia::render('Settings/AuditLog', [
             'entries' => LiveUpdate::live($logs->map(fn (AuditLog $log) => [
                 'id' => $log->public_id,
@@ -73,8 +79,17 @@ class AuditLogController extends Controller
                 'actor' => self::actor($log),
                 'event' => $log->event,
                 'label' => self::label($log->event),
-                'detail' => $log->event === 'studio_settings.updated' ? self::settingsDetail($log->context ?? []) : [],
+                'detail' => match ($log->event) {
+                    'studio_settings.updated' => self::settingsDetail($log->context ?? []),
+                    'workflow.published', 'workflow.restored' => self::versionDetail($log->context ?? []),
+                    default => [],
+                },
                 'target' => match (true) {
+                    str_starts_with($log->event, 'workflow.') && $workflows->has($log->subject) => [
+                        'name' => $workflows[$log->subject],
+                        'href' => "/workflows/{$log->subject}",
+                    ],
+                    $log->event === 'workflow.deleted' && isset($log->context['name']) => ['name' => $log->context['name'], 'href' => null],
                     $projects->has($log->case_id) => [
                         'name' => $projects[$log->case_id]->name,
                         'href' => "/auftraege/{$projects[$log->case_id]->public_id}",
@@ -119,6 +134,15 @@ class AuditLogController extends Controller
     private static function label(string $event): string
     {
         return trans()->has("audit.{$event}") ? __("audit.{$event}") : $event;
+    }
+
+    /** @return list<string> */
+    private static function versionDetail(array $context): array
+    {
+        return array_values(array_filter([
+            isset($context['version']) ? __('audit.version', ['n' => (int) $context['version']]) : null,
+            isset($context['from']) ? __('audit.restored_from', ['n' => (int) $context['from']]) : null,
+        ]));
     }
 
     /** @return list<string> */

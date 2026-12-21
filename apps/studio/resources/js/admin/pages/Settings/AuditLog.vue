@@ -13,7 +13,7 @@ import { NONE, fromOption, toOption } from '@/lib/select'
 type Option = { value: string; label: string }
 
 type Props = {
-  entries: { id: string; at: string; event: string; actor: string | null; label: string; detail: string[]; target: { name: string; href: string } | null }[]
+  entries: { id: string; at: string; event: string; actor: string | null; label: string; detail: string[]; target: { name: string; href: string | null } | null }[]
   nextCursor: string | null
   filters: { ereignis: string; person: string; von: string; bis: string; anmeldungen: boolean }
   events: Option[]
@@ -113,7 +113,8 @@ function at(iso: string) {
             <div class="truncate text-body font-semibold">{{ entry.count > 1 ? $t('audit.portalViews', { n: entry.count }) : entry.label }}</div>
             <div v-for="line in entry.detail" :key="line" class="mt-1 text-small break-words text-ink-2">{{ line }}</div>
           </div>
-          <Link v-if="entry.target" class="max-w-48 flex-none truncate text-small text-inherit" :href="entry.target.href">{{ entry.target.name }}</Link>
+          <Link v-if="entry.target?.href" class="max-w-48 flex-none truncate text-small text-inherit" :href="entry.target.href">{{ entry.target.name }}</Link>
+          <span v-else-if="entry.target" class="max-w-48 flex-none truncate text-small">{{ entry.target.name }}</span>
         </div>
 
         <div v-if="nextCursor" class="mt-4">

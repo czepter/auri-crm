@@ -74,6 +74,7 @@ class WorkflowEditorController extends Controller
                     'status' => $version->status->value,
                     'publishedAt' => $version->published_at?->toIso8601String(),
                     'runningCount' => (int) $version->running_count,
+                    'restoredFrom' => $version->restored_from,
                 ])
                 ->all(),
             'autoSend' => (bool) config('automation.workflow_auto_send'),

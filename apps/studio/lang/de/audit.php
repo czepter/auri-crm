@@ -205,6 +205,8 @@ return [
     'workflow.restored' => 'Workflow-Version wiederhergestellt',
     'workflow.deleted' => 'Workflow gelöscht',
 
+    'version' => 'Version :n',
+    'restored_from' => 'aus Version :n wiederhergestellt',
     'values' => [
         'off' => 'Aus',
         'booking' => 'Nur Buchungen',
