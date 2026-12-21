@@ -89,7 +89,7 @@ const apply = () =>
     <DialogContent class="max-w-3xl">
       <DialogHeader>
         <DialogTitle>{{ $t('automations.whatsNew', { name }) }}</DialogTitle>
-        <DialogDescription>{{ $t('workflowEditor.autoGreeting') }}<template v-if="update.draftVersion !== null"> · {{ $t('automations.replacesDraft', { n: update.draftVersion }) }}</template></DialogDescription>
+        <DialogDescription>{{ $t('workflowEditor.autoGreeting') }}</DialogDescription>
       </DialogHeader>
       <DialogBody>
         <div class="grid gap-4 sm:grid-cols-2">
@@ -110,7 +110,8 @@ const apply = () =>
           </section>
         </div>
       </DialogBody>
-      <DialogFooter>
+      <DialogFooter class="flex-wrap">
+        <p v-if="update.draftVersion !== null" class="m-0 basis-full text-small text-foreground">{{ $t('automations.replacesDraft', { n: update.draftVersion }) }}</p>
         <Button class="max-sm:h-11" type="button" :disabled="applying" @click="apply">{{ $t('automations.apply') }}</Button>
         <DialogClose as-child>
           <Button class="max-sm:h-11" variant="secondary" type="button">{{ $t('automations.notNow') }}</Button>

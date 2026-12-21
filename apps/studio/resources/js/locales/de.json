@@ -1398,7 +1398,7 @@
     "apply": "Übernehmen",
     "notNow": "Jetzt nicht",
     "applied": "Änderungen übernommen. Der Workflow läuft ab jetzt mit der neuen Version.",
-    "replacesDraft": "Ersetzt Entwurf Version {n}.",
+    "replacesDraft": "Beim Übernehmen geht dein Entwurf Version {n} verloren.",
     "state": {
       "active": "aktiv",
       "paused": "pausiert"
