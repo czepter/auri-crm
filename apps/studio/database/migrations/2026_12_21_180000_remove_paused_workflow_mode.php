@@ -44,7 +44,7 @@ return new class extends Migration
         });
 
         DB::unprepared(<<<'SQL'
-            ALTER TABLE workflow_definitions DROP CONSTRAINT workflow_definitions_mode_check;
+            ALTER TABLE workflow_definitions DROP CONSTRAINT IF EXISTS workflow_definitions_mode_check;
             ALTER TABLE workflow_definitions ADD CONSTRAINT workflow_definitions_mode_check
                 CHECK (mode IN ('off', 'draft', 'automatic'));
         SQL);
