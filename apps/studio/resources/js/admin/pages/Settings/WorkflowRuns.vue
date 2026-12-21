@@ -2,6 +2,7 @@
 import { Link } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
+import Empty from '@/ui/page/Empty.vue'
 import { relativeAgo } from '@/admin/lib/workflowList'
 
 const props = defineProps<{
@@ -25,6 +26,7 @@ const absoluteTime = (at: string) => new Date(at).toLocaleString('de-DE', { date
           <span class="text-small text-faint">{{ $t('automations.runVersion', { n: run.version }) }}</span>
         </li>
       </ul>
+      <Empty v-else :text="$t('automations.noRuns')" />
     </FormShell>
   </AdminLayout>
 </template>

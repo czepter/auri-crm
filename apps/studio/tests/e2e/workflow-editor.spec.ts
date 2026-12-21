@@ -242,3 +242,18 @@ test('a never published workflow is deleted from the list', async ({ page }) => 
   await request
   await expect(rows).toHaveCount(before - 1)
 })
+
+test('a workflow without runs says so, its back link fits a thumb', async ({ page }) => {
+  await signIn(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/workflows')
+  await page.getByRole('button', { name: 'Neuer Workflow' }).click()
+  await page.getByLabel('Name').fill('Ohne Läufe')
+  await page.getByRole('button', { name: 'Anlegen' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Ohne Läufe' })).toBeVisible()
+
+  await page.goto(`${new URL(page.url()).pathname}/laeufe`)
+  await expect(page.getByText('Noch keine Läufe')).toBeVisible()
+  const back = (await page.getByRole('link', { name: 'Workflows', exact: true }).last().boundingBox())!
+  expect(back.height).toBeGreaterThanOrEqual(44)
+})
