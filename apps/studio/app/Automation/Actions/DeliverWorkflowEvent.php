@@ -70,6 +70,12 @@ class DeliverWorkflowEvent
                     ->each(fn (WorkflowRun $run) => ($this->stop)($run, WorkflowReason::CaseSettled));
             }
 
+            if ($event->type === WorkflowEventType::CaseBooked) {
+                $this->openRuns($event)
+                    ->filter(fn (WorkflowRun $run) => $run->isLeadPhase() && $run->created_at->lte($event->occurred_at))
+                    ->each(fn (WorkflowRun $run) => ($this->stop)($run, WorkflowReason::CaseBooked));
+            }
+
             if ($event->type === WorkflowEventType::TaskCompleted) {
                 $this->sentByHand($event);
             }

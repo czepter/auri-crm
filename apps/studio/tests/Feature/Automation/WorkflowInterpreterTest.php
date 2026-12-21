@@ -340,6 +340,17 @@ it('stops on a closed case and on a stop from outside', function () {
         ->and(RecordingWorkflowAction::$steps)->toBe([]);
 });
 
+it('stops a lead-phase run that wakes on a case booked before, and sends nothing', function () {
+    $run = advance(interpreterRun(['a' => ['type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => 2, 'unit' => 'days'], 'next' => 'b'], 'b' => mailNode()], WorkflowMode::Automatic));
+    $run->case->forceFill(['booked_at' => now()])->save();
+
+    app(WakeWorkflowRun::class)($run->refresh());
+
+    expect($run->refresh())->status->toBe(WorkflowRunStatus::Stopped)
+        ->and($run->logs()->sole()->reason_code)->toBe(WorkflowReason::CaseBooked->value)
+        ->and(RecordingWorkflowAction::$steps)->toBe([]);
+});
+
 it('stops at an action kind no handler runs yet', function () {
     app()->instance(WorkflowActions::class, new WorkflowActions);
 
