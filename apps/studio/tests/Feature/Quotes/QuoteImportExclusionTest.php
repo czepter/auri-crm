@@ -43,6 +43,9 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 uses(RefreshDatabase::class);
 
+// Midday keeps UTC and the studio zone on one calendar date; the sweep counts days in the studio zone.
+beforeEach(fn () => $this->travelTo(now()->setTime(12, 0)));
+
 beforeEach(fn () => app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null));
 
 /** @param  array<string, mixed>  $override */

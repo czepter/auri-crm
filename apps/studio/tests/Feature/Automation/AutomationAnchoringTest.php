@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
+// Midday keeps UTC and the studio zone on one calendar date; the sweep counts days in the studio zone.
+beforeEach(fn () => $this->travelTo(now()->setTime(12, 0)));
+
 it('fires a per-shoot rule once per matching shoot, anchored to that shoot', function () {
     Notification::fake();
 
