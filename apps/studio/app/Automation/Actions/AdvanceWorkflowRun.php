@@ -363,10 +363,13 @@ class AdvanceWorkflowRun
         $missing = $handler->missingFacts($params, $case);
         $wantsSend = $run->definition->mode === WorkflowMode::Automatic && $missing === [];
         $locked = $wantsSend && $channel !== null && ! config('automation.workflow_auto_send');
-        $send = $wantsSend && ! $locked;
+        // A message that failed once may have reached a first recipient already, so its retry is only a draft.
+        $retried = $wantsSend && $channel !== null && $run->logs()->where('node_id', $node['id'])->where('result', WorkflowStepResult::Failed)->exists();
+        $send = $wantsSend && ! $locked && ! $retried;
         $reason = match (true) {
             $missing !== [] => WorkflowReason::MissingFacts,
             $locked => WorkflowReason::AutoSendLocked,
+            $retried => WorkflowReason::Retried,
             default => null,
         };
         $sendable = $send && $channel !== null ? $this->clock->sendable(now()) : null;

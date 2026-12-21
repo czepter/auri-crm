@@ -28,6 +28,9 @@ class RetryRecordingAction implements WorkflowAction
 
     public static bool $fail = false;
 
+    /** @var list<bool> */
+    public static array $sends = [];
+
     public function missingFacts(array $params, ClientCase $case): array
     {
         return [];
@@ -36,6 +39,7 @@ class RetryRecordingAction implements WorkflowAction
     public function run(array $params, WorkflowStep $step): WorkflowStepResult
     {
         self::$nodes[] = $step->nodeId;
+        self::$sends[] = $step->send;
 
         if (self::$fail) {
             throw new RuntimeException('boom');
@@ -101,6 +105,7 @@ it('hides the runs from everyone but the owner', function () {
 function retryRun(array $steps = ['a']): WorkflowRun
 {
     RetryRecordingAction::$nodes = [];
+    RetryRecordingAction::$sends = [];
     RetryRecordingAction::$fail = false;
     app(WorkflowActions::class)->register('message', RetryRecordingAction::class);
     config(['automation.workflow_auto_send' => true]);
@@ -148,6 +153,8 @@ it('retries the failed step once and not the steps before it', function () {
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post(retryUrl($run))->assertRedirect();
 
     expect(RetryRecordingAction::$nodes)->toBe(['b', 'b'])
+        ->and(RetryRecordingAction::$sends)->toBe([true, false])
+        ->and($run->logs()->where('effect_key', $run->effectKey('b'))->value('reason_code'))->toBe('retried')
         ->and($run->refresh()->status)->toBe(WorkflowRunStatus::Done)
         ->and($run->logs()->where('effect_key', $run->effectKey('b'))->count())->toBe(1)
         ->and($run->logs()->where('effect_key', $run->effectKey('a'))->count())->toBe(1)
