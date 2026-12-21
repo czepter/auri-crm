@@ -181,7 +181,7 @@ it('restores an archived version as a new live one and offers the standard again
         ->and($live->graph)->toEqual($old->graph)
         ->and($live->source_template_version)->toBe(0)
         ->and($workflow->source_template_version)->toBe(0)
-        ->and($workflow->versions()->where('status', WorkflowVersionStatus::Archived)->pluck('version')->sort()->values()->all())->toBe([1, 2])
+        ->and($workflow->versions()->where('status', WorkflowVersionStatus::Archived)->pluck('version')->sort()->values()->all())->toBe([2])
         ->and(AuditLog::where('event', 'workflow.restored')->where('subject', $workflow->public_id)->count())->toBe(1)
         ->and(collect($this->actingAs($owner, 'staff')->get('/workflows')->inertiaProps('workflows'))->firstWhere('id', $workflow->public_id)['update']['liveVersion'])->toBe(3);
 

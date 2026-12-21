@@ -164,7 +164,7 @@ it('keeps the version archived last and deletes older ones no run points at', fu
     $run->delete();
     publishGraph($definition, versionGraph(['f']));
 
-    expect($definition->versions()->pluck('version')->all())->toBe([4, 5]);
+    expect($definition->versions()->pluck('version')->sort()->values()->all())->toBe([4, 5]);
 });
 
 it('reads every graph shape ever published', function (array $graph) {
