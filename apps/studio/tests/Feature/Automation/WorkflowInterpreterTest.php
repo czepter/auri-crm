@@ -280,6 +280,22 @@ it('skips a switched-off step and goes on to the next', function () {
         ->reason_code->toBe(WorkflowReason::StepOff->value);
 });
 
+it('ends at a wait when every step behind it is switched off', function () {
+    $off = fn (string $next) => [...mailNode($next), 'params' => [...mailNode()['params'], 'off' => true]];
+    $wait = ['type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => 3, 'unit' => 'days'], 'next' => 'b'];
+
+    $run = advance(interpreterRun(['w' => $wait, 'b' => $off('end')], first: 'w'));
+
+    expect($run->status)->toBe(WorkflowRunStatus::Done)
+        ->and($run->current_node_id)->toBe('w')
+        ->and($run->wake_at)->toBeNull()
+        ->and($run->logs()->count())->toBe(0);
+
+    $run = advance(interpreterRun(['w' => $wait, 'b' => mailNode('end')], first: 'w'));
+
+    expect($run->status)->toBe(WorkflowRunStatus::Waiting);
+});
+
 it('stops when every recipient has unsubscribed', function () {
     $case = ClientCase::factory()->create();
     $contact = Contact::factory()->create();

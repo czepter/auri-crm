@@ -124,7 +124,7 @@ class CaseWorkflowLogController extends Controller
         return str_starts_with($run->dedupe_key, 'legacy:');
     }
 
-    /** The first action after the wait, unless a branch comes first. */
+    /** The first action after the wait that is switched on, unless a branch comes first. */
     private function nextAction(WorkflowRun $run): ?array
     {
         $node = $this->node($run, $run->current_node_id);
@@ -133,7 +133,7 @@ class CaseWorkflowLogController extends Controller
             $next = $node['next'] ?? null;
             $node = $next === null ? null : $this->node($run, $next);
 
-            if (($node['type'] ?? null) === 'action') {
+            if (($node['type'] ?? null) === 'action' && ($node['params']['off'] ?? false) !== true) {
                 return $node;
             }
         }
@@ -153,6 +153,6 @@ class CaseWorkflowLogController extends Controller
             default => null,
         };
 
-        return $text === null ? null : (Str::of(($this->fill)($text))->before("\n")->trim()->limit(60)->toString() ?: null);
+        return $text === null ? null : (Str::of(($this->fill)($text))->before("\n")->trim()->toString() ?: null);
     }
 }

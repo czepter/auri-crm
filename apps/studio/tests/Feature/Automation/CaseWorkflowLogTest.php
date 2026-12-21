@@ -138,3 +138,33 @@ it('names the workflow step each entry and planned item comes from, placeholders
             ->where('planned.0.step', 'Packliste Hochzeit Meier')
             ->where('planned.0.takenOver', true));
 });
+
+it('plans the next step that is switched on and shows its title in full', function () {
+    $title = 'Gestaltung der Einladungskarten und Menükarten mit Anna und Ben besprechen';
+    $definition = WorkflowDefinition::create(['key' => 'karten', 'name' => 'Karten', 'mode' => WorkflowMode::Draft]);
+    $version = $definition->versions()->create([
+        'version' => 1,
+        'status' => WorkflowVersionStatus::Published,
+        'graph' => ['schema_version' => 1, 'nodes' => [
+            ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'inquiry_received', 'filters' => []], 'next' => 'w'],
+            ['id' => 'w', 'type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => 4, 'unit' => 'days'], 'next' => 'off'],
+            ['id' => 'off', 'type' => 'action', 'params' => ['kind' => 'task', 'title' => 'Ausgeschaltet', 'due_in_days' => 0, 'off' => true], 'next' => 'on'],
+            ['id' => 'on', 'type' => 'action', 'params' => ['kind' => 'task', 'title' => $title, 'due_in_days' => 0], 'next' => 'end'],
+            ['id' => 'end', 'type' => 'end', 'params' => []],
+        ]],
+        'published_at' => now(),
+    ]);
+    WorkflowRun::create([
+        'workflow_definition_id' => $definition->id,
+        'workflow_version_id' => $version->id,
+        'case_id' => $this->case->id,
+        'status' => WorkflowRunStatus::Waiting,
+        'current_node_id' => 'w',
+        'wake_at' => now()->addDay(),
+        'dedupe_key' => 'inquiry_received:3',
+    ]);
+
+    $this->actingAs($this->owner, 'staff')
+        ->get("/auftraege/{$this->case->public_id}/automationen")
+        ->assertInertia(fn ($page) => $page->where('planned.0.step', $title));
+});

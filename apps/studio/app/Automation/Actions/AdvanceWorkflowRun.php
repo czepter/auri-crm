@@ -25,6 +25,7 @@ use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
 use Closure;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -164,7 +165,9 @@ class AdvanceWorkflowRun
                 'action' => $this->action($run, $owner, $node, $case),
                 'branch' => $this->branch($run, $owner, $node, $case),
                 'calendar' => $this->calendarCheck($run, $owner, $node, $case),
-                'wait' => $this->wait($run, $owner, $node, $case),
+                'wait' => $this->onlySwitchedOffAhead($node, $nodes)
+                    ? $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Done)
+                    : $this->wait($run, $owner, $node, $case),
                 'end' => $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Done),
             };
 
@@ -174,6 +177,55 @@ class AdvanceWorkflowRun
 
             $run->current_node_id = $next;
         }
+    }
+
+    /**
+     * True when the steps behind a wait are all switched off, so waiting
+     * would only delay the end. Branches, calendar checks and further waits
+     * are passed through; a wait with no step behind it still waits.
+     *
+     * @param  array<string, mixed>  $wait
+     * @param  Collection<string, array<string, mixed>>  $nodes
+     */
+    private function onlySwitchedOffAhead(array $wait, $nodes): bool
+    {
+        $queue = $this->edgesOf($wait);
+        $seen = [];
+        $actions = 0;
+
+        while ($queue !== []) {
+            $id = array_shift($queue);
+            $node = $nodes->get($id);
+
+            if ($node === null || isset($seen[$id])) {
+                continue;
+            }
+
+            $seen[$id] = true;
+
+            if ($node['type'] === 'action') {
+                if (($node['params']['off'] ?? false) !== true) {
+                    return false;
+                }
+
+                $actions++;
+            }
+
+            array_push($queue, ...$this->edgesOf($node));
+        }
+
+        return $actions > 0;
+    }
+
+    /**
+     * @param  array<string, mixed>  $node
+     * @return list<string>
+     */
+    private function edgesOf(array $node): array
+    {
+        return array_values(array_filter(
+            array_map(fn (string $edge) => $node[$edge] ?? null, ['next', 'then', 'else', 'on_event', 'on_timeout', 'free', 'booked', 'short_notice']),
+        ));
     }
 
     private function move(WorkflowRun $run, string $owner, string $from, string $to): bool
