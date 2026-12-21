@@ -253,7 +253,7 @@ test('a workflow without runs says so, its back link fits a thumb', async ({ pag
   await expect(page.getByRole('heading', { level: 1, name: 'Ohne Läufe' })).toBeVisible()
 
   await page.goto(`${new URL(page.url()).pathname}/laeufe`)
-  await expect(page.getByText('Noch keine Läufe')).toBeVisible()
+  await expect(page.getByText('Dieser Workflow ist noch nicht gelaufen.', { exact: false })).toBeVisible()
   const back = (await page.getByRole('link', { name: 'Workflows', exact: true }).last().boundingBox())!
   expect(back.height).toBeGreaterThanOrEqual(44)
 })
