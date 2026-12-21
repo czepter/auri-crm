@@ -7,6 +7,7 @@ use App\Automation\Actions\PublishWorkflowVersion;
 use App\Automation\Actions\SaveWorkflowDraft;
 use App\Automation\Actions\SimulateWorkflow;
 use App\Automation\Actions\StartYearlyWorkflows;
+use App\Automation\Actions\Workflow\MessageAction;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
@@ -226,7 +227,7 @@ class WorkflowEditorController extends Controller
     }
 
     /** The text of one message block filled from a real case. Nothing is sent. */
-    public function preview(Request $request, WorkflowDefinition $workflowDefinition, WorkflowPlaceholders $placeholders): JsonResponse
+    public function preview(Request $request, WorkflowDefinition $workflowDefinition, WorkflowPlaceholders $placeholders, MessageAction $message): JsonResponse
     {
         $this->authorizeOwner();
 
@@ -242,15 +243,19 @@ class WorkflowEditorController extends Controller
 
         abort_if($case === null, 422);
 
-        $contact = $case->primaryContact();
-        [$body, $missingBody] = $placeholders->fill($input['body'], $case, $contact);
-        [$subject, $missingSubject] = $placeholders->fill($input['subject'] ?? '', $case, $contact);
+        if (isset($input['subject'])) {
+            $mail = $message->write(['subject' => $input['subject'], 'body' => $input['body']], $case);
+            [$subject, $body, $missing] = [$mail['subject'], $mail['body'], $mail['missing']];
+        } else {
+            [$body, $missing] = $placeholders->fill($input['body'], $case, $case->primaryContact());
+            $subject = null;
+        }
 
         return response()->json([
             'case' => ['id' => $case->public_id, 'label' => $case->name],
-            'subject' => isset($input['subject']) ? $subject : null,
+            'subject' => $subject,
             'body' => $body,
-            'missing' => array_values(array_unique([...$missingSubject, ...$missingBody])),
+            'missing' => $missing,
         ]);
     }
 
