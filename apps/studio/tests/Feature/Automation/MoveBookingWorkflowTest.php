@@ -75,7 +75,9 @@ it('moves an unchanged draft in place', function () {
     runBookingMove();
 
     expect(bookingTrigger($draft->fresh())['event'])->toBe('case_booked')
-        ->and($definition->versions()->count())->toBe(3);
+        ->and($definition->versions()->count())->toBe(3)
+        ->and($definition->versions()->where('status', WorkflowVersionStatus::Published)->sole()->version)->toBe(3)
+        ->and($draft->fresh()->version)->toBe(4);
 });
 
 it('leaves a customised trigger alone', function (array $trigger) {

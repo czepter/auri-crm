@@ -60,6 +60,13 @@ return new class extends Migration
                     ]);
                 }
 
+                // A draft stays the newest version, as the editor numbers it.
+                DB::table('workflow_versions')
+                    ->where('workflow_definition_id', $definition->id)
+                    ->where('status', 'draft')
+                    ->where('version', '<', $next - 1)
+                    ->update(['version' => $next]);
+
                 if ($adapted && $definition->source_template_version == 3) {
                     DB::table('workflow_definitions')->where('id', $definition->id)->update(['source_template_version' => 4]);
                 }
