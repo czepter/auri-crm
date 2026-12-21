@@ -193,3 +193,25 @@ it('names the step and the direction of a workflow change without writing mail t
         ->and(json_encode(AuditLog::where('event', '!=', 'studio_settings.updated')->pluck('context')))->not->toContain('Marker')
         ->and(json_encode(AuditLog::latest('id')->first()->context))->not->toContain('Marker');
 });
+
+it('names the old and new span of a changed wait and falls back for entries without one', function () {
+    $owner = staffMember(StaffRole::Admin);
+    $workflow = WorkflowDefinition::create(['key' => 'anfrage', 'name' => 'Anfrage']);
+    $graph = fn (int $amount, string $unit) => ['schema_version' => 1, 'nodes' => [
+        ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'inquiry_received', 'filters' => []], 'next' => 'warten'],
+        ['id' => 'warten', 'type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => $amount, 'unit' => $unit], 'next' => 'end'],
+        ['id' => 'end', 'type' => 'end', 'params' => []],
+    ]];
+    $workflow->versions()->create(['version' => 1, 'status' => 'draft', 'graph' => $graph(1, 'days')]);
+
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", [
+        'graph' => $graph(2, 'weeks'),
+        'expected_revision' => $workflow->versions()->first()->revision(),
+    ])->assertSessionHasNoErrors();
+    AuditLogger::record('workflow.draft_saved', $owner, ['steps' => [['id' => 'warten', 'kind' => 'wait', 'position' => 2, 'change' => 'changed']]], $workflow->public_id);
+
+    $entries = auditEntries();
+
+    expect($entries[0]['detail'])->toBe(['Warten (Schritt 2): geändert'])
+        ->and($entries[1]['detail'])->toBe(['Warten (Schritt 2): 1 Tag → 2 Wochen']);
+});

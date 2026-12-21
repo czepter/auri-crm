@@ -120,3 +120,19 @@ it('reports schema errors in German, on the node they belong to', () => {
     { nodeId: 'ende', code: 'invalid_shape', field: 'params', message: 'Ungültige Angabe in „params“.' },
   ])
 })
+
+it('asks for a number when a wait amount is invalid', () => {
+  const graph = {
+    schema_version: 1,
+    nodes: [
+      { id: 'start', type: 'trigger', params: { kind: 'event', event: 'inquiry_received', filters: [] }, next: 'warten' },
+      { id: 'warten', type: 'wait', params: { kind: 'duration', amount: 0, unit: 'days' }, next: 'ende' },
+      { id: 'ende', type: 'end', params: {} },
+    ],
+  }
+
+  expect(validate(graph, { channels: ['mail'], projectTypes: [] }).map((e) => e.message)).toEqual(['Bitte eine Anzahl eingeben.'])
+
+  delete (graph.nodes[1].params as { amount?: number }).amount
+  expect(validate(graph, { channels: ['mail'], projectTypes: [] }).map((e) => e.message)).toEqual(['Bitte eine Anzahl eingeben.'])
+})
