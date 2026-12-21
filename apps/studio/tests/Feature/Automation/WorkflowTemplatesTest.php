@@ -164,6 +164,24 @@ it('offers a newer standard and resets the draft to it', function () {
         ->and($offered())->toBe(0);
 });
 
+it('offers no update when the copy differs only by a typed greeting', function () {
+    app(SeedWorkflowTemplates::class)();
+    $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
+    $workflow->update(['source_template_version' => 0]);
+    $published = $workflow->published;
+    $graph = $published->graph;
+    $index = collect($graph['nodes'])->search(fn ($node) => ($node['params']['kind'] ?? null) === 'message' && ($node['params']['channel'] ?? null) === 'mail');
+    $graph['nodes'][$index]['params']['body'] = "Hallo {Vorname},\n\n".$graph['nodes'][$index]['params']['body'];
+    $published->update(['graph' => $graph, 'source_template_version' => 0]);
+
+    expect(app(WorkflowTemplates::class)->update($workflow->refresh()))->toBeNull();
+
+    $graph['nodes'][$index]['params']['body'] .= ' Neu.';
+    $published->update(['graph' => $graph]);
+
+    expect(app(WorkflowTemplates::class)->update($workflow->refresh()))->not->toBeNull();
+});
+
 it('repairs a definition bumped past its live version, once', function () {
     app(SeedWorkflowTemplates::class)();
     $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();

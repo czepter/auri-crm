@@ -2,6 +2,7 @@
 
 namespace App\Automation\Support;
 
+use App\Automation\Actions\Workflow\MessageAction;
 use App\Automation\Enums\WorkflowVersionStatus;
 use App\Automation\Models\WorkflowDefinition;
 use App\Models\StudioSettings;
@@ -61,13 +62,34 @@ class WorkflowTemplates
 
         $versions = $workflow->versions()->orderByDesc('version')->get();
         $draft = $versions->firstWhere('status', WorkflowVersionStatus::Draft);
+        $current = ($versions->firstWhere('status', WorkflowVersionStatus::Published) ?? $draft)?->graph;
+        $standard = $this->graph($template);
+
+        // The sender strips a typed greeting, so a copy differing only by one behaves like the standard.
+        if ($current !== null && $this->withoutGreetings($current) == $this->withoutGreetings($standard)) {
+            return null;
+        }
 
         return [
-            'current' => ($versions->firstWhere('status', WorkflowVersionStatus::Published) ?? $draft)?->graph,
-            'standard' => $this->graph($template),
+            'current' => $current,
+            'standard' => $standard,
             'liveVersion' => $versions->firstWhere('status', WorkflowVersionStatus::Published)?->version,
             'draftVersion' => $draft?->version,
             'nextVersion' => $draft?->version ?? ($versions->first()?->version ?? 0) + 1,
         ];
+    }
+
+    /** @return array<string, mixed> */
+    private function withoutGreetings(array $graph): array
+    {
+        $graph = json_decode(json_encode($graph, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+
+        foreach ($graph['nodes'] as &$node) {
+            if (($node['params']['kind'] ?? null) === 'message' && ($node['params']['channel'] ?? null) === 'mail' && is_string($node['params']['body'] ?? null)) {
+                $node['params']['body'] = MessageAction::withoutTypedGreeting($node['params']['body']);
+            }
+        }
+
+        return $graph;
     }
 }
