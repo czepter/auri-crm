@@ -156,7 +156,7 @@ function when(at: string) {
     <!-- upper third: the list grows downward, the eye stays -->
     <Input :aria-label="$t('palette.placeholder')"
       v-model="frage"
-      class="rounded-none border-0 bg-transparent px-6 py-4 text-title   border-b border-rule placeholder:text-faint"
+      class="h-auto rounded-none border-0 bg-transparent px-6 py-4 text-title   border-b border-rule placeholder:text-faint"
       type="search"
       :placeholder="$t('palette.placeholder')"
       autofocus

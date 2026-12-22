@@ -30,7 +30,7 @@ const modelValue = useVModel(props, "modelValue", emits, {
     :class="
       cn(
         inputVariants(),
-        'min-h-[104px] resize-y ',
+        'h-auto min-h-[104px] resize-y py-2',
         props.class,
       )
     "

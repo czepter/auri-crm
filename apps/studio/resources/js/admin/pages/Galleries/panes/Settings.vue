@@ -266,9 +266,9 @@ function day(iso: string | null) {
       <GalleryFold :label="$t('galleryRecord.slugLabel')" :value="general.slug" :error="!!general.errors.slug">
         <!-- Ein Feld, nicht zwei Dinge nebeneinander: der feste Teil der
              Adresse ist nichts zum Tippen, und kopiert wird die ganze. -->
-        <InputGroup class="max-w-[440px]">
-          <InputGroupAddon>{{ addressPrefixText }}</InputGroupAddon>
-          <InputGroupInput :id="SLUG_FIELD" v-model="general.slug" type="text" maxlength="60" :aria-label="$t('galleryRecord.slugLabel')" @blur="saveGeneral" />
+        <InputGroup class="max-w-[640px]">
+          <InputGroupAddon class="min-w-0"><span class="truncate">{{ addressPrefixText }}</span></InputGroupAddon>
+          <InputGroupInput :id="SLUG_FIELD" class="min-w-40" v-model="general.slug" type="text" maxlength="60" :aria-label="$t('galleryRecord.slugLabel')" @blur="saveGeneral" />
           <CopyButton :value="addressPrefixText + general.slug" variant="ghost" class="flex-none px-3" />
         </InputGroup>
         <p v-if="general.errors.slug" class="mt-2 text-small  text-destructive">{{ general.errors.slug }}</p>

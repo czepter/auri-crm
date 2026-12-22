@@ -164,7 +164,7 @@ function rotatePassword() {
                 :model-value="gallery.viewPassword ?? ''"
                 readonly
                 aria-labelledby="share-password"
-                class="h-8 min-w-0 flex-1 basis-48 py-0 text-body max-[640px]:h-11"
+                class="min-w-0 flex-1 basis-48 text-body max-[640px]:h-11"
                 @focus="($event.target as HTMLInputElement).select()"
               />
               <Button type="button" variant="secondary" :class="BUTTON" @click="rotatePassword">{{ $t('galleryRecord.generate') }}</Button>
@@ -184,7 +184,7 @@ function rotatePassword() {
                 :model-value="gallery.downloadPin"
                 readonly
                 aria-labelledby="share-pin"
-                class="h-8 min-w-0 flex-1 basis-48 py-0 text-body max-[640px]:h-11"
+                class="min-w-0 flex-1 basis-48 text-body max-[640px]:h-11"
                 @focus="($event.target as HTMLInputElement).select()"
               />
               <CopyButton :value="gallery.downloadPin" :class="BUTTON" :aria-label="`${$t('gallery.copy')}: ${$t('gallery.pinLabel')}`" />

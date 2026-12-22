@@ -423,7 +423,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                         :disabled="!header.canManageShoots"
                                         @update:model-value="saveDetail('type')"
                                     >
-                                        <SelectTrigger :id="id" class="min-h-10"><SelectValue /></SelectTrigger>
+                                        <SelectTrigger :id="id"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem v-for="option in types" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
                                         </SelectContent>
@@ -431,7 +431,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                     <Input
                                         v-if="details.type === 'other'"
                                         v-model="details.type_other"
-                                        class="mt-2 min-h-10"
+                                        class="mt-2"
                                         type="text"
                                         list="type-presets"
                                         :disabled="!header.canManageShoots"
@@ -448,7 +448,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                         :disabled="!header.canManageShoots"
                                         @update:model-value="saveDetail('source')"
                                     >
-                                        <SelectTrigger :id="id" class="min-h-10"><SelectValue placeholder="—" /></SelectTrigger>
+                                        <SelectTrigger :id="id"><SelectValue placeholder="—" /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem v-for="option in sources" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
                                         </SelectContent>
@@ -456,7 +456,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                     <Input
                                         v-if="details.source === 'other'"
                                         v-model="details.source_other"
-                                        class="mt-2 min-h-10"
+                                        class="mt-2"
                                         type="text"
                                         list="source-presets"
                                         :disabled="!header.canManageShoots"
@@ -483,16 +483,16 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                             >
                                 <Input
                                     v-model="task.title"
-                                    class="min-h-10 border-0 bg-transparent px-4 text-small"
+                                    class="border-0 bg-transparent px-4 text-small"
                                     type="text"
                                     :placeholder="$t('lead.taskTitle')"
                                     :aria-label="$t('lead.taskTitle')"
                                     required
                                 />
                                 <div class="flex items-center gap-4 px-3 pb-2">
-                                    <DatePicker v-model="task.due_on" class="w-[150px] [&_input]:h-10 [&_input]:border-0 [&_input]:bg-transparent [&_input]:px-0" />
+                                    <DatePicker v-model="task.due_on" class="w-[150px] [&_input]:border-0 [&_input]:bg-transparent [&_input]:px-0" />
                                     <Select v-model="task.audience">
-                                        <SelectTrigger class="h-10 w-[110px] border-0 bg-transparent px-0 text-ink-2"><SelectValue /></SelectTrigger>
+                                        <SelectTrigger class="w-[110px] border-0 bg-transparent px-0 text-ink-2"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="internal">{{ $t("lead.audienceInternal") }}</SelectItem>
                                             <SelectItem value="client">{{ $t("lead.audienceClient") }}</SelectItem>

@@ -107,7 +107,7 @@ const fromMore = (name: HeadAction) => emit('action', name, moreButton.value?.$e
           :model-value="status.url"
           readonly
           type="text"
-          class="h-8 w-[220px] py-0 text-small max-[640px]:h-11"
+          class="w-[220px] text-small max-[640px]:h-11"
           @focus="($event.target as HTMLInputElement).select()"
         />
       </span>
