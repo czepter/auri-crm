@@ -1,13 +1,17 @@
 <?php
 
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Crm\Models\ProjectType;
+use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GallerySet;
+use App\Gallery\Models\PrivateAsset;
 use App\Media\Enums\AssetStatus;
 use App\Media\Enums\MultipartUploadStatus;
 use App\Media\Models\Asset;
 use App\Media\Models\MultipartUpload;
+use App\Media\Support\ImageVariant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -298,4 +302,54 @@ it('lets a media manager set the home flags and category and refuses an unknown 
     expect($gallery->fresh())->listed_on_home->toBeTrue()->home_pinned->toBeTrue()->project_type_id->toBe($type->id);
 
     test()->patch("/galerien/{$gallery->public_id}", ['project_type_id' => 'gibtsnicht'])->assertSessionHasErrors('project_type_id');
+});
+
+it('counts the favourites of guests and clients per picture, and none without a version', function () {
+    $draft = Gallery::factory()->for(ClientCase::factory(), 'case')->create();
+    Asset::factory()->create(['gallery_id' => $draft->id, 'gallery_set_id' => $draft->sets()->first()->id]);
+
+    expect(props("/galerien/{$draft->public_id}")['assets'][0]['favorites'])->toBe(0);
+
+    $gallery = managedGallery();
+    $version = $gallery->currentVersion;
+    AssetFavorite::factory()->create(['gallery_version_id' => $version->id, 'asset_key' => 'galleries/g1/a.jpg']);
+    AssetFavorite::factory()->create(['gallery_version_id' => $version->id, 'asset_key' => 'galleries/g1/a.jpg', 'contact_id' => Contact::factory()->create()->id]);
+
+    $favorites = collect(props("/galerien/{$gallery->public_id}")['assets'])->pluck('favorites', 'filename')->all();
+
+    expect($favorites)->toBe(['b.jpg' => 0, 'a.jpg' => 2]);
+});
+
+it('offers the sign-in link only for a project the portal shows', function () {
+    $orphan = Gallery::factory()->create(['case_id' => null]);
+    $gallery = Gallery::factory()->for(ClientCase::factory()->state(['portal_visible' => false]), 'case')->create();
+
+    expect(props("/galerien/{$orphan->public_id}")['gallery']['signinUrl'])->toBeNull()
+        ->and(props("/galerien/{$gallery->public_id}")['gallery']['signinUrl'])->toBeNull();
+
+    $gallery->case->update(['portal_visible' => true]);
+
+    expect(props("/galerien/{$gallery->public_id}")['gallery']['signinUrl'])->toBe($gallery->fresh()->signinUrl());
+});
+
+it('counts the pictures guests see, in every area', function () {
+    $gallery = Gallery::factory()->for(ClientCase::factory(), 'case')->create();
+    $internal = $gallery->sets()->first();
+    $internal->update(['access' => GallerySet::INTERNAL]);
+    $open = GallerySet::factory()->for($gallery)->create(['access' => GallerySet::GUESTS, 'position' => 1]);
+    $picture = fn (GallerySet $set, array $state = []) => Asset::factory()->create(['gallery_id' => $gallery->id, 'gallery_set_id' => $set->id, ...$state]);
+
+    $picture($open);
+    $picture($internal);
+    $picture($open, ['removed_from_draft_at' => now()]);
+    PrivateAsset::create(['gallery_id' => $gallery->id, 'asset_key' => $picture($open)->key, 'set_by' => PrivateAsset::STUDIO]);
+
+    expect(props("/galerien/{$gallery->public_id}")['gallery']['guestImages'])->toBe(1)
+        ->and(props("/galerien/{$gallery->public_id}/aktivitaet")['gallery']['guestImages'])->toBe(1);
+});
+
+it('asks the lightbox preview for a width the image route serves', function () {
+    preg_match('/\?w=(\d+)&fmt=(\w+)/', file_get_contents(resource_path('js/admin/components/gallery/AssetLightbox.vue')), $asked);
+
+    expect(ImageVariant::isAllowed((int) $asked[1], $asked[2]))->toBeTrue();
 });

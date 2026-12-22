@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 // reka-ui 2.12 reads document.activeElement when a force-mounted menu renders, SSR included.
 import { describe, expect, it, vi } from 'vitest'
-import { createSSRApp } from 'vue'
+import { createApp, createSSRApp, nextTick } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
 import RecordPage from './Record.vue'
+import GallerySendDialog from '@/admin/components/gallery/GallerySendDialog.vue'
 
 // AdminLayout (which every Galleries page wraps) and CommandPalette both read
 // usePage().props and the template global $page directly — neither exists
@@ -53,6 +54,8 @@ const gallery = {
   title: 'Hochzeit Bahlmann',
   slug: 'hochzeit-bahlmann',
   url: 'https://example.test/bahlmann/hochzeit-bahlmann',
+  signinUrl: null as string | null,
+  guestImages: 0,
   eventDate: null,
   viewPassword: null,
   downloadPin: null,
@@ -121,8 +124,34 @@ const base = {
 
 const picture = (id: string, isCover = false) => ({
   id, key: `k/${id}`, setId: 's1', src: `/galerien/g1/bilder/${id}/vorschau`,
-  filename: `${id}.jpg`, width: 400, height: 300, isCover,
+  filename: `${id}.jpg`, width: 400, height: 300, isCover, favorites: 0,
 })
+
+async function dialog(props: Record<string, unknown>) {
+  document.body.innerHTML = ''
+  const app = createApp(GallerySendDialog, {
+    open: true,
+    tab: 'link',
+    gallery: { ...gallery, viewPassword: 'Fjord-4821' },
+    sets: [{ name: 'Highlights', access: 'guests' }, { name: 'Feier', access: 'internal' }],
+    total: 30,
+    recipient: { name: 'Lena', email: 'lena@example.test' },
+    publishable: false,
+    notice: null,
+    ...props,
+  })
+  app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+  app.mount(document.body.appendChild(document.createElement('div')))
+  await nextTick()
+  await nextTick()
+  const text = document.body.textContent ?? ''
+  const html = document.body.innerHTML
+  app.unmount()
+
+  return { text, html }
+}
+
+const count = (html: string, label: string) => html.match(new RegExp(`>(?:<!--[^>]*-->|\\s)*${label}(?:<!--[^>]*-->|\\s)*<`, 'g'))?.length ?? 0
 
 describe('Record', () => {
   const activity = {
@@ -198,18 +227,80 @@ describe('Record', () => {
   // The coordinator's fix: PublishGallery refuses an empty draft, so a
   // control that can only fail must not be offered — the first thing anyone
   // does with a fresh gallery is try this button.
-  it('does not offer Veröffentlichen while the draft has no pictures', async () => {
+  it('does not offer Online stellen while the draft has no pictures', async () => {
     const html = await render(base)
 
-    expect(html).not.toContain(de.galleryRecord.publish)
+    expect(html).not.toContain(de.galleryRecord.goOnline)
   })
 
-  it('offers Veröffentlichen once the draft has pictures', async () => {
+  it('offers Online stellen once the draft has pictures', async () => {
     const html = await render({ ...base, figures: { ...base.figures, assets: 2 } })
 
-    expect(html).toContain(de.galleryRecord.publish)
+    expect(count(html, de.galleryRecord.goOnline)).toBe(1)
+    expect(html).not.toContain(de.galleryRecord.goOffline)
+    expect(html).not.toContain(de.galleryRecord.publishSilently)
   })
 
+  it('offers Offline nehmen while online', async () => {
+    const html = await render({ ...base, gallery: { ...gallery, deviates: false }, figures: { ...base.figures, published: 1, assets: 2 } })
+
+    expect(count(html, de.galleryRecord.goOffline)).toBe(1)
+    expect(html).not.toContain(de.galleryRecord.goOnline)
+    expect(html).not.toContain(de.galleryRecord.republish)
+  })
+
+  it('names unpublished changes only for a deviating online gallery', async () => {
+    const figures = { ...base.figures, published: 1, assets: 2 }
+
+    expect(await render({ ...base, figures })).toContain(de.galleryRecord.headChanged)
+    expect(await render({ ...base, figures, gallery: { ...gallery, deviates: false } })).not.toContain(de.galleryRecord.headChanged)
+    expect(await render({ ...base, figures, gallery: { ...gallery, withdrawn: true } })).not.toContain(de.galleryRecord.headChanged)
+    expect(await render({ ...base, figures: { ...figures, published: null } })).not.toContain(de.galleryRecord.headChanged)
+  })
+
+  it('offers Teilen once', async () => {
+    const html = await render({ ...base, figures: { ...base.figures, published: 1, assets: 2 } })
+
+    expect(count(html, de.galleryRecord.share)).toBe(1)
+  })
+
+  it('keeps every entry of the More menu', async () => {
+    const html = await render({
+      ...base,
+      presets: [{ id: 'p1', name: 'Hochzeit' }],
+      figures: { ...base.figures, assets: 2 },
+    })
+    const published = await render({ ...base, figures: { ...base.figures, published: 1, assets: 2 } })
+
+    for (const label of [de.galleryRecord.preview, de.galleryRecord.createPreviewLink, de.galleryRecord.duplicate, de.galleryRecord.saveAsPreset, de.galleryRecord.applyPreset, de.galleryRecord.prerelease, de.common.delete]) {
+      expect(html).toContain(label)
+    }
+    expect(published).toContain(de.galleryRecord.withdraw)
+  })
+
+  it('gives the couple a link only with a signin url, never the guest one', async () => {
+    const label = `aria-label="${de.galleryRecord.copyShort}: Lena"`
+
+    expect((await dialog({})).html).not.toContain(label)
+    expect((await dialog({ gallery: { ...gallery, signinUrl: 'https://example.test/anmelden' } })).html).toContain(label)
+  })
+
+  it('leaves the couple out without an address or a signin url', async () => {
+    const { text } = await dialog({ recipient: null })
+
+    expect(text).not.toContain(de.galleryRecord.writeMail)
+    expect(text).not.toContain('Sehen alle 30 Bilder.')
+  })
+
+  it('says what guests see and claims the password for them alone', async () => {
+    const { text, html } = await dialog({ gallery: { ...gallery, viewPassword: 'Fjord-4821', guestImages: 10 } })
+
+    expect(text).toContain('Sehen nur „Highlights“, 10 Bilder.')
+    expect(text).toContain(de.galleryRecord.guestPassword)
+    expect(text).toContain(de.galleryRecord.writeMail)
+    expect(text).not.toContain('Gilt für alle')
+    expect(html).not.toContain('Hallo Lena')
+  })
   // Production's two starting states for the preview action bar: a brand
   // new draft with nothing uploaded yet, and one with pictures but still no
   // GalleryVersion (viola-chris) — Vorschau must render in both, since it
@@ -219,7 +310,6 @@ describe('Record', () => {
 
     expect(html).toContain(de.galleryRecord.preview)
     expect(html).toContain(de.galleryRecord.more)
-    expect(html).toContain(de.galleryRecord.copyLink)
     expect(html).toContain(de.galleryRecord.createPreviewLink)
   })
 
@@ -228,20 +318,6 @@ describe('Record', () => {
 
     expect(html).toContain(de.galleryRecord.preview)
     expect(html).toContain(de.galleryRecord.more)
-  })
-
-  it('has one Veröffentlichen button and no second route past the send dialog', async () => {
-    const html = await render({ ...base, gallery: { ...gallery, canMail: true }, figures: { ...base.figures, assets: 2 } })
-
-    expect(html).toContain(de.galleryRecord.publish)
-    expect(html).not.toContain(de.galleryRecord.publishSilently)
-  })
-
-  it('offers Erneut senden only for a standing, unchanged version', async () => {
-    const online = { ...base, gallery: { ...gallery, canMail: true, deviates: false }, figures: { ...base.figures, assets: 2, published: 1 } }
-
-    expect(await render(online)).toContain(de.galleryRecord.resend)
-    expect(await render({ ...online, gallery: { ...online.gallery, deviates: true } })).not.toContain(de.galleryRecord.resend)
   })
 
   it('does not offer Duplizieren for an external gallery', async () => {
@@ -288,14 +364,6 @@ describe('Record', () => {
     expect(html).not.toContain('geheim')
   })
 
-  it('shows the figures in the rail beside the Bilder grid', async () => {
-    const html = await render({ ...base, figures: { ...base.figures, published: 1, assets: 2, marked: 3, downloaded: 2, viewed: 5 } })
-
-    expect(html).toMatch(new RegExp(`${de.galleryRecord.viewed}</dt>\\s*<dd[^>]*>5<`))
-    expect(html).toMatch(new RegExp(`${de.galleryRecord.marked}</dt>\\s*<dd[^>]*>3<`))
-    expect(html).toMatch(new RegExp(`${de.galleryRecord.downloaded}</dt>\\s*<dd[^>]*>2<`))
-  })
-
   // R39/R32: the More menu's own entry point into pre-release, offered only
   // before the first publish — the same condition GalleryPrereleaseController
   // enforces server-side.
@@ -336,7 +404,7 @@ describe('Record', () => {
   it('shows the state word with the expiry date instead of the version chip', async () => {
     const html = await render({ ...base, figures: { ...base.figures, published: 1, assets: 2, expiresAt: '2026-11-17' } })
 
-    expect(html).toContain('Online bis 17.11.2026')
+    expect(html).toContain('online bis 17.11.2026')
   })
 
   it('keeps Zurücknehmen in the More menu, not among the head buttons', async () => {

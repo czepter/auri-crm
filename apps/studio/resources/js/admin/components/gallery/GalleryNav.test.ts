@@ -1,9 +1,11 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { createSSRApp } from 'vue'
+import { createApp, createSSRApp, nextTick } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
 import GalleryNav from './GalleryNav.vue'
+import GallerySetMenu from './GallerySetMenu.vue'
 
 function render(props: Record<string, unknown>) {
   const i18n = createI18n({ legacy: false, locale: 'de', messages: { de } })
@@ -33,10 +35,9 @@ describe('GalleryNav', () => {
       galleryId: 'g',
     })
 
-    expect(html).toContain(de.galleryRecord.sets)
     expect(html).toContain(de.galleryRecord.addSet)
-    expect(html).toMatch(/Highlights<\/span><span[^>]*>\(0\)/)
-    expect(html).toMatch(/Trauung<\/span><span[^>]*>\(12\)/)
+    expect(html).toMatch(/Trauung<\/span><!--[^>]*--><span class="ml-auto[^"]*tabular-nums[^"]*">12</)
+    expect(html.match(new RegExp(`aria-label="${de.galleryRecord.setGuestsOn}"`, 'g'))).toHaveLength(1)
     expect(html).toContain('aria-label="Aktionen für Set Highlights"')
     expect(html).toContain('aria-label="Aktionen für Set Trauung"')
     expect(html).toContain('title="Highlights"')
@@ -51,10 +52,24 @@ describe('GalleryNav', () => {
     expect(html.match(/draggable="true" aria-hidden="true"/g)).toHaveLength(2)
   })
 
-  it('leaves the sets folded away in another area', async () => {
-    const html = await render({ nav: nav([set('a', 'Highlights', 0)]), area: 'gestaltung', activeSetId: null, galleryId: 'g' })
+  it.each(['bilder', 'gestaltung', 'einstellungen', 'aktivitaet'])('shows the sets in %s', async (area) => {
+    const html = await render({ nav: nav([set('a', 'Highlights', 4), set('b', 'Trauung', 3)]), area, activeSetId: null, galleryId: 'g' })
 
-    expect(html).not.toContain('Highlights')
-    expect(html).not.toContain(de.galleryRecord.addSet)
+    expect(html).toContain('Highlights')
+    expect(html).toContain(de.galleryRecord.addSet)
+    expect(html).toMatch(/Bilder <span[^>]*>7</)
+  })
+
+  it.each([['guests', 'true'], ['internal', 'false']])('checks the guest entry of a %s set: %s', async (access, checked) => {
+    document.body.innerHTML = ''
+    const app = createApp(GallerySetMenu, { galleryId: 'g', set: { id: 'a', name: 'Highlights', access }, index: 0, total: 1 })
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(document.body.appendChild(document.createElement('div')))
+    document.querySelector('button')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await nextTick()
+    await nextTick()
+
+    expect(document.querySelector('[role="menuitemcheckbox"]')?.getAttribute('aria-checked')).toBe(checked)
+    app.unmount()
   })
 })

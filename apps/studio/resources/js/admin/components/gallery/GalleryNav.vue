@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
-import { ArrowDown, ArrowUp, Ellipsis, GripVertical, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { GripVertical, Plus, Users } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Textarea } from '@/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import {
   AlertDialog,
@@ -18,14 +17,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/ui/alert-dialog'
-import RecordNav from '@/admin/components/crm/RecordNav.vue'
+import GallerySetMenu from '@/admin/components/gallery/GallerySetMenu.vue'
 import { moveRow } from '@/admin/lib/rows'
-
-/*
- * Die Galerie füllt zwei Dinge in RecordNav, die ein Projekt nicht hat: das
- * Titelbild über den Einträgen, und unter Bilder einen eigenen Abschnitt
- * Sets, deren Aktionen hinter „⋯“ liegen, nicht dauerhaft neben dem Namen.
- */
 
 const props = defineProps<{
   nav: App.Gallery.Data.GalleryNavData
@@ -34,21 +27,18 @@ const props = defineProps<{
   galleryId: string
 }>()
 
+const emit = defineEmits<{ changeCover: [] }>()
+
 const base = computed(() => `/galerien/${props.galleryId}/sets`)
 const bilder = computed(() => props.nav.tabs.find((tab) => tab.key === 'bilder'))
 const sets = computed(() => bilder.value?.children.filter((child) => child.reorderable) ?? [])
-const tabs = computed(() => props.nav.tabs.map((tab) => (tab.key === 'bilder' ? { ...tab, children: tab.children.filter((child) => !child.reorderable) } : tab)))
+const areas = computed(() => props.nav.tabs.filter((tab) => tab.key !== 'bilder'))
+const total = computed(() => sets.value.reduce((sum, set) => sum + (set.count ?? 0), 0))
+const bilderCurrent = computed(() => props.area === 'bilder' && (props.activeSetId === null || sets.value.length === 1))
+const open = (key: string) => props.area === 'bilder' && !bilderCurrent.value && key === props.activeSetId
+const AREA = 'flex h-10 flex-none items-center justify-between gap-2 rounded-lg px-3 text-body text-foreground no-underline hover:bg-sunk max-[640px]:h-11'
 
 type SetRow = (typeof sets.value)[number]
-
-// Der Fokus kehrt an die Zeile zurück, nicht an den Menüpunkt, der den
-// Dialog geöffnet hat: der ist mit dem Menü verschwunden.
-function focusRow(key: string | null) {
-  nextTick(() => {
-    const target = key === null ? null : document.querySelector<HTMLElement>(`[data-set-actions="${key}"]`)
-    ;(target ?? addButton.value?.$el as HTMLElement | undefined)?.focus()
-  })
-}
 
 const editorOpen = ref(false)
 const editing = ref<SetRow | null>(null)
@@ -59,11 +49,26 @@ const DESCRIPTION_MAX = 500
 // Zeichen wie Laravels max (mb_strlen), nicht UTF-16-Einheiten wie .length.
 const descriptionLength = computed(() => Array.from(form.description).length)
 const descriptionTooLong = computed(() => descriptionLength.value > DESCRIPTION_MAX)
+let opener: HTMLElement | null = null
 let returnTo: string | null = null
 
-function openEditor(set: SetRow | null) {
+// Ein neues oder gelöschtes Set hat keinen Auslöser mehr, der noch da ist:
+// dann die Zeile des Sets, das übrig bleibt. Versteckte Menüs nehmen keinen Fokus.
+function focusBack() {
+  nextTick(() => {
+    const rows = returnTo === null ? [] : [...document.querySelectorAll<HTMLElement>(`[data-set-actions="${returnTo}"]`)]
+    for (const target of [...rows, opener, addButton.value?.$el as HTMLElement | undefined]) {
+      if (!target?.isConnected) continue
+      target.focus()
+      if (document.activeElement === target) return
+    }
+  })
+}
+
+function openEditor(set: SetRow | null, from: HTMLElement) {
   editing.value = set
-  returnTo = set?.key ?? null
+  opener = from
+  returnTo = null
   form.name = set?.label ?? ''
   form.description = set?.description ?? ''
   form.clearErrors()
@@ -82,7 +87,7 @@ function save() {
     preserveScroll: true,
     preserveState: true,
     onSuccess: () => {
-      returnTo = sets.value.find((set) => set.label === form.name)?.key ?? returnTo
+      returnTo = editing.value === null ? (sets.value.find((set) => set.label === form.name)?.key ?? null) : null
       editorOpen.value = false
     },
   }
@@ -122,9 +127,10 @@ const target = ref('')
 const others = computed(() => sets.value.filter((set) => set.key !== removing.value?.key))
 const deleting = ref(false)
 
-function openRemove(set: SetRow) {
+function openRemove(set: SetRow, from: HTMLElement) {
   removing.value = set
-  returnTo = set.key
+  opener = from
+  returnTo = null
   target.value = sets.value.find((other) => other.key !== set.key)?.key ?? ''
   removeOpen.value = true
 }
@@ -148,46 +154,56 @@ function remove() {
     onFinish: () => (deleting.value = false),
   })
 }
+
+function run(payload: { action: 'edit' | 'remove'; setId: string; opener: HTMLElement } | { action: 'move'; setId: string; by: -1 | 1 }) {
+  const index = sets.value.findIndex((set) => set.key === payload.setId)
+  if (index === -1) return
+
+  if (payload.action === 'move') move(index, payload.by)
+  else if (payload.action === 'edit') openEditor(sets.value[index], payload.opener)
+  else openRemove(sets.value[index], payload.opener)
+}
+
+const add = (from: HTMLElement) => openEditor(null, from)
+
+defineExpose({ run, add })
 </script>
 
 <template>
-  <RecordNav :tabs="tabs" :active="area" :active-child="activeSetId ?? (area === 'bilder' ? 'alle' : null)" :width="240">
-    <!-- Das Titelbild ist kein Bereich, sondern das Gesicht des Datensatzes.
-         Ein leerer Zustand steht hier nicht: das erste Bild wird Titelbild
-         und beim Löschen rückt das nächste nach, also fehlt es nur, wenn es
-         gar keine Bilder gibt — und dann wäre auch nichts zu wählen.
+  <div class="w-80 flex-none overflow-y-auto border-r border-border p-6 max-[640px]:w-full max-[640px]:overflow-visible max-[640px]:border-r-0 max-[640px]:border-b max-[640px]:px-4 max-[640px]:py-2">
+    <div class="relative mb-4 grid aspect-3/2 place-items-center overflow-hidden rounded-lg bg-sunk max-[640px]:hidden">
+      <template v-if="nav.cover">
+        <img class="size-full object-cover" :src="`${nav.cover}?w=400&fmt=jpeg`" alt="" />
+        <Button type="button" variant="outline" class="absolute bottom-2 left-2" @click="emit('changeCover')">{{ $t('galleryRecord.changeCover') }}</Button>
+      </template>
+      <span v-else class="text-body text-ink-2">{{ $t('galleryRecord.noCover') }}</span>
+    </div>
 
-         Der Klick führt zu den Bildern und nicht zur Gestaltung: dort wird
-         gewählt, welches es ist. Die Gestaltung entscheidet, wie es
-         aufgemacht wird — ein Bild ist ein Bild. -->
-    <template v-if="nav.cover" #above>
-      <Link :href="`/galerien/${galleryId}/bilder`" class="mb-4 block no-underline max-[640px]:mb-2 max-[640px]:w-full">
-        <img class="aspect-4/3 w-full rounded-[var(--r-sm)] object-cover max-[640px]:aspect-[16/5]" :src="`${nav.cover}?w=400&fmt=jpeg`" alt="" />
+    <nav class="flex flex-col gap-1 max-[640px]:flex-row max-[640px]:overflow-x-auto max-[640px]:p-1" :aria-label="$t('galleries.title')">
+      <Link
+        v-if="bilder"
+        :class="[AREA, bilderCurrent && 'bg-sunk font-semibold', area === 'bilder' && 'max-[640px]:bg-sunk max-[640px]:font-semibold']"
+        :href="bilder.href"
+        :aria-current="bilderCurrent ? 'page' : undefined"
+      >
+        {{ $t(bilder.label) }}
+        <span class="tabular-nums text-ink-2">{{ total }}</span>
       </Link>
-    </template>
 
-    <template #tab-append="{ tab }">
-      <section v-if="tab.key === 'bilder'" class="mt-2 mb-4 flex flex-col gap-1 max-[640px]:order-1 max-[640px]:w-full" aria-labelledby="gallery-sets">
-        <div class="flex items-center justify-between gap-2 pl-2">
-          <h2 id="gallery-sets" class="m-0 text-small font-semibold text-ink-2">{{ $t('galleryRecord.sets') }}</h2>
-          <Button ref="addButton" variant="ghost" type="button" class="h-6 gap-1" @click="openEditor(null)">
-            <Plus />{{ $t('galleryRecord.addSet') }}
-          </Button>
-        </div>
-
-        <ul class="m-0 flex list-none flex-col gap-px p-0">
+      <div class="mb-2 ml-4 flex flex-col gap-1 border-l border-border pl-2 max-[640px]:hidden">
+        <ul class="m-0 flex list-none flex-col p-0">
           <li
             v-for="(set, index) in sets"
             :key="set.key"
-            class="flex items-center rounded-md"
-            :class="[set.key === activeSetId && 'bg-muted font-semibold', dragging === set.key && 'opacity-50']"
+            class="group relative flex items-center rounded-lg hover:bg-sunk"
+            :class="[open(set.key) && 'bg-sunk font-semibold', dragging === set.key && 'opacity-50']"
             @dragover.prevent
             @drop="drop(set.key)"
           >
             <!-- Nur die Maus zieht hier; die Tastatur nimmt „Nach oben“ und
                  „Nach unten“ im Menü, also ist der Griff kein Tabstopp. -->
             <span
-              class="flex size-6 flex-none cursor-grab items-center justify-center text-faint hover:text-ink-2 active:cursor-grabbing"
+              class="absolute inset-y-0 -left-6 flex w-6 cursor-grab items-center justify-center text-ink-2 opacity-0 group-hover:opacity-100 active:cursor-grabbing"
               draggable="true"
               aria-hidden="true"
               @dragstart="dragStart($event, set.key)"
@@ -197,54 +213,48 @@ function remove() {
             </span>
 
             <Link
-              class="flex min-h-6 min-w-0 flex-1 items-center gap-1 rounded-[4px] text-small text-foreground no-underline"
+              class="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-body text-foreground no-underline"
               :href="set.href"
               :title="set.label"
-              :aria-current="set.key === activeSetId ? 'page' : undefined"
+              :aria-current="open(set.key) ? 'true' : undefined"
             >
               <span class="truncate">{{ set.label }}</span>
-              <span class="flex-none tabular-nums text-ink-2">({{ set.count ?? 0 }})</span>
-              <span v-if="set.tag" class="ml-auto flex-none pl-2 text-faint">{{ $t(set.tag) }}</span>
+              <span v-if="set.tag" class="flex-none text-ink-2" role="img" :aria-label="$t('galleryRecord.setGuestsOn')" :title="$t('galleryRecord.setGuestsOn')">
+                <Users class="size-4" />
+              </span>
+              <span class="ml-auto flex-none font-normal tabular-nums text-ink-2">{{ set.count ?? 0 }}</span>
             </Link>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  type="button"
-                  class="size-6 flex-none rounded-[4px] hover:bg-sunk-2"
-                  :data-set-actions="set.key"
-                  :aria-label="$t('galleryRecord.setActions', { name: set.label })"
-                >
-                  <Ellipsis />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" class="w-[208px]">
-                <DropdownMenuItem @select="openEditor(set)"><Pencil class="size-4" />{{ $t('galleryRecord.editSet') }}</DropdownMenuItem>
-                <DropdownMenuItem :disabled="index === 0" @select="move(index, -1)"><ArrowUp class="size-4" />{{ $t('galleryRecord.moveSetUp') }}</DropdownMenuItem>
-                <DropdownMenuItem :disabled="index === sets.length - 1" @select="move(index, 1)"><ArrowDown class="size-4" />{{ $t('galleryRecord.moveSetDown') }}</DropdownMenuItem>
-                <!-- scale-ok: hairline -->
-                <div role="separator" class="my-1 h-px bg-border" />
-                <DropdownMenuItem
-                  class="text-destructive"
-                  :disabled="sets.length === 1"
-                  :aria-describedby="sets.length === 1 ? `last-set-${set.key}` : undefined"
-                  @select="openRemove(set)"
-                >
-                  <Trash2 class="size-4" />{{ $t('galleryRecord.deleteSetAction') }}
-                </DropdownMenuItem>
-                <p v-if="sets.length === 1" :id="`last-set-${set.key}`" class="m-0 px-2 pb-2 text-small text-ink-2">{{ $t('galleryRecord.lastSet') }}</p>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <GallerySetMenu
+              :gallery-id="galleryId"
+              :set="{ id: set.key, name: set.label, access: set.tag ? 'guests' : 'internal' }"
+              :index="index"
+              :total="sets.length"
+              @edit="openEditor(set, $event)"
+              @move="move(index, $event)"
+              @remove="openRemove(set, $event)"
+            />
           </li>
         </ul>
-      </section>
-    </template>
-  </RecordNav>
+        <Button ref="addButton" variant="ghost" type="button" class="self-start px-2 text-body" @click="add($event.currentTarget as HTMLElement)">
+          <Plus />{{ $t('galleryRecord.addSet') }}
+        </Button>
+      </div>
+
+      <Link
+        v-for="tab in areas"
+        :key="tab.key"
+        :class="[AREA, tab.key === area && 'bg-sunk font-semibold']"
+        :href="tab.href"
+        :aria-current="tab.key === area ? 'page' : undefined"
+      >
+        {{ $t(tab.label) }}
+      </Link>
+    </nav>
+  </div>
 
   <Dialog v-model:open="editorOpen">
-    <DialogContent @open-auto-focus="focusName" @close-auto-focus.prevent="focusRow(returnTo)">
+    <DialogContent @open-auto-focus="focusName" @close-auto-focus.prevent="focusBack">
       <form class="contents" novalidate @submit.prevent="save">
         <DialogHeader>
           <DialogTitle>{{ editing ? $t('galleryRecord.editSet') : $t('galleryRecord.newSet') }}</DialogTitle>
@@ -291,7 +301,7 @@ function remove() {
   </Dialog>
 
   <AlertDialog v-model:open="removeOpen">
-    <AlertDialogContent @close-auto-focus.prevent="focusRow(returnTo)">
+    <AlertDialogContent @close-auto-focus.prevent="focusBack">
       <AlertDialogHeader>
         <AlertDialogTitle>
           {{ $t('galleryRecord.removeSet', { name: removing?.label ?? '' }) }}

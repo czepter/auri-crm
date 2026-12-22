@@ -39,14 +39,18 @@ export function xsrfHeader(): Record<string, string> {
 /** The server's own readable message for a storage outage (503), as opposed to a bare status line. */
 export class StorageUnavailableError extends Error {}
 
-async function asJson<T>(response: Response): Promise<T> {
-  if (response.status === 503) {
-    const body = (await response.json().catch(() => null)) as { message?: string } | null
-    throw new StorageUnavailableError(body?.message ?? 'Service Unavailable')
-  }
+/** Carries the server's own readable message, fit to show as is. */
+export class UploadError extends Error {}
 
+async function asJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText}`)
+    const body = (await response.json().catch(() => null)) as { message?: string } | null
+
+    if (response.status === 503) {
+      throw new StorageUnavailableError(body?.message ?? 'Service Unavailable')
+    }
+
+    throw new UploadError(body?.message || `${response.status} ${response.statusText}`)
   }
 
   return response.json() as Promise<T>
@@ -111,12 +115,13 @@ export async function startOrResumeUpload(
 }
 
 /** Relays one chunk straight from the File's own Blob slice — never read into a JS string or array buffer first, so a 30 GB selection never sits in memory beyond whatever one part costs. */
-async function uploadPart(publicId: string, partNumber: number, chunk: Blob): Promise<void> {
+async function uploadPart(publicId: string, partNumber: number, chunk: Blob, signal?: AbortSignal): Promise<void> {
   const response = await fetch(`${UPLOADS_BASE}/${publicId}/teile/${partNumber}`, {
     method: 'PUT',
     headers: xsrfHeader(),
     credentials: 'same-origin',
     body: chunk,
+    signal,
   })
 
   await asJson(response)
@@ -170,7 +175,11 @@ export async function uploadFile(
   onProgress: (progress: UploadProgress) => void,
   gallerySetId: string,
   replacesAssetId?: string,
+  signal?: AbortSignal,
 ): Promise<{ gallerySetId: string }> {
+  signal?.throwIfAborted()
+
+  // Not handed the signal: aborting this request would lose the session's id, and with it the way to discard it.
   const session = await startOrResumeUpload(createUrl, file, gallerySetId, replacesAssetId)
   const total = partCount(file.size, session.partSize)
 
@@ -179,21 +188,33 @@ export async function uploadFile(
     return end - start
   }
 
-  let done = session.donePartNumbers.size
-  let bytes = [...session.donePartNumbers].reduce((sum, partNumber) => sum + bytesOf(partNumber), 0)
-  onProgress({ partsDone: done, partsTotal: total, bytesDone: bytes })
+  try {
+    let done = session.donePartNumbers.size
+    let bytes = [...session.donePartNumbers].reduce((sum, partNumber) => sum + bytesOf(partNumber), 0)
+    onProgress({ partsDone: done, partsTotal: total, bytesDone: bytes })
 
-  for (let partNumber = 1; partNumber <= total; partNumber++) {
-    if (session.donePartNumbers.has(partNumber)) {
-      continue
+    for (let partNumber = 1; partNumber <= total; partNumber++) {
+      if (session.donePartNumbers.has(partNumber)) {
+        continue
+      }
+
+      const [start, end] = partRange(partNumber, session.partSize, file.size)
+      signal?.throwIfAborted()
+      await uploadPart(session.publicId, partNumber, file.slice(start, end), signal)
+
+      done += 1
+      bytes += end - start
+      onProgress({ partsDone: done, partsTotal: total, bytesDone: bytes })
     }
 
-    const [start, end] = partRange(partNumber, session.partSize, file.size)
-    await uploadPart(session.publicId, partNumber, file.slice(start, end))
+    signal?.throwIfAborted()
+  } catch (error) {
+    if (signal?.aborted) {
+      await abortUpload(session.publicId).catch(() => {})
+      signal.throwIfAborted()
+    }
 
-    done += 1
-    bytes += end - start
-    onProgress({ partsDone: done, partsTotal: total, bytesDone: bytes })
+    throw error
   }
 
   await completeUpload(session.publicId)

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { checkDuplicates, fingerprintOf, partCount, partRange, startOrResumeUpload, StorageUnavailableError } from './multipartUpload'
+import { checkDuplicates, fingerprintOf, partCount, partRange, startOrResumeUpload, StorageUnavailableError, uploadFile, UploadError } from './multipartUpload'
 
 describe('fingerprintOf', () => {
   it('reads name, size and lastModified straight off the File — never a storage path, since the browser is never given one', () => {
@@ -108,9 +108,48 @@ describe('checkDuplicates', () => {
   })
 
   it('throws on a non-2xx response instead of handing back a body with no duplicates key', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 419, statusText: 'unknown status' })
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 419, statusText: 'unknown status', json: async () => Promise.reject(new SyntaxError()) })
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(checkDuplicates('g1', [{ filename: 'a.jpg', size: 10 }])).rejects.toThrow('419')
+  })
+})
+
+describe('uploadFile', () => {
+  beforeEach(() => vi.stubGlobal('document', { cookie: '' }))
+  afterEach(() => vi.unstubAllGlobals())
+
+  const session = { ok: true, json: async () => ({ upload: { public_id: 'u1', part_size: 8, gallery_set_id: 's1' }, parts: [] }) }
+
+  it('passes the message of a 422 on to the caller', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 422, json: async () => ({ message: 'Datei zu groß.' }) }))
+
+    const error = await uploadFile('/uploads', new File(['x'], 'a.jpg'), () => {}, 's1').catch((e) => e)
+
+    expect(error).toBeInstanceOf(UploadError)
+    expect(error.message).toBe('Datei zu groß.')
+  })
+
+  it('discards its own session and rejects when aborted', async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.fn((url: string, init: RequestInit) => {
+      if (init.method === 'POST') return Promise.resolve(session)
+      if (init.method === 'DELETE') return Promise.resolve({ ok: true })
+
+      return new Promise((_, reject) => {
+        init.signal!.addEventListener('abort', () => reject(init.signal!.reason))
+        controller.abort()
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const upload = uploadFile('/uploads', new File(['x'], 'a.jpg'), () => {}, 's1', undefined, controller.signal)
+
+    await expect(upload).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetchMock.mock.calls.map(([url, init]) => `${init.method} ${url}`)).toEqual([
+      'POST /uploads',
+      'PUT /uploads/u1/teile/1',
+      'DELETE /uploads/u1',
+    ])
   })
 })

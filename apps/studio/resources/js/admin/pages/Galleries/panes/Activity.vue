@@ -36,6 +36,7 @@ const props = defineProps<{
   builds: { id: string; size: string; status: string; parts: number; bytes: number }[]
   lists: GalleryListRow[]
   versions: { version: number; publishedAt: string | null; assetCount: number }[]
+  figures: { viewed: number; marked: number; downloaded: number }
 }>()
 
 const { t } = useI18n()
@@ -48,6 +49,12 @@ const options = computed(() => FILTERS.map((value) => ({
     ? t('galleries.filterAll')
     : `${t(`galleryRecord.activity.${value}`)} (${props.activity.counts[value]})`,
 })))
+
+const tiles = computed(() => [
+  { key: 'views', value: props.figures.viewed },
+  { key: 'favoritesTotal', value: props.figures.marked },
+  { key: 'downloadsTotal', value: props.figures.downloaded },
+])
 
 function day(iso: string) {
   return shortDate(iso)
@@ -86,6 +93,14 @@ function createTask() {
 <template>
   <div class="flex min-w-0 flex-1 flex-col gap-8 min-[1280px]:flex-row">
     <div class="min-w-0 flex-1">
+      <h2 class="m-0 text-title font-semibold">{{ $t('galleryRecord.tab.aktivitaet') }}</h2>
+      <ul class="m-0 mt-6 mb-8 grid list-none grid-cols-3 gap-4 p-0 max-[640px]:gap-2">
+        <li v-for="tile in tiles" :key="tile.key" class="min-w-0 rounded-lg bg-sunk p-4 text-body max-[640px]:p-2">
+          <strong class="block text-title font-semibold tabular-nums">{{ tile.value }}</strong>
+          {{ $t(`galleryRecord.${tile.key}`, tile.value) }}
+        </li>
+      </ul>
+
       <ChoiceGroup v-model="filter" :options="options" />
 
       <section v-for="group in days" :key="group.day" class="mt-4">

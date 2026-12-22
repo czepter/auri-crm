@@ -51,7 +51,7 @@ class GalleryActivity
         $keys = $favorites->pluck('asset_key')->merge($comments->pluck('asset_key'))->merge($hides->pluck('asset_key'))->unique()->all();
         $assets = Asset::query()->where('gallery_id', $gallery->id)->whereIn('key', $keys)->get()->keyBy('key');
         $photo = fn (string $key): ?array => isset($assets[$key], $numbers[$key])
-            ? ['n' => $numbers[$key] + 1, 'src' => "/galerien/{$gallery->public_id}/bilder/{$assets[$key]->public_id}/vorschau?w=200&fmt=jpeg"]
+            ? ['n' => $numbers[$key] + 1, 'src' => "/galerien/{$gallery->public_id}/bilder/{$assets[$key]->public_id}/vorschau?w=400&fmt=jpeg"]
             : null;
         $guests = GalleryGuest::query()->where('gallery_id', $gallery->id)->pluck('name', 'identifier');
         $downloads = $version === null ? collect() : $this->downloads($version);

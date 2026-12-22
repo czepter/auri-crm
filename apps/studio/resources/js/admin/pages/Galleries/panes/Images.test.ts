@@ -1,9 +1,33 @@
-import { describe, expect, it } from 'vitest'
-import { createSSRApp } from 'vue'
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createApp, createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
 import Images from './Images.vue'
+
+const mocks = vi.hoisted(() => ({
+  tray: {} as { rows: { name: string; status: string; error?: string }[]; cancel: () => void; retry: () => void },
+  upload: vi.fn(),
+}))
+
+vi.mock('@/admin/lib/multipartUpload', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/admin/lib/multipartUpload')>()),
+  checkDuplicates: () => Promise.resolve([]),
+  uploadFile: mocks.upload,
+}))
+vi.mock('@/admin/components/gallery/UploadTray.vue', () => ({
+  default: {
+    props: ['rows'],
+    emits: ['cancel', 'retry', 'close'],
+    setup(props: any, { emit }: any) {
+      return () => {
+        mocks.tray = { rows: props.rows, cancel: () => emit('cancel'), retry: () => emit('retry') }
+        return h('span', props.rows.map((row: any) => row.status).join())
+      }
+    },
+  },
+}))
 
 // SSR string render through the real compiler and the real i18n catalog —
 // vue-tsc cannot see whether Alle (activeSetId === null) actually reaches a
@@ -17,80 +41,87 @@ function render(props: Record<string, unknown>) {
 }
 
 const sets = [
-  { id: 'a', name: 'Highlights', count: 1, density: 'medium', access: 'guests', url: 'https://x.test/p/g?set=a' },
-  { id: 'b', name: 'Trauung', count: 1, density: 'large', access: 'internal', url: 'https://x.test/p/g?set=b' },
+  { id: 'a', name: 'Highlights', count: 1, sortKey: 'taken_at', density: 'medium', access: 'guests' },
+  { id: 'b', name: 'Trauung', count: 1, sortKey: 'filename', density: 'large', access: 'internal' },
 ]
 
-const assets = [
-  { id: '1', key: 'a.jpg', setId: 'a', filename: 'a.jpg', src: '/bild/a', isCover: true },
-  { id: '2', key: 'b.jpg', setId: 'b', filename: 'b.jpg', src: '/bild/b', isCover: false },
-]
+const photo = (id: string, setId: string, favorites = 0) => ({
+  id,
+  key: `${id}.jpg`,
+  setId,
+  filename: `${id}.jpg`,
+  src: `/bild/${id}`,
+  width: 3000,
+  height: 2000,
+  favorites,
+  isCover: false,
+})
+const assets = [photo('1', 'a'), photo('2', 'b', 2)]
 
-const gallery = { id: 'g1', slug: 'g', viewPassword: null }
+const gallery = { id: 'g1' }
 const base = { gallery, sets, assets, failedAssets: [], pendingUploads: [] }
 
 // The shape every gallery actually starts in (Gallery::booted() creates
 // exactly one set) — R22 fixed Record.vue handing this pane activeSetId:
 // null here, which left no way to reach the sole set's own controls.
-const soloSet = [{ id: 'a', name: 'Highlights', count: 1, density: 'medium', access: 'guests', url: 'https://x.test/p/g?set=a' }]
-const soloAssets = [{ id: '1', key: 'a.jpg', setId: 'a', filename: 'a.jpg', src: '/bild/a', isCover: true }]
+const soloSet = [sets[0]]
+const soloAssets = [assets[0]]
 const solo = { gallery, sets: soloSet, assets: soloAssets, failedAssets: [], pendingUploads: [] }
 
 describe('Images', () => {
   // R22: a freshly created gallery has exactly one set, and the record column
   // hides Alle along with the rest of its row list while there is only
   // one — so this is the state every gallery starts in, not an edge case.
-  it('a gallery with only one set: heads with its name, offers the upload action and the density control', async () => {
+  it('a gallery with only one set: heads with its name, offers upload, sort and size', async () => {
     const html = await render({ ...solo, activeSetId: 'a' })
 
     expect(html).toContain('Highlights')
-    expect(html).not.toContain(de.gallery.all)
+    expect(html).not.toContain('aria-current')
     expect(html).toContain(de.media.upload)
     expect(html).toContain('role="combobox"')
+    expect(html).toContain(de.galleryRecord.sizeLabel)
   })
 
-  // useVirtualList only fills its window against a real element size, which
-  // an SSR string render never has — the grid body renders empty either
-  // way, so these check the header (title, count) and the density control
-  // rather than the (virtualized) pictures themselves.
-  it('Alle: heads with the gallery total and leaves the density control out — it is not a set (R21)', async () => {
+  // useLocalStorage and the grid both need a browser; the string render checks headers and controls.
+  it('Alle: heads every set as a section and leaves sorting out (R21)', async () => {
     const html = await render({ ...base, activeSetId: null })
 
-    expect(html).toContain(de.gallery.all)
-    expect(html).toContain('>2<')
+    expect(html).toContain('aria-label="Highlights"')
+    expect(html).toContain('aria-label="Trauung"')
+    expect(html).toContain(de.galleryRecord.addSet)
     expect(html).not.toContain('role="combobox"')
   })
 
-  it('a single set: heads with its own name, count and the density control', async () => {
+  it('a single set: heads with its own name, count and the sort select', async () => {
     const html = await render({ ...base, activeSetId: 'a' })
 
-    expect(html).toContain('Highlights')
+    expect(html).toContain('aria-label="Highlights"')
+    expect(html).not.toContain('aria-label="Trauung"')
     expect(html).toContain('>1<')
     expect(html).toContain('role="combobox"')
   })
 
-  it('Nur Favoriten: counts only the marked pictures and offers the way back', async () => {
-    const html = await render({ ...base, activeSetId: null, favoriteKeys: ['b.jpg'] })
+  it('the favourites filter keeps only matching pictures and drops sets without one', async () => {
+    const html = await render({ ...base, activeSetId: null, favoriteKeys: ['2.jpg'] })
 
-    expect(html).toContain('>1<')
-    expect(html).toContain(de.galleryRecord.activity.onlyFavorites)
-    expect(html).toContain('href="/galerien/g1/bilder"')
+    expect(html).toContain('aria-label="Trauung"')
+    expect(html).not.toContain('aria-label="Highlights"')
+    expect(html).toContain('Favoriten 1')
+    expect(html).not.toContain(de.galleryRecord.addSet)
   })
 
-  it('a set carries its access switch and QR button; Alle has neither', async () => {
-    const single = await render({ ...base, activeSetId: 'a' })
-    const all = await render({ ...base, activeSetId: null })
+  it('tags only a set guests can see', async () => {
+    const guests = await render({ ...base, activeSetId: 'a' })
+    const internal = await render({ ...base, activeSetId: 'b' })
 
-    expect(single).toContain(de.galleryRecord.setAccess.internal)
-    expect(single).toContain(de.galleryRecord.setAccess.guests)
-    expect(single).toContain(de.galleryRecord.qr)
-    expect(all).not.toContain(de.galleryRecord.setAccess.guests)
+    expect(guests).toContain(de.galleryRecord.setAccess.guests)
+    expect(internal).not.toContain(de.galleryRecord.setAccess.guests)
   })
 
   it('leaves the selection bar out while nothing is selected', async () => {
     const html = await render({ ...base, activeSetId: null })
 
-    expect(html).not.toContain(de.galleryRecord.moveTo)
+    expect(html).not.toContain(de.galleryRecord.moveToSet)
   })
 
   // Alle hat kein Zielset, nimmt Bilder aber trotzdem an — das Ziel klaert
@@ -107,17 +138,12 @@ describe('Images', () => {
     expect(html).toContain(de.media.upload)
   })
 
-  // The one-set fixture, empty: an empty gallery starts here, and the drop
-  // zone is the only thing there is to do — it must fill the picture area,
-  // not sit under the grid's reserved height (galerie-fundament layout fix).
-  it('an empty set renders the drop zone inside the picture area, not after a spacer', async () => {
-    const empty = { ...solo, assets: [] }
-    const html = await render({ ...empty, activeSetId: 'a' })
+  it('an empty gallery is the empty state naming the target set, without a toolbar', async () => {
+    const html = await render({ ...solo, assets: [], activeSetId: 'a' })
 
-    expect(html).toContain(de.media.dropHere)
-    // useVirtualList's container carries overflow-y: auto — its absence
-    // means the grid's reserved-height wrapper never rendered.
-    expect(html).not.toContain('overflow-y')
+    expect(html).toContain(de.galleryRecord.emptyTitle)
+    expect(html).toContain('Highlights')
+    expect(html).not.toContain(de.galleryRecord.filterAll)
   })
 
   it('surfaces a Failed asset with its retry action', async () => {
@@ -181,7 +207,7 @@ describe('Images', () => {
   // A set with no pictures yet but an upload in flight is not the empty
   // state — the drop zone must not swallow the whole picture area while
   // there is a placeholder tile to show.
-  it('a set with only a pending upload does not fall back to the full-height drop zone', async () => {
+  it('a set with only a pending upload does not fall back to the empty state', async () => {
     const html = await render({
       ...solo,
       activeSetId: 'a',
@@ -190,6 +216,108 @@ describe('Images', () => {
     })
 
     expect(html).toContain('IMG_9.jpg')
-    expect(html).not.toContain(de.media.dropHere)
+    expect(html).not.toContain(de.galleryRecord.emptyTitle)
+  })
+})
+
+describe('Images in the browser', () => {
+  let app: ReturnType<typeof createApp> | undefined
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+  async function mount(props: Record<string, unknown>) {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 1000, top: 0 } as DOMRect)
+    const root = document.createElement('div')
+    document.body.append(root)
+    app = createApp(Images, props)
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(root)
+    await settle()
+
+    return root
+  }
+
+  const click = async (element: Element | null | undefined) => {
+    ;(element as HTMLElement).click()
+    await settle()
+  }
+
+  afterEach(() => {
+    app?.unmount()
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+    mocks.upload.mockReset()
+  })
+
+  // 3:2 at 200px high is 300px wide: three to a 1000px row.
+  const many = Array.from({ length: 12 }, (_, i) => photo(`p${i}`, 'a'))
+
+  it('cuts a set in Alle after two rows until all are asked for', async () => {
+    const root = await mount({ ...base, assets: many, activeSetId: null })
+    const tiles = () => root.querySelectorAll('[data-tile-open]').length
+    const button = [...root.querySelectorAll('button')].find((el) => el.textContent?.trim() === 'Alle 12 anzeigen')
+
+    expect(tiles()).toBeLessThan(12)
+
+    await click(button)
+
+    expect(tiles()).toBe(12)
+    expect(root.textContent).not.toContain('Alle 12 anzeigen')
+  })
+
+  it('offers cover and download only while exactly one picture is selected; Escape clears', async () => {
+    const root = await mount({ ...base, assets: many, activeSetId: 'a' })
+    const bar = () => root.querySelector('[role="toolbar"]')
+    const check = (id: string) => root.querySelector(`[data-check="${id}"]`)
+
+    await click(check('p0'))
+
+    expect(bar()?.textContent).toContain(de.galleryRecord.asCover)
+    expect(bar()?.querySelector('a')?.getAttribute('href')).toBe('/galerien/g1/bilder/p0/original')
+
+    await click(root.querySelectorAll('[data-tile-open]')[1])
+
+    expect(bar()?.textContent).toContain('2 ausgewählt')
+    expect(bar()?.textContent).not.toContain(de.galleryRecord.asCover)
+    expect(bar()?.querySelector('a')).toBeNull()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await settle()
+
+    expect(bar()).toBeNull()
+    expect(document.activeElement).toBe(check('p1'))
+  })
+
+  it('queues a second upload behind the running one; cancel drops both, retry runs the failed row', async () => {
+    const root = await mount({ ...solo, activeSetId: 'a' })
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]')!
+    const add = async (name: string) => {
+      Object.defineProperty(input, 'files', { value: [new File(['x'], name)], configurable: true })
+      input.dispatchEvent(new Event('change'))
+      await settle()
+    }
+    mocks.upload.mockImplementation(
+      (...args: unknown[]) => new Promise((_, reject) => (args[5] as AbortSignal).addEventListener('abort', () => reject(new Error('aborted')))),
+    )
+
+    await add('one.jpg')
+    await add('two.jpg')
+
+    expect(mocks.tray.rows.map((row) => row.status)).toEqual(['uploading', 'queued'])
+
+    mocks.tray.cancel()
+    await settle()
+
+    expect(mocks.tray.rows).toEqual([])
+
+    mocks.upload.mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue({ gallerySetId: 'a' })
+    await add('three.jpg')
+
+    expect(mocks.tray.rows[0]).toMatchObject({ status: 'error', error: de.media.connectionLost })
+
+    mocks.tray.retry()
+    await settle()
+
+    expect(mocks.tray.rows[0]).toMatchObject({ status: 'done' })
   })
 })
