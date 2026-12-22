@@ -1,12 +1,14 @@
 <?php
 
 use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Enums\WorkflowMode;
 use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDefinition;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
+use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -25,9 +27,18 @@ beforeEach(function () {
     seedLiveAutomationRules();
 });
 
-function retire(): void
+/** @return string what the migration printed to the deploy log */
+function retire(): string
 {
-    DB::transaction(fn () => (require database_path('migrations/2026_12_22_090000_retire_legacy_automation_rules.php'))->up());
+    ob_start();
+
+    try {
+        DB::transaction(fn () => (require database_path('migrations/2026_12_22_090000_retire_legacy_automation_rules.php'))->up());
+
+        return ob_get_contents();
+    } finally {
+        ob_end_clean();
+    }
 }
 
 function legacyRun(array $attributes = []): AutomationRun
@@ -74,6 +85,24 @@ it('switches a legacy studio, exports the rows and drops the legacy tables', fun
         ->get('/workflows')
         ->assertInertia(fn ($page) => $page
             ->where('notSent', fn ($items) => collect($items)->contains(fn ($item) => $item['case'] === ['id' => $case->public_id, 'name' => 'Hochzeit Berg'] && $item['rule'] === 'Shooting-Erinnerung')));
+});
+
+it('lists an active rule whose standard workflow is off', function () {
+    AutomationRule::where('key', '!=', 'packing-list')->update(['is_active' => false]);
+    $rule = AutomationRule::where('key', 'packing-list')->value('name');
+
+    $printed = retire();
+    $workflow = WorkflowDefinition::where('key', 'vorbereitung')->sole();
+
+    expect(AuditLog::where('event', 'automation.cutover_stopped')->sole()->context['rules'])->toBe([['rule' => $rule, 'workflow' => $workflow->name]])
+        ->and($printed)->toBe("{$rule} → {$workflow->name} (aus)\n")
+        ->and($workflow->mode)->toBe(WorkflowMode::Off);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->get('/einstellungen/protokoll?ereignis=automation.cutover_stopped')
+        ->assertInertia(fn ($page) => $page
+            ->where('entries.0.label', 'Umstellung: Regeln ohne aktiven Workflow')
+            ->where('entries.0.detail', ["{$rule} → {$workflow->name}"]));
 });
 
 it('drops nothing while a rule needs review', function () {

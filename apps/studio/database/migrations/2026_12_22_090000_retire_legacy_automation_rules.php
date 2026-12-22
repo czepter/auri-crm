@@ -2,8 +2,11 @@
 
 use App\Automation\Actions\CutOverToWorkflows;
 use App\Automation\Actions\MigrateAutomationRules;
+use App\Automation\Enums\WorkflowMode;
 use App\Automation\Models\AutomationRun;
+use App\Automation\Models\LegacyRuleMigration;
 use App\Models\StudioSettings;
+use App\Support\AuditLogger;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +28,7 @@ return new class extends Migration
         if ($engine !== null && $engine !== 'engine' && DB::table('automation_rules')->exists()) {
             app(MigrateAutomationRules::class)(true);
             app(CutOverToWorkflows::class)();
+            $this->reportStopped();
         }
 
         $drafts = DB::table('automation_runs')->whereNotNull('automation_rule_id')->where('status', 'awaiting_approval')->count();
@@ -52,6 +56,26 @@ return new class extends Migration
 
     // One-way: the dropped rows come back from the export, not from a rollback.
     public function down(): void {}
+
+    /** Standard workflows stay off, so the owner has to learn which active rules now send nothing. */
+    private function reportStopped(): void
+    {
+        $stopped = LegacyRuleMigration::query()->with(['rule', 'definition'])->orderBy('automation_rule_id')->get()
+            ->filter(fn (LegacyRuleMigration $mapping) => $mapping->rule->is_active && $mapping->definition?->mode === WorkflowMode::Off)
+            ->map(fn (LegacyRuleMigration $mapping) => ['rule' => $mapping->rule->name, 'workflow' => $mapping->definition->name])
+            ->values()
+            ->all();
+
+        if ($stopped === []) {
+            return;
+        }
+
+        AuditLogger::record('automation.cutover_stopped', context: ['rules' => $stopped]);
+
+        foreach ($stopped as $line) {
+            echo "{$line['rule']} → {$line['workflow']} (aus)\n";
+        }
+    }
 
     private function export(): void
     {

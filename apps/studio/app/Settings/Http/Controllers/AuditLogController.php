@@ -23,7 +23,8 @@ use Inertia\Response;
  * Read-only view of audit_logs for the owner. `context` is never sent: it can
  * carry personal data. The one exception is a settings change, where old and
  * new value are the whole point of the row. A workflow version number is
- * safe too: only `version` and `from` are read from its context.
+ * safe too: only `version` and `from` are read from its context. So are the
+ * rule and workflow names of the AURIC-226 cutover.
  */
 class AuditLogController extends Controller
 {
@@ -85,6 +86,7 @@ class AuditLogController extends Controller
                     'workflow.published', 'workflow.restored' => self::versionDetail($log->context ?? []),
                     'workflow.mode_changed' => self::modeDetail($log->context ?? []),
                     'workflow.draft_saved' => self::stepLines($log->context ?? []),
+                    'automation.cutover_stopped' => array_map(fn (array $line) => "{$line['rule']} → {$line['workflow']}", $log->context['rules'] ?? []),
                     default => [],
                 },
                 'target' => match (true) {

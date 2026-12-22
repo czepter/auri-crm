@@ -9,6 +9,7 @@ return [
     'api_token.rate_limited' => 'API-Aufruf gedrosselt',
     'automation.cutover' => 'Auf Workflows umgestellt',
     'automation.cutover_rolled_back' => 'Umstellung zurückgenommen',
+    'automation.cutover_stopped' => 'Umstellung: Regeln ohne aktiven Workflow',
     'contact.created' => 'Kontakt angelegt',
     'contact.dsgvo_erased' => 'Kontakt gelöscht (DSGVO)',
     'contact.email_changed' => 'E-Mail des Kontakts geändert',

@@ -36,6 +36,10 @@ Sie bricht mit „AURIC-226: Umstellung nicht bereit:“ und der Liste der Grün
 - eine deaktivierte Regel, deren Standardschritt läuft,
 - Regel-Entwürfe im Posteingang: im alten Release senden oder verwerfen.
 
+Standard-Workflows bleiben aus. Aktive Regeln, deren Workflow aus ist, stehen im Deploy-Log und
+unter Einstellungen › Protokoll („Umstellung: Regeln ohne aktiven Workflow“). Nach dem Release
+prüft Christian diesen Eintrag und schaltet die genannten Workflows selbst ein.
+
 ## Mapping Regel → Workflow-Schritt
 
 Mapping-Tabelle `legacy_rule_migrations` (`tenant_id`, `automation_rule_id`,
