@@ -106,6 +106,7 @@ class WorkflowEditorController extends Controller
             'graph' => ['required', 'array'],
             'expected_revision' => ['present', 'nullable', 'string'],
         ]);
+        $request->validate(WorkflowGraphCheck::AMOUNT_RULES, WorkflowGraphCheck::AMOUNT_MESSAGES);
 
         $before = null;
 

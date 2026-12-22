@@ -4,7 +4,7 @@ import type { Condition } from './registry'
 
 export type Translate = (key: string, named?: Record<string, unknown>, plural?: number) => string
 
-const span = (t: Translate, amount: number, unit: string) => t(`workflowEditor.units.${unit}`, { n: amount }, amount)
+const span = (t: Translate, amount: number | null, unit: string) => (amount === null ? t(`workflowEditor.units.${unit}`, { n: '–' }, 2) : t(`workflowEditor.units.${unit}`, { n: amount }, amount))
 
 const condition = (t: Translate, c: Condition) => {
   if (c.condition === 'project_type') return t('workflowEditor.conditions.project_type.is', { values: c.values.join(', ') })
