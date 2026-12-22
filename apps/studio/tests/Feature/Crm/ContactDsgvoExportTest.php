@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Actions\MergeContacts;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -7,6 +8,7 @@ use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Enums\StaffRole;
+use App\Models\AuditLog;
 use App\Models\User;
 use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
@@ -126,4 +128,25 @@ it('lists the invoices of a contact without paths or hashes', function () {
         'credit_notes' => [['number' => 'GS-1', 'issued_on' => '2019-08-02', 'amount' => 5_000, 'file_name' => 'gs.pdf']],
     ]])
         ->and($json)->not->toContain('legacy-documents/');
+});
+
+it('lists the audit rows of contacts merged into this one, transitively, and nobody else', function () {
+    $survivor = Contact::factory()->create();
+    $middle = Contact::factory()->create();
+    $oldest = Contact::factory()->create();
+    $stranger = Contact::factory()->create();
+
+    foreach ([$oldest, $middle, $stranger] as $contact) {
+        AuditLog::create(['event' => 'contact.email_changed', 'subject' => $contact->public_id, 'context' => ['to' => 'x']]);
+    }
+
+    AuditLog::create(['event' => 'quote.accepted', 'subject' => 'q1', 'context' => ['contact' => $oldest->public_id]]);
+    AuditLog::create(['event' => 'quote.accepted', 'subject' => 'q2', 'context' => ['contact' => $stranger->public_id]]);
+
+    app(MergeContacts::class)($middle, $oldest, []);
+    app(MergeContacts::class)($survivor, $middle, []);
+
+    $data = json_decode($this->actingAs($this->owner, 'staff')->get("/kontakte/{$survivor->public_id}/dsgvo/export")->getContent(), true);
+
+    expect(collect($data['audit_log'])->pluck('event')->countBy()->all())->toBe(['contact.email_changed' => 2, 'quote.accepted' => 1, 'contact.merged' => 2]);
 });

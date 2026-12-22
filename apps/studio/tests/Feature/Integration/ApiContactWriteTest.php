@@ -3,6 +3,7 @@
 use App\Crm\Models\Contact;
 use App\Enums\Capability;
 use App\Integration\Models\ApiToken;
+use App\Models\AuditLog;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -130,4 +131,49 @@ it('refuses an unknown social platform', function () {
         ->postJson('/api/contacts', ['name' => 'Lena Meier', 'social_profiles' => [['platform' => 'myspace', 'value' => 'lena']]])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('social_profiles.0.platform');
+});
+
+it('merges a duplicate into the survivor and answers the same body as an update', function () {
+    $token = ApiToken::factory()->withScopes(Capability::ManageContacts, Capability::ManageDsgvo)->create();
+    $survivor = Contact::factory()->create(['name' => 'Anna', 'phone' => null]);
+    $duplicate = Contact::factory()->create(['phone' => '0171 222']);
+    $call = fn () => $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
+        ->withHeader('Idempotency-Key', 'contact-merge-1')
+        ->postJson("/api/contacts/{$survivor->public_id}/merge", ['duplicate' => $duplicate->public_id, 'choices' => ['name' => 'duplicate']]);
+
+    $first = $call()->assertOk()->assertJson(['id' => $survivor->public_id, 'name' => $duplicate->name, 'phone' => '0171 222']);
+    $call()->assertOk()->assertJson($first->json());
+
+    expect(Contact::find($duplicate->id))->toBeNull()
+        ->and(AuditLog::where('event', 'contact.merged')->count())->toBe(1)
+        ->and(integerIdPaths($first->json()))->toBe([]);
+});
+
+it('refuses a merge when either scope is missing', function (Capability $held) {
+    $token = ApiToken::factory()->withScopes($held)->create();
+    $survivor = Contact::factory()->create();
+    $duplicate = Contact::factory()->create();
+
+    $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
+        ->withHeader('Idempotency-Key', 'contact-merge-scope')
+        ->postJson("/api/contacts/{$survivor->public_id}/merge", ['duplicate' => $duplicate->public_id])
+        ->assertForbidden();
+
+    expect(Contact::count())->toBe(2);
+})->with([Capability::ManageContacts, Capability::ManageDsgvo]);
+
+it('refuses to merge an erased, the same or an unknown contact', function () {
+    $token = ApiToken::factory()->withScopes(Capability::ManageContacts, Capability::ManageDsgvo)->create();
+    $survivor = Contact::factory()->create();
+    $erased = Contact::factory()->create(['dsgvo_erased_at' => now()]);
+
+    foreach ([$erased->public_id, $survivor->public_id, str_repeat('x', 24)] as $n => $duplicate) {
+        $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
+            ->withHeader('Idempotency-Key', "contact-merge-invalid-{$n}")
+            ->postJson("/api/contacts/{$survivor->public_id}/merge", ['duplicate' => $duplicate])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('duplicate');
+    }
+
+    expect(Contact::count())->toBe(2);
 });

@@ -266,6 +266,10 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContacts->value, '
     Route::patch('/contacts/{contact:public_id}', [ContactController::class, 'update'])->name('api.contacts.update');
 });
 
+Route::middleware(['audience:api', 'scope:'.Capability::ManageContacts->value, 'scope:'.Capability::ManageDsgvo->value, 'idempotent'])
+    ->post('/contacts/{contact:public_id}/merge', [ContactController::class, 'merge'])
+    ->name('api.contacts.merge');
+
 Route::middleware(['audience:api', 'scope:'.Capability::ManageLeads->value, 'idempotent'])
     ->post('/leads', [LeadController::class, 'store'])
     ->name('api.leads.store');

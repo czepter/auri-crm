@@ -6,11 +6,19 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Task;
 use App\Enums\StaffRole;
+use App\Gallery\Models\AssetFavorite;
+use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryList;
+use App\Gallery\Models\GalleryListItem;
+use App\Gallery\Models\GalleryPrereleaseSignup;
+use App\Gallery\Models\GalleryVersion;
 use App\Models\AuditLog;
+use App\Models\RecentView;
 use App\Models\User;
 use App\Portal\Models\ClientAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -120,7 +128,10 @@ it('refuses a contributor, the same contact twice and an erased contact', functi
         ->assertSessionHasErrors('duplicate');
 
     $this->post("/kontakte/{$survivor->public_id}/zusammenfuehren", ['duplicate' => $erased->public_id])
-        ->assertUnprocessable();
+        ->assertSessionHasErrors('duplicate');
+
+    $this->post("/kontakte/{$survivor->public_id}/zusammenfuehren", ['duplicate' => $duplicate->public_id, 'choices' => ['salary' => 'duplicate']])
+        ->assertSessionHasErrors('choices');
 
     expect(Contact::count())->toBe(3);
 });
@@ -164,4 +175,135 @@ it('refuses a manager without the DSGVO capability', function () {
     $this->get("/kontakte/{$survivor->public_id}/zusammenfuehren/{$duplicate->public_id}")->assertForbidden();
 
     expect(Contact::count())->toBe(2);
+});
+
+it('keeps the survivor unless blank and takes an address only as a whole', function () {
+    $survivor = Contact::factory()->create(['name' => 'Anna', 'email' => 'anna@example.test', 'phone' => null, 'street' => null, 'postcode' => null, 'city' => 'Jena']);
+    $duplicate = Contact::factory()->create(['name' => 'Anna B.', 'email' => 'b@example.test', 'phone' => '0171 222', 'street' => 'Weg 1', 'postcode' => '07743', 'city' => 'Berlin']);
+    $empty = Contact::factory()->create(['street' => null, 'postcode' => null, 'city' => null]);
+    $other = Contact::factory()->create(['street' => 'Ring 2', 'postcode' => '10115', 'city' => 'Berlin']);
+
+    app(MergeContacts::class)($survivor, $duplicate, []);
+    app(MergeContacts::class)($empty, $other, ['postcode' => 'survivor']);
+
+    expect($survivor->fresh()->only(['name', 'email', 'phone', 'street', 'postcode', 'city']))
+        ->toBe(['name' => 'Anna', 'email' => 'anna@example.test', 'phone' => '0171 222', 'street' => null, 'postcode' => null, 'city' => 'Jena'])
+        ->and($empty->fresh()->only(['street', 'postcode', 'city']))->toBe(['street' => 'Ring 2', 'postcode' => null, 'city' => 'Berlin'])
+        ->and(AuditLog::where('subject', $survivor->public_id)->where('event', 'contact.merged')->sole()->context['choices'])
+        ->toMatchArray(['name' => 'survivor', 'phone' => 'duplicate', 'street' => 'survivor']);
+});
+
+it('moves pre-release signups to the surviving address in both directions and drops collisions', function (string $choice, string $kept, string $gone) {
+    $gallery = Gallery::factory()->create();
+    $other = Gallery::factory()->create();
+    $survivor = Contact::factory()->create(['email' => 'anna@example.test']);
+    $duplicate = Contact::factory()->create(['email' => 'b@example.test']);
+
+    $signup = fn (Gallery $gallery, string $email) => GalleryPrereleaseSignup::query()->insert([
+        'tenant_id' => $gallery->tenant_id, 'gallery_id' => $gallery->id, 'email' => $email, 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $signup($gallery, 'anna@example.test');
+    $signup($gallery, 'b@example.test');
+    $signup($other, 'b@example.test');
+
+    app(MergeContacts::class)($survivor, $duplicate, ['email' => $choice]);
+
+    expect(GalleryPrereleaseSignup::query()->where('email', $gone)->count())->toBe(0)
+        ->and(GalleryPrereleaseSignup::query()->where('email', $kept)->pluck('gallery_id')->sort()->values()->all())->toBe(collect([$gallery->id, $other->id])->sort()->values()->all());
+})->with([
+    'duplicate address replaces the survivor' => ['duplicate', 'b@example.test', 'anna@example.test'],
+    'survivor address stays' => ['survivor', 'anna@example.test', 'b@example.test'],
+]);
+
+it('forgets what the duplicate recently opened', function () {
+    $survivor = Contact::factory()->create();
+    $duplicate = Contact::factory()->create();
+    $staff = User::factory()->create();
+
+    foreach ([$duplicate, $survivor] as $contact) {
+        RecentView::create(['user_id' => $staff->id, 'kind' => 'contact', 'subject_id' => $contact->public_id, 'title' => $contact->name, 'viewed_at' => now()]);
+    }
+
+    app(MergeContacts::class)($survivor, $duplicate, []);
+
+    expect(RecentView::pluck('subject_id')->all())->toBe([$survivor->public_id]);
+});
+
+it('refuses a contact erased after it was loaded', function () {
+    $survivor = Contact::factory()->create();
+    $duplicate = Contact::factory()->create();
+    Contact::whereKey($duplicate->id)->update(['dsgvo_erased_at' => now()]);
+
+    expect(fn () => app(MergeContacts::class)($survivor, $duplicate, []))->toThrow(ValidationException::class)
+        ->and(Contact::count())->toBe(2);
+});
+
+it('revokes the survivor when only the duplicate was revoked, even as its address fills a blank one', function () {
+    $survivor = Contact::factory()->create(['email' => null]);
+    $duplicate = Contact::factory()->create(['email' => 'b@example.test']);
+    $duplicate->forceFill(['portal_access_revoked_at' => now()])->save();
+
+    app(MergeContacts::class)($survivor, $duplicate, []);
+
+    expect($survivor->fresh()->only('email'))->toBe(['email' => 'b@example.test'])
+        ->and($survivor->fresh()->portal_access_revoked_at)->not->toBeNull();
+});
+
+it('moves a client\'s hearts to the survivor and drops those the survivor already holds', function () {
+    $survivor = Contact::factory()->create();
+    $duplicate = Contact::factory()->create();
+    $version = GalleryVersion::factory()->create();
+    $heart = fn (Contact $contact, string $key) => AssetFavorite::factory()->create([
+        'gallery_version_id' => $version->id, 'asset_key' => $key, 'guest_identifier' => 'client-'.$contact->id,
+    ]);
+    $heart($survivor, 'a');
+    $heart($duplicate, 'a');
+    $heart($duplicate, 'b');
+
+    app(MergeContacts::class)($survivor, $duplicate, []);
+
+    expect(AssetFavorite::orderBy('asset_key')->get()->map(fn ($row) => [$row->asset_key, $row->guest_identifier])->all())
+        ->toBe([['a', 'client-'.$survivor->id], ['b', 'client-'.$survivor->id]]);
+});
+
+it('keeps one unnamed list and one album per gallery', function () {
+    $survivor = Contact::factory()->create();
+    $duplicate = Contact::factory()->create();
+    $both = Gallery::factory()->create();
+    $onlyDuplicate = Gallery::factory()->create();
+    $item = fn (GalleryList $list, string $key, int $position) => GalleryListItem::create(['gallery_list_id' => $list->id, 'asset_key' => $key, 'position' => $position]);
+
+    $mine = GalleryList::unnamedFor($both, $survivor);
+    $theirs = GalleryList::unnamedFor($both, $duplicate);
+    $item($mine, 'a', 1);
+    $item($theirs, 'a', 1);
+    $item($theirs, 'd', 3);
+    $item($theirs, 'b', 2);
+    $task = Task::factory()->create(['gallery_list_id' => $theirs->id]);
+
+    $survivorAlbum = GalleryList::albumFor($both, $survivor);
+    $survivorAlbum->forceFill(['sent_at' => now()])->save();
+    $duplicateAlbum = GalleryList::albumFor($both, $duplicate);
+    $duplicateAlbum->forceFill(['sent_at' => now(), 'sent_by_contact_id' => $duplicate->id, 'accepted_at' => now()])->save();
+    $item($survivorAlbum, 'c', 1);
+
+    $sole = GalleryList::albumFor($onlyDuplicate, $duplicate);
+
+    $tied = Gallery::factory()->create();
+    $tiedDuplicate = GalleryList::albumFor($tied, $duplicate);
+    $tiedSurvivor = GalleryList::albumFor($tied, $survivor);
+
+    app(MergeContacts::class)($survivor, $duplicate, []);
+
+    expect(GalleryList::find($theirs->id))->toBeNull()
+        ->and($mine->items()->pluck('asset_key', 'position')->all())->toBe([1 => 'a', 2 => 'b', 3 => 'd'])
+        ->and($task->fresh()->gallery_list_id)->toBe($mine->id)
+        ->and(GalleryList::unnamedFor($both, $survivor)->is($mine))->toBeTrue()
+        ->and(GalleryList::albumFor($both, $survivor)->is($duplicateAlbum))->toBeTrue()
+        ->and($duplicateAlbum->fresh()->sent_by_contact_id)->toBe($survivor->id)
+        ->and($survivorAlbum->fresh()->only(['is_album', 'name', 'sent_at', 'accepted_at']))->toBe(['is_album' => false, 'name' => GalleryList::ALBUM, 'sent_at' => null, 'accepted_at' => null])
+        ->and($survivorAlbum->fresh()->items()->pluck('asset_key')->all())->toBe(['c'])
+        ->and(GalleryList::albumFor($onlyDuplicate, $survivor)->is($sole))->toBeTrue()
+        ->and($tiedSurvivor->fresh()->is_album)->toBeTrue()
+        ->and($tiedDuplicate->fresh()->is_album)->toBeFalse();
 });

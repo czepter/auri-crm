@@ -1255,6 +1255,172 @@
                 }
             }
         },
+        "/contacts/{contact}/merge": {
+            "post": {
+                "operationId": "contacts.merge",
+                "summary": "Merge a duplicate contact into this one and delete it. Needs manage_contacts and manage_dsgvo, as the admin twin does",
+                "tags": [
+                    "Contact"
+                ],
+                "parameters": [
+                    {
+                        "name": "contact",
+                        "in": "path",
+                        "required": true,
+                        "description": "The contact public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "allOf": [
+                                    {
+                                        "$ref": "#/components/schemas/MergeContacts"
+                                    },
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "duplicate": {
+                                                "type": "string",
+                                                "minLength": 24,
+                                                "maxLength": 24
+                                            },
+                                            "choices": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "name": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "survivor",
+                                                            "duplicate"
+                                                        ]
+                                                    },
+                                                    "email": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "survivor",
+                                                            "duplicate"
+                                                        ]
+                                                    },
+                                                    "phone": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "survivor",
+                                                            "duplicate"
+                                                        ]
+                                                    },
+                                                    "street": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "survivor",
+                                                            "duplicate"
+                                                        ]
+                                                    },
+                                                    "postcode": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "survivor",
+                                                            "duplicate"
+                                                        ]
+                                                    },
+                                                    "city": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "survivor",
+                                                            "duplicate"
+                                                        ]
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "required": [
+                                            "duplicate"
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "name": {
+                                            "type": "string"
+                                        },
+                                        "email": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "phone": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "street": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "postcode": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "city": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "social_profiles": {
+                                            "type": [
+                                                "array",
+                                                "null"
+                                            ],
+                                            "items": {}
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "name",
+                                        "email",
+                                        "phone",
+                                        "street",
+                                        "postcode",
+                                        "city",
+                                        "social_profiles"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
         "/credit-notes": {
             "get": {
                 "operationId": "credit-notes.index",
@@ -16162,6 +16328,67 @@
                     "other"
                 ],
                 "title": "LegacyDocumentType"
+            },
+            "MergeContacts": {
+                "type": "object",
+                "properties": {
+                    "duplicate": {
+                        "type": "string",
+                        "minLength": 24,
+                        "maxLength": 24
+                    },
+                    "choices": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "enum": [
+                                    "survivor",
+                                    "duplicate"
+                                ]
+                            },
+                            "email": {
+                                "type": "string",
+                                "enum": [
+                                    "survivor",
+                                    "duplicate"
+                                ]
+                            },
+                            "phone": {
+                                "type": "string",
+                                "enum": [
+                                    "survivor",
+                                    "duplicate"
+                                ]
+                            },
+                            "street": {
+                                "type": "string",
+                                "enum": [
+                                    "survivor",
+                                    "duplicate"
+                                ]
+                            },
+                            "postcode": {
+                                "type": "string",
+                                "enum": [
+                                    "survivor",
+                                    "duplicate"
+                                ]
+                            },
+                            "city": {
+                                "type": "string",
+                                "enum": [
+                                    "survivor",
+                                    "duplicate"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "required": [
+                    "duplicate"
+                ],
+                "title": "MergeContacts"
             },
             "MessageData": {
                 "type": "object",

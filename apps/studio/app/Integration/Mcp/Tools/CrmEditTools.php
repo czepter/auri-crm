@@ -2,6 +2,7 @@
 
 namespace App\Integration\Mcp\Tools;
 
+use App\Crm\Actions\MergeContacts;
 use App\Crm\Enums\SocialPlatform;
 use App\Integration\Mcp\ToolDefinition;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -56,6 +57,22 @@ final class CrmEditTools
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,
+            ),
+
+            new ToolDefinition(
+                name: 'merge_contacts',
+                title: 'Merge two contacts',
+                description: 'Merge a duplicate contact into the survivor. The duplicate is deleted for good and this cannot be undone. Its projects, tasks, messages, invoices, quotes, consents and gallery pre-release signups move to the survivor; its portal access ends and its social profiles are added to the survivor\'s. choices names per field (name, email, phone, street, postcode, city) whether the survivor or the duplicate value stays. An omitted field keeps the survivor\'s value, or takes the duplicate\'s when the survivor has none; street, postcode and city are taken together from the duplicate only when the survivor has none of the three. Needs both manage_contacts and manage_dsgvo. Compare both through search_contacts first.',
+                method: 'POST',
+                path: '/contacts/{contact}/merge',
+                schema: fn (JsonSchema $schema) => [
+                    'contact' => $schema->string()->description('The surviving contact public id')->required(),
+                    'duplicate' => $schema->string()->description('The public id of the contact to merge in and delete')->required(),
+                    'choices' => $schema->object(collect(MergeContacts::FIELDS)
+                        ->mapWithKeys(fn (string $field) => [$field => $schema->string()->enum(['survivor', 'duplicate'])])
+                        ->all()),
+                ],
+                annotations: ToolDefinition::OVERWRITES,
             ),
 
             new ToolDefinition(
