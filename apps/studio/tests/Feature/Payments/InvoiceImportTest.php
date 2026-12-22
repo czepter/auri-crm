@@ -1,11 +1,6 @@
 <?php
 
 use App\Automation\Actions\DraftPaymentReminders;
-use App\Automation\Actions\SweepDateOffsetAutomationRules;
-use App\Automation\Enums\AutomationAnchor;
-use App\Automation\Enums\AutomationOffsetDirection;
-use App\Automation\Enums\AutomationRecipient;
-use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -340,9 +335,6 @@ it('sends nothing, dispatches nothing and starts no run for an import, however l
     Notification::fake();
     Event::fake([InstallmentPaid::class, InstallmentOverdue::class]);
     $staff = staffMember();
-    AutomationRule::factory()->dateOffset(AutomationAnchor::InstallmentDue, 3, AutomationOffsetDirection::Before)
-        ->create(['recipient_type' => AutomationRecipient::Studio]);
-
     $soon = importInvoice(['number' => 'A', 'issued_on' => now()->subMonth()->toDateString(), 'due_on' => now()->addDays(3)->toDateString()]);
     $late = importInvoice(['number' => 'B', 'issued_on' => now()->subYears(2)->toDateString(), 'due_on' => now()->subYear()->toDateString()]);
 
@@ -350,7 +342,6 @@ it('sends nothing, dispatches nothing and starts no run for an import, however l
 
     app(DetectOverdueInstallments::class)();
     app(DraftPaymentReminders::class)();
-    expect(app(SweepDateOffsetAutomationRules::class)(now()->toImmutable()))->toBe(0);
 
     app(MarkInstallmentPaid::class)($late->installments->first(), SettledVia::Transfer, now()->toDateString(), null, $staff);
     app(DeleteImportedInvoice::class)($soon->fresh());

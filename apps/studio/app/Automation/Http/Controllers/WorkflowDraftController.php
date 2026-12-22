@@ -2,13 +2,11 @@
 
 namespace App\Automation\Http\Controllers;
 
-use App\Automation\Actions\FireAutomationRule;
 use App\Automation\Actions\Workflow\MessageAction;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowStepResult;
-use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowDraft;
@@ -42,10 +40,10 @@ class WorkflowDraftController extends Controller
 
         $user = auth('staff')->user();
 
-        // AURIC-185: a rule's mail draft (AutomationRun) is a draft to the studio as much as a workflow's.
+        // AURIC-185: a payment reminder draft (AutomationRun) is a draft to the studio as much as a workflow's.
         $drafts = self::open($user)->with(['run.definition', 'case'])->limit(200)->get()
             ->map(fn (WorkflowDraft $draft) => $this->row($draft))
-            ->concat(AutomationRun::awaitingFor($user)->load('rule')->take(100)->map(fn (AutomationRun $run) => $this->ruleRow($run)))
+            ->concat(AutomationRun::awaitingFor($user)->take(100)->map(fn (AutomationRun $run) => $this->reminderRow($run)))
             ->sortBy('createdAt');
 
         return Inertia::render('Automation/Drafts', [
@@ -195,8 +193,7 @@ class WorkflowDraftController extends Controller
 
     public static function anyOn(): bool
     {
-        return WorkflowDefinition::query()->where('mode', '!=', WorkflowMode::Off)->exists()
-            || AutomationRule::query()->where('is_active', true)->exists();
+        return WorkflowDefinition::query()->where('mode', '!=', WorkflowMode::Off)->exists();
     }
 
     private function row(WorkflowDraft $draft): array
@@ -223,15 +220,15 @@ class WorkflowDraftController extends Controller
         ];
     }
 
-    private function ruleRow(AutomationRun $run): array
+    private function reminderRow(AutomationRun $run): array
     {
         $contacts = $run->contacts();
-        $case = $run->anchorable === null ? null : FireAutomationRule::projectOf($run->anchorable);
+        $case = $run->anchorable === null ? null : AutomationRun::projectOf($run->anchorable);
 
         return [
             'id' => $run->public_id,
-            'source' => 'rule',
-            'workflow' => $run->rule?->name ?? __('automation.rule_fallback'),
+            'source' => 'reminder',
+            'workflow' => $run->label(),
             'channel' => 'mail',
             'subject' => $run->subject,
             'body' => $run->body ?? '',

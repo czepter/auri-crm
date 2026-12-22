@@ -1,12 +1,5 @@
 <?php
 
-use App\Automation\Actions\FireAutomationRule;
-use App\Automation\Enums\AutomationAction;
-use App\Automation\Enums\AutomationAnchor;
-use App\Automation\Enums\AutomationOffsetDirection;
-use App\Automation\Enums\AutomationRecipient;
-use App\Automation\Enums\AutomationRunStatus;
-use App\Automation\Models\AutomationRule;
 use App\Crm\Actions\RemindDueTasks;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -146,18 +139,6 @@ it('names a due studio task by its contact, or by its title alone', function () 
         'Tom Brandt — Auskunft geben, heute fällig',
         'Steuer melden, heute fällig',
     ]);
-});
-
-it('files an automation without a project as a studio task', function () {
-    staffMember();
-    $rule = AutomationRule::factory()
-        ->dateOffset(AutomationAnchor::PerShoot, 0, AutomationOffsetDirection::After)
-        ->create(['recipient_type' => AutomationRecipient::Studio, 'action' => AutomationAction::Task, 'notification_subject' => 'Buchhaltung']);
-
-    $run = app(FireAutomationRule::class)($rule, Contact::factory()->create(), '2026-06-01');
-
-    expect($run->status)->toBe(AutomationRunStatus::Sent)
-        ->and(Task::sole())->title->toBe('Buchhaltung')->case_id->toBeNull();
 });
 
 it('keeps a studio task when its contact is erased', function () {

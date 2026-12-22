@@ -2,8 +2,11 @@
 
 namespace Database\Seeders;
 
-use App\Automation\Actions\FireAutomationRule;
-use App\Automation\Models\AutomationRule;
+use App\Automation\Actions\SeedWorkflowTemplates;
+use App\Automation\Enums\WorkflowRunStatus;
+use App\Automation\Enums\WorkflowStepResult;
+use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Models\WorkflowRun;
 use App\Crm\Actions\AdvanceShootStatus;
 use App\Crm\Actions\BookCase;
 use App\Crm\Enums\CaptureChannel;
@@ -35,7 +38,6 @@ use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\AuditLogger;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Str;
 
 /**
@@ -368,10 +370,6 @@ class DemoCrmSeeder extends Seeder
      */
     private function seedDashboardOccasions(array $projects): void
     {
-        // config/automation.php ships the rule set; only the console command
-        // loads it into the database, and a Seeder cannot $this->call() one.
-        Artisan::call('automation:seed-default-rules');
-
         $this->seedChasedQuote($projects['Annika Reuter']);
         $projects['Meier & Kowalski']->primaryContact()?->update(['phone' => '+49 40 5550103']);
         $this->seedReferralAndExpiringGallery($projects['Meier & Kowalski'], $projects['Familie Osterhoff']);
@@ -391,9 +389,8 @@ class DemoCrmSeeder extends Seeder
 
     /**
      * A sent quote running out with the reminders spent: valid_until sits
-     * inside ReadInquiryColumn::EXPIRY_WINDOW_DAYS, and the two AutomationRun
-     * rows are real, fired through FireAutomationRule against two different
-     * trigger dates — the "2× erinnert" the row renders is a count of these,
+     * inside ReadInquiryColumn::EXPIRY_WINDOW_DAYS, and the "2× erinnert" the
+     * row renders is a count of two sent steps on a run of the quote workflow,
      * not a string written to look like one.
      */
     private function seedChasedQuote(ClientCase $project): void
@@ -409,14 +406,19 @@ class DemoCrmSeeder extends Seeder
         $quote->snapshotVat();
         $quote->update(['status' => QuoteStatus::Sent, 'sent_at' => now()->subDays(9), 'valid_until' => now()->addDays(5)]);
 
-        $rule = AutomationRule::query()->where('key', 'quote-follow-up')->firstOrFail();
-        $fire = app(FireAutomationRule::class);
+        app(SeedWorkflowTemplates::class)();
+        $definition = WorkflowDefinition::query()->where('key', 'angebot')->with('published')->firstOrFail();
+        $run = WorkflowRun::query()->create([
+            'workflow_definition_id' => $definition->id,
+            'workflow_version_id' => $definition->published->id,
+            'case_id' => $project->id,
+            'status' => WorkflowRunStatus::Done,
+            'current_node_id' => 'erinnerung',
+            'dedupe_key' => 'demo',
+        ]);
 
-        // Two distinct trigger dates so the idempotency key differs and both
-        // claims land — the same rule pinging the same project on two
-        // separate weeks, which is exactly what "2×" means on the row.
-        $fire($rule, $project, now()->subDays(9)->toDateString());
-        $fire($rule, $project, now()->subDays(2)->toDateString());
+        $run->log('erinnerung', WorkflowStepResult::Sent, channel: 'mail');
+        $run->log('erinnerung', WorkflowStepResult::Sent, channel: 'mail');
     }
 
     /**

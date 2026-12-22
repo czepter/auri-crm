@@ -7,7 +7,6 @@ const BUTTON = 'raw <button> styled as a button: use <Button>'
 
 const ALLOW: Record<string, string> = {
   [`admin/components/crm/ProjectFields.vue ${INPUT}`]: 'borderless tag entry inside the chip box',
-  [`admin/pages/Settings/AutomationRule.vue ${INPUT}`]: 'title editor that reads as the page heading',
   [`portal/components/QuoteSlider.vue ${INPUT}`]: 'range slider, no primitive',
   [`admin/components/gallery/GalleryDesignFields.vue ${BUTTON}`]: 'colour swatch, the fill is the content',
   [`admin/components/quote/ShowcaseImages.vue ${BUTTON}`]: '20px remove badge on a thumbnail corner',

@@ -63,7 +63,7 @@ class CaseWorkflowLogController extends Controller
                 'reasonCode' => $log->reason_code,
                 'version' => $log->version,
                 'draftId' => $log->effect_key === null ? null : $openDrafts->get($log->effect_key),
-            ])->concat($this->ruleEntries($case))->sortByDesc('at')->values()->all()),
+            ])->concat($this->reminderEntries($case))->sortByDesc('at')->values()->all()),
             'planned' => LiveUpdate::live(WorkflowRun::query()
                 ->where('case_id', $case->id)
                 ->where('status', WorkflowRunStatus::Waiting)
@@ -84,13 +84,12 @@ class CaseWorkflowLogController extends Controller
         ]);
     }
 
-    /** AURIC-185: what the studio's rules did on this case, beside its workflow steps. */
-    private function ruleEntries(ClientCase $case): array
+    /** AURIC-185: the payment reminders of this case, beside its workflow steps. */
+    private function reminderEntries(ClientCase $case): array
     {
         return AutomationRun::query()
             ->forCase($case)
             ->where('status', '!=', AutomationRunStatus::Pending)
-            ->with('rule')
             ->latest('fired_at')
             ->limit(200)
             ->get()
@@ -103,8 +102,8 @@ class CaseWorkflowLogController extends Controller
                     AutomationRunStatus::Failed => 'failed',
                     default => 'skipped',
                 },
-                'source' => 'rule',
-                'workflow' => $run->rule?->name ?? __('automation.rule_fallback'),
+                'source' => 'reminder',
+                'workflow' => $run->label(),
                 'step' => $run->subject,
                 'takenOver' => false,
                 'kind' => 'message',

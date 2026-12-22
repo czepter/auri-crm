@@ -439,7 +439,6 @@ it('redirects the old settings addresses to the workflows', function () {
     $admin = staffMember(StaffRole::Admin);
 
     $this->actingAs($admin, 'staff')->get('/einstellungen/automationen')->assertRedirect('/workflows');
-    $this->actingAs($admin, 'staff')->get('/einstellungen/automationen/ar1/vorschau')->assertRedirect('/workflows/regeln/ar1/vorschau');
     $this->actingAs($admin, 'staff')->get('/einstellungen/workflows')->assertRedirect('/workflows');
     $this->actingAs($admin, 'staff')->get('/einstellungen/workflows/wf1')->assertRedirect('/workflows/wf1');
 });

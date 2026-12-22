@@ -1,6 +1,7 @@
 # AURIC-217 · Regeln in Workflows überführen: Migrationsplan
 
-Stand 20.12.2026. Pfade relativ zu `apps/studio/`.
+Stand 22.12.2026. Pfade relativ zu `apps/studio/`. Die Abschnitte zum Altsystem beschreiben den
+Stand bis v0.26.0; seit AURIC-226 ist sein Code entfernt.
 
 ## Was das Altsystem wirklich speichert
 
@@ -24,20 +25,20 @@ Also besteht „bereits geplant“ aus zwei Arten:
 
 ## Umschalter
 
-`studio_settings.scheduling_engine` mit `legacy` (Default), `shadow`, `engine`, dazu
-`scheduling_cutover_at`. Ein Studio = eine Instanz (dormant tenancy), deshalb an
-`StudioSettings` und nicht an einer `studios`-Tabelle. Nur der Command setzt den Wert.
+Keiner mehr. Die Release-Migration `2026_12_22_090000_retire_legacy_automation_rules` stellt beim
+`php artisan migrate --force` um (Dienst `migrate`), in einer Transaktion. Steht das Studio noch
+auf `legacy` oder `shadow`, migriert sie die Regeln und übernimmt die offenen Instanzen.
 
-| Zustand | Altsystem | migrierte Workflows |
-|---|---|---|
-| `legacy` | feuert wie heute | Modus `off`, keine Läufe |
-| `shadow` | feuert und sendet | Läufe werden simuliert (`SimulateWorkflow`), Abweichungen im Bericht, keine Wirkung |
-| `engine` | feuert nichts mehr | laufen im Modus, den die Regel hatte |
+Sie bricht mit „AURIC-226: Umstellung nicht bereit:“ und der Liste der Gründe ab, ohne etwas zu
+ändern. Die App-Container starten dann nicht. Gründe:
 
-Der Claim in `FireAutomationRule` liest das Flag mit `FOR SHARE` in derselben Transaktion wie
-den Insert in `automation_runs`. Der Cutover nimmt `FOR UPDATE` auf die Zeile. Ein Alt-Claim,
-der vor dem Cutover begann, ist danach als `automation_runs` sichtbar. Ein Claim nach dem
-Cutover sieht `engine` und tut nichts.
+- eine Regel mit `review`, mit Hinweistext,
+- eine deaktivierte Regel, deren Standardschritt läuft,
+- Regel-Entwürfe im Posteingang: im alten Release senden oder verwerfen.
+
+Standard-Workflows bleiben aus. Aktive Regeln, deren Workflow aus ist, stehen im Deploy-Log und
+unter Einstellungen › Protokoll („Umstellung: Regeln ohne aktiven Workflow“). Nach dem Release
+prüft Christian diesen Eintrag und schaltet die genannten Workflows selbst ein.
 
 ## Mapping Regel → Workflow-Schritt
 
@@ -60,8 +61,7 @@ des Studios. Ergebnis (`outcome`) pro Regel:
   Name = Regelname. Blockiert den Umschalter nicht.
 - `inactive`: Regel deaktiviert. Mit Gegenstück: `inactive`, solange der Standard-Workflow aus ist;
   läuft er, `review` (das Studio entscheidet). Ohne: eigener Workflow im Modus `off`.
-- `discarded`: Test-Altlast (Name „Neue Regel“, nie ausgelöst). Wird nicht migriert und
-  bleibt in der Alt-Tabelle.
+- `discarded`: Test-Altlast (Name „Neue Regel“, nie ausgelöst). Wird nicht migriert.
 - `review`: nicht eindeutig umsetzbar (unbekannter Platzhalter, Offset bricht die Reihenfolge,
   deaktivierte Regel mit aktivem Gegenstück). Blockiert den Umschalter, bis es 0 sind.
 
@@ -89,9 +89,11 @@ Ein Feld ohne Gegenstück macht die Regel zu `review`.
 
 ## Übernahme bereits geplanter Nachrichten
 
-Im Cutover, pro Studio in einer Transaktion:
+In der Release-Migration, in einer Transaktion:
 
-1. `studio_settings` `FOR UPDATE`, Flag `engine` setzen (Altsystem stoppen).
+1. Das alte Release feuert währenddessen weiter, ohne Lock und ohne Prüfung. Doppeltes Senden
+   verhindert `unique(tenant_id, idempotency_key)` mit der übernommenen oder überfälligen Zeile:
+   Der Alt-Claim verliert, oder die Migration scheitert und der Deploy wird wiederholt.
 2. Offene Instanzen berechnen (Auslösedatum ≥ morgen, Fenster bis 400 Tage):
    - Regel `own`/`replaced`: einen Lauf des Ziel-Workflows anlegen, der am Warte-Knoten des
      Schritts steht, `dedupe_key = legacy:{idempotency_key}`. Der bestehende Unique-Index
@@ -102,51 +104,26 @@ Im Cutover, pro Studio in einer Transaktion:
    sondern als `automation_runs` mit Status `skipped` und `error = cutover_overdue` gespeichert
    und in der Prüfliste des Studios gezeigt. Wegen des täglichen Sweeps um 00:00 ist „heute“
    immer schon geclaimt.
-4. Wartende Entwürfe (`awaiting_approval`) bleiben, wo sie sind. Der Posteingang zeigt sie
-   weiter, bis sie gesendet oder verworfen sind. Für ihre Instanz entsteht kein Lauf, weil
-   Schritt 2 nur Instanzen ohne `automation_runs` nimmt.
+4. Wartende Regel-Entwürfe (`awaiting_approval`) brechen die Migration ab. Entwürfe für
+   Zahlungserinnerungen bleiben in `automation_runs` und im Posteingang.
 5. Audit-Eintrag mit Zählung.
 
 Der Bezug wird beim Aufwachen neu gelesen: `WorkflowAnchors` berechnet `wake_at` aus dem
 aktuellen Shooting/Rate/Galerie, nicht aus dem migrierten Datum. Ein abgesagtes Shooting oder
 eine bezahlte Rate beendet den Lauf, wie bei jedem anderen Lauf.
 
-Doppelt-Sperre in beide Richtungen: Ein Lauf mit `dedupe_key = legacy:{key}` prüft vor seiner
-Aktion, ob `automation_runs` mit diesem Schlüssel existiert, und überspringt dann. Ein Rollback
-schreibt für jeden schon gesendeten oder entworfenen Legacy-Lauf eine `automation_runs`-Zeile
-mit demselben Schlüssel, sodass das Altsystem ihn nicht noch einmal auslöst.
+## Abgleich
 
-## Abgleich vorher/nachher
+Geht die Zahl offener Instanzen nicht in Läufen plus „schon abgedeckt“ plus überfällig auf,
+bricht die Migration ab.
 
-Der Bericht (`--dry-run` und nach `--apply`) zählt pro Regel: offene Instanzen, min/max
-Auslösedatum, wartende Entwürfe, überfällige. Nachher: Läufe mit `legacy:`-Schlüssel, min/max
-`wake_at`, Prüfliste. Die Zahl offener Instanzen muss der Zahl der Läufe plus „schon abgedeckt“
-entsprechen, sonst bricht `--apply` ab und rollt zurück.
+## Alt-Tabellen
 
-## Reihenfolge
+Die Migration löscht nichts. `automation_rules`, `legacy_rule_migrations`, alle
+`automation_runs` samt `automation_rule_id` und `studio_settings.scheduling_engine` bleiben, damit
+das alte Release während der Migration läuft und als Rollback-Ziel dient.
 
-1. `automations:migrate-rules --dry-run`: Bericht, 0 × `review`.
-2. `--apply`: legt Mapping, eigene Workflows und neue Versionen an. Das Flag bleibt `legacy`.
-3. `--shadow`: Flag `shadow`. Der Bericht vergleicht, was das Altsystem auslöst, mit dem, was
-   die Workflows simulieren.
-4. `--cutover`: nur, wenn 0 × `review` und der Abgleich stimmt. Schaltet auf `engine` und
-   übernimmt die offenen Instanzen.
-5. Erst Teststudio, dann 50mm. Auf Prod nur nach Trockenlauf gegen einen Prod-Snapshot und
-   Christians Freigabe.
-
-Ab `engine` zeigt Einstellungen › Automationen nur noch Workflows. Die alte Regelliste ist
-weg, die Alt-Entwürfe bleiben im Posteingang. Alt-Code und Alt-Tabellen bleiben mindestens 14
-Tage schreibgeschützt. Gelöscht wird in einem eigenen Ticket nach Christians Freigabe.
-
-## Rollback
-
-`automations:migrate-rules --rollback`, solange nötig:
-
-- Flag zurück auf `legacy`.
-- Offene Läufe mit `legacy:`-Schlüssel stoppen (Grund `rollback`).
-- Für jeden dieser Läufe, der schon gesendet oder einen Entwurf erzeugt hat, eine
-  `automation_runs`-Zeile mit dem Alt-Schlüssel schreiben (Sperre gegen erneutes Senden).
-- Mapping, eigene Workflows und Versionen bleiben; ein neuer `--cutover` verwendet sie wieder.
+Folgeticket, sobald ein Rollback auf v0.26.0 nicht mehr nötig ist: Tabellen und Spalten löschen.
 
 ## Kalender
 

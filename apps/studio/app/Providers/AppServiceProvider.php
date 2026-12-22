@@ -13,7 +13,6 @@ use App\Automation\Actions\Workflow\ReleaseQuestionnaireAction;
 use App\Automation\Actions\Workflow\SetStatusAction;
 use App\Automation\Actions\Workflow\TaskAction;
 use App\Automation\Jobs\DispatchWorkflowEvents;
-use App\Automation\Listeners\FireAutomationRulesForEvent;
 use App\Automation\Models\WorkflowDraft;
 use App\Automation\Support\WorkflowActions;
 use App\Catalog\Models\Package;
@@ -323,11 +322,6 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(NotificationSending::class, WithholdClientMail::class);
 
         WorkflowDraft::created(fn (WorkflowDraft $draft) => app(NotifyDraftWaiting::class)($draft));
-
-        // E-08: one wildcard subscription rather than one Event::listen()
-        // per event class — an AutomationRule's own event_class column is
-        // what names the subscription. See the listener's own docblock.
-        Event::listen('*', FireAutomationRulesForEvent::class);
 
         // AURIC-161: an outbox row is delivered once the change that wrote it commits.
         WorkflowEvent::created(fn () => DispatchWorkflowEvents::dispatch()->afterCommit());

@@ -1,13 +1,9 @@
 <?php
 
-use App\Automation\Actions\FireAutomationRule;
-use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Enums\AutomationRunStatus;
-use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Notifications\AutomationReminder;
 use App\Crm\Enums\CaseContactRole;
-use App\Crm\Events\CaseBooked;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Enums\StaffRole;
@@ -24,13 +20,16 @@ beforeEach(function () {
     $project = ClientCase::factory()->create(['name' => 'Hochzeit Meier', 'portal_visible' => true]);
     $project->attachContact($this->contact, CaseContactRole::Primary);
 
-    $rule = AutomationRule::factory()->event(CaseBooked::class)->create([
-        'recipient_type' => AutomationRecipient::Client,
-        'notification_subject' => 'Ihre Buchung',
-        'notification_body' => 'Wir freuen uns auf {{ project.name }}.',
+    $this->draft = AutomationRun::create([
+        'anchorable_type' => $project->getMorphClass(),
+        'anchorable_id' => $project->id,
+        'idempotency_key' => 'draft',
+        'fired_at' => now(),
+        'status' => AutomationRunStatus::AwaitingApproval,
+        'subject' => 'Ihre Buchung',
+        'body' => 'Wir freuen uns auf Hochzeit Meier.',
+        'contact_ids' => [$this->contact->id],
     ]);
-
-    $this->draft = app(FireAutomationRule::class)($rule, $project, '2026-06-01');
 });
 
 it('lists the draft under Entwürfe, bound to its case, and nowhere in the Eingang', function () {
@@ -38,10 +37,10 @@ it('lists the draft under Entwürfe, bound to its case, and nowhere in the Einga
         ->get('/posteingang/entwuerfe')
         ->assertInertia(fn ($page) => $page
             ->component('Automation/Drafts')
-            ->where('drafts.0.source', 'rule')
+            ->where('drafts.0.source', 'reminder')
             ->where('drafts.0.subject', 'Ihre Buchung')
             ->where('drafts.0.caseName', 'Hochzeit Meier')
-            ->where('workflowsOn', true));
+            ->where('workflowsOn', false));
 
     $this->actingAs($this->owner, 'staff')
         ->get('/posteingang')

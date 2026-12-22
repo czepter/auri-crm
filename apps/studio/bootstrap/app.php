@@ -1,12 +1,9 @@
 <?php
 
 use App\Automation\Console\Commands\ActivateWaveOneWorkflowsCommand;
-use App\Automation\Console\Commands\MigrateAutomationRulesCommand;
 use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
 use App\Automation\Console\Commands\RunStudioWorkflowsCommand;
-use App\Automation\Console\Commands\SeedDefaultAutomationRulesCommand;
 use App\Automation\Console\Commands\StartYearlyWorkflowsCommand;
-use App\Automation\Console\Commands\SweepDateOffsetAutomationRulesCommand;
 use App\Automation\Console\Commands\TickWorkflowRunsCommand;
 use App\Automation\Console\Commands\WorkflowDraftStatsCommand;
 use App\Automation\Jobs\DispatchWorkflowEvents;
@@ -77,9 +74,6 @@ return Application::configure(basePath: dirname(__DIR__))
         RemindGalleryExpiryCommand::class,
         CutoverSnapshotCommand::class,
         CutoverRestoreCommand::class,
-        SweepDateOffsetAutomationRulesCommand::class,
-        MigrateAutomationRulesCommand::class,
-        SeedDefaultAutomationRulesCommand::class,
         PollInboundMailbox::class,
         CreateApiTokenCommand::class,
         RevokeApiTokenCommand::class,
@@ -105,19 +99,6 @@ return Application::configure(basePath: dirname(__DIR__))
         // lifecycle policy. The `scheduler` service in
         // docker-compose.coolify.yml is what runs these in a deployment.
         $schedule->command(ReapIncompleteMultipartUploads::class)->daily();
-
-        // E-08's date-offset half — see the command's own docblock.
-        // E-14: studio time, the same clock the quiet hours and the three
-        // morning scans read. "One day before" on a foreign clock hits the
-        // wrong day in winter. rescue(), because this closure is built on
-        // every artisan boot — including the migrate that creates the row.
-        $schedule->command(SweepDateOffsetAutomationRulesCommand::class)
-            ->daily()
-            ->timezone(rescue(
-                fn () => StudioSettings::current()->localTimezone(),
-                config('app.timezone'),
-                report: false,
-            ));
 
         // E-12's inbound half. Every minute, without overlapping: a slow pass
         // must not have a second one reading the same unread messages behind

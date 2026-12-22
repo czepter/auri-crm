@@ -2,12 +2,15 @@
 
 use App\Automation\Actions\AdvanceWorkflowRun;
 use App\Automation\Actions\StopWorkflowRun;
+use App\Automation\Enums\AutomationAction;
 use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Enums\AutomationTriggerType;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowDraft;
@@ -134,7 +137,7 @@ it('names the workflow step each entry and planned item comes from, placeholders
             ->where('entries', fn ($entries) => collect($entries)->where('step', 'Packliste Hochzeit Meier')->where('takenOver', false)->count() === 1
                 && collect($entries)->where('step', 'Hallo Anna')->count() === 1
                 && collect($entries)->where('takenOver', true)->count() === 1
-                && collect($entries)->where('source', 'rule')->where('step', 'Bis bald')->count() === 1)
+                && collect($entries)->where('source', 'reminder')->where('step', 'Bis bald')->count() === 1)
             ->where('planned.0.step', 'Packliste Hochzeit Meier')
             ->where('planned.0.takenOver', true));
 });
@@ -225,4 +228,13 @@ it('names the wait a run sits in when a branch follows it', function () {
     $this->actingAs($this->owner, 'staff')
         ->get("/auftraege/{$this->case->public_id}/automationen")
         ->assertInertia(fn ($page) => $page->where('planned.0.step', null)->where('planned.0.wait.anchor', 'shoot_date'));
+});
+
+it('shows what a removed rule sent as such', function () {
+    $rule = AutomationRule::create(['name' => 'Alt', 'trigger_type' => AutomationTriggerType::DateOffset, 'action' => AutomationAction::MailDraft, 'notification_subject' => 'Nachfassen', 'notification_body' => 'Hallo']);
+    AutomationRun::query()->forceCreate(['automation_rule_id' => $rule->id, 'anchorable_type' => $this->case->getMorphClass(), 'anchorable_id' => $this->case->id, 'idempotency_key' => 'alt', 'fired_at' => now(), 'status' => AutomationRunStatus::Sent]);
+
+    $this->actingAs($this->owner, 'staff')
+        ->get("/auftraege/{$this->case->public_id}/automationen")
+        ->assertInertia(fn ($page) => $page->where('entries.0.workflow', 'Regel'));
 });

@@ -1,11 +1,5 @@
 <?php
 
-use App\Automation\Actions\FireAutomationRule;
-use App\Automation\Enums\AutomationAction;
-use App\Automation\Enums\AutomationAnchor;
-use App\Automation\Enums\AutomationOffsetDirection;
-use App\Automation\Enums\AutomationRecipient;
-use App\Automation\Models\AutomationRule;
 use App\Crm\Actions\AssignTask;
 use App\Crm\Actions\CompleteTask;
 use App\Crm\Actions\CreateTask;
@@ -41,19 +35,14 @@ it('creates project tasks through CreateTask from admin and api', function () {
 });
 
 it('creates studio and portal tasks through CreateTask::__invoke', function () {
-    test()->partialMock(CreateTask::class, fn ($mock) => $mock->shouldReceive('__invoke')->times(3)->passthru());
+    test()->partialMock(CreateTask::class, fn ($mock) => $mock->shouldReceive('__invoke')->times(2)->passthru());
 
     test()->actingAs(staffMember(), 'staff')->post('/aufgaben', ['title' => 'Buchhaltung'])->assertRedirect();
-
-    $rule = AutomationRule::factory()
-        ->dateOffset(AutomationAnchor::PerShoot, 0, AutomationOffsetDirection::After)
-        ->create(['recipient_type' => AutomationRecipient::Studio, 'action' => AutomationAction::Task, 'notification_subject' => 'Regel']);
-    app(FireAutomationRule::class)($rule, Contact::factory()->create(), '2026-06-01');
 
     useSurface(Surface::PORTAL);
     test()->actingAs(Contact::factory()->create(), 'portal')->post('/einstellungen/datenschutz', ['kind' => 'export']);
 
-    expect(Task::count())->toBe(3);
+    expect(Task::count())->toBe(2);
 });
 
 it('completes and reopens tasks through CompleteTask from admin and api', function () {

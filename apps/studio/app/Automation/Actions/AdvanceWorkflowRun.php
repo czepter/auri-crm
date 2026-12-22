@@ -2,12 +2,10 @@
 
 namespace App\Automation\Actions;
 
-use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\WorkflowMode;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowStepResult;
-use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowRunLog;
 use App\Automation\Notifications\AutomationReminder;
@@ -394,12 +392,6 @@ class AdvanceWorkflowRun
             return $node['next'];
         }
 
-        if ($this->madeByLegacy($run)) {
-            $run->log($node['id'], WorkflowStepResult::Skipped, WorkflowReason::LegacySent, $channel, $effectKey);
-
-            return $node['next'];
-        }
-
         $reply = ($params['stop_on_reply'] ?? false) && ! $this->answersReply($run, $node['id'])
             ? $this->conditions->reply($case, $run->created_at)
             : null;
@@ -490,16 +482,6 @@ class AdvanceWorkflowRun
         });
 
         return $node['next'];
-    }
-
-    /** A run taken over from the old system must not repeat what the old system already produced for its instance. */
-    private function madeByLegacy(WorkflowRun $run): bool
-    {
-        return str_starts_with($run->dedupe_key, 'legacy:')
-            && AutomationRun::query()
-                ->where('idempotency_key', substr($run->dedupe_key, 7))
-                ->whereIn('status', [AutomationRunStatus::Pending, AutomationRunStatus::Sent, AutomationRunStatus::AwaitingApproval])
-                ->exists();
     }
 
     /** A step on the on_event side of a wait for the reply exists because of that reply, which therefore cannot stop it. */

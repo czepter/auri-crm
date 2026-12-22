@@ -1,6 +1,7 @@
 <?php
 
-use App\Automation\Actions\SeedDefaultAutomationRules;
+use App\Automation\Enums\AutomationAction;
+use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Models\AutomationRule;
 use App\Contracts\Enums\ContractStatus;
 use App\Contracts\Models\Contract;
@@ -568,9 +569,15 @@ function legacyPng(string $name = 'scan.png'): UploadedFile
     return legacyUpload(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), $name);
 }
 
-/** The default rules as a studio runs them once every client text has been previewed. */
+/** The default rules as a legacy studio ran them once every client text had been previewed. */
 function seedLiveAutomationRules(): void
 {
-    app(SeedDefaultAutomationRules::class)();
-    AutomationRule::query()->update(['is_active' => true, 'previewed_at' => now()]);
+    foreach (config('automation.rules') as $entry) {
+        $entry = array_map(fn ($value) => is_array($value) ? $value[StudioSettings::current()->client_register] : $value, $entry);
+        $client = ($entry['recipient_type'] ?? AutomationRecipient::Client) === AutomationRecipient::Client;
+
+        AutomationRule::create([...$entry, 'action' => $client ? AutomationAction::MailDraft : $entry['action'] ?? AutomationAction::Notice, 'is_active' => true]);
+    }
+
+    AutomationRule::query()->update(['previewed_at' => now()]);
 }

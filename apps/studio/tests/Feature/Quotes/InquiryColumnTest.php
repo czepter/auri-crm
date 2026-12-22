@@ -1,10 +1,15 @@
 <?php
 
-use App\Automation\Actions\FireAutomationRule;
-use App\Automation\Enums\AutomationAnchor;
-use App\Automation\Enums\AutomationOffsetDirection;
+use App\Automation\Actions\SeedWorkflowTemplates;
+use App\Automation\Enums\AutomationAction;
+use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\AutomationTriggerType;
+use App\Automation\Enums\WorkflowRunStatus;
+use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Models\AutomationRule;
+use App\Automation\Models\AutomationRun;
+use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Models\WorkflowRun;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -21,14 +26,21 @@ beforeEach(function () {
     $this->staff = User::factory()->withMfa()->create();
     $this->actingAs($this->staff, 'staff');
 
-    $this->rule = AutomationRule::factory()->create([
-        'key' => 'quote-follow-up',
-        'trigger_type' => AutomationTriggerType::DateOffset,
-        'anchor' => AutomationAnchor::QuoteValidity,
-        'offset_days' => 7,
-        'direction' => AutomationOffsetDirection::Before,
-    ]);
+    app(SeedWorkflowTemplates::class)();
 });
+
+/** A sent reminder step of the quote workflow. */
+function reminded(ClientCase $project): void
+{
+    $definition = WorkflowDefinition::query()->where('key', 'angebot')->with('published')->sole();
+
+    WorkflowRun::query()->firstOrCreate(['case_id' => $project->id, 'workflow_definition_id' => $definition->id], [
+        'workflow_version_id' => $definition->published->id,
+        'status' => WorkflowRunStatus::Done,
+        'current_node_id' => 'erinnerung',
+        'dedupe_key' => 'test',
+    ])->log('erinnerung', WorkflowStepResult::Sent);
+}
 
 function projectWithPhone(string $name, string $phone = '+49 40 1234567'): ClientCase
 {
@@ -61,8 +73,8 @@ it('rows a silent quote once the reminders are exhausted', function () {
         'valid_until' => now()->addDays(5)->toDateString(),
     ]);
 
-    app(FireAutomationRule::class)($this->rule, $project, now()->subDays(9)->toDateString());
-    app(FireAutomationRule::class)($this->rule, $project, now()->subDays(2)->toDateString());
+    reminded($project);
+    reminded($project);
 
     $rows = app(ReadInquiryColumn::class)();
 
@@ -77,6 +89,15 @@ it('rows a silent quote once the reminders are exhausted', function () {
         ->and($rows->first()->projectId)->toBe($project->public_id);
 });
 
+it('counts what the old follow-up rule sent', function () {
+    $project = projectWithPhone('Alt');
+    Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'valid_until' => now()->addDays(3)]);
+    $rule = AutomationRule::create(['key' => 'quote-follow-up', 'name' => 'Nachfassen', 'trigger_type' => AutomationTriggerType::DateOffset, 'action' => AutomationAction::MailDraft, 'notification_subject' => 'Nachfassen', 'notification_body' => 'Hallo']);
+    AutomationRun::query()->forceCreate(['automation_rule_id' => $rule->id, 'anchorable_type' => $project->getMorphClass(), 'anchorable_id' => $project->id, 'idempotency_key' => 'alt', 'fired_at' => now(), 'status' => AutomationRunStatus::Sent]);
+
+    expect(app(ReadInquiryColumn::class)()->sole()->whatTail)->toContain('1× erinnert');
+});
+
 it('drops the action when the contact has no phone number', function () {
     // A button that dials nothing is worse than no button; the row still
     // states the fact.
@@ -85,7 +106,7 @@ it('drops the action when the contact has no phone number', function () {
         'status' => QuoteStatus::Sent,
         'valid_until' => now()->addDays(5)->toDateString(),
     ]);
-    app(FireAutomationRule::class)($this->rule, $project, now()->subDay()->toDateString());
+    reminded($project);
 
     expect(app(ReadInquiryColumn::class)()->first()->action)->toBeNull();
 });
@@ -105,11 +126,11 @@ it('shows a crew member only their own projects', function () {
 it('orders chased quotes by soonest expiry first', function () {
     $soon = projectWithPhone('Läuft bald ab');
     Quote::factory()->for($soon, 'case')->create(['status' => QuoteStatus::Sent, 'valid_until' => now()->addDays(3)->toDateString()]);
-    app(FireAutomationRule::class)($this->rule, $soon, now()->subDay()->toDateString());
+    reminded($soon);
 
     $later = projectWithPhone('Läuft später ab');
     Quote::factory()->for($later, 'case')->create(['status' => QuoteStatus::Sent, 'valid_until' => now()->addDays(10)->toDateString()]);
-    app(FireAutomationRule::class)($this->rule, $later, now()->subDay()->toDateString());
+    reminded($later);
 
     $rows = app(ReadInquiryColumn::class)();
 

@@ -9,6 +9,7 @@ return [
     'api_token.rate_limited' => 'API-Aufruf gedrosselt',
     'automation.cutover' => 'Auf Workflows umgestellt',
     'automation.cutover_rolled_back' => 'Umstellung zurückgenommen',
+    'automation.cutover_stopped' => 'Umstellung: Regeln ohne aktiven Workflow',
     'automation_rule.created' => 'Automatisierungsregel angelegt',
     'automation_rule.updated' => 'Automatisierungsregel geändert',
     'automation_rule.deleted' => 'Automatisierungsregel gelöscht',
