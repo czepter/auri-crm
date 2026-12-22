@@ -536,9 +536,8 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
         />
 
         <div class="flex min-w-0 flex-1 flex-col overflow-y-auto max-[640px]:overflow-visible">
-          <div v-if="failedVisit" class="m-auto flex flex-col items-center gap-2 p-6 text-center" role="alert">
+          <div v-if="failedVisit" class="m-auto flex flex-col items-center gap-4 p-6 text-center" role="alert">
             <h2 class="m-0 text-title font-semibold">{{ $t('galleryRecord.errorTitle') }}</h2>
-            <p class="m-0 mb-4 text-body text-ink-2">{{ $t('galleryRecord.errorBody') }}</p>
             <Button type="button" class="text-body max-[640px]:h-11" @click="router.visit(failedVisit.href)">{{ $t('galleryRecord.errorRetry') }}</Button>
           </div>
           <ul v-else-if="skeleton" class="m-0 flex list-none flex-wrap gap-2 p-6 max-[640px]:gap-1 max-[640px]:px-4" aria-busy="true" :aria-label="$t('galleryRecord.loading')">
@@ -549,19 +548,21 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
               :style="{ flex: `${ratio} 1 ${ratio * 192}px` }"
             />
           </ul>
-          <Images
-            v-else-if="tab === 'bilder'"
-            :gallery="gallery"
-            :sets="sets"
-            :assets="assets"
-            :active-set-id="activeSetId"
-            :failed-assets="failedAssets"
-            :pending-uploads="pendingUploads"
-            :favorite-keys="favoriteKeys"
-            :online="online"
-            @set-action="galleryNav?.run($event)"
-            @add-set="galleryNav?.add($event)"
-          />
+          <template v-else-if="tab === 'bilder'">
+            <Images
+              v-if="!gallery.isExternal"
+              :gallery="gallery"
+              :sets="sets"
+              :assets="assets"
+              :active-set-id="activeSetId"
+              :failed-assets="failedAssets"
+              :pending-uploads="pendingUploads"
+              :favorite-keys="favoriteKeys"
+              :online="online"
+              @set-action="galleryNav?.run($event)"
+              @add-set="galleryNav?.add($event)"
+            />
+          </template>
           <!-- Gestaltung: choosing without seeing is guessing, so the choice is
                on the left and the result on the right. -->
           <div v-else-if="tab === 'gestaltung'" class="flex min-w-0 flex-auto max-[640px]:flex-col">

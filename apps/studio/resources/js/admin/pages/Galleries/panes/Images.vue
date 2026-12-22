@@ -213,6 +213,7 @@ const tray = ref<TrayRow[]>([])
 const jobs = new Map<string, { setId: string; replaces?: string }>()
 let controller: AbortController | null = null
 let working = false
+let gone = false
 let sequence = 0
 const review = ref<{ files: File[]; setId: string; duplicates: { filename: string; size: number; assetId: string }[] } | null>(null)
 const precheckError = ref(false)
@@ -277,6 +278,9 @@ async function start(files: File[], setId: string) {
 }
 
 function enqueue(files: File[], setId: string, replacements: Map<string, string>) {
+  // The duplicate check may answer after the pane is gone.
+  if (gone) return
+
   const added = files.map((file): TrayRow => {
     const key = `${keyOf(file)}:${sequence++}`
     jobs.set(key, { setId, replaces: replacements.get(keyOf(file)) })
@@ -402,6 +406,8 @@ const stopInertiaGuard = router.on('before', (event) =>
 )
 
 onUnmounted(() => {
+  gone = true
+  cancelUploads()
   window.removeEventListener('beforeunload', guardUnload)
   window.removeEventListener('keydown', onKey)
   stopInertiaGuard()

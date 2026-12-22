@@ -76,8 +76,7 @@ const touch = 'text-body max-[640px]:h-11'
       >
         <i class="block h-full bg-ring" :style="{ width: `${percent}%` }" />
       </div>
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-ink-2">{{ $t('media.keepWorking') }}</span>
+      <div class="flex justify-end">
         <Button type="button" variant="ghost" :class="[touch, 'px-4']" @click="emit('cancel')">{{ $t('common.cancel') }}</Button>
       </div>
     </template>

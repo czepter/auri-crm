@@ -2643,7 +2643,6 @@
   },
   "media": {
     "uploadProgress": "{done} von {total} Bildern hochgeladen",
-    "keepWorking": "Du kannst weiterarbeiten.",
     "uploadDone": "1 Bild hochgeladen | {count} Bilder hochgeladen",
     "retryOne": "{name} erneut hochladen",
     "retryMany": "{count} erneut hochladen",
@@ -2805,7 +2804,6 @@
     "asCover": "Als Titelbild",
     "loading": "Bilder werden geladen",
     "errorTitle": "Bilder konnten nicht geladen werden",
-    "errorBody": "Deine Bilder sind sicher gespeichert. Versuch es noch einmal.",
     "errorRetry": "Erneut laden",
     "offlineTitle": "Du bist offline.",
     "offlineBody": "Geladene Bilder siehst du weiter. Hochladen und Teilen gehen wieder, sobald du online bist.",

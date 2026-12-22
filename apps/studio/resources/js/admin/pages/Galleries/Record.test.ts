@@ -320,6 +320,25 @@ describe('Record', () => {
     expect(html).toContain(de.galleryRecord.more)
   })
 
+  it('offers no upload for an external gallery, which has no set to take one', async () => {
+    const own = await render({ ...base, activeSetId: 'a' })
+    const external = await render({ ...base, sets: [], activeSetId: null, gallery: { ...gallery, isExternal: true } })
+
+    expect(own).toContain(de.galleryRecord.emptyTitle)
+    expect(external).not.toContain(de.galleryRecord.emptyTitle)
+    expect(external).not.toContain('type="file"')
+  })
+
+  // GalleryReadController answers 404 for an external gallery, with or without a preview pass.
+  it('keeps Teilen and Vorschau disabled for an external gallery', async () => {
+    const html = await render({ ...base, sets: [], activeSetId: null, gallery: { ...gallery, isExternal: true } })
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const button = (label: string) => [...doc.querySelectorAll('button')].find((el) => el.textContent?.trim() === label)
+
+    expect(button(de.galleryRecord.share)?.disabled).toBe(true)
+    expect(button(de.galleryRecord.preview)?.disabled).toBe(true)
+  })
+
   it('does not offer Duplizieren for an external gallery', async () => {
     expect(await render(base)).toContain(de.galleryRecord.duplicate)
     expect(await render({ ...base, gallery: { ...gallery, isExternal: true } })).not.toContain(de.galleryRecord.duplicate)

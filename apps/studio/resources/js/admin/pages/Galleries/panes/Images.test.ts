@@ -288,6 +288,40 @@ describe('Images in the browser', () => {
     expect(document.activeElement).toBe(check('p1'))
   })
 
+  it('aborts the running upload and drops the queue when it leaves', async () => {
+    const root = await mount({ ...solo, activeSetId: 'a' })
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]')!
+    const signals: AbortSignal[] = []
+    mocks.upload.mockImplementation((...args: unknown[]) => new Promise((_, reject) => {
+      const signal = args[5] as AbortSignal
+      signals.push(signal)
+      signal.addEventListener('abort', () => reject(new Error('aborted')))
+    }))
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'one.jpg'), new File(['x'], 'two.jpg')], configurable: true })
+    input.dispatchEvent(new Event('change'))
+    await settle()
+
+    expect(signals.map((signal) => signal.aborted)).toEqual([false])
+
+    app!.unmount()
+    app = undefined
+    await settle()
+
+    expect(signals.map((signal) => signal.aborted)).toEqual([true])
+  })
+
+  it('starts nothing when it leaves during the duplicate check', async () => {
+    const root = await mount({ ...solo, activeSetId: 'a' })
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]')!
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'one.jpg')], configurable: true })
+    input.dispatchEvent(new Event('change'))
+    app!.unmount()
+    app = undefined
+    await settle()
+
+    expect(mocks.upload).not.toHaveBeenCalled()
+  })
+
   it('queues a second upload behind the running one; cancel drops both, retry runs the failed row', async () => {
     const root = await mount({ ...solo, activeSetId: 'a' })
     const input = root.querySelector<HTMLInputElement>('input[type="file"]')!
