@@ -63,6 +63,8 @@ class EraseContactDsgvo
         $policy ??= RetentionPolicyData::everything();
 
         DB::transaction(function () use ($contact, $actor, $policy) {
+            $contact = Contact::query()->whereKey($contact->id)->lockForUpdate()->firstOrFail();
+
             foreach ($contact->cases()->get() as $project) {
                 $sharedWithSomeoneElse = $project->contacts()->whereKeyNot($contact->id)->exists();
 

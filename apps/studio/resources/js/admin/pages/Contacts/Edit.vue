@@ -349,7 +349,12 @@ function eraseDsgvoData() {
 
       <main data-tokens class="min-w-0 flex-1 overflow-y-auto pb-8">
         <PageHead :kicker="$t('contacts.title')" kicker-href="/kontakte" :title="contact.name">
-          <SaveState class="ml-auto" :state="state" />
+          <div class="ml-auto flex items-center gap-2">
+            <Button v-if="canManageDsgvo && !dsgvoErasedAt" type="button" variant="outline" @click="merging = true">
+              {{ $t('contacts.merge') }}
+            </Button>
+            <SaveState :state="state" />
+          </div>
         </PageHead>
 
         <ContactMergeDialog
@@ -568,10 +573,6 @@ function eraseDsgvoData() {
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
-
-                <Button class="ml-2" type="button" variant="secondary" @click="merging = true">
-                  {{ $t('contacts.merge') }}
-                </Button>
               </template>
               </section>
             </div>

@@ -430,6 +430,19 @@ it('updates a task through the update_task tool', function () {
     expect($task->fresh())->title->toBe('Alt')->due_on->toBeNull();
 });
 
+it('merges two contacts through the merge_contacts tool', function () {
+    mcpBearer(Capability::ManageContacts, Capability::ManageDsgvo);
+    $survivor = Contact::factory()->create(['phone' => null]);
+    $duplicate = Contact::factory()->create(['phone' => '0171 222']);
+
+    CrmServer::tool(mcpTool('merge_contacts'), ['contact' => $survivor->public_id, 'duplicate' => $duplicate->public_id, 'choices' => ['email' => 'duplicate']])
+        ->assertOk()
+        ->assertSee('0171 222');
+
+    expect(Contact::find($duplicate->id))->toBeNull()
+        ->and($survivor->fresh()->email)->toBe($duplicate->email);
+});
+
 it('files a document over MCP, takes its file at the signed url and lists it', function () {
     Storage::fake('s3');
     mcpBearer(Capability::ManageContracts);

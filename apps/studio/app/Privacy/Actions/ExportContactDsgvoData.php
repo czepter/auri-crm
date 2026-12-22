@@ -224,8 +224,11 @@ class ExportContactDsgvoData
             // erasure, so exporting them as-is leaks nothing erasure would
             // not already have made unresolvable.
             'audit_log' => AuditLog::query()
-                ->where('subject', $contact->public_id)
-                ->orWhere('context->contact', $contact->public_id)
+                ->where(function ($rows) use ($contact) {
+                    foreach ($this->mergedInto($contact) as $publicId) {
+                        $rows->orWhere('subject', $publicId)->orWhere('context->contact', $publicId);
+                    }
+                })
                 ->orderBy('created_at')
                 ->get()
                 ->map(fn (AuditLog $log) => [
@@ -234,6 +237,25 @@ class ExportContactDsgvoData
                     'created_at' => $log->created_at?->toIso8601String(),
                 ])->all(),
         ];
+    }
+
+    /** @return list<string> The contact's public id and those of every contact merged into it, transitively. */
+    private function mergedInto(Contact $contact): array
+    {
+        $ids = [$contact->public_id];
+
+        for ($queue = $ids; $queue !== [];) {
+            $queue = AuditLog::query()
+                ->where('event', 'contact.merged')
+                ->whereIn('subject', $queue)
+                ->pluck('context')
+                ->map(fn ($context) => $context['duplicate'])
+                ->diff($ids)->values()->all();
+
+            $ids = [...$ids, ...$queue];
+        }
+
+        return $ids;
     }
 
     private function case(ClientCase $project, Contact $contact): array

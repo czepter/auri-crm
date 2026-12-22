@@ -5,9 +5,12 @@ namespace App\Crm\Actions;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\Contact;
 use App\Crm\Support\SocialProfiles;
+use App\Models\RecentView;
 use App\Models\User;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 class MergeContacts
@@ -71,6 +74,21 @@ class MergeContacts
 
     public const JSON_LISTS = ['automation_runs.contact_ids', 'workflow_drafts.contact_ids'];
 
+    private const ADDRESS = ['street', 'postcode', 'city'];
+
+    /** @return array<string, array<int, mixed>> */
+    public static function rules(Contact $survivor): array
+    {
+        return [
+            'duplicate' => [
+                'required', 'string', 'size:24', Rule::notIn([$survivor->public_id]),
+                Rule::exists('contacts', 'public_id')->where('tenant_id', config('tenancy.tenant_id')),
+            ],
+            'choices' => ['array:'.implode(',', self::FIELDS)],
+            'choices.*' => ['in:survivor,duplicate'],
+        ];
+    }
+
     /** @param array<string, 'survivor'|'duplicate'> $choices */
     public function __invoke(Contact $survivor, Contact $duplicate, array $choices, ?User $actor = null): Contact
     {
@@ -78,16 +96,27 @@ class MergeContacts
             throw new InvalidArgumentException('A contact cannot be merged into itself.');
         }
 
+        // A client accepting a quote locks quote then contact, this locks contact then quote: a deadlock retries.
         return DB::transaction(function () use ($survivor, $duplicate, $choices, $actor) {
+            $locked = Contact::query()->whereIn('id', [$survivor->id, $duplicate->id])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+            if ($locked->count() < 2 || $locked->contains(fn (Contact $contact) => $contact->isDsgvoErased())) {
+                throw ValidationException::withMessages(['duplicate' => __('validation.contact_merge_unavailable')]);
+            }
+
+            $survivor = $locked[$survivor->id];
+            $duplicate = $locked[$duplicate->id];
+            $choices = $this->resolve($survivor, $duplicate, $choices);
             $attributes = [];
 
             foreach (self::FIELDS as $field) {
-                if (($choices[$field] ?? 'survivor') === 'duplicate') {
+                if ($choices[$field] === 'duplicate') {
                     $attributes[$field] = $duplicate->{$field};
                 }
             }
 
             $attributes['social_profiles'] = SocialProfiles::union($survivor->social_profiles, $duplicate->social_profiles);
+            $attributes['portal_access_revoked_at'] = $survivor->portal_access_revoked_at ?? $duplicate->portal_access_revoked_at;
 
             if (array_key_exists('email', $attributes) && $attributes['email'] !== $survivor->email) {
                 AuditLogger::record(
@@ -99,6 +128,8 @@ class MergeContacts
             }
 
             $this->promoteCaseRoles($survivor, $duplicate);
+            $this->mergeHearts($survivor, $duplicate);
+            $this->mergeGalleryLists($survivor, $duplicate);
 
             foreach (self::MOVED_UNIQUE as $reference => $scope) {
                 [$table, $column] = explode('.', $reference);
@@ -118,22 +149,124 @@ class MergeContacts
             $duplicate->tokens()->delete();
             $this->moveNotifications($survivor, $duplicate);
             $this->rewriteAutomationRuns($survivor, $duplicate);
+            RecentView::query()->where('subject_id', $duplicate->public_id)->delete();
+
+            $held = [$survivor->email, $duplicate->email];
 
             $duplicate->delete();
-            $survivor->update($attributes);
+            $survivor->forceFill($attributes)->save();
+            $this->moveSignups($held, $survivor->email);
 
             AuditLogger::record(
                 event: 'contact.merged',
                 actor: $actor,
                 context: [
                     'duplicate' => $duplicate->public_id,
-                    'choices' => collect(self::FIELDS)->mapWithKeys(fn (string $field) => [$field => $choices[$field] ?? 'survivor'])->all(),
+                    'choices' => $choices,
                 ],
                 subject: $survivor->public_id,
             );
 
             return $survivor;
-        });
+        }, 3);
+    }
+
+    /**
+     * Explicit choices win. Otherwise the survivor keeps its value unless blank;
+     * street, postcode and city go together so no address is stitched from two.
+     *
+     * @param  array<string, 'survivor'|'duplicate'>  $choices
+     * @return array<string, 'survivor'|'duplicate'>
+     */
+    private function resolve(Contact $survivor, Contact $duplicate, array $choices): array
+    {
+        $blank = fn (Contact $contact, string $field) => trim((string) $contact->{$field}) === '';
+        $addressEmpty = collect(self::ADDRESS)->every(fn (string $field) => $blank($survivor, $field));
+
+        return collect(self::FIELDS)->mapWithKeys(fn (string $field) => [
+            $field => $choices[$field] ?? ((in_array($field, self::ADDRESS) ? $addressEmpty : $blank($survivor, $field)) ? 'duplicate' : 'survivor'),
+        ])->all();
+    }
+
+    /**
+     * Keyed by address, stored lowercased (GalleryPrereleaseSignup::normalizeEmail), and Crm may not reach into Gallery.
+     *
+     * @param  list<?string>  $held
+     */
+    private function moveSignups(array $held, ?string $surviving): void
+    {
+        if ($surviving === null) {
+            return;
+        }
+
+        $normalize = fn (string $email) => mb_strtolower(trim($email));
+        $target = $normalize($surviving);
+        $signups = fn () => DB::table('gallery_prerelease_signups')->where('tenant_id', config('tenancy.tenant_id'));
+
+        foreach (collect($held)->filter()->map($normalize)->unique()->reject($target) as $address) {
+            $signups()->where('email', $address)
+                ->whereIn('gallery_id', $signups()->where('email', $target)->select('gallery_id'))
+                ->delete();
+
+            $signups()->where('email', $address)->update(['email' => $target]);
+        }
+    }
+
+    /** A client's heart is keyed by 'client-<contact id>' (Portal GalleryController::heartMark), unique per picture. */
+    private function mergeHearts(Contact $survivor, Contact $duplicate): void
+    {
+        $hearts = fn () => DB::table('asset_favorites')->where('tenant_id', config('tenancy.tenant_id'));
+
+        $hearts()->where('guest_identifier', 'client-'.$duplicate->id)
+            ->whereExists(fn ($kept) => $kept->from('asset_favorites as kept')
+                ->where('kept.guest_identifier', 'client-'.$survivor->id)
+                ->whereColumn('kept.gallery_version_id', 'asset_favorites.gallery_version_id')
+                ->whereColumn('kept.asset_key', 'asset_favorites.asset_key'))
+            ->delete();
+
+        $hearts()->where('guest_identifier', 'client-'.$duplicate->id)->update(['guest_identifier' => 'client-'.$survivor->id]);
+    }
+
+    /**
+     * One unnamed list and one album per contact and gallery (GalleryList::unnamedFor/albumFor).
+     * Where both hold one, the unnamed lists fuse and the album furthest along stays the album.
+     */
+    private function mergeGalleryLists(Contact $survivor, Contact $duplicate): void
+    {
+        $lists = fn (int $contact) => DB::table('gallery_lists')->where('tenant_id', config('tenancy.tenant_id'))->where('contact_id', $contact)->orderBy('id')->get();
+        $unnamed = fn ($list) => $list->name === null && ! $list->is_album;
+        $kept = $lists($survivor->id);
+        $rank = fn ($list) => $list->accepted_at !== null ? 2 : ($list->sent_at !== null ? 1 : 0);
+
+        foreach ($lists($duplicate->id) as $theirs) {
+            $mine = $kept->first(fn ($list) => $list->gallery_id === $theirs->gallery_id
+                && ($theirs->is_album ? $list->is_album : $unnamed($list)));
+
+            if ($mine === null || (! $theirs->is_album && ! $unnamed($theirs))) {
+                continue;
+            }
+
+            if ($unnamed($theirs)) {
+                $position = (int) DB::table('gallery_list_items')->where('gallery_list_id', $mine->id)->max('position');
+
+                DB::table('gallery_list_items')
+                    ->where('gallery_list_id', $theirs->id)
+                    ->whereNotIn('asset_key', DB::table('gallery_list_items')->where('gallery_list_id', $mine->id)->select('asset_key'))
+                    ->orderBy('position')->orderBy('id')->get(['id'])
+                    ->each(fn ($item, int $index) => DB::table('gallery_list_items')->where('id', $item->id)->update(['gallery_list_id' => $mine->id, 'position' => $position + $index + 1]));
+
+                DB::table('tasks')->where('gallery_list_id', $theirs->id)->update(['gallery_list_id' => $mine->id]);
+                DB::table('gallery_lists')->where('id', $theirs->id)->delete();
+
+                continue;
+            }
+
+            $loser = $rank($theirs) > $rank($mine) ? $mine : $theirs;
+
+            DB::table('gallery_lists')->where('id', $loser->id)->update([
+                'is_album' => false, 'sent_at' => null, 'sent_by_contact_id' => null, 'accepted_at' => null, 'accepted_by_user_id' => null,
+            ]);
+        }
     }
 
     /** On a case both sit on, the survivor keeps one row, with the more significant role. */
