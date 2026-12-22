@@ -1,10 +1,5 @@
 <?php
 
-use App\Automation\Actions\FireAutomationRule;
-use App\Automation\Actions\SweepDateOffsetAutomationRules;
-use App\Automation\Enums\AutomationAnchor;
-use App\Automation\Enums\AutomationOffsetDirection;
-use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Crm\Actions\ReadNextAction;
 use App\Crm\Enums\CaseContactRole;
@@ -150,12 +145,7 @@ it('keeps imports out of the project screens', function () {
         expect(collect($tabs)->firstWhere('key', 'quotes')['count'])->toBe(0);
     }
 
-    $rule = AutomationRule::factory()->dateOffset(AutomationAnchor::QuoteValidity, 5, AutomationOffsetDirection::Before)->create(['key' => 'quote-follow-up']);
-    $fire = app(FireAutomationRule::class);
-    $fire($rule, $project, '2026-01-01');
-    $fire($rule, $project, '2026-01-02');
-    expect(AutomationRun::count())->toBe(2)
-        ->and(app(ReadInquiryColumn::class)($admin))->toHaveCount(0);
+    expect(app(ReadInquiryColumn::class)($admin))->toHaveCount(0);
 });
 
 it('fires nothing, notifies nobody and writes no quote events for an import', function () {
@@ -173,12 +163,7 @@ it('fires nothing, notifies nobody and writes no quote events for an import', fu
     app(DeleteImportedQuote::class)($import->fresh());
     oldImport($project, $data);
 
-    AutomationRule::factory()->dateOffset(AutomationAnchor::QuoteSent, 3, AutomationOffsetDirection::After)->create();
-    AutomationRule::factory()->dateOffset(AutomationAnchor::QuoteValidity, 5, AutomationOffsetDirection::Before)->create();
-
-    expect(app(SweepDateOffsetAutomationRules::class)())->toBe(2)
-        ->and(AutomationRun::query()->where('anchorable_id', $project->id)->count())->toBe(0)
-        ->and(AutomationRun::query()->where('anchorable_id', $own->id)->count())->toBe(2)
+    expect(AutomationRun::count())->toBe(0)
         ->and(AuditLog::whereIn('event', ['quote.created', 'quote.sent', 'quote.accepted'])->count())->toBe(0);
     Notification::assertNothingSent();
 });

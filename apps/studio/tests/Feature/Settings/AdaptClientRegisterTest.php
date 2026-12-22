@@ -1,6 +1,5 @@
 <?php
 
-use App\Automation\Models\AutomationRule;
 use App\Documents\Actions\SeedStarterTemplates;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\StarterTemplateCatalog;
@@ -16,7 +15,6 @@ beforeEach(function () {
     StudioSettings::query()->update(['client_register' => 'formal']);
     Cache::store('redis')->flush();
 
-    $this->artisan('automation:seed-default-rules');
     (new SeedStarterTemplates)(['mail-quote-sent', 'mail-invoice-sent'], null, 'formal');
 
     $this->owner = staffMember(StaffRole::Admin);
@@ -32,8 +30,7 @@ function informalBlocks(string $key): array
     return StarterTemplateCatalog::find($key, 'informal')['blocks'];
 }
 
-it('switches untouched automations and starter templates and counts what the studio changed', function () {
-    AutomationRule::query()->where('key', 'quote-follow-up')->update(['notification_body' => 'Eigener Text.']);
+it('switches untouched starter templates and counts what the studio changed', function () {
     currentMail('Rechnung verschickt')->newVersion([
         'name' => 'Rechnung verschickt',
         'body' => '<p>Eigener Text.</p>',
@@ -51,11 +48,9 @@ it('switches untouched automations and starter templates and counts what the stu
 
     $audit = AuditLog::where('event', 'studio.register_adapted')->sole();
 
-    expect($preview['skipped'])->toBe(2)
+    expect($preview['skipped'])->toBe(1)
         ->and($preview['adapted'])->toBeGreaterThan(0)
         ->and($audit->context)->toMatchArray(['adapted' => $preview['adapted'], 'skipped' => $preview['skipped']])
-        ->and(AutomationRule::query()->where('key', 'quote-no-reply')->value('notification_subject'))->toBe('Dein Angebot für {{ project.name }}')
-        ->and(AutomationRule::query()->where('key', 'quote-follow-up')->value('notification_body'))->toBe('Eigener Text.')
         ->and(currentMail('Angebot verschickt')->blocks)->toEqual(informalBlocks('mail-quote-sent'))
         ->and(currentMail('Rechnung verschickt')->blocks['blocks'][0]['data']['text'])->toBe('Eigener Text.');
 });
@@ -66,7 +61,6 @@ it('leaves everything as it is without adapt_existing', function () {
         ->assertRedirect();
 
     expect(StudioSettings::query()->sole()->client_register)->toBe('informal')
-        ->and(AutomationRule::query()->where('key', 'quote-no-reply')->value('notification_subject'))->toBe('Ihr Angebot für {{ project.name }}')
         ->and(AuditLog::where('event', 'studio.register_adapted')->exists())->toBeFalse();
 });
 

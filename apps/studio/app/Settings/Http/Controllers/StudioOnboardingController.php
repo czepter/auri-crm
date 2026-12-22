@@ -2,7 +2,6 @@
 
 namespace App\Settings\Http\Controllers;
 
-use App\Automation\Actions\SeedDefaultAutomationRules;
 use App\Automation\Actions\SeedWorkflowTemplates;
 use App\Concerns\AuthorizesStaffSettings;
 use App\Documents\Actions\SeedStarterTemplates;
@@ -47,7 +46,6 @@ class StudioOnboardingController extends Controller
 
     public function complete(
         SeedStarterTemplates $seed,
-        SeedDefaultAutomationRules $seedRules,
         SeedWorkflowTemplates $seedWorkflows,
         NotificationService $notifications,
     ): RedirectResponse {
@@ -60,7 +58,6 @@ class StudioOnboardingController extends Controller
         // starter is not among them — InvoiceController::create writes it
         // once the VAT mode is answered.
         $seed(StarterTemplateCatalog::onboardingDefaults(), $owner, StudioSettings::current()->client_register);
-        $seedRules();
         $seedWorkflows();
 
         app(UpdateStudioSetting::class)('onboarding_completed_at', now(), $owner);

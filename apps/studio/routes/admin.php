@@ -1,7 +1,6 @@
 <?php
 
 use App\Automation\Http\Controllers\AutomationDraftController;
-use App\Automation\Http\Controllers\AutomationRuleController;
 use App\Automation\Http\Controllers\CampaignController;
 use App\Automation\Http\Controllers\CaseWorkflowLogController;
 use App\Automation\Http\Controllers\WorkflowDraftController;
@@ -567,22 +566,8 @@ Route::middleware('audience:staff')->group(function () {
         Route::delete('/aktionen/{campaign}', [CampaignController::class, 'destroy'])
             ->name('campaigns.destroy');
 
-        // E-14: die Fläche, die es zu E-08 nicht gab — Regeln entstanden bis
-        // hierhin nur über das Seed-Kommando.
-        Route::get('/workflows', [AutomationRuleController::class, 'index'])
+        Route::get('/workflows', [WorkflowTemplateController::class, 'index'])
             ->name('automations.index');
-        Route::post('/workflows/regeln', [AutomationRuleController::class, 'store'])
-            ->name('automations.store');
-        Route::get('/workflows/regeln/{automationRule}', [AutomationRuleController::class, 'edit'])
-            ->name('automations.edit');
-        Route::get('/workflows/regeln/{automationRule}/vorschau', [AutomationRuleController::class, 'preview'])
-            ->name('automations.preview');
-        Route::post('/workflows/regeln/{automationRule}/testmail', [AutomationRuleController::class, 'testMail'])
-            ->name('automations.test-mail');
-        Route::patch('/workflows/regeln/{automationRule}', [AutomationRuleController::class, 'update'])
-            ->name('automations.update');
-        Route::delete('/workflows/regeln/{automationRule}', [AutomationRuleController::class, 'destroy'])
-            ->name('automations.destroy');
         Route::post('/workflows', [WorkflowTemplateController::class, 'store'])
             ->name('workflows.store');
         Route::get('/einstellungen/telegram', [TelegramController::class, 'show'])->name('settings.telegram');
@@ -626,7 +611,6 @@ Route::middleware('audience:staff')->group(function () {
             ->name('workflows.destroy');
 
         Route::redirect('/einstellungen/automationen', '/workflows');
-        Route::redirect('/einstellungen/automationen/{path}', '/workflows/regeln/{path}')->where('path', '.*');
         Route::redirect('/einstellungen/workflows', '/workflows');
         Route::redirect('/einstellungen/workflows/{path}', '/workflows/{path}')->where('path', '.*');
 

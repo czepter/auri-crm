@@ -134,7 +134,7 @@ it('names the workflow step each entry and planned item comes from, placeholders
             ->where('entries', fn ($entries) => collect($entries)->where('step', 'Packliste Hochzeit Meier')->where('takenOver', false)->count() === 1
                 && collect($entries)->where('step', 'Hallo Anna')->count() === 1
                 && collect($entries)->where('takenOver', true)->count() === 1
-                && collect($entries)->where('source', 'rule')->where('step', 'Bis bald')->count() === 1)
+                && collect($entries)->where('source', 'reminder')->where('step', 'Bis bald')->count() === 1)
             ->where('planned.0.step', 'Packliste Hochzeit Meier')
             ->where('planned.0.takenOver', true));
 });

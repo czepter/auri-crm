@@ -14,7 +14,7 @@ const meta = {
       { ...entry, id: 'l4', at: '2026-12-20T09:02:00+01:00', result: 'sent', reason: 'Freigegeben von Dev Login' },
       { ...entry, id: 'l3', at: '2026-12-20T08:00:00+01:00', result: 'draft', reason: null, draftId: 'wd-1' },
       { ...entry, id: 'l2', at: '2026-12-18T14:08:00+01:00', result: 'stopped', reason: 'Kunde hat geantwortet' },
-      { ...entry, id: 'l5', at: '2026-12-17T09:00:00+01:00', result: 'draft', source: 'rule' as const, workflow: 'Shooting-Erinnerung', step: null, reason: null },
+      { ...entry, id: 'l5', at: '2026-12-17T09:00:00+01:00', result: 'draft', source: 'reminder' as const, workflow: 'Zahlungserinnerung', step: null, reason: null },
       { ...entry, id: 'l6', at: '2026-12-17T08:00:00+01:00', result: 'stopped', step: null, kind: 'relative_date', wait: { kind: 'relative_date', amount: 6, unit: 'months', direction: 'before', anchor: 'shoot_date' }, channel: null, reason: 'Datum fehlt', reasonCode: 'anchor_missing' },
       { ...entry, id: 'l1', at: '2026-12-16T09:00:00+01:00', result: 'skipped', reason: 'Verworfen von Dev Login' },
     ],

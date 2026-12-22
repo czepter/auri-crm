@@ -2,7 +2,6 @@
 
 namespace App\Automation\Http\Controllers;
 
-use App\Automation\Actions\FireAutomationRule;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Notifications\AutomationReminder;
@@ -96,7 +95,7 @@ class AutomationDraftController extends Controller
             return;
         }
 
-        $project = FireAutomationRule::projectOf($run->anchorable);
+        $project = AutomationRun::projectOf($run->anchorable);
         if ($project !== null) {
             $this->authorize('manageMessages', $project);
             abort_unless($run->paymentDraftOpenFor(auth('staff')->user(), $project), 403);

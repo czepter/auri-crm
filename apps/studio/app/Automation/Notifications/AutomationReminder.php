@@ -14,9 +14,8 @@ use Illuminate\Notifications\Notification;
 use Illuminate\Support\HtmlString;
 
 /**
- * E-08's mail: a rule's subject and body, already resolved against the
- * anchor's project by FireAutomationRule — or, for a client draft, what the
- * studio edited on the compose screen. Not Transactional: an automation
+ * A drafted client mail: subject and body as the studio edited them on the
+ * compose screen. Not Transactional: an automation
  * reminder is exactly the kind of "status update about something else" mail
  * T-11's quiet hours and preferences exist to hold back.
  */

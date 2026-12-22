@@ -1,6 +1,5 @@
 <?php
 
-use App\Automation\Models\AutomationRule;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Enums\StaffRole;
@@ -68,19 +67,6 @@ it('writes the starter templates on finish, the invoice aside', function () {
         ->toBe(['Angebot'])
         ->and(DocumentTemplate::query()->current()->ofType(DocumentTemplateType::Invoice)->exists())
         ->toBeFalse();
-});
-
-it('seeds the default automation rules on finish, in the studio register', function () {
-    app(UpdateStudioSetting::class)('client_register', 'informal', null);
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->post('/einrichtung/studio/abschluss')
-        ->assertRedirect('/');
-
-    expect(AutomationRule::query()->pluck('key')->all())
-        ->toEqualCanonicalizing(collect(config('automation.rules'))->pluck('key')->all())
-        ->and(AutomationRule::query()->where('key', 'booking-confirmation')->value('notification_subject'))
-        ->toBe('Deine Buchung ist bestätigt');
 });
 
 it('writes the Kleinunternehmer invoice when the first invoice is drafted in that mode', function () {

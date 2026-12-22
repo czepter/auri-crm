@@ -11,19 +11,9 @@ use App\Crm\Events\CaseBooked;
 use App\Crm\Events\LeadCaptured;
 
 /**
- * E-09: the default AutomationRule set, shipped as config rather than a
- * migration so a tenant's rules can diverge (edited or deactivated) without
- * a schema change. App\Automation\Actions\SeedDefaultAutomationRules reads
- * this list and creates one AutomationRule per entry, matched on 'key' —
- * re-running it never duplicates a row and never overwrites a tenant's edit.
- *
- * Each entry's shape matches App\Automation\Models\AutomationRule::booted():
- * either event_class alone, or anchor/offset_days/direction alone. A text a
- * client reads is keyed formal/informal (#439); the seeder picks the one
- * matching the studio's register. Informal wedding texts address the couple.
- *
- * #438: client rules land as drafts in the Posteingang, so a text here is a
- * starting point the studio edits before it goes out.
+ * 'rules' is the set the legacy system shipped. The AURIC-226 migration reads
+ * it to tell an unchanged rule from one the studio edited; a text a client
+ * reads is keyed formal/informal.
  */
 return [
     // Off unless an installation opts in, so dev and test studios never mail real customers.

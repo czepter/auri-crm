@@ -2,7 +2,6 @@
 
 namespace App\Automation\Models;
 
-use App\Automation\Actions\FireAutomationRule;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
@@ -18,29 +17,21 @@ use App\Payments\Models\PaymentInstallment;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 /**
- * One row per firing of an AutomationRule — the audit trail and the
- * idempotency guard both live here. anchorable is the entity the rule fired
- * against: a Shoot for a `per_shoot` date-offset rule, or a Project for a
- * `primary_shoot` one or an event-triggered one (an event's own subject —
- * see App\Automation\Listeners\FireAutomationRulesForEvent).
- *
- * No HasFactory: every row this app ever writes goes through
- * App\Automation\Actions\FireAutomationRule, which is what a test drives
- * instead of building rows by hand — a factory here would be a second,
- * unchecked way to produce a state the real code path can never actually
- * reach.
+ * A client mail waiting for the studio: DraftPaymentReminders writes it, the
+ * Posteingang sends or discards it. Rows with OVERDUE are what the switch to
+ * workflows (AURIC-226) sent to nobody.
  */
 class AutomationRun extends Model
 {
     use BelongsToTenant;
     use HasPublicId;
 
+    public const OVERDUE = 'cutover_overdue';
+
     protected $fillable = [
-        'automation_rule_id',
         'anchorable_type',
         'anchorable_id',
         'idempotency_key',
@@ -82,7 +73,7 @@ class AutomationRun extends Model
             ->get()
             ->filter(fn (AutomationRun $run) => $run->anchorable === null
                 ? $user->can(Capability::ViewAllCases->value)
-                : ($project = FireAutomationRule::projectOf($run->anchorable)) === null
+                : ($project = self::projectOf($run->anchorable)) === null
                     || ($user->can('view', $project) && $run->paymentDraftOpenFor($user, $project)))
             ->values();
     }
@@ -98,41 +89,33 @@ class AutomationRun extends Model
                 && $user->can('managePaymentPlan', $project));
     }
 
-    public function rule(): BelongsTo
-    {
-        return $this->belongsTo(AutomationRule::class, 'automation_rule_id');
-    }
-
     public function anchorable(): MorphTo
     {
         return $this->morphTo();
     }
 
-    /** AURIC-185: the runs whose anchor belongs to this case, whatever FireAutomationRule::projectOf() resolves to it. */
+    /** AURIC-185: the runs whose anchor belongs to this case, whatever projectOf() resolves to it. */
     public function scopeForCase(Builder $query, ClientCase $case): void
     {
-        $query->whereHasMorph('anchorable', [ClientCase::class, Shoot::class, Gallery::class, Task::class, PaymentInstallment::class], fn (Builder $anchor, string $type) => match ($type) {
-            ClientCase::class => $anchor->whereKey($case->id),
-            PaymentInstallment::class => $anchor->where(fn (Builder $rate) => $rate
-                ->whereHas('plan', fn (Builder $plan) => $plan->where('case_id', $case->id))
-                ->orWhereHas('invoice', fn (Builder $invoice) => $invoice->where('case_id', $case->id))),
-            default => $anchor->where('case_id', $case->id),
-        });
+        $query->where(fn (Builder $runs) => $runs->whereNull('error')->orWhere('error', '!=', self::OVERDUE))
+            ->whereHasMorph('anchorable', [ClientCase::class, Shoot::class, Gallery::class, Task::class, PaymentInstallment::class], fn (Builder $anchor, string $type) => match ($type) {
+                ClientCase::class => $anchor->whereKey($case->id),
+                PaymentInstallment::class => $anchor->where(fn (Builder $rate) => $rate
+                    ->whereHas('plan', fn (Builder $plan) => $plan->where('case_id', $case->id))
+                    ->orWhereHas('invoice', fn (Builder $invoice) => $invoice->where('case_id', $case->id))),
+                default => $anchor->where('case_id', $case->id),
+            });
     }
 
-    /**
-     * The unique constraint automation_runs' own migration puts on
-     * (tenant_id, idempotency_key) is what actually enforces this; this
-     * method only computes the value both the claim insert and the upfront
-     * existence check in FireAutomationRule key on.
-     */
-    public static function idempotencyKey(AutomationRule $rule, Model $anchor, string $triggerDate): string
+    /** The project every anchor hangs off — a ClientCase is one, the rest name theirs. */
+    public static function projectOf(Model $anchor): ?ClientCase
     {
-        return hash('sha256', implode('|', [
-            $rule->getKey(),
-            $anchor->getMorphClass(),
-            $anchor->getKey(),
-            $triggerDate,
-        ]));
+        return match (true) {
+            $anchor instanceof ClientCase => $anchor,
+            $anchor instanceof Shoot, $anchor instanceof Gallery,
+            $anchor instanceof Task => $anchor->case,
+            $anchor instanceof PaymentInstallment => $anchor->case(),
+            default => null,
+        };
     }
 }

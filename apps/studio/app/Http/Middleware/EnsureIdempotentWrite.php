@@ -23,11 +23,9 @@ use Symfony\Component\HttpFoundation\Response;
  * of bearer authenticated the call — an ApiToken (I-01) or, since N-04, a
  * staff User authenticated by their own OAuth token — so two different
  * principals reusing the same key never collide with each other (see
- * ApiIdempotencyTest's "scopes idempotency keys per token" case). See the
- * migration's own docblock, and App\Automation\Actions\FireAutomationRule
- * for the same pattern used for a fire-and-forget send rather than an HTTP
- * response that has to be replayed verbatim — this middleware additionally
- * caches the response body, which is the part a replay actually needs back.
+ * ApiIdempotencyTest's "scopes idempotency keys per token" case). This
+ * middleware also caches the response body, which is the part a replay
+ * actually needs back.
  */
 class EnsureIdempotentWrite
 {

@@ -1,9 +1,4 @@
 <script setup lang="ts">
-/*
- * Alle Regeln nach Projektverlauf gruppiert: der Auslöser im Klartext unter dem Namen, wer
- * sie hört, die Bedingung und der letzte Lauf. Bearbeitet wird eine Regel
- * auf ihrer eigenen Seite — hier steht nur, was man vergleicht.
- */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Link, router, useForm } from '@inertiajs/vue3'
@@ -17,7 +12,6 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTi
 import { Textarea } from '@/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import Chip from '@/ui/page/Chip.vue'
-import { timezoneLabel } from '@/admin/lib/timezones'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { EllipsisVertical, TriangleAlert } from 'lucide-vue-next'
@@ -26,7 +20,6 @@ import WorkflowSwitch from '@/admin/components/workflow/WorkflowSwitch.vue'
 import { isActive, relativeAgo, sortWorkflows, type LastRun, type Stopped, type WorkflowMode } from '@/admin/lib/workflowList'
 
 const props = defineProps<{
-  rules?: App.Automation.Data.AutomationRuleData[]
   notSent: { id: string; case: { id: string; name: string } | null; rule: string | null; date: string }[]
   timezone: string
   workflows: { id: string; name: string; mode: WorkflowMode; stopped: Stopped | null; resettable: boolean; update: TemplateUpdateData | null; draftVersion: number | null; nextVersion: number; lastRun: LastRun | null }[]
@@ -38,21 +31,6 @@ const props = defineProps<{
 
 const i18n = useI18n()
 
-const groups = computed(() => {
-  const byGroup = new Map<string, App.Automation.Data.AutomationRuleData[]>()
-  for (const rule of [...(props.rules ?? [])].sort((a, b) => a.order - b.order)) byGroup.set(rule.group, [...(byGroup.get(rule.group) ?? []), rule])
-
-  return [...byGroup]
-})
-
-const paused = (rule: App.Automation.Data.AutomationRuleData) => !rule.isActive || (rule.recipient === 'client' && !rule.previewed)
-const modeLabel = (rule: App.Automation.Data.AutomationRuleData) => {
-  if (rule.lastRunFailed) return 'automations.error'
-  if (props.workflowsPaused || paused(rule)) return 'automations.modes.paused'
-
-  return rule.recipient === 'client' ? 'automations.modes.draft' : 'automations.modes.automatic'
-}
-const create = () => router.post('/workflows/regeln')
 const newOpen = ref(false)
 const newForm = useForm({ name: '' })
 const createWorkflow = () => newForm.post('/workflows')
@@ -94,9 +72,6 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
           <Button v-if="canManageWorkflows" class="max-sm:h-11" type="button" @click="newOpen = true">
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
             {{ $t('automations.newWorkflow') }}
-          </Button>
-          <Button v-if="rules" class="max-sm:h-11" variant="secondary" type="button" @click="create">
-            {{ $t('automations.add') }}
           </Button>
         </div>
       </template>
@@ -229,43 +204,6 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
             <Button class="self-start max-sm:h-11" variant="secondary" type="submit" :disabled="careMails.processing || !careMails.isDirty">{{ $t('common.save') }}</Button>
           </form>
         </section>
-
-        <Empty v-if="rules && !rules.length">
-          <Button class="max-sm:h-11" variant="secondary" type="button" @click="create">{{ $t('automations.add') }}</Button>
-        </Empty>
-
-        <template v-else-if="rules">
-          <section v-for="[group, list] in groups" :key="group" class="mb-6 last:mb-0">
-            <h2 class="m-0 mb-2 text-small  font-semibold text-foreground">{{ group }}</h2>
-            <div class="overflow-hidden surface-card">
-              <div
-                v-for="rule in list"
-                :key="rule.id"
-                class="relative flex flex-wrap items-center gap-x-4 border-b border-rule px-4 py-1 last:border-b-0 hover:bg-sunk"
-              >
-                <Link class="min-h-11 min-w-0 flex-[1_1_16rem] content-center text-foreground no-underline after:absolute after:inset-0" :href="`/workflows/regeln/${rule.id}`">
-                  <span class="block truncate text-body font-semibold">{{ rule.name }}</span>
-                  <span class="block truncate text-small text-ink-2">{{ rule.triggerLabel }}</span>
-                </Link>
-
-                <div class="flex max-w-full min-w-0 flex-wrap items-center gap-x-4 text-small text-ink-2">
-                  <span>{{ rule.recipientLabel }}</span>
-                  <span v-if="rule.conditionLabel">{{ rule.conditionLabel }}</span>
-                  <span v-if="rule.lastRunLabel" class="flex items-center gap-2" :class="rule.lastRunFailed ? 'text-destructive' : 'text-faint'">
-                    <span v-if="rule.lastRunFailed" class="size-1.5 flex-none rounded-full bg-destructive" />
-                    {{ rule.lastRunLabel }}
-                  </span>
-                  <Link v-if="rule.drafts > 0" class="relative z-10 inline-flex min-h-11 items-center text-foreground underline underline-offset-2" href="/posteingang">{{ $t('automations.draftsOpen', rule.drafts) }}</Link>
-                  <Chip
-                    :tone="rule.lastRunFailed ? 'danger' : workflowsPaused || paused(rule) ? 'neutral' : 'success'"
-                  >{{ $t(modeLabel(rule)) }}</Chip>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <Link class="mt-4 inline-flex min-h-11 items-center text-small text-faint underline underline-offset-2" href="/einstellungen/allgemein">{{ $t('automations.timezone', { zone: timezoneLabel(timezone) }) }}</Link>
-        </template>
       </div>
     </FormShell>
   </AdminLayout>

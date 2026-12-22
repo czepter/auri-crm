@@ -17,7 +17,7 @@ import { studioTime } from '@/admin/lib/dates'
 
 type Draft = {
   id: string
-  source: 'workflow' | 'rule'
+  source: 'workflow' | 'reminder'
   workflow: string
   channel: string
   subject: string | null
@@ -86,8 +86,8 @@ function review() {
 function send() {
   if (!open.value || locked.value) return
 
-  // A rule's draft (AutomationRun) keeps its own endpoint and field name.
-  if (open.value.source === 'rule') {
+  // A payment reminder (AutomationRun) has its own endpoint and field name.
+  if (open.value.source === 'reminder') {
     form.transform(({ subject, body }) => ({ subject, message: body })).post(`/posteingang/entwuerfe/${open.value.id}/versenden`, { preserveScroll: true })
   } else {
     form.transform((data) => data).post(`/posteingang/workflow-entwuerfe/${open.value.id}/senden`, { preserveScroll: true })
@@ -97,7 +97,7 @@ function send() {
 function discard() {
   if (!open.value) return
 
-  const base = open.value.source === 'rule' ? '/posteingang/entwuerfe' : '/posteingang/workflow-entwuerfe'
+  const base = open.value.source === 'reminder' ? '/posteingang/entwuerfe' : '/posteingang/workflow-entwuerfe'
   router.post(`${base}/${open.value.id}/verwerfen`, {}, { preserveScroll: true })
 }
 

@@ -7,5 +7,5 @@ return [
     'draft_discarded_by' => 'Verworfen von :name',
     'draft_sent' => 'Gesendet',
     'draft_discarded' => 'Entwurf verworfen',
-    'rule_fallback' => 'Workflow',
+    'reminder' => 'Zahlungserinnerung',
 ];

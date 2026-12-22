@@ -16,7 +16,7 @@ type Entry = {
   id: string
   at: string
   result: string
-  source: 'workflow' | 'rule'
+  source: 'workflow' | 'reminder'
   workflow: string
   step: string | null
   takenOver: boolean
@@ -50,7 +50,7 @@ const step = (entry: Entry) => (entry.wait ? waitName(t, entry.wait) : entry.ste
 const reason = (entry: Entry) => logReason(t, entry.reason, entry.reasonCode, entry.wait)
 
 const origin = (item: { workflow: string; step: string | null; source?: string }) =>
-  [item.source === 'rule' && t('workflowLog.rule'), item.workflow, item.step].filter(Boolean).join(' · ')
+  [item.workflow, item.step].filter(Boolean).join(' · ')
 
 const page = usePage()
 const at = (iso: string) => studioTime(iso, page.props.studioTimezone)

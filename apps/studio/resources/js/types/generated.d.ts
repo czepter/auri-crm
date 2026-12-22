@@ -1,40 +1,5 @@
 declare namespace App {
 namespace Automation {
-namespace Data {
-export type AutomationRuleData = {
-id: string,
-name: string,
-triggerLabel: string,
-recipient: string,
-recipientLabel: string,
-condition: string | null,
-conditionLabel: string | null,
-isActive: boolean,
-previewed: boolean,
-lastRunLabel: string | null,
-lastRunFailed: boolean,
-subject: string,
-body: string,
-triggerType: string,
-eventLabel: string | null,
-anchor: string | null,
-offsetDays: number | null,
-direction: string | null,
-projectType: string | null,
-action: string,
-drafts: number,
-group: string,
-order: number,
-};
-export type AutomationRunData = {
-id: string,
-firedAt: string,
-anchorLabel: string,
-status: string,
-statusLabel: string,
-draftUrl: string | null,
-};
-}
 namespace Enums {
 export type AutomationAction = 'notice' | 'task' | 'mail_draft';
 export type AutomationAnchor = 'per_shoot' | 'primary_shoot' | 'quote_validity' | 'installment_due' | 'gallery_expiry' | 'questionnaire_due' | 'delivered' | 'quote_sent' | 'inquiry_captured';
@@ -700,7 +665,6 @@ namespace Enums {
 export type AbsenceCategory = 'unavailable' | 'holiday' | 'other';
 export type Capability = 'manage_leads' | 'manage_contacts' | 'view_all_cases' | 'book_project' | 'manage_shoots' | 'manage_crew' | 'manage_tasks' | 'manage_notes' | 'manage_messages' | 'manage_staff' | 'manage_packages' | 'manage_portal_access' | 'manage_quotes' | 'manage_contracts' | 'manage_settings' | 'manage_form_templates' | 'manage_dsgvo';
 export type ContractMode = 'always' | 'on_demand' | 'off';
-export type SchedulingEngine = 'legacy' | 'shadow' | 'engine';
 export type StaffRole = 'admin' | 'manager' | 'contributor' | 'reader';
 export type WorkflowEventType = 'inquiry_received' | 'quote_sent' | 'quote_accepted' | 'case_booked' | 'installment_created' | 'payment_received' | 'questionnaire_submitted' | 'shoot_scheduled' | 'shoot_status_changed' | 'shoot_completed' | 'shoot_rescheduled' | 'gallery_published' | 'album_ordered' | 'message_received' | 'studio_replied' | 'task_completed' | 'voucher_issued' | 'case_closed' | 'case_settled';
 }

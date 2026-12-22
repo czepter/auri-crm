@@ -1,7 +1,6 @@
 <?php
 
 use App\Automation\Enums\AutomationRunStatus;
-use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -134,7 +133,6 @@ it('refuses filing a thread into a project the contributor is not crewed on', fu
 
 it('still lists the drafts when one lost its anchor', function () {
     AutomationRun::create([
-        'automation_rule_id' => AutomationRule::factory()->create()->id,
         'anchorable_type' => (new ClientCase)->getMorphClass(),
         'anchorable_id' => 999999,
         'idempotency_key' => 'orphan',
@@ -150,7 +148,6 @@ it('still lists the drafts when one lost its anchor', function () {
 
 it('keeps a draft without anchor from contributors', function () {
     $run = AutomationRun::create([
-        'automation_rule_id' => AutomationRule::factory()->create()->id,
         'anchorable_type' => (new ClientCase)->getMorphClass(),
         'anchorable_id' => 999999,
         'idempotency_key' => 'orphan-contributor',
