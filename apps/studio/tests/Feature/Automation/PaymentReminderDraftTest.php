@@ -147,3 +147,14 @@ it('leaves the payments address while the client may not see payments', function
 
     expect(ClientDeepLink::count())->toBe(0);
 });
+
+it('rolls the rule column back with drafts that belong to no rule present', function () {
+    draftedReminder();
+    $migration = '2026_11_25_100000_make_automation_run_rule_nullable';
+
+    Artisan::call('migrate:rollback', ['--path' => "database/migrations/{$migration}.php", '--force' => true]);
+
+    expect(AutomationRun::count())->toBe(0);
+
+    Artisan::call('migrate', ['--path' => "database/migrations/{$migration}.php", '--force' => true]);
+});

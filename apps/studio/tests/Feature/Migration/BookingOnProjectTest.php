@@ -57,8 +57,6 @@ it('moves every booking and its payment plan onto the right project', function (
 });
 
 it('rewrites job.bookedAt in stored templates to project.bookedAt', function () {
-    restoreLegacyRuleTables();
-
     $template = DocumentTemplate::factory()->create(['body' => '<p>gebucht am {{ job.bookedAt }}</p>']);
 
     (require database_path('migrations/2026_09_23_100100_rename_job_booked_at_merge_field.php'))->up();

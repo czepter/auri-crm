@@ -1,8 +1,13 @@
 <?php
 
 use App\Automation\Actions\SeedWorkflowTemplates;
+use App\Automation\Enums\AutomationAction;
+use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Enums\AutomationTriggerType;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Enums\WorkflowStepResult;
+use App\Automation\Models\AutomationRule;
+use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowRun;
 use App\Crm\Enums\CaseContactRole;
@@ -82,6 +87,15 @@ it('rows a silent quote once the reminders are exhausted', function () {
         ->and($rows->first()->action->target)->toBe('tel:+49401234567')
         ->and($rows->first()->hot)->toBeTrue()
         ->and($rows->first()->projectId)->toBe($project->public_id);
+});
+
+it('counts what the old follow-up rule sent', function () {
+    $project = projectWithPhone('Alt');
+    Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'valid_until' => now()->addDays(3)]);
+    $rule = AutomationRule::create(['key' => 'quote-follow-up', 'name' => 'Nachfassen', 'trigger_type' => AutomationTriggerType::DateOffset, 'action' => AutomationAction::MailDraft, 'notification_subject' => 'Nachfassen', 'notification_body' => 'Hallo']);
+    AutomationRun::query()->forceCreate(['automation_rule_id' => $rule->id, 'anchorable_type' => $project->getMorphClass(), 'anchorable_id' => $project->id, 'idempotency_key' => 'alt', 'fired_at' => now(), 'status' => AutomationRunStatus::Sent]);
+
+    expect(app(ReadInquiryColumn::class)()->sole()->whatTail)->toContain('1× erinnert');
 });
 
 it('drops the action when the contact has no phone number', function () {

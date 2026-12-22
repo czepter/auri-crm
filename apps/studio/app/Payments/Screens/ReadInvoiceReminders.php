@@ -14,6 +14,7 @@ class ReadInvoiceReminders
     public function __invoke(Invoice $invoice): array
     {
         $runs = AutomationRun::query()
+            ->whereNull('automation_rule_id')
             ->where('anchorable_type', (new PaymentInstallment)->getMorphClass())
             ->whereIn('anchorable_id', $invoice->installments->modelKeys())
             ->whereIn('status', [AutomationRunStatus::Sent, AutomationRunStatus::AwaitingApproval])

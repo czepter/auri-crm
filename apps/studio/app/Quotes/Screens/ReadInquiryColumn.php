@@ -2,7 +2,10 @@
 
 namespace App\Quotes\Screens;
 
+use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\WorkflowStepResult;
+use App\Automation\Models\AutomationRule;
+use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowRunLog;
 use App\Crm\Data\DomainRowData;
 use App\Crm\Data\RowActionData;
@@ -113,7 +116,14 @@ class ReadInquiryColumn
 
     private function nudgeCount(int $projectId): int
     {
-        return WorkflowRunLog::query()
+        // ponytail: what the old rule sent before AURIC-226; goes when the legacy tables are dropped.
+        $legacy = AutomationRun::query()
+            ->whereIn('automation_rule_id', AutomationRule::query()->where('key', 'quote-follow-up')->select('id'))
+            ->whereMorphedTo('anchorable', (new ClientCase)->forceFill(['id' => $projectId]))
+            ->where('status', AutomationRunStatus::Sent)
+            ->count();
+
+        return $legacy + WorkflowRunLog::query()
             ->where('node_id', 'erinnerung')
             ->where('result', WorkflowStepResult::Sent)
             ->whereHas('run', fn ($run) => $run->where('case_id', $projectId)->whereHas('definition', fn ($definition) => $definition->where('key', 'angebot')))

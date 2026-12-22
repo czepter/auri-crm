@@ -1,7 +1,7 @@
 # AURIC-217 · Regeln in Workflows überführen: Migrationsplan
 
 Stand 22.12.2026. Pfade relativ zu `apps/studio/`. Die Abschnitte zum Altsystem beschreiben den
-Stand bis v0.26.0; seit AURIC-226 ist es entfernt.
+Stand bis v0.26.0; seit AURIC-226 ist sein Code entfernt.
 
 ## Was das Altsystem wirklich speichert
 
@@ -91,7 +91,9 @@ Ein Feld ohne Gegenstück macht die Regel zu `review`.
 
 In der Release-Migration, in einer Transaktion:
 
-1. `studio_settings` `FOR UPDATE` (hält Alt-Claims des laufenden alten Releases an).
+1. Das alte Release feuert währenddessen weiter, ohne Lock und ohne Prüfung. Doppeltes Senden
+   verhindert `unique(tenant_id, idempotency_key)` mit der übernommenen oder überfälligen Zeile:
+   Der Alt-Claim verliert, oder die Migration scheitert und der Deploy wird wiederholt.
 2. Offene Instanzen berechnen (Auslösedatum ≥ morgen, Fenster bis 400 Tage):
    - Regel `own`/`replaced`: einen Lauf des Ziel-Workflows anlegen, der am Warte-Knoten des
      Schritts steht, `dedupe_key = legacy:{idempotency_key}`. Der bestehende Unique-Index
@@ -115,18 +117,13 @@ eine bezahlte Rate beendet den Lauf, wie bei jedem anderen Lauf.
 Geht die Zahl offener Instanzen nicht in Läufen plus „schon abgedeckt“ plus überfällig auf,
 bricht die Migration ab.
 
-## Export
+## Alt-Tabellen
 
-Vor dem Löschen schreibt die Migration `automation_rules`, `automation_runs` und
-`legacy_rule_migrations` als JSON in die Tabelle `auric_226_export` und nach
-`storage/app/private/exports/auric-226-legacy-rules-<Zeit>.json`. Der Dienst `migrate` hat kein
-Volume, auf Prod zählt die Tabelle. Sie enthält Mailtexte und wird bei einer Kontaktlöschung
-nicht bereinigt.
+Die Migration löscht nichts. `automation_rules`, `legacy_rule_migrations`, alle
+`automation_runs` samt `automation_rule_id` und `studio_settings.scheduling_engine` bleiben, damit
+das alte Release während der Migration läuft und als Rollback-Ziel dient.
 
-Danach sind `automation_rules`, `legacy_rule_migrations`, `automation_runs.automation_rule_id`
-und `studio_settings.scheduling_engine` weg. Die Liste „nicht gesendet“ bleibt.
-
-Ein Rollback gibt es nicht.
+Folgeticket, sobald ein Rollback auf v0.26.0 nicht mehr nötig ist: Tabellen und Spalten löschen.
 
 ## Kalender
 

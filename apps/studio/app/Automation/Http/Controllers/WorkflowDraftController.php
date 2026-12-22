@@ -228,7 +228,7 @@ class WorkflowDraftController extends Controller
         return [
             'id' => $run->public_id,
             'source' => 'reminder',
-            'workflow' => __('automation.reminder'),
+            'workflow' => $run->label(),
             'channel' => 'mail',
             'subject' => $run->subject,
             'body' => $run->body ?? '',

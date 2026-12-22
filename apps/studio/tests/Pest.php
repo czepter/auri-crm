@@ -36,7 +36,6 @@ use App\Support\Surface;
 use Aws\MockHandler;
 use Aws\Result;
 use Aws\S3\S3Client;
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Arr;
@@ -570,36 +569,9 @@ function legacyPng(string $name = 'scan.png'): UploadedFile
     return legacyUpload(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), $name);
 }
 
-/** AURIC-226 dropped the legacy tables; the conversion its migration runs once is still tested against them. */
-function restoreLegacyRuleTables(): void
-{
-    Schema::drop('automation_runs');
-    // The recipient migration below adds it again.
-    Schema::table('contracts', fn (Blueprint $table) => $table->dropColumn('sign_deadline_on'));
-
-    foreach ([
-        '2026_08_10_000000_create_automation_rules_table',
-        '2026_08_10_000100_create_automation_runs_table',
-        '2026_08_10_000300_add_key_to_automation_rules_table',
-        '2026_09_06_110500_add_recipient_and_condition_to_automation_rules_table',
-        '2026_09_15_100000_add_project_type_to_automation_rules_table',
-        '2026_09_15_100100_add_action_and_draft_to_automation_tables',
-        '2026_11_25_100000_make_automation_run_rule_nullable',
-        '2026_12_14_100000_gate_client_automation_rules_behind_preview',
-        '2026_12_21_100000_create_legacy_rule_migrations',
-        '2026_12_21_100100_add_scheduling_engine_to_studio_settings',
-    ] as $migration) {
-        (require database_path("migrations/{$migration}.php"))->up();
-    }
-
-    StudioSettings::forgetCurrent();
-}
-
 /** The default rules as a legacy studio ran them once every client text had been previewed. */
 function seedLiveAutomationRules(): void
 {
-    restoreLegacyRuleTables();
-
     foreach (config('automation.rules') as $entry) {
         $entry = array_map(fn ($value) => is_array($value) ? $value[StudioSettings::current()->client_register] : $value, $entry);
         $client = ($entry['recipient_type'] ?? AutomationRecipient::Client) === AutomationRecipient::Client;

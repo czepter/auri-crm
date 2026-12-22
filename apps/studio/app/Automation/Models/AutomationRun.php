@@ -21,8 +21,8 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 /**
  * A client mail waiting for the studio: DraftPaymentReminders writes it, the
- * Posteingang sends or discards it. Rows with OVERDUE are what the switch to
- * workflows (AURIC-226) sent to nobody.
+ * Posteingang sends or discards it. Rows with a rule id are the history of the
+ * removed rules (AURIC-226); those with OVERDUE were sent to nobody.
  */
 class AutomationRun extends Model
 {
@@ -87,6 +87,11 @@ class AutomationRun extends Model
         return ! $this->anchorable instanceof PaymentInstallment
             || (in_array($this->anchorable->status, PaymentInstallmentStatus::open(), true)
                 && $user->can('managePaymentPlan', $project));
+    }
+
+    public function label(): string
+    {
+        return $this->automation_rule_id === null ? __('automation.reminder') : __('automation.rule');
     }
 
     public function anchorable(): MorphTo

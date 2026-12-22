@@ -15,9 +15,10 @@ use RuntimeException;
 
 /**
  * AURIC-217: hands the schedule from the legacy sweep to the workflows. Only
- * the AURIC-226 migration calls it. The studio's settings row is locked first,
- * so a legacy claim of the old release either committed before and is seen by
- * the takeover, or reads `engine` and does nothing.
+ * the AURIC-226 migration calls it. The old release keeps firing without any
+ * lock or engine check; what stops a double send is the unique
+ * (tenant_id, idempotency_key) of the taken-over or overdue row: the old claim
+ * loses, or the migration fails and the deploy is retried.
  *
  * @phpstan-import-type Report from TakeOverLegacyInstances
  */

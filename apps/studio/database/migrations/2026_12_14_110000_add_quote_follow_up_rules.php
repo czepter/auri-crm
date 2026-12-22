@@ -1,22 +1,9 @@
 <?php
 
-use App\Automation\Actions\SeedDefaultAutomationRules;
-use App\Automation\Enums\AutomationCondition;
-use App\Automation\Models\AutomationRule;
 use Illuminate\Database\Migrations\Migration;
 
-/** #749. A studio without seeded rules gets all of them from onboarding. */
+/** #749. No-op since AURIC-226: the rule seeder is gone, and Prod has run this. */
 return new class extends Migration
 {
-    public function up(): void
-    {
-        if (! AutomationRule::query()->whereIn('key', array_column(config('automation.rules'), 'key'))->exists()) {
-            return;
-        }
-
-        AutomationRule::query()->where('key', 'quote-no-reply')->whereNull('condition')
-            ->update(['condition' => AutomationCondition::QuoteUnanswered]);
-
-        app(SeedDefaultAutomationRules::class)(['quote-no-reply-second', 'quote-no-reply-third']);
-    }
+    public function up(): void {}
 };

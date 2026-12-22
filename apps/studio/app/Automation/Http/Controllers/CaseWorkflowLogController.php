@@ -103,7 +103,7 @@ class CaseWorkflowLogController extends Controller
                     default => 'skipped',
                 },
                 'source' => 'reminder',
-                'workflow' => __('automation.reminder'),
+                'workflow' => $run->label(),
                 'step' => $run->subject,
                 'takenOver' => false,
                 'kind' => 'message',

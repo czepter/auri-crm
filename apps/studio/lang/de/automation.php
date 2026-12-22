@@ -8,4 +8,5 @@ return [
     'draft_sent' => 'Gesendet',
     'draft_discarded' => 'Entwurf verworfen',
     'reminder' => 'Zahlungserinnerung',
+    'rule' => 'Regel',
 ];
