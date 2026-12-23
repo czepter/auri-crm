@@ -8,7 +8,6 @@ use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Http\Controllers\Controller;
-use App\Models\StudioSettings;
 use App\Portal\Support\LegalTexts;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Actions\AcceptQuote;
@@ -32,7 +31,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class QuoteShareController extends Controller
 {
-    public function show(Quote $quote): Response
+    public function show(Quote $quote, PortalSettings $settings): Response
     {
         $quote->loadMissing(['items', 'predecessor', 'paymentStages', 'case', 'recipientContact']);
 
@@ -40,7 +39,7 @@ class QuoteShareController extends Controller
             'contact' => ['name' => ''],
             'showSwitcher' => false,
             'project' => ['id' => $quote->case->public_id, 'name' => $quote->case->name],
-            'canAccept' => (bool) StudioSettings::current()->portal_accept_quotes_enabled,
+            'canAccept' => $this->acceptable($quote, $settings),
             'viewUrl' => "/angebot/{$quote->share_token}/teilen/gesehen",
             'acceptUrl' => "/angebot/{$quote->share_token}/teilen/annehmen",
             'imageUrlBase' => "/angebot/{$quote->share_token}/teilen",
@@ -85,10 +84,7 @@ class QuoteShareController extends Controller
 
     public function accept(Request $request, Quote $quote, AcceptQuote $accept, PortalSettings $settings, BookOnClientAcceptance $book): RedirectResponse
     {
-        $contact = $quote->recipientContact;
-
-        abort_if($contact === null, 404);
-        abort_unless($settings->acceptQuotesEnabled($contact), 404);
+        abort_unless($this->acceptable($quote, $settings), 404);
 
         $validated = $request->validate([
             'hours' => ['nullable', 'integer', 'min:0'],
@@ -103,7 +99,7 @@ class QuoteShareController extends Controller
 
         $accept(
             $quote,
-            $contact,
+            $quote->recipientContact,
             (string) $request->ip(),
             $validated['hours'] ?? null,
             $validated['items'] ?? [],
@@ -115,5 +111,10 @@ class QuoteShareController extends Controller
         $book($quote->case);
 
         return back();
+    }
+
+    private function acceptable(Quote $quote, PortalSettings $settings): bool
+    {
+        return $quote->recipientContact !== null && $settings->acceptQuotesEnabled($quote->recipientContact);
     }
 }
