@@ -345,17 +345,18 @@ function accept() {
 
       <p v-if="quote.vatMode === 'small_business' && quote.vatNote" class="mt-4 text-small text-muted-foreground">{{ quote.vatNote }}</p>
 
-      <!-- Die erste Stufe trägt Farbe: sie ist die einzige, die mit der
-           Zusage fällig wird. -->
+      <!-- Die erste Stufe trägt Farbe, solange das Angebot offen ist. Nach
+           der Annahme ist sie geplant: fällig wird sie erst mit der Rechnung
+           (AURIC-94). -->
       <div v-if="stages.length" class="mt-4 flex gap-4 lg:mt-6 lg:border-t lg:border-border lg:pt-4">
         <div v-for="(stage, index) in stages" :key="index" class="min-w-0 flex-1">
           <div
             class="break-words hyphens-auto text-small  font-semibold  uppercase"
-            :class="index === 0 ? 'text-[var(--accent)]' : 'text-muted-foreground'"
+            :class="index === 0 && !accepted ? 'text-[var(--accent)]' : 'text-muted-foreground'"
           >{{ stage.label }}</div>
           <div
             class="mt-2 text-body  font-semibold tabular-nums lg:text-title lg:"
-            :class="index === 0 ? 'text-[var(--accent)]' : ''"
+            :class="index === 0 && !accepted ? 'text-[var(--accent)]' : ''"
           ><ValueFlash :value="stage.amount">{{ formatEuros(stage.amount) }}</ValueFlash></div>
         </div>
       </div>

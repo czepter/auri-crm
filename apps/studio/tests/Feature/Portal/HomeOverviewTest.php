@@ -12,6 +12,7 @@ use App\Gallery\Models\GallerySet;
 use App\Media\Models\Asset;
 use App\Models\StudioSettings;
 use App\Models\User;
+use App\Payments\Actions\IssueInvoice;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
@@ -19,8 +20,10 @@ use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
@@ -55,6 +58,19 @@ function dueInstallment(ClientCase $project, int $amount, string $dueOn): Paymen
     ]);
 }
 
+/** AURIC-94: money is open in the portal once the studio issued its invoice. */
+function homeIssuedInstallment(ClientCase $project, int $amount, string $dueOn): PaymentInstallment
+{
+    Storage::fake('s3');
+    Bus::fake();
+    StudioSettings::query()->update(['tax_number' => '22/123/45678']);
+    Cache::store('redis')->flush();
+    $rate = dueInstallment($project, $amount, $dueOn);
+    app(IssueInvoice::class)($rate);
+
+    return $rate->fresh();
+}
+
 it('gathers what is open across every booking, each naming where it came from', function () {
     StudioSettings::query()->update(['portal_accept_quotes_enabled' => true, 'bank_iban' => 'DE89370400440532013000']);
     Cache::store('redis')->flush();
@@ -62,7 +78,7 @@ it('gathers what is open across every booking, each naming where it came from', 
     $wedding = bookingFor($contact, ['name' => 'Hochzeitstag']);
     $portrait = bookingFor($contact, ['name' => 'Babybauchshooting']);
 
-    dueInstallment($wedding, 150000, '2026-07-27');
+    homeIssuedInstallment($wedding, 150000, '2026-07-27');
     Quote::factory()->for($portrait, 'case')->create([
         'status' => QuoteStatus::Sent,
         'sent_at' => now()->subDay(),
@@ -96,7 +112,7 @@ it('hides money from the home while the payment-status switch is off', function 
     StudioSettings::query()->update(['portal_payment_status_enabled' => false]);
 
     $contact = Contact::factory()->create();
-    dueInstallment(bookingFor($contact), 150000, '2026-07-27');
+    homeIssuedInstallment(bookingFor($contact), 150000, '2026-07-27');
     bookingFor($contact);
 
     $props = test()->actingAs($contact, 'portal')->get('/')->assertOk()->viewData('page')['props'];

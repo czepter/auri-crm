@@ -5,7 +5,8 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
 use App\Models\StudioSettings;
-use App\Payments\Data\PaymentPlanData;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Data\PortalPaymentPlanData;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
@@ -14,6 +15,7 @@ use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
@@ -38,7 +40,7 @@ function nextStepsFor(ClientCase $project, Contact $contact): array
     $project = $project->fresh();
     $next = app(ReadClientNextStep::class);
 
-    return $next($project, $contact, PaymentPlanData::forCase($project), $next->questionnaires($project));
+    return $next($project, $contact, PortalPaymentPlanData::forCase($project), $next->questionnaires($project));
 }
 
 function stepProject(?Contact &$contact = null): ClientCase
@@ -85,7 +87,10 @@ it('offers the contract only with a contract, a mode above off and online signin
     expect(nextStepsFor($project, $contact))->toBe([]);
 });
 
-it('offers an installment only once it is payable', function () {
+it('offers an installment only once it is invoiced and payable', function () {
+    Storage::fake('s3');
+    Bus::fake();
+    StudioSettings::query()->update(['tax_number' => '22/123/45678']);
     $project = stepProject($contact);
     markBooked($project);
     $plan = PaymentPlan::factory()->for($project, 'case')->create();
@@ -94,6 +99,15 @@ it('offers an installment only once it is payable', function () {
         'due_on' => now()->addDays(30)->format('Y-m-d'),
         'status' => PaymentInstallmentStatus::Scheduled,
     ]);
+
+    // AURIC-94: a planned rate is no step, even past its date.
+    expect(nextStepsFor($project, $contact))->toBe([]);
+    $installment->update(['due_on' => now()->subDay()->format('Y-m-d')]);
+    expect(nextStepsFor($project, $contact))->toBe([]);
+    $installment->update(['due_on' => now()->addDays(30)->format('Y-m-d')]);
+
+    app(IssueInvoice::class)($installment->fresh());
+    $installment->refresh();
 
     // Without Stripe the transfer details are the payment.
     expect(collect(nextStepsFor($project, $contact))->pluck('kind')->all())->toBe(['installment']);

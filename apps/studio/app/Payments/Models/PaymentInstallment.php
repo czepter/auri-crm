@@ -174,6 +174,30 @@ class PaymentInstallment extends Model
         return $this->invoice_id !== null;
     }
 
+    /**
+     * AURIC-94: planned | open | overdue | paid | cancelled, as the client
+     * reads it. Money is owed once the studio has issued the invoice, not at
+     * booking and not on sending. invoice_id is only ever set by IssueInvoice
+     * (drafts live in InvoiceDraft), and CancelInvoice cancels every rate
+     * with its invoice. The studio's own figures keep reading status.
+     */
+    public function portalState(): string
+    {
+        return match (true) {
+            $this->isCancelled() => 'cancelled',
+            $this->status === PaymentInstallmentStatus::Paid => 'paid',
+            ! $this->isInvoiced() => 'planned',
+            $this->isLate() => 'overdue',
+            default => 'open',
+        };
+    }
+
+    /** What the portal counts as owed: the rest of a rate on an issued invoice. */
+    public function isOwedInPortal(): bool
+    {
+        return in_array($this->portalState(), ['open', 'overdue'], true);
+    }
+
     public function isCancelled(): bool
     {
         return $this->cancelled_at !== null;

@@ -7,7 +7,7 @@ use App\Crm\Models\Contact;
 use App\Engagement\Models\Thread;
 use App\Gallery\Models\Gallery;
 use App\Http\Controllers\Controller;
-use App\Payments\Data\PaymentPlanData;
+use App\Payments\Data\PortalPaymentPlanData;
 use App\Portal\Screens\ReadClientNextStep;
 use App\Portal\Support\PortalOffers;
 use App\Portal\Support\PortalSettings;
@@ -55,7 +55,7 @@ class HomeController extends Controller
             return redirect()->route('portal.projects.show', $projects->first()->public_id);
         }
 
-        $plans = $projects->mapWithKeys(fn (ClientCase $project) => [$project->id => PaymentPlanData::forCase($project)]);
+        $plans = $projects->mapWithKeys(fn (ClientCase $project) => [$project->id => PortalPaymentPlanData::forCase($project)]);
 
         $bookings = $projects->map(fn (ClientCase $project) => $this->booking($project, $plans[$project->id]))
             ->sortBy(fn (array $booking) => [$booking['year'] ?? PHP_INT_MAX, $booking['date'] ?? ''])
@@ -103,7 +103,7 @@ class HomeController extends Controller
      * date still ahead, and everything else is still being settled. Three
      * words a client already understands, off facts that already exist.
      */
-    private function booking(ClientCase $project, ?PaymentPlanData $plan): array
+    private function booking(ClientCase $project, ?PortalPaymentPlanData $plan): array
     {
         $date = $project->primaryShoot?->date;
         $delivered = $project->galleries->contains(fn (Gallery $gallery) => $gallery->currentVersion !== null);
@@ -143,7 +143,7 @@ class HomeController extends Controller
         return null;
     }
 
-    private function openAmount(?PaymentPlanData $plan): ?int
+    private function openAmount(?PortalPaymentPlanData $plan): ?int
     {
         $open = $plan?->openTotal ?? 0;
 

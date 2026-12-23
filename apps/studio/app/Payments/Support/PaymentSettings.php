@@ -3,8 +3,7 @@
 namespace App\Payments\Support;
 
 use App\Models\StudioSettings;
-use App\Payments\Data\PaymentInstallmentData;
-use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Data\PortalInstallmentData;
 use Carbon\Carbon;
 
 /** T-07: Stripe as an optional capability, with a key pair per mode. */
@@ -39,12 +38,14 @@ final class PaymentSettings
     }
 
     /**
-     * What the portal offers "Bezahlen" for: a payment method exists and the
-     * rate is late, due within 14 days, or can only be transferred anyway.
+     * What the portal offers "Bezahlen" for: a rate on an issued invoice
+     * (AURIC-94), a payment method exists, and the rate is late, due within
+     * 14 days, or can only be transferred anyway. $row comes from
+     * PortalPaymentPlanData::forCase(), the one place that sets portalState.
      */
-    public static function payableNow(PaymentInstallmentData $row): bool
+    public static function payableNow(PortalInstallmentData $row): bool
     {
-        if (! in_array($row->status, array_column(PaymentInstallmentStatus::open(), 'value'), true)) {
+        if (! in_array($row->portalState, ['open', 'overdue'], true)) {
             return false;
         }
 

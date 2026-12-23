@@ -10,7 +10,7 @@ use App\Enums\ContractMode;
 use App\Gallery\Models\Gallery;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
-use App\Payments\Data\PaymentPlanData;
+use App\Payments\Data\PortalPaymentPlanData;
 use App\Portal\Actions\UpdateCaseDetails;
 use App\Portal\Screens\ReadClientNextStep;
 use App\Portal\Support\PortalOffers;
@@ -145,7 +145,7 @@ class CaseController extends Controller
         $version = $gallery?->currentVersion;
 
         $stages = app(CrmVocabulary::class);
-        $plan = PaymentPlanData::forCase($found);
+        $plan = PortalPaymentPlanData::forCase($found);
         $questionnaires = $next->questionnaires($found);
 
         return [
@@ -251,7 +251,7 @@ class CaseController extends Controller
      * under it what happened to that invoice. Behind the switch the payment
      * screens are behind.
      */
-    private function payments(?PaymentPlanData $plan, PortalSettings $settings): ?array
+    private function payments(?PortalPaymentPlanData $plan, PortalSettings $settings): ?array
     {
         if ($plan === null || ! $settings->paymentStatusEnabled(auth('portal')->user())) {
             return null;

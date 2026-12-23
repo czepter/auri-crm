@@ -2466,6 +2466,8 @@
     "paymentsPaid": "Bezahlt",
     "paymentsOpenLabel": "Offen",
     "overdueSince": "überfällig seit {date}",
+    "plannedFor": "geplant für {date}",
+    "paidAmount": "{amount} bezahlt",
     "installmentsTitle": "Raten",
     "transferTitle": "Überweisen",
     "transferAccountHolder": "Kontoinhaber",
