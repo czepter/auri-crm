@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { formatEuros, formatPercent } from '@/lib/money'
+import { clientChooses } from '@/lib/quoteTotals'
 import PortalWrap from '@/portal/components/PortalWrap.vue'
 import QuoteSlider from '@/portal/components/QuoteSlider.vue'
 import { shortDate } from '@/portal/lib/dates'
@@ -40,7 +41,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
       <div v-if="quote.intro" class="mt-8 max-w-[62ch] text-body  [&_p+*]:mt-4 [&_*+p]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4" v-html="quote.intro" />
 
       <QuoteSlider
-        v-if="quote.hourlyRate !== null"
+        v-if="clientChooses(quote)"
         class="mt-8"
         :project="{ id: 'preview', name: projectName }"
         :quote="quote"
@@ -96,7 +97,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
           <caption class="pb-2 text-left text-small  font-semibold  uppercase text-muted-foreground">
             {{ $t('quotes.payment') }}
           </caption>
-          <tr v-for="stage in stages" :key="stage.label" :class="[ROW, '[&>td]:text-muted-foreground']">
+          <tr v-for="(stage, index) in stages" :key="index" :class="[ROW, '[&>td]:text-muted-foreground']">
             <td>{{ stage.label }}</td>
             <td>{{ formatEuros(stage.amount) }}</td>
           </tr>

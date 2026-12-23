@@ -1,5 +1,5 @@
 import { centsToEuros, eurosToCents, formatDiscount, parseDiscount } from '@/lib/money'
-import { applyDiscount, lineAmount, spread, subtotal, vatLines } from '@/lib/quoteTotals'
+import { clientChooses, applyDiscount, lineAmount, spread, subtotal, vatLines } from '@/lib/quoteTotals'
 
 export type PricingMode = 'classic' | 'choice'
 
@@ -203,9 +203,10 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
     }
   })
 
-  const rate = eurosToCents(draft.slider.hourlyRate) ?? 0
+  const rate = eurosToCents(draft.slider.hourlyRate)
+  const hourlyRate = draft.pricingMode === 'choice' && rate !== null && rate > 0 ? rate : null
   const hours = draft.slider.hours ?? draft.slider.minHours ?? 0
-  const timeTotal = draft.pricingMode === 'choice' ? hours * rate : 0
+  const timeTotal = hours * (hourlyRate ?? 0)
 
   const chargedItems = items.filter((item) => !item.selectable || item.selected)
   const itemsSubtotal = subtotal(
@@ -223,7 +224,7 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
     type: quoteDiscount.type || null,
     value: quoteDiscount.type === 'percentage' && quoteDiscount.value !== null ? quoteDiscount.value / 100 : quoteDiscount.value,
   })
-  const hidden = draft.discountHidden && draft.pricingMode === 'classic'
+  const hidden = draft.discountHidden && !clientChooses({ pricingMode: draft.pricingMode, hourlyRate, items })
 
   if (hidden) {
     hideDiscount(items, total)
@@ -262,7 +263,7 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
     intro: draft.intro || null,
     outro: draft.outro || null,
     items,
-    hourlyRate: draft.pricingMode === 'choice' ? rate : null,
+    hourlyRate,
     minHours: draft.slider.minHours,
     maxHours: draft.slider.maxHours,
     imagesPerHour: draft.slider.imagesPerHour,

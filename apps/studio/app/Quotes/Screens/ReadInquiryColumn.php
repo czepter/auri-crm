@@ -98,7 +98,7 @@ class ReadInquiryColumn
      */
     private function worth(Quote $quote): string
     {
-        if (! $quote->hasSlider()) {
+        if (! $quote->isConfigurable()) {
             return 'Angebot';
         }
 

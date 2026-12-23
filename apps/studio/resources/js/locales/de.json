@@ -1326,6 +1326,7 @@
     "portalIncluded": "Inklusive",
     "optional": "Optional",
     "imagesUnit": "Bilder",
+    "addOns": "Das könnt ihr dazunehmen",
     "rateInvalid": "Muss über 0 liegen",
     "minHoursInvalid": "Mindestens 1 Stunde",
     "maxBelowMin": "Nicht kleiner als Ab",

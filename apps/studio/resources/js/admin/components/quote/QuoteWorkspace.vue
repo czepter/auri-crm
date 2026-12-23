@@ -114,6 +114,7 @@ watch(
 // Ohne sie läuft jede weitere Taste in dieselbe 422 und das Getippte ist beim
 // Neuladen weg.
 const saveErrors = reactive<Record<string, string | null>>({})
+const errorBags = reactive<Record<string, Record<string, string>>>({})
 
 const state = ref<SaveState>('saved')
 const pending = new Set<string>()
@@ -131,10 +132,12 @@ function flush(quoteId: string) {
     onStart: () => (state.value = 'saving'),
     onSuccess: () => {
       saveErrors[quoteId] = null
+      errorBags[quoteId] = {}
       state.value = 'saved'
     },
     onError: (errors) => {
       saveErrors[quoteId] = Object.values(errors)[0] ?? null
+      errorBags[quoteId] = errors
       state.value = 'error'
     },
   })
@@ -241,6 +244,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
         :contacts="contacts"
         :vat-settings="vatSettings"
         :previewing="previewing"
+        :errors="errorBags[quote.id]"
         @change="save(quote.id)"
       >
         <template v-if="quote.id === quotes[0].id" #top><slot name="top" /></template>
