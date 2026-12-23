@@ -1,13 +1,13 @@
 /*
  * Q-11's distribution rule, for the figure the client watches move while the
- * slider does. App\Payments\Support\PaymentStageSplitter is the authority —
- * it is what actually writes the installments at booking, and it is the one
- * the database's own trigger holds to account. This is the same arithmetic
- * so the rail does not show one split and the invoice another.
+ * slider does. App\Quotes\Support\PaymentStageSplitter is the authority: it
+ * writes the installments at booking and the PDF prints its split. Same
+ * arithmetic, rounded the same way (to the cent first, then to the euro), and
+ * tests/Fixtures/payment-stage-splits.json holds both sides to it.
  */
 export type Stage = { label: string; percent: number; minimum: number }
 
-const ROUNDING = 1000
+const ROUNDING = 100
 
 export function splitStages(total: number, stages: Stage[]): { label: string; amount: number }[] {
   let rest = total
@@ -18,7 +18,7 @@ export function splitStages(total: number, stages: Stage[]): { label: string; am
       const amount =
         index === last
           ? Math.max(0, rest)
-          : Math.min(Math.max(roundToTenEuros((total * stage.percent) / 100), stage.minimum), Math.max(0, rest))
+          : Math.min(Math.max(roundToEuros(Math.round((total * stage.percent) / 100)), stage.minimum), Math.max(0, rest))
 
       rest -= amount
 
@@ -27,6 +27,6 @@ export function splitStages(total: number, stages: Stage[]): { label: string; am
     .filter((row) => row.amount > 0)
 }
 
-function roundToTenEuros(minorUnits: number): number {
+function roundToEuros(minorUnits: number): number {
   return Math.round(minorUnits / ROUNDING) * ROUNDING
 }
