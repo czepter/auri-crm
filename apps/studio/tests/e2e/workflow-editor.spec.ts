@@ -118,7 +118,7 @@ test('the canvas pans and zooms while toolbar and cards stay put around the pane
 
   const stays = async () => {
     const before = await boxes()
-    const clear = before.findIndex((box) => visible(box, 1600 - 600))
+    const clear = before.findIndex((box) => visible(box, area.x + area.width - 600))
     expect(clear).toBeGreaterThan(-1)
     await cards.nth(clear).click()
     await expect(panel).toBeVisible()
