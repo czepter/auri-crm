@@ -46,10 +46,10 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Der Bildschirm beim Öffnen: nur die Suche, die Personenzeilen kommen erst nach ihr. */
+/** Schritt 1 beim Öffnen: die Suche und darunter der Weg zum neuen Kontakt. */
 export const Leer: Story = {}
 
-/** Nach der Suche: Treffer über der Zeile, die einen neuen Kontakt anlegt. */
+/** Nach der Suche: Treffer mit Name und E-Mail. */
 export const KontaktSuche: Story = {
     beforeEach: () => {
         const original = window.fetch
@@ -67,7 +67,7 @@ export const KontaktSuche: Story = {
         }
     },
     play: async ({ canvasElement }) => {
-        const input = canvasElement.querySelector<HTMLInputElement>('input[placeholder="Suchen"]')
+        const input = canvasElement.querySelector<HTMLInputElement>('input[placeholder="Name oder E-Mail"]')
 
         if (!input) return
 
@@ -76,7 +76,7 @@ export const KontaktSuche: Story = {
     },
 }
 
-/** Ein Wunschtermin, an dem schon etwas steht — die Meldung warnt, das Formular bleibt speicherbar. */
+/** Schritt 2 mit einem Wunschtermin, an dem schon etwas steht. */
 export const MitKollision: Story = {
     args: { date: '2027-06-12' },
     beforeEach: () => {
@@ -90,5 +90,21 @@ export const MitKollision: Story = {
         return () => {
             window.fetch = original
         }
+    },
+    play: async ({ canvasElement }) => {
+        const button = (text: string) =>
+            [...canvasElement.querySelectorAll('button')].find((el) => el.textContent?.trim() === text)
+
+        button('Neuen Kontakt anlegen')?.click()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+
+        const name = canvasElement.querySelector<HTMLInputElement>('input[required]')
+
+        if (!name) return
+
+        name.value = 'Elisabeth Zeller'
+        name.dispatchEvent(new Event('input', { bubbles: true }))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        button('Weiter')?.click()
     },
 }

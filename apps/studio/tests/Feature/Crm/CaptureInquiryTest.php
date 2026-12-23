@@ -22,6 +22,7 @@ use App\Models\User;
 use App\Reporting\Support\BookingFunnel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Inertia\Support\SessionKey;
 
 uses(RefreshDatabase::class);
 
@@ -46,11 +47,10 @@ function payload(array $overrides = []): array
 }
 
 it('creates the whole graph from one post', function () {
-    $this->actingAs($this->staff, 'staff')
-        ->post('/anfragen', payload())
-        ->assertRedirect('/anfragen');
+    $response = $this->actingAs($this->staff, 'staff')->post('/anfragen', payload());
 
     $project = ClientCase::sole();
+    $response->assertRedirect("/anfragen/{$project->public_id}")->assertSessionHas('status', 'Anfrage angelegt');
     $lead = Lead::sole();
     $shoot = Shoot::sole();
 
@@ -63,6 +63,13 @@ it('creates the whole graph from one post', function () {
         ->and($shoot->is_primary)->toBeTrue()
         ->and($shoot->status->key)->toBe(ShootStatus::Requested->value)
         ->and($shoot->date->format('Y-m-d'))->toBe('2026-06-14');
+});
+
+it('returns to an empty form for the next inquiry, flashing the case it created', function () {
+    $this->actingAs($this->staff, 'staff')
+        ->post('/anfragen', payload(['next' => true]))
+        ->assertRedirect('/anfragen/neu')
+        ->assertSessionHas(SessionKey::FLASH_DATA, ['captured' => ClientCase::sole()->public_id]);
 });
 
 it('creates exactly one shoot, the primary one', function () {
@@ -112,7 +119,7 @@ it('shows a new project in the portal when the contact says so', function () {
 it('saves without a partner', function () {
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload(['people' => []]))
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     expect(Contact::count())->toBe(1);
 });
@@ -120,7 +127,7 @@ it('saves without a partner', function () {
 it('saves without a date', function () {
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload(['date' => null]))
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     expect(Shoot::sole()->date)->toBeNull();
 });
@@ -128,7 +135,7 @@ it('saves without a date', function () {
 it('saves without an email, because a contact without one is honest', function () {
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload(['contact_email' => null]))
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     // Contact::sole() would not do here — the partner is a second contact.
     expect(ClientCase::sole()->primaryContact()->email)->toBeNull();
@@ -141,7 +148,7 @@ it('warns about a conflicting date but saves anyway', function () {
 
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload())
-        ->assertRedirect('/anfragen')
+        ->assertSessionHasNoErrors()
         ->assertSessionHasNoErrors();
 
     expect(ClientCase::count())->toBe(2)
@@ -155,7 +162,7 @@ it('warns about a date inside a studio closure but saves anyway', function () {
 
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload(['date' => '2026-06-14']))
-        ->assertRedirect('/anfragen')
+        ->assertSessionHasNoErrors()
         ->assertSessionHasNoErrors();
 
     expect(ClientCase::count())->toBe(1)
@@ -304,7 +311,7 @@ it('reuses a partner already on file by email', function () {
         ->post('/anfragen', payload([
             'people' => [['name' => 'R. Falk', 'email' => 'r.falk@example.test', 'phone' => null]],
         ]))
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     expect(Contact::where('email', 'r.falk@example.test')->count())->toBe(1)
         ->and(ClientCase::sole()->contacts()->wherePivot('role', CaseContactRole::Partner->value)->sole()->id)
@@ -329,7 +336,7 @@ it('keeps the detail behind Sonstige and drops it when the case changes', functi
         'source_other' => 'Zeitungsartikel',
         'captured_via' => CaptureChannel::Other->value,
         'captured_via_other' => 'Brief',
-    ]))->assertRedirect('/anfragen');
+    ]))->assertSessionHasNoErrors();
 
     $project = ClientCase::sole();
     $lead = Lead::sole();
@@ -350,7 +357,7 @@ it('keeps the detail behind Sonstige and drops it when the case changes', functi
 it('backdates the capture to the day the inquiry actually arrived', function () {
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload(['captured_at' => '2026-05-02']))
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     expect(Lead::sole()->captured_at->toDateString())->toBe('2026-05-02');
 });
@@ -358,7 +365,7 @@ it('backdates the capture to the day the inquiry actually arrived', function () 
 it('backdates the stage and the shoot status with the capture', function () {
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload(['captured_at' => '2026-05-02']))
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     expect(Lead::sole()->stage_entered_at->toDateString())->toBe('2026-05-02')
         ->and(Shoot::sole()->status_entered_at->toDateString())->toBe('2026-05-02');
@@ -388,7 +395,7 @@ it('writes the type own fields captured with the inquiry', function () {
 
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload(['fields' => ['gaeste' => 80]]))
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     expect(ClientCase::sole()->field_values)->toBe(['gaeste' => 80]);
 });
@@ -401,7 +408,7 @@ it('puts times and venue on the primary shoot the capture creates', function () 
             'venue_name' => 'Gut Basthorst',
             'venue_city' => 'Basthorst',
         ]))
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     $shoot = Shoot::sole();
 
@@ -417,7 +424,7 @@ it('accepts a shoot ending after midnight', function () {
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload(['call_time' => '14:00', 'end_time' => '01:00']))
         ->assertSessionHasNoErrors()
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     expect(Shoot::sole()->end_time)->toStartWith('01:00');
 });
@@ -426,7 +433,7 @@ it('captures without source and channel and counts it as unknown', function () {
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload(['source' => null, 'captured_via' => null]))
         ->assertSessionHasNoErrors()
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     $lead = Lead::sole();
 
@@ -439,7 +446,7 @@ it('captures without source and channel and counts it as unknown', function () {
 it('saves without times and venue', function () {
     $this->actingAs($this->staff, 'staff')
         ->post('/anfragen', payload())
-        ->assertRedirect('/anfragen');
+        ->assertSessionHasNoErrors();
 
     $shoot = Shoot::sole();
 

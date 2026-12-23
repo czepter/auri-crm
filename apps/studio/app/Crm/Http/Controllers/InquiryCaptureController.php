@@ -15,6 +15,7 @@ use App\Crm\Support\StageSettingsPayload;
 use App\Http\Controllers\Controller;
 use BackedEnum;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -56,13 +57,21 @@ class InquiryCaptureController extends Controller
         ]);
     }
 
-    public function store(CaptureInquiryData $data, CaptureInquiry $capture): RedirectResponse
+    public function store(Request $request, CaptureInquiryData $data, CaptureInquiry $capture): RedirectResponse
     {
         $this->authorize('create', Lead::class);
 
-        $capture($data, auth('staff')->user());
+        $case = $capture($data, auth('staff')->user());
 
-        return redirect('/anfragen');
+        // "Anlegen und nächste": the form again, empty, with the way to the
+        // case just created.
+        if ($request->boolean('next')) {
+            Inertia::flash('captured', $case->public_id);
+
+            return redirect('/anfragen/neu');
+        }
+
+        return redirect("/anfragen/{$case->public_id}")->with('status', 'Anfrage angelegt');
     }
 
     /**
