@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayMonth, dayWithWeekday, daysUntil, isoDate, longDate, monthDate, monthLabel, relativeDate, shiftDate, shortDate, studioTime, weekFrom } from './dates'
+import { dayMonth, dayWithWeekday, daysUntil, isoDate, longDate, monthDate, monthLabel, relativeDate, shiftDate, shortDate, studioTime, weekFrom, dayHeading } from './dates'
 
 describe('shiftDate', () => {
   it('adds weeks as days', () => {
@@ -103,5 +103,14 @@ describe('studioTime', () => {
     expect(studioTime('2026-10-24T07:00:00Z', 'Europe/Berlin')).toBe('24.10.2026, 09:00 MESZ')
     expect(studioTime('2026-10-25T08:00:00Z', 'Europe/Berlin')).toBe('25.10.2026, 09:00 MEZ')
     expect(studioTime('2026-10-25T08:00:00Z', 'Europe/Berlin', false)).toBe('25.10., 09:00 MEZ')
+  })
+})
+
+describe('dayHeading', () => {
+  it('names today and yesterday, dates everything older', () => {
+    expect(dayHeading('2026-12-23', '2026-12-23')).toBe('Heute')
+    expect(dayHeading('2026-12-22', '2026-12-23')).toBe('Gestern')
+    expect(dayHeading('2026-12-20', '2026-12-23')).toBe('So., 20.12.2026')
+    expect(dayHeading('2026-12-31', '2027-01-01')).toBe('Gestern')
   })
 })

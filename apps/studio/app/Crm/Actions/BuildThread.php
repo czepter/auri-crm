@@ -33,7 +33,7 @@ class BuildThread
             note: $note->public_id,
         ));
 
-        $events = collect(CaseActivity::for($project))
+        $events = collect(CaseActivity::for($project, auth('staff')->user()?->can('managePaymentPlan', $project) ?? false))
             ->map(fn (array $event, int $index) => new ThreadEntryData(
                 key: "event-{$index}",
                 at: $event['at'],

@@ -81,6 +81,7 @@ class MarkInstallmentPaid
                 event: 'payment_installment.paid',
                 actor: $actor,
                 context: [
+                    'number' => $installment->invoice?->number,
                     'method' => $method->value,
                     'paid_on' => $paidOn,
                     'reference' => $reference,

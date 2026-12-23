@@ -148,6 +148,28 @@ what: string,
 who: string | null,
 projectId: string | null,
 };
+export type CaseHistoryData = {
+rows: App.Crm.Data.CaseHistoryRowData[],
+next: string | null,
+};
+export type CaseHistoryItemData = {
+key: string,
+label: string,
+at: string,
+hasTime: boolean,
+href: string | null,
+};
+export type CaseHistoryRowData = {
+key: string,
+day: string,
+kind: string,
+label: string,
+actor: string | null,
+at: string,
+hasTime: boolean,
+href: string | null,
+items: App.Crm.Data.CaseHistoryItemData[],
+};
 export type CasePersonData = {
 id: string,
 name: string,
@@ -439,6 +461,16 @@ title: string,
 location: string | null,
 note: string | null,
 isTransit: boolean,
+};
+export type UpcomingData = {
+key: string,
+kind: string,
+title: string | null,
+date: string,
+overdue: boolean,
+days: number,
+amount: number | null,
+href: string,
 };
 }
 namespace Enums {

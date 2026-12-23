@@ -100,3 +100,22 @@ export function studioTime(iso: string, zone: string | null, withYear = true): s
     timeZoneName: 'short',
   })
 }
+
+/** "Heute", "Gestern", sonst "So., 20.12.2026" — beide Seiten als YYYY-MM-DD. */
+export function dayHeading(day: string, today: string): string {
+  const behind = Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000)
+  if (behind === 0) return 'Heute'
+  if (behind === 1) return 'Gestern'
+
+  return dayWithWeekday(day) as string
+}
+
+/** "14:32" auf der Uhr des Studios. */
+export function clockTime(iso: string, zone?: string | null): string {
+  return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: zone ?? undefined })
+}
+
+/** Der heutige Tag auf der Uhr des Studios, als YYYY-MM-DD. */
+export function todayIn(zone?: string | null): string {
+  return new Date().toLocaleDateString('sv-SE', { timeZone: zone ?? undefined })
+}
