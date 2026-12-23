@@ -95,7 +95,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
           </div>
         </PageHead>
 
-        <div class="px-6 pt-6">
+        <div class="px-6 pt-6 pb-8">
           <DocumentLayout :stand="stand" :subject-title="$t('quotes.payment')">
             <section v-if="!row.imported" class="surface-card px-6 py-4 max-[640px]:p-4">
               <StoredSheetPane :url="`/rechnungen/${row.id}/vorschau`" />
@@ -216,8 +216,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
                 </li>
               </ul>
 
-              <div v-if="live && (row.paidAmount === 0 || row.paidAmount > row.credited || creditable)" class="mt-4 flex flex-wrap gap-2">
-                <InstallmentStornoDialog v-if="row.paidAmount === 0" :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
+              <div v-if="live && (row.paidAmount > row.credited || creditable)" class="mt-4 flex flex-wrap gap-2">
                 <Button v-if="row.paidAmount > row.credited" :as="Link" variant="outline" :href="`/rechnungen/${row.id}/gutschrift/neu`">{{ $t(hasCreditNoteDraft ? 'payments.creditNoteDraft' : 'payments.creditNote') }}</Button>
                 <Button v-if="creditable" variant="outline" type="button" @click="importCreditNote()">{{ $t('creditNoteImport.title') }}</Button>
               </div>
@@ -225,6 +224,10 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
 
             <template #history>
               <DocumentTimeline :entries="invoice.timeline" />
+            </template>
+
+            <template v-if="live && row.paidAmount === 0" #danger>
+              <InstallmentStornoDialog :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
             </template>
           </DocumentLayout>
         </div>

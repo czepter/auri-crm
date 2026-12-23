@@ -1506,6 +1506,8 @@
     "issueInvoice": "Rechnung stellen",
     "invoiceRendering": "{number} — wird erstellt",
     "storno": "Storno",
+    "stornoAction": "Rechnung stornieren",
+    "stornoConsequence": "Die Rechnung wird ungültig und lässt sich nicht wiederherstellen.",
     "stornoTitle": "{number} stornieren?",
     "stornoKind": "Art",
     "stornoKindCorrection": "Neu berechnen",
