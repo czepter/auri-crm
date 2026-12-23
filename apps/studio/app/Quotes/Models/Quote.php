@@ -135,7 +135,7 @@ class Quote extends Model
             // into an amount at exactly one moment, and it is this one.
             // #442: the chosen amount replaces the preselection's net and VAT,
             // and with it the discount taken off that amount.
-            $sliderAcceptance = $quote->hasSlider() && $quote->status === QuoteStatus::Accepted
+            $sliderAcceptance = $quote->isConfigurable() && $quote->status === QuoteStatus::Accepted
                 ? ['discount_amount', 'net', 'vat_amount']
                 : [];
             $allowed = $original === QuoteStatus::Sent->value
@@ -149,6 +149,12 @@ class Quote extends Model
                 );
             }
         });
+    }
+
+    public function isConfigurable(): bool
+    {
+        return $this->hasSlider()
+            || ($this->pricing_mode === PricingMode::Choice && $this->items->contains('selectable', true));
     }
 
     public function isImported(): bool
@@ -300,7 +306,8 @@ class Quote extends Model
      */
     public function asSeenByClient(): self
     {
-        if (! $this->discount_hidden || $this->hasSlider()) {
+        // Accepted without a rate the choice is frozen, and the invoice prints these lines.
+        if (! $this->discount_hidden || $this->hasSlider() || ($this->isConfigurable() && $this->status !== QuoteStatus::Accepted)) {
             return $this;
         }
 

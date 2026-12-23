@@ -7,6 +7,11 @@ export type QuoteLineInput = {
 
 export type QuoteSpanRow = QuoteLineInput & { selectable: boolean }
 
+/** Mirrors App\Quotes\Models\Quote::isConfigurable(). */
+export function clientChooses(quote: { pricingMode: string; hourlyRate: number | null; items: { selectable: boolean }[] }): boolean {
+  return quote.hourlyRate !== null || (quote.pricingMode === 'choice' && quote.items.some((i) => i.selectable))
+}
+
 /**
  * A plain percent here (10 means 10 %), not the basis points quotes carry
  * server-side — this module is pure and stays independent of that encoding.

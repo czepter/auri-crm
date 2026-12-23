@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { StageRow } from './quotePayload'
 import { Button } from '@/ui/button'
@@ -11,6 +11,10 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 const { t } = useI18n()
 const stages = defineModel<StageRow[]>('stages', { required: true })
 const emit = defineEmits<{ change: [] }>()
+const props = defineProps<{ errors?: Record<string, string> }>()
+
+const id = useId()
+const labelError = (index: number) => props.errors?.[`stages.${index}.label`]
 
 const nameSuggestions = [t('quotes.stageNameDeposit'), t('quotes.stageNameReservation'), t('quotes.stageNameInstallment')]
 
@@ -68,7 +72,7 @@ function removeStage(index: number) {
         <InputGroupInput v-model="stage.minimum" class="text-right tabular-nums" type="text" inputmode="decimal" :aria-label="$t('quotes.stageAmount')" @blur="emit('change')" />
         <InputGroupAddon align="inline-end">€</InputGroupAddon>
       </InputGroup>
-      <Input :aria-label="$t('quotes.stageLabel')" v-model="stage.label" class="w-[220px]" type="text" list="stage-names" :placeholder="$t('quotes.stageLabel')" @blur="emit('change')" />
+      <Input :aria-label="$t('quotes.stageLabel')" v-model="stage.label" class="w-[220px]" type="text" list="stage-names" :placeholder="$t('quotes.stageLabel')" :aria-invalid="!stage.label.trim() || !!labelError(index) || undefined" :aria-describedby="labelError(index) ? `${id}-${index}` : undefined" @blur="emit('change')" />
       <template v-if="!stage.fixed">
         <span class="text-small text-ink-2">{{ $t('quotes.stageAtLeast') }}</span>
         <InputGroup class="w-28">
@@ -79,6 +83,7 @@ function removeStage(index: number) {
       <Button variant="ghost" tone="accent" type="button" class="ml-auto" @click="removeStage(index)">{{ $t('common.remove') }}</Button>
       <Input :aria-label="$t('quotes.stageNote')" v-model="stage.note" class="min-w-[220px] flex-1" type="text" :placeholder="$t('quotes.stageNote')" @blur="emit('change')" />
       <DatePicker :aria-label="$t('quotes.stageDue')" v-model="stage.dueOn" class="w-40" @blur="emit('change')" />
+      <p v-if="labelError(index)" :id="`${id}-${index}`" class="w-full text-small text-destructive">{{ labelError(index) }}</p>
     </div>
 
     <div class="mt-1 flex items-center gap-2">

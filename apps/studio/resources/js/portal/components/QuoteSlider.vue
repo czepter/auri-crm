@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /*
- * Q-13: das Angebot als Regler. Nur für Angebote mit Stundensatz — ohne Satz
- * rendert Quotes/Show.vue weiter seine Tabelle.
+ * Q-13: das Angebot zum Auswählen. Mit Stundensatz als Regler, ohne Satz nur
+ * die Bausteine. Hat der Kunde nichts zu wählen, rendert Quotes/Show.vue seine
+ * Tabelle.
  *
  * Das Raster über dem Regler zeigt Menge, nicht Inhalt: alle 24 Kacheln
  * stehen immer im DOM und blenden zurück, statt entfernt zu werden. Das
@@ -11,10 +12,10 @@ import { computed, ref } from 'vue'
 import { useForm, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { formatEuros } from '@/lib/money'
-import { applyDiscount, quoteDiscount, spread } from '@/lib/quoteTotals'
+import { applyDiscount, quoteDiscount } from '@/lib/quoteTotals'
 import PortalChip from '@/portal/components/PortalChip.vue'
 import ValueFlash from '@/portal/components/ValueFlash.vue'
-import { dayDate, daysUntil } from '@/portal/lib/dates'
+import { dayDate, daysUntil, shortDate } from '@/portal/lib/dates'
 import { splitStages } from '@/portal/lib/paymentStages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
@@ -43,6 +44,8 @@ const expiring = computed(() => {
   return days >= 0 && days <= 7 ? days : null
 })
 
+const timed = computed(() => props.quote.hourlyRate !== null)
+
 const showcaseCount = computed(() => props.quote.showcaseCount)
 const imageBase = computed(() => props.imageUrlBase ?? `/projekte/${props.project.id}/angebot`)
 const imageUrl = (itemId: string) => `${imageBase.value}/bild/${itemId}`
@@ -70,8 +73,9 @@ const images = computed(() => hours.value * (props.quote.imagesPerHour ?? 0))
 const litTiles = computed(() => Math.min(TILES, Math.ceil(images.value / IMAGES_PER_TILE)))
 
 const blocks = computed(() => props.quote.items.filter((item) => item.selectable))
-const included = computed(() => props.quote.items.filter((item) => item.isIncluded))
+const withImages = computed(() => blocks.value.some((item) => item.hasImage))
 const fixed = computed(() => props.quote.items.filter((item) => !item.isIncluded && !item.selectable))
+const covered = computed(() => props.quote.items.filter((item) => !item.selectable))
 
 const subtotal = computed(
   () =>
@@ -104,28 +108,26 @@ const timeDetail = computed(() =>
     .join(' · ')
 )
 
-// Die Aufstellung sagt, was der Betrag deckt, in der Reihenfolge, in der er
-// entsteht: die Stunden, dann was ohne Aufpreis folgt, dann jeder gewählte
-// Baustein.
+// Die Aufstellung sagt, was zur Zeit und zur Auswahl gehört; die festen
+// Positionen stehen auf jeder Breite links.
 const breakdown = computed(() => {
   const rows: { label: string; amount: number | null; lead: boolean }[] = [
-    { label: props.quote.timeTitle ?? t('quotes.hoursCount', hours.value), amount: hours.value * (props.quote.hourlyRate ?? 0), lead: true },
-    ...(props.quote.timeTitle ? [{ label: timeDetail.value, amount: null, lead: false }] : []),
-    ...fixed.value.map((item) => ({ label: item.title, amount: item.netTotal, lead: false })),
-    ...(props.quote.timeTitle ? [] : [{ label: t('quotes.editedImages', { count: images.value }), amount: null, lead: false }]),
-    ...included.value.map((item) => ({ label: item.outcome ?? item.title, amount: null, lead: false })),
-    ...blocks.value.filter((item) => chosen.value.has(item.id)).map((item) => ({ label: item.title, amount: item.netTotal, lead: false })),
+    ...(timed.value ? [{ label: props.quote.timeTitle ?? t('quotes.hoursCount', hours.value), amount: price(hours.value * (props.quote.hourlyRate ?? 0)), lead: true }] : []),
+    ...(timed.value && props.quote.timeTitle ? [{ label: timeDetail.value, amount: null, lead: false }] : []),
+    ...(!timed.value || props.quote.timeTitle ? [] : [{ label: t('quotes.editedImages', { count: images.value }), amount: null, lead: false }]),
+    ...blocks.value.filter((item) => chosen.value.has(item.id)).map((item) => ({ label: item.title, amount: price(item.netTotal), lead: false })),
   ]
 
-  if (hidden.value) {
-    const priced = rows.filter((row) => row.amount !== null)
-    spread(priced.map((row) => row.amount!), total.value).forEach((amount, index) => (priced[index].amount = amount))
-  } else if (total.value < subtotal.value) {
+  if (!hidden.value && total.value < subtotal.value) {
     rows.push({ label: t('quotes.discount'), amount: total.value - subtotal.value, lead: false })
   }
 
   return rows
 })
+
+const acceptBlocked = computed(
+  () => form.processing || ((agbUrl.value !== null || widerrufUrl.value !== null) && !form.terms)
+)
 
 function toggle(item: Item) {
   if (accepted.value) return
@@ -141,15 +143,15 @@ function tileImage(index: number) {
 
 function accept() {
   form
-    .transform((data) => ({ ...data, hours: hours.value, items: [...chosen.value] }))
+    .transform((data) => ({ ...data, hours: timed.value ? hours.value : null, items: [...chosen.value] }))
     .post(props.acceptUrl ?? `/projekte/${props.project.id}/angebot/annehmen`, { preserveScroll: true })
 }
 </script>
 
 <template>
   <div class="mt-12 flex items-start gap-12 max-lg:flex-col max-lg:gap-0">
-    <div class="min-w-0 flex-1 max-lg:w-full" :class="accepted ? 'pointer-events-none opacity-45' : ''">
-      <div class="flex items-baseline gap-2 lg:hidden">
+    <div class="min-w-0 flex-1 max-lg:w-full">
+      <div v-if="timed" class="flex items-baseline gap-2 lg:hidden">
         <span class="text-display   tabular-nums">{{ hours }}</span>
         <span class="text-body  text-muted-foreground">{{ $t('quotes.hours') }}</span>
         <span class="ml-auto text-body  font-semibold text-[var(--accent)] tabular-nums">
@@ -158,8 +160,10 @@ function accept() {
       </div>
 
       <input
+        v-if="timed"
         v-model.number="hours"
         class="h-11 w-full accent-[var(--accent)]"
+        :class="accepted && 'pointer-events-none opacity-45'"
         type="range"
         :min="quote.minHours ?? 0"
         :max="quote.maxHours ?? 0"
@@ -168,7 +172,7 @@ function accept() {
         :aria-label="$t('quotes.hours')"
       />
 
-      <div class="flex justify-between text-small  text-muted-foreground tabular-nums">
+      <div v-if="timed" class="flex justify-between text-small  text-muted-foreground tabular-nums" :class="accepted && 'opacity-45'">
         <span>{{ $t('quotes.hoursShort', { count: quote.minHours ?? 0 }) }}</span>
         <span>{{ $t('quotes.hoursShort', { count: quote.maxHours ?? 0 }) }}</span>
       </div>
@@ -176,7 +180,7 @@ function accept() {
       <!-- Alle 24 bleiben stehen und blenden zurück: das Wachsen ist eine
            Blende, kein Umbau. Ohne Schaufensterbilder entfällt das Raster. -->
       <div
-        v-if="showcaseCount > 0"
+        v-if="timed && showcaseCount > 0"
         class="mt-4 grid grid-cols-8 content-start gap-1 lg:grid-cols-12"
       >
         <img
@@ -190,7 +194,7 @@ function accept() {
         />
       </div>
 
-      <div class="mt-2 flex items-baseline justify-between gap-4">
+      <div v-if="timed" class="mt-2 flex items-baseline justify-between gap-4">
         <span class="text-small  text-muted-foreground">
           {{ $t('quotes.perHour', { amount: formatEuros(price(quote.hourlyRate ?? 0)) }) }}
         </span>
@@ -199,85 +203,87 @@ function accept() {
         </span>
       </div>
 
-      <!-- Auf dem Desktop trägt das Rail die Aufstellung; die Chips hier
-           sagten dann dasselbe ein zweites Mal. -->
-      <div v-if="included.length" class="mt-8 flex flex-wrap gap-2 lg:hidden">
-        <span
-          v-for="item in included"
-          :key="item.id"
-          class="inline-flex items-center gap-2 rounded-[var(--r-pill)] bg-muted px-3 py-2 text-small  font-semibold"
-        >
-          <svg class="size-3 text-[var(--accent)]" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" /></svg>
-          {{ item.outcome ?? item.title }}
-        </span>
+      <div v-if="covered.length" data-testid="covered" :class="timed && 'mt-8'">
+        <h2 class="text-body font-semibold">{{ $t('quotes.covered') }}</h2>
+        <div class="mt-2 grid">
+          <div v-for="item in covered" :key="item.id" class="flex min-h-11 min-w-0 items-center gap-4 border-b border-border py-2">
+            <span class="min-w-0 flex-1 break-words hyphens-auto">
+              <span class="block text-body">{{ item.title }}</span>
+              <span v-if="item.outcome" class="block text-small text-muted-foreground">{{ item.outcome }}</span>
+            </span>
+            <span class="text-small font-semibold whitespace-nowrap tabular-nums">
+              <template v-if="item.isIncluded">{{ $t('quotes.includedPrice') }}</template>
+              <ValueFlash v-else :value="price(item.netTotal)">{{ formatEuros(price(item.netTotal)) }}</ValueFlash>
+            </span>
+          </div>
+        </div>
       </div>
 
-      <div v-if="blocks.length" class="mt-8 grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <button
-          v-for="item in blocks"
-          :key="item.id"
-          class="overflow-hidden rounded-[14px] bg-background text-left transition-[filter,outline-color] duration-[250ms] ease-out"
-          :class="
-            chosen.has(item.id)
-              ? 'outline outline-[1.5px] outline-accent'
-              : 'outline outline-1 outline-border [filter:grayscale(1)_contrast(.92)]'
-          "
-          type="button"
-          :aria-pressed="chosen.has(item.id)"
-          :disabled="accepted"
-          @click="toggle(item)"
-        >
-          <span class="relative block">
+      <div v-if="blocks.length" :class="timed || covered.length ? 'mt-8' : ''">
+        <h2 class="text-body font-semibold">{{ $t('quotes.addOns') }}</h2>
+        <div class="mt-2 grid" :class="[withImages && 'gap-2 sm:grid-cols-2', accepted && 'pointer-events-none opacity-45']">
+          <label
+            v-for="item in blocks"
+            :key="item.id"
+            class="flex min-w-0 cursor-pointer"
+            :class="
+              withImages
+                ? [
+                    'flex-col overflow-hidden rounded-[14px] bg-background',
+                    chosen.has(item.id) ? 'outline outline-[1.5px] outline-action' : 'outline outline-1 outline-border',
+                  ]
+                : 'min-h-11 items-center gap-4 border-b border-border py-2'
+            "
+          >
             <img
               v-if="item.hasImage"
               class="block h-[104px] w-full object-cover"
+              :class="chosen.has(item.id) ? '' : 'grayscale'"
               :src="imageUrl(item.id)"
               alt=""
               loading="lazy"
             />
-            <span v-else class="block h-[104px] w-full bg-muted"></span>
-
-            <!-- Der Zustand steckt im Bild; das Häkchen sagt ihn noch einmal
-                 für alle, die Farbe nicht unterscheiden. -->
-            <span
-              class="absolute top-2 right-2 flex size-6 items-center justify-center rounded-full"
-              :class="chosen.has(item.id) ? 'bg-[var(--accent)] text-white' : 'bg-white/80 text-transparent'"
-            >
-              <svg class="size-[13px]" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" /></svg>
+            <span class="flex min-w-0 flex-1 gap-4" :class="withImages ? 'items-start p-4' : 'items-center'">
+              <Checkbox
+                class="size-6 border-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action data-[state=checked]:border-action data-[state=checked]:bg-action"
+                :model-value="chosen.has(item.id)"
+                :disabled="accepted"
+                @update:model-value="toggle(item)"
+              />
+              <span class="flex min-w-0 flex-1 self-stretch" :class="withImages ? 'flex-col' : 'items-center gap-4'">
+                <span class="min-w-0 flex-1 break-words hyphens-auto">
+                  <span class="block text-body" :class="withImages && 'font-semibold'">{{ item.title }}</span>
+                  <span v-if="item.outcome" class="block text-small text-muted-foreground">{{ item.outcome }}</span>
+                </span>
+                <span class="text-small font-semibold whitespace-nowrap tabular-nums" :class="withImages && 'pt-2'">
+                  + <ValueFlash :value="price(item.netTotal)">{{ formatEuros(price(item.netTotal)) }}</ValueFlash>
+                </span>
+              </span>
             </span>
-          </span>
-
-          <span class="block px-4 pt-3 pb-4">
-            <span class="block text-body  font-semibold ">{{ item.title }}</span>
-            <span v-if="item.outcome" class="mt-1 block text-small  text-muted-foreground">{{ item.outcome }}</span>
-            <span
-              class="mt-2 block text-small  font-semibold tabular-nums"
-              :class="chosen.has(item.id) ? 'text-[var(--accent)]' : 'text-muted-foreground'"
-            >+ <ValueFlash :value="price(item.netTotal)">{{ formatEuros(price(item.netTotal)) }}</ValueFlash></span>
-          </span>
-        </button>
+          </label>
+        </div>
       </div>
     </div>
 
-    <!-- Desktop: klebendes Rail. Handy: klebende Leiste am Fuß. -->
+    <!-- Desktop: klebendes Rail. Handy: im Fluss, Betrag und Zusage kleben darunter. -->
     <aside
-      class="w-[340px] flex-none lg:sticky lg:top-8 lg:rounded-[24px] lg:border lg:border-border lg:p-8 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[calc(56px+env(safe-area-inset-bottom))] min-[761px]:max-lg:bottom-0 max-lg:z-10 max-lg:w-full max-lg:border-t max-lg:border-border max-lg:bg-background max-lg:px-6 max-lg:py-4"
+      class="w-[340px] flex-none lg:sticky lg:top-8 lg:rounded-[24px] lg:border lg:border-border lg:p-8 max-lg:mt-8 max-lg:w-auto max-lg:self-stretch"
     >
       <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
-        <div class="text-heading   tabular-nums lg:text-display lg:">
+        <div class="text-display tabular-nums max-lg:hidden">
           <ValueFlash :value="total">{{ formatEuros(total) }}</ValueFlash>
         </div>
         <PortalChip v-if="expiring !== null" tone="warn">{{ $t('portal.validDays', expiring) }}</PortalChip>
       </div>
 
-      <div v-if="!accepted" class="mt-6 border-t border-border pt-4 max-lg:hidden">
+      <div v-if="breakdown.length" class="mt-6 border-t border-border pt-4">
         <div
           v-for="row in breakdown"
           :key="row.lead ? 'lead' : row.label"
           class="flex justify-between gap-4 py-1 text-small"
           :class="row.lead ? 'font-semibold' : 'text-muted-foreground'"
         >
-          <span class="min-w-0 truncate">{{ row.label }}</span>
+          <span class="min-w-0 break-words hyphens-auto">{{ row.label }}</span>
           <span class="whitespace-nowrap tabular-nums">
             <ValueFlash v-if="row.amount !== null" :value="row.amount">{{ formatEuros(row.amount) }}</ValueFlash>
             <template v-else>{{ $t('quotes.includedPrice') }}</template>
@@ -288,9 +294,9 @@ function accept() {
       <!-- Die erste Stufe trägt Farbe: sie ist die einzige, die mit der
            Zusage fällig wird. -->
       <div v-if="stages.length" class="mt-4 flex gap-4 lg:mt-6 lg:border-t lg:border-border lg:pt-4">
-        <div v-for="(stage, index) in stages" :key="stage.label" class="min-w-0 flex-1">
+        <div v-for="(stage, index) in stages" :key="index" class="min-w-0 flex-1">
           <div
-            class="truncate text-small  font-semibold  uppercase"
+            class="break-words hyphens-auto text-small  font-semibold  uppercase"
             :class="index === 0 ? 'text-[var(--accent)]' : 'text-muted-foreground'"
           >{{ stage.label }}</div>
           <div
@@ -304,8 +310,8 @@ function accept() {
         v-if="accepted"
         class="mt-4 flex w-full items-center gap-2 rounded-[14px] bg-ok-bg px-4 py-4 text-body  font-semibold text-ok"
       >
-        <svg class="size-4" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" /></svg>
-        {{ $t('portal.quoteAccepted', { date: acceptedAt }) }}
+        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5" /></svg>
+        {{ $t('portal.quoteAccepted', { date: acceptedAt ? shortDate(acceptedAt) : '' }) }}
       </div>
       <template v-else>
         <p v-if="expired" class="mt-4 text-small text-destructive">{{ $t('portal.quoteExpired') }}</p>
@@ -326,21 +332,38 @@ function accept() {
           </div>
 
           <Button
-            class="mt-4 w-full rounded-[var(--r-pill)] py-4 text-body font-semibold"
+            class="mt-4 w-full rounded-[var(--r-pill)] py-4 text-body font-semibold max-lg:hidden"
             variant="portal"
             type="button"
             :state="form.processing ? 'loading' : 'idle'"
-            :disabled="form.processing || ((agbUrl !== null || widerrufUrl !== null) && !form.terms)"
+            :disabled="acceptBlocked"
             @click="accept"
           >
             {{ $t('portal.quoteAccept') }}
           </Button>
         </template>
 
-        <p v-if="quote.validUntil" class="mt-4 text-small text-muted-foreground max-lg:hidden">
+        <p v-if="quote.validUntil" class="mt-4 text-small text-muted-foreground">
           {{ $t('quotes.validUntil') }} {{ dayDate(quote.validUntil) }}
         </p>
       </template>
     </aside>
+
+    <div class="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-10 -mx-6 mt-8 self-stretch border-t border-border bg-background px-6 py-4 lg:hidden min-[761px]:bottom-0 flex items-center gap-4">
+      <div class="text-heading tabular-nums">
+        <ValueFlash :value="total">{{ formatEuros(total) }}</ValueFlash>
+      </div>
+      <Button
+        v-if="!accepted && canAccept"
+        class="flex-1 rounded-[var(--r-pill)] py-4 text-body font-semibold"
+        variant="portal"
+        type="button"
+        :state="form.processing ? 'loading' : 'idle'"
+        :disabled="acceptBlocked"
+        @click="accept"
+      >
+        {{ $t('portal.quoteAccept') }}
+      </Button>
+    </div>
   </div>
 </template>
