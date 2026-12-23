@@ -57,3 +57,13 @@ export const Vertrag: Story = {
 export const Portalzugang: Story = {
   args: { subject: 'Portal-Zugang', message: greeting('hier euer Zugang zum Kundenbereich.'), mailHtml: portalzugang },
 }
+
+export const MitVorlagen: Story = {
+  args: {
+    templates: [
+      { id: 't1', name: 'Hochzeit', subject: 'Angebot', body: 'Hallo Lena,' },
+      { id: 't2', name: 'Porträt', subject: null, body: 'Hallo Lena,' },
+    ],
+    saveAs: { occasion: 'quote' },
+  },
+}
