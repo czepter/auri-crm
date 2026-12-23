@@ -895,9 +895,6 @@ Route::middleware('audience:staff')->group(function () {
             ->name('form-instances.store');
         Route::patch('/frageboegen/{formInstance}', [FormInstanceController::class, 'update'])
             ->name('form-instances.update');
-        // E-03: recording the answer to one question — kept off /frageboegen
-        // itself, since answering a field never touches the field set update()
-        // wholesale-replaces above.
         // P-03 (#222). Sharing is what makes a questionnaire fillable in the
         // portal; without it the client's screen 404s, same as an internal
         // checklist on the same table should.
@@ -905,9 +902,11 @@ Route::middleware('audience:staff')->group(function () {
             ->name('form-instances.share');
         Route::post('/frageboegen/{formInstance}/abschliessen', [FormInstanceController::class, 'close'])
             ->name('form-instances.close');
+        // E-03: recording answers — kept apart from update(), which
+        // wholesale-replaces the field set.
+        Route::patch('/frageboegen/{formInstance}/antworten', [FormInstanceController::class, 'answer'])
+            ->name('form-instances.answer');
 
-        Route::patch('/frageboegen-felder/{formInstanceField}/antwort', [FormInstanceController::class, 'answer'])
-            ->name('form-instance-fields.answer');
         Route::post('/frageboegen-felder/{formInstanceField}/datei', [FormInstanceController::class, 'upload'])
             ->name('form-instance-fields.upload');
         Route::get('/fragebogen-dateien/{file}', [FormInstanceController::class, 'download'])
