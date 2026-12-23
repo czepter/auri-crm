@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, reactive } from 'vue'
+import { createApp, h, nextTick, reactive, type App } from 'vue'
 import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
 import { header } from '../__stories__/fixtures'
@@ -13,7 +13,8 @@ type Options = {
   onNetworkError: () => boolean
 }
 
-const sent: { url: string; data: unknown; options: Options }[] = []
+const sent: { url: string; data: unknown; options: Options; form: { processing: boolean } }[] = []
+const apps: App[] = []
 
 vi.mock('@inertiajs/vue3', async () => ({
   ...(await import('../../../../../.storybook/inertia')),
@@ -36,7 +37,7 @@ vi.mock('@inertiajs/vue3', async () => ({
       },
       patch: (url: string, options: Options) => {
         form.processing = true
-        sent.push({ url, data: transform(form), options })
+        sent.push({ url, data: transform(form), options, form })
       },
     })
 
@@ -47,6 +48,7 @@ vi.mock('@inertiajs/vue3', async () => ({
 Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve() } })
 
 afterEach(() => {
+  apps.splice(0).forEach((app) => app.unmount())
   document.body.innerHTML = ''
   sent.length = 0
 })
@@ -89,25 +91,25 @@ async function click(text: string) {
   await settle()
 }
 
-async function mount(formTemplates: { value: string; label: string }[] = []) {
+async function mount(formTemplates: { value: string; label: string }[] = [], ids = ['fi-1']) {
   setPage({})
   const root = document.createElement('div')
   document.body.append(root)
-  const instance = {
-    id: 'fi-1',
+  const instances = ids.map((id) => ({
+    id,
     name: 'Ablauf',
     sourceTemplateName: null,
     updatedAt: '2026-08-20T17:40:00+02:00',
     sharedAt: null,
     closedAt: null,
     shareUrl: null,
-    fields: [field('a', 'Strand'), field('b', null)],
-  }
+    fields: [field(`${id === 'fi-1' ? '' : id}a`, 'Strand'), field(`${id === 'fi-1' ? '' : id}b`, null)],
+  }))
   const app = createApp({
     render: () =>
       h(Forms, {
         header: { ...header, canManageForms: true },
-        formInstances: [instance],
+        formInstances: instances,
         formTemplates,
         fieldTypes: [],
       }),
@@ -116,6 +118,7 @@ async function mount(formTemplates: { value: string; label: string }[] = []) {
   app
     .use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
     .mount(root)
+  apps.push(app)
   await settle()
 }
 
@@ -173,4 +176,75 @@ it('puts the tab actions below the tabs', async () => {
   for (const text of [de.formInstances.send, de.formInstances.startBlank]) {
     expect(tabs.compareDocumentPosition(button(text)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   }
+})
+
+const card = (index: number) => document.querySelectorAll<HTMLElement>('section.surface-card')[index]
+const inCard = (text: string, index = 1) =>
+  [...card(index).querySelectorAll('button')].find((el) => el.textContent?.trim() === text)!
+
+async function press(text: string, index = 1) {
+  const el = inCard(text, index)
+  el.focus()
+  el.click()
+  await settle()
+}
+
+async function changeAndSave() {
+  await mount([], ['fi-1', 'fi-2'])
+  await press(de.formInstances.edit)
+  await type(0, 'Stadt')
+  await press(de.common.save)
+}
+
+async function finish(callback: 'onSuccess' | 'onHttpException') {
+  sent[0].options[callback]()
+  sent[0].form.processing = false
+  await settle()
+}
+
+it('focuses the first answer field on open', async () => {
+  await mount([], ['fi-1', 'fi-2'])
+  await press(de.formInstances.edit)
+
+  expect(document.activeElement).toBe(card(1).querySelector('textarea'))
+})
+
+it('returns focus to the opener on cancel', async () => {
+  await mount([], ['fi-1', 'fi-2'])
+  await press(de.formInstances.edit)
+  await press(de.common.cancel)
+
+  expect(document.activeElement).toBe(inCard(de.formInstances.edit))
+})
+
+it('returns focus to the opener after saving', async () => {
+  await changeAndSave()
+  await finish('onSuccess')
+
+  expect(document.activeElement).toBe(inCard(de.formInstances.edit))
+})
+
+it('puts focus back on save after a failed save', async () => {
+  await changeAndSave()
+  // happy-dom keeps focus on a disabled button; browsers drop it.
+  card(1).querySelector('textarea')!.focus()
+  card(1).querySelector('textarea')!.blur()
+  expect(document.activeElement).toBe(document.body)
+  await finish('onHttpException')
+
+  expect(document.activeElement).toBe(inCard(de.common.save))
+})
+
+it('leaves focus in another card when a save finishes', async () => {
+  await mount([], ['fi-1', 'fi-2'])
+  await press(de.formInstances.edit, 0)
+  await press(de.formInstances.edit)
+  await type(2, 'Stadt')
+  await press(de.common.save)
+  const other = card(0).querySelector('textarea')!
+  other.focus()
+  await finish('onSuccess')
+
+  expect(card(1).querySelector('textarea')).toBeNull()
+  expect(document.activeElement).toBe(other)
 })
