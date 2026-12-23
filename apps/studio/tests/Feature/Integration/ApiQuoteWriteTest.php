@@ -68,7 +68,72 @@ it('switches the slider on when a rate arrives without a mode', function () {
     $this->withHeader('Idempotency-Key', 'rate-cleared')
         ->patchJson("/api/quotes/{$id}", ['hourly_rate' => null, 'min_hours' => null, 'max_hours' => null, 'hours' => null])
         ->assertOk()
-        ->assertJsonPath('data.pricingMode', 'classic');
+        ->assertJsonPath('data.pricingMode', 'choice');
+});
+
+// AURIC-314: update derived the mode from hourly_rate, so a choice quote
+// without a rate fell back to classic on any edit that left the mode out.
+it('keeps the stored mode on an update without pricing_mode', function (string $mode, ?int $rate, array $change) {
+    $quote = Quote::factory()->create(['pricing_mode' => $mode, 'hourly_rate' => $rate, 'min_hours' => $rate ? 2 : null, 'max_hours' => $rate ? 8 : null]);
+    QuoteItem::factory()->for($quote)->create(['title' => 'Album', 'selectable' => true, 'selected' => true, 'unit_price' => 30_000]);
+
+    $this->withHeader('Idempotency-Key', "keep-{$mode}-".($rate ?? 'none').'-'.array_key_first($change))
+        ->patchJson("/api/quotes/{$quote->public_id}", $change)
+        ->assertOk()
+        ->assertJsonPath('data.pricingMode', $mode)
+        ->assertJsonPath('data.hourlyRate', $rate);
+
+    if (! isset($change['items'])) {
+        expect($quote->items()->first())->selectable->toBeTrue()->selected->toBeTrue();
+    }
+})->with([
+    'choice without rate, intro' => ['choice', null, ['intro' => 'Hallo']],
+    'choice without rate, items' => ['choice', null, ['items' => [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000]]]],
+    'choice with rate, intro' => ['choice', 15_000, ['intro' => 'Hallo']],
+    'choice with rate, items' => ['choice', 15_000, ['items' => [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000]]]],
+    'classic, intro' => ['classic', null, ['intro' => 'Hallo']],
+    'classic, items' => ['classic', null, ['items' => [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000]]]],
+]);
+
+it('switches the mode when the update names it', function () {
+    $quote = Quote::factory()->create(['pricing_mode' => 'classic']);
+
+    $this->withHeader('Idempotency-Key', 'to-choice')
+        ->patchJson("/api/quotes/{$quote->public_id}", ['pricing_mode' => 'choice', 'hourly_rate' => 15_000, 'min_hours' => 2, 'max_hours' => 8])
+        ->assertOk()
+        ->assertJsonPath('data.pricingMode', 'choice')
+        ->assertJsonPath('data.hourlyRate', 15_000);
+
+    $this->withHeader('Idempotency-Key', 'to-classic')
+        ->patchJson("/api/quotes/{$quote->public_id}", ['pricing_mode' => 'classic'])
+        ->assertOk()
+        ->assertJsonPath('data.pricingMode', 'classic')
+        ->assertJsonPath('data.hourlyRate', null);
+});
+
+it('refuses a rate on a classic quote unless the mode switches with it', function () {
+    $quote = Quote::factory()->create(['pricing_mode' => 'classic']);
+
+    $this->withHeader('Idempotency-Key', 'classic-rate')
+        ->patchJson("/api/quotes/{$quote->public_id}", ['hourly_rate' => 15_000])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('hourly_rate');
+
+    expect($quote->fresh())->pricing_mode->value->toBe('classic')->hourly_rate->toBeNull();
+});
+
+it('keeps line VAT rates and stage notes and due dates the update leaves out', function () {
+    $quote = Quote::factory()->create();
+    QuoteItem::factory()->for($quote)->create(['vat_rate' => 700]);
+    $quote->paymentStages()->create(['percent' => 30, 'label' => 'Anzahlung', 'minimum' => 0, 'sort_order' => 0, 'note' => 'bei Buchung', 'due_on' => '2027-03-01']);
+
+    $this->withHeader('Idempotency-Key', 'keep-vat-stage')
+        ->patchJson("/api/quotes/{$quote->public_id}", ['intro' => 'Hallo'])
+        ->assertOk()
+        ->assertJsonPath('data.paymentStages.0.note', 'bei Buchung')
+        ->assertJsonPath('data.paymentStages.0.dueOn', '2027-03-01');
+
+    expect($quote->items()->first()->vat_rate)->toBe(700);
 });
 
 it('starts a quote from a listed package, keeping its lines under a new intro', function () {
