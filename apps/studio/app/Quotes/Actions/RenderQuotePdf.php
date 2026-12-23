@@ -13,6 +13,7 @@ use App\Quotes\Enums\DiscountType;
 use App\Quotes\Enums\QuoteLayout;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteItem;
 use App\Quotes\Support\DiscountCalculator;
 use App\Quotes\Support\Layouts\ClassicQuoteLayout;
 use App\Quotes\Support\Layouts\HeaderBandQuoteLayout;
@@ -24,6 +25,7 @@ use App\Quotes\Support\Layouts\StructuredQuoteLayout;
 use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
 use App\Support\GotenbergClient;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
 
 /**
@@ -243,9 +245,63 @@ class RenderQuotePdf
                 : '−'.$this->money((int) $quote->discount_value)),
         };
 
-        return $html.$discount.($accepted
-            ? $this->row('Gesamt', $this->money($quote->net))
-            : $this->row('Spanne', $this->money(QuoteRange::min($quote)).' – '.$this->money(QuoteRange::max($quote))));
+        return $html.$discount.($accepted ? $this->acceptedTotal($quote) : $this->range($quote));
+    }
+
+    /** The summary chain of the classic layouts, against what AcceptQuote stored. */
+    private function acceptedTotal(Quote $quote): string
+    {
+        if ($quote->vat_mode !== 'standard') {
+            return $this->row('Gesamt', $this->money($quote->net));
+        }
+
+        $rows = $this->row('Netto', $this->money($quote->net));
+
+        foreach ($quote->vatLines() as $line) {
+            $rows .= $this->row('USt. '.VatLines::percent($line['rate']).' %', $this->money($line['vat']));
+        }
+
+        return $rows.$this->row('Gesamt', $this->money($quote->gross()));
+    }
+
+    /** Both ends as AcceptQuote would store them: VatLines over the lines that end charges. */
+    private function range(Quote $quote): string
+    {
+        $selectable = QuoteRange::selectable($quote)->pluck('id');
+        $min = $this->payable($quote, $quote->min_hours ?? 0, collect());
+        $max = $this->payable($quote, $quote->max_hours ?? $quote->min_hours ?? 0, $selectable);
+        $rates = collect($max['lines'])->pluck('rate')->unique();
+
+        $label = match (true) {
+            $quote->vat_mode !== 'standard' => 'Spanne',
+            $rates->count() === 1 => 'Spanne inkl. '.VatLines::percent($rates->first()).' % USt.',
+            default => 'Spanne inkl. USt.',
+        };
+
+        return $this->row($label, $this->money($min['gross']).' – '.$this->money($max['gross']));
+    }
+
+    /**
+     * @param  Collection<int, int>  $selectedItemIds
+     * @return array{gross: int, lines: list<array{rate: int, net: int, vat: int}>}
+     */
+    private function payable(Quote $quote, int $hours, Collection $selectedItemIds): array
+    {
+        $net = QuoteRange::totalFor($quote, $hours, $selectedItemIds);
+
+        if ($quote->vat_mode !== 'standard') {
+            return ['gross' => $net, 'lines' => []];
+        }
+
+        $items = $quote->items->map(function (QuoteItem $item) use ($selectedItemIds) {
+            $item = clone $item;
+            $item->selected = $selectedItemIds->contains($item->id);
+
+            return $item;
+        });
+        $lines = VatLines::fromItems($items, (int) $quote->vat_rate, $net);
+
+        return ['gross' => $net + array_sum(array_column($lines, 'vat')), 'lines' => $lines];
     }
 
     /** Ohne Titel die alte Zeile; mit Titel dessen Name, darunter Beschreibung, Stunden und Bildschätzung. */

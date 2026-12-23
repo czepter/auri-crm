@@ -1,0 +1,51 @@
+{
+  "30/70 von 3.090 €": {
+    "total": 309000,
+    "stages": [
+      { "label": "Anzahlung", "percent": 30, "minimum": 0 },
+      { "label": "Rest", "percent": 70, "minimum": 0 }
+    ],
+    "amounts": [92700, 216300]
+  },
+  "50/50 von 89 €": {
+    "total": 8900,
+    "stages": [
+      { "label": "Anzahlung", "percent": 50, "minimum": 0 },
+      { "label": "Rest", "percent": 50, "minimum": 0 }
+    ],
+    "amounts": [4500, 4400]
+  },
+  "Halber Cent rundet vor dem Euro": {
+    "total": 10299,
+    "stages": [
+      { "label": "Anzahlung", "percent": 50, "minimum": 0 },
+      { "label": "Rest", "percent": 50, "minimum": 0 }
+    ],
+    "amounts": [5200, 5099]
+  },
+  "Mindestbetrag statt Anteil": {
+    "total": 400000,
+    "stages": [
+      { "label": "Reservierungsgebühr", "percent": 0, "minimum": 80000 },
+      { "label": "Restbetrag", "percent": 100, "minimum": 0 }
+    ],
+    "amounts": [80000, 320000]
+  },
+  "Mindestbetrag über der Summe": {
+    "total": 50000,
+    "stages": [
+      { "label": "Reservierungsgebühr", "percent": 0, "minimum": 80000 },
+      { "label": "Restbetrag", "percent": 100, "minimum": 0 }
+    ],
+    "amounts": [50000]
+  },
+  "Mindestbetrag hebt den Anteil": {
+    "total": 215000,
+    "stages": [
+      { "label": "Bei der Zusage", "percent": 25, "minimum": 80000 },
+      { "label": "Vier Wochen vorher", "percent": 50, "minimum": 0 },
+      { "label": "Nach der Lieferung", "percent": 25, "minimum": 0 }
+    ],
+    "amounts": [80000, 107500, 27500]
+  }
+}
