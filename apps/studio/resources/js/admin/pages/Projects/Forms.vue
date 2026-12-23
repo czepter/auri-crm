@@ -182,7 +182,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
 <template>
   <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="forms">
-      <template v-if="header.canManageForms" #actions>
+      <div v-if="header.canManageForms" class="mb-4 flex flex-wrap justify-end gap-2">
         <Button v-if="formTemplates.length === 1" variant="outline" type="button" @click="createFrom(formTemplates[0].value)">
           {{ $t('formInstances.send') }}
         </Button>
@@ -199,7 +199,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
         <Button variant="outline" type="button" @click="createFrom('')">
           {{ $t('formInstances.startBlank') }}
         </Button>
-      </template>
+      </div>
 
       <div class="flex flex-col gap-2">
         <Card

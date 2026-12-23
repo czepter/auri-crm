@@ -89,7 +89,7 @@ async function click(text: string) {
   await settle()
 }
 
-async function mount() {
+async function mount(formTemplates: { value: string; label: string }[] = []) {
   setPage({})
   const root = document.createElement('div')
   document.body.append(root)
@@ -108,7 +108,7 @@ async function mount() {
       h(Forms, {
         header: { ...header, canManageForms: true },
         formInstances: [instance],
-        formTemplates: [],
+        formTemplates,
         fieldTypes: [],
       }),
   })
@@ -164,4 +164,13 @@ it('returns to the old text on cancel', async () => {
 
   expect(textareas()[0].value).toBe('Strand')
   expect(sent).toHaveLength(0)
+})
+
+it('puts the tab actions below the tabs', async () => {
+  await mount([{ value: 't-1', label: 'Ablauf' }])
+
+  const tabs = document.querySelector(`nav a[href="${header.tabs[0].href}"]`)!
+  for (const text of [de.formInstances.send, de.formInstances.startBlank]) {
+    expect(tabs.compareDocumentPosition(button(text)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
 })
