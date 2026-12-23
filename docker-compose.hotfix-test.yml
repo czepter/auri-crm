@@ -1,0 +1,336 @@
+# Nur für den Test des Hotfix-Stands 6ec4b84. Wird nach dem Test gelöscht.
+# Keine Produktionsdaten oder -schlüssel. Mail geht fest an Mailpit.
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.0-rc.1
+    restart: unless-stopped
+    expose:
+      - "9000"
+    environment:
+      SERVICE_URL_RUSTFS_9000:
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSKEY}
+      RUSTFS_SECRET_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      RUSTFS_OBS_LOGGER_LEVEL: error
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - rustfsdata:/data
+    command: ["/data"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rustfs-init:
+    image: amazon/aws-cli:2.42.3
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://rustfs:9000
+    entrypoint: >
+      sh -c 'aws s3api head-bucket --bucket studio || aws s3api create-bucket --bucket studio'
+    depends_on:
+      rustfs:
+        condition: service_healthy
+
+  api:
+    image: auri-hotfix-test:${SOURCE_COMMIT:-local}
+    pull_policy: never
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      SERVICE_URL_API_8080:
+      APP_SURFACE: api
+      APP_URL: ${SERVICE_URL_API}
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ""
+      DB_DATABASE: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      AWS_BUCKET: studio
+      AWS_ENDPOINT: ${SERVICE_URL_RUSTFS}
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      ADMIN_URL: ${SERVICE_URL_ADMIN}
+      PORTAL_URL: ${SERVICE_URL_PORTAL}
+      API_URL: ${SERVICE_URL_API}
+      GALLERY_URL: https://gallery.invalid
+      MAIL_URL: smtp://mailpit:1025
+      MAIL_FROM_ADDRESS: hotfix-test@example.test
+      MAIL_FROM_NAME: Hotfix-Test
+      MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
+      MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
+      STRIPE_WEBHOOK_SECRET: ""
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/up"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rustfs-init:
+        condition: service_completed_successfully
+
+  portal:
+    image: auri-hotfix-test:${SOURCE_COMMIT:-local}
+    pull_policy: never
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      SERVICE_URL_PORTAL_8080:
+      APP_SURFACE: portal
+      APP_URL: ${SERVICE_URL_PORTAL}
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ""
+      DB_DATABASE: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      AWS_BUCKET: studio
+      AWS_ENDPOINT: ${SERVICE_URL_RUSTFS}
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      ADMIN_URL: ${SERVICE_URL_ADMIN}
+      PORTAL_URL: ${SERVICE_URL_PORTAL}
+      API_URL: ${SERVICE_URL_API}
+      GALLERY_URL: https://gallery.invalid
+      MAIL_URL: smtp://mailpit:1025
+      MAIL_FROM_ADDRESS: hotfix-test@example.test
+      MAIL_FROM_NAME: Hotfix-Test
+      MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
+      MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
+      CADDY_SERVER_EXTRA_DIRECTIVES: import /etc/frankenphp/mercure.caddy
+      MERCURE_SUBSCRIBER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCURESUB}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/up"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rustfs-init:
+        condition: service_completed_successfully
+
+  admin:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+      target: app
+      args:
+        APP_VERSION: hotfix-6ec4b84
+    image: auri-hotfix-test:${SOURCE_COMMIT:-local}
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      SERVICE_URL_ADMIN_8080:
+      APP_SURFACE: admin
+      APP_URL: ${SERVICE_URL_ADMIN}
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ""
+      DB_DATABASE: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      AWS_BUCKET: studio
+      AWS_ENDPOINT: ${SERVICE_URL_RUSTFS}
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      ADMIN_URL: ${SERVICE_URL_ADMIN}
+      PORTAL_URL: ${SERVICE_URL_PORTAL}
+      API_URL: ${SERVICE_URL_API}
+      GALLERY_URL: https://gallery.invalid
+      MAIL_URL: smtp://mailpit:1025
+      MAIL_FROM_ADDRESS: hotfix-test@example.test
+      MAIL_FROM_NAME: Hotfix-Test
+      MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
+      MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
+      CADDY_SERVER_EXTRA_DIRECTIVES: import /etc/frankenphp/mercure.caddy
+      MERCURE_SUBSCRIBER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCURESUB}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/up"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rustfs-init:
+        condition: service_completed_successfully
+
+  horizon:
+    image: auri-hotfix-test:${SOURCE_COMMIT:-local}
+    pull_policy: never
+    restart: unless-stopped
+    command: php artisan horizon
+    healthcheck:
+      disable: true
+    environment:
+      APP_SURFACE: admin
+      APP_URL: ${SERVICE_URL_PORTAL}
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ""
+      DB_DATABASE: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      AWS_BUCKET: studio
+      AWS_ENDPOINT: http://rustfs:9000
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      ADMIN_URL: ${SERVICE_URL_ADMIN}
+      PORTAL_URL: ${SERVICE_URL_PORTAL}
+      API_URL: ${SERVICE_URL_API}
+      GALLERY_URL: https://gallery.invalid
+      MAIL_URL: smtp://mailpit:1025
+      MAIL_FROM_ADDRESS: hotfix-test@example.test
+      MAIL_FROM_NAME: Hotfix-Test
+      MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
+      MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rustfs-init:
+        condition: service_completed_successfully
+
+  scheduler:
+    image: auri-hotfix-test:${SOURCE_COMMIT:-local}
+    pull_policy: never
+    restart: unless-stopped
+    command: php artisan schedule:work
+    healthcheck:
+      disable: true
+    environment:
+      APP_SURFACE: admin
+      APP_URL: ${SERVICE_URL_ADMIN}
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ""
+      DB_DATABASE: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      AWS_BUCKET: studio
+      AWS_ENDPOINT: http://rustfs:9000
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      ADMIN_URL: ${SERVICE_URL_ADMIN}
+      PORTAL_URL: ${SERVICE_URL_PORTAL}
+      API_URL: ${SERVICE_URL_API}
+      GALLERY_URL: https://gallery.invalid
+      MAIL_URL: smtp://mailpit:1025
+      MAIL_FROM_ADDRESS: hotfix-test@example.test
+      MAIL_FROM_NAME: Hotfix-Test
+      MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
+      MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      rustfs-init:
+        condition: service_completed_successfully
+
+  migrate:
+    image: auri-hotfix-test:${SOURCE_COMMIT:-local}
+    pull_policy: never
+    restart: "no"
+    command: php artisan migrate --force --isolated
+    environment:
+      APP_SURFACE: admin
+      APP_KEY: ${SERVICE_REALBASE64_APPKEY}
+      SENTRY_LARAVEL_DSN: ""
+      DB_DATABASE: studio
+      DB_USERNAME: ${SERVICE_USER_POSTGRES}
+      DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: studio
+      POSTGRES_USER: ${SERVICE_USER_POSTGRES}
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${SERVICE_PASSWORD_REDIS}
+    environment:
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a $${REDIS_PASSWORD} ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    restart: unless-stopped
+    mem_limit: 640m
+
+  mailpit:
+    image: axllent/mailpit
+    restart: unless-stopped
+    entrypoint: ["sh", "-c", 'MP_UI_AUTH="$$MAILPIT_USER:$$MAILPIT_PASSWORD" exec /mailpit']
+    expose:
+      - "8025"
+      - "1025"
+    environment:
+      SERVICE_URL_MAILPIT_8025:
+      MAILPIT_USER: ${SERVICE_USER_MAILPIT}
+      MAILPIT_PASSWORD: ${SERVICE_PASSWORD_MAILPIT}
+
+volumes:
+  pgdata:
+  redisdata:
+  rustfsdata:
