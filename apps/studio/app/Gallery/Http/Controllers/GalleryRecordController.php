@@ -183,7 +183,7 @@ class GalleryRecordController extends Controller
                 'id' => $gallery->public_id,
                 'title' => $gallery->title,
                 'slug' => $gallery->slug,
-                'url' => $gallery->publicUrl(),
+                'url' => $gallery->is_external ? $gallery->external_url : $gallery->publicUrl(),
                 'signinUrl' => $gallery->case?->portal_visible ? $gallery->signinUrl() : null,
                 'guestImages' => Asset::query()
                     ->where('gallery_id', $gallery->id)

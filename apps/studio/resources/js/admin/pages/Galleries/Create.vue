@@ -68,6 +68,7 @@ function submit() {
         <FormSection :title="$t('galleries.title')">
         <ChoiceGroup
           :model-value="mode"
+          class="w-fit"
           :options="MODES.map((option) => ({ value: option, label: $t(`galleries.mode_${option}`) }))"
           @update:model-value="switchMode"
         />

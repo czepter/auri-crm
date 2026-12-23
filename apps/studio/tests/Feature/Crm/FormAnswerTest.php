@@ -100,11 +100,11 @@ it('normalises a group photo plan the studio records itself', function () {
         ->create(['type' => FormFieldType::GroupPhotos, 'options' => ['suggestions' => [], 'minutesPerGroup' => 2]]);
 
     $this->actingAs(staffMember(), 'staff')
-        ->patch("/frageboegen-felder/{$field->public_id}/antwort", [
-            'value' => json_encode([
+        ->patch("/frageboegen/{$field->formInstance->public_id}/antworten", [
+            'answers' => [$field->public_id => json_encode([
                 'people' => ['Anna', 'Jonas'],
                 'groups' => [['name' => 'Trauzeugen', 'members' => ['Anna', 'Niemand']]],
-            ]),
+            ])],
         ])
         ->assertRedirect();
 

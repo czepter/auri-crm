@@ -7,6 +7,7 @@ import AdminLayout from "@/admin/layouts/AdminLayout.vue";
 import LeadQueue from "@/admin/components/crm/LeadQueue.vue";
 import Page from "@/ui/page/Page.vue";
 import PageHead from "@/ui/page/PageHead.vue";
+import Empty from "@/ui/page/Empty.vue";
 import ProjectSettings from "@/admin/components/crm/ProjectSettings.vue";
 import {
     Table,
@@ -243,6 +244,12 @@ const groupRows = computed(() => {
         .filter((group) => group.rows.length);
 });
 
+function resetFilters() {
+    query.value = "";
+    stage.value = null;
+    onlyStale.value = false;
+}
+
 /* crm.css .stufe s.s2 … s.s5 — the stage dot darkens toward the decision and
    goes warm at the one that still needs an answer. */
 const STAGE_DOT = [
@@ -273,6 +280,7 @@ const workflowAllowed = computed(() =>
             <div data-tokens class="min-w-0 flex-1">
                 <PageHead :title="$t('board.title')">
                     <ChoiceGroup
+                        v-if="total"
                         v-model="view"
                         class="ml-4"
                         :options="[
@@ -293,6 +301,7 @@ const workflowAllowed = computed(() =>
                     </Button>
 
                     <Button
+                        v-if="total"
                         :as="Link"
                         :class="[!stageSettings && 'ml-auto', 'max-[640px]:ml-auto']"
                         variant="default"
@@ -302,11 +311,16 @@ const workflowAllowed = computed(() =>
                     </Button>
                 </PageHead>
 
+                <Empty v-if="total === 0" :text="$t('board.empty')">
+                    <p class="m-0 w-full text-body text-ink-2">{{ $t("board.emptyHint") }}</p>
+                    <Button :as="Link" variant="default" href="/anfragen/neu">{{ $t("leads.createTitle") }}</Button>
+                </Empty>
+
                 <!-- Die Spalte traegt das Material, die Karte bleibt weiss
              darauf. Weiss auf Weiss liess keine Spalte als Behaelter lesen —
              sichtbar wurde sie erst an ihrer Trennlinie. -->
                 <div
-                    v-if="view === 'board'"
+                    v-else-if="view === 'board'"
                     class="flex snap-x snap-mandatory items-stretch gap-6 overflow-x-auto px-6 pt-4 pb-6 max-[640px]:scroll-px-4 max-[640px]:px-4 max-[640px]:pr-12"
                 >
                     <section
@@ -495,7 +509,11 @@ const workflowAllowed = computed(() =>
                     <Input :aria-label="$t('board.searchPlaceholder')" v-model="query" class="ml-auto h-8 w-60 max-[640px]:ml-0 max-[640px]:h-11 max-[640px]:w-full" type="search" :placeholder="$t('board.searchPlaceholder')" />
                 </div>
 
-                <div class="hidden px-3 pt-2 max-[640px]:block">
+                <Empty v-if="!groupRows.length" :text="$t('board.noMatches')">
+                    <Button variant="secondary" type="button" @click="resetFilters">{{ $t("projects.reset") }}</Button>
+                </Empty>
+
+                <div v-if="groupRows.length" class="hidden px-3 pt-2 max-[640px]:block">
                     <template v-for="group in groupRows" :key="group.key">
                         <QueueGroup :title="$t(`lead.group.${group.key}`)" :count="group.rows.length" />
                         <QueueItem
@@ -515,7 +533,7 @@ const workflowAllowed = computed(() =>
                     </template>
                 </div>
 
-                <Table class="max-[640px]:hidden">
+                <Table v-if="groupRows.length" class="max-[640px]:hidden">
                     <thead>
                         <tr>
                             <TableHead>{{ $t("board.colInquiry") }}</TableHead>
