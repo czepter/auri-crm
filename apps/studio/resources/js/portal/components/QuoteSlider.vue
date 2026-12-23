@@ -8,7 +8,7 @@
  * stehen immer im DOM und blenden zurück, statt entfernt zu werden. Das
  * Wachsen ist eine Blende und kein Umbau.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useForm, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { formatEuros, formatPercent } from '@/lib/money'
@@ -137,9 +137,18 @@ const taxRows = computed(() =>
     : []
 )
 
-const acceptBlocked = computed(
-  () => form.processing || !form.signature.trim() || ((agbUrl.value !== null || widerrufUrl.value !== null) && !form.terms)
-)
+const attempted = ref(false)
+const signatureRow = ref<HTMLElement>()
+const termsRow = ref<HTMLElement>()
+const signatureErrorId = useId()
+const termsErrorId = useId()
+const signatureMissing = computed(() => !form.signature.trim())
+const termsMissing = computed(() => (agbUrl.value !== null || widerrufUrl.value !== null) && !form.terms)
+const signatureError = computed(() => (attempted.value && signatureMissing.value ? t('portal.quoteSignatureMissing') : form.errors.signature))
+const termsError = computed(() => (attempted.value && termsMissing.value ? t('portal.quoteTermsMissing') : null))
+
+// Die Leiste weicht PortalTabbar aus, und die steht nur mit portalNav — der geteilte Link hat keine.
+const tabbar = computed(() => !!usePage().props.portalNav)
 
 function toggle(item: Item) {
   if (accepted.value) return
@@ -154,6 +163,20 @@ function tileImage(index: number) {
 }
 
 function accept() {
+  attempted.value = true
+  const open = signatureMissing.value
+    ? signatureRow.value?.querySelector('input')
+    : termsMissing.value
+      ? termsRow.value?.querySelector<HTMLElement>('[role="checkbox"]')
+      : null
+  if (open) {
+    // Mittig, sonst liegt das Feld unter der klebenden Leiste.
+    open.scrollIntoView({ block: 'center' })
+    open.focus({ preventScroll: true })
+
+    return
+  }
+
   form
     .transform((data) => ({ ...data, hours: timed.value ? hours.value : null, items: [...chosen.value] }))
     .post(props.acceptUrl ?? `/projekte/${props.project.id}/angebot/annehmen`, { preserveScroll: true })
@@ -233,19 +256,20 @@ function accept() {
 
       <div v-if="blocks.length" :class="timed || covered.length ? 'mt-8' : ''">
         <h2 class="text-body font-semibold">{{ $t('quotes.addOns') }}</h2>
-        <div class="mt-2 grid" :class="[withImages && 'gap-2 sm:grid-cols-2', accepted && 'pointer-events-none opacity-45']">
+        <div class="mt-2 grid" :class="[withImages && 'gap-2 sm:grid-cols-2', accepted && 'pointer-events-none']">
           <label
             v-for="item in blocks"
             :key="item.id"
             class="flex min-w-0 cursor-pointer"
-            :class="
+            :class="[
+              accepted && !chosen.has(item.id) && 'opacity-45',
               withImages
                 ? [
                     'flex-col overflow-hidden rounded-[14px] bg-background',
                     chosen.has(item.id) ? 'outline outline-[1.5px] outline-action' : 'outline outline-1 outline-border',
                   ]
-                : 'min-h-11 items-center gap-4 border-b border-border py-2'
-            "
+                : 'min-h-11 items-center gap-4 border-b border-border py-2',
+            ]"
           >
             <img
               v-if="item.hasImage"
@@ -257,7 +281,7 @@ function accept() {
             />
             <span class="flex min-w-0 flex-1 gap-4" :class="withImages ? 'items-start p-4' : 'items-center'">
               <Checkbox
-                class="size-6 border-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action data-[state=checked]:border-action data-[state=checked]:bg-action"
+                class="size-6 border-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action data-[state=checked]:border-action data-[state=checked]:bg-action disabled:opacity-100"
                 :model-value="chosen.has(item.id)"
                 :disabled="accepted"
                 @update:model-value="toggle(item)"
@@ -341,24 +365,41 @@ function accept() {
 
         <p v-if="!canAccept && !expired" class="mt-4 text-body text-muted-foreground">{{ $t('portal.quoteAwaiting') }}</p>
         <template v-else-if="canAccept">
-          <div class="mt-4 grid gap-2">
+          <div ref="signatureRow" class="mt-4 grid gap-2">
             <PortalField :label="$t('portal.signature')">
-              <Input v-model="form.signature" type="text" required maxlength="255" autocomplete="name" :placeholder="$t('portal.signaturePlaceholder')" />
+              <Input
+                v-model="form.signature"
+                type="text"
+                required
+                maxlength="255"
+                autocomplete="name"
+                :placeholder="$t('portal.signaturePlaceholder')"
+                :aria-invalid="signatureError ? true : undefined"
+                :aria-describedby="signatureError ? signatureErrorId : undefined"
+              />
             </PortalField>
-            <p v-if="form.errors.signature" class="text-small text-destructive">{{ form.errors.signature }}</p>
+            <p v-if="signatureError" :id="signatureErrorId" class="text-small text-destructive">{{ signatureError }}</p>
           </div>
 
-          <div
-            v-if="agbUrl || widerrufUrl"
-            class="mt-4 flex items-start gap-2 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-6 [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
-          >
-            <Checkbox id="slider-terms" v-model="form.terms" required />
-            <Label variant="inline" for="slider-terms">
-              <a v-if="agbUrl" :href="agbUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerAgb') }}</a>
-              <template v-if="agbUrl && widerrufUrl">{{ ` ${$t('portal.quoteTermsAnd')} ` }}</template>
-              <a v-if="widerrufUrl" :href="widerrufUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerWiderruf') }}</a>
-              {{ $t('portal.quoteTerms') }}
-            </Label>
+          <div v-if="agbUrl || widerrufUrl" ref="termsRow" class="mt-4 grid gap-2">
+            <div
+              class="flex items-start gap-2 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-6 [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
+            >
+              <Checkbox
+                id="slider-terms"
+                v-model="form.terms"
+                required
+                :aria-invalid="termsError ? true : undefined"
+                :aria-describedby="termsError ? termsErrorId : undefined"
+              />
+              <Label variant="inline" for="slider-terms">
+                <a v-if="agbUrl" :href="agbUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerAgb') }}</a>
+                <template v-if="agbUrl && widerrufUrl">{{ ` ${$t('portal.quoteTermsAnd')} ` }}</template>
+                <a v-if="widerrufUrl" :href="widerrufUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerWiderruf') }}</a>
+                {{ $t('portal.quoteTerms') }}
+              </Label>
+            </div>
+            <p v-if="termsError" :id="termsErrorId" class="text-small text-destructive">{{ termsError }}</p>
           </div>
 
           <Button
@@ -366,7 +407,7 @@ function accept() {
             variant="portal"
             type="button"
             :state="form.processing ? 'loading' : 'idle'"
-            :disabled="acceptBlocked"
+            :disabled="form.processing"
             @click="accept"
           >
             {{ $t('portal.quoteAccept') }}
@@ -379,7 +420,11 @@ function accept() {
       </template>
     </aside>
 
-    <div class="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-10 -mx-6 mt-8 self-stretch border-t border-border bg-background px-6 py-4 lg:hidden min-[761px]:bottom-0 flex items-center gap-4">
+    <div
+      data-testid="accept-bar"
+      class="sticky z-10 -mx-6 mt-8 flex items-center gap-4 self-stretch border-t border-border bg-background px-6 pt-4 lg:hidden"
+      :class="tabbar ? 'bottom-[calc(56px+env(safe-area-inset-bottom))] pb-4 min-[761px]:bottom-0' : 'bottom-0 pb-[calc(16px+env(safe-area-inset-bottom))]'"
+    >
       <div>
         <div class="text-heading tabular-nums">
           <ValueFlash :value="gross">{{ formatEuros(gross) }}</ValueFlash>
@@ -388,14 +433,14 @@ function accept() {
       </div>
       <Button
         v-if="!accepted && canAccept"
-        class="flex-1 rounded-[var(--r-pill)] py-4 text-body font-semibold"
+        class="flex-1 justify-center rounded-[var(--r-pill)] py-4 text-body font-semibold whitespace-nowrap"
         variant="portal"
         type="button"
         :state="form.processing ? 'loading' : 'idle'"
-        :disabled="acceptBlocked"
+        :disabled="form.processing"
         @click="accept"
       >
-        {{ $t('portal.quoteAccept') }}
+        {{ $t('portal.quoteAcceptShort') }}
       </Button>
     </div>
   </div>

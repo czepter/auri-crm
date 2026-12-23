@@ -6,10 +6,22 @@ import { setPage, usePage } from '../../../../.storybook/inertia'
 import de from '../../locales/de.json'
 import QuoteSlider from './QuoteSlider.vue'
 
-vi.mock('@inertiajs/vue3', () => import('../../../../.storybook/inertia'))
+const post = vi.hoisted(() => vi.fn())
 
-function mount(hasImage = false, overrides: Record<string, unknown> = {}, acceptedAt: string | null = null) {
-  setPage({})
+vi.mock('@inertiajs/vue3', async () => {
+  const stub = await import('../../../../.storybook/inertia')
+
+  return { ...stub, useForm: (data: Record<string, unknown>) => Object.assign(stub.useForm(data), { post }) }
+})
+
+function mount(
+  hasImage = false,
+  overrides: Record<string, unknown> = {},
+  acceptedAt: string | null = null,
+  canAccept = false,
+  page: Record<string, unknown> = {}
+) {
+  setPage(page)
   const quote = {
     status: 'sent',
     pricingMode: 'choice',
@@ -27,7 +39,7 @@ function mount(hasImage = false, overrides: Record<string, unknown> = {}, accept
   const root = document.createElement('div')
   document.body.append(root)
   const app = createApp({
-    render: () => h(QuoteSlider, { project: { id: 'p1', name: 'P' }, quote, canAccept: false, expired: false, acceptedAt }),
+    render: () => h(QuoteSlider, { project: { id: 'p1', name: 'P' }, quote, canAccept, expired: false, acceptedAt }),
   })
   app.config.globalProperties.$page = usePage() as never
   app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
@@ -167,5 +179,69 @@ describe('QuoteSlider with VAT', () => {
     expect(rail(root)).toContain('840,00')
     expect(rail(root)).not.toContain('USt.')
     expect(rail(root)).toMatch(/Anzahlung\s*420,00/)
+  })
+})
+
+describe('QuoteSlider accept', () => {
+  const open = (page: Record<string, unknown> = { portalQuoteLegal: { agb: '/agb' } }) => mount(false, {}, null, true, page)
+  const signature = (root: Element) => root.querySelector<HTMLInputElement>('aside input[autocomplete="name"]')!
+  const terms = (root: Element) => root.querySelector<HTMLElement>('#slider-terms')!
+  const button = (root: Element, area: string) => [...root.querySelectorAll<HTMLButtonElement>(`${area} button`)].find((node) => node.textContent!.includes('nnehmen'))!
+  const described = (root: Element, control: Element) => root.querySelector(`[id="${control.getAttribute('aria-describedby')}"]`)?.textContent
+
+  it.each(['aside', '[data-testid="accept-bar"]'])('sends nothing and walks to the first open field from %s', async (area) => {
+    post.mockClear()
+    const root = open()
+
+    expect(button(root, area).disabled).toBe(false)
+    button(root, area).click()
+    await nextTick()
+
+    expect(post).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(signature(root))
+    expect(signature(root).getAttribute('aria-invalid')).toBe('true')
+    expect(described(root, signature(root))).toBe('Bitte gib deinen Vor- und Nachnamen ein.')
+    expect(terms(root).getAttribute('aria-invalid')).toBe('true')
+    expect(described(root, terms(root))).toBe('Bitte bestätige die Bedingungen.')
+
+    signature(root).value = 'Anna Meier'
+    signature(root).dispatchEvent(new Event('input'))
+    await nextTick()
+
+    expect(signature(root).hasAttribute('aria-invalid')).toBe(false)
+    expect(root.textContent).not.toContain('Bitte gib deinen')
+
+    button(root, area).click()
+    await nextTick()
+
+    expect(post).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(terms(root))
+
+    terms(root).click()
+    await nextTick()
+
+    expect(root.textContent).not.toContain('Bitte bestätige')
+
+    button(root, area).click()
+
+    expect(post).toHaveBeenCalledOnce()
+    root.remove()
+  })
+
+  it('keeps the bar above the tabbar only where there is one', () => {
+    const bar = (root: Element) => root.querySelector('[data-testid="accept-bar"]')!.className
+
+    expect(bar(open({}))).toContain('bottom-0')
+    expect(bar(open({}))).not.toContain('56px')
+    expect(bar(open({ portalNav: { messaging: false } }))).toContain('bottom-[calc(56px+env(safe-area-inset-bottom))]')
+  })
+
+  it('fades only the blocks that were not booked', () => {
+    const block = (id: string, selected: boolean) => ({ id, title: id, netTotal: 100, selectable: true, selected, isIncluded: false, hasImage: false })
+    const root = mount(false, { status: 'accepted', items: [block('Booked', true), block('Skipped', false)] }, '2026-12-23')
+    const [booked, skipped] = [...root.querySelectorAll('label')]
+
+    expect(booked.closest('.opacity-45')).toBeNull()
+    expect(skipped.classList.contains('opacity-45')).toBe(true)
   })
 })
