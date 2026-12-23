@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import Show from './Show.vue'
-import { catalogItems, catalogPackages, contacts, leadQuote, quote } from '../__stories__/fixtures'
+import { catalogItems, catalogPackages, contacts, leadQuote, quote, quoteItem, quoteOf } from '../__stories__/fixtures'
 
 const meta = {
   title: 'Bildschirme/Angebote/Detail',
@@ -30,6 +30,22 @@ const meta = {
   },
 } satisfies Meta<typeof Show>
 
+const choiceQuote = (status: string, statusLabel: string, picked: boolean) => quoteOf({
+  id: 'q-brandt',
+  number: '2026-0042',
+  status,
+  statusLabel,
+  pricingMode: 'choice',
+  sentAt: '2026-11-16T10:00:00+01:00',
+  net: picked ? 84000 : 95000,
+  items: [
+    quoteItem({ id: 'qi-c1', title: 'Standesamt', description: 'zwei Stunden', lineTotal: 60000 }),
+    quoteItem({ id: 'qi-c2', title: 'Getting Ready', lineTotal: 35000, selectable: true, selected: !picked }),
+    quoteItem({ id: 'qi-c3', title: 'Hochzeitsfilm', lineTotal: 190000, selectable: true, selected: false }),
+    quoteItem({ id: 'qi-c4', title: 'Fotobox', lineTotal: 24000, selectable: true, selected: picked }),
+  ],
+})
+
 export default meta
 type Story = StoryObj<typeof meta>
 
@@ -54,4 +70,14 @@ export const Angenommen: Story = {
 /** Entwurf: gleicher Kopf wie auf der Anlegeseite. */
 export const Entwurf: Story = {
   args: { quotes: [{ ...leadQuote, status: 'draft', statusLabel: 'Entwurf' }] },
+}
+
+/** Auswahl, versendet: wählbare und vorausgewählte Positionen. */
+export const AuswahlVersendet: Story = {
+  args: { quotes: [choiceQuote('sent', 'Versendet', false)] },
+}
+
+/** Auswahl, angenommen mit anderer Auswahl als vorausgewählt. */
+export const AuswahlAngenommen: Story = {
+  args: { ...Angenommen.args, projectIsBooked: true, quotes: [choiceQuote('accepted', 'Angenommen', true)] },
 }
