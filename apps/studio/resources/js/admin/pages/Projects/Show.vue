@@ -440,7 +440,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 </div>
             </Panel>
 
-            <div class="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] items-start gap-4 max-[900px]:grid-cols-1">
+            <div class="mt-4 grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
                 <div class="flex flex-col gap-4 empty:hidden">
                     <Panel v-if="!bare" id="aufgaben" :title="$t('project.tasks')">
                         <template #action>

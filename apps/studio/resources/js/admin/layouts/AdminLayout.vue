@@ -116,9 +116,9 @@ const collectorsOpen = ref<Record<string, boolean>>(
          outrank. -->
         <div data-tokens class="flex-none">
             <nav
-                class="flex w-[214px] flex-col px-3 py-4 max-[1080px]:w-14 max-[1080px]:px-2 sticky top-0 h-screen overflow-y-auto max-[640px]:hidden"
+                class="flex w-64 flex-col px-3 py-4 max-[1132px]:w-14 max-[1132px]:px-2 sticky top-0 h-screen overflow-y-auto max-[640px]:hidden"
             >
-                <div class="mb-px flex items-start gap-1 pb-6 max-[1080px]:hidden">
+                <div class="mb-px flex items-start gap-1 pb-6 max-[1132px]:hidden">
                     <Link
                         class="flex min-w-0 flex-1 items-center rounded-lg px-2 text-body  font-semibold  text-foreground no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk"
                         href="/"
@@ -139,7 +139,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                 <!-- Above the navigation, not in it: it does not change page, it
              opens a tool. The shortcut stands where a count would. -->
                 <button
-                    class="mb-4 flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-sunk px-2 py-2 text-left text-body   text-ink-2 transition-colors duration-[120ms] ease-out hover:bg-sunk-2 max-[1080px]:justify-center max-[1080px]:px-0 max-[1080px]:py-2"
+                    class="mb-4 flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-sunk px-2 py-2 text-left text-body   text-ink-2 transition-colors duration-[120ms] ease-out hover:bg-sunk-2 max-[1132px]:justify-center max-[1132px]:px-0 max-[1132px]:py-2"
                     type="button"
                     @click="palette?.open()"
                 >
@@ -150,11 +150,11 @@ const collectorsOpen = ref<Record<string, boolean>>(
                         <circle cx="11" cy="11" r="6.5" />
                         <path d="m16 16 4.5 4.5" />
                     </svg>
-                    <span class="max-[1080px]:sr-only">{{ $t("palette.search") }}</span>
+                    <span class="max-[1132px]:sr-only">{{ $t("palette.search") }}</span>
                     <!-- font-sans against the browser's monospace default for kbd; the
                shorthand in crm.css carried the family along. -->
                     <kbd
-                        class="ml-auto font-sans text-small  font-semibold tabular-nums text-ink-2 max-[1080px]:hidden"
+                        class="ml-auto font-sans text-small  font-semibold tabular-nums text-ink-2 max-[1132px]:hidden"
                         >⌘K</kbd
                     >
                 </button>
@@ -167,7 +167,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                    the rows again. -->
                         <button
                             v-if="item.fold"
-                            class="flex w-full cursor-pointer items-center border-0 bg-transparent px-2 pb-2 text-left text-small font-semibold text-ink-2 transition-colors duration-[120ms] ease-out hover:text-foreground max-[1080px]:hidden"
+                            class="flex w-full cursor-pointer items-center border-0 bg-transparent px-2 pb-2 text-left text-small font-semibold text-ink-2 transition-colors duration-[120ms] ease-out hover:text-foreground max-[1132px]:hidden"
                             type="button"
                             :aria-expanded="studioOpen"
                             @click="studioOpen = !studioOpen"
@@ -183,13 +183,13 @@ const collectorsOpen = ref<Record<string, boolean>>(
                         </button>
                         <div
                             v-else
-                            class="px-2 pb-2 text-small font-semibold text-ink-2 max-[1080px]:hidden"
+                            class="px-2 pb-2 text-small font-semibold text-ink-2 max-[1132px]:hidden"
                         >
                             {{ item.group }}
                         </div>
                         <DropdownMenu v-if="item.fold">
                             <DropdownMenuTrigger
-                                class="mb-px hidden w-full cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent py-2 transition-colors duration-[120ms] ease-out hover:bg-sunk data-[state=open]:bg-sunk max-[1080px]:flex"
+                                class="mb-px hidden w-full cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent py-2 transition-colors duration-[120ms] ease-out hover:bg-sunk data-[state=open]:bg-sunk max-[1132px]:flex"
                                 :class="studioKeys.includes(props.active) && 'bg-sunk'"
                                 :aria-label="item.group"
                                 :title="item.group"
@@ -220,7 +220,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                On the narrow rail it is one icon that opens them as a menu. -->
                     <template v-else-if="item.children">
                         <button
-                            class="mb-px flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-2 text-left text-body  text-foreground transition-colors duration-[120ms] ease-out hover:bg-sunk max-[1080px]:hidden"
+                            class="mb-px flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-2 text-left text-body  text-foreground transition-colors duration-[120ms] ease-out hover:bg-sunk max-[1132px]:hidden"
                             type="button"
                             :aria-expanded="collectorsOpen[item.key!]"
                             @click="collectorsOpen[item.key!] = !collectorsOpen[item.key!]"
@@ -246,7 +246,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                         </button>
                         <DropdownMenu>
                             <DropdownMenuTrigger
-                                class="mb-px hidden w-full cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent py-2 transition-colors duration-[120ms] ease-out hover:bg-sunk data-[state=open]:bg-sunk max-[1080px]:flex"
+                                class="mb-px hidden w-full cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent py-2 transition-colors duration-[120ms] ease-out hover:bg-sunk data-[state=open]:bg-sunk max-[1132px]:flex"
                                 :class="item.children.some((child) => child.key === props.active) && 'bg-sunk'"
                                 :aria-label="item.label"
                                 :title="item.label"
@@ -272,7 +272,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                             </DropdownMenuContent>
                         </DropdownMenu>
                         <div
-                            class="mb-px ml-4 pl-2 max-[1080px]:hidden"
+                            class="mb-px ml-4 pl-2 max-[1132px]:hidden"
                             :class="!collectorsOpen[item.key!] && 'hidden'"
                         >
                             <Link
@@ -293,11 +293,11 @@ const collectorsOpen = ref<Record<string, boolean>>(
                from one. -->
                     <Link
                         v-else
-                        class="mb-px flex items-center gap-2 rounded-lg px-2 py-2 text-body  text-foreground no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk max-[1080px]:justify-center max-[1080px]:px-0 max-[1080px]:py-2"
+                        class="mb-px flex items-center gap-2 rounded-lg px-2 py-2 text-body  text-foreground no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk max-[1132px]:justify-center max-[1132px]:px-0 max-[1132px]:py-2"
                         :class="[
                             item.key === props.active && 'bg-sunk font-semibold',
                             item.studio &&
-                                (studioOpen ? 'max-[1080px]:hidden' : 'hidden'),
+                                (studioOpen ? 'max-[1132px]:hidden' : 'hidden'),
                         ]"
                         :href="item.href!"
                         :aria-current="item.key === props.active ? 'page' : undefined"
@@ -314,12 +314,12 @@ const collectorsOpen = ref<Record<string, boolean>>(
                             viewBox="0 0 24 24"
                             v-html="item.icon"
                         />
-                        <span class="max-[1080px]:sr-only">{{
+                        <span class="max-[1132px]:sr-only">{{
                             item.label
                         }}</span>
                         <span
                             v-if="item.count !== undefined"
-                            class="ml-auto text-small tabular-nums text-ink-2 max-[1080px]:hidden"
+                            class="ml-auto flex-none text-small tabular-nums text-ink-2 max-[1132px]:hidden"
                         >
                             {{ item.count }}
                         </span>
@@ -332,7 +332,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
              "Benachrichtigungen" und hiess im Deutschen fast dasselbe.
              mt-auto sitzt hier statt am Konto darunter, damit beide zusammen
              am Fuss der Leiste stehen. -->
-                <div class="mt-auto mb-2 flex items-center gap-1 max-[1080px]:hidden">
+                <div class="mt-auto mb-2 flex items-center gap-1 max-[1132px]:hidden">
                     <Link
                         v-if="release"
                         class="flex items-center gap-2 rounded-lg px-2 py-2 text-body  tabular-nums text-ink-2 no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk hover:text-foreground"
@@ -353,7 +353,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
              centring inside the avatar. -->
                 <DropdownMenu>
                     <DropdownMenuTrigger
-                        class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-2 text-left text-body  font-semibold text-foreground transition-colors duration-[120ms] ease-out hover:bg-sunk data-[state=open]:bg-sunk max-[1080px]:mt-auto max-[1080px]:justify-center max-[1080px]:p-2"
+                        class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-2 text-left text-body  font-semibold text-foreground transition-colors duration-[120ms] ease-out hover:bg-sunk data-[state=open]:bg-sunk max-[1132px]:mt-auto max-[1132px]:justify-center max-[1132px]:p-2"
                         :aria-label="user?.name"
                         :title="user?.name"
                     >
@@ -362,9 +362,9 @@ const collectorsOpen = ref<Record<string, boolean>>(
                         >
                             {{ initials }}
                         </span>
-                        <span class="min-w-0 truncate max-[1080px]:hidden">{{ user?.name }}</span>
+                        <span class="min-w-0 truncate max-[1132px]:hidden">{{ user?.name }}</span>
                         <svg
-                            class="ml-auto size-4 flex-none max-[1080px]:hidden fill-none stroke-ink-2 stroke-[1.75] [stroke-linecap:round] [stroke-linejoin:round]"
+                            class="ml-auto size-4 flex-none max-[1132px]:hidden fill-none stroke-ink-2 stroke-[1.75] [stroke-linecap:round] [stroke-linejoin:round]"
                             viewBox="0 0 24 24"
                         >
                             <path d="m8 10 4-4 4 4M8 14l4 4 4-4" />
