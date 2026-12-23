@@ -28,6 +28,16 @@ const emit = defineEmits<{ edit: []; cancel: []; save: [] }>()
 const editing = defineModel<boolean>('editing', { default: false })
 
 const open = ref(props.defaultOpen)
+const saveButton = ref<InstanceType<typeof Button>>()
+
+// The browser drops focus from the save button while it is disabled.
+watch(
+    () => props.saving,
+    (saving) => {
+        if (!saving && editing.value && document.activeElement === document.body) saveButton.value?.$el.focus()
+    },
+    { flush: 'post' },
+)
 
 watch(editing, (on) => {
     if (on) open.value = true
@@ -73,12 +83,9 @@ function cancel() {
                         @click.stop.prevent="start"
                     ><Pencil class="size-[15px]" /></a>
                     <template v-else>
-                        <a
-                            class="text-small  whitespace-nowrap text-ink-2 no-underline hover:underline"
-                            href="#"
-                            @click.stop.prevent="cancel"
-                        >{{ $t('common.cancel') }}</a>
+                        <Button variant="ghost" type="button" @click.stop="cancel">{{ $t('common.cancel') }}</Button>
                         <Button
+                            ref="saveButton"
                             variant="default"
                             type="button"
                             :state="saving ? 'loading' : undefined"

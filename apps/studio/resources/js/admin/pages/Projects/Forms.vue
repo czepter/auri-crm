@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { nextTick, reactive } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
 import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
@@ -54,7 +54,23 @@ function close(id: string, closed: boolean) {
   router.post(`/frageboegen/${id}/abschliessen`, { closed }, { preserveScroll: true })
 }
 
-const mode = reactive<Record<string, 'answers' | 'questions' | undefined>>({})
+type Mode = 'answers' | 'questions' | undefined
+
+const mode = reactive<Record<string, Mode>>({})
+
+async function setMode(instanceId: string, next: Mode) {
+  const previous = mode[instanceId]
+  mode[instanceId] = next
+  await nextTick()
+
+  // Focus elsewhere means the user moved on while the save was running.
+  if (document.activeElement !== document.body) return
+
+  const target = next
+    ? `#edit-${instanceId} :is(input, textarea), input#edit-${instanceId}`
+    : `#${previous}-${instanceId}`
+  document.querySelector<HTMLElement>(target)?.focus()
+}
 
 // One edit form per instance, keyed by its id — the same reason Quotes.vue
 // keeps several drafts independent rather than sharing one form's state.
@@ -75,7 +91,7 @@ function save(instanceId: string) {
     }))
     .patch(`/frageboegen/${instanceId}`, {
       preserveScroll: true,
-      onSuccess: () => (mode[instanceId] = undefined),
+      onSuccess: () => setMode(instanceId, undefined),
     })
 }
 
@@ -126,7 +142,7 @@ function openAnswers(instance: App.Crm.Data.FormInstanceData) {
   const form = answerForm(instance.id)
   form.answers = { ...loaded[instance.id] }
   form.clearErrors()
-  mode[instance.id] = 'answers'
+  setMode(instance.id, 'answers')
 }
 
 function saveAnswers(instanceId: string) {
@@ -138,7 +154,7 @@ function saveAnswers(instanceId: string) {
   form.clearErrors()
 
   if (!Object.keys(changed).length) {
-    mode[instanceId] = undefined
+    setMode(instanceId, undefined)
     return
   }
 
@@ -152,7 +168,7 @@ function saveAnswers(instanceId: string) {
     .transform(() => ({ answers: changed }))
     .patch(`/frageboegen/${instanceId}/antworten`, {
       preserveScroll: true,
-      onSuccess: () => (mode[instanceId] = undefined),
+      onSuccess: () => setMode(instanceId, undefined),
       onHttpException: failed,
       onNetworkError: failed,
     })
@@ -160,7 +176,7 @@ function saveAnswers(instanceId: string) {
 
 function cancel(instanceId: string) {
   if (mode[instanceId] === 'questions') editForm(instanceId).reset()
-  mode[instanceId] = undefined
+  setMode(instanceId, undefined)
 }
 
 function isSaving(instanceId: string): boolean {
@@ -219,11 +235,12 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
             </Chip>
             <Chip v-if="instance.closedAt" tone="info">{{ $t('formInstances.closed') }}</Chip>
             <template v-if="header.canManageForms && !mode[instance.id]">
-              <Button variant="ghost" type="button" @click.stop="mode[instance.id] = 'questions'">
+              <Button :id="`questions-${instance.id}`" variant="ghost" type="button" @click.stop="setMode(instance.id, 'questions')">
                 {{ $t('formInstances.editQuestions') }}
               </Button>
               <Button
                 v-if="instance.fields.some((field) => field.type !== 'section')"
+                :id="`answers-${instance.id}`"
                 variant="outline"
                 type="button"
                 @click.stop="openAnswers(instance)"
@@ -272,7 +289,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
               role="alert"
               class="mb-4 text-small text-destructive"
             >{{ Object.values(answerForm(instance.id).errors)[0] }}</p>
-            <div class="grid grid-cols-2 gap-x-4 gap-y-4 max-[640px]:grid-cols-1">
+            <div :id="`edit-${instance.id}`" class="grid grid-cols-2 gap-x-4 gap-y-4 max-[640px]:grid-cols-1">
               <template v-for="field in instance.fields" :key="field.id">
                 <div v-if="field.type === 'section'" class="col-span-full mt-2 border-b border-border pb-2">
                   <h3 class="text-body  font-semibold">{{ field.label }}</h3>
@@ -305,7 +322,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
           </template>
 
           <template v-else #edit>
-            <Field v-slot="{ id }" class="max-w-[280px]" :label="$t('formInstances.nameField')">
+            <Field :id="`edit-${instance.id}`" v-slot="{ id }" class="max-w-[280px]" :label="$t('formInstances.nameField')">
               <Input :id="id" v-model="editForm(instance.id).name" type="text" maxlength="255" />
             </Field>
 
