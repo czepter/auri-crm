@@ -92,6 +92,8 @@ class QuoteData extends Data
         public ?string $fileName = null,
         // Nur im Portal: der Zeitbetrag, wenn ein verborgener Rabatt schon in den Preisen steckt.
         public ?int $timeAmount = null,
+        // Who gave the yes, as quote_acceptances.via; null where none was written.
+        public ?string $acceptedVia = null,
     ) {}
 
     public static function forPortal(Quote $quote): self
@@ -200,6 +202,7 @@ class QuoteData extends Data
             portalUrl: $quote->share_token === null ? null : config('portal.url')."/angebot/{$quote->share_token}/teilen",
             imported: $quote->isImported(),
             fileName: $quote->file_name,
+            acceptedVia: $quote->status === QuoteStatus::Accepted ? $quote->acceptances()->latest('id')->value('via') : null,
         );
     }
 }

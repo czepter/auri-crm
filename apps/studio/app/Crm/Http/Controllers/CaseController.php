@@ -45,6 +45,7 @@ use App\Http\Controllers\Controller;
 use App\Models\RecentView;
 use App\Models\User;
 use App\Payments\Data\InvoiceRowData;
+use App\Quotes\Actions\AcceptQuoteAndBook;
 use App\Quotes\Actions\ReadCaseQuote;
 use App\Quotes\Screens\ReadQuoteList;
 use App\Support\AuditLogger;
@@ -539,14 +540,16 @@ class CaseController extends Controller
         ]);
     }
 
-    public function book(ClientCase $case, BookCase $book): RedirectResponse
+    public function book(Request $request, ClientCase $case, BookCase $book, AcceptQuoteAndBook $acceptAndBook): RedirectResponse
     {
         $this->authorize('book', $case);
 
         // Already booked is a no-op inside the action rather than a failure
         // here: two staff members pressing the button is not an error, it is a
         // race, and the second press should leave the screen consistent.
-        $book($case, auth('staff')->user());
+        $validated = $request->validate(['quote' => ['nullable', 'string']]);
+
+        $acceptAndBook($case, $validated['quote'] ?? null, fn () => $book($case, auth('staff')->user()));
 
         return back();
     }

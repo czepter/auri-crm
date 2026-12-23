@@ -40,7 +40,8 @@ use Illuminate\Support\Facades\DB;
  */
 class CreatePaymentPlan
 {
-    public function __invoke(ClientCase $project, int $total, array $dueDates): PaymentPlan
+    /** @param  ?string  $bookingQuote  the quote a booking made this plan from, which RevokeStudioAcceptance may remove again */
+    public function __invoke(ClientCase $project, int $total, array $dueDates, ?string $bookingQuote = null): PaymentPlan
     {
         abort_if($project->paymentPlan()->exists(), 422, 'This project already has a payment plan.');
 
@@ -61,7 +62,7 @@ class CreatePaymentPlan
                 ->map(fn (array $row) => ['amount' => $row['amount'], 'title' => $row['label'], 'note' => $row['note'], 'due_on' => $row['due_on']])
                 ->all();
 
-        return DB::transaction(function () use ($project, $total, $dueDates, $rows) {
+        return DB::transaction(function () use ($project, $total, $dueDates, $rows, $bookingQuote) {
             $plan = PaymentPlan::create(['case_id' => $project->id, 'total' => $total]);
 
             foreach (array_values($rows) as $index => $row) {
@@ -84,7 +85,7 @@ class CreatePaymentPlan
             AuditLogger::record(
                 event: 'payment_plan.created',
                 actor: auth('staff')->user(),
-                context: ['total' => $total, 'installments' => count($rows)],
+                context: ['total' => $total, 'installments' => count($rows), ...$bookingQuote === null ? [] : ['booking_quote' => $bookingQuote]],
                 subject: $plan->public_id,
                 projectId: $project->id,
             );

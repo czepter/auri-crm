@@ -4,10 +4,12 @@ namespace App\Crm\Http\Controllers;
 
 use App\Crm\Actions\AdvanceLeadStage;
 use App\Crm\Enums\LeadOutcome;
+use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
 use App\Crm\Models\ClientCase;
 use App\Crm\Support\CrmVocabulary;
 use App\Http\Controllers\Controller;
+use App\Quotes\Actions\AcceptQuoteAndBook;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
@@ -17,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 
 class LeadStageController extends Controller
 {
-    public function update(Request $request, ClientCase $case, AdvanceLeadStage $advance, CrmVocabulary $stages): RedirectResponse
+    public function update(Request $request, ClientCase $case, AdvanceLeadStage $advance, CrmVocabulary $stages, AcceptQuoteAndBook $acceptAndBook): RedirectResponse
     {
         $lead = $case->lead()->firstOrFail();
         $this->authorize('update', $lead);
@@ -30,15 +32,19 @@ class LeadStageController extends Controller
             // Seit wann die Anfrage dort steht — für Stufen, die erst später
             // nachgetragen werden. Leer heißt jetzt.
             'entered_at' => ['nullable', 'date', 'before_or_equal:now'],
+            'quote' => ['nullable', 'string'],
         ]);
 
+        $next = $stages->byKey(StagePipeline::Lead, $validated['stage']);
+
         try {
-            $advance(
-                $lead,
-                $stages->byKey(StagePipeline::Lead, $validated['stage']),
+            $acceptAndBook($case, $next->anchor === StageAnchor::Won ? $validated['quote'] ?? null : null, fn () => $advance(
+                // Read again: accepting moves the lead on to "Angebot angenommen".
+                $case->lead()->firstOrFail(),
+                $next,
                 auth('staff')->user(),
                 isset($validated['entered_at']) ? CarbonImmutable::parse($validated['entered_at']) : null,
-            );
+            ));
         } catch (DomainException $e) {
             // A rejected transition is a validation failure to the studio, not
             // a 500 — the board renders it beside the card they clicked.

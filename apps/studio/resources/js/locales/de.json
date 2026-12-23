@@ -796,12 +796,25 @@
     "status": "Stand",
     "history": "Verlauf"
   },
+  "bookDialog": {
+    "title": "Angebot auch als angenommen markieren?",
+    "isOpen": "{number} ({amount}) ist noch offen.",
+    "consequence": "Wenn ihr es als angenommen markiert, sieht die Kundin es im Portal als angenommen. Das gilt als Annahme durch das Studio.",
+    "quote": "Angebot",
+    "none": "Keins davon",
+    "bookOnly": "Nur buchen",
+    "bookAndAccept": "Auch als angenommen markieren",
+    "stillOpen": "Projekt gebucht. Angebot {numbers} bleibt offen. | Projekt gebucht. Angebote {numbers} bleiben offen.",
+    "accepted": "Projekt gebucht. Angebot {number} als angenommen markiert."
+  },
   "documentState": {
     "quoteWaiting": "Wartet auf Annahme",
     "validUntil": "gültig bis {date}",
     "daysLeft": "heute | noch {count} Tag | noch {count} Tage",
     "daysIn": "heute | in {count} Tag | in {count} Tagen",
     "accepted": "Angenommen am {date}",
+    "acceptedByStudio": "Angenommen am {date} (vom Studio markiert)",
+    "acceptedByClient": "Angenommen am {date} (von der Kundin)",
     "expired": "Abgelaufen",
     "expiredSince": "Abgelaufen seit {date}",
     "superseded": "Ersetzt",

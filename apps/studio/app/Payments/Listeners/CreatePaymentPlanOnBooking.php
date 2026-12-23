@@ -11,6 +11,6 @@ class CreatePaymentPlanOnBooking
 
     public function handle(CaseBooked $event): void
     {
-        ($this->create)($event->project);
+        ($this->create)($event->project, onBooking: true);
     }
 }

@@ -585,6 +585,11 @@ label: string,
 href: string | null,
 post: string | null,
 } | null,
+openQuotes: {
+id: string,
+number: string | null,
+gross: number,
+}[],
 };
 }
 }
@@ -1256,6 +1261,7 @@ showcaseCount: number,
 imported: boolean,
 fileName: string | null,
 timeAmount: number | null,
+acceptedVia: string | null,
 };
 export type QuoteItemData = {
 id: string,

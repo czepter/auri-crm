@@ -11,6 +11,7 @@ use App\Documents\Concerns\HasOriginalFile;
 use App\Documents\Models\DocumentView;
 use App\Media\Concerns\HasShowcaseImages;
 use App\Models\StudioSettings;
+use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Enums\PricingMode;
 use App\Quotes\Enums\QuoteStatus;
@@ -53,6 +54,9 @@ class Quote extends Model
     use HasOriginalFile;
     use HasPublicId;
     use HasShowcaseImages;
+
+    /** Set by RevokeStudioAcceptance alone: the one way an accepted quote goes back to sent. */
+    public bool $revokingAcceptance = false;
 
     protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
 
@@ -138,9 +142,11 @@ class Quote extends Model
             $sliderAcceptance = $quote->isConfigurable() && $quote->status === QuoteStatus::Accepted
                 ? ['discount_amount', 'net', 'vat_amount']
                 : [];
-            $allowed = $original === QuoteStatus::Sent->value
-                ? ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hours', 'total', ...$sliderAcceptance]
-                : [];
+            $allowed = match (true) {
+                $original === QuoteStatus::Sent->value => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hours', 'total', ...$sliderAcceptance],
+                $original === QuoteStatus::Accepted->value && $quote->revokingAcceptance && $quote->status === QuoteStatus::Sent => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', ...AcceptQuote::CONFIGURED],
+                default => [],
+            };
             $blocked = array_diff(array_keys($quote->getDirty()), $allowed);
 
             if ($blocked !== []) {

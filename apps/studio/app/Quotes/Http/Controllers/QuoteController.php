@@ -20,7 +20,8 @@ use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Notifications\Support\MailPreview;
-use App\Quotes\Actions\AcceptQuote;
+use App\Payments\Actions\RevokeStudioAcceptance;
+use App\Quotes\Actions\AcceptQuoteByStudio;
 use App\Quotes\Actions\AdoptQuoteRecipient;
 use App\Quotes\Actions\CreatePackageFromQuote;
 use App\Quotes\Actions\CreateQuote;
@@ -469,21 +470,28 @@ class QuoteController extends Controller
         return back();
     }
 
-    public function markAccepted(Quote $quote, AcceptQuote $accept, BookCase $book): RedirectResponse
+    public function markAccepted(Quote $quote, AcceptQuoteByStudio $accept, BookCase $book): RedirectResponse
     {
         $this->authorize('manageQuotes', $quote->case);
         abort_if($quote->isImported(), 404);
 
-        $contact = $quote->case->primaryContact()
-            ?? throw ValidationException::withMessages(['quote' => __('quotes.noPrimaryContact')]);
-
-        $accept($quote, $contact, null);
+        $accept($quote);
 
         // Every role manages quotes, but booking is Admin-only (StaffRole):
         // the yes is recorded either way, the booking only when this user may book.
         if (Gate::allows('book', $quote->case)) {
             $book($quote->case, auth('staff')->user());
         }
+
+        return back();
+    }
+
+    public function revokeAccepted(Quote $quote, RevokeStudioAcceptance $revoke): RedirectResponse
+    {
+        $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
+
+        $revoke($quote);
 
         return back();
     }
