@@ -24,7 +24,7 @@ trait AppliesStudioMailIdentity
         $settings = StudioSettings::current();
         $message->from($settings->mailFromAddress(), $settings->mailFromName());
 
-        if ($replyTo = $settings->mail_reply_to) {
+        if ($replyTo = $this->studioReplyTo($settings)) {
             $message->replyTo($replyTo);
         }
 
@@ -33,5 +33,10 @@ trait AppliesStudioMailIdentity
         }
 
         return $message;
+    }
+
+    protected function studioReplyTo(StudioSettings $settings): ?string
+    {
+        return $settings->mail_reply_to ?: null;
     }
 }

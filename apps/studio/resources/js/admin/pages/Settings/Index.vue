@@ -22,6 +22,7 @@ const props = defineProps<{
   pane: 'payment' | 'receipts' | 'email' | 'general'
   fontPairs: { value: string; label: string; description: string }[]
   mailSenderFromEnv: { name: boolean; address: boolean }
+  mailReplyMissing: boolean
   mailTemplates: { id: string; name: string }[]
   settings: App.Settings.Data.StudioSettingsData
   stripe: App.Settings.Data.PaymentSettingsData | null
@@ -168,7 +169,7 @@ const mailPreview = computed(() => {
       </template>
 
       <ReceiptsForm v-else-if="pane === 'receipts'" ref="receiptsRef" :settings="settings" />
-      <EmailForm v-else-if="pane === 'email'" ref="emailRef" :settings="settings" :mail-templates="mailTemplates" :sender-from-env="mailSenderFromEnv" />
+      <EmailForm v-else-if="pane === 'email'" ref="emailRef" :settings="settings" :mail-templates="mailTemplates" :sender-from-env="mailSenderFromEnv" :reply-missing="mailReplyMissing" />
 
       <template #preview>
         <PortalFrame v-if="pane === 'general' && profileRef" :query="brandQuery" />

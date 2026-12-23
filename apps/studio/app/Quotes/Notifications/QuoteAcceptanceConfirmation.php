@@ -16,7 +16,8 @@ use Illuminate\Notifications\Notification;
  * A notice, not a receipt: it tells the contact an acceptance was recorded
  * in their name, so one they did not make gets noticed. Transactional and
  * past the client-mail switch for that reason. It carries no link and no
- * token, so forwarding it opens nothing; a reply reaches the studio.
+ * token, so forwarding it opens nothing. It asks for a reply only when one
+ * reaches the studio rather than the sender address.
  */
 class QuoteAcceptanceConfirmation extends Notification implements IgnoresClientMailSwitch, Transactional
 {
@@ -38,18 +39,26 @@ class QuoteAcceptanceConfirmation extends Notification implements IgnoresClientM
         $when = "am {$at->format('d.m.Y')} um {$at->format('H:i')} Uhr";
         $number = $this->quote->number;
 
+        $replies = $settings->replyAddress() !== null;
+
         [$accepted, $denial] = [
             'sie' => [
                 "Sie haben das Angebot {$number} {$when} angenommen.",
-                'Das waren Sie nicht? Antworten Sie auf diese Mail oder melden Sie sich bei uns.',
+                $replies
+                    ? 'Das waren Sie nicht? Antworten Sie auf diese Mail oder melden Sie sich bei uns.'
+                    : 'Das waren Sie nicht? Melden Sie sich bitte bei uns.',
             ],
             'du' => [
                 "Du hast das Angebot {$number} {$when} angenommen.",
-                'Das warst du nicht? Antworte auf diese Mail oder melde dich bei uns.',
+                $replies
+                    ? 'Das warst du nicht? Antworte auf diese Mail oder melde dich bei uns.'
+                    : 'Das warst du nicht? Melde dich bitte bei uns.',
             ],
             'ihr' => [
                 "Ihr habt das Angebot {$number} {$when} angenommen.",
-                'Das wart ihr nicht? Antwortet auf diese Mail oder meldet euch bei uns.',
+                $replies
+                    ? 'Das wart ihr nicht? Antwortet auf diese Mail oder meldet euch bei uns.'
+                    : 'Das wart ihr nicht? Meldet euch bitte bei uns.',
             ],
         ][$settings->clientAddress($this->quote->case->contacts()->count())];
 
@@ -64,5 +73,10 @@ class QuoteAcceptanceConfirmation extends Notification implements IgnoresClientM
         $message->line($denial);
 
         return $this->appendStudioMailIdentity($message);
+    }
+
+    protected function studioReplyTo(StudioSettings $settings): ?string
+    {
+        return $settings->replyAddress();
     }
 }

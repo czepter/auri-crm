@@ -79,6 +79,7 @@ class StudioSettingsController extends Controller
                 'address' => $row->mail_from_address === null,
             ]),
             'settings' => LiveUpdate::live(StudioSettingsData::current()),
+            'mailReplyMissing' => LiveUpdate::live($pane === 'email' && $row->replyAddress() === null),
             'stripe' => LiveUpdate::live($pane === 'payment' ? PaymentSettingsData::current() : null),
             'stripeStatus' => LiveUpdate::live($pane === 'payment' ? [
                 'lastWebhookAt' => StripeEvent::query()->max('created_at'),
