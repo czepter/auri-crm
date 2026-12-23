@@ -38,7 +38,8 @@ onMounted(() => {
 })
 
 function addStage() {
-  stages.value = [...stages.value, { percent: 0, label: '', minimum: '', note: '', dueOn: '', fixed: false }]
+  const label = stages.value.length === 1 ? t('quotes.stageNameBalance') : ''
+  stages.value = [...stages.value, { percent: 0, label, minimum: '', note: '', dueOn: '', fixed: false }]
   emit('change')
 }
 
