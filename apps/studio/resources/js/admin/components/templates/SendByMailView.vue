@@ -129,14 +129,14 @@ function send() {
         </Field>
 
         <Field v-if="templates.length || saveAs" v-slot="{ id }" :label="$t('sendMail.template')" dense>
-          <div class="flex items-center gap-2">
+          <div class="flex items-stretch" role="group">
             <Select class="flex-1" @update:model-value="(value) => useTemplate(String(value))">
-              <SelectTrigger :id="id" class="flex-1"><SelectValue placeholder="—" /></SelectTrigger>
+              <SelectTrigger :id="id" class="relative min-w-0 flex-1 hover:z-10 focus:z-10 data-[state=open]:z-10" :class="saveAs && 'rounded-r-none'"><SelectValue placeholder="—" /></SelectTrigger>
               <SelectContent>
                 <SelectItem v-for="template in templates" :key="template.id" :value="template.id">{{ template.name }}</SelectItem>
               </SelectContent>
             </Select>
-            <Button v-if="saveAs" variant="outline" type="button" class="flex-none" @click="saving = true">{{ $t('sendMail.saveTemplate') }}</Button>
+            <Button v-if="saveAs" variant="outline" type="button" class="relative -ml-px h-auto flex-none rounded-l-none border-input hover:z-10 focus-visible:z-10" @click="saving = true">{{ $t('sendMail.saveTemplate') }}</Button>
           </div>
         </Field>
 

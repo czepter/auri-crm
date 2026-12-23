@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { ChevronDown, Pencil } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
 
@@ -18,8 +18,9 @@ const props = withDefaults(
         summary?: string | null
         defaultOpen?: boolean
         editable?: boolean
+        saving?: boolean
     }>(),
-    { summary: null, defaultOpen: true, editable: false },
+    { summary: null, defaultOpen: true, editable: false, saving: false },
 )
 
 const emit = defineEmits<{ edit: []; cancel: []; save: [] }>()
@@ -28,6 +29,10 @@ const editing = defineModel<boolean>('editing', { default: false })
 
 const open = ref(props.defaultOpen)
 
+watch(editing, (on) => {
+    if (on) open.value = true
+})
+
 function start() {
     editing.value = true
     open.value = true
@@ -35,6 +40,7 @@ function start() {
 }
 
 function cancel() {
+    if (props.saving) return
     editing.value = false
     emit('cancel')
 }
@@ -72,7 +78,13 @@ function cancel() {
                             href="#"
                             @click.stop.prevent="cancel"
                         >{{ $t('common.cancel') }}</a>
-                        <Button variant="default" type="button" @click.stop="emit('save')">
+                        <Button
+                            variant="default"
+                            type="button"
+                            :state="saving ? 'loading' : undefined"
+                            :disabled="saving"
+                            @click.stop="emit('save')"
+                        >
                             {{ $t('common.save') }}
                         </Button>
                     </template>

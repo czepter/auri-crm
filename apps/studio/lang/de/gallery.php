@@ -65,5 +65,6 @@ return [
     */
 
     'prerelease_unavailable' => 'Pre-release ist nur vor der ersten Veröffentlichung möglich.',
+    'preview_unavailable' => 'Externe Galerien haben keine Vorschau.',
     'prerelease_signup_refused' => 'Eintrag nicht möglich.',
 ];

@@ -138,7 +138,7 @@ const fromMore = (name: HeadAction) => emit('action', name, moreButton.value?.$e
              menu would leave its rules untestable. -->
         <DropdownMenuContent force-mount align="end" class="data-[state=closed]:hidden">
           <DropdownMenuItem class="min-[641px]:hidden" :class="ITEM" :disabled="empty" @select="previewForm?.submit()">{{ $t('galleryRecord.preview') }}</DropdownMenuItem>
-          <DropdownMenuItem v-if="gallery.canPublish" :class="ITEM" @select="fromMore('previewLink')">{{ $t('galleryRecord.createPreviewLink') }}</DropdownMenuItem>
+          <DropdownMenuItem v-if="gallery.canPublish && !gallery.isExternal" :class="ITEM" @select="fromMore('previewLink')">{{ $t('galleryRecord.createPreviewLink') }}</DropdownMenuItem>
           <DropdownMenuItem v-if="!gallery.isExternal" :class="ITEM" @select="fromMore('duplicate')">{{ $t('galleryRecord.duplicate') }}</DropdownMenuItem>
           <DropdownMenuItem :class="ITEM" @select="fromMore('savePreset')">{{ $t('galleryRecord.saveAsPreset') }}</DropdownMenuItem>
           <DropdownMenuItem v-if="hasPresets" :class="ITEM" @select="fromMore('applyPreset')">{{ $t('galleryRecord.applyPreset') }}</DropdownMenuItem>

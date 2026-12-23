@@ -339,6 +339,11 @@ describe('Record', () => {
     expect(button(de.galleryRecord.preview)?.disabled).toBe(true)
   })
 
+  it('does not offer Vorschaulink erzeugen for an external gallery', async () => {
+    expect(await render(base)).toContain(de.galleryRecord.createPreviewLink)
+    expect(await render({ ...base, gallery: { ...gallery, isExternal: true } })).not.toContain(de.galleryRecord.createPreviewLink)
+  })
+
   it('does not offer Duplizieren for an external gallery', async () => {
     expect(await render(base)).toContain(de.galleryRecord.duplicate)
     expect(await render({ ...base, gallery: { ...gallery, isExternal: true } })).not.toContain(de.galleryRecord.duplicate)
