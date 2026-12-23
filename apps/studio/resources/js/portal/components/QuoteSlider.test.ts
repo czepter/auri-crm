@@ -101,3 +101,71 @@ describe('QuoteSlider fixed positions', () => {
     expect(rail).toContain('1.600,00')
   })
 })
+
+// AURIC-311: der Kunde liest, was er zahlt; die Raten teilen genau diesen Betrag.
+describe('QuoteSlider with VAT', () => {
+  const standard = { vatMode: 'standard', vatRate: 1900, vatNote: null }
+  const stages = [
+    { label: 'Anzahlung', percent: 30, minimum: 0 },
+    { label: 'Rest', percent: 70, minimum: 0 },
+  ]
+  const album = { id: 'album', title: 'Album', netTotal: 25000, vatRate: null, selectable: true, selected: true, isIncluded: false, hasImage: false }
+  const rail = (root: Element) => root.querySelector('aside')!.textContent!
+
+  it('shows the gross total, the tax line and stages of the gross after a toggle', async () => {
+    const root = mount(false, { ...standard, paymentStages: stages, items: [wedding, { ...album, selected: false }] })
+
+    expect(rail(root)).toContain('702,10')
+    expect(rail(root)).toMatch(/USt\. 19 %\s*112,10/)
+
+    root.querySelector('label')!.click()
+    await nextTick()
+
+    expect(rail(root)).toContain('999,60')
+    expect(rail(root)).toContain('inkl. 19 % USt.')
+    expect(rail(root)).toMatch(/Netto\s*840,00/)
+    expect(rail(root)).toMatch(/USt\. 19 %\s*159,60/)
+    expect(rail(root)).toMatch(/Anzahlung\s*300,00/)
+    expect(rail(root)).toMatch(/Rest\s*699,60/)
+  })
+
+  it('taxes the hours at the quote rate', async () => {
+    const root = mount(false, { ...standard, status: 'sent', hourlyRate: 25000, hours: 7, minHours: 4, maxHours: 10, items: [] })
+
+    expect(rail(root)).toContain('2.082,50')
+
+    const range = root.querySelector<HTMLInputElement>('input[type="range"]')!
+    range.value = '8'
+    range.dispatchEvent(new Event('input'))
+    await nextTick()
+
+    expect(rail(root)).toContain('2.380,00')
+  })
+
+  it.each([
+    [false, ['Rabatt']],
+    [true, []],
+  ])('taxes each line at its own rate after the discount (hidden: %s)', (discountHidden, visible) => {
+    const print = { ...album, id: 'print', title: 'Abzug', netTotal: 10000, vatRate: 700, selectable: false }
+    const root = mount(false, { ...standard, discountType: 'percentage', discountValue: 1000, discountHidden, items: [wedding, print] })
+
+    expect(rail(root)).toContain('728,19')
+    expect(rail(root)).toContain('inkl. USt.')
+    expect(rail(root)).toMatch(/USt\. 19 %\s*100,89/)
+    expect(rail(root)).toMatch(/USt\. 7 %\s*6,30/)
+    for (const text of ['Rabatt']) {
+      if (visible.includes(text)) expect(rail(root)).toContain(text)
+      else expect(root.textContent).not.toContain(text)
+    }
+  })
+
+  it('prints the § 19 note without a tax line', () => {
+    const note = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.'
+    const root = mount(false, { vatMode: 'small_business', vatRate: 0, vatNote: note, paymentStages: stages.map((stage) => ({ ...stage, percent: 50 })), items: [wedding, album] })
+
+    expect(rail(root)).toContain(note)
+    expect(rail(root)).toContain('840,00')
+    expect(rail(root)).not.toContain('USt.')
+    expect(rail(root)).toMatch(/Anzahlung\s*420,00/)
+  })
+})
