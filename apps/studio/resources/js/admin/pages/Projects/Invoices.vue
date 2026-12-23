@@ -22,52 +22,52 @@ const { t } = useI18n()
 <template>
   <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="invoices">
-      <template #actions>
-        <template v-if="invoices.length">
+      <div class="flex flex-col gap-2">
+        <div v-if="invoices.length" class="flex items-center justify-end gap-2">
           <Button :as="Link" variant="outline" :href="`/rechnungen/hochladen?projekt=${header.id}`">{{ $t('uploads.invoice') }}</Button>
           <Button :as="Link" variant="outline" :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t('invoicesOverview.create') }}</Button>
-        </template>
-      </template>
+        </div>
 
-      <Table v-if="invoices.length">
-        <thead>
-          <tr>
-            <TableHead>{{ $t('invoicesOverview.number') }}</TableHead>
-            <TableHead class="max-[640px]:hidden">{{ $t('invoicesOverview.issuedOn') }}</TableHead>
-            <TableHead align="right">{{ $t('invoicesOverview.amount') }}</TableHead>
-            <TableHead>{{ $t('invoicesOverview.status') }}</TableHead>
-          </tr>
-        </thead>
-        <tbody>
-          <template v-for="invoice in invoices" :key="invoice.id">
-            <TableRow>
-              <TableCell tone="name" class="whitespace-nowrap">
-                <Link :href="`/rechnungen/${invoice.id}`">{{ invoice.number }}</Link>
-              </TableCell>
-              <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(invoice.issuedOn) }}</TableCell>
-              <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(invoice.amount) }}</TableCell>
-              <TableCell>
-                <Chip :tone="INVOICE_CHIP[invoice.status]">{{ invoice.statusLabel }}</Chip>
-                <span v-if="invoiceStatusDetail(invoice, t)" class="block pt-1 text-small text-ink-2">{{ invoiceStatusDetail(invoice, t) }}</span>
-              </TableCell>
-            </TableRow>
-            <TableRow v-for="note in invoice.creditNotes" :key="note.id">
-              <TableCell class="whitespace-nowrap first:pl-8">
-                <a v-if="note.hasDocument" :href="`/rechnungen/${invoice.id}/gutschrift/${note.id}`">{{ $t('payments.creditNoteRow', { number: note.number }) }}</a>
-                <template v-else>{{ $t('payments.creditNoteRow', { number: note.number }) }}</template>
-              </TableCell>
-              <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(note.issuedOn) }}</TableCell>
-              <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(-note.amount) }}</TableCell>
-              <TableCell />
-            </TableRow>
-          </template>
-        </tbody>
-      </Table>
+        <Table v-if="invoices.length">
+          <thead>
+            <tr>
+              <TableHead>{{ $t('invoicesOverview.number') }}</TableHead>
+              <TableHead class="max-[640px]:hidden">{{ $t('invoicesOverview.issuedOn') }}</TableHead>
+              <TableHead align="right">{{ $t('invoicesOverview.amount') }}</TableHead>
+              <TableHead>{{ $t('invoicesOverview.status') }}</TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <template v-for="invoice in invoices" :key="invoice.id">
+              <TableRow>
+                <TableCell tone="name" class="whitespace-nowrap">
+                  <Link :href="`/rechnungen/${invoice.id}`">{{ invoice.number }}</Link>
+                </TableCell>
+                <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(invoice.issuedOn) }}</TableCell>
+                <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(invoice.amount) }}</TableCell>
+                <TableCell>
+                  <Chip :tone="INVOICE_CHIP[invoice.status]">{{ invoice.statusLabel }}</Chip>
+                  <span v-if="invoiceStatusDetail(invoice, t)" class="block pt-1 text-small text-ink-2">{{ invoiceStatusDetail(invoice, t) }}</span>
+                </TableCell>
+              </TableRow>
+              <TableRow v-for="note in invoice.creditNotes" :key="note.id">
+                <TableCell class="min-[641px]:whitespace-nowrap first:pl-8">
+                  <a v-if="note.hasDocument" :href="`/rechnungen/${invoice.id}/gutschrift/${note.id}`">{{ $t('payments.creditNoteRow', { number: note.number }) }}</a>
+                  <template v-else>{{ $t('payments.creditNoteRow', { number: note.number }) }}</template>
+                </TableCell>
+                <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(note.issuedOn) }}</TableCell>
+                <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(-note.amount) }}</TableCell>
+                <TableCell />
+              </TableRow>
+            </template>
+          </tbody>
+        </Table>
 
-      <Empty v-else>
-        <Button :as="Link" variant="outline" :href="`/rechnungen/hochladen?projekt=${header.id}`">{{ $t('uploads.invoice') }}</Button>
-        <Button :as="Link" variant="default" :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t('invoicesOverview.create') }}</Button>
-      </Empty>
+        <Empty v-else>
+          <Button :as="Link" variant="outline" :href="`/rechnungen/hochladen?projekt=${header.id}`">{{ $t('uploads.invoice') }}</Button>
+          <Button :as="Link" variant="default" :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t('invoicesOverview.create') }}</Button>
+        </Empty>
+      </div>
     </ProjectShell>
   </AdminLayout>
 </template>

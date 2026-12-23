@@ -137,7 +137,6 @@ usePageCommands(() => {
           </slot>
 
           <div class="ml-auto flex flex-wrap items-center justify-end gap-2 max-[640px]:w-full max-[640px]:justify-between">
-            <slot name="actions" />
             <slot name="stage" />
 
             <template v-if="!$slots.stage && header.nextAction">
@@ -152,7 +151,7 @@ usePageCommands(() => {
             <!-- A page with a stage menu books through it. -->
             <AlertDialog v-if="!header.isBooked && header.canBook && !$slots.stage" v-model:open="booking">
               <AlertDialogTrigger as-child>
-                <Button :variant="$slots.actions || header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button">{{ $t('project.book') }}</Button>
+                <Button :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button">{{ $t('project.book') }}</Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
