@@ -172,6 +172,7 @@ function choose(hit: Contact) {
   creating.value = false
   term.value = ''
   form.clearErrors('contact_name')
+  void nextTick(() => body.value?.querySelector<HTMLButtonElement>('button')?.focus())
 }
 
 function startCreating() {
@@ -318,10 +319,23 @@ onMounted(() => {
 })
 onUnmounted(() => window.removeEventListener('popstate', onPopState))
 
+// router.reload asks for window.location with its hash and Inertia writes that
+// hash back: the live nav counts, refreshed by the inquiry just created, land
+// after startNext and would put #schritt-3 on step 1.
+onUnmounted(router.on('success', () => {
+  if (location.pathname === pathname && location.hash !== hashOf(step.value)) history.replaceState(history.state, '', urlOf(step.value))
+}))
+
 const online = useOnline()
 const again = ref(false)
 const failed = ref(false)
 const forbidden = ref(false)
+const retryButton = ref<InstanceType<typeof Button>>()
+
+function fail() {
+  failed.value = true
+  void nextTick(() => (retryButton.value?.$el as HTMLElement | undefined)?.focus())
+}
 
 function onSubmit() {
   if (step.value < 3) next()
@@ -360,11 +374,12 @@ function create(next: boolean) {
         show(target)
       },
       onHttpException: (response) => {
-        ;(response.status === 403 ? forbidden : failed).value = true
+        if (response.status === 403) forbidden.value = true
+        else fail()
         return false
       },
       onNetworkError: () => {
-        failed.value = true
+        fail()
         return false
       },
     })
@@ -712,7 +727,7 @@ const ROW = 'flex w-full cursor-pointer flex-col items-start border-0 border-t b
 
         <Alert v-if="failed" variant="destructive">
           {{ $t('leads.failed') }}
-          <Button class="ml-auto" variant="outline" type="button" @click="create(again)">{{ $t('leads.retry') }}</Button>
+          <Button ref="retryButton" class="ml-auto" variant="outline" type="button" @click="create(again)">{{ $t('leads.retry') }}</Button>
         </Alert>
         <Alert v-if="forbidden" variant="destructive">
           {{ $t('leads.forbidden') }}

@@ -59,3 +59,38 @@ test('a taken date warns without blocking the save', async ({ page }) => {
   await page.goto('/anfragen')
   await expect(page.getByText('Testpaar', { exact: true })).toBeVisible()
 })
+
+test('after "Anlegen und nächste" the address and the back button follow the new inquiry', async ({ page }) => {
+  await signIn(page)
+  await page.goto('/anfragen/neu')
+
+  const posts: string[] = []
+  page.on('request', (request) => request.method() === 'POST' && request.url().endsWith('/anfragen') && posts.push(request.url()))
+
+  await page.getByRole('searchbox').fill('Lena Brandt')
+  await page.getByRole('button', { name: 'Neuen Kontakt anlegen' }).click()
+  await page.getByRole('button', { name: 'Weiter', exact: true }).click()
+  await page.getByRole('button', { name: 'Weiter', exact: true }).click()
+  await expect(page).toHaveURL(/#schritt-3$/)
+  await page.getByRole('button', { name: 'Anlegen und nächste' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Kontakt' })).toBeVisible()
+  await expect(page).toHaveURL(/\/anfragen\/neu$/)
+
+  await page.getByRole('searchbox').fill('Jonas Ost')
+  await page.getByRole('button', { name: 'Neuen Kontakt anlegen' }).click()
+  await page.getByRole('button', { name: 'Weiter', exact: true }).click()
+  await page.getByRole('button', { name: 'Weiter', exact: true }).click()
+  await expect(page).toHaveURL(/#schritt-3$/)
+
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Termin' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Kontakt' })).toBeVisible()
+  await expect(page).toHaveURL(/\/anfragen\/neu$/)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Jonas Ost')
+
+  await page.goBack()
+  await expect(page.getByLabel('Projektname')).not.toHaveValue(/Lena Brandt/)
+  expect(posts).toHaveLength(1)
+})

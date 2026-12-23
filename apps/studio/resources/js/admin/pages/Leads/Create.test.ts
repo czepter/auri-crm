@@ -10,6 +10,7 @@ import Create from './Create.vue'
 type PostOptions = {
   onSuccess: (page: { flash: Record<string, string> }) => void
   onError: (errors: Record<string, string>) => void
+  onHttpException: (response: { status: number }) => boolean
 }
 
 const posts: { url: string; data: Record<string, unknown>; options: PostOptions }[] = []
@@ -48,12 +49,14 @@ vi.mock('vue-sonner', () => ({ toast: { success: vi.fn() } }))
 
 const owner = { id: 'c-1', name: 'Elisabeth Zeller', email: 'e.zeller@example.de', phone: null, projectCount: 1 }
 let before: (event: { detail: { visit: { method: string; url: URL } } }) => boolean
+let success: () => void
 
 beforeEach(() => {
   posts.length = 0
   history.replaceState(null, '', '/anfragen/neu')
   vi.spyOn(router, 'on').mockImplementation(((name: string, handler: typeof before) => {
     if (name === 'before') before = handler
+    if (name === 'success') success = handler as never
     return () => {}
   }) as never)
   vi.stubGlobal('fetch', vi.fn(async (input: string) =>
@@ -261,6 +264,51 @@ it('starts the next inquiry empty, keeping source and channel', async () => {
   await click(de.leads.next)
   expect(document.querySelector<HTMLInputElement>(`input[type=radio][value="${sources[0].value}"]`)!.checked).toBe(true)
   expect(toast.success).toHaveBeenCalledWith(de.leads.captured, expect.objectContaining({ action: expect.objectContaining({ label: de.leads.openCaptured }) }))
+})
+
+it('puts the address on step 1 after "Anlegen und nächste", even under a late reload', async () => {
+  await mount()
+  await toStepThree()
+  await click(de.leads.submitAndNext)
+  posts[0].options.onSuccess({ flash: { captured: 'case-1' } })
+  await settle()
+
+  // What router.reload does when it was sent from #schritt-3 and answers now.
+  history.replaceState(history.state, '', '/anfragen/neu#schritt-3')
+  success()
+  expect(location.hash).toBe('')
+
+  await toStepThree()
+  history.back()
+  await settle()
+  expect(heading()).toBe(de.leads.stepDate)
+  history.back()
+  await settle()
+  expect(heading()).toBe(de.leads.contact)
+  expect(location.hash).toBe('')
+  expect(field(de.leads.name).value).toBe('Viola Neumann')
+  expect(posts).toHaveLength(1)
+})
+
+it('keeps the focus on "Ändern" once a found contact is chosen', async () => {
+  await mount()
+  await type(field(de.leads.contactSearch), 'Zeller')
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  await settle()
+
+  await click(owner.name + owner.email)
+  expect(document.activeElement).toBe(button(de.common.edit))
+})
+
+it('moves the focus to "Erneut versuchen" when the server fails', async () => {
+  await mount()
+  await toStepThree()
+  await click(de.leads.submit)
+  posts[0].options.onHttpException({ status: 500 })
+  await settle()
+
+  expect(document.activeElement).toBe(button(de.leads.retry))
+  expect(document.activeElement!.closest('[role=alert]')!.textContent).toContain(de.leads.failed)
 })
 
 it('shows existing contacts to a new one before it is created', async () => {
