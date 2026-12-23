@@ -43,7 +43,7 @@ const filter = ref(FILTERS.includes(requested) ? requested : 'all')
 
 const filters = computed(() => FILTERS.map((value) => ({ value, label: t(`invoicesOverview.${value}`) })))
 
-const euros = (rows: App.Payments.Data.InvoiceRowData[]) => formatEuros(rows.reduce((sum, row) => sum + row.amount - row.paidAmount, 0))
+const euros = (rows: App.Payments.Data.InvoiceRowData[], key: 'openAmount' | 'overdueAmount') => formatEuros(rows.reduce((sum, row) => sum + row[key], 0))
 const openRows = computed(() => props.invoices.filter((invoice) => OPEN.includes(invoice.status)))
 const lateRows = computed(() => props.invoices.filter((invoice) => invoice.status === 'overdue'))
 const paidRows = computed(() => props.invoices.filter((invoice) => invoice.status === 'paid' && invoice.issuedOn.startsWith(String(new Date().getFullYear()))))
@@ -116,12 +116,12 @@ const shown = computed(() =>
           <dl class="m-0 mx-6 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('invoicesOverview.kpiOpen') }}</dt>
-              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(openRows) }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(openRows, 'openAmount') }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ $t('invoicesOverview.kpiCount', openRows.length) }}</dd>
             </div>
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('invoicesOverview.kpiOverdue') }}</dt>
-              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(lateRows) }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(lateRows, 'overdueAmount') }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ $t('invoicesOverview.kpiCount', lateRows.length) }}</dd>
             </div>
             <div class="bg-muted p-4">

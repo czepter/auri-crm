@@ -17,6 +17,8 @@ const meta = {
         contact: 'Marie Fuhrmann',
         amount: 29_500,
         paidAmount: 0,
+        openAmount: 29_500,
+        overdueAmount: 0,
         credited: 0,
         dueOn: '2026-11-22',
         status: 'open',
@@ -57,7 +59,7 @@ export const Offen: Story = {}
 export const GutschriftEntwurf: Story = {
   args: {
     hasCreditNoteDraft: true,
-    invoice: { ...meta.args.invoice, row: { ...meta.args.invoice.row, status: 'paid', statusLabel: 'Bezahlt', paidAmount: 29_500, openInstallments: [] } },
+    invoice: { ...meta.args.invoice, row: { ...meta.args.invoice.row, status: 'paid', statusLabel: 'Bezahlt', paidAmount: 29_500, openAmount: 0, openInstallments: [] } },
   },
 }
 
@@ -71,6 +73,7 @@ export const HochgeladeneGutschriften: Story = {
         issuedOn: '2019-06-21',
         amount: 238_000,
         paidAmount: 238_000,
+        openAmount: 0,
         credited: 35_700,
         status: 'paid',
         statusLabel: 'Bezahlt',

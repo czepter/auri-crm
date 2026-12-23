@@ -57,10 +57,8 @@ class DetectOverdueInstallments
         // today (see PaymentPlan), which makes the clause inert rather than
         // wrong — and closes the trap before invoicing sets it.
         $installments = PaymentInstallment::query()
-            ->whereIn('status', PaymentInstallmentStatus::open())
+            ->late()
             ->whereNull('overdue_notified_at')
-            ->whereDate('due_on', '<', now('UTC')->toDateString())
-            ->notAwaitingInvoice()
             ->onLivePlan()
             ->get();
 

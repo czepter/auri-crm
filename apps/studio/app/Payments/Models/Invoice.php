@@ -129,6 +129,20 @@ class Invoice extends Model
         return (int) $this->installments->sum('paid_amount');
     }
 
+    public function openAmount(): int
+    {
+        return $this->isCancelled() ? 0 : (int) $this->installments
+            ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true))
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+    }
+
+    public function overdueAmount(): int
+    {
+        return $this->isCancelled() ? 0 : (int) $this->installments
+            ->filter(fn (PaymentInstallment $row) => $row->isLate())
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+    }
+
     public function creditedAmount(): int
     {
         return (int) $this->creditNotes->sum('amount');

@@ -9,6 +9,7 @@ import { debounced, type SaveState } from '@/admin/lib/autosave'
 import { buildQuotePayload, type QuoteContact, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
 import { centsToEuros, eurosToCents, formatDiscount, formatEuros, formatPercent } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
+import { INVOICE_CHIP } from '@/admin/lib/invoiceStatus'
 import { quoteTone, quoteTitle } from '@/admin/lib/quoteDisplay'
 import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
 import { Button } from '@/ui/button'
@@ -334,10 +335,11 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       :key="installment.id"
       class="flex items-center gap-2 py-2 text-small"
     >
-      <span class="w-[110px] flex-none text-ink-2">{{ dayWithWeekday(installment.dueOn) }}</span>
+      <span class="w-[110px] flex-none text-ink-2">{{ dayWithWeekday(installment.invoiceDueOn ?? installment.dueOn) }}</span>
       <span class="flex-1">{{ installment.label }}</span>
       <Link v-if="installment.invoiceId" class="text-small text-ink-2" :href="`/rechnungen/${installment.invoiceId}`">{{ installment.invoiceNumber }}</Link>
-      <Chip :tone="RATE_CHIP[installment.status] ?? 'neutral'">{{ installment.statusLabel }}</Chip>
+      <Chip v-if="installment.invoiceId && installment.status !== 'cancelled'" :tone="INVOICE_CHIP[installment.invoiceStatus!]">{{ installment.invoiceStatusLabel }}</Chip>
+      <Chip v-else :tone="RATE_CHIP[installment.status] ?? 'neutral'">{{ installment.statusLabel }}</Chip>
       <span class="w-[110px] flex-none text-right font-semibold tabular-nums">{{ formatEuros(installment.amount) }}</span>
       <Button
         v-if="canManagePaymentPlan && !installment.invoiceId && installment.status !== 'cancelled'"

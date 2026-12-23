@@ -1,13 +1,16 @@
 import { formatEuros } from '@/lib/money'
 import { monthDate } from '@/admin/lib/dates'
+import type { ChipTone } from '@/ui/page/Chip.vue'
 
-type Row = Pick<App.Payments.Data.InvoiceRowData, 'status' | 'amount' | 'paidAmount' | 'dueOn' | 'overdueDays' | 'settledOn' | 'cancelledOn'>
+export const INVOICE_CHIP: Record<string, ChipTone> = { open: 'warn', partial: 'warn', overdue: 'danger', paid: 'success', cancelled: 'neutral' }
+
+type Row = Pick<App.Payments.Data.InvoiceRowData, 'status' | 'amount' | 'paidAmount' | 'openAmount' | 'dueOn' | 'overdueDays' | 'settledOn' | 'cancelledOn'>
 type Translate = (key: string, named?: Record<string, unknown>, plural?: number) => string
 
 export function invoiceStatusDetail(row: Row, t: Translate): string | null {
   switch (row.status) {
     case 'overdue':
-      return t('invoicesOverview.detailOverdue', { amount: formatEuros(row.amount - row.paidAmount) }, row.overdueDays ?? 0)
+      return t('invoicesOverview.detailOverdue', { amount: formatEuros(row.openAmount) }, row.overdueDays ?? 0)
     case 'partial':
       return t('invoicesOverview.detailPartial', { paid: formatEuros(row.paidAmount), total: formatEuros(row.amount) })
     case 'open':

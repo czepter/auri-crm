@@ -411,7 +411,7 @@ function eraseDsgvoData() {
                 >
                   <Link class="text-body font-semibold no-underline hover:underline" :href="`/rechnungen/${invoice.id}`">{{ invoice.number }}</Link>
                   <span class="text-small tabular-nums" :class="invoice.status === 'overdue' ? 'text-destructive' : 'text-ink-2'">{{ day(invoice.dueOn) }}</span>
-                  <span class="ml-auto text-body tabular-nums">{{ formatEuros(invoice.openInstallments.reduce((sum, row) => sum + row.remaining, 0)) }}</span>
+                  <span class="ml-auto text-body tabular-nums">{{ formatEuros(invoice.openAmount) }}</span>
                 </div>
               </section>
 

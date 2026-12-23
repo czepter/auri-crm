@@ -235,7 +235,7 @@ it('shows the running balance and the next instalment when nothing is late', fun
         ->and($payments['overdue'])->toBe(0)
         ->and($payments['nextDueOn'])->toBe(now()->addDays(9)->toDateString())
         ->and($payments['nextAmount'])->toBe(90000)
-        ->and($payments['instalments'])->toBe(3);
+        ->and($payments['overdueItems'])->toBe([]);
 });
 
 it('sums what is overdue and counts the instalments behind it', function () {
@@ -246,8 +246,11 @@ it('sums what is overdue and counts the instalments behind it', function () {
     $payments = props('/')['payments'];
 
     expect($payments['overdue'])->toBe(290000)
-        ->and($payments['overdueInstalments'])->toBe(1)
-        ->and($payments['instalments'])->toBe(2)
+        ->and($payments['overdueItems'])->toBe([[
+            'label' => $plan->case->name,
+            'href' => '/auftraege/'.$plan->case->public_id,
+            'amount' => 290000,
+        ]])
         ->and($payments['overdueSinceDays'])->toBe(5);
 });
 
@@ -259,15 +262,14 @@ it('keeps a rate awaiting its invoice in the open sum but not in the overdue one
 
     expect($payments['open'])->toBe(290000)
         ->and($payments['overdue'])->toBe(0)
-        ->and($payments['overdueInstalments'])->toBe(0);
+        ->and($payments['overdueItems'])->toBe([]);
 });
 
 it('reports nothing owed when there is no plan', function () {
     expect(props('/')['payments'])->toBe([
         'open' => 0,
         'overdue' => 0,
-        'overdueInstalments' => 0,
-        'instalments' => 0,
+        'overdueItems' => [],
         'overdueSinceDays' => null,
         'nextDueOn' => null,
         'nextAmount' => null,
@@ -354,5 +356,9 @@ it('counts invoice instalments outside any plan and only what is still owed', fu
 
     expect($payments['open'])->toBe(60000)
         ->and($payments['overdue'])->toBe(60000)
-        ->and($payments['instalments'])->toBe(1);
+        ->and($payments['overdueItems'])->toBe([[
+            'label' => 'RE-1',
+            'href' => '/rechnungen/'.$invoice->public_id,
+            'amount' => 60000,
+        ]]);
 });

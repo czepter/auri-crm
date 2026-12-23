@@ -69,10 +69,10 @@ class PaymentPlanData extends Data
      */
     public static function forCase(ClientCase $case): ?self
     {
-        $case->load('paymentPlan.installments.invoice.items', 'paymentPlan.installments.invoice.creditNotes');
+        $case->load('paymentPlan.installments.invoice.items', 'paymentPlan.installments.invoice.creditNotes', 'paymentPlan.installments.invoice.installments');
 
         $rows = ($case->paymentPlan?->installments ?? collect())
-            ->concat(Invoice::query()->own()->where('case_id', $case->id)->with('installments.invoice.items', 'installments.invoice.creditNotes')->get()->flatMap->installments)
+            ->concat(Invoice::query()->own()->where('case_id', $case->id)->with('installments.invoice.items', 'installments.invoice.creditNotes', 'installments.invoice.installments')->get()->flatMap->installments)
             ->unique('id')
             ->sortBy('due_on')
             ->values();
