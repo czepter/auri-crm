@@ -57,5 +57,5 @@ test('a taken date warns without blocking the save', async ({ page }) => {
   await page.getByRole('button', { name: 'Anfrage anlegen' }).click()
   await expect(page).toHaveURL(/\/anfragen\/\w{24}$/)
   await page.goto('/anfragen')
-  await expect(page.getByText('Testpaar')).toBeVisible()
+  await expect(page.getByText('Testpaar', { exact: true })).toBeVisible()
 })

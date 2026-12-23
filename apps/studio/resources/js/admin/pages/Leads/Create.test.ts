@@ -57,6 +57,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  history.replaceState(null, '', '/')
   apps.splice(0).forEach((app) => app.unmount())
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
@@ -124,6 +125,27 @@ it('keeps what was typed when moving back and forth', async () => {
 
   await click(de.leads.next)
   expect(field(de.project.venueCity).value).toBe('Lübeck')
+})
+
+it('keeps what was typed when Inertia mounts the page afresh for the back button', async () => {
+  await mount()
+  await click(de.leads.contactNew)
+  await type(field(de.leads.name), 'Viola Neumann')
+  await click(de.leads.next)
+  await type(field(de.project.venueCity), 'Lübeck')
+
+  apps.splice(0).forEach((app) => app.unmount())
+  document.body.innerHTML = ''
+  await mount()
+
+  expect(heading()).toBe(de.leads.stepDate)
+  expect(field(de.project.venueCity).value).toBe('Lübeck')
+  history.replaceState(null, '', '/anfragen/neu')
+  apps.splice(0).forEach((app) => app.unmount())
+  document.body.innerHTML = ''
+  await mount()
+  expect(heading()).toBe(de.leads.contact)
+  expect(field(de.leads.name).value).toBe('Viola Neumann')
 })
 
 it('checks only the step on screen and focuses what blocks it', async () => {

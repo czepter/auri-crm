@@ -1,8 +1,27 @@
+<script lang="ts">
+import type { Step } from '@/admin/lib/inquiryCapture'
+
+// Inertia answers the browser's back and forward buttons by mounting this page
+// afresh, and every step is a history entry: what was typed waits here for
+// the instance that comes next on the same address.
+type Kept = {
+  data: Record<string, unknown>
+  contact: App.Crm.Data.ContactSuggestionData | null
+  creating: boolean
+  term: string
+  nameTouched: boolean
+  backdating: boolean
+  reached: Step
+}
+
+let kept = null as Kept | null
+</script>
+
 <script setup lang="ts">
 import { Link, router, useForm } from '@inertiajs/vue3'
 import { useEventListener, useOnline } from '@vueuse/core'
 import { Check } from 'lucide-vue-next'
-import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
@@ -30,7 +49,7 @@ import { Field } from '@/ui/field'
 import { Textarea } from '@/ui/textarea'
 import { dayWithWeekday, isoDate, shortDate } from '@/admin/lib/dates'
 import { useContactSearch } from '@/admin/lib/contactSearch'
-import { endsNextDay, firstStepWithError, stepOf, type Step } from '@/admin/lib/inquiryCapture'
+import { endsNextDay, firstStepWithError, stepOf } from '@/admin/lib/inquiryCapture'
 
 type Option = { value: string; label: string }
 
@@ -53,9 +72,12 @@ const { t } = useI18n()
 // an diesem einen Schlüssel; der Anzeigename daneben ist umbenennbar.
 const CATCH_ALL = 'other'
 
-const contact = ref<Contact | null>(null)
-const creating = ref(false)
-const term = ref('')
+const restored: Kept | null = kept
+kept = null
+
+const contact = ref<Contact | null>(restored?.contact ?? null)
+const creating = ref(restored?.creating ?? false)
+const term = ref(restored?.term ?? '')
 const conflicts = ref<App.Crm.Data.DateConflictData[]>([])
 
 const form = useForm({
@@ -91,6 +113,9 @@ const form = useForm({
   fields: {} as Record<string, string | number | boolean | string[] | null>,
 })
 
+// Before the watchers below, so restoring the type does not clear its fields.
+if (restored) Object.assign(form, restored.data)
+
 const search = useContactSearch(() => (contact.value || creating.value ? '' : term.value))
 
 // "Neuen Kontakt anlegen" is reachable before any search, so the existing
@@ -115,7 +140,7 @@ const typeFields = computed(() => props.fieldsByType[form.type] ?? [])
 
 // The project name proposes itself from contact and type, so the "Betreff"
 // costs nothing — but never overwrites a value the studio has typed.
-const nameTouched = ref(false)
+const nameTouched = ref(restored?.nameTouched ?? false)
 
 function proposeProjectName() {
   if (nameTouched.value) return
@@ -185,7 +210,7 @@ function addPerson() {
 // Zwei gerahmte Datumsfelder nebeneinander sind der Weg, auf dem der
 // Haupttermin im Eingangsdatum landet: solange niemand das Eingangsdatum
 // ändert, steht es als Text da.
-const backdating = ref(false)
+const backdating = ref(restored?.backdating ?? false)
 
 const capturedAtLabel = computed(() => dayWithWeekday(form.captured_at || isoDate(new Date())))
 
@@ -201,8 +226,9 @@ const recap = computed(() =>
 
 const STEPS = computed(() => [t('leads.contact'), t('leads.stepDate'), t('leads.stepInquiry')])
 
-const step = ref<Step>(1)
-const reached = ref<Step>(1)
+const hashStep = () => Number(/^#schritt-([23])$/.exec(location.hash)?.[1] ?? 1)
+const reached = ref<Step>(restored?.reached ?? 1)
+const step = ref<Step>(restored ? (Math.min(hashStep(), reached.value) as Step) : 1)
 const heading = ref<HTMLElement>()
 const headingId = useId()
 let focusError = false
@@ -236,7 +262,7 @@ function valid(): boolean {
 }
 
 // Every step forward is a history entry, so the browser's back button walks
-// the steps; going back is always history.go, which keeps the entries in step.
+// the steps; going back is history.go, which keeps the entries in step.
 function next() {
   if (!valid()) return
 
@@ -255,21 +281,17 @@ function back(to: Step) {
 
 let pathname = ''
 
-function onPopState(event: PopStateEvent) {
-  if (location.pathname !== pathname) return
-
-  // Inertia would restore its page for this entry and drop every input.
-  event.stopImmediatePropagation()
-  show(Math.min(Number(/^#schritt-([23])$/.exec(location.hash)?.[1] ?? 1), reached.value) as Step)
+function onPopState() {
+  if (location.pathname === pathname) show(Math.min(hashStep(), reached.value) as Step)
 }
 
 onMounted(() => {
   pathname = location.pathname
-  if (location.hash) history.replaceState(history.state, '', urlOf(1))
-  // Capture runs before Inertia's own popstate listener on window.
-  window.addEventListener('popstate', onPopState, true)
+  if (restored) show(step.value)
+  else if (location.hash) history.replaceState(history.state, '', urlOf(1))
+  window.addEventListener('popstate', onPopState)
 })
-onUnmounted(() => window.removeEventListener('popstate', onPopState, true))
+onUnmounted(() => window.removeEventListener('popstate', onPopState))
 
 const online = useOnline()
 const again = ref(false)
@@ -309,8 +331,8 @@ function create(next: boolean) {
 
         if (target === null) return
         focusError = true
-        if (target < step.value) back(target)
-        else show(target)
+        history.replaceState(history.state, '', urlOf(target))
+        show(target)
       },
       onHttpException: (response) => {
         ;(response.status === 403 ? forbidden : failed).value = true
@@ -363,6 +385,20 @@ const stopGuard = router.on('before', (event) => {
   return false
 })
 onUnmounted(stopGuard)
+
+onBeforeUnmount(() => {
+  if (leaving || form.processing || !dirty.value || location.pathname !== pathname) return
+
+  kept = {
+    data: JSON.parse(JSON.stringify(form.data())),
+    contact: contact.value,
+    creating: creating.value,
+    term: term.value,
+    nameTouched: nameTouched.value,
+    backdating: backdating.value,
+    reached: reached.value,
+  }
+})
 
 useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
   if (dirty.value && !leaving) event.preventDefault()
