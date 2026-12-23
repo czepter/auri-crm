@@ -321,7 +321,7 @@ services:
   mailpit:
     image: axllent/mailpit
     restart: unless-stopped
-    entrypoint: ["sh", "-c", 'MP_UI_AUTH="$$MAILPIT_USER:$$MAILPIT_PASSWORD" exec /mailpit']
+    entrypoint: ["sh", "-c", 'MP_UI_AUTH="$$MAILPIT_USER:$$MAILPIT_PASSWORD $$MAILPIT_TEST_AUTH" exec /mailpit']
     expose:
       - "8025"
       - "1025"
@@ -329,6 +329,7 @@ services:
       SERVICE_URL_MAILPIT_8025:
       MAILPIT_USER: ${SERVICE_USER_MAILPIT}
       MAILPIT_PASSWORD: ${SERVICE_PASSWORD_MAILPIT}
+      MAILPIT_TEST_AUTH: ${MAILPIT_TEST_AUTH}
 
 volumes:
   pgdata:
