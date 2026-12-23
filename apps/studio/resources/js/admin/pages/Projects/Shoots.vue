@@ -144,10 +144,15 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
 <template>
   <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="shoots">
-        <template v-if="header.canManageShoots" #actions>
-          <Dialog v-model:open="adding">
+        <div class="mb-4 flex flex-wrap items-center gap-2">
+          <ChoiceGroup
+            v-model="filter"
+            class="w-fit"
+            :options="filters.map((tab) => ({ value: tab.key, label: `${$t(tab.label)} ${tab.count}` }))"
+          />
+          <Dialog v-if="header.canManageShoots" v-model:open="adding">
             <DialogTrigger as-child>
-              <Button variant="outline" type="button">
+              <Button class="ml-auto" variant="outline" type="button">
                 + {{ $t('project.shootAdd') }}
               </Button>
             </DialogTrigger>
@@ -225,13 +230,7 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
               </DialogFooter>
             </DialogContent>
           </Dialog>
-        </template>
-
-        <ChoiceGroup
-          v-model="filter"
-          class="mb-4 w-fit"
-          :options="filters.map((tab) => ({ value: tab.key, label: `${$t(tab.label)} ${tab.count}` }))"
-        />
+        </div>
 
         <div class="flex flex-col gap-2">
           <section v-for="day in days" :key="day.key" class="surface-card">
