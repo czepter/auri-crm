@@ -23,6 +23,7 @@ const props = defineProps<{
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatSettings: VatSettings
   previewing?: boolean
+  errors?: Record<string, string>
 }>()
 
 const draft = defineModel<QuoteDraft>({ required: true })
@@ -111,7 +112,7 @@ const recipientName = computed(() => props.contacts.find((entry) => entry.id ===
       </Field>
 
       <Field :label="$t('quotes.payment')">
-        <QuoteTermsCard v-model:stages="draft.slider.stages" @change="emit('change')" />
+        <QuoteTermsCard v-model:stages="draft.slider.stages" :errors="errors" @change="emit('change')" />
       </Field>
     </DocumentPaper>
   </div>

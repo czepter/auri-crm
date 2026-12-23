@@ -224,6 +224,7 @@ class InvoiceMergeData implements MergeDataProvider
     private function quoteLines(Quote $quote): array
     {
         $lines = $quote->items
+            ->reject(fn (QuoteItem $item) => $quote->isConfigurable() && ! $item->isCharged())
             ->map(fn (QuoteItem $item) => [
                 'title' => $item->label(),
                 'description' => (string) $item->description,

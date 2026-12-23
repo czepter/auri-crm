@@ -83,7 +83,7 @@ class RenderQuotePdf
         $templateBody = MergeFieldResolver::resolve($template?->body ?? '', $data, escape: true)
             .$this->letter($quote->intro, $data);
 
-        $body = $quote->hasSlider()
+        $body = $quote->isConfigurable()
             ? $this->recipient($quote).$templateBody.$this->sliderItems($quote)
             : $this->layoutRenderer($layoutOverride)->render($quote, $data, $templateBody);
 
@@ -182,7 +182,7 @@ class RenderQuotePdf
         $hideDiscount = $quote->discount_hidden && $quote->discount_amount > 0;
 
         // Accepted with a hidden discount: the rows carry it, pro rata.
-        $amounts = ['time' => $hours * (int) $quote->hourly_rate];
+        $amounts = $quote->hasSlider() ? ['time' => $hours * (int) $quote->hourly_rate] : [];
 
         foreach ($quote->items->values() as $index => $item) {
             if (! $item->isIncluded() && (! $item->selectable || ($accepted && $item->selected))) {
@@ -194,14 +194,16 @@ class RenderQuotePdf
             $amounts = DiscountCalculator::spread($amounts, (int) $quote->net);
         }
 
-        $timeRow = $accepted
-            ? $this->row($this->timeLine($quote, $hours), $this->money($amounts['time']))
-            : $this->row(
+        $timeRow = match (true) {
+            ! $quote->hasSlider() => '',
+            $accepted => $this->row($this->timeLine($quote, $hours), $this->money($amounts['time'])),
+            default => $this->row(
                 $quote->time_title === null
                     ? e(sprintf('%d–%d Stunden', $quote->min_hours ?? 0, $quote->max_hours ?? 0))
                     : $this->timeLine($quote, $hours),
                 $this->money($quote->hourly_rate).' je Stunde',
-            );
+            ),
+        };
 
         $html = '';
         $position = $quote->time_sort_order ?? 0;
@@ -220,7 +222,7 @@ class RenderQuotePdf
             }
 
             $html .= $this->row(
-                e($item->title).($item->outcome === null ? '' : '<br><small>'.e($item->outcome).'</small>'),
+                ($item->selectable && ! $accepted && ! $quote->hasSlider() ? 'Optional: ' : '').e($item->title).($item->outcome === null ? '' : '<br><small>'.e($item->outcome).'</small>'),
                 $item->isIncluded() ? 'enthalten' : $this->money($amounts[$index] ?? $item->discountedLineTotal()),
             );
         }
