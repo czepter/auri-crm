@@ -7,7 +7,7 @@ use App\Documents\Actions\RecordDocumentView;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Payments\Actions\ConfirmInstallmentCheckoutSession;
-use App\Payments\Data\PaymentPlanData;
+use App\Payments\Data\PortalPaymentPlanData;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
@@ -81,7 +81,7 @@ class PaymentController extends Controller
         }
 
         $bank = StudioSettings::current()->profile();
-        $data = PaymentPlanData::forCase($found);
+        $data = PortalPaymentPlanData::forCase($found);
         $status = $request->query('status');
 
         return Inertia::render('Payments/Show', [

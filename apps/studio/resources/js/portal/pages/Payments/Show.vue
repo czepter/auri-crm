@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3'
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import PortalBack from '@/portal/components/PortalBack.vue'
 import PortalFooter from '@/portal/components/PortalFooter.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
@@ -17,9 +18,10 @@ type Installment = {
   id: string
   amount: number
   remaining: number
+  paidAmount: number
   dueOn: string
   status: string
-  isLate: boolean
+  portalState: 'planned' | 'open' | 'overdue' | 'paid' | 'cancelled'
   cancelledOn: string | null
   statusLabel: string
   label: string
@@ -33,9 +35,12 @@ type Plan = {
   id: string
   total: number
   openTotal: number
+  paidTotal: number
   reference: string | null
   installments: Installment[]
 }
+
+const { t } = useI18n()
 
 const props = defineProps<{
   contact: { name: string }
@@ -53,11 +58,10 @@ const props = defineProps<{
 // specific installment, never the plan as a whole. The click itself never
 // talks to Stripe; it posts to PaymentCheckoutController, which creates (or
 // reuses) the Checkout Session and sends the browser there.
-// #408: eine stornierte Rate ist weder offen noch bezahlt — sie bleibt
-// lesbar und fällt aus jedem Betrag und jedem Knopf heraus.
-const openInstallments = computed(
-  () => props.plan?.installments.filter((installment) => !['paid', 'cancelled'].includes(installment.status)) ?? [],
-)
+// AURIC-94: offen ist nur, was auf einer ausgestellten Rechnung steht.
+const owed = (installment: Installment) => ['open', 'overdue'].includes(installment.portalState)
+const settled = (installment: Installment) => ['paid', 'cancelled'].includes(installment.portalState)
+const openInstallments = computed(() => props.plan?.installments.filter(owed) ?? [])
 const payingId = ref<string | null>(null)
 
 // Before the invoice exists the transfer runs under quote number and rate.
@@ -76,9 +80,25 @@ function payNow(installmentId: string) {
 const iban = computed(() => (props.bankDetails.iban ?? '').replace(/\s+/g, '').replace(/(.{4})(?=.)/g, '$1 '))
 
 // Seven months before the due date "Bezahlen" is a question, not a task.
-const soon = (installment: Installment) => installment.isLate || daysUntil(installment.dueOn) <= 14
+const soon = (installment: Installment) => installment.portalState === 'overdue' || daysUntil(installment.dueOn) <= 14
 const payable = (installment: Installment) => props.payableIds.includes(installment.id)
 const copied = ref<string | null>(null)
+
+const DOT = { planned: 'neutral', overdue: 'late', paid: 'done', cancelled: 'done' } as const
+
+function stateLine(installment: Installment): string {
+  const date = dayDate(installment.dueOn)
+  const state = {
+    planned: t('portal.plannedFor', { date }),
+    open: t('portal.dueOn', { date }),
+    overdue: t('portal.overdueSince', { date }),
+    paid: installment.statusLabel,
+    cancelled: [installment.statusLabel, installment.cancelledOn && dayDate(installment.cancelledOn)].filter(Boolean).join(' · '),
+  }[installment.portalState]
+  const paid = !settled(installment) && installment.paidAmount > 0 ? t('portal.paidAmount', { amount: formatEuros(installment.paidAmount) }) : null
+
+  return [state, paid].filter(Boolean).join(' · ')
+}
 
 async function copy(key: string, text: string) {
   try {
@@ -104,7 +124,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
         <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ $t('portal.paymentsTitle') }}
         </h1>
-        <PortalChip v-if="plan.openTotal <= 0" tone="success" class="mt-4">{{ $t('portal.paymentsPaid') }}</PortalChip>
+        <PortalChip v-if="plan.paidTotal >= plan.total" tone="success" class="mt-4">{{ $t('portal.paymentsPaid') }}</PortalChip>
         <dl class="animate-rise [animation-delay:230ms] motion-reduce:animate-none m-0 mt-6 grid max-w-[480px] grid-cols-3 gap-x-6 tabular-nums">
           <div>
             <dt class="text-small text-muted-foreground">{{ $t('portal.paymentsTotal') }}</dt>
@@ -112,7 +132,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
           </div>
           <div>
             <dt class="text-small text-muted-foreground">{{ $t('portal.paymentsPaid') }}</dt>
-            <dd class="m-0 text-body">{{ formatEuros(plan.total - plan.openTotal) }}</dd>
+            <dd class="m-0 text-body">{{ formatEuros(plan.paidTotal) }}</dd>
           </div>
           <div>
             <dt class="text-small text-muted-foreground">{{ $t('portal.paymentsOpenLabel') }}</dt>
@@ -139,14 +159,12 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                 <span class="font-serif text-title  ">{{ installment.label }}</span>
                 <span
                   class="text-body  font-semibold tabular-nums whitespace-nowrap"
-                  :class="['paid', 'cancelled'].includes(installment.status) && 'text-muted-foreground'"
+                  :class="settled(installment) && 'text-muted-foreground'"
                 >{{ formatEuros(installment.amount) }}</span>
               </div>
               <p class="mt-2 flex items-center gap-2 text-small text-muted-foreground">
-                <PortalDot :state="['paid', 'cancelled'].includes(installment.status) ? 'done' : installment.isLate ? 'late' : soon(installment) ? 'due' : 'open'" />
-                {{ ['paid', 'cancelled'].includes(installment.status)
-                  ? [installment.statusLabel, installment.cancelledOn && dayDate(installment.cancelledOn)].filter(Boolean).join(' · ')
-                  : $t(installment.isLate ? 'portal.overdueSince' : 'portal.dueOn', { date: dayDate(installment.dueOn) }) }}
+                <PortalDot :state="installment.portalState === 'open' ? (soon(installment) ? 'due' : 'open') : DOT[installment.portalState]" />
+                {{ stateLine(installment) }}
               </p>
 
               <p
@@ -158,7 +176,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                 <span>−{{ formatEuros(note.amount) }}</span>
               </p>
 
-              <div v-if="!['paid', 'cancelled'].includes(installment.status) && payable(installment)" class="mt-4">
+              <div v-if="payable(installment)" class="mt-4">
                 <!-- #414: der Knopf nennt, was er abbucht — nach einer
                      Teilzahlung ist das der Rest und nicht die Rate. -->
                 <Button

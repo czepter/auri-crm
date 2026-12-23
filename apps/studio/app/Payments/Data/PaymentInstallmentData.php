@@ -72,9 +72,9 @@ class PaymentInstallmentData extends Data
      * being derived here — naming "Anzahlung" versus "Restbetrag" needs the
      * whole plan's installment count, which one row alone does not have.
      */
-    public static function fromModel(PaymentInstallment $installment, string $label): self
+    public static function fromModel(PaymentInstallment $installment, string $label): static
     {
-        return new self(
+        return new static(
             id: $installment->public_id,
             amount: $installment->amount,
             dueOn: $installment->due_on->format('Y-m-d'),

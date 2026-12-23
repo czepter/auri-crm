@@ -1109,6 +1109,47 @@ reference: string | null,
 settledOn: string | null,
 installments: App.Payments.Data.PaymentInstallmentData[],
 };
+export type PortalInstallmentData = {
+portalState: string,
+id: string,
+amount: number,
+dueOn: string,
+status: string,
+statusLabel: string,
+sortOrder: number,
+label: string,
+settledVia: string | null,
+settledViaLabel: string | null,
+paidOn: string | null,
+paymentReference: string | null,
+paidAmount: number,
+remaining: number,
+isLate: boolean,
+cancelledOn: string | null,
+invoiceId: string | null,
+invoiceNumber: string | null,
+invoicedOn: string | null,
+hasInvoiceDocument: boolean,
+creditNotes: {
+id: string,
+number: string,
+amount: number,
+issuedOn: string,
+hasDocument: boolean,
+}[],
+invoiceStatus: string | null,
+invoiceStatusLabel: string | null,
+invoiceDueOn: string | null,
+};
+export type PortalPaymentPlanData = {
+paidTotal: number,
+id: string,
+total: number,
+openTotal: number,
+reference: string | null,
+settledOn: string | null,
+installments: App.Payments.Data.PaymentInstallmentData[],
+};
 }
 namespace Enums {
 export type CancellationKind = 'correction' | 'void';

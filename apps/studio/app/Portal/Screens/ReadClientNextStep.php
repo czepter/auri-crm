@@ -8,9 +8,8 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
 use App\Enums\ContractMode;
 use App\Models\StudioSettings;
-use App\Payments\Data\PaymentInstallmentData;
-use App\Payments\Data\PaymentPlanData;
-use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Data\PortalInstallmentData;
+use App\Payments\Data\PortalPaymentPlanData;
 use App\Payments\Support\PaymentSettings;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Enums\QuoteStatus;
@@ -26,7 +25,7 @@ class ReadClientNextStep
     public function __construct(private readonly PortalSettings $settings) {}
 
     /** @return list<array{kind: string, label: ?string, detail: ?string, amount: ?int, dueOn: ?string, overdue: bool, href: string}> */
-    public function __invoke(ClientCase $project, Contact $contact, ?PaymentPlanData $plan, array $questionnaires): array
+    public function __invoke(ClientCase $project, Contact $contact, ?PortalPaymentPlanData $plan, array $questionnaires): array
     {
         $base = "/projekte/{$project->public_id}";
         $steps = [];
@@ -123,10 +122,10 @@ class ReadClientNextStep
             ->all();
     }
 
-    private function nextInstallment(?PaymentPlanData $plan): ?PaymentInstallmentData
+    private function nextInstallment(?PortalPaymentPlanData $plan): ?PortalInstallmentData
     {
         return collect($plan?->installments ?? [])
-            ->first(fn (PaymentInstallmentData $one) => in_array($one->status, array_column(PaymentInstallmentStatus::open(), 'value'), true));
+            ->first(fn (PortalInstallmentData $one) => in_array($one->portalState, ['open', 'overdue'], true));
     }
 
     private function step(string $kind, ?string $label = null, ?string $detail = null, ?int $amount = null, ?string $dueOn = null, bool $overdue = false, string $href = ''): array

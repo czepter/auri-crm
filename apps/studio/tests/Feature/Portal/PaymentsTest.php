@@ -63,7 +63,7 @@ it('always shows the bank transfer details, with the plan\'s own reference as Ve
         ->and($props['bankDetails']['iban'])->toBe('DE89 3704 0044 0532 0130 00')
         ->and($props['bankDetails']['accountHolder'])->toBe('Atelier Nordlicht Fotografie GmbH')
         ->and($props['plan']['reference'])->toBe('RE-2026-42')
-        ->and($props['plan']['openTotal'])->toBe(100000);
+        ->and($props['plan']['openTotal'])->toBe(0);
 });
 
 it('exposes stripeEnabled true only once the studio has switched it on', function () {
@@ -161,7 +161,8 @@ it('counts a rate invoiced outside the plan, and calls only a past due date over
         ->viewData('page')['props']['plan'];
 
     expect($plan['total'])->toBe(100000 + $invoice->amount())
-        ->and($plan['openTotal'])->toBe(100000)
+        ->and($plan['openTotal'])->toBe(0)
+        ->and($plan['paidTotal'])->toBe($invoice->amount())
         ->and(collect($plan['installments'])->pluck('isLate')->all())->toBe([false, false]);
 
     PaymentInstallment::query()->whereNull('invoice_id')->update(['due_on' => today()->subDay()->toDateString()]);
