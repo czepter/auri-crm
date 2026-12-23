@@ -589,3 +589,72 @@ it('deletes through the form and refuses while a credit note exists', function (
     $this->delete("/rechnungen/{$invoice->public_id}/hochgeladen")->assertRedirect('/rechnungen');
     expect(Invoice::count())->toBe(0);
 });
+
+/** A real two-page document; legacyPdf() has no pages at all. */
+function twoPagePdf(): UploadedFile
+{
+    $page = '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>';
+
+    return legacyUpload("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj\n3 0 obj{$page}endobj\n4 0 obj{$page}endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n", 'zwei.pdf');
+}
+
+it('shows the uploaded original page by page', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $url = '/rechnungen/'.importInvoice([], null, twoPagePdf())->public_id.'/datei';
+
+    $this->get($url)->assertOk()->assertExactJson(['pages' => 2]);
+
+    foreach ([1, 2] as $page) {
+        $image = $this->get("{$url}/{$page}")->assertOk()
+            ->assertHeader('Content-Type', 'image/webp')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+        expect($image->headers->get('Cache-Control'))->toContain('private')->toContain('no-store');
+        [$width, $height, $type] = getimagesizefromstring($image->getContent());
+        expect($type)->toBe(IMAGETYPE_WEBP)->and($width)->toBeGreaterThan(0)->and($height)->toBeGreaterThan(0);
+    }
+
+    $this->get("{$url}/0")->assertNotFound();
+    $this->get("{$url}/3")->assertNotFound();
+});
+
+it('shows an uploaded image as one page', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $url = '/rechnungen/'.importInvoice([], null, legacyPng())->public_id.'/datei';
+
+    $this->get($url)->assertExactJson(['pages' => 1]);
+    $this->get("{$url}/1")->assertOk()->assertHeader('Content-Type', 'image/webp');
+});
+
+it('answers 422 for an original that cannot be read', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $url = '/rechnungen/'.importInvoice([], null, legacyPdf())->public_id.'/datei';
+
+    $this->get($url)->assertUnprocessable();
+    $this->get("{$url}/1")->assertUnprocessable();
+});
+
+it('has no preview without a file or for an own invoice', function () {
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $own = bareInvoice(['number' => 'R-1', 'imported_at' => null, 'tax_lines' => null]);
+
+    foreach ([importInvoice(), $own] as $invoice) {
+        $this->get("/rechnungen/{$invoice->public_id}/datei")->assertNotFound();
+        $this->get("/rechnungen/{$invoice->public_id}/datei/1")->assertNotFound();
+    }
+});
+
+it('needs the authority over the project to preview an original', function () {
+    Storage::fake('s3');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $project = ClientCase::factory()->create();
+    $invoice = app(ImportInvoice::class)(importData(), Contact::factory()->create(), $project, twoPagePdf());
+
+    Gate::before(fn ($user, $ability, $arguments) => $ability === 'managePaymentPlan' && ($arguments[0] ?? null)?->is($project) ? false : null);
+
+    $this->get("/rechnungen/{$invoice->public_id}/datei")->assertForbidden();
+    $this->get("/rechnungen/{$invoice->public_id}/datei/1")->assertForbidden();
+});

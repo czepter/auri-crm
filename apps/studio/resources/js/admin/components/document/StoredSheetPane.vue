@@ -7,21 +7,29 @@ import { ChoiceGroup } from '@/ui/choice-group'
 const props = defineProps<{ url: string }>()
 
 const html = ref('')
+const pages = ref(0)
 const failed = ref(false)
 const fit = ref(true)
 
 async function load() {
   failed.value = false
+  pages.value = 0
 
   try {
     const response = await fetch(props.url, { headers: { Accept: 'text/html' } })
 
     // An expired session answers with a redirect to the login page.
-    if (response.ok && !response.redirected) html.value = await response.text()
-    else failed.value = true
+    if (!response.ok || response.redirected) failed.value = true
+    else if (response.headers.get('content-type')?.includes('application/json')) pages.value = (await response.json()).pages
+    else html.value = await response.text()
   } catch {
     failed.value = true
   }
+}
+
+function imageFailed() {
+  pages.value = 0
+  failed.value = true
 }
 
 load()
@@ -33,7 +41,7 @@ load()
       <span class="mb-1 text-small font-semibold text-faint">{{ $t('quotes.preview') }}</span>
 
       <ChoiceGroup
-        v-if="html"
+        v-if="html || pages"
         :model-value="fit ? 'fit' : 'full'"
         :options="[{ value: 'fit', label: $t('quotes.zoomFit') }, { value: 'full', label: $t('quotes.zoomFull') }]"
         class="ml-auto"
@@ -42,6 +50,20 @@ load()
     </div>
 
     <PaperSheet v-if="html" :html="html" :fit="fit" />
+
+    <div v-else-if="pages" class="mt-6 shrink-0 overflow-x-auto overflow-y-hidden bg-sunk p-4 [scrollbar-width:none]">
+      <div class="mx-auto flex flex-col gap-4" :class="fit ? 'w-full max-w-[794px]' : 'w-[794px]'">
+        <img
+          v-for="page in pages"
+          :key="page"
+          class="block aspect-[auto_210/297] h-auto w-full bg-white ring-1 ring-rule"
+          :loading="page > 1 ? 'lazy' : 'eager'"
+          :src="`${url}/${page}`"
+          :alt="page > 1 ? `${$t('quotes.preview')} ${page}` : $t('quotes.preview')"
+          @error="imageFailed"
+        />
+      </div>
+    </div>
 
     <div v-else-if="failed" role="alert" class="mt-6 flex flex-col items-start gap-2">
       <p class="m-0">{{ $t('quotes.previewFailed') }}</p>

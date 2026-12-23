@@ -1133,6 +1133,9 @@ Route::middleware('audience:staff')->group(function () {
         Route::put('/rechnungen/{invoice}/hochgeladen', [InvoiceImportController::class, 'update'])->name('invoices.import.update');
         Route::delete('/rechnungen/{invoice}/hochgeladen', [InvoiceImportController::class, 'destroy'])->name('invoices.import.destroy');
         Route::post('/rechnungen/{invoice}/datei', [InvoiceImportController::class, 'file'])->name('invoices.import.file');
+        Route::get('/rechnungen/{invoice}/datei', [InvoiceImportController::class, 'previewPages'])->name('invoices.import.preview');
+        Route::get('/rechnungen/{invoice}/datei/{page}', [InvoiceImportController::class, 'previewPage'])
+            ->whereNumber('page')->name('invoices.import.preview.page');
         Route::get('/rechnungen/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
         Route::get('/rechnungen/{invoice}/pdf', [InvoiceController::class, 'download'])->name('invoices.download');
         Route::get('/rechnungen/{invoice}/vorschau', [InvoiceController::class, 'previewSheet'])->name('invoices.preview.sheet');

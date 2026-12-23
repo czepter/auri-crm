@@ -9,6 +9,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Actions\AttachOriginalFile;
 use App\Documents\Http\Controllers\LegacyDocumentController;
+use App\Documents\Support\OriginalPreview;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Payments\Actions\DeleteImportedInvoice;
@@ -19,12 +20,14 @@ use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\ImportNumberTaken;
 use App\Support\AuditLogger;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
  * Invoices a previous system issued, recorded with their original file.
@@ -218,6 +221,20 @@ class InvoiceImportController extends Controller
         self::attachFile($invoice, $request->file('file'), $request->user('staff'));
 
         return back();
+    }
+
+    public function previewPages(Invoice $invoice, OriginalPreview $preview): JsonResponse
+    {
+        self::authorizeImport($invoice);
+
+        return $preview->pages($invoice);
+    }
+
+    public function previewPage(Invoice $invoice, int $page, OriginalPreview $preview): HttpResponse
+    {
+        self::authorizeImport($invoice);
+
+        return $preview->page($invoice, $page);
     }
 
     /** Own invoices have no import routes: they answer as if there were none. */
