@@ -203,8 +203,33 @@ watch(
   { immediate: true },
 )
 
+type Person = (typeof form.people)[number]
+
+// Field keeps its own validation message, so a row keyed by its index would
+// hand that message to the next person after a removal.
+const personKeys = new WeakMap<Person, number>()
+let personKey = 0
+const keyOf = (person: Person) => personKeys.get(person) ?? personKeys.set(person, ++personKey).get(person)!
+
+const addPersonButton = ref<InstanceType<typeof Button>>()
+
 function addPerson() {
   form.people.push({ name: '', email: '', phone: '' })
+}
+
+function removePerson(index: number) {
+  const rows = Object.entries(form.errors as Record<string, string>)
+    .map(([key, message]) => [/^people\.(\d+)\.(.+)$/.exec(key), key, message] as const)
+    .filter(([match]) => match)
+
+  form.clearErrors(...rows.map(([, key]) => key as keyof typeof form.errors))
+  form.people.splice(index, 1)
+
+  for (const [match, , message] of rows) {
+    const row = Number(match![1])
+    if (row !== index) form.setError(`people.${row > index ? row - 1 : row}.${match![2]}` as keyof typeof form.errors, message)
+  }
+  void nextTick(() => (addPersonButton.value?.$el as HTMLElement | undefined)?.focus())
 }
 
 // Zwei gerahmte Datumsfelder nebeneinander sind der Weg, auf dem der
@@ -525,7 +550,7 @@ const ROW = 'flex w-full cursor-pointer flex-col items-start border-0 border-t b
                   </ul>
                 </div>
 
-                <div v-for="(person, index) in form.people" :key="index" class="mt-4 flex flex-wrap gap-2 [&>*]:min-w-[148px] [&>*]:flex-1">
+                <div v-for="(person, index) in form.people" :key="keyOf(person)" class="mt-4 flex flex-wrap items-end gap-2 [&>[data-field]]:min-w-[148px] [&>[data-field]]:flex-1">
                   <Field v-slot="{ id }" :label="$t('leads.name')" :error="form.errors[`people.${index}.name`]">
                     <Input :id="id" v-model="person.name" type="text" required />
                   </Field>
@@ -535,10 +560,17 @@ const ROW = 'flex w-full cursor-pointer flex-col items-start border-0 border-t b
                   <Field v-slot="{ id }" :label="$t('leads.phone')" :error="form.errors[`people.${index}.phone`]">
                     <Input :id="id" v-model="person.phone" type="tel" />
                   </Field>
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    class="max-[640px]:h-11"
+                    :aria-label="person.name.trim() ? $t('leads.removePerson', { name: person.name.trim() }) : $t('leads.removePersonN', { n: index + 1 })"
+                    @click="removePerson(index)"
+                  >{{ $t('common.remove') }}</Button>
                 </div>
 
                 <div class="mt-4 flex flex-wrap gap-2">
-                  <Button variant="outline" type="button" @click="addPerson">{{ $t('leads.addPerson') }}</Button>
+                  <Button ref="addPersonButton" variant="outline" type="button" @click="addPerson">{{ $t('leads.addPerson') }}</Button>
                   <Button variant="ghost" type="button" @click="searchExisting">{{ $t('leads.contactSearchExisting') }}</Button>
                 </div>
               </template>
