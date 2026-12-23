@@ -363,7 +363,7 @@ it('records an answer via the controller and audit-logs it', function () {
     $field = FormInstanceField::factory()->for($instance, 'formInstance')->create();
 
     $this->actingAs($user, 'staff')
-        ->patch("/frageboegen-felder/{$field->public_id}/antwort", ['value' => 'Strand'])
+        ->patch("/frageboegen/{$instance->public_id}/antworten", ['answers' => [$field->public_id => 'Strand']])
         ->assertRedirect();
 
     expect($field->currentAnswer->value)->toBe('Strand');
@@ -378,11 +378,11 @@ it('editing an already-answered field over HTTP keeps the previous answer retrie
     $instance = FormInstance::factory()->for($project, 'case')->create();
     $field = FormInstanceField::factory()->for($instance, 'formInstance')->create();
     $this->actingAs(staffMember(), 'staff')
-        ->patch("/frageboegen-felder/{$field->public_id}/antwort", ['value' => 'Strand']);
+        ->patch("/frageboegen/{$instance->public_id}/antworten", ['answers' => [$field->public_id => 'Strand']]);
     $v1 = $field->currentAnswer;
 
     $this->actingAs(staffMember(), 'staff')
-        ->patch("/frageboegen-felder/{$field->public_id}/antwort", ['value' => 'Stadt'])
+        ->patch("/frageboegen/{$instance->public_id}/antworten", ['answers' => [$field->public_id => 'Stadt']])
         ->assertRedirect();
 
     expect($field->currentAnswer()->first()->value)->toBe('Stadt')
@@ -412,10 +412,35 @@ it('rejects answering a field to a staff member without ManageFormTemplates', fu
     $field = FormInstanceField::factory()->for($instance, 'formInstance')->create();
 
     $this->actingAs(staffMember(StaffRole::Contributor), 'staff')
-        ->patch("/frageboegen-felder/{$field->public_id}/antwort", ['value' => 'Strand'])
+        ->patch("/frageboegen/{$instance->public_id}/antworten", ['answers' => [$field->public_id => 'Strand']])
         ->assertForbidden();
 
     expect($field->answers()->count())->toBe(0);
+});
+
+it('appends a version only for changed answers and writes nothing to another questionnaire\'s field', function () {
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create();
+    [$same, $changed, $empty] = FormInstanceField::factory()->count(3)->for($instance, 'formInstance')->create()->all();
+    $foreign = FormInstanceField::factory()
+        ->for(FormInstance::factory()->for(ClientCase::factory()->create(), 'case'), 'formInstance')
+        ->create();
+    $same->answer('Strand');
+    $changed->answer('Strand');
+
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/frageboegen/{$instance->public_id}/antworten", ['answers' => [
+            $same->public_id => 'Strand',
+            $changed->public_id => 'Stadt',
+            $empty->public_id => '',
+            $foreign->public_id => 'Wald',
+        ]])
+        ->assertRedirect();
+
+    expect($same->answers()->count())->toBe(1)
+        ->and($changed->answers()->count())->toBe(2)
+        ->and($empty->answers()->count())->toBe(0)
+        ->and($foreign->answers()->count())->toBe(0)
+        ->and(AuditLog::where('event', 'form_instance_field.answered')->sole()->subject)->toBe($changed->public_id);
 });
 
 // --- E-03: "Datei" fields --------------------------------------------
