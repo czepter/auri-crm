@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import QuoteEditor from '@/admin/components/quote/QuoteEditor.vue'
-import QuotePreviewPane from '@/admin/components/quote/QuotePreviewPane.vue'
+import StoredSheetPane from '@/admin/components/document/StoredSheetPane.vue'
 import Card from '@/ui/page/Card.vue'
 import { PreviewOverlay } from '@/ui/preview-overlay'
 import { debounced, type SaveState } from '@/admin/lib/autosave'
@@ -306,7 +306,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
     </Card>
 
     <!-- Same 1180px column threshold QuoteEditor uses for its own preview
-         column — QuotePreviewPane carries its own header (label, zoom
+         column — StoredSheetPane carries its own header (label, zoom
          toggle), so no Card wrapper here repeats "Vorschau" above it. -->
     <PreviewOverlay
       v-if="quote.status !== 'draft'"
@@ -314,7 +314,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       :label="$t('common.preview')"
       wrapper-class="sticky top-6 h-fit min-w-[420px] flex-1 self-start surface-card px-6 py-4"
     >
-      <QuotePreviewPane :quote-id="quote.id" />
+      <StoredSheetPane :url="`/angebote/${quote.id}/vorschau`" />
     </PreviewOverlay>
   </div>
   </template>

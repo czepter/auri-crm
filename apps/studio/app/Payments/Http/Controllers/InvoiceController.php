@@ -48,6 +48,7 @@ use App\Payments\Screens\ReadInvoiceReminders;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PdfFilename;
 use App\Payments\Support\StoredPdf;
 use App\Quotes\Enums\QuoteStatus;
@@ -63,6 +64,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -548,6 +550,20 @@ class InvoiceController extends Controller
         }
 
         return StoredPdf::response($invoice, PdfFilename::for($invoice));
+    }
+
+    public function previewSheet(Invoice $invoice, RenderInvoicePdf $render): HttpResponse
+    {
+        self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
+
+        $invoice->loadMissing(['template', 'case', 'contact', 'installments.plan.case', 'items']);
+
+        // A GET must not freeze data: the snapshot is only read, never written here.
+        $path = $invoice->pdf_path;
+        $frozen = $path !== null && Storage::disk('s3')->exists(MergeDataSnapshot::pathFor($path));
+
+        return response($render->forInvoice($invoice, snapshotPath: $frozen ? $path : null), 200, ['Content-Type' => 'text/html']);
     }
 
     /**

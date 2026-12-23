@@ -55,7 +55,7 @@ it('shows a single quote on its own screen through the same workspace', function
         ->and($page['props']['recipientName'])->toBe('Nina Kaltenbach');
 });
 
-// QuotePreviewPane's read path for a finished quote — no draft is re-posting
+// StoredSheetPane's read path for a finished quote — no draft is re-posting
 // this one, so it fetches the stored sheet over GET instead.
 it('renders the stored print sheet for a sent quote', function () {
     [$user, $project] = studioWithProject();

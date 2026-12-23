@@ -15,6 +15,7 @@ import CreditNoteImportDialog from '@/admin/components/payments/CreditNoteImport
 import { formatEuros, formatPercent } from '@/lib/money'
 import DocumentLayout from '@/admin/components/document/DocumentLayout.vue'
 import DocumentTimeline from '@/admin/components/document/DocumentTimeline.vue'
+import StoredSheetPane from '@/admin/components/document/StoredSheetPane.vue'
 import { dayWithWeekday } from '@/admin/lib/dates'
 import { invoiceStand } from '@/admin/lib/documentState'
 import { deleteWithUndo, isHidden } from '@/admin/lib/deferredDelete'
@@ -96,7 +97,11 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
 
         <div class="px-6 pt-6">
           <DocumentLayout :stand="stand" :subject-title="$t('quotes.payment')">
-            <section class="surface-card p-8 max-[640px]:p-4">
+            <section v-if="!row.imported" class="surface-card px-6 py-4 max-[640px]:p-4">
+              <StoredSheetPane :url="`/rechnungen/${row.id}/vorschau`" />
+            </section>
+
+            <section v-else class="surface-card p-8 max-[640px]:p-4">
               <div class="flex items-start justify-between gap-6">
                 <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <div class="text-small text-ink-2">{{ $t('invoiceDetail.recipient') }}</div>
@@ -174,6 +179,11 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
                   <dd class="m-0 text-right font-semibold">{{ formatEuros(remaining) }}</dd>
                 </template>
               </dl>
+
+              <div v-if="!row.imported && row.projectId" class="mt-4 flex items-baseline justify-between gap-4">
+                <span class="text-ink-2">{{ $t('invoiceDetail.project') }}</span>
+                <Link class="min-w-0 text-right font-semibold [overflow-wrap:anywhere]" :href="`/auftraege/${row.projectId}`">{{ row.projectName }}</Link>
+              </div>
 
               <div v-if="invoice.quoteId" class="mt-4 flex items-baseline justify-between gap-4">
                 <span class="text-ink-2">{{ $t('invoiceDetail.quote') }}</span>
