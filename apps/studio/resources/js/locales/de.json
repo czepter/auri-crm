@@ -7,6 +7,7 @@
     "saved": "Gespeichert",
     "saving": "Speichert …",
     "savingError": "Nicht gespeichert",
+    "showError": "Fehler ansehen",
     "saveDirty": "Ungespeichert",
     "preview": "Vorschau",
     "invalid": {
@@ -1278,6 +1279,7 @@
     "stageNameDeposit": "Anzahlung",
     "stageNameReservation": "Reservierungsgebühr",
     "stageNameInstallment": "Abschlag",
+    "stageNameBalance": "Restzahlung",
     "stageDefaultLabel": "Bei der Zusage",
     "spanMin": "Kleinstes",
     "spanPreselected": "Vorauswahl",

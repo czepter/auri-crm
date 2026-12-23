@@ -81,6 +81,9 @@ onMounted(() => {
       </template>
 
       <template v-if="drafts.length" #head>
+        <Button v-if="previewing && workspace?.state === 'error'" type="button" variant="ghost" class="underline" @click="workspace.focusFirstError()">
+          {{ $t('common.showError') }}
+        </Button>
         <ChoiceGroup
           :model-value="previewing ? 'preview' : 'edit'"
           :options="[{ value: 'edit', label: $t('common.edit') }, { value: 'preview', label: $t('common.preview') }]"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import QuoteEditor from '@/admin/components/quote/QuoteEditor.vue'
 import StoredSheetPane from '@/admin/components/document/StoredSheetPane.vue'
@@ -157,7 +157,21 @@ function saveNow() {
   pending.forEach(flush)
 }
 
-defineExpose({ state, saveNow })
+const sections: Record<string, HTMLElement | null> = {}
+
+async function focusFirstError() {
+  previewing.value = false
+  await nextTick()
+
+  const section = sections[props.quotes.find((quote) => saveErrors[quote.id])?.id ?? '']
+  const field = section?.querySelector<HTMLElement>('[aria-invalid="true"]')
+
+  // Positionen und die übrigen Felder markieren sich bei Serverfehlern nicht.
+  if (field) field.focus()
+  else section?.querySelector('[data-save-error]')?.scrollIntoView({ block: 'center' })
+}
+
+defineExpose({ state, saveNow, focusFirstError })
 
 function create() {
   router.post(`/auftraege/${props.projectId}/angebote`, {}, { preserveScroll: true })
@@ -228,7 +242,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
          being the half that still holds even if this condition were ever
          wrong or bypassed. Ein Entwurf ist das Werkzeug selbst und steht
          offen da; erst ab Versendet wird er zur zuklappbaren Karte. -->
-    <section v-if="canManageQuotes && quote.status === 'draft' && drafts[quote.id]" class="mt-4 first:mt-0">
+    <section v-if="canManageQuotes && quote.status === 'draft' && drafts[quote.id]" :ref="(el) => (sections[quote.id] = el as HTMLElement | null)" class="mt-4 first:mt-0">
       <header v-if="showHeader" class="mb-4 flex flex-wrap items-center gap-2">
         <h2 class="m-0 text-body  font-semibold ">{{ quoteTitle(quote, t) }}</h2>
         <Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip>
@@ -251,7 +265,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
         <template v-if="quote.id === quotes[0].id" #top><slot name="top" /></template>
       </QuoteEditor>
 
-      <p v-if="saveErrors[quote.id]" class="mt-2 text-small text-destructive">{{ saveErrors[quote.id] }}</p>
+      <p v-if="saveErrors[quote.id]" data-save-error class="mt-2 text-small text-destructive">{{ saveErrors[quote.id] }}</p>
     </section>
 
   <div v-else class="mt-4 flex flex-wrap items-start gap-6 first:mt-0">
