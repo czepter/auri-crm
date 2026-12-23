@@ -20,12 +20,14 @@ vi.mock('@editorjs/table', () => ({ default: class {} }))
  * (ui/button/index.ts). data-slot is no use here, as-child triggers overwrite
  * it. Only the mounted screen is counted; dialog and sheet content is not in
  * the DOM until opened, so each of those is its own surface and is not checked.
+ * The menu arrow of a split button is the same action as its left half.
  *
  * Stories are mounted directly instead of through Storybook's portable
  * stories: those import @storybook/vue3, which needs a window before the
  * first line of the test runs.
  */
 const PRIMARY = '[data-variant="default"]:not(label)'
+const SPLIT_ARROW = '[role="group"] > * + [aria-haspopup="menu"]'
 
 // Screen story → why it may show more than one primary.
 const EXEMPT: Record<string, string> = {
@@ -62,7 +64,7 @@ describe('admin screens', () => {
     app.use(createI18n({ legacy: false, locale: 'de', fallbackLocale: 'de', messages: { de } }))
     app.mount(root)
 
-    const labels = [...root.querySelectorAll(PRIMARY)].map((button) => button.textContent?.trim())
+    const labels = [...root.querySelectorAll(PRIMARY)].filter((button) => !button.matches(SPLIT_ARROW)).map((button) => button.textContent?.trim())
 
     app.unmount()
 
