@@ -138,6 +138,18 @@ it('mints a preview link that rotates any earlier one', function () {
         ->and($gallery->fresh()->preview_pass_version)->toBeGreaterThan($priorVersion);
 });
 
+it('refuses a preview link for an external gallery', function () {
+    $gallery = Gallery::factory()->create(['is_external' => true, 'external_url' => 'https://legacy.example/g/1']);
+    $priorVersion = $gallery->fresh()->preview_pass_version;
+
+    $this->withHeader('Idempotency-Key', 'preview-link-external')
+        ->postJson("/api/gallery-records/{$gallery->public_id}/preview-link")
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('gallery');
+
+    expect($gallery->fresh()->preview_pass_version)->toBe($priorVersion);
+});
+
 it('lists the filenames a client favorited in the published version', function () {
     $gallery = Gallery::factory()->create();
     addDraftAsset($gallery, 'originals/a/liebling.jpg');

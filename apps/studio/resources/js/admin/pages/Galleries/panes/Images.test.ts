@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
+import { router } from '@inertiajs/vue3'
 import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
 import Images from './Images.vue'
@@ -286,6 +287,53 @@ describe('Images in the browser', () => {
 
     expect(bar()).toBeNull()
     expect(document.activeElement).toBe(check('p1'))
+  })
+
+  it('asks before deleting the selection; cancel and Escape keep it', async () => {
+    const destroy = vi.spyOn(router, 'delete').mockImplementation(() => {})
+    const root = await mount({ ...base, assets: many, activeSetId: 'a' })
+    const bar = () => root.querySelector('[role="toolbar"]')
+    const dialog = () => document.querySelector('[role="alertdialog"]')
+    const button = (scope: Element | null, label: string) =>
+      [...(scope?.querySelectorAll('button') ?? [])].find((el) => el.textContent?.trim() === label)
+
+    await click(root.querySelector('[data-check="p0"]'))
+    await click(root.querySelectorAll('[data-tile-open]')[1])
+    await click(button(bar(), de.common.delete))
+
+    expect(dialog()?.textContent).toContain('2 Bilder löschen?')
+    expect(destroy).not.toHaveBeenCalled()
+
+    await click(button(dialog(), de.common.cancel))
+
+    expect(dialog()).toBeNull()
+    expect(bar()?.textContent).toContain('2 ausgewählt')
+    expect(destroy).not.toHaveBeenCalled()
+
+    await click(button(bar(), de.common.delete))
+    expect(dialog()?.contains(document.activeElement)).toBe(true)
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(dialog()).toBeNull()
+    expect(bar()?.textContent).toContain('2 ausgewählt')
+    expect(destroy).not.toHaveBeenCalled()
+
+    await click(button(bar(), de.common.delete))
+    await click(button(dialog(), de.common.delete))
+
+    expect(dialog()).toBeNull()
+    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(destroy).toHaveBeenCalledWith('/galerien/g1/bilder', expect.objectContaining({ data: { asset_ids: ['p0', 'p1'] } }))
+  })
+
+  it('names a single picture in the singular', async () => {
+    const root = await mount({ ...base, assets: many, activeSetId: 'a' })
+
+    await click(root.querySelector('[data-check="p0"]'))
+    await click([...root.querySelectorAll('[role="toolbar"] button')].find((el) => el.textContent?.trim() === de.common.delete))
+
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Bild löschen?')
   })
 
   it('aborts the running upload and drops the queue when it leaves', async () => {

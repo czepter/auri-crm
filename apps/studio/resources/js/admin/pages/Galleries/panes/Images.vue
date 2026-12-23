@@ -1,5 +1,13 @@
 <script setup lang="ts">
 import { Button } from '@/ui/button'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/ui/alert-dialog'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Link, router } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
@@ -138,7 +146,20 @@ watch(sections, (next) => {
 
   const anchor = selection.value.anchor
   selection.value = { selected: new Set(kept), anchor: anchor !== null && ids.has(anchor) ? anchor : null }
+  if (kept.length === 0) removeOpen.value = false
 })
+
+const removeOpen = ref(false)
+let opener: HTMLElement | null = null
+
+function askRemove(from: HTMLElement) {
+  opener = from
+  removeOpen.value = true
+}
+
+function focusBack() {
+  ;(opener?.isConnected ? opener : pane.value)?.focus({ preventScroll: true })
+}
 
 const lightboxId = ref<string | null>(null)
 const lightbox = computed(() => props.assets.find((asset) => asset.id === lightboxId.value) ?? null)
@@ -181,6 +202,7 @@ const downloadHref = computed(() =>
 )
 
 function remove() {
+  removeOpen.value = false
   router.delete(`/galerien/${props.gallery.id}/bilder`, {
     data: { asset_ids: [...selection.value.selected] },
     preserveScroll: true,
@@ -605,10 +627,22 @@ onUnmounted(() => {
         :download-href="downloadHref"
         @move="moveTo"
         @cover="setCover"
-        @remove="remove"
+        @remove="askRemove"
         @clear="clear"
       />
     </div>
+
+    <AlertDialog v-model:open="removeOpen">
+      <AlertDialogContent @close-auto-focus.prevent="focusBack">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ $t('galleryRecord.removeImages', selection.selected.size) }}</AlertDialogTitle>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button type="button" tone="destructive" @click="remove">{{ $t('common.delete') }}</Button>
+          <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
 
     <AssetLightbox
       v-if="lightbox"

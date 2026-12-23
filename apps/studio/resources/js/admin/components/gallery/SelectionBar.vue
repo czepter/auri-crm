@@ -4,7 +4,7 @@ import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 
 defineProps<{ count: number; sets: { id: string; name: string }[]; downloadHref: string | null }>()
-const emit = defineEmits<{ move: [setId: string]; cover: []; remove: []; clear: [] }>()
+const emit = defineEmits<{ move: [setId: string]; cover: []; remove: [opener: HTMLElement]; clear: [] }>()
 
 const ACTION = 'px-3 text-body text-foreground hover:bg-sunk max-[640px]:size-11 max-[640px]:justify-center max-[640px]:px-0'
 </script>
@@ -39,7 +39,7 @@ const ACTION = 'px-3 text-body text-foreground hover:bg-sunk max-[640px]:size-11
         </a>
       </Button>
     </template>
-    <Button variant="ghost" type="button" :class="ACTION" :aria-label="$t('common.delete')" @click="emit('remove')">
+    <Button variant="ghost" type="button" :class="ACTION" :aria-label="$t('common.delete')" @click="emit('remove', $event.currentTarget as HTMLElement)">
       <Trash2 aria-hidden="true" />
       <span class="max-[640px]:hidden">{{ $t('common.delete') }}</span>
     </Button>

@@ -2948,6 +2948,7 @@
     "deleteSetAction": "Set löschen",
     "lastSet": "Eine Galerie braucht mindestens ein Set.",
     "removeSet": "Set „{name}“ löschen?",
+    "removeImages": "Bild löschen? | {count} Bilder löschen?",
     "removeSetTarget": "Wohin mit dem Bild? | Wohin mit den {count} Bildern?",
     "removeSetMoves": "Das Bild wird in dieses Set verschoben und bleibt sichtbar. | Die Bilder werden in dieses Set verschoben und bleiben sichtbar.",
     "deleteSet": "Löschen",
