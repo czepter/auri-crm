@@ -108,7 +108,7 @@ class ReviseQuote
             AuditLogger::record(
                 event: 'quote.revised',
                 actor: $actor,
-                context: ['project' => $predecessor->case->public_id, 'predecessor' => $predecessor->public_id],
+                context: ['project' => $predecessor->case->public_id, 'predecessor' => $predecessor->public_id, 'number' => $predecessor->number],
                 subject: $revision->public_id,
                 projectId: $predecessor->case_id,
             );

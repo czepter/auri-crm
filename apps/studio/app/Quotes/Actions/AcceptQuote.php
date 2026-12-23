@@ -123,7 +123,7 @@ class AcceptQuote
             // key to staff users, and a Contact is never one.
             AuditLogger::record(
                 event: 'quote.accepted',
-                context: ['project' => $quote->case->public_id, 'contact' => $contact->public_id],
+                context: ['project' => $quote->case->public_id, 'contact' => $contact->public_id, 'number' => $quote->number],
                 subject: $quote->public_id,
                 projectId: $quote->case_id,
                 occurredAt: $at,

@@ -10,8 +10,10 @@ use App\Crm\Actions\CheckDateAvailability;
 use App\Crm\Actions\CompleteCase;
 use App\Crm\Actions\CrewAvailability;
 use App\Crm\Actions\DeriveCasePosition;
+use App\Crm\Actions\ReadCaseHistory;
 use App\Crm\Actions\WorkflowColumns;
 use App\Crm\Actions\WriteProjectFieldValues;
+use App\Crm\Data\CaseHistoryData;
 use App\Crm\Data\CaseRowData;
 use App\Crm\Data\FormInstanceData;
 use App\Crm\Data\ShootData;
@@ -29,6 +31,7 @@ use App\Crm\Models\TaskTemplate;
 use App\Crm\Screens\CaseGalleryData;
 use App\Crm\Screens\CaseHeaderData;
 use App\Crm\Screens\ReadCaseScreen;
+use App\Crm\Screens\ReadUpcoming;
 use App\Crm\Support\CrmVocabulary;
 use App\Crm\Support\OtherSuggestions;
 use App\Crm\Support\StageSettingsPayload;
@@ -166,6 +169,7 @@ class CaseController extends Controller
             // does not render this key. An internal trace on a client page
             // would disclose staff names and internal event vocabulary.
             'thread' => LiveUpdate::live(($this->thread)($case)),
+            'upcoming' => LiveUpdate::live(app(ReadUpcoming::class)($case, auth('staff')->user())),
             // The scope as it actually stands, not a copy of the quote. The
             // divergence is the difference between the draft at this project
             // and the accepted quote; nothing is locked, because the order
@@ -408,6 +412,13 @@ class CaseController extends Controller
             'header' => LiveUpdate::live($this->header($case)),
             'thread' => LiveUpdate::live(($this->thread)($case)),
         ]);
+    }
+
+    public function historyEntries(Request $request, ClientCase $case, ReadCaseHistory $history): CaseHistoryData
+    {
+        $this->authorize('view', $case);
+
+        return $history($case, $request->user('staff'), $request->string('cursor')->toString() ?: null);
     }
 
     public function notes(ClientCase $case): Response

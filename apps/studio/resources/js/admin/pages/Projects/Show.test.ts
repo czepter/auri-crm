@@ -89,17 +89,6 @@ describe('Projektübersicht', () => {
         expect(html.match(/Termin \d+ mit/g)).toHaveLength(4)
     })
 
-    it('links a history entry to its invoice', async () => {
-        const thread = [
-            { key: 'event-0', at: '2026-12-19T10:00:00+01:00', body: 'Rechnung RE-2026-2 gesendet', author: null, system: true, note: null, href: '/rechnungen/inv_1' },
-            { key: 'event-1', at: '2026-12-19T09:00:00+01:00', body: 'Rechnung gesendet', author: null, system: true, note: null, href: null },
-        ]
-        const html = await render(meta.args, { thread })
-
-        expect(html).toMatch(/<a [^>]*href="\/rechnungen\/inv_1"[^>]*>(<!--[^>]*-->)*Rechnung RE-2026-2 gesendet/)
-        expect(html).toMatch(/<b [^>]*>(<!--[^>]*-->)*Rechnung gesendet/)
-    })
-
     it('edits contact roles and notes on the overview', async () => {
         const html = await render()
 

@@ -798,6 +798,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('projects.tasks');
         Route::get('/auftraege/{case}/verlauf', [CaseController::class, 'history'])
             ->name('projects.history');
+        Route::get('/auftraege/{case}/verlauf/eintraege', [CaseController::class, 'historyEntries'])
+            ->name('projects.history.entries');
         Route::get('/auftraege/{case}/automationen', CaseWorkflowLogController::class)
             ->name('projects.workflows');
         Route::get('/auftraege/{case}/notizen', [CaseController::class, 'notes'])

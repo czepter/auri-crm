@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { completeTask } from "@/admin/lib/undoable";
-import { Link, router, useForm, usePage } from "@inertiajs/vue3";
+import { Link, router, useForm } from "@inertiajs/vue3";
 import AdminLayout from "@/admin/layouts/AdminLayout.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
 import { Button } from "@/ui/button";
@@ -15,6 +15,8 @@ import EmptyTiles from "@/admin/components/crm/EmptyTiles.vue";
 import MetricBand from "@/admin/components/crm/MetricBand.vue";
 import type { BandMetric } from "@/admin/components/crm/MetricBand.vue";
 import Panel from "@/admin/components/crm/Panel.vue";
+import ProjectHistory from "@/admin/components/crm/ProjectHistory.vue";
+import ProjectUpcoming from "@/admin/components/crm/ProjectUpcoming.vue";
 import ProjectChain from "@/admin/components/crm/ProjectChain.vue";
 import type { ChainRow } from "@/admin/components/crm/ProjectChain.vue";
 import { DropdownMenuItem } from "@/ui/dropdown-menu";
@@ -37,7 +39,6 @@ import { dayWithWeekday as day, daysUntil } from "@/admin/lib/dates";
 import { INVOICE_CHIP } from "@/admin/lib/invoiceStatus";
 import { bandMetrics, isBare, timelineWindow } from "@/admin/lib/projectOverview";
 import { chipClass, dayAndMonth } from "@/admin/lib/shoots";
-import { groupEntries } from "@/admin/lib/groupEntries";
 import { nextStep, paymentCall, stepRows } from "@/admin/lib/projectNextStep";
 import { sendQuoteHref } from "@/admin/lib/leadPrimary";
 import { stepOnArrow } from "@/admin/lib/queueStep";
@@ -49,6 +50,7 @@ const props = defineProps<{
     header: App.Crm.Screens.CaseHeaderData;
     shoots: App.Crm.Data.ShootData[];
     thread: App.Crm.Data.ThreadEntryData[];
+    upcoming: App.Crm.Data.UpcomingData[];
     tasks: App.Crm.Data.TaskRowData[];
     shootOptions: { value: string; label: string }[];
     staffOptions: { value: string; label: string }[];
@@ -96,7 +98,6 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
-const page = usePage();
 
 const base = computed(() => `/auftraege/${props.header.id}`);
 const galleriesHref = computed(() => props.header.tabs.find((tab) => tab.key === "galleries")?.href);
@@ -240,10 +241,6 @@ const stateOf = (shoot: App.Crm.Data.ShootData) => STATE[chipClass(shoot, props.
 
 const taskRows = computed(() => (showDone.value ? done.value : open.value));
 
-const events = computed(() => groupEntries(props.thread.filter((entry) => entry.system).reverse()));
-const byline = (author: string | null) =>
-    page.props.soloStudio && author === page.props.auth.user?.name ? null : author;
-
 const textEditing = ref(false);
 const anfrage = useForm({ inquiry_text: props.inquiry?.text ?? "" });
 
@@ -381,6 +378,8 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 </Button>
                 <ProjectStep v-else :header="header" :shoots="shoots" />
             </template>
+
+                    <ProjectUpcoming class="mt-4" :items="upcoming" />
 
                     <Alert
                         v-if="stalled"
@@ -624,22 +623,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         </div>
                     </Panel>
 
-                    <Panel v-if="events.length" :title="$t('project.history')">
-                        <CappedList
-                            v-slot="{ item: entry, index }"
-                            :items="events"
-                            :limit="5"
-                            :more-href="`${base}/verlauf`"
-                        >
-                            <div class="py-2" :class="index === 0 && 'text-foreground'">
-                                <Link v-if="entry.href" :href="entry.href" class="block font-semibold text-ring no-underline hover:underline">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</Link>
-                                <b v-else class="block font-semibold">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</b>
-                                <span class="text-small text-ink-2">
-                                    {{ [entry.at ? day(entry.at) : null, byline(entry.author)].filter(Boolean).join(" · ") }}
-                                </span>
-                            </div>
-                        </CappedList>
-                    </Panel>
+                    <ProjectHistory :project-id="header.id" :refresh="thread" />
                 </div>
             </div>
 

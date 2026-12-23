@@ -326,6 +326,15 @@
       "payment": "Rate überfällig"
     }
   },
+  "history": {
+    "automatic": "Automatisch",
+    "empty": "Noch nichts passiert. Hier siehst du, was im Projekt geschieht.",
+    "failed": "Der Verlauf konnte nicht geladen werden.",
+    "moreFailed": "Weitere Einträge konnten nicht geladen werden.",
+    "offline": "Du bist offline.",
+    "retry": "Erneut versuchen",
+    "more": "Mehr anzeigen"
+  },
   "project": {
     "stalledStatus": "Status {stage} seit {date}",
     "quoteAdd": "Angebot anlegen",
@@ -495,6 +504,22 @@
     "recurringRemoveTitle": "{label} entfernen?",
     "recurringRemoveBody": "Laufende Workflows zu diesem Termin enden.",
     "history": "Verlauf",
+    "upcoming": {
+      "heading": "Als Nächstes",
+      "empty": "Gerade ist nichts offen.",
+      "more": "{count} weitere anzeigen",
+      "invoice": "Rechnung",
+      "invoiceOverdue": "{title} ist seit {count} Tag überfällig · {amount} | {title} ist seit {count} Tagen überfällig · {amount}",
+      "invoiceUnsent": "{title} ist noch nicht gesendet",
+      "quoteExpiring": "{title} läuft am {date} ab",
+      "taskToday": "{title} · fällig heute",
+      "taskOverdue": "{title} · seit {count} Tag überfällig | {title} · seit {count} Tagen überfällig",
+      "shoot": "{title} am {date}",
+      "toInvoice": "Zur Rechnung",
+      "toQuote": "Zum Angebot",
+      "toTask": "Zur Aufgabe",
+      "toShoot": "Zum Shooting"
+    },
     "nextPhase": "Weiter: {stage}",
     "nextStep": "Nächster Schritt",
     "markDone": "Erledigt",

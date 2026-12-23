@@ -85,6 +85,10 @@ const meta = {
         shoots,
         thread,
         tasks,
+        upcoming: [
+            { key: 'invoice-1', kind: 'invoiceOverdue', title: 'RE-2026-1', date: '2026-09-01', overdue: true, days: 4, amount: 119000, href: '/rechnungen/1' },
+            { key: 'quote-1', kind: 'quoteExpiring', title: 'AN-2026-5', date: '2027-01-02', overdue: false, days: 0, amount: null, href: '/angebote/1' },
+        ],
         shootOptions: [{ value: 's-rahn', label: 'Hochzeit · 13.09.2026' }],
         staffOptions: [{ value: 'u1', label: 'Christian Zepter' }],
         anchors: [],
