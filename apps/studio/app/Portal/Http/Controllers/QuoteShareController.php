@@ -45,7 +45,7 @@ class QuoteShareController extends Controller
             'acceptUrl' => "/angebot/{$quote->share_token}/teilen/annehmen",
             'imageUrlBase' => "/angebot/{$quote->share_token}/teilen",
             'quote' => [
-                ...QuoteData::fromModel($quote->asSeenByClient())->toArray(),
+                ...QuoteData::forPortal($quote)->toArray(),
                 // #480: the letter as the client reads it — fields filled, escaped.
                 ...collect(['intro' => $quote->intro, 'outro' => $quote->outro])->map(fn (?string $html) => MergeFieldResolver::resolve(
                     InlineHtmlSanitizer::letter($html) ?? '',

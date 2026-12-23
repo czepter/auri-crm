@@ -102,6 +102,33 @@ describe('QuoteSlider fixed positions', () => {
   })
 })
 
+// AURIC-317: verborgener Rabatt schon in den Preisen, der Betrag ist der gespeicherte.
+describe('QuoteSlider with folded prices', () => {
+  it('shows the stored amount and no discount row, whatever the rounded lines add up to', () => {
+    const root = mount(false, {
+      status: 'accepted',
+      hourlyRate: 11481,
+      hours: 6,
+      minHours: 4,
+      maxHours: 10,
+      discountHidden: true,
+      timeAmount: 68886,
+      net: 115379,
+      vatMode: 'standard',
+      vatRate: 1900,
+      vatLines: [{ rate: 1900, net: 115379, vat: 21922 }],
+      items: [{ ...wedding, netTotal: 46495 }],
+    }, '2026-12-23')
+    const rail = root.querySelector('aside')!.textContent!
+
+    expect(rail).toContain('688,86')
+    expect(rail).toMatch(/Netto\s*1\.153,79/)
+    expect(rail).toContain('1.373,01')
+    expect(rail).not.toContain('Rabatt')
+    expect(covered(root)!.textContent).toContain('464,95')
+  })
+})
+
 // AURIC-311: der Kunde liest, was er zahlt; die Raten teilen genau diesen Betrag.
 describe('QuoteSlider with VAT', () => {
   const standard = { vatMode: 'standard', vatRate: 1900, vatNote: null }

@@ -268,6 +268,7 @@ export function quoteOf(
         createdAt: null,
         imported: false,
         fileName: null,
+        timeAmount: null,
         showcaseCount: 0,
         predecessorId: null,
         isAddendum: false,

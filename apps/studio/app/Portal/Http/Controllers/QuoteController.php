@@ -69,7 +69,7 @@ class QuoteController extends Controller
                 ->map(fn ($installment) => $installment->status === PaymentInstallmentStatus::Paid)
                 ->values()->all(),
             'quote' => $quote === null ? null : [
-                ...QuoteData::fromModel($quote->asSeenByClient())->toArray(),
+                ...QuoteData::forPortal($quote)->toArray(),
                 // #480: the letter as the client reads it — fields filled, escaped.
                 ...collect(['intro' => $quote->intro, 'outro' => $quote->outro])->map(fn (?string $html) => MergeFieldResolver::resolve(
                     InlineHtmlSanitizer::letter($html) ?? '',

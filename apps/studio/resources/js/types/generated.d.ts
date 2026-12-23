@@ -1214,6 +1214,7 @@ portalUrl: string | null,
 showcaseCount: number,
 imported: boolean,
 fileName: string | null,
+timeAmount: number | null,
 };
 export type QuoteItemData = {
 id: string,

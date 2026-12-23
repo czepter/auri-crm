@@ -292,6 +292,7 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
     portalUrl: null,
     imported: false,
     fileName: null,
+    timeAmount: null,
   }
 }
 
