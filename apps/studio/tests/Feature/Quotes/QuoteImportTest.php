@@ -297,7 +297,8 @@ it('deletes through the form', function () {
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $quote = importedQuote([], null, legacyPdf());
 
-    $this->delete("/angebote/{$quote->public_id}/hochgeladen")->assertRedirect('/angebote');
+    $this->delete("/angebote/{$quote->public_id}/hochgeladen")->assertRedirect('/angebote')
+        ->assertSessionHas('status', "Angebot {$quote->number} gelöscht");
     expect(Quote::count())->toBe(0);
 });
 

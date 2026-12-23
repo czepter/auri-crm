@@ -204,9 +204,10 @@ class InvoiceImportController extends Controller
     {
         self::authorizeImport($invoice);
 
+        $number = $invoice->number;
         $delete($invoice, $request->user('staff'));
 
-        return redirect('/rechnungen');
+        return redirect('/rechnungen')->with('status', __('payments.importDeleted', ['number' => $number]));
     }
 
     public function file(Request $request, Invoice $invoice): RedirectResponse

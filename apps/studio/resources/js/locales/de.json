@@ -622,11 +622,18 @@
     "partial": "Teilweise bezahlt",
     "open": "Offen",
     "addPayment": "Zahlung",
-    "rowRate": "Wie Steuersatz"
+    "rowRate": "Wie Steuersatz",
+    "deleteTitle": "Rechnung {number} löschen?",
+    "deleteBody": "Die Rechnung und die hochgeladene Datei werden gelöscht. Das lässt sich nicht rückgängig machen.",
+    "deleteBodyNoFile": "Die Rechnung wird gelöscht. Das lässt sich nicht rückgängig machen.",
+    "deleteBodyNotes": "Die Rechnung, ihre Gutschriften und die hochgeladenen Dateien werden gelöscht. Das lässt sich nicht rückgängig machen."
   },
   "creditNoteImport": {
     "title": "Gutschrift hochladen",
-    "number": "Gutschriftnummer"
+    "number": "Gutschriftnummer",
+    "deleteTitle": "Gutschrift {number} löschen?",
+    "deleteBody": "Die Gutschrift und die hochgeladene Datei werden gelöscht. Das lässt sich nicht rückgängig machen.",
+    "deleteBodyNoFile": "Die Gutschrift wird gelöscht. Das lässt sich nicht rückgängig machen."
   },
   "quoteImport": {
     "title": "Angebot hochladen",
@@ -634,7 +641,10 @@
     "number": "Angebotsnummer",
     "sentOn": "Angebotsdatum",
     "acceptedOn": "Angenommen am",
-    "totalOnQuote": "Gesamtbetrag laut Angebot"
+    "totalOnQuote": "Gesamtbetrag laut Angebot",
+    "deleteTitle": "Angebot {number} löschen?",
+    "deleteBody": "Das Angebot und die hochgeladene Datei werden gelöscht. Das lässt sich nicht rückgängig machen.",
+    "deleteBodyNoFile": "Das Angebot wird gelöscht. Das lässt sich nicht rückgängig machen."
   },
   "invoicesOverview": {
     "title": "Rechnungen",

@@ -142,9 +142,10 @@ class QuoteImportController extends Controller
     {
         $this->authorizeImport($quote);
 
+        $number = $quote->number;
         $delete($quote, $request->user('staff'));
 
-        return redirect('/angebote');
+        return redirect('/angebote')->with('status', __('quotes.importDeleted', ['number' => $number]));
     }
 
     public function file(Request $request, Quote $quote): RedirectResponse

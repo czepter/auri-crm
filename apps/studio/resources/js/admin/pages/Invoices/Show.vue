@@ -15,11 +15,11 @@ import CreditNoteImportDialog from '@/admin/components/payments/CreditNoteImport
 import { formatEuros, formatPercent } from '@/lib/money'
 import DocumentLayout from '@/admin/components/document/DocumentLayout.vue'
 import DocumentTimeline from '@/admin/components/document/DocumentTimeline.vue'
+import ImportDeleteDialog from '@/admin/components/document/ImportDeleteDialog.vue'
 import StoredSheetPane from '@/admin/components/document/StoredSheetPane.vue'
 import { dayWithWeekday } from '@/admin/lib/dates'
 import { invoiceStand } from '@/admin/lib/documentState'
 import { INVOICE_CHIP } from '@/admin/lib/invoiceStatus'
-import { deleteWithUndo, isHidden } from '@/admin/lib/deferredDelete'
 import { pickInvoiceFile } from '@/admin/lib/invoiceFile'
 
 const props = defineProps<{ invoice: App.Payments.Data.InvoiceDetailData; hasCreditNoteDraft: boolean }>()
@@ -33,13 +33,12 @@ const sendFirst = computed(() => live.value && unpaid.value && !row.value.sentOn
 const remaining = computed(() => row.value.openAmount)
 const stand = computed(() => invoiceStand(row.value, t))
 
+const deleting = ref<InstanceType<typeof ImportDeleteDialog>['$props']['modelValue']>(null)
 const removeImport = () => {
-  const url = `/rechnungen/${row.value.id}/hochgeladen`
-  router.visit('/rechnungen', { onSuccess: () => deleteWithUndo(url, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') }) })
+  deleting.value = { url: `/rechnungen/${row.value.id}/hochgeladen`, kind: 'invoice', number: row.value.number, hasFile: row.value.hasDocument, hasNotes: row.value.creditNotes.length > 0 }
 }
 
 const noteUrl = (note: { id: string }) => `/rechnungen/${row.value.id}/gutschrift/${note.id}`
-const notes = computed(() => row.value.creditNotes.filter((note) => !isHidden(`${noteUrl(note)}/hochgeladen`)))
 const creditable = computed(() => row.value.imported && live.value && row.value.amount > row.value.credited)
 const importing = ref(false)
 const editing = ref<(typeof row.value.creditNotes)[number]>()
@@ -47,8 +46,9 @@ const importCreditNote = (note?: (typeof row.value.creditNotes)[number]) => {
   editing.value = note
   importing.value = true
 }
-const removeNote = (note: { id: string }) =>
-  deleteWithUndo(`${noteUrl(note)}/hochgeladen`, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') })
+const removeNote = (note: (typeof row.value.creditNotes)[number]) => {
+  deleting.value = { url: `${noteUrl(note)}/hochgeladen`, kind: 'creditNote', number: note.number, hasFile: note.hasDocument }
+}
 
 const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/bezahlt`, { preserveScroll: true })
 </script>
@@ -185,8 +185,8 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
                 <Link class="font-semibold" :href="`/angebote/${invoice.quoteId}`">{{ invoice.quoteNumber ?? $t('invoiceDetail.quoteOpen') }}</Link>
               </div>
 
-              <ul v-if="notes.length" class="m-0 mt-4 grid list-none gap-2 p-0">
-                <li v-for="note in notes" :key="note.id" class="flex min-w-0 items-center gap-2">
+              <ul v-if="row.creditNotes.length" class="m-0 mt-4 grid list-none gap-2 p-0">
+                <li v-for="note in row.creditNotes" :key="note.id" class="flex min-w-0 items-center gap-2">
                   <div class="min-w-0 flex-1">
                     <a v-if="note.hasDocument" class="block truncate" :title="note.number" :href="noteUrl(note)" target="_blank">{{ note.number }}</a>
                     <span v-else class="block truncate" :title="note.number">{{ note.number }}</span>
@@ -228,6 +228,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
         </div>
       </div>
     </Page>
+    <ImportDeleteDialog v-model="deleting" />
     <CreditNoteImportDialog v-if="row.imported" v-model:open="importing" :invoice-id="row.id" :credit-note="editing" />
   </AdminLayout>
 </template>
