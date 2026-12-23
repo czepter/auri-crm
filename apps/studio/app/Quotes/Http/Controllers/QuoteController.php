@@ -598,7 +598,7 @@ class QuoteController extends Controller
     }
 
     /**
-     * The print sheet of a quote as it stands saved — QuotePreviewPane's read
+     * The print sheet of a quote as it stands saved — StoredSheetPane's read
      * path, for a quote no draft is re-posting on every keystroke (sent,
      * accepted, superseded). `view` rather than `manageQuotes`: seeing the
      * sheet a client already has needs no write capability.

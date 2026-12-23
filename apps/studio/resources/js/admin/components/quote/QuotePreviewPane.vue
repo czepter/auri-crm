@@ -9,14 +9,9 @@ import QuotePortalPreview from './QuotePortalPreview.vue'
 // Server-rendered only — unlike DocumentPreviewPane there is no local instant
 // paint here, that half belongs to Editor.js and has no counterpart on a
 // quote draft.
-//
-// `draft` is only what a draft edits — a sent/accepted/superseded quote has
-// none, and its sheet never changes underneath it (Quote::booted() sees to
-// that), so it fetches the stored quote once over GET instead of re-posting
-// a draft on every keystroke.
 const props = defineProps<{
   quoteId: string
-  draft?: QuoteDraft
+  draft: QuoteDraft
   canManageCatalog?: boolean
   // Nur für den Portal-Modus: die Anrede-Zeile, die der Kunde über dem
   // Angebot sieht (portal/pages/Quotes/Show.vue's project.name), und was
@@ -25,8 +20,7 @@ const props = defineProps<{
   vatSettings?: VatSettings
 }>()
 
-// A stored quote has no draft for the portal view to render.
-const mode = ref<'pdf' | 'portal'>(props.draft ? 'portal' : 'pdf')
+const mode = ref<'pdf' | 'portal'>('portal')
 
 const html = ref('')
 const stale = ref(true)
@@ -39,7 +33,7 @@ let requestId = 0
 const refreshFromServer = useDebounceFn(async () => {
   const id = ++requestId
   const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? ''
-  const body = buildQuotePayload(props.draft as QuoteDraft, { canManageCatalog: props.canManageCatalog ?? false })
+  const body = buildQuotePayload(props.draft, { canManageCatalog: props.canManageCatalog ?? false })
 
   try {
     const response = await fetch(`/angebote/${props.quoteId}/vorschau`, {
@@ -66,27 +60,14 @@ const refreshFromServer = useDebounceFn(async () => {
   }
 }, 400)
 
-// The stored quote's own sheet, fetched exactly once — nothing to debounce
-// or re-post, since there is no draft here to change it.
-async function loadStoredSheet() {
-  const response = await fetch(`/angebote/${props.quoteId}/vorschau`, { headers: { Accept: 'text/html' } })
-
-  if (response.ok) html.value = await response.text()
-}
-
-if (props.draft) {
-  watch(
-    () => [props.draft, props.canManageCatalog],
-    () => {
-      stale.value = true
-      refreshFromServer()
-    },
-    { deep: true, immediate: true },
-  )
-} else {
-  stale.value = false
-  loadStoredSheet()
-}
+watch(
+  () => [props.draft, props.canManageCatalog],
+  () => {
+    stale.value = true
+    refreshFromServer()
+  },
+  { deep: true, immediate: true },
+)
 </script>
 
 <template>
@@ -95,7 +76,6 @@ if (props.draft) {
       <span class="mb-1 text-small  font-semibold text-faint">{{ $t('quotes.preview') }}</span>
 
       <ChoiceGroup
-        v-if="draft"
         :model-value="mode"
         :options="[{ value: 'pdf', label: $t('quotes.previewPdf') }, { value: 'portal', label: $t('quotes.previewPortal') }]"
         class="ml-2"
@@ -109,7 +89,7 @@ if (props.draft) {
         class="ml-auto"
         @update:model-value="(value) => (fit = value === 'fit')"
       />
-      <span v-if="mode === 'pdf' && draft" class="ml-2 text-small " :class="stale ? 'text-due' : 'text-faint'">{{
+      <span v-if="mode === 'pdf'" class="ml-2 text-small " :class="stale ? 'text-due' : 'text-faint'">{{
         stale ? $t('quotes.previewStale') : $t('quotes.previewFresh')
       }}</span>
     </div>
@@ -118,7 +98,7 @@ if (props.draft) {
 
     <div v-else class="mt-6 flex-1 overflow-auto rounded-md border border-border bg-sunk p-4">
       <QuotePortalPreview
-        v-if="draft && vatSettings"
+        v-if="vatSettings"
         :draft="draft"
         :project-name="recipientName ?? ''"
         :vat-settings="vatSettings"

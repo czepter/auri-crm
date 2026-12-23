@@ -8,9 +8,11 @@ use App\Documents\Models\DocumentTemplate;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Numbering\Models\NumberCounter;
+use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Models\Invoice;
+use App\Payments\Support\MergeDataSnapshot;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -259,4 +261,50 @@ it('shows a drafted payment reminder as the next step above the sent ones', func
 
     expect($timeline->pluck('kind')->all())->toBe(['reminderDraft', 'reminded', 'sent', 'created'])
         ->and($timeline->first())->toMatchArray(['next' => true, 'href' => "/posteingang/entwuerfe/{$draft->public_id}/senden"]);
+});
+
+it('shows the sheet of an issued invoice from the data its PDF was made of', function () {
+    $contact = Contact::factory()->create(['name' => 'Jonas Gast']);
+    $invoice = app(IssueInvoice::class)->positions(
+        $contact,
+        null,
+        [['title' => 'Abzüge', 'quantity' => 30, 'unit_price' => 1_000, 'vat_rate' => 1900]],
+        now()->addWeek()->toDateString(),
+    );
+    $path = "invoices/{$invoice->public_id}.pdf";
+    $invoice->update(['pdf_path' => $path]);
+    app(RenderInvoicePdf::class)->forInvoice($invoice, snapshotPath: $path);
+    $contact->update(['name' => 'Jonas Neu']);
+
+    $this->actingAs(staffMember(), 'staff')->get("/rechnungen/{$invoice->public_id}/vorschau")
+        ->assertOk()
+        ->assertHeader('Content-Type', 'text/html; charset=UTF-8')
+        ->assertSee($invoice->number)
+        ->assertSee('357,00')
+        ->assertSee('Jonas Gast')
+        ->assertDontSee('Jonas Neu');
+});
+
+it('shows the sheet without freezing anything where no snapshot exists', function () {
+    $invoice = app(IssueInvoice::class)(invoiceablePlan());
+    $invoice->update(['pdf_path' => "invoices/{$invoice->public_id}.pdf"]);
+
+    $this->actingAs(staffMember(), 'staff')->get("/rechnungen/{$invoice->public_id}/vorschau")
+        ->assertOk()->assertSee($invoice->number);
+
+    Storage::disk('s3')->assertMissing(MergeDataSnapshot::pathFor($invoice->pdf_path));
+    expect(Storage::disk('s3')->allFiles())->toBe([]);
+});
+
+it('has no sheet for an imported invoice', function () {
+    $invoice = app(ImportInvoice::class)(['number' => 'ALT-1', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900], Contact::factory()->create(), null, null);
+
+    $this->actingAs(staffMember(), 'staff')->get("/rechnungen/{$invoice->public_id}/vorschau")->assertNotFound();
+});
+
+it('refuses the sheet to a role that may not manage payment plans', function () {
+    $invoice = app(IssueInvoice::class)(invoiceablePlan());
+    $role = collect(StaffRole::cases())->first(fn (StaffRole $role) => ! $role->allows(Capability::ManageContracts));
+
+    $this->actingAs(staffMember($role), 'staff')->get("/rechnungen/{$invoice->public_id}/vorschau")->assertForbidden();
 });

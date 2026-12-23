@@ -694,7 +694,8 @@
     "vat": "USt. {rate}",
     "gross": "Gesamt",
     "quote": "Angebot",
-    "quoteOpen": "Ansehen"
+    "quoteOpen": "Ansehen",
+    "project": "Projekt"
   },
   "timeline": {
     "created": "Erstellt",
@@ -1349,7 +1350,8 @@
     "zoomFit": "Seitenbreite",
     "zoomFull": "100 %",
     "previewPdf": "PDF",
-    "previewPortal": "Portal"
+    "previewPortal": "Portal",
+    "previewFailed": "Vorschau nicht geladen."
   },
   "sendMail": {
     "title": "Per E-Mail senden",

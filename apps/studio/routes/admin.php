@@ -1135,6 +1135,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::post('/rechnungen/{invoice}/datei', [InvoiceImportController::class, 'file'])->name('invoices.import.file');
         Route::get('/rechnungen/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
         Route::get('/rechnungen/{invoice}/pdf', [InvoiceController::class, 'download'])->name('invoices.download');
+        Route::get('/rechnungen/{invoice}/vorschau', [InvoiceController::class, 'previewSheet'])->name('invoices.preview.sheet');
 
         // #415: the compose screen and the send. Issuing redirects into the
         // first; nothing sends on its own.
