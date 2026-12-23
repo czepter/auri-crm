@@ -103,6 +103,8 @@
     "inquiryText": "Anfragetext",
     "submit": "Anfrage anlegen",
     "addPerson": "+ Person",
+    "removePerson": "{name} entfernen",
+    "removePersonN": "Person {n} entfernen",
     "role": "Rolle",
     "submitAndNext": "Anlegen und nächste",
     "conflictBooked": "Gebucht — {project}{venue} ›",

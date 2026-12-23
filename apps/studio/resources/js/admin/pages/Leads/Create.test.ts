@@ -13,6 +13,7 @@ type PostOptions = {
 }
 
 const posts: { url: string; data: Record<string, unknown>; options: PostOptions }[] = []
+const forms = vi.hoisted(() => [] as { setError(key: string, message: string): void }[])
 
 vi.mock('@inertiajs/vue3', async () => {
   const inertia = await import('../../../../../.storybook/inertia')
@@ -32,6 +33,10 @@ vi.mock('@inertiajs/vue3', async () => {
         posts.push({ url, data: transform(form.data()), options })
       }) as never
 
+      form.clearErrors = ((...fields: string[]) => {
+        form.errors = fields.length ? Object.fromEntries(Object.entries(form.errors).filter(([key]) => !fields.includes(key))) : {}
+      }) as never
+      forms.push(form as never)
       return form
     },
   }
@@ -146,6 +151,54 @@ it('keeps what was typed when Inertia mounts the page afresh for the back button
   await mount()
   expect(heading()).toBe(de.leads.contact)
   expect(field(de.leads.name).value).toBe('Viola Neumann')
+})
+
+const names = () =>
+  [...document.querySelectorAll('label')].filter((el) => el.textContent?.trim() === de.leads.name).map((el) => (document.getElementById(el.htmlFor) as HTMLInputElement).value)
+
+const removeButton = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+
+it('removes a person added by mistake, so the step can be left', async () => {
+  await mount()
+  await click(de.leads.contactNew)
+  await type(field(de.leads.name), 'Viola Neumann')
+  await click(de.leads.addPerson)
+  await click(de.leads.next)
+  expect(heading()).toBe(de.leads.contact)
+
+  removeButton(de.leads.removePersonN.replace('{n}', '1')).click()
+  await settle()
+  expect(document.activeElement).toBe(button(de.leads.addPerson))
+
+  await click(de.leads.next)
+  expect(heading()).toBe(de.leads.stepDate)
+})
+
+it('removes exactly the middle person and moves the errors with the others', async () => {
+  await mount()
+  await click(de.leads.contactNew)
+  await type(field(de.leads.name), 'Viola Neumann')
+  for (const name of ['Ruben Falk', 'Mia Ost', 'Jonas Brandt']) {
+    await click(de.leads.addPerson)
+    const inputs = [...document.querySelectorAll('label')].filter((el) => el.textContent?.trim() === de.leads.email)
+    const row = inputs.at(-1)!.closest('[data-field]')!.parentElement!
+    await type(row.querySelector('input[type=text]')!, name)
+  }
+  await click(de.leads.next)
+  await click(de.leads.next)
+  await click(de.leads.submit)
+  forms.at(-1)!.setError('people.1.email', 'Fehler bei Mia')
+  forms.at(-1)!.setError('people.2.email', 'Fehler bei Jonas')
+  posts[0].options.onError({ 'people.1.email': 'Fehler bei Mia', 'people.2.email': 'Fehler bei Jonas' })
+  await settle()
+
+  removeButton(de.leads.removePerson.replace('{name}', 'Mia Ost')).click()
+  await settle()
+
+  expect(names()).toEqual(['Viola Neumann', 'Ruben Falk', 'Jonas Brandt'])
+  expect(document.body.textContent).not.toContain('Fehler bei Mia')
+  const jonas = [...document.querySelectorAll<HTMLInputElement>('input[type=text]')].find((el) => el.value === 'Jonas Brandt')!
+  expect(jonas.closest('[data-field]')!.parentElement!.textContent).toContain('Fehler bei Jonas')
 })
 
 it('checks only the step on screen and focuses what blocks it', async () => {
