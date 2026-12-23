@@ -6,7 +6,9 @@ use App\Gallery\Models\Gallery;
 use App\Media\Enums\AssetStatus;
 use App\Media\Enums\MultipartUploadStatus;
 use App\Media\Models\Asset;
+use App\Media\Support\UnreadableImageException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -133,12 +135,13 @@ it('does not reprocess an upload whose session was aborted after the job was que
 it('marks a corrupt upload Failed with an error, rather than throwing, and leaves it in quarantine', function () {
     $gallery = Gallery::factory()->create();
     $upload = completedUpload($gallery, "this is not an image\n", 'broken.jpg');
+    Log::spy();
 
     app(IngestCompletedUpload::class)($upload);
 
     $asset = Asset::sole();
     expect($asset->status)->toBe(AssetStatus::Failed)
-        ->and($asset->error)->not->toBeNull()
+        ->and($asset->error)->toBe('unreadable')
         ->and($asset->key)->toBeNull()
         ->and($asset->derivatives)->toHaveCount(0)
         ->and($asset->checksum)->toBe(hash('sha256', "this is not an image\n"));
@@ -149,6 +152,20 @@ it('marks a corrupt upload Failed with an error, rather than throwing, and leave
     // Never promoted, never silently deleted — left for an operator to find
     // via G-04's "needs attention" tray.
     Storage::disk('s3')->assertExists($upload->key);
+
+    Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context) => $context['upload'] === $upload->public_id
+        && $context['exception'] instanceof UnreadableImageException);
+});
+
+it('marks an upload whose quarantine object is gone as failed, not unreadable', function () {
+    $gallery = Gallery::factory()->create();
+    $upload = completedUpload($gallery, syntheticJpeg());
+    Storage::disk('s3')->delete($upload->key);
+
+    app(IngestCompletedUpload::class)($upload);
+
+    expect(Asset::sole()->status)->toBe(AssetStatus::Failed)
+        ->and(Asset::sole()->error)->toBe('failed');
 });
 
 it('reprocessing the same corrupt bytes converges on the one Failed asset row', function () {

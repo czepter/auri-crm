@@ -8,8 +8,8 @@ use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
 /**
  * One row of G-04's "needs attention" tray (mockups/admin/05-medien.html,
- * the `.dsec`/`.trow` block): a filename and the error
- * App\Gallery\Actions\IngestCompletedUpload gave up with, plus the public id
+ * the `.dsec`/`.trow` block): a filename and why
+ * App\Gallery\Actions\IngestCompletedUpload gave up, plus the public id
  * the retry action needs and nothing a client could enumerate with.
  */
 #[TypeScript]
@@ -26,7 +26,7 @@ class FailedAssetData extends Data
         return new self(
             publicId: $asset->public_id,
             filename: $asset->filename,
-            error: $asset->error ?? '',
+            error: $asset->error === 'unreadable' ? __('gallery.ingest_unreadable') : __('gallery.ingest_failed'),
         );
     }
 }

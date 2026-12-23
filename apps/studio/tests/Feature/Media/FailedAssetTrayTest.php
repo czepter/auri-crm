@@ -19,7 +19,7 @@ it('lists this gallery\'s Failed assets on its record, and none of another galle
 
     $failed = Asset::factory()->for($gallery)->create([
         'status' => AssetStatus::Failed,
-        'error' => 'Prüfsumme weicht ab — die übertragene Datei ist unvollständig.',
+        'error' => 'unreadable',
         'filename' => 'IMG_5107.jpg',
     ]);
     Asset::factory()->for($gallery)->create(['status' => AssetStatus::Ready]);
@@ -34,8 +34,24 @@ it('lists this gallery\'s Failed assets on its record, and none of another galle
     expect($props['failedAssets'])->toHaveCount(1)
         ->and($props['failedAssets'][0]['publicId'])->toBe($failed->public_id)
         ->and($props['failedAssets'][0]['filename'])->toBe('IMG_5107.jpg')
-        ->and($props['failedAssets'][0]['error'])->toBe($failed->error)
+        ->and($props['failedAssets'][0]['error'])->toBe(__('gallery.ingest_unreadable'))
         ->and(integerIdPaths($props))->toBe([]);
+});
+
+it('never passes a legacy raw error message through to the browser', function () {
+    $gallery = Gallery::factory()->create();
+    Asset::factory()->for($gallery)->create([
+        'status' => AssetStatus::Failed,
+        'error' => '`vipsheader` failed: /tmp/ingest-abc/original is not a known file format',
+    ]);
+
+    $props = $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->get("/galerien/{$gallery->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['failedAssets'][0]['error'])->toBe(__('gallery.ingest_failed'))
+        ->and(json_encode($props, JSON_UNESCAPED_SLASHES))->not->toContain('/tmp/');
 });
 
 it('retries a Failed asset and sends the browser back to the record', function () {

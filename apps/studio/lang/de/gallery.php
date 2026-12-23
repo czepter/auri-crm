@@ -12,6 +12,8 @@ return [
     'pin_wrong' => 'Dieser Code stimmt nicht.',
 
     'storage_unreachable' => 'Speicher nicht erreichbar. Später erneut versuchen.',
+    'ingest_unreadable' => 'Diese Datei ist kein lesbares Bild. Lade sie neu exportiert noch einmal hoch.',
+    'ingest_failed' => 'Verarbeitung fehlgeschlagen.',
 
     'email_link_sent' => 'Bestätigungslink verschickt — meist nach ein bis zwei Minuten da.',
 
