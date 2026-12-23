@@ -142,7 +142,7 @@ class CaseHeaderData extends Data
             queue: $user === null || ! $queue ? [] : app(OpenCases::class)->queue($user, $project),
             people: $project->contacts->map(CasePersonData::fromContact(...))->all(),
             paymentPlan: $project->paymentPlan
-                ? PaymentPlanData::fromModel($project->paymentPlan->load('installments.invoice.creditNotes'))
+                ? PaymentPlanData::fromModel($project->paymentPlan->load('installments.invoice.creditNotes', 'installments.invoice.installments'))
                 : null,
             galleries: $project->galleries()->get()->map(fn ($gallery) => [
                 'id' => $gallery->public_id,

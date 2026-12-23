@@ -34,7 +34,7 @@ import Section from "@/ui/page/Section.vue";
 import { formatEurosRounded } from "@/lib/money";
 import Chip from "@/ui/page/Chip.vue";
 import { dayWithWeekday as day, daysUntil } from "@/admin/lib/dates";
-import { installmentChipClass } from "@/admin/lib/payments";
+import { INVOICE_CHIP } from "@/admin/lib/invoiceStatus";
 import { bandMetrics, isBare, timelineWindow } from "@/admin/lib/projectOverview";
 import { chipClass, dayAndMonth } from "@/admin/lib/shoots";
 import { groupEntries } from "@/admin/lib/groupEntries";
@@ -243,8 +243,6 @@ const taskRows = computed(() => (showDone.value ? done.value : open.value));
 const events = computed(() => groupEntries(props.thread.filter((entry) => entry.system).reverse()));
 const byline = (author: string | null) =>
     page.props.soloStudio && author === page.props.auth.user?.name ? null : author;
-
-const toneOf = { paid: "success", late: "danger", due: "warn", upcoming: "neutral" } as const;
 
 const textEditing = ref(false);
 const anfrage = useForm({ inquiry_text: props.inquiry?.text ?? "" });
@@ -517,16 +515,16 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         <div
                             v-for="row in installments"
                             :key="row.id"
-                            class="grid min-h-16 grid-cols-[1fr_auto_auto] items-center gap-2 border-t border-rule first:border-t-0"
+                            class="grid min-h-16 grid-cols-[1fr_auto_auto] items-center gap-2 border-t border-rule py-2 first:border-t-0"
                         >
-                            <div class="min-w-0">
+                            <div class="min-w-0 max-[640px]:col-span-3">
                                 <b class="block truncate font-semibold">{{ row.label }}</b>
-                                <div class="truncate text-small text-ink-2">
-                                    {{ [row.invoiceNumber, $t("project.dueOn", { date: day(row.dueOn) }), euro(row.amount)].filter(Boolean).join(" · ") }}
+                                <div class="text-small text-ink-2">
+                                    {{ [row.invoiceNumber, $t("project.dueOn", { date: day(row.invoiceDueOn ?? row.dueOn) }), euro(row.amount), row.invoiceId && row.paidAmount > 0 && row.remaining > 0 ? $t("payments.open", { amount: euro(row.remaining) }) : null].filter(Boolean).join(" · ") }}
                                 </div>
                             </div>
-                            <Chip v-if="row.invoiceId" :tone="toneOf[installmentChipClass(row)]">{{ row.statusLabel }}</Chip>
-                            <Chip v-else tone="neutral">{{ $t("project.noInvoice") }}</Chip>
+                            <Chip v-if="row.invoiceId" class="justify-self-start" :tone="INVOICE_CHIP[row.invoiceStatus!]">{{ row.invoiceStatusLabel }}</Chip>
+                            <Chip v-else class="justify-self-start" tone="neutral">{{ $t("project.noInvoice") }}</Chip>
                             <Button v-if="row.invoiceId" variant="secondary" as-child>
                                 <Link :href="`/rechnungen/${row.invoiceId}`">{{ $t("project.toInvoice") }}</Link>
                             </Button>

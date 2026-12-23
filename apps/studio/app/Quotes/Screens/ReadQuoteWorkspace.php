@@ -26,7 +26,7 @@ class ReadQuoteWorkspace
                 $project->quotes()->own()->with(['items', 'predecessor', 'paymentStages'])->get()
             ),
             'paymentPlan' => $project->paymentPlan
-                ? PaymentPlanData::fromModel($project->paymentPlan->load('installments.invoice.creditNotes'))
+                ? PaymentPlanData::fromModel($project->paymentPlan->load('installments.invoice.creditNotes', 'installments.invoice.installments'))
                 : null,
             // Beide Listen als Prop statt als Suchendpunkt: ein Studio führt
             // zweistellige Mengen, gefiltert wird in der Suchzeile selbst.

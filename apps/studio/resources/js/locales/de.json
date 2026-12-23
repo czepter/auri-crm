@@ -659,7 +659,6 @@
     "creditNote": "Gutschrift",
     "send": "Versenden",
     "sent": "Versendet",
-    "partial": "Teilzahlung",
     "overdueDays": "1 Tag überfällig | {count} Tage überfällig",
     "detailOverdue": "seit 1 Tag · {amount} offen | seit {count} Tagen · {amount} offen",
     "detailPartial": "{paid} von {total}",
@@ -1097,7 +1096,8 @@
     "range30Past": "letzte 30 Tage",
     "range90Past": "letzte 90 Tage",
     "priorYear": "Vorjahr {value}",
-    "overdueNote": "{open} von {all} Raten · seit {days} Tagen",
+    "overdueAge": "seit 1 Tag | seit {count} Tagen",
+    "overdueMore": "1 weitere | {count} weitere",
     "nextInstalment": "nächste Rate {date} · {amount}"
   },
   "invite": {

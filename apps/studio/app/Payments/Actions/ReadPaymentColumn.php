@@ -38,6 +38,7 @@ class ReadPaymentColumn
 
         return PaymentInstallment::query()
             ->where('status', PaymentInstallmentStatus::Scheduled)
+            ->late()
             ->whereNotNull('overdue_notified_at')
             ->where('overdue_notified_at', '<=', now()->subDays(self::DUNNING_EXHAUSTED_DAYS))
             ->when($viewer !== null, fn ($query) => $query->whereHas(
