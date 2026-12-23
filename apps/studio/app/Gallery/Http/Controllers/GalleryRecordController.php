@@ -358,9 +358,11 @@ class GalleryRecordController extends Controller
                 ])->all()),
             'activity' => $this->inArea(['aktivitaet'], $bereich, fn () => app(GalleryActivity::class)($gallery, $version)),
             // Aus der Aktivität verlinkt: nur die Bilder, die jemand markiert hat.
-            'favoriteKeys' => $this->inArea(['bilder'], $bereich, fn () => request()->boolean('favoriten') && $version !== null
-                ? AssetFavorite::query()->where('gallery_version_id', $version->id)->distinct()->pluck('asset_key')->all()
-                : null),
+            'favoriteKeys' => $this->inArea(['bilder'], $bereich, fn () => match (true) {
+                ! request()->boolean('favoriten') => null,
+                $version === null => [],
+                default => AssetFavorite::query()->where('gallery_version_id', $version->id)->distinct()->pluck('asset_key')->all(),
+            }),
             // G-04's "needs attention" tray, formerly the ingest screen's
             // own section — the pictures tab is the only place uploading
             // happens now, so this is where a failed upload gets noticed.
