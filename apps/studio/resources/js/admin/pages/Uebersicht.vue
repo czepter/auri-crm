@@ -34,8 +34,7 @@ const props = defineProps<{
     payments: {
         open: number;
         overdue: number;
-        overdueInstalments: number;
-        instalments: number;
+        overdueItems: { label: string; href: string; amount: number }[];
         overdueSinceDays: number | null;
         nextDueOn: string | null;
         nextAmount: number | null;
@@ -117,10 +116,12 @@ const figures = computed(() => {
             trend: null,
             delta: null,
             note: late
-                ? t("dashboard.overdueNote", { open: payments.overdueInstalments, all: payments.instalments, days: payments.overdueSinceDays ?? 0 })
+                ? t("dashboard.overdueAge", payments.overdueSinceDays ?? 0)
                 : payments.nextDueOn && payments.nextAmount !== null
                   ? t("dashboard.nextInstalment", { date: dayOf(payments.nextDueOn), amount: formatEurosRounded(payments.nextAmount) })
                   : null,
+            items: late ? payments.overdueItems.slice(0, 3) : [],
+            more: late ? Math.max(0, payments.overdueItems.length - 3) : 0,
         },
         {
             key: "quotes",
@@ -362,6 +363,11 @@ const CHIP = {
                                     {{ figure.value }}
                                 </div>
                                 <div v-if="figure.note" class="text-small tabular-nums text-ink-2">{{ figure.note }}</div>
+                                <Link v-for="item in figure.items" :key="item.href + item.label" class="flex min-w-0 gap-1 text-small tabular-nums text-foreground no-underline hover:underline" :href="item.href">
+                                    <span class="truncate">{{ item.label }}</span>
+                                    <span class="flex-none">· {{ formatEurosRounded(item.amount) }}</span>
+                                </Link>
+                                <Link v-if="figure.more" class="text-small text-ink-2 no-underline hover:underline" href="/rechnungen?filter=open">{{ $t("dashboard.overdueMore", figure.more) }}</Link>
                             </div>
                         </div>
                     </section>

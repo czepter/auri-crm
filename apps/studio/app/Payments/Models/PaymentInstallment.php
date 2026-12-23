@@ -119,9 +119,8 @@ class PaymentInstallment extends Model
      */
     public function scopeOverdue(Builder $query): void
     {
-        $query->whereIn('status', PaymentInstallmentStatus::open())
+        $query->late()
             ->whereNotNull('overdue_notified_at')
-            ->notAwaitingInvoice()
             ->onLivePlan();
     }
 
@@ -160,6 +159,14 @@ class PaymentInstallment extends Model
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! ($this->awaits_invoice && $this->invoice_id === null)
             && $this->due_on->lt(today());
+    }
+
+    /** isLate() in SQL. */
+    public function scopeLate(Builder $query): void
+    {
+        $query->whereIn('status', PaymentInstallmentStatus::open())
+            ->notAwaitingInvoice()
+            ->whereDate('due_on', '<', today()->toDateString());
     }
 
     public function isInvoiced(): bool

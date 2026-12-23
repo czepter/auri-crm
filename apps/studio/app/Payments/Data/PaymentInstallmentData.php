@@ -62,6 +62,9 @@ class PaymentInstallmentData extends Data
         // hasInvoiceDocument is.
         /** @var list<array{id: string, number: string, amount: int, issuedOn: string, hasDocument: bool}> */
         public array $creditNotes,
+        public ?string $invoiceStatus,
+        public ?string $invoiceStatusLabel,
+        public ?string $invoiceDueOn,
     ) {}
 
     /**
@@ -98,6 +101,9 @@ class PaymentInstallmentData extends Data
                 'issuedOn' => $note->issued_at->format('Y-m-d'),
                 'hasDocument' => $note->pdf_path !== null,
             ])->all(),
+            invoiceStatus: $installment->invoice?->status(),
+            invoiceStatusLabel: $installment->invoice === null ? null : __("payments.invoiceStatus.{$installment->invoice->status()}"),
+            invoiceDueOn: $installment->invoice?->dueOn()?->format('Y-m-d'),
         );
     }
 }

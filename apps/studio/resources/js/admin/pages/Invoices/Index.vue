@@ -43,7 +43,7 @@ const filter = ref(FILTERS.includes(requested) ? requested : 'all')
 
 const filters = computed(() => FILTERS.map((value) => ({ value, label: t(`invoicesOverview.${value}`) })))
 
-const euros = (rows: App.Payments.Data.InvoiceRowData[]) => formatEuros(rows.reduce((sum, row) => sum + row.amount - row.paidAmount, 0))
+const euros = (rows: App.Payments.Data.InvoiceRowData[], key: 'openAmount' | 'overdueAmount') => formatEuros(rows.reduce((sum, row) => sum + row[key], 0))
 const openRows = computed(() => props.invoices.filter((invoice) => OPEN.includes(invoice.status)))
 const lateRows = computed(() => props.invoices.filter((invoice) => invoice.status === 'overdue'))
 const paidRows = computed(() => props.invoices.filter((invoice) => invoice.status === 'paid' && invoice.issuedOn.startsWith(String(new Date().getFullYear()))))
@@ -55,6 +55,7 @@ const bind = (kind: string, id: string) => ({ open: dialog.value === `${kind}:${
 const unpaid = (invoice: App.Payments.Data.InvoiceRowData) => invoice.status !== 'cancelled' && invoice.openInstallments.length > 0
 const creditable = (invoice: App.Payments.Data.InvoiceRowData) => invoice.status !== 'cancelled' && invoice.paidAmount > invoice.credited
 type Invoice = App.Payments.Data.InvoiceRowData
+const cancellable = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.paidAmount === 0
 type CreditNote = Invoice['creditNotes'][number]
 
 const importable = (invoice: Invoice) => invoice.imported && invoice.status !== 'cancelled' && invoice.amount > invoice.credited
@@ -68,7 +69,7 @@ const importCreditNote = (invoice: Invoice, note?: CreditNote) => {
 }
 
 const quick = (invoice: App.Payments.Data.InvoiceRowData) => unpaid(invoice) ? (invoice.sentOn || invoice.imported ? 'paid' : 'send') : creditable(invoice) ? 'credit' : null
-const hasMenu = (invoice: App.Payments.Data.InvoiceRowData) => unpaid(invoice) || (invoice.status !== 'cancelled' && invoice.paidAmount === 0) || creditable(invoice) || invoice.hasDocument || invoice.imported
+const hasMenu = (invoice: App.Payments.Data.InvoiceRowData) => unpaid(invoice) || cancellable(invoice) || creditable(invoice) || invoice.hasDocument || invoice.imported
 
 const needle = computed(() => query.value.trim().toLocaleLowerCase('de'))
 
@@ -116,12 +117,12 @@ const shown = computed(() =>
           <dl class="m-0 mx-6 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('invoicesOverview.kpiOpen') }}</dt>
-              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(openRows) }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(openRows, 'openAmount') }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ $t('invoicesOverview.kpiCount', openRows.length) }}</dd>
             </div>
             <div class="bg-muted p-4">
               <dt class="text-small text-ink-2">{{ $t('invoicesOverview.kpiOverdue') }}</dt>
-              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(lateRows) }}</dd>
+              <dd class="m-0 text-title font-semibold tabular-nums">{{ euros(lateRows, 'overdueAmount') }}</dd>
               <dd class="m-0 text-small text-ink-2">{{ $t('invoicesOverview.kpiCount', lateRows.length) }}</dd>
             </div>
             <div class="bg-muted p-4">
@@ -218,7 +219,6 @@ const shown = computed(() =>
                             <Link :href="`/rechnungen/${invoice.id}/versenden`">{{ $t('invoiceDetail.sendAgain') }}</Link>
                           </DropdownMenuItem>
                           <DropdownMenuItem v-if="quick(invoice) === 'send'" @select="dialog = `paid:${invoice.id}`">{{ $t('payments.markPaid') }}</DropdownMenuItem>
-                          <DropdownMenuItem v-if="invoice.status !== 'cancelled' && invoice.paidAmount === 0" @select="dialog = `storno:${invoice.id}`">{{ $t('payments.storno') }}</DropdownMenuItem>
                           <DropdownMenuItem v-if="creditable(invoice) && quick(invoice) !== 'credit'" as-child>
                             <Link :href="`/rechnungen/${invoice.id}/gutschrift/neu`">{{ $t('payments.creditNote') }}</Link>
                           </DropdownMenuItem>
@@ -230,7 +230,8 @@ const shown = computed(() =>
                             <Link :href="`/rechnungen/${invoice.id}/bearbeiten`">{{ $t('common.edit') }}</Link>
                           </DropdownMenuItem>
                           <DropdownMenuItem v-if="importable(invoice)" @select="importCreditNote(invoice)">{{ $t('creditNoteImport.title') }}</DropdownMenuItem>
-                          <DropdownMenuItem v-if="invoice.imported && !invoice.creditNotes.some((note) => !note.imported)" class="text-destructive" @select="remove(`/rechnungen/${invoice.id}/hochgeladen`)">{{ $t('common.delete') }}</DropdownMenuItem>
+                          <DropdownMenuItem v-if="cancellable(invoice)" class="mt-1 rounded-t-none border-t border-border text-destructive" @select="dialog = `storno:${invoice.id}`">{{ $t('payments.storno') }}</DropdownMenuItem>
+                          <DropdownMenuItem v-if="invoice.imported && !invoice.creditNotes.some((note) => !note.imported)" class="text-destructive" :class="!cancellable(invoice) && 'mt-1 rounded-t-none border-t border-border'" @select="remove(`/rechnungen/${invoice.id}/hochgeladen`)">{{ $t('common.delete') }}</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>
@@ -244,7 +245,7 @@ const shown = computed(() =>
                       :recipient="invoice.contact"
                       :remaining="invoice.openInstallments[0].remaining"
                     />
-                    <InstallmentStornoDialog v-if="invoice.status !== 'cancelled' && invoice.paidAmount === 0" bare v-bind="bind('storno', invoice.id)" :invoice-id="invoice.id" :number="invoice.number" :recipient="invoice.contact" :amount="invoice.amount" />
+                    <InstallmentStornoDialog v-if="cancellable(invoice)" bare v-bind="bind('storno', invoice.id)" :invoice-id="invoice.id" :number="invoice.number" :recipient="invoice.contact" :amount="invoice.amount" />
                   </TableCell>
                 </TableRow>
                 <TableRow v-for="note in notes(invoice)" :key="note.id">

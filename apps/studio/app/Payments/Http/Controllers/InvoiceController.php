@@ -164,7 +164,7 @@ class InvoiceController extends Controller
             ->whereNull('settled_at')
             ->whereHas('installments', fn ($query) => $query->whereNull('invoice_id')->whereNull('cancelled_at'))
             ->whereHas('case', fn ($query) => $query->visibleTo($viewer))
-            ->with(['installments', 'case'])
+            ->with(['installments.invoice.installments', 'case'])
             ->get();
 
         $rates = $plans->mapWithKeys(fn (PaymentPlan $plan) => [

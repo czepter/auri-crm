@@ -520,6 +520,11 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <div v-if="favoriteKeys !== null && sections.length === 0" class="grid justify-items-center gap-2 px-6 py-12 text-center max-[640px]:px-4 max-[640px]:py-8">
+        <h2 class="m-0 text-title font-semibold">{{ $t('galleryRecord.favoritesEmptyTitle') }}</h2>
+        <p class="m-0 max-w-[44ch] text-body text-ink-2">{{ $t('galleryRecord.favoritesEmptyBody') }}</p>
+      </div>
+
       <section v-for="section in sections" :key="section.set.id" class="pt-2 pb-8" :aria-label="section.set.name">
         <header class="mb-4 flex min-h-8 items-center gap-4 max-[640px]:-mr-2 max-[640px]:gap-2">
           <h2 class="m-0 min-w-0 truncate text-title font-semibold">{{ section.set.name }}</h2>
@@ -603,10 +608,10 @@ onUnmounted(() => {
         {{ $t('media.needsAttention') }} · {{ $t('media.needsAttentionCount', failedAssets.length) }}
       </div>
       <div class="overflow-hidden surface-card">
-        <div v-for="asset in failedAssets" :key="asset.publicId" class="flex items-center gap-2 border-t border-border p-2 text-small first:border-t-0">
-          <span class="font-semibold text-foreground">{{ asset.filename }}</span>
-          <span class="text-ink-2">{{ asset.error }}</span>
-          <Button class="ml-auto" variant="outline" type="button" @click="retryFailed(asset.publicId)">
+        <div v-for="asset in failedAssets" :key="asset.publicId" class="flex items-center gap-2 border-t border-border p-2 text-small first:border-t-0 max-[640px]:flex-col max-[640px]:items-start">
+          <span class="min-w-0 break-words font-semibold text-foreground max-[640px]:max-w-full">{{ asset.filename }}</span>
+          <span class="min-w-0 break-words text-ink-2 max-[640px]:max-w-full">{{ asset.error }}</span>
+          <Button class="ml-auto shrink-0 max-[640px]:ml-0 max-[640px]:h-11" variant="outline" type="button" @click="retryFailed(asset.publicId)">
             {{ $t('media.retryProcessing') }}
           </Button>
         </div>

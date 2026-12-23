@@ -10,6 +10,8 @@ const rechnung = (
     projectName: header.name,
     contact: 'Jana Rahn',
     paidAmount: 0,
+    openAmount: 0,
+    overdueAmount: 0,
     credited: 0,
     dueOn: null,
     overdueDays: null,
@@ -43,6 +45,7 @@ const rest = rechnung({
     number: 'R-2026-031',
     issuedOn: '2026-09-04',
     amount: 160000,
+    openAmount: 160000,
     dueOn: '2026-09-18',
     status: 'open',
     statusLabel: 'Offen',
@@ -64,4 +67,37 @@ export const MitGutschrift: Story = {}
 /** Nichts gestellt: nur die Schaltfläche. */
 export const Leer: Story = {
     args: { invoices: [] },
+}
+
+/** Eine überfällige und eine teilbezahlte Rechnung. */
+export const Ueberfaellig: Story = {
+    args: {
+        invoices: [
+            rechnung({
+                id: 'inv-3',
+                number: 'R-2026-042',
+                issuedOn: '2026-11-23',
+                amount: 1234500,
+                paidAmount: 200000,
+                openAmount: 1034500,
+                overdueAmount: 1034500,
+                dueOn: '2026-12-07',
+                overdueDays: 16,
+                status: 'overdue',
+                statusLabel: 'Überfällig',
+            }),
+            rechnung({
+                id: 'inv-4',
+                number: 'R-2026-047',
+                issuedOn: '2026-12-10',
+                amount: 1160000,
+                paidAmount: 500000,
+                openAmount: 660000,
+                overdueAmount: 0,
+                dueOn: '2027-01-07',
+                status: 'partial',
+                statusLabel: 'Teilzahlung',
+            }),
+        ],
+    },
 }

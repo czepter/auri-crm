@@ -5,7 +5,8 @@ import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
 import { setPage, usePage } from '../../../../../.storybook/inertia'
 import Invoices from './Invoices.vue'
-import meta from './Invoices.stories'
+import { formatEuros } from '@/lib/money'
+import meta, { Ueberfaellig } from './Invoices.stories'
 
 vi.mock('@inertiajs/vue3', () => import('../../../../../.storybook/inertia'))
 // happy-dom has no FontFaceSet; the shell waits on it to centre the active tab.
@@ -46,4 +47,14 @@ it('offers each action once without invoices', async () => {
   await mount({ invoices: [] })
 
   expect(both().map((found) => found.length)).toEqual([1, 1])
+})
+
+it('shows the open amount of an overdue invoice and the paid amount of a partial one', async () => {
+  await mount(Ueberfaellig.args)
+  const [overdue, partial] = Ueberfaellig.args!.invoices!
+  const status = (number: string) =>
+    [...document.querySelectorAll('tbody tr')].find((row) => row.textContent?.includes(number))!.lastElementChild!.textContent
+
+  expect(status(overdue!.number)).toContain(formatEuros(overdue!.openAmount))
+  expect(status(partial!.number)).toContain(formatEuros(partial!.paidAmount))
 })

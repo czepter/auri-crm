@@ -23,6 +23,9 @@ const installment = (id: string, label: string, dueOn: string, amount: number, s
     invoicedOn: null,
     hasInvoiceDocument: false,
     creditNotes: [],
+    invoiceStatus: null,
+    invoiceStatusLabel: null,
+    invoiceDueOn: null,
 })
 
 const paymentPlan: App.Payments.Data.PaymentPlanData = {

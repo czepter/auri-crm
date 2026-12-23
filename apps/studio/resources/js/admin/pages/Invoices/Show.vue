@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
 import PageHead from '@/ui/page/PageHead.vue'
-import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
+import Chip from '@/ui/page/Chip.vue'
 import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
@@ -18,6 +18,7 @@ import DocumentTimeline from '@/admin/components/document/DocumentTimeline.vue'
 import StoredSheetPane from '@/admin/components/document/StoredSheetPane.vue'
 import { dayWithWeekday } from '@/admin/lib/dates'
 import { invoiceStand } from '@/admin/lib/documentState'
+import { INVOICE_CHIP } from '@/admin/lib/invoiceStatus'
 import { deleteWithUndo, isHidden } from '@/admin/lib/deferredDelete'
 import { pickInvoiceFile } from '@/admin/lib/invoiceFile'
 
@@ -25,17 +26,11 @@ const props = defineProps<{ invoice: App.Payments.Data.InvoiceDetailData; hasCre
 
 const { t } = useI18n()
 
-const CHIP: Record<string, ChipTone> = { open: 'warn', partial: 'warn', overdue: 'danger', paid: 'success', cancelled: 'neutral' }
-
 const row = computed(() => props.invoice.row)
 const live = computed(() => row.value.status !== 'cancelled')
 const unpaid = computed(() => row.value.openInstallments.length > 0)
-// Overdue is an addition to open or partial, not a status of its own.
-const chipLabel = computed(() => row.value.status === 'overdue'
-  ? t(row.value.paidAmount > 0 ? 'invoicesOverview.partial' : 'invoicesOverview.open')
-  : row.value.statusLabel)
 const sendFirst = computed(() => live.value && unpaid.value && !row.value.sentOn && !row.value.imported)
-const remaining = computed(() => row.value.openInstallments.reduce((sum, installment) => sum + installment.remaining, 0))
+const remaining = computed(() => row.value.openAmount)
 const stand = computed(() => invoiceStand(row.value, t))
 
 const removeImport = () => {
@@ -66,7 +61,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
           <template #title>
             <span class="block min-w-0 [overflow-wrap:anywhere]">{{ $t('invoiceDetail.title', { number: row.number }) }}</span>
           </template>
-          <Chip :tone="CHIP[row.status]">{{ chipLabel }}</Chip>
+          <Chip :tone="INVOICE_CHIP[row.status]">{{ row.statusLabel }}</Chip>
           <div class="ml-auto flex flex-wrap items-center gap-2">
             <Button v-if="row.hasDocument" as="a" :variant="row.status === 'paid' ? 'default' : 'outline'" :href="`/rechnungen/${row.id}/pdf`" target="_blank">{{ $t(row.imported ? 'uploads.download' : 'invoiceDetail.download') }}</Button>
             <Button v-else-if="row.imported" variant="outline" type="button" @click="pickInvoiceFile(row.id, $t('uploads.tooLarge'))">{{ $t('uploads.upload') }}</Button>
@@ -95,7 +90,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
           </div>
         </PageHead>
 
-        <div class="px-6 pt-6">
+        <div class="px-6 pt-6 pb-8">
           <DocumentLayout :stand="stand" :subject-title="$t('quotes.payment')">
             <section v-if="!row.imported" class="surface-card px-6 py-4 max-[640px]:p-4">
               <StoredSheetPane :url="`/rechnungen/${row.id}/vorschau`" />
@@ -216,8 +211,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
                 </li>
               </ul>
 
-              <div v-if="live && (row.paidAmount === 0 || row.paidAmount > row.credited || creditable)" class="mt-4 flex flex-wrap gap-2">
-                <InstallmentStornoDialog v-if="row.paidAmount === 0" :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
+              <div v-if="live && (row.paidAmount > row.credited || creditable)" class="mt-4 flex flex-wrap gap-2">
                 <Button v-if="row.paidAmount > row.credited" :as="Link" variant="outline" :href="`/rechnungen/${row.id}/gutschrift/neu`">{{ $t(hasCreditNoteDraft ? 'payments.creditNoteDraft' : 'payments.creditNote') }}</Button>
                 <Button v-if="creditable" variant="outline" type="button" @click="importCreditNote()">{{ $t('creditNoteImport.title') }}</Button>
               </div>
@@ -225,6 +219,10 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
 
             <template #history>
               <DocumentTimeline :entries="invoice.timeline" />
+            </template>
+
+            <template v-if="live && row.paidAmount === 0" #danger>
+              <InstallmentStornoDialog :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
             </template>
           </DocumentLayout>
         </div>

@@ -107,6 +107,13 @@ it('narrows the pictures to the marked ones on request', function () {
         ->and(props("/galerien/{$this->gallery->public_id}/bilder")['favoriteKeys'])->toBeNull();
 });
 
+it('keeps the filter on while nothing is marked, published or not', function () {
+    $draft = Gallery::factory()->for(ClientCase::factory(), 'case')->create();
+
+    expect(props("/galerien/{$this->gallery->public_id}/bilder?favoriten=1")['favoriteKeys'])->toBe([])
+        ->and(props("/galerien/{$draft->public_id}/bilder?favoriten=1")['favoriteKeys'])->toBe([]);
+});
+
 it('asks the activity thumbnails for a width the image route serves', function () {
     AssetFavorite::factory()->create(['gallery_version_id' => $this->version->id, 'asset_key' => 'galleries/g/a.jpg']);
 
