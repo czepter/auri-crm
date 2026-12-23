@@ -142,6 +142,11 @@ class GalleryRecordController extends Controller
                 ])
                 ->each(fn (Asset $asset) => $asset->setRelation('set', $set)));
         };
+        $favoriteCounts = fn () => $version === null ? collect() : AssetFavorite::query()
+            ->where('gallery_version_id', $version->id)
+            ->groupBy('asset_key')
+            ->selectRaw('asset_key, count(*) as total')
+            ->pluck('total', 'asset_key');
         $densities = GalleryGridPref::query()
             ->where('user_id', auth('staff')->id())
             ->whereIn('gallery_set_id', $sets->pluck('id'))
@@ -179,6 +184,13 @@ class GalleryRecordController extends Controller
                 'title' => $gallery->title,
                 'slug' => $gallery->slug,
                 'url' => $gallery->publicUrl(),
+                'signinUrl' => $gallery->case?->portal_visible ? $gallery->signinUrl() : null,
+                'guestImages' => Asset::query()
+                    ->where('gallery_id', $gallery->id)
+                    ->inDraft()
+                    ->whereIn('gallery_set_id', $sets->where('access', GallerySet::GUESTS)->pluck('id'))
+                    ->whereNotIn('key', $private)
+                    ->count(),
                 'eventDate' => $gallery->occursOn()?->format('Y-m-d'),
                 // C-17 (#253): in clear, because both values are shared with
                 // guests anyway and a studio that cannot read one back is
@@ -284,22 +296,27 @@ class GalleryRecordController extends Controller
                 'access' => $set->access,
                 'url' => $gallery->publicUrl().'?set='.$set->public_id,
             ])->all()),
-            'assets' => $this->inArea(['bilder', 'gestaltung'], $bereich, fn () => $assets()->map(fn (Asset $asset) => [
-                'id' => $asset->public_id,
-                'private' => $private->contains($asset->key),
-                'key' => $asset->key,
-                'setId' => $asset->set->public_id,
-                'filename' => $asset->filename,
-                'width' => $asset->width,
-                'height' => $asset->height,
-                'isCover' => $asset->id === $gallery->cover_asset_id,
-                // The draft's own image route (GalleryAssetController::preview),
-                // not the version-scoped guest one — a gallery the studio is
-                // still assembling has no GalleryVersion for that route to
-                // resolve against, and the grid must show pictures long
-                // before the first publish.
-                'src' => "/galerien/{$gallery->public_id}/bilder/{$asset->public_id}/vorschau",
-            ])->all()),
+            'assets' => $this->inArea(['bilder', 'gestaltung'], $bereich, function () use ($assets, $favoriteCounts, $private, $gallery) {
+                $favorites = $favoriteCounts();
+
+                return $assets()->map(fn (Asset $asset) => [
+                    'id' => $asset->public_id,
+                    'private' => $private->contains($asset->key),
+                    'favorites' => (int) ($favorites[$asset->key] ?? 0),
+                    'key' => $asset->key,
+                    'setId' => $asset->set->public_id,
+                    'filename' => $asset->filename,
+                    'width' => $asset->width,
+                    'height' => $asset->height,
+                    'isCover' => $asset->id === $gallery->cover_asset_id,
+                    // The draft's own image route (GalleryAssetController::preview),
+                    // not the version-scoped guest one — a gallery the studio is
+                    // still assembling has no GalleryVersion for that route to
+                    // resolve against, and the grid must show pictures long
+                    // before the first publish.
+                    'src' => "/galerien/{$gallery->public_id}/bilder/{$asset->public_id}/vorschau",
+                ])->all();
+            }),
             'versions' => $this->inArea(['einstellungen'], $bereich, fn () => $gallery->versions()->orderByDesc('version')->get()
                 ->map(fn (GalleryVersion $row) => [
                     'version' => $row->version,

@@ -38,7 +38,7 @@ function saveEmailGate() {
     <div class="flex min-w-0 flex-1 flex-col gap-2">
       <div class="text-small text-ink-2">{{ $t('galleryRecord.link') }}</div>
       <div class="mt-2 flex items-center gap-2">
-        <a class="text-title  whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ gallery.url }}</a>
+        <a class="min-w-0 truncate text-title text-ring no-underline hover:underline" :href="gallery.url">{{ gallery.url }}</a>
         <CopyButton :value="gallery.url" />
       </div>
 

@@ -12,6 +12,7 @@ use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryView;
 use App\Media\Models\Asset;
+use App\Media\Support\ImageVariant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -104,4 +105,12 @@ it('narrows the pictures to the marked ones on request', function () {
 
     expect(props("/galerien/{$this->gallery->public_id}/bilder?favoriten=1")['favoriteKeys'])->toBe(['galleries/g/b.jpg'])
         ->and(props("/galerien/{$this->gallery->public_id}/bilder")['favoriteKeys'])->toBeNull();
+});
+
+it('asks the activity thumbnails for a width the image route serves', function () {
+    AssetFavorite::factory()->create(['gallery_version_id' => $this->version->id, 'asset_key' => 'galleries/g/a.jpg']);
+
+    parse_str(parse_url(activity($this->gallery)['favorites'][0]['src'], PHP_URL_QUERY), $query);
+
+    expect(ImageVariant::isAllowed((int) $query['w'], $query['fmt']))->toBeTrue();
 });

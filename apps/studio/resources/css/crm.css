@@ -23,6 +23,10 @@
  * app.css maps the values below onto Tailwind names — `bg-sunk`, `text-ink-2`,
  * `text-action`.
  */
+@media (min-width: 641px) {
+  :root { --field-h: 32px; --field-py: 0px; }
+}
+
 :root {
   /* Auri: zinc neutrals, ink acts, petrol only marks focus. Source: the
      "Auri" design system (https://claude.ai/artifact/JARFDFBYnf4B3sWSxsAj9c). */

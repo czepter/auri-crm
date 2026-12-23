@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { router, useForm } from '@inertiajs/vue3'
+import { useOnline } from '@vueuse/core'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
-import PageHead from '@/ui/page/PageHead.vue'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { Button } from '@/ui/button'
 import { copyText } from '@/ui/copy-button'
@@ -15,7 +15,7 @@ import { Input } from '@/ui/input'
 import { Label } from '@/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
+import { useSkeletonSwap } from '@/ui/skeleton-swap'
 import GalleryDesignFields from '@/admin/components/gallery/GalleryDesignFields.vue'
 import GalleryPreview from '@/admin/components/gallery/GalleryPreview.vue'
 import { complete } from '@/admin/lib/galleryDesign'
@@ -23,17 +23,16 @@ import GalleryAssetPicker from '@/admin/components/gallery/GalleryAssetPicker.vu
 import { copyCount, copyIds } from '@/admin/lib/galleryCopySelection'
 import { titleMatches } from '@/admin/lib/galleryDelete'
 import type { SelectionState } from '@/admin/lib/gallerySelection'
-import GalleryQrDialog from '@/admin/components/gallery/GalleryQrDialog.vue'
+import GalleryCoverDialog from '@/admin/components/gallery/GalleryCoverDialog.vue'
+import GalleryHead, { type HeadAction } from '@/admin/components/gallery/GalleryHead.vue'
 import type { Permissions } from '@/admin/lib/galleryPermissions'
 import GallerySendDialog from '@/admin/components/gallery/GallerySendDialog.vue'
 import GalleryNav from '@/admin/components/gallery/GalleryNav.vue'
-import { publishLabelKey, showPublish as showPublishRule, shareNotice as shareNoticeRule, showWithdraw as showWithdrawRule, stateKey } from '@/admin/lib/galleryPublish'
+import { showPublish as showPublishRule, shareNotice as shareNoticeRule, showWithdraw as showWithdrawRule } from '@/admin/lib/galleryPublish'
 import { xsrfHeader } from '@/admin/lib/multipartUpload'
 import Images from '@/admin/pages/Galleries/panes/Images.vue'
 import Activity, { type ActivityData, type GalleryListRow } from '@/admin/pages/Galleries/panes/Activity.vue'
 import Settings from '@/admin/pages/Galleries/panes/Settings.vue'
-import Chip from '@/ui/page/Chip.vue'
-import { shortDate } from '@/admin/lib/dates'
 
 const { t } = useI18n()
 
@@ -46,6 +45,8 @@ const props = withDefaults(defineProps<{
     title: string | null
     slug: string
     url: string
+    signinUrl: string | null
+    guestImages: number
     eventDate: string | null
     viewPassword: string | null
     downloadPin: string | null
@@ -97,7 +98,7 @@ const props = withDefaults(defineProps<{
     viewed: number
   }
   sets: { id: string; name: string; count: number; sortKey: string; sortDir: string; density: string; access: 'internal' | 'guests'; url: string }[]
-  assets?: { id: string; key: string; setId: string; src: string; filename: string; width: number; height: number; isCover: boolean; private?: boolean }[]
+  assets?: { id: string; key: string; setId: string; src: string; filename: string; width: number | null; height: number | null; isCover: boolean; favorites: number; private?: boolean }[]
   versions?: { version: number; publishedAt: string | null; assetCount: number }[]
   builds?: { id: string; size: string; status: string; parts: number; bytes: number }[]
   lists?: GalleryListRow[]
@@ -138,34 +139,35 @@ const publishState = computed(() => ({
   published: props.figures.published,
   assets: props.figures.assets,
 }))
-const stateWord = computed(() => {
-  const key = stateKey(publishState.value)
-  if (key !== 'online') return t(key === 'draft' ? 'galleryRecord.stateDraft' : 'galleryRecord.stateWithdrawn')
-  return props.figures.expiresAt === null
-    ? t('galleryRecord.stateOnline')
-    : t('galleryRecord.stateOnlineUntil', { date: shortDate(props.figures.expiresAt) })
-})
-const stateTone = computed(() => ({ online: 'text-ok', withdrawn: 'text-ink-2', draft: 'text-ink-2' })[stateKey(publishState.value)])
 const shareNotice = computed(() => shareNoticeRule(publishState.value))
-const publishLabel = computed(() => publishLabelKey(publishState.value))
 const showPublish = computed(() => props.gallery.canPublish && showPublishRule(publishState.value))
 const showWithdraw = computed(() => props.gallery.canPublish && showWithdrawRule(publishState.value))
 
-function publish() {
-  openSend(props.gallery.canMail ? 'mail' : 'link')
-}
-
 const sharing = ref(false)
 const sendTab = ref<'mail' | 'link'>('link')
-const showingQr = ref(false)
+
+// Wer aus einem Menü kommt, hat nach dem Schließen nur noch dessen Auslöser.
+let opener: HTMLElement | null = null
+
+function returnFocus(event: Event) {
+  if (!opener?.isConnected) return
+  event.preventDefault()
+  opener.focus()
+}
 
 function openSend(target: 'mail' | 'link') {
   sendTab.value = target
   sharing.value = true
 }
 
-const showResend = computed(() => props.gallery.canPublish && props.gallery.canMail && showWithdraw.value && !props.gallery.deviates)
-const previewForm = ref<HTMLFormElement | null>(null)
+function publish() {
+  if (props.gallery.canMail) return openSend('mail')
+
+  router.post(`/galerien/${props.gallery.id}/veroeffentlichen`, {}, {
+    preserveScroll: true,
+    onError: (bag) => toast.error(Object.values(bag)[0] ?? t('galleryRecord.actionFailed')),
+  })
+}
 
 function duplicate() {
   router.post(`/galerien/${props.gallery.id}/duplizieren`)
@@ -179,11 +181,6 @@ function withdraw() {
     onError: (bag) => toast.error(Object.values(bag)[0] ?? t('galleryRecord.actionFailed')),
   })
 }
-
-// R39: only offerable before the first publish — the same state the
-// GalleryPrereleaseController guard checks server-side.
-const showStartPrerelease = computed(() => props.gallery.canPublish && !props.gallery.isExternal && !props.gallery.prerelease && props.figures.published === null)
-const showStopPrerelease = computed(() => props.gallery.canPublish && props.gallery.prerelease)
 
 const choosingPrerelease = ref(false)
 const prereleaseMode = ref<'version' | 'own'>('version')
@@ -242,8 +239,6 @@ async function mintPreviewUrl(path: string): Promise<string | null> {
 // the buttons that triggered them. `url` is set only when a link exists but
 // could not be copied — shown selectable rather than lost, and left on
 // screen (no auto-clear) until the next action replaces it.
-const csrf = typeof document !== 'undefined' ? (document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '') : ''
-
 const actionStatus = ref<{ ok: boolean; message: string; url?: string } | null>(null)
 let actionStatusTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -272,11 +267,6 @@ async function createPreviewLink() {
 
   if (await copyText(url)) flashStatus(true, t('gallery.copied'))
   else flashStatus(false, t('galleryRecord.actionFailed'), url)
-}
-
-async function copyLink() {
-  if (await copyText(props.gallery.url)) flashStatus(true, t('gallery.copied'))
-  else flashStatus(false, t('galleryRecord.actionFailed'))
 }
 
 const savingPreset = ref(false)
@@ -329,94 +319,99 @@ function saveFocal(focal: { x: number; y: number }) {
   router.patch(`/galerien/${props.gallery.id}/titelbild`, { asset_id: cover.value.id, focal_x: focal.x, focal_y: focal.y }, { preserveScroll: true })
 }
 
+const changingCover = ref(false)
+
+const HEAD: Record<HeadAction, () => unknown> = {
+  share: () => openSend('link'),
+  publish,
+  withdraw: () => (withdrawing.value = true),
+  previewLink: createPreviewLink,
+  duplicate,
+  savePreset: () => (savingPreset.value = true),
+  applyPreset: () => (applyingPreset.value = true),
+  startPrerelease: () => (choosingPrerelease.value = true),
+  stopPrerelease,
+  delete: () => {
+    typedTitle.value = ''
+    deleting.value = true
+  },
+  resumeCopy,
+}
+
+function onHead(name: HeadAction, from: HTMLElement | null) {
+  opener = from
+  HEAD[name]()
+}
+
+const online = useOnline()
+const galleryNav = useTemplateRef<InstanceType<typeof GalleryNav>>('galleryNav')
+
+const loading = ref(false)
+const failedVisit = ref<URL | null>(null)
+const skeleton = useSkeletonSwap(loading)
+let pending: URL | null = null
+
+const stopListening = [
+  router.on('start', ({ detail: { visit } }) => {
+    if (visit.async || visit.method !== 'get') return
+    const bilder = `/galerien/${props.gallery.id}/bilder`
+    pending = visit.url.pathname === bilder || visit.url.pathname.startsWith(`${bilder}/`) ? visit.url : null
+    failedVisit.value = null
+    loading.value = pending !== null && props.area !== 'bilder'
+  }),
+  router.on('finish', ({ detail: { visit } }) => {
+    if (visit.async || visit.method !== 'get') return
+    pending = null
+    loading.value = false
+  }),
+  router.on('httpException', (event) => {
+    if (pending === null || event.detail.response.status < 500) return
+    event.preventDefault()
+    failedVisit.value = pending
+  }),
+  router.on('networkError', (event) => {
+    if (pending === null) return
+    event.preventDefault()
+    failedVisit.value = pending
+  }),
+]
+
+onUnmounted(() => stopListening.forEach((stop) => stop()))
+
+const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5]
+
 </script>
 
 <template>
   <AdminLayout active="galerien">
     <Page wide>
-    <div data-tokens class="min-w-0 flex-1">
-      <PageHead :title="gallery.title ?? '—'">
-        <span class="flex flex-none items-center gap-2 text-small font-semibold" :class="stateTone">
-          <span class="size-1.5 rounded-full bg-current" />{{ stateWord }}
-        </span>
-        <Chip v-if="gallery.prerelease" tone="warn">{{ $t('galleryRecord.prerelease') }}</Chip>
-        <template v-if="gallery.copy">
-          <Chip tone="warn">{{ $t('galleryRecord.copying', gallery.copy) }}</Chip>
-          <Button type="button" variant="outline" @click="resumeCopy">{{ $t('galleryRecord.copyResume') }}</Button>
-        </template>
-        <span v-if="actionStatus" class="ml-auto flex items-center gap-2">
-          <span class="text-small" :class="actionStatus.ok ? 'text-ink-2' : 'text-destructive'">{{ actionStatus.message }}</span>
-          <Input
-            v-if="actionStatus.url"
-            :model-value="actionStatus.url"
-            readonly
-            type="text"
-            class="w-[220px] text-small"
-            @focus="($event.target as HTMLInputElement).select()"
-          />
-        </span>
-
-        <span class="flex flex-wrap gap-2" :class="!actionStatus && 'ml-auto'">
-          <!-- R36: modal (reka-ui's default) runs useHideOthers() the
-               moment force-mount mounts the content, aria-hiding #app from
-               page load regardless of open state — a Critical fix round
-               caught this hiding the whole record screen from assistive
-               tech, permanently. A small action menu has no business
-               trapping focus or hiding the page behind it either way. -->
-          <DropdownMenu :modal="false">
-            <DropdownMenuTrigger as-child>
-              <Button type="button" variant="secondary">{{ $t('galleryRecord.more') }}</Button>
-            </DropdownMenuTrigger>
-            <!-- force-mount + data-[state=closed]:hidden rather than the
-                 default open-only mount: Record.test.ts SSR-renders this
-                 page as a string, and Presence unmounts closed content
-                 entirely — the only way the menu's own rules (canPublish
-                 gating the preview link, presets.length gating "Vorlage
-                 anwenden") stay pinned by a test that can fail. -->
-            <DropdownMenuContent force-mount class="data-[state=closed]:hidden">
-              <DropdownMenuItem v-if="showPublish || !showWithdraw" @select="openSend('link')">{{ $t('galleryRecord.share') }}</DropdownMenuItem>
-              <DropdownMenuItem v-if="showResend" @select="openSend('mail')">{{ $t('galleryRecord.resend') }}</DropdownMenuItem>
-              <DropdownMenuItem @select="copyLink">{{ $t('galleryRecord.copyLink') }}</DropdownMenuItem>
-              <DropdownMenuItem @select="showingQr = true">{{ $t('galleryRecord.qr') }}</DropdownMenuItem>
-              <DropdownMenuItem v-if="!gallery.isExternal" @select="duplicate">{{ $t('galleryRecord.duplicate') }}</DropdownMenuItem>
-              <DropdownMenuItem v-if="gallery.canPublish" @select="createPreviewLink">{{ $t('galleryRecord.createPreviewLink') }}</DropdownMenuItem>
-              <DropdownMenuItem @select="savingPreset = true">{{ $t('galleryRecord.saveAsPreset') }}</DropdownMenuItem>
-              <DropdownMenuItem v-if="presets.length" @select="applyingPreset = true">{{ $t('galleryRecord.applyPreset') }}</DropdownMenuItem>
-              <DropdownMenuItem class="min-[641px]:hidden" @select="previewForm?.submit()">{{ $t('galleryRecord.preview') }}</DropdownMenuItem>
-              <DropdownMenuItem v-if="showWithdraw" @select="withdrawing = true">{{ $t('galleryRecord.withdraw') }}</DropdownMenuItem>
-              <DropdownMenuItem v-if="showStartPrerelease" @select="choosingPrerelease = true">{{ $t('galleryRecord.prerelease') }}</DropdownMenuItem>
-              <DropdownMenuItem v-if="showStopPrerelease" @select="stopPrerelease">{{ $t('galleryRecord.prereleaseStop') }}</DropdownMenuItem>
-              <DropdownMenuItem v-if="gallery.canDelete" class="text-destructive" @select="typedTitle = ''; deleting = true">{{ $t('common.delete') }}</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <form
-            ref="previewForm"
-            :action="`/galerien/${gallery.id}/vorschau`"
-            method="post"
-            target="_blank"
-            class="inline-flex max-[640px]:hidden"
-          >
-            <input type="hidden" name="_token" :value="csrf">
-            <Button type="submit" variant="secondary">{{ $t('galleryRecord.preview') }}</Button>
-          </form>
-          <Button class="ml-auto" v-if="showPublish" type="button" @click="publish">{{ $t(publishLabel) }}</Button>
-          <Button class="ml-auto" v-else-if="showWithdraw" type="button" @click="openSend('link')">{{ $t('galleryRecord.share') }}</Button>
-        </span>
-      </PageHead>
+    <div data-tokens class="flex h-screen min-w-0 flex-1 flex-col max-[640px]:h-auto">
+      <GalleryHead
+        :gallery="gallery"
+        :state="publishState"
+        :expires-at="figures.expiresAt"
+        :publishable="showPublish"
+        :withdrawable="showWithdraw"
+        :has-presets="presets.length > 0"
+        :status="actionStatus"
+        @action="onHead"
+      />
 
       <GallerySendDialog
         v-model:open="sharing"
         v-model:tab="sendTab"
         :gallery="gallery"
+        :sets="sets"
+        :total="figures.assets"
         :recipient="gallery.recipient"
         :publishable="showPublish"
         :notice="shareNotice"
+        @close-auto-focus="returnFocus"
       />
-      <GalleryQrDialog v-model:open="showingQr" :gallery="gallery" />
+      <GalleryCoverDialog v-model:open="changingCover" :gallery-id="gallery.id" :assets="assets" />
 
       <AlertDialog v-model:open="withdrawing">
-        <AlertDialogContent>
+        <AlertDialogContent @close-auto-focus="returnFocus">
           <AlertDialogHeader>
             <AlertDialogTitle>{{ $t('galleryRecord.withdrawTitle') }}</AlertDialogTitle>
           </AlertDialogHeader>
@@ -429,7 +424,7 @@ function saveFocal(focal: { x: number; y: number }) {
       </AlertDialog>
 
       <AlertDialog v-model:open="deleting">
-        <AlertDialogContent>
+        <AlertDialogContent @close-auto-focus="returnFocus">
           <AlertDialogHeader>
             <AlertDialogTitle>{{ $t('galleryRecord.deleteTitle') }}</AlertDialogTitle>
           </AlertDialogHeader>
@@ -448,7 +443,7 @@ function saveFocal(focal: { x: number; y: number }) {
       </AlertDialog>
 
       <Dialog v-model:open="choosingPrerelease">
-        <DialogContent>
+        <DialogContent @close-auto-focus="returnFocus">
           <DialogHeader>
             <DialogTitle>{{ $t('galleryRecord.prerelease') }}</DialogTitle>
           </DialogHeader>
@@ -474,7 +469,7 @@ function saveFocal(focal: { x: number; y: number }) {
       </Dialog>
 
       <Dialog v-model:open="savingPreset">
-        <DialogContent>
+        <DialogContent @close-auto-focus="returnFocus">
           <DialogHeader>
             <DialogTitle>{{ $t('galleryRecord.saveAsPreset') }}</DialogTitle>
           </DialogHeader>
@@ -499,7 +494,7 @@ function saveFocal(focal: { x: number; y: number }) {
       </Dialog>
 
       <Dialog v-model:open="applyingPreset">
-        <DialogContent>
+        <DialogContent @close-auto-focus="returnFocus">
           <DialogHeader>
             <DialogTitle>{{ $t('galleryRecord.applyPreset') }}</DialogTitle>
           </DialogHeader>
@@ -530,17 +525,32 @@ function saveFocal(focal: { x: number; y: number }) {
         </DialogContent>
       </Dialog>
 
-      <div class="flex max-[640px]:flex-col">
+      <div class="flex min-h-0 flex-1 max-[640px]:flex-col">
         <GalleryNav
+          ref="galleryNav"
           :nav="nav"
           :area="area"
           :active-set-id="activeSetId"
           :gallery-id="gallery.id"
+          @change-cover="changingCover = true"
         />
 
-        <div v-if="tab === 'bilder'" class="flex min-w-0 flex-1 flex-col min-[1280px]:flex-row">
-          <div class="min-w-0 flex-1">
+        <div class="flex min-w-0 flex-1 flex-col overflow-y-auto max-[640px]:overflow-visible">
+          <div v-if="failedVisit" class="m-auto flex flex-col items-center gap-4 p-6 text-center" role="alert">
+            <h2 class="m-0 text-title font-semibold">{{ $t('galleryRecord.errorTitle') }}</h2>
+            <Button type="button" class="text-body max-[640px]:h-11" @click="router.visit(failedVisit.href)">{{ $t('galleryRecord.errorRetry') }}</Button>
+          </div>
+          <ul v-else-if="skeleton" class="m-0 flex list-none flex-wrap gap-2 p-6 max-[640px]:gap-1 max-[640px]:px-4" aria-busy="true" :aria-label="$t('galleryRecord.loading')">
+            <li
+              v-for="(ratio, index) in SKELETON"
+              :key="index"
+              class="h-48 animate-pulse rounded-[4px] bg-sunk-2 motion-reduce:animate-none max-[640px]:h-32"
+              :style="{ flex: `${ratio} 1 ${ratio * 192}px` }"
+            />
+          </ul>
+          <template v-else-if="tab === 'bilder'">
             <Images
+              v-if="!gallery.isExternal"
               :gallery="gallery"
               :sets="sets"
               :assets="assets"
@@ -548,68 +558,47 @@ function saveFocal(focal: { x: number; y: number }) {
               :failed-assets="failedAssets"
               :pending-uploads="pendingUploads"
               :favorite-keys="favoriteKeys"
+              :online="online"
+              @set-action="galleryNav?.run($event)"
+              @add-set="galleryNav?.add($event)"
             />
-          </div>
-          <aside class="flex-none px-6 pt-4 pb-6 min-[1280px]:sticky min-[1280px]:top-0 min-[1280px]:w-[280px] min-[1280px]:self-start min-[1280px]:pl-0">
-            <dl class="m-0 flex flex-col gap-2 text-small">
-              <div>
-                <dt class="text-ink-2">{{ $t('galleryRecord.published') }}</dt>
-                <dd class="m-0 mt-1 font-semibold" :class="stateTone">{{ stateWord }}</dd>
-                <dd v-if="figures.published !== null" class="m-0 mt-1 text-ink-2">{{ $t('galleryRecord.version', { version: figures.published }) }}</dd>
-              </div>
-              <div class="flex justify-between gap-2">
-                <dt class="text-ink-2">{{ $t('galleryRecord.viewed') }}</dt>
-                <dd class="m-0 tabular-nums">{{ figures.viewed }}</dd>
-              </div>
-              <div class="flex justify-between gap-2">
-                <dt class="text-ink-2">{{ $t('galleryRecord.marked') }}</dt>
-                <dd class="m-0 tabular-nums">{{ figures.marked }}</dd>
-              </div>
-              <div class="flex justify-between gap-2">
-                <dt class="text-ink-2">{{ $t('galleryRecord.downloaded') }}</dt>
-                <dd class="m-0 tabular-nums">{{ figures.downloaded }}</dd>
-              </div>
-            </dl>
-            <button type="button" class="mt-4 cursor-pointer border-0 bg-transparent p-0 text-small text-ring hover:underline" @click="openSend('link')">
-              {{ $t('galleryRecord.share') }}
-            </button>
-          </aside>
-        </div>
-        <!-- Gestaltung: choosing without seeing is guessing, so the choice is
-             on the left and the result on the right. -->
-        <div v-else-if="tab === 'gestaltung'" class="flex min-w-0 flex-1 max-[640px]:flex-col">
-          <div class="w-[360px] flex-none pt-4 pr-4 pb-6 pl-8 max-[640px]:w-auto max-[640px]:pl-4">
-            <GalleryDesignFields
-              v-model="design.design"
-              :cover="cover?.src ? { src: cover.src, focal: gallery.coverFocal } : null"
-              @focal="saveFocal"
-              @update:model-value="saveDesign"
-            />
-          </div>
+          </template>
+          <!-- Gestaltung: choosing without seeing is guessing, so the choice is
+               on the left and the result on the right. -->
+          <div v-else-if="tab === 'gestaltung'" class="flex min-w-0 flex-auto max-[640px]:flex-col">
+            <div class="w-[360px] flex-none pt-4 pr-4 pb-6 pl-8 max-[640px]:w-auto max-[640px]:pl-4">
+              <GalleryDesignFields
+                v-model="design.design"
+                :cover="cover?.src ? { src: cover.src, focal: gallery.coverFocal } : null"
+                @focal="saveFocal"
+                @update:model-value="saveDesign"
+              />
+            </div>
 
-          <div class="min-w-0 flex-1 bg-sunk px-6 pt-4 pb-6">
-            <GalleryPreview
-              :design="design.design"
-              :offers="gallery.offers"
-              :photos="cover?.src ? { cover: `${cover.src}?w=1200&fmt=jpeg`, focal: gallery.coverFocal, rest: beneath.map((asset) => `${asset.src}?w=400&fmt=jpeg`) } : null"
-              :title="gallery.title ?? ''"
-              :url="gallery.url"
-            />
+            <div class="min-w-0 flex-1 bg-sunk px-6 pt-4 pb-6">
+              <GalleryPreview
+                :design="design.design"
+                :offers="gallery.offers"
+                :photos="cover?.src ? { cover: `${cover.src}?w=1200&fmt=jpeg`, focal: gallery.coverFocal, rest: beneath.map((asset) => `${asset.src}?w=400&fmt=jpeg`) } : null"
+                :title="gallery.title ?? ''"
+                :url="gallery.url"
+              />
 
-            <div class="mt-4 flex items-center gap-2">
-              <a class="ml-auto text-small  whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ $t('galleryRecord.openLive') }}</a>
+              <div class="mt-4 flex items-center gap-2">
+                <a class="ml-auto text-small  whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ $t('galleryRecord.openLive') }}</a>
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Einstellungen: Pixieset's General Settings shape — a
-             sub-navigation in the rail, one labelled section at a time here. -->
-        <div v-else-if="tab === 'einstellungen'" class="flex min-w-0 flex-1 px-6 pt-6 pb-8">
-          <Settings :gallery="gallery" :siblings="siblings" :settings-section="settingsSection" />
-        </div>
+          <!-- Einstellungen: Pixieset's General Settings shape — a
+               sub-navigation in the rail, one labelled section at a time here. -->
+          <div v-else-if="tab === 'einstellungen'" class="flex min-w-0 px-6 pt-6 pb-8">
+            <Settings :gallery="gallery" :siblings="siblings" :settings-section="settingsSection" />
+          </div>
 
-        <div v-else class="flex min-w-0 flex-1 px-6 pt-6 pb-8">
-          <Activity :gallery-id="gallery.id" :activity="activity" :builds="builds" :lists="lists" :versions="versions" />
+          <div v-else class="flex min-w-0 px-6 pt-6 pb-8">
+            <Activity :gallery-id="gallery.id" :activity="activity" :builds="builds" :lists="lists" :versions="versions" :figures="figures" />
+          </div>
         </div>
       </div>
     </div>

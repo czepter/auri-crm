@@ -6,6 +6,8 @@ const gallery = {
   title: 'Rahn — Auswahl',
   slug: 'rahn-auswahl',
   url: 'https://bilder.atelier-nordlicht.de/rahn/auswahl',
+  signinUrl: 'https://kunden.atelier-nordlicht.de/anmelden',
+  guestImages: 168,
   eventDate: '2026-09-13',
   viewPassword: 'basthorst',
   downloadPin: '4417',
@@ -63,6 +65,7 @@ const assets = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'].map((id, index) => ({
   width: 1600,
   height: 1067,
   isCover: index === 0,
+  favorites: index % 3,
 }))
 
 const nav: App.Gallery.Data.GalleryNavData = {
