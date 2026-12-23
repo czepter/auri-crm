@@ -43,6 +43,7 @@ return [
     // Hochgeladene Rechnungen und Dateien.
     'importQuickTitle' => 'Rechnung :number',
     'importNumberExists' => 'Die Rechnung :number gibt es schon.',
+    'importDeleted' => 'Rechnung :number gelöscht',
     'importItemsDiffer' => 'Die Positionen ergeben :amount.',
     'importTaxLinesDiffer' => 'Netto und USt. ergeben :amount.',
     'importVatMismatch' => 'USt. passt nicht zum Steuersatz.',
@@ -50,6 +51,7 @@ return [
     'importTotalBelowCredits' => 'Mindestens :amount',
     'importHasCreditNote' => 'Zu dieser Rechnung gibt es eine Gutschrift.',
     'importCreditNoteNumberExists' => 'Die Gutschrift :number gibt es schon.',
+    'importCreditNoteDeleted' => 'Gutschrift :number gelöscht',
     'importCreditNoteTooHigh' => 'Höchstens :amount',
     'importCreditNoteCancelled' => 'Die Rechnung ist storniert.',
     'fileTwice' => 'Diese Datei ist schon hochgeladen.',

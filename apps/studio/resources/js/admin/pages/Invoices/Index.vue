@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
 import InstallmentStornoDialog from '@/admin/components/payments/InstallmentStornoDialog.vue'
 import CreditNoteImportDialog from '@/admin/components/payments/CreditNoteImportDialog.vue'
+import ImportDeleteDialog from '@/admin/components/document/ImportDeleteDialog.vue'
 import { deleteWithUndo, isHidden } from '@/admin/lib/deferredDelete'
 import { formatEuros } from '@/lib/money'
 import { dayWithWeekday, monthDate } from '@/admin/lib/dates'
@@ -60,7 +61,13 @@ type CreditNote = Invoice['creditNotes'][number]
 
 const importable = (invoice: Invoice) => invoice.imported && invoice.status !== 'cancelled' && invoice.amount > invoice.credited
 const noteUrl = (invoice: Invoice, note: CreditNote) => `/rechnungen/${invoice.id}/gutschrift/${note.id}`
-const notes = (invoice: Invoice) => invoice.creditNotes.filter((note) => !isHidden(`${noteUrl(invoice, note)}/hochgeladen`))
+const deleting = ref<InstanceType<typeof ImportDeleteDialog>['$props']['modelValue']>(null)
+const removeImport = (invoice: Invoice) => {
+  deleting.value = { url: `/rechnungen/${invoice.id}/hochgeladen`, kind: 'invoice', number: invoice.number, hasFile: invoice.hasDocument, hasNotes: invoice.creditNotes.length > 0 }
+}
+const removeNote = (invoice: Invoice, note: CreditNote) => {
+  deleting.value = { url: `${noteUrl(invoice, note)}/hochgeladen`, kind: 'creditNote', number: note.number, hasFile: note.hasDocument }
+}
 const importing = ref<{ invoice: Invoice; note?: CreditNote } | null>(null)
 const importOpen = ref(false)
 const importCreditNote = (invoice: Invoice, note?: CreditNote) => {
@@ -85,8 +92,7 @@ const shown = computed(() =>
   filter.value === 'drafts'
     ? []
     : props.invoices.filter((invoice) =>
-      !isHidden(`/rechnungen/${invoice.id}/hochgeladen`)
-      && (filter.value === 'credits' ? invoice.creditNotes.length > 0 || creditDraft(invoice) !== undefined : matches(filter.value, invoice.status))
+      (filter.value === 'credits' ? invoice.creditNotes.length > 0 || creditDraft(invoice) !== undefined : matches(filter.value, invoice.status))
       && (!needle.value || `${invoice.number} ${invoice.projectName ?? ''} ${invoice.contact ?? ''} ${invoice.creditNotes.map((note) => note.number).join(' ')}`.toLocaleLowerCase('de').includes(needle.value))))
 </script>
 
@@ -231,7 +237,7 @@ const shown = computed(() =>
                           </DropdownMenuItem>
                           <DropdownMenuItem v-if="importable(invoice)" @select="importCreditNote(invoice)">{{ $t('creditNoteImport.title') }}</DropdownMenuItem>
                           <DropdownMenuItem v-if="cancellable(invoice)" class="mt-1 rounded-t-none border-t border-border text-destructive" @select="dialog = `storno:${invoice.id}`">{{ $t('payments.storno') }}</DropdownMenuItem>
-                          <DropdownMenuItem v-if="invoice.imported && !invoice.creditNotes.some((note) => !note.imported)" class="text-destructive" :class="!cancellable(invoice) && 'mt-1 rounded-t-none border-t border-border'" @select="remove(`/rechnungen/${invoice.id}/hochgeladen`)">{{ $t('common.delete') }}</DropdownMenuItem>
+                          <DropdownMenuItem v-if="invoice.imported && !invoice.creditNotes.some((note) => !note.imported)" class="text-destructive" :class="!cancellable(invoice) && 'mt-1 rounded-t-none border-t border-border'" @select="removeImport(invoice)">{{ $t('common.delete') }}</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>
@@ -248,7 +254,7 @@ const shown = computed(() =>
                     <InstallmentStornoDialog v-if="cancellable(invoice)" bare v-bind="bind('storno', invoice.id)" :invoice-id="invoice.id" :number="invoice.number" :recipient="invoice.contact" :amount="invoice.amount" />
                   </TableCell>
                 </TableRow>
-                <TableRow v-for="note in notes(invoice)" :key="note.id">
+                <TableRow v-for="note in invoice.creditNotes" :key="note.id">
                   <TableCell class="whitespace-nowrap pl-8">
                     <a v-if="note.hasDocument" class="block max-w-40 truncate" :title="note.number" :href="noteUrl(invoice, note)" target="_blank">{{ note.number }}</a>
                     <span v-else class="block max-w-40 truncate" :title="note.number">{{ note.number }}</span>
@@ -271,7 +277,7 @@ const shown = computed(() =>
                         </DropdownMenuItem>
                         <DropdownMenuItem v-else @select="pickInvoiceFile(invoice.id, $t('uploads.tooLarge'), `${noteUrl(invoice, note)}/datei`)">{{ $t('uploads.upload') }}</DropdownMenuItem>
                         <DropdownMenuItem v-if="invoice.status !== 'cancelled'" @select="importCreditNote(invoice, note)">{{ $t('common.edit') }}</DropdownMenuItem>
-                        <DropdownMenuItem class="text-destructive" @select="remove(`${noteUrl(invoice, note)}/hochgeladen`)">{{ $t('common.delete') }}</DropdownMenuItem>
+                        <DropdownMenuItem class="text-destructive" @select="removeNote(invoice, note)">{{ $t('common.delete') }}</DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </TableCell>
@@ -311,5 +317,6 @@ const shown = computed(() =>
         </Empty>
       </div>
     </Page>
+    <ImportDeleteDialog v-model="deleting" />
   </AdminLayout>
 </template>

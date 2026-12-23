@@ -13,6 +13,7 @@ return [
 
     // Hochgeladene Angebote.
     'importNumberExists' => 'Das Angebot :number gibt es schon.',
+    'importDeleted' => 'Angebot :number gelöscht',
     'importQuickTitle' => 'Angebot :number',
 
     'sent' => 'Angebot gesendet.',

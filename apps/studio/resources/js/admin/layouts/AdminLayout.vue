@@ -41,13 +41,16 @@ const page = usePage();
 
 // The server's own flash (session()->flash('status', ...)) survives exactly
 // one request — watch instead of reading it once, so a redirect that sets it
-// after this layout has already mounted still surfaces it.
-watch(
-    () => page.props.flash?.status,
-    (status) => {
-        if (status) toast.success(status);
-    },
-    { immediate: true },
+// after this layout has already mounted still surfaces it. Only once mounted:
+// a toast fired before <Toaster> subscribes is dropped.
+onMounted(() =>
+    watch(
+        () => page.props.flash?.status,
+        (status) => {
+            if (status) toast.success(status);
+        },
+        { immediate: true },
+    ),
 );
 
 const user = computed(() => page.props.auth.user);

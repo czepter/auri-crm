@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Link, router } from '@inertiajs/vue3'
+import { computed, ref } from 'vue'
+import { Link } from '@inertiajs/vue3'
 import { EllipsisVertical } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import Page from '@/ui/page/Page.vue'
@@ -9,10 +9,10 @@ import Chip from '@/ui/page/Chip.vue'
 import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import DocumentLayout from '@/admin/components/document/DocumentLayout.vue'
+import ImportDeleteDialog from '@/admin/components/document/ImportDeleteDialog.vue'
 import { dayWithWeekday } from '@/admin/lib/dates'
 import { quoteStand } from '@/admin/lib/documentState'
 import { quoteTitle, quoteTone } from '@/admin/lib/quoteDisplay'
-import { deleteWithUndo } from '@/admin/lib/deferredDelete'
 import { pickOriginalFile } from '@/admin/lib/invoiceFile'
 import { grossTotal } from '@/admin/lib/quoteSummary'
 import { formatEuros, formatPercent } from '@/lib/money'
@@ -31,9 +31,9 @@ const { t } = useI18n()
 const stand = computed(() => quoteStand(props.quote, t))
 const gross = computed(() => grossTotal(props.quote))
 
+const deleting = ref<InstanceType<typeof ImportDeleteDialog>['$props']['modelValue']>(null)
 const removeImport = () => {
-  const url = `/angebote/${props.quote.id}/hochgeladen`
-  router.visit('/angebote', { onSuccess: () => deleteWithUndo(url, { deleted: t('common.deleted'), undo: t('common.undo'), failed: t('common.deleteFailed') }) })
+  deleting.value = { url: `/angebote/${props.quote.id}/hochgeladen`, kind: 'quote', number: props.quote.number ?? '', hasFile: Boolean(props.quote.fileName) }
 }
 </script>
 
@@ -122,5 +122,6 @@ const removeImport = () => {
         </DocumentLayout>
       </div>
     </div>
+    <ImportDeleteDialog v-model="deleting" />
   </Page>
 </template>

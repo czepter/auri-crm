@@ -195,7 +195,8 @@ it('edits an import, replaces the file and removes the old object, then deletes 
     Storage::disk('s3')->assertExists($note->file_path);
     expect(AuditLog::where('event', 'payments.credit_note.import_updated')->count())->toBe(1);
 
-    $this->delete("/rechnungen/{$invoice->public_id}/gutschrift/{$note->public_id}/hochgeladen")->assertRedirect();
+    $this->delete("/rechnungen/{$invoice->public_id}/gutschrift/{$note->public_id}/hochgeladen")->assertRedirect()
+        ->assertSessionHas('status', 'Gutschrift GS-9 gelöscht');
     expect(CreditNote::count())->toBe(0);
     Storage::disk('s3')->assertMissing($note->file_path);
     expect(AuditLog::where('event', 'payments.credit_note.import_deleted')->count())->toBe(1);

@@ -586,6 +586,7 @@ it('deletes through the form and refuses while a credit note exists', function (
     expect(Invoice::count())->toBe(1);
 
     DB::table('credit_notes')->delete();
-    $this->delete("/rechnungen/{$invoice->public_id}/hochgeladen")->assertRedirect('/rechnungen');
+    $this->delete("/rechnungen/{$invoice->public_id}/hochgeladen")->assertRedirect('/rechnungen')
+        ->assertSessionHas('status', "Rechnung {$invoice->number} gelöscht");
     expect(Invoice::count())->toBe(0);
 });
