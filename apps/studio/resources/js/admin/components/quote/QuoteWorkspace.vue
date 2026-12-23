@@ -7,7 +7,7 @@ import StoredSheetPane from '@/admin/components/document/StoredSheetPane.vue'
 import Card from '@/ui/page/Card.vue'
 import { PreviewOverlay } from '@/ui/preview-overlay'
 import { debounced, type SaveState } from '@/admin/lib/autosave'
-import { buildQuotePayload, type QuoteContact, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
+import { buildQuotePayload, type QuoteContact, type QuoteDraft, type QuoteRow, type VatSettings } from '@/admin/components/quote/quotePayload'
 import { centsToEuros, eurosToCents, formatDiscount, formatEuros, formatPercent } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
 import { INVOICE_CHIP } from '@/admin/lib/invoiceStatus'
@@ -124,6 +124,7 @@ const pending = new Set<string>()
 function flush(quoteId: string) {
   pending.delete(quoteId)
   const payload = buildQuotePayload(drafts[quoteId], { canManageCatalog: props.canManageCatalog })
+  const sent = [...drafts[quoteId].rows]
 
   router.patch(`/angebote/${quoteId}`, payload, {
     // Die Zeile, in der getippt wird, überlebt die Antwort; zurück kommen nur
@@ -133,6 +134,7 @@ function flush(quoteId: string) {
     only: props.only,
     onStart: () => (state.value = 'saving'),
     onSuccess: () => {
+      adoptIds(quoteId, sent)
       saveErrors[quoteId] = null
       errorBags[quoteId] = {}
       state.value = 'saved'
@@ -142,6 +144,17 @@ function flush(quoteId: string) {
       errorBags[quoteId] = errors
       state.value = 'error'
     },
+  })
+}
+
+// Der Server behält die Reihenfolge, also gehört die i-te Zeile zur i-ten gesendeten.
+function adoptIds(quoteId: string, sent: QuoteRow[]) {
+  const items = props.quotes.find((quote) => quote.id === quoteId)?.items ?? []
+
+  sent.forEach((row, index) => {
+    if (row.id || !items[index]) return
+
+    Object.assign(row, { id: items[index].id, hasImage: items[index].hasImage, packageId: undefined, packageItemId: undefined })
   })
 }
 

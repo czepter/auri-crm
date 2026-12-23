@@ -2,6 +2,7 @@
 
 use App\Catalog\Models\Package;
 use App\Crm\Models\ClientCase;
+use App\Enums\StaffRole;
 use App\Quotes\Actions\SeedQuoteFromPackage;
 use App\Quotes\Models\Quote;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -43,3 +44,21 @@ it('drops the file with the path', function () {
     expect($package->fresh()->showcasePaths())->toBe([])
         ->and(Storage::disk('s3')->exists($path))->toBeFalse();
 });
+
+it('lets quote managers change the showcase and refuses the rest', function (StaffRole $role, bool $allowed) {
+    Storage::fake('s3');
+    $quote = Quote::factory()->create(['case_id' => ClientCase::factory()->create()->id]);
+    $this->actingAs(staffMember($role), 'staff');
+
+    $store = $this->post("/angebote/{$quote->public_id}/schaufenster", ['image' => UploadedFile::fake()->image('a.jpg')]);
+    $destroy = $this->delete("/angebote/{$quote->public_id}/schaufenster/0");
+
+    foreach ([$store, $destroy] as $response) {
+        $allowed ? $response->assertRedirect() : $response->assertForbidden();
+    }
+})->with([
+    'admin' => [StaffRole::Admin, true],
+    'manager' => [StaffRole::Manager, true],
+    'contributor without crew' => [StaffRole::Contributor, false],
+    'reader' => [StaffRole::Reader, false],
+]);

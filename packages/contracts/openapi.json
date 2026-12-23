@@ -9634,7 +9634,7 @@
                                                                 "string",
                                                                 "null"
                                                             ],
-                                                            "description": "Q-09/Q-10: the block half of a line. `id` is how a picture\nsurvives the wholesale replace below \u2014 never the path itself:\na stored path accepted from a form is a read of any file on\nthe disk, this app's invoices included."
+                                                            "description": "Q-09/Q-10: the block half of a line. `id` is how a picture\nsurvives a save \u2014 never the path itself:\na stored path accepted from a form is a read of any file on\nthe disk, this app's invoices included."
                                                         },
                                                         "selectable": {
                                                             "type": "boolean"
@@ -9861,7 +9861,7 @@
                                                                 "string",
                                                                 "null"
                                                             ],
-                                                            "description": "Q-09/Q-10: the block half of a line. `id` is how a picture\nsurvives the wholesale replace below \u2014 never the path itself:\na stored path accepted from a form is a read of any file on\nthe disk, this app's invoices included."
+                                                            "description": "Q-09/Q-10: the block half of a line. `id` is how a picture\nsurvives a save \u2014 never the path itself:\na stored path accepted from a form is a read of any file on\nthe disk, this app's invoices included."
                                                         },
                                                         "selectable": {
                                                             "type": "boolean"
@@ -10780,6 +10780,13 @@
                                                             ],
                                                             "description": "`id`, nie der Pfad: das Portal liefert dieses Bild an den\nKunden aus, und ein aus einem Formular uebernommener Pfad\nwaere das Lesen jeder Datei auf dem Disk \u2014 die Vertraege\neingeschlossen."
                                                         },
+                                                        "package_item_id": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ],
+                                                            "description": "Aus einem Paket uebernommene Zeile: das Bild wird hier nachgeschlagen."
+                                                        },
                                                         "selectable": {
                                                             "type": "boolean"
                                                         },
@@ -11106,6 +11113,13 @@
                                                                 "null"
                                                             ],
                                                             "description": "`id`, nie der Pfad: das Portal liefert dieses Bild an den\nKunden aus, und ein aus einem Formular uebernommener Pfad\nwaere das Lesen jeder Datei auf dem Disk \u2014 die Vertraege\neingeschlossen."
+                                                        },
+                                                        "package_item_id": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ],
+                                                            "description": "Aus einem Paket uebernommene Zeile: das Bild wird hier nachgeschlagen."
                                                         },
                                                         "selectable": {
                                                             "type": "boolean"
@@ -16478,7 +16492,7 @@
             },
             "SavePackage": {
                 "type": "object",
-                "description": "The package editor's save, shared by the board (App\\Catalog\\Http\\\nControllers\\PackageController) and the api surface.\n\nWholesale replace of the lines rather than a diffed sync: no id anywhere\nelse references an item row \u2014 see Package::copyItems() \u2014 so there is no\nforeign key a delete-and-recreate could orphan.",
+                "description": "The package editor's save, shared by the board (App\\Catalog\\Http\\\nControllers\\PackageController) and the api surface.\n\nLines are updated in place by public_id: the editor keeps its ids across a\nsave, and a row's picture stays on it.",
                 "properties": {
                     "name": {
                         "type": "string",
@@ -16564,7 +16578,7 @@
                                         "string",
                                         "null"
                                     ],
-                                    "description": "Q-09/Q-10: the block half of a line. `id` is how a picture\nsurvives the wholesale replace below \u2014 never the path itself:\na stored path accepted from a form is a read of any file on\nthe disk, this app's invoices included."
+                                    "description": "Q-09/Q-10: the block half of a line. `id` is how a picture\nsurvives a save \u2014 never the path itself:\na stored path accepted from a form is a read of any file on\nthe disk, this app's invoices included."
                                 },
                                 "selectable": {
                                     "type": "boolean"
@@ -16655,7 +16669,7 @@
             },
             "UpdateQuote": {
                 "type": "object",
-                "description": "The draft editor's save, shared by the board (App\\Quotes\\Http\\Controllers\\\nQuoteController) and the api surface.\n\nWholesale replace rather than a diffed sync, the same shape\nPackageController::update() uses and for the same reason: no id\nanywhere else references a quote item row, so there is no foreign key\na delete-and-recreate could orphan.",
+                "description": "The draft editor's save, shared by the board (App\\Quotes\\Http\\Controllers\\\nQuoteController) and the api surface.\n\nLines are updated in place by public_id, as SavePackage does: the editor\nkeeps its ids across a save.",
                 "properties": {
                     "valid_until": {
                         "type": [
@@ -16789,6 +16803,13 @@
                                         "null"
                                     ],
                                     "description": "`id`, nie der Pfad: das Portal liefert dieses Bild an den\nKunden aus, und ein aus einem Formular uebernommener Pfad\nwaere das Lesen jeder Datei auf dem Disk \u2014 die Vertraege\neingeschlossen."
+                                },
+                                "package_item_id": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ],
+                                    "description": "Aus einem Paket uebernommene Zeile: das Bild wird hier nachgeschlagen."
                                 },
                                 "selectable": {
                                     "type": "boolean"

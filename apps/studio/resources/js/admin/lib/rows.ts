@@ -13,3 +13,13 @@ export function moveRow<T>(rows: T[], from: number, to: number): T[] {
 
   return next
 }
+
+const keys = new WeakMap<object, number>()
+let nextKey = 0
+
+/** Bleibt gleich, wenn eine neue Zeile ihre id bekommt — sonst baut Vue die Karte mitten im Tippen neu. */
+export function rowKey(row: object): number {
+  if (!keys.has(row)) keys.set(row, nextKey++)
+
+  return keys.get(row)!
+}

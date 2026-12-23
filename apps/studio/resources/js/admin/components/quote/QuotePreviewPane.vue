@@ -99,6 +99,7 @@ watch(
     <div v-else class="mt-6 flex-1 overflow-auto rounded-md border border-border bg-sunk p-4">
       <QuotePortalPreview
         v-if="vatSettings"
+        :quote-id="quoteId"
         :draft="draft"
         :project-name="recipientName ?? ''"
         :vat-settings="vatSettings"

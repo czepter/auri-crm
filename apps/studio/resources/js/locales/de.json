@@ -1,5 +1,9 @@
 {
   "common": {
+    "uploadForbidden": "Keine Berechtigung",
+    "uploadMissing": "Position nicht gefunden. Seite neu laden.",
+    "uploadTooLarge": "Datei zu groß, höchstens 4 MB",
+    "uploadFailed": "Hochladen fehlgeschlagen",
     "dateFormat": "TT.MM.JJJJ",
     "time": "Uhrzeit",
     "summary": "Zusammenfassung",

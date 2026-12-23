@@ -322,7 +322,7 @@ class QuoteController extends Controller
     public function storeShowcase(Request $request, Quote $quote): RedirectResponse
     {
         abort_if($quote->isImported(), 404);
-        $this->authorize('update', $quote->case);
+        $this->authorize('manageQuotes', $quote->case);
 
         $request->validate(['image' => ['required', 'file', 'mimes:png,jpg,jpeg', 'max:4096']]);
 
@@ -334,7 +334,7 @@ class QuoteController extends Controller
     public function destroyShowcase(Quote $quote, int $index): RedirectResponse
     {
         abort_if($quote->isImported(), 404);
-        $this->authorize('update', $quote->case);
+        $this->authorize('manageQuotes', $quote->case);
 
         $quote->removeShowcaseImage($index);
 

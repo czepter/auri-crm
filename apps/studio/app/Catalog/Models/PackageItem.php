@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /**
  * One line of what a package includes. Shaped after Q-02's QuoteItem on
@@ -33,6 +35,18 @@ class PackageItem extends Model
     public function package(): BelongsTo
     {
         return $this->belongsTo(Package::class);
+    }
+
+    /** Eigene Datei je Kopie: Tausch oder Löschen am Original lässt sie stehen. */
+    public function copyImage(): ?string
+    {
+        if ($this->image_path === null) {
+            return null;
+        }
+
+        $copy = "catalog/{$this->tenant_id}/".Str::random(40).'.'.pathinfo($this->image_path, PATHINFO_EXTENSION);
+
+        return Storage::disk('s3')->copy($this->image_path, $copy) ? $copy : null;
     }
 
     protected static function newFactory(): Factory

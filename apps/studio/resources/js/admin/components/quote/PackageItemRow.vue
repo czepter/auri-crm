@@ -12,7 +12,7 @@ import DragHandle from '@/admin/components/quote/DragHandle.vue'
 import QuoteCard from '@/admin/components/quote/QuoteCard.vue'
 import VatRateSelect from '@/admin/components/quote/VatRateSelect.vue'
 
-const props = defineProps<{ packageId?: string; row: PackageItemRow }>()
+const props = defineProps<{ packageId?: string; row: PackageItemRow; error?: string }>()
 
 const open = defineModel<boolean>('open', { required: true })
 
@@ -36,6 +36,8 @@ const amount = computed(() => lineTotal(props.row))
 function upload(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
 
+  // Sonst meldet dieselbe Datei nach einem Fehler kein zweites change.
+  ;(event.target as HTMLInputElement).value = ''
   if (file) emit('upload', file)
 }
 </script>
@@ -110,12 +112,13 @@ function upload(event: Event) {
         <img
           v-if="row.hasImage"
           class="size-10 rounded-[6px] object-cover"
-          :src="`/pakete/${packageId}/positionen/${row.id}/bild`"
+          :src="`/pakete/${packageId}/positionen/${row.id}/bild?v=${row.imageVersion ?? 0}`"
           alt=""
         />
         <span class="text-small text-[var(--accent)] underline">{{ $t('packages.itemImage') }}</span>
         <input class="hidden" type="file" accept="image/png,image/jpeg" @change="upload">
       </label>
+      <p v-if="error" class="text-small text-destructive">{{ error }}</p>
 
       <div class="flex items-center justify-between pt-1">
         <Button

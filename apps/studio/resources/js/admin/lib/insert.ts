@@ -89,6 +89,8 @@ export function packageRows(pkg: App.Catalog.Data.PackageData): QuoteRow[] {
     selected: item.selected,
     outcome: item.outcome ?? '',
     hasImage: item.hasImage,
+    packageId: pkg.id,
+    packageItemId: item.id,
   }))
 }
 

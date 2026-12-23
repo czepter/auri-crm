@@ -35,6 +35,8 @@ const props = defineProps<{
   // the session routes every logged-in contact uses.
   acceptUrl?: string
   imageUrlBase?: string
+  // Für die Vorschau im Editor, deren Zeilenbilder unter Admin-Routen liegen.
+  imageSrc?: (itemId: string) => string
   expired: boolean
   acceptedAt: string | null
 }>()
@@ -50,7 +52,7 @@ const timed = computed(() => props.quote.hourlyRate !== null)
 
 const showcaseCount = computed(() => props.quote.showcaseCount)
 const imageBase = computed(() => props.imageUrlBase ?? `/projekte/${props.project.id}/angebot`)
-const imageUrl = (itemId: string) => `${imageBase.value}/bild/${itemId}`
+const imageUrl = (itemId: string) => props.imageSrc?.(itemId) ?? `${imageBase.value}/bild/${itemId}`
 
 const { t } = useI18n()
 

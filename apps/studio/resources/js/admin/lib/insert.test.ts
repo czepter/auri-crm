@@ -74,6 +74,7 @@ describe('packageRows', () => {
     expect(rows.map((row) => row.title)).toEqual(['Reportage', 'Anfahrt'])
     expect(rows[0].unitPrice).toBe('1890.00')
     expect(rows[1].unitPrice).toBe('')
+    expect(rows.map((row) => [row.packageId, row.packageItemId])).toEqual([['p-Basis', 'pi-0'], ['p-Basis', 'pi-1']])
   })
 })
 
