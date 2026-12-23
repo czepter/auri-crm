@@ -1170,6 +1170,8 @@
     "discountHidden": "Rabatt verbergen",
     "net": "Netto",
     "vat": "USt. {rate} %",
+    "vatIncluded": "inkl. {rate} % USt.",
+    "vatIncludedRates": "inkl. USt.",
     "sendByMail": "Per E-Mail senden",
     "empty": "Kein Angebot.",
     "draft": "Entwurf",

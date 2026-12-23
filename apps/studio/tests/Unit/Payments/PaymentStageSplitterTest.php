@@ -64,3 +64,10 @@ it('pays a stage written as an amount — share nothing, minimum the sum — as 
     expect(collect(PaymentStageSplitter::split(400_000, $stages))->pluck('amount', 'label')->all())
         ->toBe(['Reservierungsgebühr' => 50_000, 'Restbetrag' => 350_000]);
 });
+
+// Dieselben Faelle prueft paymentStages.test.ts gegen die Vorschau im Portal.
+it('splits every shared case the way the portal does', function (int $total, array $stages, array $amounts) {
+    $split = PaymentStageSplitter::split($total, collect($stages)->map(fn (array $stage) => (object) $stage));
+
+    expect(array_column($split, 'amount'))->toBe($amounts);
+})->with(fn () => json_decode(file_get_contents(__DIR__.'/../../Fixtures/payment-stage-splits.json'), true));
