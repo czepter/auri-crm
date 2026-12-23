@@ -24,9 +24,15 @@ async function quote(page: Page): Promise<void> {
   await page.locator('a[href^="/auftraege/"][href$="/angebote"]').click()
   await page.locator('section a[href^="/angebote/"]', { hasText: 'Versendet' }).click()
   await page.waitForURL(/\/angebote\//)
-  await expect(page.locator('iframe[sandbox]').first()).toBeVisible()
-  await page.waitForLoadState('networkidle')
+  await expect(page.frameLocator('iframe[sandbox]').first().getByText('Gesamtbetrag')).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
+  // Das Blatt bekommt seine Höhe erst nach dem Laden des Rahmens.
+  const height = () => page.locator('#inhalt').evaluate((main) => main.scrollHeight)
+  await expect.poll(async () => {
+    const before = await height()
+    await page.waitForTimeout(200)
+    return (await height()) - before
+  }).toBe(0)
 }
 
 test('Vorschau bleibt ruhig, wenn die Seite knapp über den Bildschirm ragt', async ({ page }) => {
