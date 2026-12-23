@@ -142,7 +142,8 @@ const shown = computed(() =>
             <ChoiceGroup v-model="filter" :options="filters" />
           </div>
 
-          <Table class="max-[640px]:block max-[640px]:overflow-x-auto">
+          <!-- Die leere Beschriftung hält die Spalten auf voller Breite, obwohl die Tabelle als Block selbst scrollt. -->
+          <Table class="block overflow-x-auto [container-type:inline-size] after:table-caption after:w-[100cqw] max-[1600px]:[&_:is(td,th):not(:first-child)]:pl-2 max-[1600px]:[&_:is(td,th):not(:last-child)]:pr-2">
             <thead>
               <tr>
                 <TableHead>{{ $t('invoicesOverview.number') }}</TableHead>
@@ -197,11 +198,11 @@ const shown = computed(() =>
                   <TableCell align="right" class="whitespace-nowrap">
                     {{ formatEuros(invoice.amount) }}
                   </TableCell>
-                  <TableCell class="whitespace-nowrap">
+                  <TableCell class="whitespace-nowrap max-[1600px]:whitespace-normal">
                     <Popover>
                       <PopoverTrigger :disabled="!invoice.views.length" class="block border-0 bg-transparent p-0 text-left enabled:cursor-pointer">
                         <Chip :tone="invoice.status === 'overdue' ? 'danger' : 'neutral'">{{ invoice.statusLabel }}</Chip>
-                        <span v-if="invoiceStatusDetail(invoice, t)" class="block pt-1 text-small text-ink-2">{{ invoiceStatusDetail(invoice, t) }}</span>
+                        <span v-if="invoiceStatusDetail(invoice, t)" class="block pt-1 text-small text-ink-2">{{ invoiceStatusDetail(invoice, t)!.replace(/(?<!·) /g, '\u00a0') }}</span>
                       </PopoverTrigger>
                       <PopoverContent class="w-[420px]">
                         <p v-if="invoice.sentOn" class="m-0 pb-2 text-small text-ink-2">{{ $t('invoicesOverview.sent') }} {{ monthDate(invoice.sentOn) }}</p>
