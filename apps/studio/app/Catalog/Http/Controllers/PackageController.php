@@ -13,6 +13,7 @@ use App\Crm\Models\ProjectType;
 use App\Gallery\Models\GalleryPreset;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
+use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use Illuminate\Database\Eloquent\Builder;
@@ -194,9 +195,7 @@ class PackageController extends Controller
     /**
      * Q-10: the picture on a block's tile, stored under catalog/{tenant}/ —
      * the same road the logo takes, no media library and no image model.
-     * Kept off update() because that one deletes and recreates every row: an
-     * upload has to land on a row that exists right now, and the screen
-     * carries the path back into the next save.
+     * Kept off update(): an upload has to land on a row that exists right now.
      */
     public function uploadImage(Request $request, Package $package, PackageItem $packageItem): RedirectResponse
     {
@@ -209,7 +208,10 @@ class PackageController extends Controller
         $old = $packageItem->image_path;
         $path = $request->file('image')->store("catalog/{$package->tenant_id}", 's3');
 
-        if ($old !== null && $old !== $path) {
+        // Altbestand: Angebote und Duplikate zeigen teils auf dieselbe Datei.
+        if ($old !== null && $old !== $path
+            && ! QuoteItem::query()->where('image_path', $old)->exists()
+            && ! PackageItem::query()->where('image_path', $old)->whereKeyNot($packageItem->id)->exists()) {
             Storage::disk('s3')->delete($old);
         }
 

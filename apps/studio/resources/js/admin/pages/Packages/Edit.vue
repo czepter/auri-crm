@@ -112,6 +112,8 @@ function destroy() {
 // Speichert sofort — der Header-Button. Feldänderungen selbst laufen über
 // `autosave` weiter unten, gebündelt statt bei jedem Tastenanschlag.
 function save() {
+  const sent = [...form.items]
+
   form
     .transform((data) => ({
       ...data,
@@ -131,7 +133,11 @@ function save() {
         id: item.id,
       })),
     }))
-    .patch(`/pakete/${props.package.id}`, { preserveScroll: true, preserveState: true, only: ['package'], onSuccess: () => form.defaults() })
+    .patch(`/pakete/${props.package.id}`, { preserveScroll: true, preserveState: true, only: ['package'], onSuccess: () => {
+      // Der Server behält die Reihenfolge, also gehört die i-te Zeile zur i-ten gesendeten.
+      sent.forEach((row, index) => (row.id ??= props.package.items[index]?.id))
+      form.defaults()
+    } })
 }
 
 // Wie QuoteWorkspace: gebündelt statt ein Request je Tastaturwechsel.

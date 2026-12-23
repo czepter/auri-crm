@@ -4,15 +4,15 @@ namespace App\Catalog\Actions;
 
 use App\Catalog\Enums\PortalPriceMode;
 use App\Catalog\Models\Package;
+use App\Catalog\Models\PackageItem;
 use Illuminate\Validation\Rule;
 
 /**
  * The package editor's save, shared by the board (App\Catalog\Http\
  * Controllers\PackageController) and the api surface.
  *
- * Wholesale replace of the lines rather than a diffed sync: no id anywhere
- * else references an item row — see Package::copyItems() — so there is no
- * foreign key a delete-and-recreate could orphan.
+ * Lines are updated in place by public_id: the editor keeps its ids across a
+ * save, and a row's picture stays on it.
  */
 class SavePackage
 {
@@ -44,7 +44,7 @@ class SavePackage
             // jedem Angebot neu zu verlangen.
             'items.*.vat_rate' => ['nullable', 'integer', 'min:1', 'max:10000'],
             // Q-09/Q-10: the block half of a line. `id` is how a picture
-            // survives the wholesale replace below — never the path itself:
+            // survives a save — never the path itself:
             // a stored path accepted from a form is a read of any file on
             // the disk, this app's invoices included.
             'items.*.id' => ['nullable', 'string'],
@@ -74,18 +74,14 @@ class SavePackage
             ]),
         ])->save();
 
-        // Read before the delete below: the rows carry the only paths this
-        // app will accept, and they are about to stop existing. Resolved from
-        // this package's own rows, never from the payload — an id the client
-        // made up simply finds nothing.
-        $images = $package->items()->whereNotNull('image_path')->pluck('image_path', 'public_id')->all();
+        $existing = $package->items()->get()->keyBy('public_id');
 
-        $package->items()->delete();
         // sort_order comes from list position rather than a field someone
         // fills in: the admin screen reorders by moving a row, not by typing
         // a number.
-        $package->items()->createMany(
-            collect($validated['items'] ?? [])->values()->map(fn (array $item, int $index) => [
+        foreach (collect($validated['items'] ?? [])->values() as $index => $item) {
+            $line = $existing->pull($item['id'] ?? '') ?? new PackageItem;
+            $line->fill([
                 'title' => $item['title'],
                 'description' => $item['description'] ?? null,
                 'quantity' => $item['quantity'],
@@ -95,9 +91,12 @@ class SavePackage
                 'selectable' => $item['selectable'] ?? false,
                 'selected' => $item['selected'] ?? false,
                 'outcome' => $item['outcome'] ?? null,
-                'image_path' => $images[$item['id'] ?? ''] ?? null,
-            ])->all()
-        );
+            ]);
+            $package->items()->save($line);
+        }
+
+        // Dateien bleiben liegen: Altbestand teilt sich Pfade mit anderen Zeilen.
+        $existing->each->delete();
 
         return $package;
     }

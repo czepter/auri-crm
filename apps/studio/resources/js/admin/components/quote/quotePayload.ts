@@ -17,6 +17,9 @@ export type QuoteRow = {
   selected: boolean
   outcome: string
   hasImage: boolean
+  /** Aus einem Paket übernommen und noch nicht gespeichert: woher das Bild kommt. */
+  packageId?: string
+  packageItemId?: string
   /** #480: a rate picked into an invoice — billed at its own gross, whatever the price field says. */
   installmentId?: string
   /** The line of the accepted quote this position bills, so the quote knows what is still open. */
@@ -96,6 +99,7 @@ export function buildQuotePayload(draft: QuoteDraft, options: QuotePayloadOption
 
     return {
       id: row.id,
+      package_item_id: row.id ? undefined : row.packageItemId,
       title: row.title,
       description: row.description || null,
       quantity: row.quantity,

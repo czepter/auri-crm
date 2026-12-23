@@ -72,3 +72,43 @@ it('keeps the picture across a save that replaces every row', function () {
 
     expect(Package::query()->sole()->items()->sole()->image_path)->toBe($path);
 });
+
+it('serves a block picture to every role', function (StaffRole $role) {
+    Storage::disk('s3')->put('catalog/a.png', 'png');
+    $package = Package::factory()->create();
+    $item = PackageItem::factory()->for($package)->create(['image_path' => 'catalog/a.png']);
+
+    $this->actingAs(staffMember($role), 'staff')
+        ->get("/pakete/{$package->public_id}/positionen/{$item->public_id}/bild")
+        ->assertOk();
+})->with(StaffRole::cases());
+
+it('hides another studio’s block picture', function () {
+    $own = config('tenancy.tenant_id');
+    config(['tenancy.tenant_id' => '00000000-0000-4000-8000-00000000beef']);
+    $package = Package::factory()->create();
+    $item = PackageItem::factory()->for($package)->create(['image_path' => 'catalog/a.png']);
+    config(['tenancy.tenant_id' => $own]);
+
+    $this->get("/pakete/{$package->public_id}/positionen/{$item->public_id}/bild")->assertNotFound();
+});
+
+it('takes a second upload after a save with the ids the editor holds', function () {
+    $package = Package::factory()->create();
+    [$first, $second] = PackageItem::factory()->for($package)->count(2)->create();
+    $upload = fn (PackageItem $item) => $this->post("/pakete/{$package->public_id}/positionen/{$item->public_id}/bild", [
+        'image' => UploadedFile::fake()->image('album.png'),
+    ])->assertRedirect();
+
+    $upload($first);
+    $this->patch("/pakete/{$package->public_id}", [
+        'name' => $package->name,
+        'items' => collect([$first, $second])->map(fn (PackageItem $item) => [
+            'id' => $item->public_id, 'title' => $item->title, 'quantity' => 1,
+        ])->all(),
+    ])->assertRedirect();
+    $upload($second);
+
+    expect($first->fresh()->image_path)->not->toBeNull()
+        ->and($second->fresh()->image_path)->not->toBeNull();
+});
