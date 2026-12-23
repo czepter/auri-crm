@@ -82,9 +82,17 @@ const fixed = computed(() => props.quote.items.filter((item) => !item.isIncluded
 const covered = computed(() => props.quote.items.filter((item) => !item.selectable))
 const charged = computed(() => [...fixed.value, ...blocks.value.filter((item) => chosen.value.has(item.id))])
 
-const subtotal = computed(() => hours.value * (props.quote.hourlyRate ?? 0) + charged.value.reduce((sum, item) => sum + item.netTotal, 0))
+// Mit timeAmount sind die Preise schon rabattiert: es gilt der gespeicherte Betrag, nicht die Summe gerundeter Zeilen.
+const folded = computed(() => props.quote.timeAmount != null)
+const subtotal = computed(() =>
+  folded.value ? props.quote.net : hours.value * (props.quote.hourlyRate ?? 0) + charged.value.reduce((sum, item) => sum + item.netTotal, 0)
+)
 const total = computed(() => applyDiscount(subtotal.value, quoteDiscount(props.quote.discountType, props.quote.discountValue)))
-const vat = computed(() => payable(charged.value, total.value, props.quote))
+const vat = computed(() =>
+  folded.value
+    ? { lines: props.quote.vatLines, gross: total.value + props.quote.vatLines.reduce((sum, line) => sum + line.vat, 0) }
+    : payable(charged.value, total.value, props.quote)
+)
 const gross = computed(() => vat.value.gross)
 const vatIncluded = computed(() =>
   vat.value.lines.length === 1 ? t('quotes.vatIncluded', { rate: formatPercent(vat.value.lines[0].rate) }) : vat.value.lines.length ? t('quotes.vatIncludedRates') : null
@@ -117,7 +125,7 @@ const timeDetail = computed(() =>
 // Positionen stehen auf jeder Breite links.
 const breakdown = computed(() => {
   const rows: { label: string; amount: number | null; lead: boolean }[] = [
-    ...(timed.value ? [{ label: props.quote.timeTitle ?? t('quotes.hoursCount', hours.value), amount: price(hours.value * (props.quote.hourlyRate ?? 0)), lead: true }] : []),
+    ...(timed.value ? [{ label: props.quote.timeTitle ?? t('quotes.hoursCount', hours.value), amount: price(props.quote.timeAmount ?? hours.value * (props.quote.hourlyRate ?? 0)), lead: true }] : []),
     ...(timed.value && props.quote.timeTitle ? [{ label: timeDetail.value, amount: null, lead: false }] : []),
     ...(!timed.value || props.quote.timeTitle ? [] : [{ label: t('quotes.editedImages', { count: images.value }), amount: null, lead: false }]),
     ...blocks.value.filter((item) => chosen.value.has(item.id)).map((item) => ({ label: item.title, amount: price(item.netTotal), lead: false })),

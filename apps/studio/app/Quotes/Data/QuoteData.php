@@ -2,6 +2,7 @@
 
 namespace App\Quotes\Data;
 
+use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
@@ -89,7 +90,45 @@ class QuoteData extends Data
         public int $showcaseCount = 0,
         public bool $imported = false,
         public ?string $fileName = null,
+        // Nur im Portal: der Zeitbetrag, wenn ein verborgener Rabatt schon in den Preisen steckt.
+        public ?int $timeAmount = null,
     ) {}
+
+    public static function forPortal(Quote $quote): self
+    {
+        $data = self::fromModel($quote->asSeenByClient());
+
+        if (! $quote->discount_hidden || $quote->discount_amount <= 0 || ! $quote->isConfigurable() || $quote->status !== QuoteStatus::Accepted) {
+            return $data;
+        }
+
+        // The same ratio and rounding as QuoteSlider's price() before the acceptance.
+        $share = fn (int $amount): int => (int) round($amount * $quote->net / ($quote->net + $quote->discount_amount));
+        $timed = $quote->hasSlider();
+
+        foreach ($quote->items as $index => $item) {
+            // Without a rate asSeenByClient() has already folded the charged lines.
+            if ($item->isIncluded() || (! $timed && $item->isCharged())) {
+                continue;
+            }
+
+            $line = $data->items[$index];
+            $line->netTotal = $line->lineTotal = $share($item->discountedLineTotal());
+            $line->unitPrice = intdiv($line->netTotal, $line->quantity);
+            $line->discountType = $line->discountValue = null;
+            $line->discountAmount = 0;
+        }
+
+        if ($timed) {
+            $data->timeAmount = $share((int) $quote->hours * (int) $quote->hourly_rate);
+            $data->hourlyRate = $share((int) $quote->hourly_rate);
+            $data->total = $quote->net;
+            $data->discountType = $data->discountValue = null;
+            $data->discountAmount = 0;
+        }
+
+        return $data;
+    }
 
     public static function fromModel(Quote $quote): self
     {
