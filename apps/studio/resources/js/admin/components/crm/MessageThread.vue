@@ -131,7 +131,7 @@ function cancelScheduled(messageId: string) {
             v-model="reply.body"
             rows="4" />
         </Field>
-        <div class="mt-2 flex items-center gap-2">
+        <div class="mt-2 flex flex-wrap items-center gap-2">
           <DateTimeField v-model="reply.scheduled_for" :label="$t('project.messagesScheduleLabel')" />
           <Button variant="default" class="ml-auto" type="submit" :disabled="reply.processing" :state="reply.processing ? 'loading' : 'idle'">
             {{ reply.scheduled_for ? $t('project.messagesSchedule') : $t('project.messagesSend') }}
@@ -144,7 +144,7 @@ function cancelScheduled(messageId: string) {
         <Field v-slot="{ id }" dense :error="record.errors.body">
           <Textarea :id="id" v-model="record.body" rows="4" required />
         </Field>
-        <div class="mt-2 flex items-center gap-2">
+        <div class="mt-2 flex flex-wrap items-center gap-2">
           <DateTimeField v-model="record.sent_at" :label="$t('project.messagesSentAt')" />
           <Button variant="default" class="ml-auto" type="submit" :disabled="record.processing">
             {{ $t('project.messagesRecordSave') }}
