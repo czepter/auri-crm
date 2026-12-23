@@ -33,6 +33,7 @@ class GalleryPreviewController extends Controller
     public function button(Gallery $gallery, GalleryPreviewPass $pass): JsonResponse|SymfonyResponse
     {
         $this->authorize('manageMedia', $gallery);
+        $pass->refuseExternal($gallery);
 
         $url = $this->url($gallery, $pass->issue($gallery, GalleryPreviewPass::BUTTON_MINUTES));
 
@@ -46,6 +47,7 @@ class GalleryPreviewController extends Controller
     public function link(Gallery $gallery, GalleryPreviewPass $pass): JsonResponse
     {
         $this->authorize('publish', $gallery);
+        $pass->refuseExternal($gallery);
 
         $gallery->rotatePreviewPass();
 

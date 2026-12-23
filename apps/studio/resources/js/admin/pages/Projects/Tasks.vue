@@ -154,9 +154,9 @@ function reopen(row: App.Crm.Data.TaskRowData) {
               required
             />
             <Chip v-if="parsedDue">{{ dayWithWeekday(parsedDue) }}</Chip>
-            <DatePicker v-model="form.due_on" class="w-[150px]" />
+            <DatePicker v-model="form.due_on" size="sm" class="w-[150px]" />
             <Select v-if="!$page.props.soloStudio" v-model="form.assignee">
-              <SelectTrigger class="w-44" :aria-label="$t('project.taskAssignee')"><SelectValue /></SelectTrigger>
+              <SelectTrigger size="sm" class="w-44" :aria-label="$t('project.taskAssignee')"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">{{ $t('project.taskUnassigned') }}</SelectItem>
                 <SelectItem v-for="option in staffOptions" :key="option.value" :value="option.value">
