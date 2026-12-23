@@ -111,6 +111,16 @@ describe('Images', () => {
     expect(html).not.toContain(de.galleryRecord.addSet)
   })
 
+  it('a favourites filter without a match stays on and says so', async () => {
+    const root = document.createElement('div')
+    root.innerHTML = await render({ ...base, activeSetId: null, favoriteKeys: [] })
+
+    expect(root.textContent).toContain(de.galleryRecord.favoritesEmptyTitle)
+    expect(root.textContent).toContain(de.galleryRecord.favoritesEmptyBody)
+    expect(root.querySelector('section')).toBeNull()
+    expect(root.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value).toBe('favorites')
+  })
+
   it('tags only a set guests can see', async () => {
     const guests = await render({ ...base, activeSetId: 'a' })
     const internal = await render({ ...base, activeSetId: 'b' })

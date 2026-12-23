@@ -2819,6 +2819,8 @@
     "emptyTitle": "Lade die ersten Bilder hoch",
     "emptyBody": "Zieh Bilder oder einen Ordner hierher. Sie landen im Set „{set}“.",
     "emptyAction": "Bilder auswählen",
+    "favoritesEmptyTitle": "Noch keine Favoriten",
+    "favoritesEmptyBody": "Sobald jemand ein Bild als Favorit markiert, erscheint es hier.",
     "shareTitle": "Galerie teilen",
     "sharesAll": "Sehen das Bild. | Sehen alle {count} Bilder.",
     "sharesSets": "Sehen nur {sets}, 1 Bild. | Sehen nur {sets}, {count} Bilder.",

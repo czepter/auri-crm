@@ -520,6 +520,11 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <div v-if="favoriteKeys !== null && sections.length === 0" class="grid justify-items-center gap-2 px-6 py-12 text-center max-[640px]:px-4 max-[640px]:py-8">
+        <h2 class="m-0 text-title font-semibold">{{ $t('galleryRecord.favoritesEmptyTitle') }}</h2>
+        <p class="m-0 max-w-[44ch] text-body text-ink-2">{{ $t('galleryRecord.favoritesEmptyBody') }}</p>
+      </div>
+
       <section v-for="section in sections" :key="section.set.id" class="pt-2 pb-8" :aria-label="section.set.name">
         <header class="mb-4 flex min-h-8 items-center gap-4 max-[640px]:-mr-2 max-[640px]:gap-2">
           <h2 class="m-0 min-w-0 truncate text-title font-semibold">{{ section.set.name }}</h2>
