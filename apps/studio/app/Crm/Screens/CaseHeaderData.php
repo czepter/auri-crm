@@ -21,7 +21,9 @@ use App\Documents\Support\DocumentMergeData;
 use App\Enums\ContractMode;
 use App\Models\StudioSettings;
 use App\Payments\Data\PaymentPlanData;
+use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -46,6 +48,7 @@ class CaseHeaderData extends Data
      * @param  array{code: string, value: string, valueCents: int, buyer: string|null, recipient: string|null, recipientEmail: string|null, issuedOn: string, expiresOn: string, redeemedAt: string|null}|null  $voucher
      * @param  list<ThreadEntryData>  $history
      * @param  array{label: string, href: string|null, post: string|null}|null  $nextAction
+     * @param  list<array{id: string, number: string|null, gross: int}>  $openQuotes
      */
     public function __construct(
         public string $id,
@@ -92,6 +95,8 @@ class CaseHeaderData extends Data
         public ?array $voucher,
         public array $history,
         public ?array $nextAction,
+        // What booking asks about: empty once booked or without the right to accept.
+        public array $openQuotes,
     ) {}
 
     /** @param  bool  $queue  false where the page brings its own left pane */
@@ -168,7 +173,24 @@ class CaseHeaderData extends Data
             ],
             history: app(BuildThread::class)($project),
             nextAction: app(ReadNextAction::class)($project),
+            openQuotes: ! $project->isBooked() && ($user?->can('manageQuotes', $project) ?? false) ? self::openQuotes($project) : [],
         );
+    }
+
+    /** @return list<array{id: string, number: string|null, gross: int}> */
+    private static function openQuotes(ClientCase $project): array
+    {
+        return $project->quotes()->own()
+            ->where('status', QuoteStatus::Sent)
+            ->where(fn ($quote) => $quote->whereNull('valid_until')->orWhereDate('valid_until', '>=', today()->toDateString()))
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Quote $quote) => [
+                'id' => $quote->public_id,
+                'number' => $quote->number,
+                'gross' => app(AcceptQuote::class)->previewGross($quote),
+            ])
+            ->all();
     }
 
     /**

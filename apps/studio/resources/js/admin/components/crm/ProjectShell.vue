@@ -4,6 +4,7 @@ import { useResizeObserver, useScroll } from '@vueuse/core'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import Page from '@/ui/page/Page.vue'
 import ProjectQueue from '@/admin/components/crm/ProjectQueue.vue'
+import BookDialog from '@/admin/components/crm/BookDialog.vue'
 import { usePageCommands } from '@/admin/lib/paletteCommands'
 import { useI18n } from 'vue-i18n'
 import StageTrack from '@/admin/components/crm/StageTrack.vue'
@@ -50,6 +51,9 @@ const tabMask = computed(() => {
 const { rect: tabRect, animate: tabAnimate } = useSlidingIndicator(tabNav, () => lit.value, { selector: '[aria-current]', key: 'project-tabs' })
 
 const booking = ref(false)
+const bookButton = useTemplateRef<{ $el: HTMLElement }>('bookButton')
+const menuButton = useTemplateRef<{ $el: HTMLElement }>('menuButton')
+defineExpose({ menuButton: () => menuButton.value?.$el })
 
 function book() {
   router.post(`/auftraege/${props.header.id}/buchung`, {}, { preserveScroll: true })
@@ -149,7 +153,8 @@ usePageCommands(() => {
             </template>
 
             <!-- A page with a stage menu books through it. -->
-            <AlertDialog v-if="!header.isBooked && header.canBook && !$slots.stage" v-model:open="booking">
+            <Button v-if="!header.isBooked && header.canBook && !$slots.stage && header.openQuotes.length" ref="bookButton" :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button" @click="booking = true">{{ $t('project.book') }}</Button>
+            <AlertDialog v-else-if="!header.isBooked && header.canBook && !$slots.stage" v-model:open="booking">
               <AlertDialogTrigger as-child>
                 <Button :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button">{{ $t('project.book') }}</Button>
               </AlertDialogTrigger>
@@ -171,7 +176,7 @@ usePageCommands(() => {
 
             <DropdownMenu v-if="$slots.menu || header.canGenerateContract || (header.canComplete && !header.isCompleted) || (header.canClose && !header.outcomeLabel) || header.canDelete || header.canManagePortalVisibility || (header.isBooked && header.canManageMessages)">
               <DropdownMenuTrigger as-child>
-                <Button variant="secondary" size="icon" type="button" class="max-[640px]:min-h-11 max-[640px]:min-w-11" :aria-label="$t('project.more')">
+                <Button ref="menuButton" variant="secondary" size="icon" type="button" class="max-[640px]:min-h-11 max-[640px]:min-w-11" :aria-label="$t('project.more')">
                   <Ellipsis class="size-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -251,6 +256,14 @@ usePageCommands(() => {
           {{ $t('lead.reopen') }}
         </Button>
       </div>
+
+      <BookDialog
+        v-if="!staged"
+        v-model:open="booking"
+        :quotes="header.openQuotes"
+        :url="`/auftraege/${header.id}/buchung`"
+        :opener="() => bookButton?.$el"
+      />
 
       <SettlePlanDialog
         v-if="header.paymentPlan && header.canManagePaymentPlan && header.primaryShootCancelled && !header.paymentPlan.settledOn"

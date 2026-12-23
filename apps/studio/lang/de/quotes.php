@@ -4,6 +4,17 @@ return [
     // Steht am Namensfeld, weil das Formular kein zweites Feld hat.
     'emptyPackage' => 'Angebot ohne Positionen',
     'noPrimaryContact' => 'Kein Hauptkontakt',
+    'notOpen' => 'Angebot ist nicht mehr offen',
+    'revoke' => [
+        'notAccepted' => 'Angebot ist nicht angenommen',
+        'byClient' => 'Annahme bleibt: Sie kommt nicht vom Studio',
+        'noSnapshot' => 'Annahme bleibt: Stand davor fehlt',
+        'draft' => 'Annahme bleibt: Rechnungsentwurf vorhanden',
+        'invoiced' => 'Annahme bleibt: Rechnung ist ausgestellt',
+        'paid' => 'Annahme bleibt: Zahlung ist erfasst',
+        'planForeign' => 'Annahme bleibt: Zahlungsplan stammt nicht aus dieser Buchung',
+        'planChanged' => 'Annahme bleibt: Zahlungsplan wurde geändert',
+    ],
     'negativeNet' => 'Gesamtbetrag unter 0 €',
     'sentVia' => ['mail' => 'per E-Mail', 'self' => 'selbst geschickt'],
     // Zeigt auf den Abschnitt, in dem die Quelle hinterlegt wird.

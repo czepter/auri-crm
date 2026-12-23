@@ -269,6 +269,7 @@ export function quoteOf(
         imported: false,
         fileName: null,
         timeAmount: null,
+        acceptedVia: null,
         showcaseCount: 0,
         predecessorId: null,
         isAddendum: false,
@@ -463,6 +464,7 @@ export const header: App.Crm.Screens.CaseHeaderData = {
     voucher: null,
     history: thread,
     nextAction: null,
+    openQuotes: [],
 }
 
 /** Dieselbe Kopfzeile vor der Buchung: drei Reiter, Stufenbalken in der Anfragepipeline. */
@@ -497,6 +499,7 @@ export const leadHeader: App.Crm.Screens.CaseHeaderData = {
     voucher: null,
     history: leadThread,
     nextAction: null,
+    openQuotes: [],
 }
 
 /** Die `lead`-Prop des Anfragebildschirms — kein eigener Data-Typ, deshalb hier ausgeschrieben. */

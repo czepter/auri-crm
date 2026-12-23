@@ -124,12 +124,23 @@ class CaseActivity
     {
         $number ??= $log->context['number'] ?? null;
 
-        if ($number !== null && trans()->has("activity.{$log->event}_numbered")) {
-            return __("activity.{$log->event}_numbered", ['number' => $number]);
+        $key = "activity.{$log->event}";
+
+        // An api or older yes could be either side's, so it keeps the neutral line.
+        if ($log->event === 'quote.accepted') {
+            $key .= match ($log->context['via'] ?? null) {
+                'staff' => '_studio',
+                'api', null => '',
+                default => '_client',
+            };
+        }
+
+        if ($number !== null && trans()->has("{$key}_numbered")) {
+            return __("{$key}_numbered", ['number' => $number]);
         }
 
         // Without the target, two moves on one day read as one move logged twice.
-        return __("activity.{$log->event}", [
+        return __($key, [
             'to' => app(CrmVocabulary::class)->byKey(
                 str_starts_with($log->event, 'lead.') ? StagePipeline::Lead : StagePipeline::Project,
                 $log->context['to'] ?? '',

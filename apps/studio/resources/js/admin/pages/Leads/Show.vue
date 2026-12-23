@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { completeTask } from "@/admin/lib/undoable";
 import { Link, router, useForm, usePage } from "@inertiajs/vue3";
@@ -10,6 +10,7 @@ import LeadQueue from "@/admin/components/crm/LeadQueue.vue";
 import LeadRail from "@/admin/components/crm/LeadRail.vue";
 import CappedList from "@/admin/components/crm/CappedList.vue";
 import Composer from "@/admin/components/crm/Composer.vue";
+import BookDialog from "@/admin/components/crm/BookDialog.vue";
 import EmptyTiles from "@/admin/components/crm/EmptyTiles.vue";
 import MetricBand from "@/admin/components/crm/MetricBand.vue";
 import type { BandMetric } from "@/admin/components/crm/MetricBand.vue";
@@ -242,10 +243,13 @@ const events = computed(() => groupEntries(props.thread.filter((entry) => entry.
 
 // Same rule as the board: "booked" writes the booking, so it asks first.
 const booking = ref(false);
+const quoteDialog = ref(false);
+const shell = useTemplateRef<InstanceType<typeof ProjectShell>>("shell");
 
 function move(stage: string) {
     if (stage === "booked") {
-        booking.value = true;
+        if (props.header.openQuotes.length) quoteDialog.value = true;
+        else booking.value = true;
 
         return;
     }
@@ -361,7 +365,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
 
 <template>
     <AdminLayout active="anfragen">
-        <ProjectShell :header="header" :active="tab" :people="false">
+        <ProjectShell ref="shell" :header="header" :active="tab" :people="false">
             <template #left>
                 <LeadQueue :groups="queue" @update:rows="reachable = $event" />
             </template>
@@ -373,6 +377,15 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                     {{ $t("project.switchTo", { stage: option.label }) }}
                 </DropdownMenuItem>
             </template>
+
+            <BookDialog
+                v-if="header.openQuotes.length || quoteDialog"
+                v-model:open="quoteDialog"
+                :quotes="header.openQuotes"
+                :url="`/anfragen/${lead.id}/stufe`"
+                :data="{ stage: 'booked' }"
+                :opener="() => shell?.menuButton()"
+            />
 
             <AlertDialog v-model:open="booking">
                 <AlertDialogContent>

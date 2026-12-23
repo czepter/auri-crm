@@ -9,8 +9,15 @@ const day = (iso: string) => dayWithWeekday(iso) ?? ''
 const stand = (parts: (string | null)[], tone: Stand['tone'] = 'default'): Stand => ({ text: parts.filter(Boolean).join(' · '), tone })
 const between = (later: string, earlier: string) => Math.round((Date.parse(ymd(later)) - Date.parse(ymd(earlier))) / 86_400_000)
 
+function acceptedKey(via: string | null): string {
+  if (via === 'staff') return 'documentState.acceptedByStudio'
+  if (via === 'deep_link' || via === 'sign_in' || via === 'share_link') return 'documentState.acceptedByClient'
+
+  return 'documentState.accepted'
+}
+
 export function quoteStand(
-  quote: Pick<App.Quotes.Data.QuoteData, 'status' | 'validUntil' | 'acceptedAt'>,
+  quote: Pick<App.Quotes.Data.QuoteData, 'status' | 'validUntil' | 'acceptedAt' | 'acceptedVia'>,
   t: Translate,
   today = new Date(),
 ): Stand | null {
@@ -23,7 +30,7 @@ export function quoteStand(
 
       return stand([t('documentState.quoteWaiting'), t('documentState.validUntil', { date: day(quote.validUntil!) }), t('documentState.daysLeft', {}, left)])
     case 'accepted':
-      return stand([quote.acceptedAt ? t('documentState.accepted', { date: day(quote.acceptedAt) }) : t('quotesOverview.accepted')])
+      return stand([quote.acceptedAt ? t(acceptedKey(quote.acceptedVia), { date: day(quote.acceptedAt) }) : t('quotesOverview.accepted')])
     case 'expired':
       return stand([quote.validUntil ? t('documentState.expiredSince', { date: day(quote.validUntil) }) : t('documentState.expired')], 'danger')
     case 'superseded':

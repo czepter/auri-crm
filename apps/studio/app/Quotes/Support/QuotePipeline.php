@@ -32,7 +32,13 @@ class QuotePipeline
             ->with('items')
             ->whereIn('case_id', $projects)
             ->whereIn('public_id', $by('quote.created')->whereNotNull('subject')->select('subject'))
-            ->whereNotIn('public_id', $by('quote.accepted')->whereNotNull('subject')->select('subject'))
+            // An acceptance taken back since counts as never given.
+            ->whereNotIn('public_id', $by('quote.accepted')->whereNotNull('subject')->select('subject')
+                ->whereNotExists(fn ($revoked) => $revoked->from('audit_logs as revoked')
+                    ->where('revoked.event', 'quote.acceptance_revoked')
+                    ->where('revoked.created_at', '<=', $at)
+                    ->whereColumn('revoked.subject', 'audit_logs.subject')
+                    ->whereColumn('revoked.id', '>', 'audit_logs.id')))
             // NOT IN over a subquery yielding a NULL matches nothing, hence the guard.
             ->whereNotIn('public_id', $by('quote.revised')
                 ->whereRaw("(context::jsonb)->>'predecessor' is not null")

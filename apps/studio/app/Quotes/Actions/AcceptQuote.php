@@ -45,6 +45,9 @@ use Illuminate\Validation\ValidationException;
  */
 class AcceptQuote
 {
+    /** The columns a configurable quote's acceptance may overwrite. */
+    public const CONFIGURED = ['hours', 'total', 'discount_amount', 'net', 'vat_amount'];
+
     public function __construct(
         private readonly NotifyStudio $notifyStudio,
         private readonly AdvanceLeadStage $leads,
@@ -85,11 +88,17 @@ class AcceptQuote
             throw ValidationException::withMessages(['quote' => __('portal.quote_not_valid')]);
         }
 
+        // What RevokeStudioAcceptance puts back; read before configuration() flips `selected`.
+        $before = $via === 'staff' ? ['before' => [
+            ...$quote->only(self::CONFIGURED),
+            'selected' => $quote->items->where('selectable', true)->pluck('selected', 'public_id')->all(),
+        ]] : [];
+
         $configuration = $quote->isConfigurable()
             ? $this->configuration($quote, $hours, $selectedItemIds)
             : [];
 
-        DB::transaction(function () use ($quote, $contact, $ip, $configuration, $at, $signature, $userAgent, $via) {
+        DB::transaction(function () use ($quote, $contact, $ip, $configuration, $at, $signature, $userAgent, $via, $before) {
             $acceptedAt = $at ?? now();
 
             $quote->update([
@@ -123,7 +132,7 @@ class AcceptQuote
             // key to staff users, and a Contact is never one.
             AuditLogger::record(
                 event: 'quote.accepted',
-                context: ['project' => $quote->case->public_id, 'contact' => $contact->public_id, 'number' => $quote->number],
+                context: ['project' => $quote->case->public_id, 'contact' => $contact->public_id, 'number' => $quote->number, 'via' => $via, ...$before],
                 subject: $quote->public_id,
                 projectId: $quote->case_id,
                 occurredAt: $at,
@@ -136,18 +145,33 @@ class AcceptQuote
 
         $accepted = $quote->fresh();
 
-        // Outside the transaction: a mail that has already left cannot be
-        // rolled back. The early returns above never reach here, so a doubled
-        // request announces the acceptance once.
-        ($this->notifyStudio)(new QuoteAccepted($accepted));
+        // After commit, a caller's outer transaction included: a mail that has
+        // already left cannot be rolled back. The early returns above never
+        // reach here, so a doubled request announces the acceptance once.
+        DB::afterCommit(function () use ($accepted, $contact, $via) {
+            ($this->notifyStudio)(new QuoteAccepted($accepted));
 
-        // Only a yes the client typed themselves: staff and the API record
-        // one the client gave elsewhere, and writing back would be noise.
-        if (in_array($via, ['deep_link', 'sign_in', 'share_link'], true) && filled($contact->email)) {
-            $this->notifications->send($contact, new QuoteAcceptanceConfirmation($accepted));
-        }
+            // Only a yes the client typed themselves: staff and the API record
+            // one the client gave elsewhere, and writing back would be noise.
+            if (in_array($via, ['deep_link', 'sign_in', 'share_link'], true) && filled($contact->email)) {
+                $this->notifications->send($contact, new QuoteAcceptanceConfirmation($accepted));
+            }
+        });
 
         return $accepted;
+    }
+
+    /** The gross a yes without a choice would freeze, as AcceptQuoteByStudio records it. */
+    public function previewGross(Quote $quote): int
+    {
+        // A fresh copy: configuration() writes `selected` onto the loaded items.
+        $preview = $quote->fresh();
+
+        if ($preview->isConfigurable()) {
+            $preview->forceFill($this->configuration($preview, null, [])['quote']);
+        }
+
+        return $preview->gross();
     }
 
     private function revision(Quote $quote): int
