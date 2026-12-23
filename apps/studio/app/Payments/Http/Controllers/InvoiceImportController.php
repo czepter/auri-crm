@@ -9,7 +9,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Actions\AttachOriginalFile;
 use App\Documents\Http\Controllers\LegacyDocumentController;
-use App\Documents\Support\OriginalPreview;
+use App\Documents\Http\OriginalPreview;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Payments\Actions\DeleteImportedInvoice;

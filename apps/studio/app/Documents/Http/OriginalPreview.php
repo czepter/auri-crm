@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Documents\Support;
+namespace App\Documents\Http;
 
 use App\Documents\Concerns\HasOriginalFile;
 use App\Media\Support\LibvipsDerivativePipeline;
