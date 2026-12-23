@@ -29,7 +29,7 @@ use Illuminate\Validation\ValidationException;
  * quote already accepted and returns it, rather than failing on the
  * booted() guard's second write or writing a second acceptance.
  *
- * Q-12 gives it a second job. A quote with an hourly rate is a
+ * Q-12 gives it a second job. A quote the client may choose from is a
  * configuration until somebody accepts it; this is where the client's choice
  * is written down and where it stops being a range and becomes an amount.
  * What the frontend sends is a proposal — hours outside the range, or a line
@@ -73,7 +73,7 @@ class AcceptQuote
             throw ValidationException::withMessages(['quote' => __('portal.quote_not_valid')]);
         }
 
-        $configuration = $quote->hasSlider()
+        $configuration = $quote->isConfigurable()
             ? $this->configuration($quote, $hours, $selectedItemIds)
             : [];
 
@@ -125,11 +125,12 @@ class AcceptQuote
      */
     private function configuration(Quote $quote, ?int $hours, array $selectedItemIds): array
     {
-        $hours ??= $quote->hours ?? $quote->min_hours ?? 0;
+        $timed = $quote->hasSlider();
+        $hours = $timed ? $hours ?? $quote->hours ?? $quote->min_hours ?? 0 : null;
 
         if (
-            ($quote->min_hours !== null && $hours < $quote->min_hours)
-            || ($quote->max_hours !== null && $hours > $quote->max_hours)
+            $timed && (($quote->min_hours !== null && $hours < $quote->min_hours)
+            || ($quote->max_hours !== null && $hours > $quote->max_hours))
         ) {
             throw ValidationException::withMessages(['hours' => __('portal.quote_hours_out_of_range')]);
         }
@@ -144,11 +145,14 @@ class AcceptQuote
             throw ValidationException::withMessages(['items' => __('portal.quote_item_not_selectable')]);
         }
 
-        $total = QuoteRange::subtotalFor($quote, $hours, $chosen->pluck('id'));
-        $net = QuoteRange::totalFor($quote, $hours, $chosen->pluck('id'));
+        $total = QuoteRange::subtotalFor($quote, $hours ?? 0, $chosen->pluck('id'));
+        $net = QuoteRange::totalFor($quote, $hours ?? 0, $chosen->pluck('id'));
 
         // VatLines weighs only charged lines, so it has to see the client's choice, not the preselection.
-        $selectable->each(fn (QuoteItem $item) => $item->selected = $chosen->contains('id', $item->id));
+        // A block, not an arrow function: each() stops at the first callback that returns false.
+        $selectable->each(function (QuoteItem $item) use ($chosen): void {
+            $item->selected = $chosen->contains('id', $item->id);
+        });
 
         return [
             'quote' => [

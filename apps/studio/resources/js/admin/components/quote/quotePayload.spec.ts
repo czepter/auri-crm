@@ -170,6 +170,13 @@ describe('buildQuotePayload', () => {
 })
 
 describe('buildPreviewQuote', () => {
+  it('sends no hourly rate to the preview while the field is empty', () => {
+    const draft = choiceDraft()
+    draft.slider.hourlyRate = ''
+
+    expect(buildPreviewQuote(draft, STANDARD).hourlyRate).toBeNull()
+  })
+
   it('markiert eine leere Preisangabe als enthaltene Leistung, ohne Summe', () => {
     const draft = classicDraft()
     draft.rows[0].unitPrice = ''

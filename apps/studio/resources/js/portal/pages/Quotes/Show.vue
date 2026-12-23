@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Link, useForm, usePage } from '@inertiajs/vue3'
 import { formatEuros, formatPercent } from '@/lib/money'
+import { clientChooses } from '@/lib/quoteTotals'
 import PortalBack from '@/portal/components/PortalBack.vue'
 import PortalDot from '@/portal/components/PortalDot.vue'
 import PortalFooter from '@/portal/components/PortalFooter.vue'
@@ -30,8 +31,8 @@ type QuoteItem = {
 
 type Quote = {
   id: string
-  // Q-08: null heisst klassisches Angebot — dann steht unten die Tabelle,
-  // die vor dieser Runde hier stand, unveraendert.
+  pricingMode: string
+  // Null heisst ohne Stunden; ob die Tabelle steht, sagt clientChooses().
   hourlyRate: number | null
   status: string
   statusLabel: string
@@ -167,7 +168,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
         />
 
         <QuoteSlider
-          v-if="quote && quote.hourlyRate !== null"
+          v-if="quote && clientChooses(quote)"
           class="animate-rise [animation-delay:230ms] motion-reduce:animate-none"
           :project="project"
           :quote="(quote as unknown as App.Quotes.Data.QuoteData)"
@@ -236,7 +237,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
             <caption class="pb-2 text-left text-small  font-semibold  uppercase text-muted-foreground">
               {{ $t('quotes.payment') }}
             </caption>
-            <tr v-for="(stage, index) in stages" :key="stage.label" :class="[ROW, '[&>td]:text-muted-foreground']">
+            <tr v-for="(stage, index) in stages" :key="index" :class="[ROW, '[&>td]:text-muted-foreground']">
               <td>
                 {{ stage.label }}
                 <span v-if="stagePaid(index)" class="ml-2 inline-flex items-center gap-2 text-foreground"><PortalDot state="done" />{{ $t('portal.paymentsPaid') }}</span>
@@ -245,7 +246,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
             </tr>
           </table>
 
-          <div v-if="quote.hourlyRate === null" class="mt-6 grid gap-4">
+          <div v-if="!clientChooses(quote)" class="mt-6 grid gap-4">
             <p v-if="rejection" class="text-body text-destructive">{{ rejection }}</p>
 
             <div v-if="quote.status === 'sent' && !quote.expired && canAccept" class="flex flex-wrap items-center gap-x-6 gap-y-4">

@@ -144,8 +144,8 @@ class QuoteData extends Data
             timeDescription: $quote->time_description,
             timeSortOrder: $quote->time_sort_order,
             showcaseCount: count($quote->showcasePaths()),
-            rangeMin: $quote->hasSlider() ? QuoteRange::min($quote) : null,
-            rangeMax: $quote->hasSlider() ? QuoteRange::max($quote) : null,
+            rangeMin: $quote->isConfigurable() ? QuoteRange::min($quote) : null,
+            rangeMax: $quote->isConfigurable() ? QuoteRange::max($quote) : null,
             paymentStages: $quote->paymentStages->map(fn ($stage) => [
                 'id' => $stage->public_id,
                 'percent' => $stage->percent,
