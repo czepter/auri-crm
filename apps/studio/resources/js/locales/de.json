@@ -1854,6 +1854,7 @@
     "mailTitle": "E-Mail",
     "mailReplyLabel": "Antwort & Blindkopie",
     "mailReplyToLabel": "Antwort-an",
+    "mailReplyMissing": "Keine Adresse für Antworten: weder Antwort-an noch E-Mail im Portal-Kontakt oder Studio-Profil. Antworten von Kunden gehen an die Absenderadresse.",
     "mailBccLabel": "Blindkopie",
     "mailSignatureLabel": "Signatur",
     "mailFrameLabel": "Rahmen",

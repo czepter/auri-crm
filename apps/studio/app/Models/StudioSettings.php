@@ -151,6 +151,12 @@ class StudioSettings extends Model
         return $this->mail_from_address ?: config('mail.from.address');
     }
 
+    /** Where a client's reply should land; the sender is often a no-reply address and never stands in. */
+    public function replyAddress(): ?string
+    {
+        return $this->mail_reply_to ?: $this->portal_contact_email ?: $this->email ?: null;
+    }
+
     /**
      * IANA identifier (e.g. "Europe/Vienna") — the tenant value once T-13's
      * Allgemein pane has set one, config('app.timezone') until then. A
