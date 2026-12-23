@@ -603,10 +603,10 @@ onUnmounted(() => {
         {{ $t('media.needsAttention') }} · {{ $t('media.needsAttentionCount', failedAssets.length) }}
       </div>
       <div class="overflow-hidden surface-card">
-        <div v-for="asset in failedAssets" :key="asset.publicId" class="flex items-center gap-2 border-t border-border p-2 text-small first:border-t-0">
-          <span class="font-semibold text-foreground">{{ asset.filename }}</span>
-          <span class="text-ink-2">{{ asset.error }}</span>
-          <Button class="ml-auto" variant="outline" type="button" @click="retryFailed(asset.publicId)">
+        <div v-for="asset in failedAssets" :key="asset.publicId" class="flex items-center gap-2 border-t border-border p-2 text-small first:border-t-0 max-[640px]:flex-col max-[640px]:items-start">
+          <span class="min-w-0 break-words font-semibold text-foreground max-[640px]:max-w-full">{{ asset.filename }}</span>
+          <span class="min-w-0 break-words text-ink-2 max-[640px]:max-w-full">{{ asset.error }}</span>
+          <Button class="ml-auto shrink-0 max-[640px]:ml-0 max-[640px]:h-11" variant="outline" type="button" @click="retryFailed(asset.publicId)">
             {{ $t('media.retryProcessing') }}
           </Button>
         </div>

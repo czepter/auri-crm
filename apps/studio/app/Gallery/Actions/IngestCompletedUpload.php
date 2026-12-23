@@ -10,9 +10,11 @@ use App\Media\Models\MultipartUpload;
 use App\Media\Support\ExifFields;
 use App\Media\Support\LibvipsDerivativePipeline;
 use App\Media\Support\PerceptualHash;
+use App\Media\Support\UnreadableImageException;
 use App\Support\LiveUpdate;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use kornrunner\Blurhash\Blurhash;
@@ -88,6 +90,8 @@ class IngestCompletedUpload
             $asset = $this->process($upload, $disk, $originalPath, $checksum, $workDir);
             $upload->forceFill(['processed_at' => now(), 'asset_id' => $asset->id])->save();
         } catch (Throwable $e) {
+            Log::warning('Gallery ingest failed.', ['upload' => $upload->public_id, 'exception' => $e]);
+
             $asset = $checksum !== null
                 ? Asset::firstOrNew(['gallery_id' => $upload->gallery_id, 'checksum' => $checksum])
                 : new Asset(['gallery_id' => $upload->gallery_id]);
@@ -95,7 +99,7 @@ class IngestCompletedUpload
             $asset->fill([
                 'gallery_set_id' => $upload->gallery_set_id,
                 'status' => AssetStatus::Failed,
-                'error' => Str::limit($e->getMessage(), 2000, ''),
+                'error' => $e instanceof UnreadableImageException ? 'unreadable' : 'failed',
                 'filename' => $upload->filename,
                 'byte_size' => $upload->file_size,
             ])->save();

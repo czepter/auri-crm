@@ -110,7 +110,11 @@ class LibvipsDerivativePipeline
 
     private function headerInt(string $path, string $field): int
     {
-        return (int) trim($this->run(['vipsheader', '-f', $field, $path]));
+        try {
+            return (int) trim($this->run(['vipsheader', '-f', $field, $path]));
+        } catch (RuntimeException $e) {
+            throw new UnreadableImageException($e->getMessage(), previous: $e);
+        }
     }
 
     private function run(array $command): string
