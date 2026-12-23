@@ -11,8 +11,8 @@
 import { computed, ref } from 'vue'
 import { useForm, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
-import { formatEuros } from '@/lib/money'
-import { applyDiscount, quoteDiscount } from '@/lib/quoteTotals'
+import { formatEuros, formatPercent } from '@/lib/money'
+import { applyDiscount, payable, quoteDiscount } from '@/lib/quoteTotals'
 import PortalChip from '@/portal/components/PortalChip.vue'
 import PortalField from '@/portal/components/PortalField.vue'
 import ValueFlash from '@/portal/components/ValueFlash.vue'
@@ -78,14 +78,15 @@ const blocks = computed(() => props.quote.items.filter((item) => item.selectable
 const withImages = computed(() => blocks.value.some((item) => item.hasImage))
 const fixed = computed(() => props.quote.items.filter((item) => !item.isIncluded && !item.selectable))
 const covered = computed(() => props.quote.items.filter((item) => !item.selectable))
+const charged = computed(() => [...fixed.value, ...blocks.value.filter((item) => chosen.value.has(item.id))])
 
-const subtotal = computed(
-  () =>
-    hours.value * (props.quote.hourlyRate ?? 0) +
-    fixed.value.reduce((sum, item) => sum + item.netTotal, 0) +
-    blocks.value.filter((item) => chosen.value.has(item.id)).reduce((sum, item) => sum + item.netTotal, 0)
-)
+const subtotal = computed(() => hours.value * (props.quote.hourlyRate ?? 0) + charged.value.reduce((sum, item) => sum + item.netTotal, 0))
 const total = computed(() => applyDiscount(subtotal.value, quoteDiscount(props.quote.discountType, props.quote.discountValue)))
+const vat = computed(() => payable(charged.value, total.value, props.quote))
+const gross = computed(() => vat.value.gross)
+const vatIncluded = computed(() =>
+  vat.value.lines.length === 1 ? t('quotes.vatIncluded', { rate: formatPercent(vat.value.lines[0].rate) }) : vat.value.lines.length ? t('quotes.vatIncludedRates') : null
+)
 const hidden = computed(() => props.quote.discountHidden && total.value < subtotal.value)
 
 // Verborgen steckt der Rabatt anteilig in jedem Preis, den der Kunde liest.
@@ -95,7 +96,7 @@ function price(amount: number) {
 
 const stages = computed(() =>
   splitStages(
-    total.value,
+    gross.value,
     props.quote.paymentStages.map((stage) => ({ label: stage.label, percent: stage.percent, minimum: stage.minimum }))
   )
 )
@@ -126,6 +127,13 @@ const breakdown = computed(() => {
 
   return rows
 })
+
+// Die festen Positionen stehen links, nicht in der Aufstellung; Netto ist daher ein eigener Block.
+const taxRows = computed(() =>
+  vat.value.lines.length
+    ? [{ label: t('quotes.net'), amount: total.value }, ...vat.value.lines.map((line) => ({ label: t('quotes.vat', { rate: formatPercent(line.rate) }), amount: line.vat }))]
+    : []
+)
 
 const acceptBlocked = computed(
   () => form.processing || !form.signature.trim() || ((agbUrl.value !== null || widerrufUrl.value !== null) && !form.terms)
@@ -273,10 +281,11 @@ function accept() {
     >
       <div class="flex flex-wrap items-center gap-x-2 gap-y-2">
         <div class="text-display tabular-nums max-lg:hidden">
-          <ValueFlash :value="total">{{ formatEuros(total) }}</ValueFlash>
+          <ValueFlash :value="gross">{{ formatEuros(gross) }}</ValueFlash>
         </div>
         <PortalChip v-if="expiring !== null" tone="warn">{{ $t('portal.validDays', expiring) }}</PortalChip>
       </div>
+      <p v-if="vatIncluded" class="text-small text-muted-foreground max-lg:hidden">{{ vatIncluded }}</p>
 
       <div v-if="breakdown.length" class="mt-6 border-t border-border pt-4">
         <div
@@ -292,6 +301,15 @@ function accept() {
           </span>
         </div>
       </div>
+
+      <div v-if="taxRows.length" class="mt-4 border-t border-border pt-4">
+        <div v-for="row in taxRows" :key="row.label" class="flex justify-between gap-4 py-1 text-small text-muted-foreground">
+          <span>{{ row.label }}</span>
+          <span class="whitespace-nowrap tabular-nums"><ValueFlash :value="row.amount">{{ formatEuros(row.amount) }}</ValueFlash></span>
+        </div>
+      </div>
+
+      <p v-if="quote.vatMode === 'small_business' && quote.vatNote" class="mt-4 text-small text-muted-foreground">{{ quote.vatNote }}</p>
 
       <!-- Die erste Stufe trägt Farbe: sie ist die einzige, die mit der
            Zusage fällig wird. -->
@@ -360,8 +378,11 @@ function accept() {
     </aside>
 
     <div class="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-10 -mx-6 mt-8 self-stretch border-t border-border bg-background px-6 py-4 lg:hidden min-[761px]:bottom-0 flex items-center gap-4">
-      <div class="text-heading tabular-nums">
-        <ValueFlash :value="total">{{ formatEuros(total) }}</ValueFlash>
+      <div>
+        <div class="text-heading tabular-nums">
+          <ValueFlash :value="gross">{{ formatEuros(gross) }}</ValueFlash>
+        </div>
+        <p v-if="vatIncluded" class="text-small text-muted-foreground">{{ vatIncluded }}</p>
       </div>
       <Button
         v-if="!accepted && canAccept"
