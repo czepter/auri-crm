@@ -147,6 +147,7 @@ export const VollerTag: Story = {
       row('Familie Brandt', 'Anfrage seit', { emphasis: '4 Tagen', action: { label: 'Angebot schreiben', kind: 'link', target: '/angebote/neu?projekt=p-brandt' } }),
     ],
     dunning: [
+      row('Petersen, Ann-Kathrin', 'Rechnung fehlt', { whatTail: ' · fällig am 10.09.2026 · 1.200\u00a0€', action: { label: 'Rechnung ausstellen', kind: 'link', target: '/rechnungen/neu?projekt=p-petersen' } }),
       row('Ahrens, Sophie & Tim', 'Stripe mahnt', { emphasis: 'seit 11 Tagen', whatTail: ' · 852 €', action: { label: 'Anrufen', kind: 'tel', target: 'tel:+49451123456' } }),
     ],
     galleries: [

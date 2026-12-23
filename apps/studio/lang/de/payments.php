@@ -57,4 +57,10 @@ return [
     'fileTwice' => 'Diese Datei ist schon hochgeladen.',
     'fileExists' => 'Dieses Dokument hat bereits eine Datei.',
     'draftSaved' => 'Entwurf gespeichert.',
+
+    // AURIC-326: eine fällige Rate ohne ausgestellte Rechnung.
+    'invoiceMissing' => 'Rechnung fehlt',
+    'issueInvoice' => 'Rechnung ausstellen',
+    'invoiceMissingDue' => 'fällig am :date',
+    'remindersAwaitInvoice' => 'Zahlungserinnerungen an Kunden laufen erst, wenn die Rechnung ausgestellt ist.',
 ];

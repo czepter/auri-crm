@@ -32,11 +32,11 @@ function draftedReminder(array $roles = [CaseContactRole::Primary], array $insta
         return $contact;
     });
 
-    $installment = PaymentInstallment::factory()->create([
+    $installment = invoiced(PaymentInstallment::factory()->create([
         'payment_plan_id' => PaymentPlan::factory()->create(['case_id' => markBooked($project)]),
         'due_on' => now()->subDay()->toDateString(),
         ...$installment,
-    ]);
+    ]), now()->subDays(2));
 
     test()->artisan('payments:detect-overdue-installments');
     test()->travel(4)->days();

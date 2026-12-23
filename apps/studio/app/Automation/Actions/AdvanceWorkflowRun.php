@@ -327,7 +327,8 @@ class AdvanceWorkflowRun
     /**
      * A relative date already past is still written as wake_at: the next
      * tick wakes the run at once, and the steps after it go out or are
-     * skipped as late by the studio's grace, as after an outage.
+     * skipped as late by the studio's grace, as after an outage. A rate still
+     * waiting for its invoice parks the run without a wake_at (AURIC-326).
      *
      * @param  array<string, mixed>  $node
      */
@@ -338,7 +339,7 @@ class AdvanceWorkflowRun
 
         $wake = $params['kind'] === 'relative_date' ? $this->anchors->wake($params, $case, $run) : null;
 
-        if ($params['kind'] === 'relative_date' && $wake === null) {
+        if ($params['kind'] === 'relative_date' && $wake === null && ! $this->anchors->awaited($params['anchor'], $case)) {
             return $this->finish($run, $owner, $node['id'], WorkflowRunStatus::Stopped, WorkflowReason::AnchorMissing);
         }
 

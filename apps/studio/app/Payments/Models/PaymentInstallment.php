@@ -5,11 +5,13 @@ namespace App\Payments\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
+use App\Models\StudioSettings;
 use App\Payments\Enums\OverdueReason;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
+use Carbon\CarbonImmutable;
 use Database\Factories\Payments\PaymentInstallmentFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -172,6 +174,60 @@ class PaymentInstallment extends Model
     public function isInvoiced(): bool
     {
         return $this->invoice_id !== null;
+    }
+
+    /** isInvoiced() in SQL. */
+    public function scopeInvoiced(Builder $query): void
+    {
+        $query->whereNotNull('invoice_id');
+    }
+
+    public function scopeNotInvoiced(Builder $query): void
+    {
+        $query->whereNull('invoice_id');
+    }
+
+    /**
+     * AURIC-326: its date has come and the studio has not billed it yet, a
+     * replacement rate from a Korrektur included. From the due date itself,
+     * not the day after: that is when the invoice should have gone out.
+     */
+    public function lacksInvoice(): bool
+    {
+        return in_array($this->status, PaymentInstallmentStatus::open(), true)
+            && ! $this->isInvoiced()
+            && ! $this->due_on->gt(today());
+    }
+
+    /** lacksInvoice() in SQL. */
+    public function scopeLacksInvoice(Builder $query): void
+    {
+        $query->whereIn('status', PaymentInstallmentStatus::open())
+            ->notInvoiced()
+            ->whereDate('due_on', '<=', today()->toDateString());
+    }
+
+    /** What the studio is told about: late, or due without an invoice. */
+    public function scopeLateOrLacksInvoice(Builder $query): void
+    {
+        $query->where(fn (Builder $rate) => $rate->late()->orWhere(fn (Builder $rate) => $rate->lacksInvoice()));
+    }
+
+    /**
+     * AURIC-326: the day the client owes it from, which anything written to
+     * the client counts from. An invoice issued after the due date starts the
+     * count on its own day, so a late invoice is not followed by every
+     * reminder the missing one would have had. Null without an invoice.
+     */
+    public function owedFrom(): ?CarbonImmutable
+    {
+        if (! $this->isInvoiced()) {
+            return null;
+        }
+
+        $issued = $this->invoice->issued_at->setTimezone(StudioSettings::current()->localTimezone())->toDateString();
+
+        return CarbonImmutable::parse(max($this->due_on->toDateString(), $issued));
     }
 
     /**

@@ -54,6 +54,12 @@ abstract class StudioEventNotification extends Notification implements AboutCase
     /** The admin screen that answers it. */
     abstract public function url(): string;
 
+    /** The mail's button, which opens url(). */
+    public function actionLabel(): string
+    {
+        return 'Ansehen';
+    }
+
     /**
      * Whose desk it belongs on. NotifyStudio narrows to this project's crew
      * where there is one — null means the whole studio, which is also what a
@@ -71,7 +77,7 @@ abstract class StudioEventNotification extends Notification implements AboutCase
             $message->line($line);
         }
 
-        $message->action('Ansehen', url($this->url()));
+        $message->action($this->actionLabel(), url($this->url()));
 
         $message->viewData['address'] = 'du';
 

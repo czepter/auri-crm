@@ -229,6 +229,7 @@ it('reminds of a rate on its moved due date and confirms the payment', function 
     $installment = $plan->installments()->sole();
 
     app(UpdatePaymentPlan::class)($plan, 100_000, [['public_id' => $installment->public_id, 'amount' => 100_000, 'due_on' => '2027-07-10']]);
+    invoiced($installment->fresh());
 
     waveOneTick('2027-06-17 07:00');
     expect(waveOneDrafts($case))->toBe([]);
@@ -247,7 +248,8 @@ it('reminds of a rate on its moved due date and confirms the payment', function 
 
 it('opens a task for an overdue rate, then drafts the reminder', function () {
     waveOneActivate();
-    [$case] = waveOnePlan();
+    [$case, $plan] = waveOnePlan();
+    invoiced($plan->installments()->sole());
 
     waveOneTick('2027-06-17 07:00');
     waveOneTick('2027-06-21 07:00');

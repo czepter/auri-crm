@@ -164,7 +164,7 @@ it('moves an installment wait when the installment falls due on another day', fu
     $this->travelTo('2027-03-01 10:00:00');
     $case = ClientCase::factory()->booked()->create();
     $plan = PaymentPlan::factory()->for($case, 'case')->create(['total' => 100000]);
-    $installment = PaymentInstallment::factory()->create(['payment_plan_id' => $plan->id, 'due_on' => '2027-03-20']);
+    $installment = invoiced(PaymentInstallment::factory()->create(['payment_plan_id' => $plan->id, 'due_on' => '2027-03-20']));
     $run = rescheduleRun($case, ['kind' => 'relative_date', 'amount' => 3, 'unit' => 'days', 'direction' => 'before', 'anchor' => 'installment_due', 'time' => '09:00']);
 
     expect($run->wake_at->toDateTimeString())->toBe('2027-03-17 08:00:00');
@@ -172,4 +172,64 @@ it('moves an installment wait when the installment falls due on another day', fu
     $installment->update(['due_on' => '2027-04-10']);
 
     expect($run->refresh()->wake_at->toDateTimeString())->toBe('2027-04-07 07:00:00');
+});
+
+const THREE_DAYS_AFTER_RATE = ['kind' => 'relative_date', 'amount' => 3, 'unit' => 'days', 'direction' => 'after', 'anchor' => 'installment_due', 'time' => '09:00'];
+
+it('parks an installment wait until the rate is invoiced, then counts from the invoice', function () {
+    $this->travelTo('2027-03-01 10:00:00');
+    $case = ClientCase::factory()->booked()->create();
+    $plan = PaymentPlan::factory()->for($case, 'case')->create(['total' => 100000]);
+    $installment = PaymentInstallment::factory()->create(['payment_plan_id' => $plan->id, 'due_on' => '2027-03-20']);
+    $run = rescheduleRun($case, THREE_DAYS_AFTER_RATE);
+
+    expect($run->status)->toBe(WorkflowRunStatus::Waiting)
+        ->and($run->wake_at)->toBeNull();
+
+    $this->travelTo('2027-03-25 10:00:00');
+    app(TickWorkflowRuns::class)();
+    expect(RecordingRescheduleAction::$nodes)->toBe(['a1']);
+
+    invoiced($installment);
+
+    expect($run->refresh()->wake_at->toDateTimeString())->toBe('2027-03-28 07:00:00')
+        ->and($run->logs()->where('result', WorkflowStepResult::Rescheduled)->sole()->reason_text)->toBe('Terminiert auf 28.03.2027 09:00');
+
+    $this->travelTo('2027-03-28 07:00:00');
+    app(TickWorkflowRuns::class)();
+
+    expect($run->refresh()->status)->toBe(WorkflowRunStatus::Done)
+        ->and(RecordingRescheduleAction::$nodes)->toBe(['a1', 'a2']);
+});
+
+it('parks a run timed on a rate without an invoice when it wakes', function () {
+    $this->travelTo('2027-03-01 10:00:00');
+    $case = ClientCase::factory()->booked()->create();
+    $plan = PaymentPlan::factory()->for($case, 'case')->create(['total' => 100000]);
+    PaymentInstallment::factory()->create(['payment_plan_id' => $plan->id, 'due_on' => '2027-03-20']);
+    $run = rescheduleRun($case, THREE_DAYS_AFTER_RATE);
+    $run->update(['wake_at' => '2027-03-23 08:00:00', 'wait_anchor' => 'installment_due']);
+
+    $this->travelTo('2027-03-23 08:00:00');
+    app(TickWorkflowRuns::class)();
+
+    expect($run->refresh()->status)->toBe(WorkflowRunStatus::Waiting)
+        ->and($run->wake_at)->toBeNull()
+        ->and(RecordingRescheduleAction::$nodes)->toBe(['a1']);
+});
+
+it('runs an installment wait as before once the rate has its invoice', function () {
+    $this->travelTo('2027-03-01 10:00:00');
+    $case = ClientCase::factory()->booked()->create();
+    $plan = PaymentPlan::factory()->for($case, 'case')->create(['total' => 100000]);
+    invoiced(PaymentInstallment::factory()->create(['payment_plan_id' => $plan->id, 'due_on' => '2027-03-20']));
+    $run = rescheduleRun($case, THREE_DAYS_AFTER_RATE);
+
+    expect($run->wake_at->toDateTimeString())->toBe('2027-03-23 08:00:00');
+
+    $this->travelTo('2027-03-23 08:00:00');
+    app(TickWorkflowRuns::class)();
+
+    expect($run->refresh()->status)->toBe(WorkflowRunStatus::Done)
+        ->and(RecordingRescheduleAction::$nodes)->toBe(['a1', 'a2']);
 });

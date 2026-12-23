@@ -223,7 +223,9 @@ it('does not flag a replacement rate as late until it has an invoice again', fun
 
     app(DetectOverdueInstallments::class)();
 
-    expect($replacement->fresh()->overdue_notified_at)->toBeNull();
+    // AURIC-326: the studio hears that the invoice is missing.
+    expect($replacement->fresh()->isLate())->toBeFalse()
+        ->and($replacement->fresh()->overdue_notified_at)->not->toBeNull();
 
     app(IssueInvoice::class)($replacement->fresh());
     app(DetectOverdueInstallments::class)();

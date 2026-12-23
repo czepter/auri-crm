@@ -378,7 +378,7 @@ const CHIP = {
                                 <Link class="block truncate text-body font-semibold  text-foreground no-underline" :href="row.href">
                                     {{ row.who }}
                                 </Link>
-                                <span class="block truncate text-small text-ink-2 [&_em]:text-ring [&_em]:not-italic">
+                                <span class="block text-small text-ink-2 [&_em]:text-ring [&_em]:not-italic">
                                     {{ row.what }} <em v-if="row.emphasis">{{ row.emphasis }}</em>
                                     <template v-if="row.whatTail">{{ row.whatTail }}</template>
                                 </span>

@@ -296,7 +296,7 @@ class AppServiceProvider extends ServiceProvider
             }
         });
         PaymentInstallment::saved(function (PaymentInstallment $installment) {
-            if ($installment->wasChanged('due_on') && ($case = $installment->case()) !== null) {
+            if ($installment->wasChanged(['due_on', 'invoice_id']) && ($case = $installment->case()) !== null) {
                 app(RescheduleWaitingRuns::class)($case, 'installment_due');
             }
         });

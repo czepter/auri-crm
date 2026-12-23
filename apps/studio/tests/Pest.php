@@ -28,6 +28,7 @@ use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -36,6 +37,7 @@ use App\Support\Surface;
 use Aws\MockHandler;
 use Aws\Result;
 use Aws\S3\S3Client;
+use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Arr;
@@ -467,6 +469,22 @@ function creditableInstallment(SettledVia $via = SettledVia::Transfer, ?string $
     app(MarkInstallmentPaid::class)($installment->fresh(), $via, '2026-09-02', $reference);
 
     return $installment->fresh();
+}
+
+/**
+ * AURIC-326: an issued invoice behind a rate, without IssueInvoice's
+ * template and number range. The rate keeps its status.
+ */
+function invoiced(PaymentInstallment $rate, ?CarbonInterface $issuedAt = null): PaymentInstallment
+{
+    $invoice = Invoice::query()->forceCreate([
+        'number' => 'RE-'.fake()->unique()->numerify('######'),
+        'case_id' => $rate->case()?->id,
+        'issued_at' => $issuedAt ?? now(),
+    ]);
+    $rate->update(['invoice_id' => $invoice->id]);
+
+    return $rate;
 }
 
 /**

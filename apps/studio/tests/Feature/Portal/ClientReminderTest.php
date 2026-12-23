@@ -45,10 +45,10 @@ it('files the payment reminder as a draft on the second rung', function () {
 
     [$project, $contact] = projectWithClient();
 
-    $installment = PaymentInstallment::factory()->create([
+    $installment = invoiced(PaymentInstallment::factory()->create([
         'payment_plan_id' => planFor($project),
         'due_on' => now()->subDay()->toDateString(),
-    ]);
+    ]), now()->subDays(2));
 
     $this->artisan('payments:detect-overdue-installments');
     expect(AutomationRun::count())->toBe(0);

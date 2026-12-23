@@ -54,7 +54,7 @@ const origin = (item: { workflow: string; step: string | null; source?: string }
 
 const page = usePage()
 const at = (iso: string) => studioTime(iso, page.props.studioTimezone)
-const when = (step: { at: string | null; event: string | null }) => (step.at ? at(step.at) : t('workflowLog.waitsForEvent'))
+const when = (step: { at: string | null; event: string | null }) => (step.at ? at(step.at) : t(step.event ? 'workflowLog.waitsForEvent' : 'workflowLog.waitsForInvoice'))
 </script>
 
 <template>

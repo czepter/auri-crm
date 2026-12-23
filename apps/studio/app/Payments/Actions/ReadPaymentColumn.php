@@ -15,10 +15,10 @@ use Illuminate\Support\Number;
  * Mockup 01's *Zahlungen* column: money the machine has already chased and
  * not got.
  *
- * One row, not the mockup's two. The other — an installment never issued —
- * has no state to detect and no action to end it with; the design's
- * "Deferred: nie fällig gestellt" records why, and it belongs to a Payments
- * story rather than to this screen.
+ * The mockup's second row, an installment never issued, arrived with
+ * AURIC-94: a due rate without an invoice is planned for the client, so the
+ * row asks for the invoice instead of a call. One per project, because the
+ * invoice form it opens is one per project.
  *
  * The gate is overdue_notified_at rather than an AutomationRun count:
  * DetectOverdueInstallments already stamps the moment the studio's own scan
@@ -36,18 +36,48 @@ class ReadPaymentColumn
     {
         $viewer ??= auth('staff')->user();
 
-        return PaymentInstallment::query()
+        $mine = fn ($query) => $query->when($viewer !== null, fn ($query) => $query->whereHas(
+            'plan',
+            fn ($query) => $query->whereIn(
+                'case_id',
+                ClientCase::query()->visibleTo($viewer)->select('cases.id'),
+            ),
+        ));
+
+        $uninvoiced = PaymentInstallment::query()
+            ->lacksInvoice()
+            ->onLivePlan()
+            ->tap($mine)
+            ->with('plan.case')
+            ->orderBy('due_on')
+            ->get()
+            ->groupBy('payment_plan_id')
+            ->map(function (Collection $rates) use ($viewer) {
+                $project = $rates->first()->plan->case;
+
+                return new DomainRowData(
+                    projectId: $project->public_id,
+                    who: $project->name,
+                    what: __('payments.invoiceMissing'),
+                    emphasis: null,
+                    whatTail: sprintf(
+                        ' · %s · %s',
+                        __('payments.invoiceMissingDue', ['date' => $rates->first()->due_on->format('d.m.Y')]),
+                        Number::currency($rates->sum(fn (PaymentInstallment $rate) => $rate->remaining()) / 100, 'EUR', 'de', 0),
+                    ),
+                    action: $viewer?->can('managePaymentPlan', $project)
+                        ? RowActionData::link(__('payments.issueInvoice'), "/rechnungen/neu?projekt={$project->public_id}")
+                        : null,
+                );
+            });
+
+        return $uninvoiced->concat(PaymentInstallment::query()
             ->where('status', PaymentInstallmentStatus::Scheduled)
             ->late()
+            ->invoiced()
             ->whereNotNull('overdue_notified_at')
             ->where('overdue_notified_at', '<=', now()->subDays(self::DUNNING_EXHAUSTED_DAYS))
-            ->when($viewer !== null, fn ($query) => $query->whereHas(
-                'plan',
-                fn ($query) => $query->whereIn(
-                    'case_id',
-                    ClientCase::query()->visibleTo($viewer)->select('cases.id'),
-                ),
-            ))
+            ->tap($mine)
             ->with('plan.case')
             ->orderBy('overdue_notified_at')
             ->get()
@@ -67,7 +97,7 @@ class ReadPaymentColumn
                     action: RowActionData::tel('Anrufen', $project->primaryContact()?->phone),
                     hot: true,
                 );
-            })
+            }))
             ->values();
     }
 }
