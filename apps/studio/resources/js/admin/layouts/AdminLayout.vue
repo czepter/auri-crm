@@ -116,7 +116,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
          outrank. -->
         <div data-tokens class="flex-none">
             <nav
-                class="flex w-[214px] flex-col px-3 py-4 max-[1080px]:w-14 max-[1080px]:px-2 sticky top-0 h-screen overflow-y-auto max-[640px]:hidden"
+                class="flex w-64 flex-col px-3 py-4 max-[1080px]:w-14 max-[1080px]:px-2 sticky top-0 h-screen overflow-y-auto max-[640px]:hidden"
             >
                 <div class="mb-px flex items-start gap-1 pb-6 max-[1080px]:hidden">
                     <Link
@@ -319,7 +319,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                         }}</span>
                         <span
                             v-if="item.count !== undefined"
-                            class="ml-auto text-small tabular-nums text-ink-2 max-[1080px]:hidden"
+                            class="ml-auto flex-none text-small tabular-nums text-ink-2 max-[1080px]:hidden"
                         >
                             {{ item.count }}
                         </span>
