@@ -9,4 +9,5 @@ return [
     'draft_discarded' => 'Entwurf verworfen',
     'reminder' => 'Zahlungserinnerung',
     'rule' => 'Regel',
+    'scheduled_at' => 'Terminiert auf :to',
 ];

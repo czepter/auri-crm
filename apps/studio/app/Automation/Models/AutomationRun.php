@@ -80,12 +80,15 @@ class AutomationRun extends Model
 
     /**
      * A reminder draft is the client's money chase: it stays with whoever may
-     * manage the payment plan, and ends when the rate is no longer owed.
+     * manage the payment plan, and ends when the rate is no longer owed. A
+     * draft written before AURIC-326 for a rate without an invoice waits
+     * until the invoice is issued.
      */
     public function paymentDraftOpenFor(User $user, ClientCase $project): bool
     {
         return ! $this->anchorable instanceof PaymentInstallment
             || (in_array($this->anchorable->status, PaymentInstallmentStatus::open(), true)
+                && $this->anchorable->isInvoiced()
                 && $user->can('managePaymentPlan', $project));
     }
 

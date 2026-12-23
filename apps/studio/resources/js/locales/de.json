@@ -1036,6 +1036,7 @@
     "review": "Prüfen",
     "plannedTitle": "Als Nächstes geplant",
     "waitsForEvent": "wartet auf Ereignis",
+    "waitsForInvoice": "wartet auf Rechnung",
     "wait": "Warten {what}",
     "anchorMissing": "{anchor} fehlt",
     "newTitle": "Noch nichts passiert",

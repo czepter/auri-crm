@@ -42,7 +42,7 @@ function templateCase(): ClientCase
     $case->attachContact(Contact::factory()->create(['name' => 'Lena Berg']), CaseContactRole::Primary);
     Shoot::factory()->for($case, 'case')->primary()->create(['date' => '2027-09-18']);
     $plan = PaymentPlan::factory()->for($case, 'case')->create(['total' => 100000]);
-    PaymentInstallment::factory()->create(['payment_plan_id' => $plan->id, 'due_on' => '2027-06-20']);
+    invoiced(PaymentInstallment::factory()->create(['payment_plan_id' => $plan->id, 'due_on' => '2027-06-20']));
 
     return $case;
 }

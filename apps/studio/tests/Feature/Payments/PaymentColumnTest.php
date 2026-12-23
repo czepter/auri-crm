@@ -28,11 +28,11 @@ function overdueInstallment(string $name, ?int $notifiedDaysAgo, int $amount = 1
     markBooked($project);
     $plan = PaymentPlan::factory()->for($project, 'case')->create(['total' => $amount]);
 
-    return PaymentInstallment::factory()->for($plan, 'plan')->create([
+    return invoiced(PaymentInstallment::factory()->for($plan, 'plan')->create([
         'amount' => $amount,
         'due_on' => now()->subDays(20)->toDateString(),
         'overdue_notified_at' => $notifiedDaysAgo === null ? null : now()->subDays($notifiedDaysAgo),
-    ]);
+    ]));
 }
 
 it('does not row an overdue installment the scan has not yet noticed', function () {

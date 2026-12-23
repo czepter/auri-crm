@@ -57,7 +57,7 @@ class DetectOverdueInstallments
         // today (see PaymentPlan), which makes the clause inert rather than
         // wrong — and closes the trap before invoicing sets it.
         $installments = PaymentInstallment::query()
-            ->late()
+            ->lateOrLacksInvoice()
             ->whereNull('overdue_notified_at')
             ->onLivePlan()
             ->get();
@@ -115,7 +115,9 @@ class DetectOverdueInstallments
     private function remindStudio(): void
     {
         $due = PaymentInstallment::query()
-            ->overdue()
+            ->lateOrLacksInvoice()
+            ->whereNotNull('overdue_notified_at')
+            ->onLivePlan()
             ->with('plan.case')
             ->get()
             ->filter(fn (PaymentInstallment $installment) => FibonacciReminderSchedule::isDue(

@@ -4,6 +4,7 @@ namespace App\Automation\Actions;
 
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Models\WorkflowRun;
+use App\Automation\Support\WorkflowAnchors;
 use App\Automation\Support\WorkflowsBehind;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -29,6 +30,7 @@ class TickWorkflowRuns
     public function __construct(
         private readonly WakeWorkflowRun $wake,
         private readonly AdvanceWorkflowRun $advance,
+        private readonly WorkflowAnchors $anchors,
     ) {}
 
     /** @return array{woken: int, max_delay_seconds: int, open: int, failed: int} */
@@ -78,11 +80,41 @@ class TickWorkflowRuns
             ->map(function (WorkflowRun $run) use ($now) {
                 $timer = $run->wake_at !== null && $run->wake_at->lessThanOrEqualTo($now);
 
+                if ($timer && $run->wait_anchor === 'installment_due' && $this->postponed($run, $now)) {
+                    return null;
+                }
+
                 return $this->wake->wake($run, $timer ? 'next' : 'on_timeout')
                     ? [$run, $timer ? $run->wake_at : $run->wait_deadline]
                     : null;
             })
             ->filter()
             ->values();
+    }
+
+    /**
+     * AURIC-326: a wait timed before its rate had to be invoiced, or whose
+     * invoice was cancelled since, asks the anchor again. Without an invoice
+     * the run parks until RescheduleWaitingRuns wakes it; an invoice issued
+     * after the due date moves the wake to the day it was issued.
+     */
+    private function postponed(WorkflowRun $run, CarbonInterface $now): bool
+    {
+        $node = collect($run->version->graph['nodes'])->firstWhere('id', $run->current_node_id);
+        $wake = $this->anchors->wake($node['params'], $run->case, $run);
+
+        if ($wake === null && $this->anchors->awaited('installment_due', $run->case)) {
+            $run->update(['wake_at' => null]);
+
+            return true;
+        }
+
+        if ($wake !== null && $wake->greaterThan($now)) {
+            $run->update(['wake_at' => $wake]);
+
+            return true;
+        }
+
+        return false;
     }
 }

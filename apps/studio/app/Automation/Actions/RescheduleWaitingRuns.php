@@ -36,7 +36,7 @@ class RescheduleWaitingRuns
                 $wake = $node === null ? null : $this->anchors->wake($node['params'], $case, $run);
 
                 // No date right now (no sent quote between two revisions) keeps the old time.
-                if ($wake === null || $wake->equalTo($run->wake_at)) {
+                if ($wake === null || ($run->wake_at !== null && $wake->equalTo($run->wake_at))) {
                     return;
                 }
 
@@ -49,9 +49,11 @@ class RescheduleWaitingRuns
                         ->update(['wake_at' => $wake]) === 1;
 
                     if ($moved) {
-                        $from = $run->wake_at->setTimezone($zone)->format('d.m.Y H:i');
+                        $from = $run->wake_at?->setTimezone($zone)->format('d.m.Y H:i');
                         $to = $wake->setTimezone($zone)->format('d.m.Y H:i');
-                        $run->log($node['id'], WorkflowStepResult::Rescheduled, WorkflowReason::Rescheduled, text: "Neu terminiert von {$from} auf {$to}");
+                        $run->log($node['id'], WorkflowStepResult::Rescheduled, WorkflowReason::Rescheduled, text: $from === null
+                            ? __('automation.scheduled_at', ['to' => $to])
+                            : "Neu terminiert von {$from} auf {$to}");
                     }
                 });
             });

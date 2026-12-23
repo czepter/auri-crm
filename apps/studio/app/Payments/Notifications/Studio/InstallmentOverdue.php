@@ -25,7 +25,9 @@ class InstallmentOverdue extends StudioEventNotification
 
     public function title(): string
     {
-        return 'Offene Raten';
+        return $this->installments->every(fn (PaymentInstallment $installment) => $installment->lacksInvoice())
+            ? __('payments.invoiceMissing')
+            : 'Offene Raten';
     }
 
     public function body(): string
@@ -36,24 +38,45 @@ class InstallmentOverdue extends StudioEventNotification
     /** @return list<string> */
     public function lines(): array
     {
-        return $this->installments
+        $lines = $this->installments
             ->map(fn (PaymentInstallment $installment) => sprintf(
                 '%s — %s, fällig am %s (%s)',
                 $installment->plan->case->name,
                 number_format($installment->remaining() / 100, 2, ',', '.').' €',
                 $installment->due_on->format('d.m.Y'),
-                $installment->overdue_reason?->label() ?? 'Frist überschritten',
+                $installment->lacksInvoice()
+                    ? __('payments.invoiceMissing')
+                    : ($installment->overdue_reason?->label() ?? 'Frist überschritten'),
             ))
             ->values()
             ->all();
+
+        return $this->lacksInvoice() ? [...$lines, __('payments.remindersAwaitInvoice')] : $lines;
     }
 
     /* Payments have no screen of their own; the project detail carries them. */
     public function url(): string
     {
+        if ($this->lacksInvoice()) {
+            return $this->case() === null
+                ? '/rechnungen/neu'
+                : "/rechnungen/neu?projekt={$this->case()->public_id}";
+        }
+
         return $this->case() === null
             ? '/auftraege'
             : "/auftraege/{$this->case()->public_id}";
+    }
+
+    public function actionLabel(): string
+    {
+        return $this->lacksInvoice() ? __('payments.issueInvoice') : parent::actionLabel();
+    }
+
+    /** AURIC-326: a rate in here is due and the studio has not billed it yet. */
+    private function lacksInvoice(): bool
+    {
+        return $this->installments->contains(fn (PaymentInstallment $installment) => $installment->lacksInvoice());
     }
 
     /** One project means its crew; several mean the studio picked the recipients already. */
