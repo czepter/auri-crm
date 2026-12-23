@@ -1364,7 +1364,7 @@
     "zoomFull": "100 %",
     "previewPdf": "PDF",
     "previewPortal": "Portal",
-    "previewFailed": "Vorschau nicht geladen."
+    "previewFailed": "Die Vorschau konnte nicht geladen werden."
   },
   "sendMail": {
     "title": "Per E-Mail senden",

@@ -92,8 +92,8 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
 
         <div class="px-6 pt-6 pb-8">
           <DocumentLayout :stand="stand" :subject-title="$t('quotes.payment')">
-            <section v-if="!row.imported" class="surface-card px-6 py-4 max-[640px]:p-4">
-              <StoredSheetPane :url="`/rechnungen/${row.id}/vorschau`" />
+            <section v-if="!row.imported || row.hasDocument" class="surface-card px-6 py-4 max-[640px]:p-4">
+              <StoredSheetPane :key="row.id" :url="`/rechnungen/${row.id}/${row.imported ? 'datei' : 'vorschau'}`" />
             </section>
 
             <section v-else class="surface-card p-8 max-[640px]:p-4">
@@ -175,7 +175,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
                 </template>
               </dl>
 
-              <div v-if="!row.imported && row.projectId" class="mt-4 flex items-baseline justify-between gap-4">
+              <div v-if="(!row.imported || row.hasDocument) && row.projectId" class="mt-4 flex items-baseline justify-between gap-4">
                 <span class="text-ink-2">{{ $t('invoiceDetail.project') }}</span>
                 <Link class="min-w-0 text-right font-semibold [overflow-wrap:anywhere]" :href="`/auftraege/${row.projectId}`">{{ row.projectName }}</Link>
               </div>
