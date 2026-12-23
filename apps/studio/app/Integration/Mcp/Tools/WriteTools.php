@@ -339,6 +339,8 @@ final class WriteTools
                 schema: fn (JsonSchema $schema) => [
                     'quote' => $schema->string()->description('The quote public id')->required(),
                     ...self::quoteFields($schema),
+                    'pricing_mode' => $schema->string()->enum(self::PRICING_MODES)->description('Omit to keep the current mode. classic clears the hourly rate and hours.'),
+                    'hourly_rate' => $schema->integer()->min(1)->nullable()->description('Cents per hour, for a choice quote. On a classic quote send pricing_mode choice with it.'),
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,

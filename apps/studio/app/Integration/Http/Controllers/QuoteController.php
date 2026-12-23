@@ -18,6 +18,7 @@ use App\Quotes\Enums\PricingMode;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
+use App\Quotes\Models\QuotePaymentStage;
 use App\Support\SilentWrite;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -75,7 +76,17 @@ class QuoteController extends Controller
             ]);
         }
 
-        $save($quote, $this->withMode([...$this->current($quote), ...$validated]));
+        // A rate on a classic quote renders a slider in PDF and portal the
+        // editor never shows, so the caller has to switch the mode on purpose.
+        if (($validated['hourly_rate'] ?? null) !== null
+            && ! isset($validated['pricing_mode'])
+            && $quote->pricing_mode === PricingMode::Classic) {
+            throw ValidationException::withMessages([
+                'hourly_rate' => "Quote {$quote->public_id} is classic. Send pricing_mode choice with hourly_rate to let the client pick the hours.",
+            ]);
+        }
+
+        $save($quote, [...$this->current($quote), ...$validated]);
 
         return $this->answer($quote);
     }
@@ -154,17 +165,20 @@ class QuoteController extends Controller
             'valid_until' => $quote->valid_until?->toDateString(),
             'discount_type' => $quote->discount_type?->value,
             'items' => $quote->items->map(fn (QuoteItem $item) => [
-                ...$item->only(['title', 'description', 'quantity', 'unit_price', 'discount_value', 'selectable', 'selected', 'outcome']),
+                ...$item->only(['title', 'description', 'quantity', 'unit_price', 'discount_value', 'vat_rate', 'selectable', 'selected', 'outcome']),
                 'discount_type' => $item->discount_type?->value,
                 'id' => $item->public_id,
             ])->all(),
-            'stages' => $quote->paymentStages->map->only(['percent', 'label', 'minimum'])->all(),
+            'stages' => $quote->paymentStages->map(fn (QuotePaymentStage $stage) => [
+                ...$stage->only(['percent', 'label', 'minimum', 'note']),
+                'due_on' => $stage->due_on?->toDateString(),
+            ])->all(),
         ];
     }
 
     /**
-     * A caller that sends a rate without a mode means the slider, as a
-     * package with a rate does (SeedQuoteFromPackage). A rate left on a
+     * On create, a caller that sends a rate without a mode means the slider,
+     * as a package with a rate does (SeedQuoteFromPackage). A rate left on a
      * classic quote renders a slider in PDF and portal the editor never shows.
      *
      * @param  array<string, mixed>  $data
