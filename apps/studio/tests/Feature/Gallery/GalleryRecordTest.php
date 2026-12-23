@@ -212,6 +212,14 @@ it('shows the two secrets in clear and sets them where they are read', function 
     expect($gallery->fresh()->download_pin)->toBe('testcode');
 });
 
+it('links an external gallery to its external address and any other to its own', function () {
+    $internal = managedGallery();
+    $external = Gallery::factory()->create(['is_external' => true, 'external_url' => 'https://legacy.example/g/1']);
+
+    expect(props("/galerien/{$external->public_id}")['gallery']['url'])->toBe('https://legacy.example/g/1')
+        ->and(props("/galerien/{$internal->public_id}")['gallery']['url'])->toBe($internal->publicUrl());
+});
+
 it('keeps the look on the gallery, and leaves it null until somebody chooses', function () {
     $gallery = managedGallery();
 

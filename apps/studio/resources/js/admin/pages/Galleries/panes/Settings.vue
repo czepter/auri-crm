@@ -263,7 +263,7 @@ function day(iso: string | null) {
     </div>
 
     <div class="mt-8 flex flex-col">
-      <GalleryFold :label="$t('galleryRecord.slugLabel')" :value="general.slug" :error="!!general.errors.slug">
+      <GalleryFold v-if="!gallery.isExternal" :label="$t('galleryRecord.slugLabel')" :value="general.slug" :error="!!general.errors.slug">
         <!-- Ein Feld, nicht zwei Dinge nebeneinander: der feste Teil der
              Adresse ist nichts zum Tippen, und kopiert wird die ganze. -->
         <InputGroup class="max-w-[640px]">

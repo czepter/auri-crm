@@ -75,11 +75,13 @@ describe('Settings', () => {
     expect(html).not.toContain('cb-perm-guest-hide')
   })
 
-  it('an external gallery keeps neither category nor home-page settings', async () => {
+  it('an external gallery keeps neither address, category nor home-page settings', async () => {
     const html = await render({ ...base, settingsSection: 'zugang', gallery: { ...gallery, isExternal: true } })
 
-    expect(html.match(/<details/g)).toHaveLength(2)
+    expect(html.match(/<details/g)).toHaveLength(1)
     expect(html).toContain('id="gallery-url"')
+    expect(html).not.toContain(de.galleryRecord.slugHint)
+    expect(await render({ ...base, settingsSection: 'zugang' })).toContain(de.galleryRecord.slugHint)
   })
 
   it('Download carries the rule, the sizes and the PIN', async () => {
