@@ -49,6 +49,22 @@ it('refuses "Vorschaulink erzeugen" for a role without publish', function () {
     $this->post("/galerien/{$this->gallery->public_id}/vorschau-link")->assertForbidden();
 });
 
+it('refuses both preview routes for an external gallery, leaving the pass untouched', function () {
+    $gallery = Gallery::factory()->create(['is_external' => true, 'external_url' => 'https://legacy.example/g/1']);
+    $version = $gallery->fresh()->preview_pass_version;
+
+    $this->postJson("/galerien/{$gallery->public_id}/vorschau")->assertUnprocessable()->assertJsonValidationErrors('gallery');
+    $this->postJson("/galerien/{$gallery->public_id}/vorschau-link")->assertUnprocessable()->assertJsonValidationErrors('gallery');
+    $this->post("/galerien/{$gallery->public_id}/vorschau")->assertSessionHasErrors('gallery');
+
+    expect($gallery->fresh()->preview_pass_version)->toBe($version);
+
+    $this->actingAs(User::factory()->withMfa()->create(['role' => StaffRole::Contributor]), 'staff');
+
+    $this->postJson("/galerien/{$gallery->public_id}/vorschau")->assertForbidden();
+    $this->postJson("/galerien/{$gallery->public_id}/vorschau-link")->assertForbidden();
+});
+
 // R31: one shared counter is the whole of what revoking a link means — a
 // fresh link kills every pass minted before it, the short button pass
 // included if one happened to still be open.

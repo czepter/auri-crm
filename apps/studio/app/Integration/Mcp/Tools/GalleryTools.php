@@ -155,7 +155,7 @@ final class GalleryTools
             new ToolDefinition(
                 name: 'create_gallery_preview_link',
                 title: 'Create a gallery preview link',
-                description: 'Mint a time-limited link that opens the draft without a password, for handing the work in progress to a couple or a second shooter. Rotates the pass, so any earlier preview link stops working the moment this one is issued.',
+                description: 'Mint a time-limited link that opens the draft without a password, for handing the work in progress to a couple or a second shooter. Rotates the pass, so any earlier preview link stops working the moment this one is issued. Refused for an external gallery.',
                 method: 'POST',
                 path: '/gallery-records/{gallery}/preview-link',
                 schema: fn (JsonSchema $schema) => [
