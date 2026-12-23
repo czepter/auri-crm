@@ -12,6 +12,11 @@ export function clientChooses(quote: { pricingMode: string; hourlyRate: number |
   return quote.hourlyRate !== null || (quote.pricingMode === 'choice' && quote.items.some((i) => i.selectable))
 }
 
+/** Mirrors App\Quotes\Models\QuoteItem::isCharged(). */
+export function isCharged(item: { selectable: boolean; selected: boolean }): boolean {
+  return !item.selectable || item.selected
+}
+
 /**
  * A plain percent here (10 means 10 %), not the basis points quotes carry
  * server-side — this module is pure and stays independent of that encoding.

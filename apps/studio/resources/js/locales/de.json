@@ -1331,6 +1331,7 @@
     "stagePercentOff": "{percent} % — muss 100 ergeben",
     "addStage": "Stufe",
     "preselected": "Vorausgewählt",
+    "notChosen": "Nicht gewählt",
     "stageLabel": "Wann",
     "stageNote": "Hinweis auf der Rechnung",
     "stageUnit": "Einheit",

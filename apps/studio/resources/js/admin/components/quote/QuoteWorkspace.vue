@@ -2,6 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import QuoteEditor from '@/admin/components/quote/QuoteEditor.vue'
+import QuoteItemList from '@/admin/components/quote/QuoteItemList.vue'
 import StoredSheetPane from '@/admin/components/document/StoredSheetPane.vue'
 import Card from '@/ui/page/Card.vue'
 import { PreviewOverlay } from '@/ui/preview-overlay'
@@ -286,22 +287,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
 
         <p v-if="quote.intro" class="mb-4 text-small  whitespace-pre-line">{{ quote.intro }}</p>
 
-        <div
-          v-for="item in quote.items"
-          :key="item.id"
-          class="flex gap-2 py-2 text-small"
-          :class="item.isIncluded ? 'text-ink-2' : 'text-foreground'"
-        >
-          <span class="flex-1">
-            {{ item.title }}
-            <span v-if="item.description" class="mt-px block text-small text-ink-2">
-              {{ item.description }}
-            </span>
-          </span>
-          <span class="w-[110px] flex-none text-right font-semibold tabular-nums">
-            {{ item.isIncluded ? $t('quotes.includedPrice') : formatEuros(item.netTotal) }}
-          </span>
-        </div>
+        <QuoteItemList :quote="quote" />
 
         <div
           v-for="(row, index) in summaryRows(quote)"

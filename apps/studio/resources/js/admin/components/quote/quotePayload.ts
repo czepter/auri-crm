@@ -1,5 +1,5 @@
 import { centsToEuros, eurosToCents, formatDiscount, parseDiscount } from '@/lib/money'
-import { clientChooses, applyDiscount, lineAmount, spread, subtotal, vatLines } from '@/lib/quoteTotals'
+import { clientChooses, applyDiscount, isCharged, lineAmount, spread, subtotal, vatLines } from '@/lib/quoteTotals'
 
 export type PricingMode = 'classic' | 'choice'
 
@@ -299,7 +299,6 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
  * Sätzen kann eine Zeile hier um einen Cent vom PDF abweichen.
  */
 function hideDiscount(items: App.Quotes.Data.QuoteItemData[], net: number) {
-  const isCharged = (item: App.Quotes.Data.QuoteItemData) => !item.selectable || item.selected
   const charged = items.filter((item) => item.netTotal > 0 && isCharged(item))
   const deductions = items.filter((item) => item.netTotal < 0 && isCharged(item)).reduce((sum, item) => sum + item.netTotal, 0)
   const amounts = spread(charged.map((item) => item.netTotal), net - deductions)
