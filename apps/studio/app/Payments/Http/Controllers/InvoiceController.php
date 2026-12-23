@@ -268,8 +268,8 @@ class InvoiceController extends Controller
     }
 
     /**
-     * The lines of each visible project's accepted quote that no standing
-     * invoice carries yet, keyed by project. ponytail: every visible project,
+     * The booked lines of each visible project's accepted quote that no
+     * standing invoice carries yet, keyed by project. ponytail: every visible project,
      * not just the ones with an open rate — add a lookup when that list grows
      * past what a form should be sent.
      *
@@ -295,7 +295,8 @@ class InvoiceController extends Controller
         return $quotes
             ->mapWithKeys(fn (Quote $quote) => [
                 $quote->case->public_id => $quote->items
-                    ->reject(fn (QuoteItem $item) => in_array($item->id, $billed, true))
+                    ->reject(fn (QuoteItem $item) => in_array($item->id, $billed, true)
+                        || ($quote->isConfigurable() && ! $item->isCharged()))
                     ->map(fn (QuoteItem $item) => [
                         'id' => $item->public_id,
                         'title' => $item->title,

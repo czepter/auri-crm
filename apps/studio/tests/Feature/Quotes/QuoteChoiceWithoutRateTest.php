@@ -3,6 +3,7 @@
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Actions\MarkQuoteSent;
@@ -114,4 +115,17 @@ it('gives every quote rule a German field name', function () {
     $fields = array_keys(UpdateQuote::rules());
 
     expect(array_diff($fields, array_keys(__('validation.attributes', locale: 'de'))))->toBe([]);
+});
+
+it('offers only the booked blocks when an invoice is written', function () {
+    $quote = choiceQuoteWithoutRate();
+    $analog = $quote->items->firstWhere('title', 'Analog');
+    app(AcceptQuote::class)($quote, $quote->case->primaryContact(), '127.0.0.1', selectedItemIds: [$analog->public_id]);
+
+    $lines = $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->get('/rechnungen/neu')
+        ->assertOk()
+        ->viewData('page')['props']['quoteLines'][$quote->case->public_id];
+
+    expect(collect($lines)->pluck('title')->all())->toBe(['Reportage', 'Analog']);
 });
