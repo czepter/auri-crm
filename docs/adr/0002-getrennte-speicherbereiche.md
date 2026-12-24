@@ -1,6 +1,6 @@
 # ADR-0002: Dokumente und Galerie-Medien in getrennten Speicherbereichen
 
-Status: vorgeschlagen, 2026-12-24 (AURIC-324)
+Status: angenommen, 2026-12-24 (AURIC-324)
 
 ## Kontext
 
@@ -123,11 +123,72 @@ Für und Wider:
 - Wider: Der Rückfall verdeckt eine unvollständige Übernahme. Deshalb prüft
   der Umzugsbefehl gegen die Datenbank (unten) und nicht nur gegen den
   Bucket-Inhalt.
-- Risiko: `StoredPdf::contents()` vermerkt (AURIC-77), dass RustFS für
-  fehlende Objekte 403 statt 404 liefern kann und Flysystems
-  Existenzprüfung dann wirft. Der Adapter muss beim Fehlgriff im neuen
-  Bucket auf alt zurückfallen, ohne zu werfen. Das belegt ein Test gegen
-  echtes RustFS in der CI, nicht nur gegen `Storage::fake()`.
+
+#### Wann ein Objekt als fehlend gilt
+
+Rückfall nur, wenn der neue Bucket sagt, dass das Objekt fehlt. Jeder andere
+Fehler wirft. Sonst meldet `exists()` bei einem Ausfall des Dokumentdienstes
+`false`, und die Wachen aus Befund 1 erzeugen Rechnungen, Snapshots und
+Vertrags-PDFs neu.
+
+Heute: Laravels `exists()` ruft Flysystems `has()`, also `fileExists()` und
+danach `directoryExists()`. `fileExists()` des S3-Adapters ist
+`doesObjectExistV2()`: 404 heißt `false`, jeder andere Fehler wirft. Laravels
+`get()`, `readStream()` und `delete()` fangen dagegen bei `'throw' => false`
+jeden `UnableToReadFile`/`UnableToDeleteFile` ab, egal ob die Ursache ein
+fehlendes Objekt oder ein Netzwerkfehler ist. Die Wachen aus Befund 1 hängen
+alle an `exists()`, das ist die Stelle, auf die es ankommt.
+
+| Antwort des neuen Buckets | Adapter |
+|---|---|
+| 2xx | Objekt da, kein Rückfall |
+| 404 (`NoSuchKey`, `NotFound`) | fehlt, Rückfall auf alt |
+| 403 auf `HeadObject` | Gegenprobe `HeadBucket` mit denselben Zugangsdaten: gelingt sie, fehlt das Objekt (AURIC-77), Rückfall; schlägt sie fehl, wirft der Adapter |
+| 403 mit Fehlercode `InvalidAccessKeyId`, `SignatureDoesNotMatch`, `AccessDenied` auf `HeadBucket` | wirft |
+| 5xx, Timeout, Verbindungsfehler | wirft, nie Rückfall |
+
+Den Fehlercode allein kann der Adapter nicht nutzen: Eine Antwort auf
+`HEAD` hat keinen Rumpf, das SDK sieht bei 403 nur `Forbidden`, ob das Objekt
+fehlt oder die Zugangsdaten falsch sind. Die Gegenprobe `HeadBucket`
+unterscheidet beides, weil falsche Zugangsdaten auch dort 403 liefern, ein
+fehlendes Objekt nicht. Sie kostet einen Request nur im seltenen 403-Fall.
+Dieselbe Regel gilt für den alten Bucket: Dort fehlend heißt `false` bzw.
+`UnableToReadFile`, jeder andere Fehler wirft.
+
+Tests in PR 2: 404 fällt zurück; 403 mit gelingender Gegenprobe fällt
+zurück; 403 mit 403 auf `HeadBucket` (falsche Zugangsdaten) wirft; 500 und
+Verbindungsfehler werfen, und `RenderInvoiceJob` rendert dabei nicht neu.
+Gegen `Aws\MockHandler`, wie `mockS3Client()` in `tests/Pest.php`, plus ein
+Lauf gegen echtes RustFS in der CI für 404 und Rückfall.
+
+#### Löschen in beiden Buckets
+
+Der Adapter löscht in beiden Buckets und wirft, sobald eine Seite fehlschlägt,
+nachdem er die andere versucht hat. S3-`DeleteObject` auf ein fehlendes
+Objekt gelingt, also ist jede Wiederholung harmlos.
+
+Damit der Fehler ankommt, wirft der Adapter keinen `UnableToDeleteFile`,
+den Laravel bei `'throw' => false` verschluckt, sondern eine eigene Ausnahme.
+`'throw' => true` für die ganze Disk ginge nicht: Dann wirft auch `get()` bei
+einem fehlenden Objekt, und `StoredPdf::read()` würde nicht mehr `null`
+liefern und neu rendern.
+
+Wiederholbar ist eine Löschung nur, solange noch jemand die Pfade kennt:
+
+- `DeleteTenant` löscht Dateien vor den Zeilen; ein Abbruch lässt die Zeilen
+  stehen, der nächste Lauf von `studio:delete-due` setzt fort.
+- `FormInstanceFile::purge()` löscht Datei vor Zeile, ebenso.
+- `EraseContactDsgvo`, `DeleteImportedInvoice`, `DeleteImportedCreditNote`,
+  `DeleteImportedQuote`, `DeleteLegacyDocument` und `AttachOriginalFile`
+  löschen per `DB::afterCommit()`, wenn die Zeilen schon weg sind. Hier
+  ersetzt PR 2 den direkten Aufruf durch einen Job `PurgeDocumentObjects`
+  mit den Pfaden, nach dem Muster von `PurgeGalleryObjects`, mit
+  Wiederholungen durch Horizon. Ein endgültig gescheiterter Job landet bei
+  den fehlgeschlagenen Jobs und lässt sich mit `queue:retry` neu starten.
+
+Heute verschluckt `'throw' => false` einen gescheiterten Löschaufruf in all
+diesen Stellen still. Die neue Regel gilt für die Disk `documents`; die
+Medienseite bleibt, wie sie ist.
 
 Der Rückfall bleibt, bis die alten Dokumentkopien in einem eigenen,
 ausdrücklich freigegebenen Schritt aus dem Medienbucket entfernt sind. Ohne
@@ -207,6 +268,29 @@ sie nicht finden, und sie würde Rechnungs-PDFs und Snapshots neu erzeugen
    `rustfs-documents` darf mit Volume weiterlaufen; die alte Version liest
    die `DOCUMENTS_*`-Variablen nicht.
 
+#### Erneut umschalten nach einem Rückweg
+
+Solange die alte Version läuft, treffen DSGVO-Löschungen, Studio-Löschungen
+und Logo-Änderungen nur den Medienbucket. Der Dokumentbucket hält danach
+gelöschte und veraltete Dateien. Beim nächsten Umschalten sähe die App sie
+zuerst, eine gelöschte Rechnung wäre wieder abrufbar, und der Umzugsbefehl
+überschriebe veraltete Ziele nicht.
+
+Deshalb startet der Dokumentbucket vor dem erneuten Umschalten leer:
+
+1. Voraussetzung: `--reverse` hat vor dem Rückweg mit 0 geendet. Dann liegt
+   jedes Dokument des Dokumentbuckets auch im Medienbucket.
+2. Leeren des Dokumentbuckets als eigener Schritt mit ausdrücklicher
+   Freigabe, auf der alten Version, mit dem `aws`-CLI-Image aus
+   `rustfs-documents-init` (`aws s3 rm s3://documents --recursive`). Kein
+   Artisan-Befehl: Die alte Version kennt den Dokumentbucket nicht, und
+   die neue soll keinen Befehl tragen, der Dokumente löscht.
+3. Danach erneut deployen und `storage:move-documents` wie beim ersten Mal.
+
+Ein vergessenes Leeren erkennt der Befehl nicht sicher: Schlüssel, die nur
+im Dokumentbucket liegen, sind nach einem Deploy der Normalfall. Schritt 2
+ist deshalb fester Teil des Rückwegs und nicht des Befehls.
+
 ### Installationen ohne die neuen Variablen
 
 Fehlt `DOCUMENTS_BUCKET`, ist `documents` eine zweite Disk auf dem
@@ -216,6 +300,12 @@ heute, nichts zieht um, der Umzugsbefehl verweigert sich. Betrifft lokale
 die Compose-Dateien den neuen Dienst tragen. In Coolify kommen die Variablen
 mit der Compose-Datei, und Coolify erzeugt die neuen Magic Envs beim ersten
 Deploy; dort tritt der Fall nicht ein.
+
+Ist `DOCUMENTS_BUCKET` gesetzt, aber `DOCUMENTS_ENDPOINT`,
+`DOCUMENTS_ACCESS_KEY_ID` oder `DOCUMENTS_SECRET_ACCESS_KEY` leer, bricht die
+App beim Booten mit einer Meldung ab, die die fehlende Variable nennt. Kein
+stiller Rückfall auf den Medienbucket. Ob die Zugangsdaten stimmen, prüft
+der Boot nicht; das fällt beim ersten Zugriff als Fehler auf (Tabelle oben).
 
 ### Domain für Dokumente
 
@@ -256,8 +346,10 @@ PR 3.
    Bereich landen. In Produktion keine Änderung, beide Disks zeigen auf
    denselben Bucket. Größter, aber mechanischer PR; bei Bedarf zu teilen in
    Medien- und Dokumentseite.
-2. **Rückfall-Adapter und Umzugsbefehl.** Adapter, `Storage::extend()`,
-   `storage:move-documents` mit `--dry-run` und `--reverse`, Tests für beide,
+2. **Rückfall-Adapter und Umzugsbefehl.** Adapter mit der Fehlerregel und
+   dem Löschen in beiden Buckets, `PurgeDocumentObjects`, Abbruch bei
+   unvollständigen `DOCUMENTS_*`, `Storage::extend()`,
+   `storage:move-documents` mit `--dry-run` und `--reverse`, Tests für alles,
    davon einer gegen echtes RustFS. Inaktiv, solange `DOCUMENTS_BUCKET` fehlt.
 3. **Compose, CI, Doku.** Dienst, Volume und Init in allen drei
    Compose-Dateien, `DOCUMENTS_*` an jedem App-Dienst, zweiter RustFS in der
