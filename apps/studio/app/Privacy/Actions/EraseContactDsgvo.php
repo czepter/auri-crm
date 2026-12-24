@@ -19,12 +19,15 @@ use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Engagement\Models\ThreadParticipant;
+use App\Gallery\Actions\DeleteGallery;
+use App\Gallery\Jobs\PurgeGalleryObjects;
+use App\Gallery\Jobs\ScrubGalleryExports;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryPrereleaseSignup;
 use App\Gallery\Models\GalleryView;
-use App\Media\Models\Asset;
+use App\Models\AuditLog;
 use App\Models\User;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
@@ -36,7 +39,6 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteAcceptance;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * X-04's write half: erases one Contact and everything reachable from them.
@@ -59,12 +61,16 @@ use Illuminate\Support\Facades\Storage;
  */
 class EraseContactDsgvo
 {
+    /** @var list<string> Favorite and comment files of deleted galleries that go whole. */
+    private array $purgedExports = [];
+
     public function __invoke(Contact $contact, ?User $actor = null, ?RetentionPolicyData $policy = null): void
     {
         $policy ??= RetentionPolicyData::everything();
 
         DB::transaction(function () use ($contact, $actor, $policy) {
             $contact = Contact::query()->whereKey($contact->id)->lockForUpdate()->firstOrFail();
+            $this->purgedExports = [];
 
             foreach ($contact->cases()->get() as $project) {
                 $sharedWithSomeoneElse = $project->contacts()->whereKeyNot($contact->id)->exists();
@@ -94,6 +100,7 @@ class EraseContactDsgvo
 
             $this->purgeLegacyDocuments($contact);
             $this->scrubImportedFileNames($contact);
+            $this->scrubGalleryExports($contact);
 
             AssetComment::where('contact_id', $contact->id)->delete();
             AssetFavorite::where('contact_id', $contact->id)->delete();
@@ -272,23 +279,44 @@ class EraseContactDsgvo
 
     private function purgeStorageObjects(ClientCase $project): void
     {
-        $media = Storage::disk('media');
-
         foreach ($project->galleries as $gallery) {
-            foreach (Asset::where('gallery_id', $gallery->id)->with('derivatives')->get() as $asset) {
-                $media->delete($asset->key);
-                $media->delete($asset->derivatives->pluck('key')->all());
-            }
-
-            foreach ($gallery->multipartUploads as $upload) {
-                $media->delete($upload->key);
-            }
-
-            foreach ($gallery->versions as $version) {
-                foreach ($version->zipBuilds as $zipBuild) {
-                    $media->delete($zipBuild->parts->pluck('key')->all());
-                }
-            }
+            PurgeGalleryObjects::for($gallery)->dispatchTwice();
         }
+
+        $paths = $this->deletedGalleryExports($project->id);
+        $this->purgedExports = [...$this->purgedExports, ...$paths];
+
+        PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
+    }
+
+    /**
+     * Every file of a deleted gallery in this studio, wherever it hung:
+     * shared projects, other projects and galleries without one.
+     */
+    private function scrubGalleryExports(Contact $contact): void
+    {
+        $paths = array_values(array_diff($this->deletedGalleryExports(), $this->purgedExports));
+        $nameShared = Contact::query()->where('name', $contact->name)->whereKeyNot($contact->id)->exists();
+
+        ScrubGalleryExports::dispatchIf($paths !== [], $paths, $contact->public_id, $nameShared ? null : hash('sha256', $contact->name))->afterCommit();
+    }
+
+    /**
+     * The audit row is the only trace of a deleted gallery, its export path
+     * carries no studio and no project.
+     *
+     * @return list<string>
+     */
+    private function deletedGalleryExports(?int $projectId = null): array
+    {
+        return AuditLog::query()
+            ->where('event', 'gallery.deleted')
+            ->when($projectId, fn ($query) => $query->where('case_id', $projectId))
+            ->pluck('subject')
+            ->filter()
+            ->unique()
+            ->map(fn (string $gallery) => DeleteGallery::exportPath($gallery))
+            ->values()
+            ->all();
     }
 }

@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Gallery\Jobs;
+
+use App\Documents\Support\DocumentStorageFailed;
+use App\Documents\Support\FallbackAdapter;
+use App\Gallery\Actions\DeleteGallery;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Nimmt die Favoriten und Kommentare eines gelöschten Kontakts aus den
+ * Dateien gelöschter Galerien. Ein Eintrag mit `contact` gehört, wem die ID
+ * gehört. Ein älterer trägt nur den Namen; er geht nur, wenn beim Löschen
+ * kein anderer Kontakt so hieß ($nameHash sonst null). Der Name selbst steht
+ * nie in der Queue, nur sein Hash.
+ */
+class ScrubGalleryExports implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable;
+
+    public int $tries = 5;
+
+    /** @var list<int> */
+    public array $backoff = [10, 60, 300, 900];
+
+    /** @param  list<string>  $paths */
+    public function __construct(public readonly array $paths, public readonly string $contact, public readonly ?string $nameHash)
+    {
+        $this->onQueue('default');
+    }
+
+    public function handle(): void
+    {
+        $disk = Storage::disk('documents');
+
+        foreach ($this->paths as $path) {
+            $json = $disk->get($path);
+
+            if ($json === null) {
+                if ($disk->exists($path)) {
+                    throw new DocumentStorageFailed("Cannot read {$path}");
+                }
+
+                continue;
+            }
+
+            $export = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+            $kept = $export;
+
+            foreach (['favorites', 'comments'] as $list) {
+                $kept[$list] = array_values(array_filter($export[$list] ?? [], fn (array $entry) => ! $this->theirs($entry)));
+            }
+
+            if ($kept == $export) {
+                continue;
+            }
+
+            // One PUT: the object is replaced whole or not at all.
+            if (! $disk->put($path, json_encode($kept, DeleteGallery::EXPORT_JSON))) {
+                throw new DocumentStorageFailed("Cannot write {$path}");
+            }
+
+            $adapter = $disk->getAdapter();
+
+            if ($adapter instanceof FallbackAdapter) {
+                $adapter->deleteFallback($path);
+            }
+        }
+    }
+
+    private function theirs(array $entry): bool
+    {
+        if (array_key_exists('contact', $entry)) {
+            return $entry['contact'] === $this->contact;
+        }
+
+        return $this->nameHash !== null && is_string($entry['by'] ?? null) && hash_equals($this->nameHash, hash('sha256', $entry['by']));
+    }
+}

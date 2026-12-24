@@ -6,12 +6,14 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Enums\StaffRole;
+use App\Gallery\Models\Gallery;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Payments\Models\Invoice;
 use App\Privacy\Data\RetentionPolicyData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
@@ -163,3 +165,24 @@ it('offers every candidate to the page, with its age and whether an invoice keep
         ->where('funnel.total', 2)
         ->where('policy.order', false));
 });
+
+it('removes the variants and favorite files with the galleries, and only takes the person out of them otherwise', function (bool $galleries) {
+    Storage::fake('media');
+    Storage::fake('documents');
+    retentionMonths(12, new RetentionPolicyData(name: true, text: true, messages: true, offers: true, galleries: $galleries, order: false));
+    $contact = inquiry();
+    $project = $contact->cases()->sole();
+    $gallery = Gallery::factory()->for($project, 'case')->create();
+    $variants = cachedVariants("galleries/{$gallery->tenant_id}/{$gallery->public_id}/originals/a/x.jpg");
+    $export = deletedGalleryExport('frueher', $project->id, [['file' => 'x.jpg', 'by' => $contact->name, 'contact' => $contact->public_id]]);
+
+    $this->artisan('retention:erase')->assertSuccessful();
+
+    if ($galleries) {
+        Storage::disk('media')->assertMissing($variants);
+        Storage::disk('documents')->assertMissing($export);
+    } else {
+        Storage::disk('media')->assertExists($variants);
+        expect(json_decode(Storage::disk('documents')->get($export), true)['favorites'])->toBe([]);
+    }
+})->with(['galleries go' => true, 'galleries stay' => false]);

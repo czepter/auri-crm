@@ -8,6 +8,7 @@ use App\Engagement\Models\Thread;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
 use App\Media\Models\Asset;
+use App\Media\Models\MultipartUpload;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Models\User;
@@ -124,6 +125,32 @@ it('removes the files of the studio and only those', function () {
 
     expect(Storage::disk('documents')->allFiles())->toEqualCanonicalizing(['invoices/other/b.pdf', 'legacy-documents/other/a.pdf'])
         ->and(Storage::disk('media')->allFiles())->toBe(['galleries/other/1.jpg']);
+});
+
+it('removes the files without the studio in their path, and none of another studio', function () {
+    $tenant = config('tenancy.tenant_id');
+    $other = '00000000-0000-4000-8000-000000000002';
+
+    $files = function () {
+        $upload = MultipartUpload::factory()->create();
+        Storage::disk('media')->put($upload->key, 'x');
+        $gallery = $upload->gallery;
+        $export = deletedGalleryExport("geloescht-{$gallery->public_id}", null, [['file' => 'x.jpg', 'by' => 'Lena Meier']]);
+
+        return ['media' => [$upload->key, ...cachedVariants("galleries/{$gallery->tenant_id}/{$gallery->public_id}/originals/a/x.jpg")], 'documents' => [$export]];
+    };
+
+    $own = $files();
+    config(['tenancy.tenant_id' => $other]);
+    $foreign = $files();
+    config(['tenancy.tenant_id' => $tenant]);
+
+    app(DeleteTenant::class)($tenant, 'test');
+
+    Storage::disk('media')->assertMissing($own['media']);
+    Storage::disk('documents')->assertMissing($own['documents']);
+    expect(Storage::disk('media')->allFiles())->toEqualCanonicalizing($foreign['media'])
+        ->and(Storage::disk('documents')->allFiles())->toEqualCanonicalizing($foreign['documents']);
 });
 
 it('keeps the studio until the day, then deletes it and reminds the day before', function () {

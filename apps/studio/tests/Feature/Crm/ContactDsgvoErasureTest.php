@@ -382,3 +382,56 @@ it('deletes the original of an import that lands in the project after the first 
     Storage::disk('documents')->assertMissing($landed->file_path);
     expect(Quote::query()->exists())->toBeFalse();
 });
+
+it('removes the variants and the favorite files of deleted galleries with a sole-contact project', function () {
+    $contact = Contact::factory()->create(['name' => 'Lena Meier']);
+    $project = dsgvoErasableProject($contact);
+    $gallery = Gallery::query()->sole();
+    $variants = cachedVariants("galleries/{$gallery->tenant_id}/{$gallery->public_id}/originals/a/x.jpg");
+    $export = deletedGalleryExport('frueher', $project->id, [['file' => 'x.jpg', 'by' => 'Lena Meier', 'contact' => $contact->public_id]]);
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen");
+
+    foreach ($variants as $variant) {
+        Storage::disk('media')->assertMissing($variant);
+    }
+    Storage::disk('documents')->assertMissing($export);
+});
+
+it('takes only this contact out of the favorite files of a shared project and of galleries without one', function () {
+    $lena = Contact::factory()->create(['name' => 'Lena Meier']);
+    $tom = Contact::factory()->create(['name' => 'Tom Kowalski']);
+    $project = ClientCase::factory()->create();
+    $project->attachContact($lena, CaseContactRole::Primary);
+    $project->attachContact($tom, CaseContactRole::Partner);
+    $gallery = Gallery::factory()->for($project, 'case')->create();
+    $asset = Asset::factory()->for($gallery)->create(['key' => "galleries/{$gallery->tenant_id}/{$gallery->public_id}/originals/a/x.jpg"]);
+    Storage::disk('media')->put($asset->key, 'bytes');
+    $variants = cachedVariants($asset->key);
+
+    $toms = ['file' => 'x.jpg', 'by' => 'Tom Kowalski', 'contact' => $tom->public_id];
+    $shared = deletedGalleryExport('geteilt', $project->id,
+        [['file' => 'x.jpg', 'by' => 'Lena Meier', 'contact' => $lena->public_id], $toms, ['file' => 'y.jpg', 'by' => 'Lena Meier']],
+        [['file' => 'x.jpg', 'by' => 'Lena Meier', 'contact' => $lena->public_id, 'body' => 'Bitte in Farbe']],
+    );
+    $loose = deletedGalleryExport('ohne-projekt', null, [['file' => 'z.jpg', 'by' => 'Lena Meier']]);
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$lena->public_id}/dsgvo/loeschen");
+
+    $read = fn (string $path) => json_decode(Storage::disk('documents')->get($path), true);
+    expect($read($shared)['favorites'])->toBe([$toms])
+        ->and($read($shared)['comments'])->toBe([])
+        ->and($read($loose)['favorites'])->toBe([])
+        ->and(Gallery::query()->whereKey($gallery->id)->exists())->toBeTrue();
+    Storage::disk('media')->assertExists([$asset->key, ...$variants]);
+});
+
+it('keeps an old favorite whose name another contact shares', function () {
+    $lena = Contact::factory()->create(['name' => 'Lena Meier']);
+    Contact::factory()->create(['name' => 'Lena Meier']);
+    $path = deletedGalleryExport('alt', null, [['file' => 'z.jpg', 'by' => 'Lena Meier']]);
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$lena->public_id}/dsgvo/loeschen");
+
+    expect(json_decode(Storage::disk('documents')->get($path), true)['favorites'])->toBe([['file' => 'z.jpg', 'by' => 'Lena Meier']]);
+});
