@@ -11,8 +11,8 @@
 # ---------------------------------------------------------------- base
 # Pinned: a minor release can bump the bundled Mercure hub, which is how 1.13
 # broke mercure.caddy. Keep it on the Mercure of the local hub in
-# docker-compose.yml (v1.1.6).
-FROM dunglas/frankenphp:1.14.0-php8.5.13 AS base
+# docker-compose.yml (v1.1.9).
+FROM dunglas/frankenphp:1.14.2-php8.5.14 AS base
 
 # install-php-extensions ships inside the FrankenPHP image and resolves each
 # extension's system libraries itself, so the list here is the one CI tests
