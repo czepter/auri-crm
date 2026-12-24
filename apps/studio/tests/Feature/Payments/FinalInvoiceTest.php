@@ -175,7 +175,7 @@ it('keeps an Anzahlungsrechnung free of both blocks', function () {
         ->and($html)->not->toContain('Hochzeitsreportage');
 });
 
-it('renders a slider quote as the hours line', function () {
+it('renders a slider quote as the hours line beside its positions', function () {
     $plan = planBehindQuote(['2026-09-01'], slider: [
         'pricing_mode' => 'choice',
         'hourly_rate' => 25_000,
@@ -191,7 +191,7 @@ it('renders a slider quote as the hours line', function () {
     $html = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh());
 
     expect($html)->toContain('Begleitung')
-        ->and($html)->not->toContain('Hochzeitsreportage');
+        ->and($html)->toContain('Hochzeitsreportage');
 });
 
 it('cancels a cancelled installment out of isFinal', function () {

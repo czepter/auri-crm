@@ -253,16 +253,20 @@ class InvoiceMergeData implements MergeDataProvider
     }
 
     /**
-     * A slider quote has no positions: the supply is hours at a rate, and
-     * that is the one line — the same figure RenderQuotePdf prints for it.
+     * AURIC-329: the hours at their rate, placed where the quote puts them
+     * (time_sort_order, as RenderQuotePdf does), among the quote's own lines.
+     * asSeenByClient() leaves a slider quote as it is, so a hidden discount
+     * prints as its Rabatt line here as well: the lines add up to `net`.
      *
      * @return list<array<string, string>>
      */
     private function sliderLine(Quote $quote): array
     {
         $hours = (int) ($quote->hours ?? $quote->min_hours ?? 0);
+        $lines = $this->quoteLines($quote);
+        $position = $quote->items->take((int) $quote->time_sort_order)->filter(fn (QuoteItem $item) => $item->isCharged())->count();
 
-        $lines = [[
+        array_splice($lines, $position, 0, [[
             'title' => $quote->time_title ?? $hours.' Stunden',
             'description' => '',
             'quantity' => (string) $hours,
@@ -270,11 +274,7 @@ class InvoiceMergeData implements MergeDataProvider
             'discount' => '',
             'total' => DocumentMergeData::money($hours * (int) $quote->hourly_rate),
             'vatRate' => VatLines::percent((int) $quote->vat_rate).' %',
-        ]];
-
-        if ($quote->discount_amount > 0 && ! $quote->discount_hidden) {
-            $lines[] = ['title' => 'Rabatt', 'description' => '', 'quantity' => '', 'unitPrice' => '', 'discount' => '', 'total' => '−'.DocumentMergeData::money((int) $quote->discount_amount), 'vatRate' => ''];
-        }
+        ]]);
 
         return $lines;
     }
