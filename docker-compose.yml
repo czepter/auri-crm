@@ -309,7 +309,7 @@ services:
   # for how the app finds it, and app/Contracts/Support/GotenbergClient.php
   # for the one place that calls it.
   gotenberg:
-    image: gotenberg/gotenberg:8
+    image: gotenberg/gotenberg:9
     ports:
       - "127.0.0.1:${GOTENBERG_PORT:-3000}:3000"
     healthcheck:
