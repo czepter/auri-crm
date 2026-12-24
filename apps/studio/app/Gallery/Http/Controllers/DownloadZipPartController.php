@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * G-11 (#60): the only way a built ZIP volume's bytes leave the `s3` disk —
+ * G-11 (#60): the only way a built ZIP volume's bytes leave the `media` disk —
  * same rule GalleryImageController already enforces for image bytes
  * (G-01a's docs/media.md, "Delivery"). Reaches past Flysystem straight to
  * the raw Aws\S3\S3Client, the same seam MultipartUploadGateway already
@@ -72,7 +72,7 @@ class DownloadZipPartController extends Controller
         app(RecordDownloadEvent::class)($zipBuild, $guestId, $request->ip());
 
         $result = $this->client->getObject(array_filter([
-            'Bucket' => config('filesystems.disks.s3.bucket'),
+            'Bucket' => config('filesystems.disks.media.bucket'),
             'Key' => $zipBuildPart->key,
             'Range' => $range?->forS3(),
         ]));

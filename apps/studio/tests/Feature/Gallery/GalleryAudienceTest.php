@@ -182,8 +182,8 @@ describe('portal', function () {
         $image = imagecreatetruecolor(20, 10);
         ob_start();
         imagejpeg($image);
-        Storage::fake('s3');
-        Storage::disk('s3')->put(OPEN, ob_get_clean());
+        Storage::fake('media');
+        Storage::disk('media')->put(OPEN, ob_get_clean());
 
         test()->get("/galerie-bilder/{$version->public_id}/".OPEN.'?w=400&fmt=jpeg')->assertSuccessful();
         test()->get("/galerie-bilder/{$version->public_id}/".PRIVATE_KEY.'?w=400&fmt=jpeg')->assertNotFound();
@@ -322,7 +322,7 @@ describe('api', function () {
 });
 
 describe('archives', function () {
-    beforeEach(fn () => Storage::fake('s3'));
+    beforeEach(fn () => Storage::fake('media'));
 
     it('packs the internal set for the client and leaves it out of a guest\'s archive', function () {
         $gallery = audienceGallery();
@@ -330,7 +330,7 @@ describe('archives', function () {
 
         foreach (Asset::where('gallery_id', $gallery->id)->get() as $asset) {
             $asset->update(['status' => AssetStatus::Ready, 'byte_size' => 3, 'key' => "galleries/{$gallery->public_id}/{$asset->filename}"]);
-            Storage::disk('s3')->put($asset->key, 'abc');
+            Storage::disk('media')->put($asset->key, 'abc');
         }
         $version->update(['assets' => collect($version->assets)->map(fn ($a) => [...$a, 'key' => "galleries/{$gallery->public_id}/".basename($a['key'])])->all()]);
 

@@ -25,7 +25,7 @@ class DeleteImportedQuote
             $locked->delete();
 
             if ($path !== null) {
-                DB::afterCommit(fn () => Storage::disk('s3')->delete($path));
+                DB::afterCommit(fn () => Storage::disk('documents')->delete($path));
             }
 
             AuditLogger::record(

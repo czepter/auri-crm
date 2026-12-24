@@ -31,7 +31,7 @@ beforeEach(function () {
 });
 
 it('signs the rendered contract when the consent box is explicitly checked', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     $contract = renderedContract($project, '%PDF-stored-bytes');
@@ -50,7 +50,7 @@ it('signs the rendered contract when the consent box is explicitly checked', fun
 });
 
 it('rejects the submission server-side when consent is not checked, even though the button is disabled client-side', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -65,7 +65,7 @@ it('rejects the submission server-side when consent is not checked, even though 
 });
 
 it('rejects the submission when consent is entirely absent from the request', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -80,7 +80,7 @@ it('rejects the submission when consent is entirely absent from the request', fu
 });
 
 it('rejects the submission when the typed name is blank', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -95,7 +95,7 @@ it('rejects the submission when the typed name is blank', function () {
 });
 
 it('shows the signature once the contract is signed and never a second submit', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -122,7 +122,7 @@ it('shows the signature once the contract is signed and never a second submit', 
 });
 
 it('404s a sign attempt for a project the contact is not on', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -146,7 +146,7 @@ it('404s a sign attempt when the project has no contract yet', function () {
 });
 
 it('refuses to sign and hides the form while contracts are off', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -167,7 +167,7 @@ it('refuses to sign and hides the form while contracts are off', function () {
 });
 
 it('tells the studio once when a client signs', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Notification::fake();
 
     $staff = staffMember();

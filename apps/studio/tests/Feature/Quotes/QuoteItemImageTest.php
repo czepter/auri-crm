@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
 });
 
@@ -33,7 +33,7 @@ function quoteWithPackageRow(PackageItem $source): Quote
 
 function packageItemWithImage(): PackageItem
 {
-    Storage::disk('s3')->put('catalog/album.png', 'png');
+    Storage::disk('documents')->put('catalog/album.png', 'png');
 
     return PackageItem::factory()->for(Package::factory()->create())->create(['image_path' => 'catalog/album.png']);
 }
@@ -43,7 +43,7 @@ it('copies the package picture onto the quote, readable in portal and share link
     $row = $quote->items()->sole();
 
     expect($row->image_path)->not->toBeNull()->not->toBe('catalog/album.png');
-    Storage::disk('s3')->assertExists($row->image_path);
+    Storage::disk('documents')->assertExists($row->image_path);
 
     $contact = Contact::factory()->create();
     $quote->case->attachContact($contact, CaseContactRole::Primary);
@@ -73,7 +73,7 @@ it('keeps the quote’s file when the package picture is replaced', function () 
         'image' => UploadedFile::fake()->image('neu.png'),
     ])->assertRedirect();
 
-    Storage::disk('s3')->assertExists($path);
+    Storage::disk('documents')->assertExists($path);
 });
 
 it('keeps the picture across two saves with the ids the editor holds', function () {

@@ -174,7 +174,7 @@ class QuestionnaireController extends Controller
             ->where('public_id', $file)
             ->firstOrFail();
 
-        return Storage::disk('s3')->download($found->path, $found->name);
+        return Storage::disk('documents')->download($found->path, $found->name);
     }
 
     public function upload(Request $request, string $case, string $questionnaire): RedirectResponse

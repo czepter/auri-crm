@@ -14,13 +14,13 @@ beforeEach(fn () => useSurface(Surface::API));
 
 function watermarkable(array $attributes = []): array
 {
-    Storage::fake('s3');
+    Storage::fake('media');
     $image = imagecreatetruecolor(800, 500);
     imagefill($image, 0, 0, imagecolorallocate($image, 120, 140, 160));
     ob_start();
     imagejpeg($image);
     $original = ob_get_clean();
-    Storage::disk('s3')->put('galleries/w/a.jpg', $original);
+    Storage::disk('media')->put('galleries/w/a.jpg', $original);
 
     $gallery = Gallery::factory()->create($attributes);
     Asset::factory()->create([
@@ -41,7 +41,7 @@ it('lays the text over the delivered preview and leaves original and clean varia
     $clean = ImageVariant::deliver('galleries/w/a.jpg', 800, 'jpeg');
 
     expect($marked)->not->toBe($clean)
-        ->and(Storage::disk('s3')->get('galleries/w/a.jpg'))->toBe($original)
+        ->and(Storage::disk('media')->get('galleries/w/a.jpg'))->toBe($original)
         ->and($clean)->toBe(ImageVariant::resizeAndEncode($original, 800, 'jpeg'));
 });
 
@@ -59,7 +59,7 @@ it('keeps one cached variant per watermark text', function () {
     $version->gallery->update(['watermark_text' => 'Zwei']);
     $this->get(sprintf(WATERMARK_URL, $version->public_id))->assertOk();
 
-    expect(collect(Storage::disk('s3')->allFiles('variants/800/jpeg'))->filter(fn ($file) => preg_match('#^variants/800/jpeg/[0-9a-f]{16}/#', $file)))->toHaveCount(2);
+    expect(collect(Storage::disk('media')->allFiles('variants/800/jpeg'))->filter(fn ($file) => preg_match('#^variants/800/jpeg/[0-9a-f]{16}/#', $file)))->toHaveCount(2);
 });
 
 it('refuses the images of a locked gallery', function () {

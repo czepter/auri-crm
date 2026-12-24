@@ -237,7 +237,7 @@ it('saves without bank details — the fieldset is optional, the portal hides "�
 });
 
 it('stores an uploaded logo once and serves it from one route, with an audit row', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $owner = staffMember(StaffRole::Admin);
 
     $this->actingAs($owner, 'staff')
@@ -250,7 +250,7 @@ it('stores an uploaded logo once and serves it from one route, with an audit row
 
     $row = StudioSettings::query()->sole();
     expect($row->logo_path)->not->toBeNull();
-    Storage::disk('s3')->assertExists($row->logo_path);
+    Storage::disk('documents')->assertExists($row->logo_path);
 
     expect(AuditLog::where('event', 'studio_settings.updated')->where('context->key', 'logo_path')->sole()->actor_id)
         ->toBe($owner->id);
@@ -264,7 +264,7 @@ it('stores an uploaded logo once and serves it from one route, with an audit row
 // Vier Formate, weil ein Studio sein Zeichen als Vektor hat, wenn es Glück
 // hat. SVG geht nur mit den Kopfzeilen darunter.
 it('takes a logo as PNG, JPEG, WebP or SVG', function (string $file, string $mime) {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
         ->patch('/einstellungen', [
@@ -287,7 +287,7 @@ it('takes a logo as PNG, JPEG, WebP or SVG', function (string $file, string $mim
 // Ein Kamera-Export soll nicht in voller Größe auf jedem Beleg liegen; SVG
 // wird nicht angefasst.
 it('shrinks a large logo to 800 px and leaves an SVG alone', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $owner = staffMember(StaffRole::Admin);
 
     $this->actingAs($owner, 'staff')
@@ -295,18 +295,18 @@ it('shrinks a large logo to 800 px and leaves an SVG alone', function () {
         ->assertSessionHasNoErrors();
 
     $path = StudioSettings::query()->sole()->logo_path;
-    expect(getimagesizefromstring(Storage::disk('s3')->get($path))[0])->toBe(800);
+    expect(getimagesizefromstring(Storage::disk('documents')->get($path))[0])->toBe(800);
 
     $svg = UploadedFile::fake()->createWithContent('logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>');
     $this->actingAs($owner, 'staff')
         ->patch('/einstellungen', ['tax_number' => '22/123/45678', 'logo' => $svg, ...t07ValidBankFields()])
         ->assertSessionHasNoErrors();
 
-    expect(Storage::disk('s3')->get(StudioSettings::query()->sole()->logo_path))->toContain('<svg');
+    expect(Storage::disk('documents')->get(StudioSettings::query()->sole()->logo_path))->toContain('<svg');
 });
 
 it('refuses a logo that is not an image at all', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
         ->patch('/einstellungen', [
@@ -320,7 +320,7 @@ it('refuses a logo that is not an image at all', function () {
 // Eine SVG-Datei ist Markup: ohne diese Kopfzeilen liefe ein <script> darin
 // auf unserer Herkunft, sobald jemand die Adresse direkt öffnet.
 it('serves the logo sandboxed, so an SVG cannot run as this app', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->patch('/einstellungen', [
         'tax_number' => '22/123/45678',
@@ -335,7 +335,7 @@ it('serves the logo sandboxed, so an SVG cannot run as this app', function () {
 });
 
 it('replaces the logo on a second upload rather than keeping both', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $owner = staffMember(StaffRole::Admin);
 
     $this->actingAs($owner, 'staff')->patch('/einstellungen', [
@@ -352,7 +352,7 @@ it('replaces the logo on a second upload rather than keeping both', function () 
     ]);
     $secondPath = StudioSettings::query()->sole()->logo_path;
 
-    Storage::disk('s3')->assertExists($secondPath);
+    Storage::disk('documents')->assertExists($secondPath);
     expect($firstPath)->toBe($secondPath); // fixed filename per tenant — overwritten, not duplicated
 });
 
@@ -427,4 +427,17 @@ it('rejects a malformed BIC, USt-IdNr. and Steuernummer', function () {
     $this->actingAs($owner, 'staff')
         ->patch('/einstellungen', ['bank_bic' => 'BYLADEM1001', 'vat_id' => 'DE812345678', 'tax_number' => '43/123/45678'])
         ->assertSessionHasNoErrors();
+});
+
+it('files the studio logo in the documents area', function () {
+    Storage::fake('media');
+    Storage::fake('documents');
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch('/einstellungen', ['tax_number' => '22/123/45678', 'logo' => UploadedFile::fake()->image('logo.png'), ...t07ValidBankFields()])
+        ->assertSessionHasNoErrors();
+
+    $path = StudioSettings::query()->sole()->logo_path;
+    Storage::disk('documents')->assertExists($path);
+    Storage::disk('media')->assertMissing($path);
 });

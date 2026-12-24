@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Storage;
  * QUARANTINE_PREFIX; this command is the cleanup half of that seam, shipped
  * ahead of the upload flow itself.
  *
- * Talks to the `s3` disk's underlying Aws\S3\S3Client directly — Flysystem
+ * Talks to the `media` disk's underlying Aws\S3\S3Client directly — Flysystem
  * has no multipart-listing API of its own, and this is the one place the
  * app reaches past it, per the "Flysystem plus the AWS SDK is the
  * abstraction" rule in #50. Nothing here names a storage vendor.
@@ -30,8 +30,8 @@ class ReapIncompleteMultipartUploads extends Command
 
     public function handle(): int
     {
-        $client = Storage::disk('s3')->getClient();
-        $bucket = config('filesystems.disks.s3.bucket');
+        $client = Storage::disk('media')->getClient();
+        $bucket = config('filesystems.disks.media.bucket');
         $cutoff = now()->subHours((int) $this->option('older-than'));
 
         $reaped = 0;

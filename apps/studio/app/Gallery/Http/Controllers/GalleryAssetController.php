@@ -101,7 +101,7 @@ class GalleryAssetController extends Controller
     {
         $this->authorize('manageMedia', $gallery);
 
-        return redirect()->away(Storage::disk('s3')->temporaryUrl($asset->key, now()->addMinutes(5)));
+        return redirect()->away(Storage::disk('media')->temporaryUrl($asset->key, now()->addMinutes(5)));
     }
 
     /**

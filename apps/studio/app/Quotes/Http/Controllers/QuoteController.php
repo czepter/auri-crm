@@ -352,7 +352,7 @@ class QuoteController extends Controller
 
         abort_if($path === null, 404);
 
-        return Storage::disk('s3')->response($path);
+        return Storage::disk('documents')->response($path);
     }
 
     /**
@@ -367,7 +367,7 @@ class QuoteController extends Controller
 
         abort_unless($quoteItem->quote_id === $quote->id && $quoteItem->image_path !== null, 404);
 
-        return Storage::disk('s3')->response($quoteItem->image_path);
+        return Storage::disk('documents')->response($quoteItem->image_path);
     }
 
     /**

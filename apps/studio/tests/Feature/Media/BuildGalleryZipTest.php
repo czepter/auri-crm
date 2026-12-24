@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
-beforeEach(fn () => Storage::fake('s3'));
+beforeEach(fn () => Storage::fake('media'));
 
 function readyAsset(Gallery $gallery, string $filename, string $bytes): Asset
 {
@@ -28,7 +28,7 @@ function readyAsset(Gallery $gallery, string $filename, string $bytes): Asset
         'status' => AssetStatus::Ready,
         'key' => "galleries/{$gallery->tenant_id}/{$gallery->public_id}/originals/{$filename}",
     ]);
-    Storage::disk('s3')->put($asset->key, $bytes);
+    Storage::disk('media')->put($asset->key, $bytes);
 
     return $asset;
 }
@@ -37,7 +37,7 @@ function withWebDerivative(Asset $asset, string $webpBytes, int $width = 800): A
 {
     $key = "galleries/test/derivatives/{$asset->public_id}/{$width}.webp";
     $asset->derivatives()->create(['width' => $width, 'format' => 'webp', 'key' => $key, 'bytes' => strlen($webpBytes)]);
-    Storage::disk('s3')->put($key, $webpBytes);
+    Storage::disk('media')->put($key, $webpBytes);
 
     return $asset;
 }

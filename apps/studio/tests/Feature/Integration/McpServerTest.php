@@ -221,7 +221,7 @@ function validateAgainstOutputSchema(string $tool, array $arguments = []): void
 
 function seedFullCase(): ClientCase
 {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $case = ClientCase::factory()->booked()->create(['field_values' => ['gaeste' => 80]]);
     ProjectField::factory()->create();
     $case->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
@@ -444,7 +444,7 @@ it('merges two contacts through the merge_contacts tool', function () {
 });
 
 it('files a document over MCP, takes its file at the signed url and lists it', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     mcpBearer(Capability::ManageContracts);
     $contact = Contact::factory()->create();
 
@@ -463,7 +463,7 @@ it('files a document over MCP, takes its file at the signed url and lists it', f
 });
 
 it('imports an invoice over MCP, links an upload, updates and deletes it', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     mcpBearer(Capability::ManageContracts);
     $contact = Contact::factory()->create();
     $figures = ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119000, 'vat_rate' => 1900, 'contact_id' => $contact->public_id];
@@ -483,7 +483,7 @@ it('imports an invoice over MCP, links an upload, updates and deletes it', funct
 });
 
 it('imports a credit note over MCP, links an upload, updates, lists and deletes it', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     mcpBearer(Capability::ManageContracts);
     $invoice = app(ImportInvoice::class)(
         ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900, 'paid_on' => '2019-07-02'],
@@ -508,7 +508,7 @@ it('imports a credit note over MCP, links an upload, updates, lists and deletes 
 });
 
 it('imports a quote over MCP, links an upload, updates and deletes it', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     mcpBearer(Capability::ManageContracts);
     $project = ClientCase::factory()->create();
     $figures = ['number' => 'A-2019-07', 'case_id' => $project->public_id, 'sent_on' => '2019-06-21', 'status' => 'accepted', 'accepted_on' => '2019-06-28', 'total' => 119000, 'vat_rate' => 1900];

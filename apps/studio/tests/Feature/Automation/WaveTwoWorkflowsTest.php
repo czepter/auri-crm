@@ -36,7 +36,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     Notification::fake();
     Mail::fake();
-    Storage::fake('s3');
+    Storage::fake('documents');
     StudioSettings::current()->forceFill(['timezone' => 'Europe/Berlin'])->save();
     StudioSettings::forgetCurrent();
     app(SeedWorkflowTemplates::class)();

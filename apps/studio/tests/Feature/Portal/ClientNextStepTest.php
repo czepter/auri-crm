@@ -70,7 +70,7 @@ it('offers the quote only while online acceptance is on', function () {
 });
 
 it('offers the contract only with a contract, a mode above off and online signing', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $project = stepProject($contact);
 
     expect(nextStepsFor($project, $contact))->toBe([]);
@@ -88,7 +88,7 @@ it('offers the contract only with a contract, a mode above off and online signin
 });
 
 it('offers an installment only once it is invoiced and payable', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
     StudioSettings::query()->update(['tax_number' => '22/123/45678']);
     $project = stepProject($contact);

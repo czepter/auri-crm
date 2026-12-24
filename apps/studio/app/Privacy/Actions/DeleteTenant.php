@@ -50,15 +50,15 @@ class DeleteTenant
         }
     }
 
-    /** Alles unter `<Verzeichnis>/<Studio>` auf beiden Platten; die Fragebogen-Dateien liegen ohne Studio im Pfad. */
+    /** Alles unter `<Verzeichnis>/<Studio>` auf allen Platten; die Fragebogen-Dateien liegen ohne Studio im Pfad. */
     private function files(string $tenantId): void
     {
-        $s3 = Storage::disk('s3');
+        $documents = Storage::disk('documents');
 
         $paths = DB::table('form_instance_files')->where('tenant_id', $tenantId)->pluck('path');
-        $paths->map(fn (string $path) => dirname($path))->unique()->each(fn (string $dir) => $s3->deleteDirectory($dir));
+        $paths->map(fn (string $path) => dirname($path))->unique()->each(fn (string $dir) => $documents->deleteDirectory($dir));
 
-        foreach (['local', 's3'] as $name) {
+        foreach (['local', 'documents', 'media'] as $name) {
             $disk = Storage::disk($name);
 
             foreach ($disk->directories() as $directory) {

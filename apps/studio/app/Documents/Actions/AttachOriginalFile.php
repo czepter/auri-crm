@@ -57,12 +57,12 @@ class AttachOriginalFile
             }
 
             // The disk can answer false instead of throwing.
-            if (Storage::disk('s3')->putFileAs(dirname($path), $file, basename($path)) === false) {
+            if (Storage::disk('documents')->putFileAs(dirname($path), $file, basename($path)) === false) {
                 throw new RuntimeException('The original file could not be stored.');
             }
 
             if ($previous !== null && $previous !== $path) {
-                DB::afterCommit(fn () => Storage::disk('s3')->delete($previous));
+                DB::afterCommit(fn () => Storage::disk('documents')->delete($previous));
             }
         });
 

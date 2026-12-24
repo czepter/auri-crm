@@ -130,11 +130,11 @@ class AppServiceProvider extends ServiceProvider
 
         // G-02: the one seam App\Media\Services\MultipartUploadGateway uses
         // to reach past Flysystem, the same boundary
-        // ReapIncompleteMultipartUploads already crosses (Storage::disk('s3')
+        // ReapIncompleteMultipartUploads already crosses (Storage::disk('media')
         // ->getClient()) — bound here rather than constructed inline so a
         // test can swap it for an S3Client wired to Aws\MockHandler instead
         // of a live bucket.
-        $this->app->singleton(S3Client::class, fn () => Storage::disk('s3')->getClient());
+        $this->app->singleton(S3Client::class, fn () => Storage::disk('media')->getClient());
 
         $this->app->singleton(CrmVocabulary::class);
         $this->app->bind(DraftImprover::class, ImproveDraft::class);

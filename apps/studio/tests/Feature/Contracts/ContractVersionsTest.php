@@ -149,7 +149,7 @@ it('records a reminder without sending mail — there is no client-facing contra
 });
 
 it('stamps the signer row when the contract is signed', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = bookedContactProject();
     $contract = renderedContract($project);

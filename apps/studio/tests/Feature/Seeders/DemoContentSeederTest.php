@@ -26,7 +26,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Queue::fake();
-    Storage::fake('s3');
+    Storage::fake('media');
     StudioSettings::query()->update(['onboarding_completed_at' => null]);
     Cache::store('redis')->flush();
 });
@@ -83,7 +83,7 @@ it('seeds galleries across their lifecycle with bytes on the disk', function () 
 
     $ready = Asset::query()->where('status', AssetStatus::Ready)->get();
     expect($ready)->not->toBeEmpty();
-    $ready->each(fn (Asset $asset) => expect(Storage::disk('s3')->exists($asset->key))->toBeTrue());
+    $ready->each(fn (Asset $asset) => expect(Storage::disk('media')->exists($asset->key))->toBeTrue());
     expect(Asset::query()->where('status', AssetStatus::Failed)->exists())->toBeTrue();
 });
 

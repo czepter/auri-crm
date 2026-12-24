@@ -46,7 +46,7 @@ class PackageItem extends Model
 
         $copy = "catalog/{$this->tenant_id}/".Str::random(40).'.'.pathinfo($this->image_path, PATHINFO_EXTENSION);
 
-        return Storage::disk('s3')->copy($this->image_path, $copy) ? $copy : null;
+        return Storage::disk('documents')->copy($this->image_path, $copy) ? $copy : null;
     }
 
     protected static function newFactory(): Factory

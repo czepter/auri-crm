@@ -42,8 +42,8 @@ class CreditNoteSent extends Notification
 
         $path = $this->creditNote->pdf_path;
 
-        if ($path !== null && Storage::disk('s3')->exists($path)) {
-            $message->attachData(Storage::disk('s3')->get($path), PdfFilename::for($this->creditNote), ['mime' => 'application/pdf']);
+        if ($path !== null && Storage::disk('documents')->exists($path)) {
+            $message->attachData(Storage::disk('documents')->get($path), PdfFilename::for($this->creditNote), ['mime' => 'application/pdf']);
         }
 
         return $this->appendStudioMailIdentity($message);

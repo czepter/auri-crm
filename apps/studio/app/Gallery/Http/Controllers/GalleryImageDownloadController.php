@@ -64,7 +64,7 @@ class GalleryImageDownloadController extends Controller
 
         $name = $asset->filename ?: (Str::slug((string) $gallery->title, '-', 'de') ?: 'galerie').'.'.pathinfo($asset->key, PATHINFO_EXTENSION);
 
-        return Storage::disk('s3')->download($asset->key, $name);
+        return Storage::disk('media')->download($asset->key, $name);
     }
 
     private function requester(Request $request, Gallery $gallery, GalleryVersion $version): string

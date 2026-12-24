@@ -73,7 +73,7 @@ it('books once when the client accepts twice', function () {
 });
 
 it('waits for the signature when the project has a contract', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     [$project, $contact] = acceptableProject();
     renderedContract($project);
 

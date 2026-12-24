@@ -50,7 +50,7 @@ class DeleteImportedInvoice
             $locked->delete();
 
             if ($paths !== []) {
-                DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
+                DB::afterCommit(fn () => Storage::disk('documents')->delete($paths));
             }
 
             AuditLogger::record(

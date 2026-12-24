@@ -109,7 +109,7 @@ it('refuses more than was paid', function () {
 });
 
 it('refuses an invoice that was never paid', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $installment = invoiceablePlan();
     app(IssueInvoice::class)($installment);
@@ -178,7 +178,7 @@ it('records the number, the invoice it credits and the reason', function () {
 });
 
 it('renders the Gutschrift against the pinned template, with the reference line resolved', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::CreditNote,
@@ -204,11 +204,11 @@ it('renders the Gutschrift against the pinned template, with the reference line 
     $note = app(IssueCreditNote::class)($installment->invoice, 25_000, 'Nachlass');
 
     expect($note->fresh()->pdf_path)->toBe("credit-notes/{$note->tenant_id}/{$note->public_id}.pdf");
-    Storage::disk('s3')->assertExists($note->fresh()->pdf_path);
+    Storage::disk('documents')->assertExists($note->fresh()->pdf_path);
 });
 
 it('escapes merge-field values in the Gutschrift', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::CreditNote,
@@ -239,7 +239,7 @@ it('documents every creditNote path with a sample that resolves', function () {
 });
 
 it('lets staff issue a Gutschrift through the route and download it', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::CreditNote,
@@ -262,7 +262,7 @@ it('lets staff issue a Gutschrift through the route and download it', function (
 });
 
 it('re-renders a Gutschrift whose recorded PDF is missing on download', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::CreditNote,
@@ -272,18 +272,18 @@ it('re-renders a Gutschrift whose recorded PDF is missing on download', function
 
     $installment = creditableInstallment();
     $note = app(IssueCreditNote::class)($installment->invoice, 25_000, 'Nachlass');
-    Storage::disk('s3')->delete($note->fresh()->pdf_path);
+    Storage::disk('documents')->delete($note->fresh()->pdf_path);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
         ->get("/rechnungen/{$installment->invoice->public_id}/gutschrift/{$note->public_id}")
         ->assertOk()
         ->assertHeader('content-type', 'application/pdf');
 
-    Storage::disk('s3')->assertExists($note->fresh()->pdf_path);
+    Storage::disk('documents')->assertExists($note->fresh()->pdf_path);
 });
 
 it('re-renders a missing Gutschrift under the path it was recorded at', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::CreditNote,
@@ -293,7 +293,7 @@ it('re-renders a missing Gutschrift under the path it was recorded at', function
 
     $installment = creditableInstallment();
     $note = app(IssueCreditNote::class)($installment->invoice, 25_000, 'Nachlass');
-    Storage::disk('s3')->delete($note->fresh()->pdf_path);
+    Storage::disk('documents')->delete($note->fresh()->pdf_path);
     $note->update(['pdf_path' => 'credit-notes/elsewhere/gutschrift.pdf']);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
@@ -301,7 +301,7 @@ it('re-renders a missing Gutschrift under the path it was recorded at', function
         ->assertOk();
 
     expect($note->fresh()->pdf_path)->toBe('credit-notes/elsewhere/gutschrift.pdf');
-    Storage::disk('s3')->assertExists('credit-notes/elsewhere/gutschrift.pdf');
+    Storage::disk('documents')->assertExists('credit-notes/elsewhere/gutschrift.pdf');
 });
 
 it('sends the Gutschrift to the client alongside the invoice', function () {

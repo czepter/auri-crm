@@ -40,8 +40,10 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     $this->owner = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
-    Storage::fake('s3');
-    Storage::fake('s3');
+    Storage::fake('media');
+    Storage::fake('documents');
+    Storage::fake('media');
+    Storage::fake('documents');
 });
 
 /** A sole-contact project with a gallery asset, a quote, a thread and a note — the ordinary case. */
@@ -52,7 +54,7 @@ function dsgvoErasableProject(Contact $contact): ClientCase
 
     $gallery = Gallery::factory()->for($project, 'case')->create();
     $asset = Asset::factory()->for($gallery)->create(['key' => 'galleries/x/original.jpg']);
-    Storage::disk('s3')->put($asset->key, 'bytes');
+    Storage::disk('media')->put($asset->key, 'bytes');
 
     Quote::factory()->for($project, 'case')->create();
 
@@ -84,7 +86,7 @@ it('erases a sole-contact project outright, including its storage objects', func
         ->and(InternalNote::query()->exists())->toBeFalse()
         ->and(Lead::query()->exists())->toBeFalse();
 
-    Storage::disk('s3')->assertMissing($asset->key);
+    Storage::disk('media')->assertMissing($asset->key);
 
     $contact->refresh();
     expect($contact->name)->not->toBe('Lena Meier')
@@ -109,7 +111,7 @@ it('keeps the payment plan, its issued invoices and their PDFs when erasing a bo
         'pdf_path' => 'invoices/re-2026-0001.pdf',
     ]);
     $installment = PaymentInstallment::factory()->for($plan, 'plan')->create(['amount' => 100000, 'invoice_id' => $invoice->id]);
-    Storage::disk('s3')->put($invoice->pdf_path, 'pdf');
+    Storage::disk('documents')->put($invoice->pdf_path, 'pdf');
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen");
 
@@ -117,7 +119,7 @@ it('keeps the payment plan, its issued invoices and their PDFs when erasing a bo
         ->and($project->fresh()->name)->toBe('[gelöscht]')
         ->and(Quote::query()->exists())->toBeFalse();
 
-    Storage::disk('s3')->assertExists($invoice->pdf_path);
+    Storage::disk('documents')->assertExists($invoice->pdf_path);
 });
 
 it('exports and erases the address, comments and favorites of a contact on a shared project', function () {
@@ -284,11 +286,11 @@ it('deletes uploaded form files from the disk', function () {
     $field = $project->formInstances()->create(['name' => 'Fragebogen'])
         ->fields()->create(['label' => 'Vertrag', 'type' => 'file']);
     $field->files()->create(['path' => 'form-files/x.pdf', 'name' => 'x.pdf', 'mime' => 'application/pdf', 'size' => 3]);
-    Storage::disk('s3')->put('form-files/x.pdf', 'pdf');
+    Storage::disk('documents')->put('form-files/x.pdf', 'pdf');
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen");
 
-    Storage::disk('s3')->assertMissing('form-files/x.pdf');
+    Storage::disk('documents')->assertMissing('form-files/x.pdf');
     expect(FormInstanceFile::query()->exists())->toBeFalse();
 });
 
@@ -299,13 +301,13 @@ it('deletes the uploaded documents of a contact with their files', function () {
     ]));
     $other = LegacyDocument::factory()->create(['contact_id' => Contact::factory()->create()->id, 'file_path' => 'legacy-documents/t/other.pdf']);
     foreach ($mine->push($other) as $document) {
-        Storage::disk('s3')->put($document->file_path, 'x');
+        Storage::disk('documents')->put($document->file_path, 'x');
     }
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
 
     expect(LegacyDocument::pluck('id')->all())->toBe([$other->id]);
-    expect(Storage::disk('s3')->allFiles())->toBe([$other->file_path]);
+    expect(Storage::disk('documents')->allFiles())->toBe([$other->file_path]);
 });
 
 it('keeps the original of an imported invoice and drops the name it carries', function () {
@@ -320,7 +322,7 @@ it('keeps the original of an imported invoice and drops the name it carries', fu
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
 
     expect($invoice->fresh()->file_name)->toBe('dokument.pdf');
-    Storage::disk('s3')->assertExists($invoice->file_path);
+    Storage::disk('documents')->assertExists($invoice->file_path);
 });
 
 it('keeps the original of an imported credit note and drops the name it carries', function () {
@@ -336,7 +338,7 @@ it('keeps the original of an imported credit note and drops the name it carries'
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
 
     expect($note->fresh()->file_name)->toBe('dokument.pdf');
-    Storage::disk('s3')->assertExists($note->file_path);
+    Storage::disk('documents')->assertExists($note->file_path);
 });
 
 it('exports the file name of an imported quote and deletes its original with the project', function () {
@@ -348,14 +350,14 @@ it('exports the file name of an imported quote and deletes its original with the
         null,
     );
     $quote = QuoteImportController::attachFile($quote, legacyPdf('Müller Angebot.pdf'), null);
-    Storage::disk('s3')->assertExists($quote->file_path);
+    Storage::disk('documents')->assertExists($quote->file_path);
 
     $data = json_decode($this->actingAs($this->owner, 'staff')->get("/kontakte/{$contact->public_id}/dsgvo/export")->getContent(), true);
     expect(collect($data['projects'])->pluck('quotes')->flatten(1)->pluck('file_name')->all())->toContain('Müller Angebot.pdf');
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
 
-    Storage::disk('s3')->assertMissing($quote->file_path);
+    Storage::disk('documents')->assertMissing($quote->file_path);
     expect(Quote::query()->whereKey($quote->id)->exists())->toBeFalse();
 });
 
@@ -377,6 +379,6 @@ it('deletes the original of an import that lands in the project after the first 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
 
     expect($landed)->not->toBeNull();
-    Storage::disk('s3')->assertMissing($landed->file_path);
+    Storage::disk('documents')->assertMissing($landed->file_path);
     expect(Quote::query()->exists())->toBeFalse();
 });

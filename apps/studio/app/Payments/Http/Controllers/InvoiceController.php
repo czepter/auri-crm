@@ -562,7 +562,7 @@ class InvoiceController extends Controller
 
         // A GET must not freeze data: the snapshot is only read, never written here.
         $path = $invoice->pdf_path;
-        $frozen = $path !== null && Storage::disk('s3')->exists(MergeDataSnapshot::pathFor($path));
+        $frozen = $path !== null && Storage::disk('documents')->exists(MergeDataSnapshot::pathFor($path));
 
         return response($render->forInvoice($invoice, snapshotPath: $frozen ? $path : null), 200, ['Content-Type' => 'text/html']);
     }

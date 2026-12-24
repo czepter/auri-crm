@@ -361,7 +361,7 @@ class E2eSeeder extends Seeder
     /**
      * A delivered gallery with bytes behind it. Rows alone are not enough:
      * GalleryImageController encodes every variant from the original on the
-     * s3 disk and answers 404 without one, so a seeded gallery with no
+     * media disk and answers 404 without one, so a seeded gallery with no
      * objects is six broken tiles.
      */
     private function seedGallery(ClientCase $project): void
@@ -375,7 +375,7 @@ class E2eSeeder extends Seeder
             return;
         }
 
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('media');
         $set = $gallery->sets()->first();
 
         foreach (range(1, 6) as $index) {
@@ -383,7 +383,7 @@ class E2eSeeder extends Seeder
             $bytes = self::flatJpeg($index);
             // The disk is configured throw=false: a dead endpoint would
             // otherwise seed rows with no bytes and surface as hung thumbnails.
-            throw_unless($disk->put($key, $bytes), RuntimeException::class, "Seeding {$key} to the s3 disk failed");
+            throw_unless($disk->put($key, $bytes), RuntimeException::class, "Seeding {$key} to the media disk failed");
 
             Asset::create([
                 'gallery_id' => $gallery->id,

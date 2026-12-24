@@ -61,7 +61,7 @@ function dueInstallment(ClientCase $project, int $amount, string $dueOn): Paymen
 /** AURIC-94: money is open in the portal once the studio issued its invoice. */
 function homeIssuedInstallment(ClientCase $project, int $amount, string $dueOn): PaymentInstallment
 {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
     StudioSettings::query()->update(['tax_number' => '22/123/45678']);
     Cache::store('redis')->flush();

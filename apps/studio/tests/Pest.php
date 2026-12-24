@@ -270,7 +270,7 @@ function markBooked(ClientCase $project, array $attributes = []): ClientCase
 
 /**
  * A Contract already in the `rendered` state, with real bytes sitting on the
- * faked `s3` disk at its artifact_path — call Storage::fake('s3')
+ * faked `documents` disk at its artifact_path — call Storage::fake('documents')
  * before this.
  */
 function renderedContract(?ClientCase $project = null, string $bytes = '%PDF-stored-bytes'): Contract
@@ -281,7 +281,7 @@ function renderedContract(?ClientCase $project = null, string $bytes = '%PDF-sto
         ->create(['status' => ContractStatus::Pending]);
 
     $path = "contracts/test/{$contract->public_id}.pdf";
-    Storage::disk('s3')->put($path, $bytes);
+    Storage::disk('documents')->put($path, $bytes);
     $contract->update(['status' => ContractStatus::Rendered, 'artifact_path' => $path, 'rendered_at' => now()]);
 
     return $contract->fresh();
@@ -303,7 +303,7 @@ function mockS3Client(MockHandler $handler): S3Client
         'region' => 'eu-central-1',
         'credentials' => ['key' => 'test', 'secret' => 'test'],
         'handler' => $handler,
-        // Matches config/filesystems.php's `s3` disk — see the comment
+        // Matches config/filesystems.php's `media` disk — see the comment
         // there. Without it, ApplyChecksumMiddleware tries to hash (and
         // therefore seek) the request body before this test's own
         // non-seekable-stream case ever gets there.
@@ -337,9 +337,9 @@ function syntheticJpeg(int $width = 300, int $height = 200): string
 
 /**
  * A MultipartUpload already Completed, with $bytes actually sitting at its
- * quarantine key on the faked `s3` disk — the state G-03's
+ * quarantine key on the faked `media` disk — the state G-03's
  * App\Gallery\Actions\IngestCompletedUpload expects to find one in once
- * MultipartUploadController::complete() has run. Call Storage::fake('s3')
+ * MultipartUploadController::complete() has run. Call Storage::fake('media')
  * before this.
  */
 function completedUpload(Gallery $gallery, string $bytes, string $filename = 'IMG_0001.jpg'): MultipartUpload
@@ -351,7 +351,7 @@ function completedUpload(Gallery $gallery, string $bytes, string $filename = 'IM
         'completed_at' => now(),
     ]);
 
-    Storage::disk('s3')->put($upload->key, $bytes);
+    Storage::disk('media')->put($upload->key, $bytes);
 
     return $upload;
 }
@@ -462,7 +462,8 @@ function invoiceablePlan(): PaymentInstallment
  */
 function creditableInstallment(SettledVia $via = SettledVia::Transfer, ?string $reference = null): PaymentInstallment
 {
-    Storage::fake('s3');
+    Storage::fake('media');
+    Storage::fake('documents');
 
     $installment = invoiceablePlan();
     app(IssueInvoice::class)($installment);

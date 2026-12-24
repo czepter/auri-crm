@@ -58,7 +58,7 @@ function galleryLink(): array
 /** @return array{0: ClientCase, 1: Invoice, 2: Contact, 3: string} */
 function invoiceLink(): array
 {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);

@@ -192,7 +192,7 @@ class PackStudioExport
 
     private function stored(?string $path): ?string
     {
-        return $path === null ? null : Storage::disk('s3')->get($path);
+        return $path === null ? null : Storage::disk('documents')->get($path);
     }
 
     private function messages(): string
@@ -223,7 +223,7 @@ class PackStudioExport
             ->map(fn (Asset $asset) => new ZipBuildMember($asset->key, $asset->filename, $asset->byte_size))
             ->values();
 
-        $this->zips->addMembers($zip, Storage::disk('s3'), $members->all());
+        $this->zips->addMembers($zip, Storage::disk('media'), $members->all());
         $zip->addFile('bilder.csv', StudioRecords::csv(
             ['Bildnummer', 'Dateiname'],
             $members->map(fn (ZipBuildMember $member, int $index) => [$index + 1, $member->name]),

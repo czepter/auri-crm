@@ -70,7 +70,7 @@ function m04CheckoutSessionResponse(string $id = 'cs_test_123', string $status =
  */
 function m04InvoicedPlan(int $amount = 45000): array
 {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
     StudioSettings::query()->first()->update(['tax_number' => '22/123/45678']);
     [$project, $contact, $plan, $installment] = m04PlanWithInstallment($amount);

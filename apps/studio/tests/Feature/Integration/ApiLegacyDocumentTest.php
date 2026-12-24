@@ -17,7 +17,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     useSurface(Surface::API);
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->withHeader('Authorization', 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create()));
 });
 
@@ -88,7 +88,7 @@ it('lists with filters and a cursor, shows, attaches and deletes', function () {
         ->assertStatus(409);
 
     $this->withHeader('Idempotency-Key', 'ld-5')->deleteJson("/api/documents/{$id}")->assertNoContent();
-    expect(LegacyDocument::count())->toBe(3)->and(Storage::disk('s3')->allFiles())->toBe([]);
+    expect(LegacyDocument::count())->toBe(3)->and(Storage::disk('documents')->allFiles())->toBe([]);
 });
 
 it('refuses a token without the scope and a contributor token', function () {

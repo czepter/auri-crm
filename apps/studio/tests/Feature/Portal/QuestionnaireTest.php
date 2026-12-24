@@ -228,7 +228,7 @@ function questionnaireWithFileField(array $options = ['formats' => ['pdf'], 'max
 }
 
 it('takes a file the client uploads for a file field', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     [$instance, $contact, $field] = questionnaireWithFileField();
 
     $this->actingAs($contact, 'portal')
@@ -241,11 +241,11 @@ it('takes a file the client uploads for a file field', function () {
     $stored = $field->files()->sole();
     expect($stored->name)->toBe('ablauf.pdf')
         ->and($stored->contact_id)->toBe($contact->id)
-        ->and(Storage::disk('s3')->exists($stored->path))->toBeTrue();
+        ->and(Storage::disk('documents')->exists($stored->path))->toBeTrue();
 });
 
 it('serves a file uploaded through the share link to the studio from the shared disk', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     [$instance, , $field] = questionnaireWithFileField();
 
     test()->post("/fragebogen/{$instance->share_token}/datei", [
@@ -264,7 +264,7 @@ it('serves a file uploaded through the share link to the studio from the shared 
 });
 
 it('rejects a file whose format the field never allowed', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     [$instance, $contact, $field] = questionnaireWithFileField();
 
     $this->actingAs($contact, 'portal')
@@ -275,11 +275,11 @@ it('rejects a file whose format the field never allowed', function () {
         ->assertSessionHasErrors('file');
 
     expect($field->files()->count())->toBe(0)
-        ->and(Storage::disk('s3')->allFiles())->toBeEmpty();
+        ->and(Storage::disk('documents')->allFiles())->toBeEmpty();
 });
 
 it('takes a Pages document but no other zip', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     [$instance, $contact, $field] = questionnaireWithFileField(['formats' => ['pdf', 'pages'], 'maxSize' => 5, 'multiple' => true]);
     $url = "/projekte/{$instance->case->public_id}/fragebogen/{$instance->public_id}/datei";
 
@@ -295,7 +295,7 @@ it('takes a Pages document but no other zip', function () {
 });
 
 it('404s on a file field belonging to somebody else\'s questionnaire', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     [$instance, $contact] = questionnaireWithFileField();
     [, , $foreignField] = questionnaireWithFileField();
 
@@ -310,7 +310,7 @@ it('404s on a file field belonging to somebody else\'s questionnaire', function 
 });
 
 it('lets the client remove their own file, bytes included', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     [$instance, $contact, $field] = questionnaireWithFileField();
     $file = $field->attachFile(UploadedFile::fake()->create('ablauf.pdf', 20, 'application/pdf'), $contact);
 
@@ -319,11 +319,11 @@ it('lets the client remove their own file, bytes included', function () {
         ->assertRedirect();
 
     expect($field->files()->count())->toBe(0)
-        ->and(Storage::disk('s3')->exists($file->path))->toBeFalse();
+        ->and(Storage::disk('documents')->exists($file->path))->toBeFalse();
 });
 
 it('404s on deleting a file that hangs off another questionnaire', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     [$instance, $contact] = questionnaireWithFileField();
     [, , $foreignField] = questionnaireWithFileField();
     $foreign = $foreignField->attachFile(UploadedFile::fake()->create('fremd.pdf', 20, 'application/pdf'));
@@ -336,7 +336,7 @@ it('404s on deleting a file that hangs off another questionnaire', function () {
 });
 
 it('holds the submit until a required file field actually has a file', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     [$instance, $contact, $field] = questionnaireWithFileField(required: true);
 
     $answers = ['answers' => $instance->fields

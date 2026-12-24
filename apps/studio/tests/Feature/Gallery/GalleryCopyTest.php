@@ -18,7 +18,8 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('s3');
+    Storage::fake('media');
+    Storage::fake('documents');
     $this->admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
     $this->actingAs($this->admin, 'staff');
 
@@ -35,8 +36,8 @@ beforeEach(function () {
             'filename' => "{$name}.jpg",
         ]);
         AssetDerivative::factory()->create(['asset_id' => $asset->id, 'width' => 800, 'format' => 'webp', 'key' => "galleries/t/{$this->source->public_id}/derivatives/{$name}/800.webp"]);
-        Storage::disk('s3')->put($asset->key, "original-{$name}");
-        Storage::disk('s3')->put($asset->derivatives->first()->key, "derivative-{$name}");
+        Storage::disk('media')->put($asset->key, "original-{$name}");
+        Storage::disk('media')->put($asset->derivatives->first()->key, "derivative-{$name}");
 
         return $asset;
     });
@@ -48,7 +49,7 @@ it('copies originals and derivatives to keys of its own and keeps set, metadata 
     $copy = app(DuplicateGallery::class)($this->source, $this->admin);
 
     $copied = $copy->assets()->with(['derivatives', 'set'])->orderBy('filename')->get();
-    $disk = Storage::disk('s3');
+    $disk = Storage::disk('media');
 
     expect($copied)->toHaveCount(3)
         ->and($copied->map(fn ($asset) => $asset->set->name)->all())->toBe(['Feier', 'Feier', 'Trauung'])
@@ -65,8 +66,8 @@ it('leaves the original objects alone when the copy is deleted', function () {
 
     app(DeleteGallery::class)($copy, $this->admin);
 
-    expect(Storage::disk('s3')->get($this->assets[0]->key))->toBe('original-a')
-        ->and(Storage::disk('s3')->exists($this->assets[0]->derivatives->first()->key))->toBeTrue()
+    expect(Storage::disk('media')->get($this->assets[0]->key))->toBe('original-a')
+        ->and(Storage::disk('media')->exists($this->assets[0]->derivatives->first()->key))->toBeTrue()
         ->and(Asset::where('gallery_id', $this->source->id)->count())->toBe(3);
 });
 
@@ -110,7 +111,7 @@ it('resumes with what is still missing and reports progress', function () {
 it('fails the job when the original is missing and creates no row', function () {
     Queue::fake();
     $copy = app(DuplicateGallery::class)($this->source, $this->admin);
-    Storage::disk('s3')->delete($this->assets[0]->key);
+    Storage::disk('media')->delete($this->assets[0]->key);
 
     expect(fn () => app(CopyAssetToGallery::class)($copy, $this->assets[0]))->toThrow(RuntimeException::class)
         ->and($copy->assets()->count())->toBe(0);

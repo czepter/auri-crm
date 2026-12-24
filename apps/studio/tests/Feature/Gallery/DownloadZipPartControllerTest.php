@@ -229,6 +229,6 @@ it('never puts the raw S3 key, bucket name or any AWS host in a response header 
     $headerDump = json_encode($response->headers->all());
     expect($headerDump)->not->toContain($part->key)
         ->not->toContain('amazonaws')
-        ->not->toContain(config('filesystems.disks.s3.bucket'));
+        ->not->toContain(config('filesystems.disks.media.bucket'));
     expect($response->streamedContent())->not->toContain($part->key);
 });

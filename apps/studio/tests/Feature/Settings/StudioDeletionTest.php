@@ -34,7 +34,8 @@ const CODE_PATH = '/einstellungen/studio-loeschen';
 
 beforeEach(function () {
     Notification::fake();
-    Storage::fake('s3');
+    Storage::fake('media');
+    Storage::fake('documents');
 });
 
 /** @return list<string> */
@@ -107,18 +108,22 @@ it('starts a recreated studio in Berlin and leaves a stored UTC alone', function
 });
 
 it('removes the files of the studio and only those', function () {
-    Storage::fake('s3');
     $tenant = config('tenancy.tenant_id');
 
-    foreach (["invoices/{$tenant}/a.pdf", "legacy-documents/{$tenant}/a.pdf", 'legacy-documents/other/a.pdf', "branding/{$tenant}/logo.png", 'form-instance-files/abc/1.pdf', 'invoices/other/b.pdf', "galleries/{$tenant}/g/original/1.jpg", "exports/{$tenant}/e.zip", 'galleries/other/1.jpg'] as $path) {
-        Storage::disk('s3')->put($path, 'x');
+    foreach (["invoices/{$tenant}/a.pdf", "legacy-documents/{$tenant}/a.pdf", 'legacy-documents/other/a.pdf', "branding/{$tenant}/logo.png", 'form-instance-files/abc/1.pdf', 'invoices/other/b.pdf'] as $path) {
+        Storage::disk('documents')->put($path, 'x');
+    }
+
+    foreach (["galleries/{$tenant}/g/original/1.jpg", "exports/{$tenant}/e.zip", 'galleries/other/1.jpg'] as $path) {
+        Storage::disk('media')->put($path, 'x');
     }
 
     FormInstanceField::factory()->for(FormInstance::factory())->create()->files()->create(['path' => 'form-instance-files/abc/1.pdf', 'name' => '1.pdf', 'mime' => 'application/pdf', 'size' => 1]);
 
     app(DeleteTenant::class)(config('tenancy.tenant_id'), 'test');
 
-    expect(Storage::disk('s3')->allFiles())->toEqualCanonicalizing(['galleries/other/1.jpg', 'invoices/other/b.pdf', 'legacy-documents/other/a.pdf']);
+    expect(Storage::disk('documents')->allFiles())->toEqualCanonicalizing(['invoices/other/b.pdf', 'legacy-documents/other/a.pdf'])
+        ->and(Storage::disk('media')->allFiles())->toBe(['galleries/other/1.jpg']);
 });
 
 it('keeps the studio until the day, then deletes it and reminds the day before', function () {

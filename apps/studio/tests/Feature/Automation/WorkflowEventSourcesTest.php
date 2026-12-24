@@ -33,7 +33,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     Notification::fake();
     Bus::fake();
-    Storage::fake('s3');
+    Storage::fake('documents');
 });
 
 /** The change inside a transaction that then fails: neither the change nor its event may survive. */

@@ -110,7 +110,7 @@ it('returns T-02\'s legal-entity, brand and bank columns as one plain array', fu
 });
 
 it('stores the uploaded logo once and resolves the same path from an independent instance — what a PDF render and a portal read would both consume', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $owner = staffMember(StaffRole::Admin);
 
     app(StoreStudioLogo::class)(UploadedFile::fake()->image('logo.png'), $owner);
@@ -121,11 +121,11 @@ it('stores the uploaded logo once and resolves the same path from an independent
     expect($fromOneInstance)->not->toBeNull()
         ->and($fromAnotherInstance)->toBe($fromOneInstance);
 
-    Storage::disk('s3')->assertExists($fromOneInstance);
+    Storage::disk('documents')->assertExists($fromOneInstance);
 });
 
 it('deletes the previous logo file when a new one replaces it', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $owner = staffMember(StaffRole::Admin);
 
     app(StoreStudioLogo::class)(UploadedFile::fake()->image('first.png'), $owner);
@@ -135,12 +135,12 @@ it('deletes the previous logo file when a new one replaces it', function () {
     $secondPath = StudioSettings::current()->logo_path;
 
     expect($secondPath)->not->toBe($firstPath);
-    Storage::disk('s3')->assertMissing($firstPath);
-    Storage::disk('s3')->assertExists($secondPath);
+    Storage::disk('documents')->assertMissing($firstPath);
+    Storage::disk('documents')->assertExists($secondPath);
 });
 
 it('writes an audit row for a logo upload naming the actor', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $owner = staffMember(StaffRole::Admin);
 
     app(StoreStudioLogo::class)(UploadedFile::fake()->image('logo.png'), $owner);

@@ -134,7 +134,7 @@ it('charges no VAT under the small-business rule', function () {
 // --- M-06: issuing ------------------------------------------------------
 
 it('stamps a number and a date on the invoice and moves the rate to Invoiced', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -150,7 +150,7 @@ it('stamps a number and a date on the invoice and moves the rate to Invoiced', f
 });
 
 it('allocates exactly one number when the same installment is issued twice', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -165,7 +165,7 @@ it('allocates exactly one number when the same installment is issued twice', fun
 
 // #480: Anzahlung and second rate on one document.
 it('puts several rates of one plan on one invoice, one number and one sum', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -181,7 +181,7 @@ it('puts several rates of one plan on one invoice, one number and one sum', func
 });
 
 it('refuses a rate that already sits on another invoice', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -192,7 +192,7 @@ it('refuses a rate that already sits on another invoice', function () {
 });
 
 it('leaves the invoice sequence gapless — every allocated invoice number belongs to an invoice', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -209,7 +209,7 @@ it('leaves the invoice sequence gapless — every allocated invoice number belon
 });
 
 it('keeps a settled installment paid when its paperwork is issued afterwards', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -222,7 +222,7 @@ it('keeps a settled installment paid when its paperwork is issued afterwards', f
 });
 
 it('records who issued the invoice', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     app(IssueInvoice::class)(invoiceablePlan(), staffMember(StaffRole::Admin));
@@ -234,7 +234,7 @@ it('records who issued the invoice', function () {
 
 function freeInvoice(): Invoice
 {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $guest = Contact::factory()->create(['name' => 'Jonas Gast', 'city' => 'Jena']);
@@ -290,7 +290,7 @@ it('marks an invoice without a project paid, and retires it', function () {
 
 // #480: a rate of the plan and a free position on one invoice.
 it('bills a picked rate at its own gross and charges free positions on top', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -312,7 +312,7 @@ it('bills a picked rate at its own gross and charges free positions on top', fun
 });
 
 it('refuses a rate from another project', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -322,7 +322,7 @@ it('refuses a rate from another project', function () {
 });
 
 it('lets staff issue an invoice without a project to a new contact', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
@@ -339,7 +339,7 @@ it('lets staff issue an invoice without a project to a new contact', function ()
 // --- M-06: rendering ----------------------------------------------------
 
 it('renders the invoice with its own letter text and stores the artifact', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::Invoice,
@@ -361,11 +361,11 @@ it('renders the invoice with its own letter text and stores the artifact', funct
     expect($invoice->template_id)->not->toBeNull()
         ->and($invoice->pdf_path)->toBe("invoices/{$invoice->tenant_id}/{$invoice->public_id}.pdf");
 
-    Storage::disk('s3')->assertExists($invoice->pdf_path);
+    Storage::disk('documents')->assertExists($invoice->pdf_path);
 });
 
 it('never re-renders an invoice a client may already hold', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::Invoice,
@@ -386,7 +386,7 @@ it('never re-renders an invoice a client may already hold', function () {
 // --- M-06: the two surfaces ---------------------------------------------
 
 it('lets staff issue and then download the invoice', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::Invoice,
@@ -407,7 +407,7 @@ it('lets staff issue and then download the invoice', function () {
 });
 
 it('re-renders an invoice whose recorded PDF is missing on download', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::Invoice,
@@ -416,18 +416,18 @@ it('re-renders an invoice whose recorded PDF is missing on download', function (
     $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->twice()->andReturn('%PDF-1.4 fake');
 
     $invoice = app(IssueInvoice::class)(invoiceablePlan())->fresh();
-    Storage::disk('s3')->delete($invoice->pdf_path);
+    Storage::disk('documents')->delete($invoice->pdf_path);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
         ->get("/rechnungen/{$invoice->public_id}/pdf")
         ->assertOk()
         ->assertHeader('content-type', 'application/pdf');
 
-    Storage::disk('s3')->assertExists($invoice->pdf_path);
+    Storage::disk('documents')->assertExists($invoice->pdf_path);
 });
 
 it('sends the invoice number to the client as the reference to transfer under', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -441,7 +441,7 @@ it('sends the invoice number to the client as the reference to transfer under', 
 });
 
 it('bills lines of the accepted quote and offers only those no invoice carries yet', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $project = bookedContactProject();
@@ -478,7 +478,7 @@ it('bills lines of the accepted quote and offers only those no invoice carries y
 });
 
 it('takes an invoice date no earlier than the latest invoice and not in the future', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $admin = $this->actingAs(staffMember(StaffRole::Admin), 'staff');

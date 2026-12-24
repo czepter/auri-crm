@@ -75,7 +75,7 @@ class EnsureContractArtifact
         }
 
         $path = "contracts/{$contract->tenant_id}/{$contract->public_id}.pdf";
-        Storage::disk('s3')->put($path, $pdf);
+        Storage::disk('documents')->put($path, $pdf);
 
         $contract->update([
             'status' => ContractStatus::Rendered,

@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
-beforeEach(fn () => Storage::fake('s3'));
+beforeEach(fn () => Storage::fake('documents'));
 
 function stagedQuote(ClientCase $project, bool $withStages = true): Quote
 {

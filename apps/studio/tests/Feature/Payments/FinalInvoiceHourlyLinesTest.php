@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
