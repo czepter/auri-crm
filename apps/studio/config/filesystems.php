@@ -74,7 +74,24 @@ return [
 
         'media' => $s3,
 
-        'documents' => $s3,
+        ...(blank(env('DOCUMENTS_BUCKET')) ? ['documents' => $s3] : [
+            'documents-bucket' => [
+                ...$s3,
+                'bucket' => env('DOCUMENTS_BUCKET'),
+                'endpoint' => env('DOCUMENTS_ENDPOINT'),
+                'key' => env('DOCUMENTS_ACCESS_KEY_ID'),
+                'secret' => env('DOCUMENTS_SECRET_ACCESS_KEY'),
+                'url' => null,
+            ],
+            // ADR-0002: reads fall back to the old copies until storage:move-documents has run.
+            'documents' => [
+                'driver' => 'documents',
+                'primary' => 'documents-bucket',
+                'fallback' => 'media',
+                'throw' => false,
+                'report' => false,
+            ],
+        ]),
 
     ],
 

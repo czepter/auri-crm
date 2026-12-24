@@ -2,8 +2,14 @@
 
 Object storage for galleries — originals, derivatives and ZIP builds — lives
 on an S3-compatible bucket behind Laravel's `media` disk (`config/filesystems.php`),
-via Flysystem and the AWS SDK. Nothing else: no `StorageDriverInterface`, no
-second abstraction on top of the one Flysystem already provides.
+via Flysystem and the AWS SDK. No `StorageDriverInterface`, no second
+abstraction on top of the one Flysystem already provides.
+
+Documents (invoices, contracts, originals, branding, catalog images) use the
+`documents` disk. Without `DOCUMENTS_BUCKET` it is the same bucket as `media`.
+With it, `documents` writes to that bucket, reads fall back to `media` and
+deletes hit both until `php artisan storage:move-documents` has copied the old
+files ([ADR-0002](../../../docs/adr/0002-getrennte-speicherbereiche.md)).
 
 ## The storage engine is undecided on purpose
 

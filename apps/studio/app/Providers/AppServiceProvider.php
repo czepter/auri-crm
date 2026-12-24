@@ -40,6 +40,7 @@ use App\Crm\Support\CaseMergeData;
 use App\Crm\Support\CrmVocabulary;
 use App\Documents\Contracts\MergeDataProvider;
 use App\Documents\Models\DocumentTemplate;
+use App\Documents\Support\FallbackAdapter;
 use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryMergeData;
@@ -84,6 +85,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Events\NotificationSending;
@@ -96,6 +98,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Sanctum\Sanctum;
+use League\Flysystem\Filesystem;
+use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -166,6 +170,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $this->registerDocumentsDisk();
+
         // By address, not by `throttle:10,1`: that keys on the bearer's
         // principal, and an ApiToken is no Authenticatable.
         RateLimiter::for('legacy-document-uploads', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
@@ -391,5 +397,26 @@ class AppServiceProvider extends ServiceProvider
         // factory state like withMfa() into a no-op that fails a test three tasks
         // later. Outside production, make it throw at the point of the mistake.
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
+    }
+
+    private function registerDocumentsDisk(): void
+    {
+        if (config('filesystems.disks.documents.driver') === 'documents') {
+            $missing = array_keys(array_filter([
+                'DOCUMENTS_ENDPOINT' => blank(config('filesystems.disks.documents-bucket.endpoint')),
+                'DOCUMENTS_ACCESS_KEY_ID' => blank(config('filesystems.disks.documents-bucket.key')),
+                'DOCUMENTS_SECRET_ACCESS_KEY' => blank(config('filesystems.disks.documents-bucket.secret')),
+            ]));
+
+            if ($missing !== []) {
+                throw new RuntimeException('DOCUMENTS_BUCKET is set, but these are missing: '.implode(', ', $missing));
+            }
+        }
+
+        Storage::extend('documents', function ($app, array $config) {
+            $adapter = new FallbackAdapter(Storage::disk($config['primary']), Storage::disk($config['fallback']));
+
+            return new FilesystemAdapter(new Filesystem($adapter, $config), $adapter, $config);
+        });
     }
 }

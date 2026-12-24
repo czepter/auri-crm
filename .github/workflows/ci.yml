@@ -197,6 +197,17 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30
+      rustfs:
+        image: rustfs/rustfs:1.0.0-rc.1
+        env:
+          RUSTFS_ADDRESS: ":9000"
+          RUSTFS_ACCESS_KEY: studio
+          RUSTFS_SECRET_KEY: studio-media-secret
+        options: >-
+          --health-cmd "curl --fail http://localhost:9000/minio/health/live"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -220,6 +231,7 @@ jobs:
           DB_PASSWORD: studio
           REDIS_HOST: redis
           REDIS_PORT: 6379
+          STORAGE_TEST_ENDPOINT: http://rustfs:9000
         run: |
           cp .env.example .env
           php artisan key:generate

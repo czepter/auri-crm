@@ -3,6 +3,7 @@
 use App\Automation\Models\AutomationRun;
 use App\Crm\Models\Contact;
 use App\Documents\Actions\AttachOriginalFile;
+use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use App\Payments\Actions\DeleteImportedCreditNote;
@@ -254,7 +255,7 @@ it('sends nothing, dispatches nothing and calls no Stripe API for an import, an 
     Storage::fake('documents');
     $invoice = creditedInvoice();
     Notification::fake();
-    Queue::fake();
+    Queue::fake()->except(PurgeDocumentObjects::class);
     app()->bind(StripeClient::class, fn () => throw new RuntimeException('Stripe was constructed.'));
 
     $note = importCreditNote($invoice, [], legacyPdf());

@@ -2,11 +2,11 @@
 
 namespace App\Payments\Actions;
 
+use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Models\User;
 use App\Payments\Models\Invoice;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -31,7 +31,7 @@ class DeleteImportedInvoice
             $context = ['number' => $locked->number, 'issued_on' => $locked->issued_at->utc()->format('Y-m-d'), 'amount' => $locked->amount()];
             // Locked before the paths are read: an upload to one of them either commits first and is collected, or finds the row gone.
             $notes = $locked->creditNotes()->lockForUpdate()->get();
-            $paths = array_filter([$locked->file_path, ...$notes->pluck('file_path')->all()]);
+            $paths = array_values(array_filter([$locked->file_path, ...$notes->pluck('file_path')->all()]));
 
             foreach ($notes as $note) {
                 $note->delete();
@@ -49,9 +49,7 @@ class DeleteImportedInvoice
             $locked->installments()->delete();
             $locked->delete();
 
-            if ($paths !== []) {
-                DB::afterCommit(fn () => Storage::disk('documents')->delete($paths));
-            }
+            PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
 
             AuditLogger::record(
                 event: 'payments.invoice.import_deleted',
