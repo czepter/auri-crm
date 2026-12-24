@@ -44,4 +44,37 @@ describe('QuoteTermsCard', () => {
 
     app.unmount()
   })
+
+  it('hints at the due date on later stages without one', async () => {
+    const stages = ref([
+      { percent: 50, label: 'Bei der Zusage', minimum: '', note: '', dueOn: '', fixed: false },
+      { percent: 50, label: 'Restzahlung', minimum: '', note: '', dueOn: '', fixed: false },
+    ])
+    const root = document.createElement('div')
+    const app = createApp({
+      render: () => h(QuoteTermsCard, { stages: stages.value, 'onUpdate:stages': (value) => (stages.value = value) }),
+    })
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(root)
+
+    const hints = () => [...root.querySelectorAll('p')].filter((p) => p.textContent === de.quotes.stageDueWithoutDate)
+    const dates = () => root.querySelectorAll<HTMLInputElement>(`input[aria-label="${de.quotes.stageDue}"]`)
+
+    expect(hints()).toHaveLength(1)
+    expect(dates()[1].getAttribute('aria-describedby')).toBe(hints()[0].id)
+    expect(dates()[0].getAttribute('aria-describedby')).toBeNull()
+
+    dates()[1].value = '01.06.2027'
+    dates()[1].dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(hints()).toHaveLength(0)
+    expect(dates()[1].getAttribute('aria-describedby')).toBeNull()
+
+    dates()[1].value = ''
+    dates()[1].dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(hints()).toHaveLength(1)
+
+    app.unmount()
+  })
 })
