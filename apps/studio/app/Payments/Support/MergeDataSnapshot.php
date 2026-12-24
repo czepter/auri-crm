@@ -4,6 +4,7 @@ namespace App\Payments\Support;
 
 use Closure;
 use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 /**
  * #416, GoBD Rz. 59 Beispiel 4 and Rz. 125: the PDF a client holds has to be
@@ -46,5 +47,27 @@ final class MergeDataSnapshot
         $disk->put($path, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
         return $data;
+    }
+
+    /**
+     * Read-only, for a GET, which must not freeze data. Null when nothing was
+     * frozen or the store cannot be read: a page falls back to live data
+     * rather than failing on storage (AURIC-77).
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function stored(string $documentPath): ?array
+    {
+        try {
+            $json = Storage::disk('s3')->get(self::pathFor($documentPath));
+        } catch (Throwable $e) {
+            report($e);
+
+            return null;
+        }
+
+        $stored = json_decode((string) $json, true);
+
+        return is_array($stored) ? $stored : null;
     }
 }
