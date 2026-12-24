@@ -384,7 +384,7 @@ final class WriteTools
                     'contact' => $schema->string()->nullable()->description('Public id of the contact who said yes. Defaults to the project\'s primary contact.'),
                     'accepted_at' => $schema->string()->nullable()->description('When they said yes. Never in the future. Defaults to now.'),
                     'hours' => $schema->integer()->min(0)->nullable()->description('Hourly-rate quotes only: the hours agreed'),
-                    'items' => $schema->array()->items($schema->string())->description('Hourly-rate quotes only: public ids of the selectable add-on lines the client switched on'),
+                    'items' => $schema->array()->items($schema->string())->description('Configurable quotes only: public ids of the selectable add-on lines the client switched on. Omitted keeps the studio\'s preselection; an empty list switches all of them off.'),
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,

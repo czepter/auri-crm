@@ -55,7 +55,7 @@ class AcceptQuote
     ) {}
 
     /**
-     * @param  list<string>  $selectedItemIds  public_ids of the blocks the client switched on
+     * @param  ?list<string>  $selectedItemIds  public_ids of the blocks the client switched on; null keeps the studio's preselection
      * @param  ?string  $ip  null when staff record a yes given by mail or phone
      * @param  ?CarbonInterface  $at  when the yes was given, for one entered after the fact
      * @param  ?string  $signature  the name the client typed; null for a yes recorded by staff or the API
@@ -66,7 +66,7 @@ class AcceptQuote
         Contact $contact,
         ?string $ip,
         ?int $hours = null,
-        array $selectedItemIds = [],
+        ?array $selectedItemIds = null,
         ?CarbonInterface $at = null,
         ?string $signature = null,
         ?string $userAgent = null,
@@ -161,14 +161,14 @@ class AcceptQuote
         return $accepted;
     }
 
-    /** The gross a yes without a choice would freeze, as AcceptQuoteByStudio records it. */
+    /** The gross AcceptQuoteByStudio freezes: the studio's preselection. */
     public function previewGross(Quote $quote): int
     {
         // A fresh copy: configuration() writes `selected` onto the loaded items.
         $preview = $quote->fresh();
 
         if ($preview->isConfigurable()) {
-            $preview->forceFill($this->configuration($preview, null, [])['quote']);
+            $preview->forceFill($this->configuration($preview, null, null)['quote']);
         }
 
         return $preview->gross();
@@ -189,10 +189,10 @@ class AcceptQuote
      * Q-12: the client's proposal, checked and turned into the columns the
      * acceptance writes.
      *
-     * @param  list<string>  $selectedItemIds
+     * @param  ?list<string>  $selectedItemIds
      * @return array{quote: array<string, mixed>, selected: array<int, bool>}
      */
-    private function configuration(Quote $quote, ?int $hours, array $selectedItemIds): array
+    private function configuration(Quote $quote, ?int $hours, ?array $selectedItemIds): array
     {
         $timed = $quote->hasSlider();
         $hours = $timed ? $hours ?? $quote->hours ?? $quote->min_hours ?? 0 : null;
@@ -205,6 +205,7 @@ class AcceptQuote
         }
 
         $selectable = QuoteRange::selectable($quote);
+        $selectedItemIds ??= $selectable->where('selected', true)->pluck('public_id')->all();
         $chosen = $selectable->whereIn('public_id', $selectedItemIds);
 
         // A line the studio never made switchable cannot be switched. Sent
