@@ -30,6 +30,7 @@ use App\Integration\Console\Commands\CheckIntegrationsCommand;
 use App\Integration\Console\Commands\CreateApiTokenCommand;
 use App\Integration\Console\Commands\RevokeApiTokenCommand;
 use App\Integration\Console\Commands\RotateIntegrationKeyCommand;
+use App\Media\Console\Commands\ListOrphanedFiles;
 use App\Media\Console\Commands\MoveDocuments;
 use App\Media\Console\Commands\ReapIncompleteMultipartUploads;
 use App\Migration\Console\Commands\CutoverRestoreCommand;
@@ -72,6 +73,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ExpireQuotesCommand::class,
         ReapIncompleteMultipartUploads::class,
         MoveDocuments::class,
+        ListOrphanedFiles::class,
         ImportLegacyGalleriesCommand::class,
         RemindGalleryExpiryCommand::class,
         CutoverSnapshotCommand::class,

@@ -33,6 +33,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Settings\Actions\UpdateStudioSetting;
+use App\Support\AuditLogger;
 use App\Support\Surface;
 use Aws\MockHandler;
 use Aws\Result;
@@ -599,4 +600,24 @@ function seedLiveAutomationRules(): void
     }
 
     AutomationRule::query()->update(['previewed_at' => now()]);
+}
+
+/** The file DeleteGallery leaves and the audit row that is the only trace of it, as before or after AURIC-337 by the shape of $favorites. */
+function deletedGalleryExport(string $gallery, ?int $caseId, array $favorites, array $comments = []): string
+{
+    AuditLogger::record('gallery.deleted', subject: $gallery, projectId: $caseId);
+    Storage::disk('documents')->put($path = "exports/galleries/{$gallery}.json", json_encode(['gallery' => $gallery, 'title' => 'Alt', 'favorites' => $favorites, 'comments' => $comments]));
+
+    return $path;
+}
+
+/** @return list<string> a cached variant of $key without and one with watermark, as ImageVariant::deliver() lays them out */
+function cachedVariants(string $key): array
+{
+    $paths = ["variants/800/webp/{$key}.webp", "variants/400/jpeg/0123456789abcdef/{$key}.jpeg"];
+    foreach ($paths as $path) {
+        Storage::disk('media')->put($path, 'v');
+    }
+
+    return $paths;
 }

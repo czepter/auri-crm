@@ -223,3 +223,20 @@ The way back:
 Before switching forward again, the documents bucket has to be empty. Emptying
 it is a separate step that needs its own approval, see
 [ADR-0002](adr/0002-getrennte-speicherbereiche.md).
+
+## Orphaned files
+
+Deleting a gallery, a contact or the studio did not always remove resized
+previews (`variants/`), uploads in `quarantine/` and the favorite and comment
+files of deleted galleries (`exports/galleries/`). For an install that ran
+such a version, in a studio container:
+
+1. `php artisan storage:orphans` lists every file of these three areas that
+   no row in any studio still points to. Files younger than a day are
+   skipped. `unattributed:` names files with entries that carry only a name
+   and match no contact or several; a DSGVO erasure leaves those, so they
+   are for the studio to check by hand.
+2. `php artisan storage:orphans --delete` removes what the list showed. Run it
+   again until it exits 0.
+
+The command never runs on its own.

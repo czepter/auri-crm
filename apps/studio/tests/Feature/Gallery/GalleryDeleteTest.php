@@ -15,9 +15,13 @@ use App\Media\Models\Asset;
 use App\Media\Models\AssetDerivative;
 use App\Media\Models\ZipBuild;
 use App\Media\Models\ZipBuildPart;
+use App\Media\Support\ImageVariant;
+use App\Media\Support\Watermark;
 use App\Models\AuditLog;
 use App\Models\User;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -107,3 +111,50 @@ it('writes the export of a deleted gallery into the documents area', function ()
     Storage::disk('documents')->assertExists("exports/galleries/{$gallery->public_id}.json");
     Storage::disk('media')->assertMissing("exports/galleries/{$gallery->public_id}.json");
 });
+
+it('removes the cached variants with and without watermark and keeps those of another gallery', function () {
+    $gallery = Gallery::factory()->create(['title' => 'Hochzeit']);
+    $other = Gallery::factory()->create();
+    $media = Storage::disk('media');
+
+    $variants = fn (Asset $asset) => collect([[400, 'jpeg', null], [800, 'webp', new Watermark('Studio', null)], [800, 'webp', new Watermark('Alter Name', null)]])
+        ->each(function (array $variant) use ($asset, $media) {
+            $media->put($asset->key, syntheticJpeg());
+            ImageVariant::deliver($asset->key, ...$variant);
+        });
+    $variants(($this->seed)($gallery));
+    $variants(($this->seed)($other));
+    $kept = $media->allFiles('variants');
+    expect($kept)->toHaveCount(6);
+
+    $lena = Contact::factory()->create(['name' => 'Lena Meier']);
+    $version = $gallery->publish();
+    AssetFavorite::factory()->create(['gallery_version_id' => $version->id, 'asset_key' => 'originals/a/x.jpg', 'contact_id' => $lena->id]);
+
+    $this->delete("/galerien/{$gallery->public_id}", ['title' => 'Hochzeit'])->assertRedirect(route('galleries.index'));
+
+    $prefix = "galleries/{$other->tenant_id}/{$other->public_id}/";
+    expect($media->allFiles('variants'))->toHaveCount(3)
+        ->and(collect($media->allFiles('variants'))->every(fn (string $path) => str_contains($path, $prefix)))->toBeTrue()
+        ->and(json_decode(Storage::disk('documents')->get("exports/galleries/{$gallery->public_id}.json"), true)['favorites'][0])
+        ->toMatchArray(['by' => 'Lena Meier', 'contact' => $lena->public_id]);
+});
+
+it('runs the purge a second time, after any request that loaded the gallery before', function () {
+    Queue::fake();
+    $gallery = Gallery::factory()->create(['title' => 'Hochzeit']);
+
+    $this->delete("/galerien/{$gallery->public_id}", ['title' => 'Hochzeit']);
+
+    Queue::assertPushed(PurgeGalleryObjects::class, 2);
+    Queue::assertPushed(PurgeGalleryObjects::class, fn (PurgeGalleryObjects $job) => $job->delay === PurgeGalleryObjects::SECOND_RUN_DELAY);
+});
+
+it('fails the purge visibly when the storage refuses a delete', function () {
+    $disk = Mockery::mock(FilesystemAdapter::class);
+    $disk->shouldReceive('directories')->andReturn([]);
+    $disk->shouldReceive('deleteDirectory')->andReturnFalse();
+    Storage::set('media', $disk);
+
+    (new PurgeGalleryObjects('galleries/t/g/'))->handle();
+})->throws(RuntimeException::class, 'Cannot delete everything under galleries/t/g/');

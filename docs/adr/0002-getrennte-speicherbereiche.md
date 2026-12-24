@@ -31,11 +31,20 @@ prägen:
    trägt Mehrteil-Upload, ZIP-Bau, Range-Download und das Schreiben der
    Studio-Exporte (`PackStudioExport` → `BuildGalleryZip::stream()` →
    `MultipartUploadGateway`).
-4. **Löschlücken, die es heute schon gibt.** `variants/…` (der
-   Bildgrößen-Cache aus `ImageVariant::deliver()`) entfernt weder
+4. **Löschlücken, behoben mit AURIC-337.** `variants/…` (der
+   Bildgrößen-Cache aus `ImageVariant::deliver()`) entfernte weder
    `DeleteGallery` noch `EraseContactDsgvo` noch `DeleteTenant`.
    `exports/galleries/<galerie>.json` und `quarantine/<upload>/…` tragen keine
-   Studio-ID im Pfad und überleben `DeleteTenant`.
+   Studio-ID im Pfad und überlebten `DeleteTenant`. Heute löscht
+   `PurgeGalleryObjects` die Varianten mit und ohne Wasserzeichen, zweimal:
+   sofort und zehn Minuten später, nach jedem Abruf, der die Galerie vor dem
+   Löschen geladen hat. `DeleteTenant` findet die Dateien ohne Studio-ID über
+   `multipart_uploads` und die Audit-Zeilen `gallery.deleted`.
+   `EraseContactDsgvo` löscht die Favoriten- und Kommentardateien gelöschter
+   Galerien eines Projekts nur dieser Person und nimmt die Person aus allen
+   anderen Dateien des Studios (`ScrubGalleryExports`). Neue Dateien tragen
+   je Eintrag die Kontakt-ID; ältere nur den Namen, und ein Name, den mehrere
+   Kontakte tragen, bleibt stehen. Altbestand listet `storage:orphans`.
 
 ## Entscheidung
 
@@ -347,15 +356,13 @@ Medienbereich erzeugt kein Code einen signierten Link auf ein Dokument.
 
 | Aktion | documents | media |
 |---|---|---|
-| `DeleteGallery` | schreibt `exports/galleries/<galerie>.json` | `PurgeGalleryObjects` löscht Präfix und verstreute Schlüssel |
-| `EraseContactDsgvo` | Altdokumente, Angebots-Originale, Fragebogen-Dateien | Assets, Ableitungen, Uploads, ZIP-Teile |
-| `DeleteTenant` | `<präfix>/<studio>` und Fragebogen-Verzeichnisse | `<präfix>/<studio>` |
+| `DeleteGallery` | schreibt `exports/galleries/<galerie>.json` | `PurgeGalleryObjects` löscht Präfix, verstreute Schlüssel und `variants/` |
+| `EraseContactDsgvo` | Altdokumente, Angebots-Originale, Fragebogen-Dateien, `exports/galleries/` (ganz oder ohne die Person) | über `PurgeGalleryObjects`: Assets, Ableitungen, Uploads, ZIP-Teile, `variants/` |
+| `DeleteTenant` | `<präfix>/<studio>`, Fragebogen-Verzeichnisse, `exports/galleries/` | `<präfix>/<studio>`, `quarantine/`, `variants/` |
 | `StudioExport::pruning()` | – | Export-ZIP |
 
-Die Löschlücken aus Befund 4 (`variants/`, `exports/galleries/`,
-`quarantine/` bei `DeleteTenant`; `variants/` bei Galerie- und DSGVO-Löschung)
-bestehen unabhängig von dieser Trennung. Sie werden hier gemeldet und nicht
-stillschweigend mitbehoben; die Trennung verschlechtert sie nicht.
+Die Löschlücken aus Befund 4 bestanden unabhängig von dieser Trennung und
+sind mit AURIC-337 geschlossen, siehe dort.
 
 ### Studio-Export
 

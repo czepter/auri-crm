@@ -2,6 +2,7 @@
 
 namespace App\Media\Support;
 
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
@@ -107,5 +108,29 @@ class ImageVariant
         $disk->put($cached, $variant);
 
         return $variant;
+    }
+
+    /**
+     * Every cached variant of the keys under $prefix, with and without
+     * watermark. Watermark keys change with the studio name and logo, so the
+     * old ones are found by listing, never derived. False if a delete failed.
+     */
+    public static function purge(FilesystemAdapter $disk, string $prefix): bool
+    {
+        $prefix = rtrim($prefix, '/');
+        $done = true;
+
+        foreach (self::WIDTHS as $width) {
+            foreach (self::FORMATS as $format) {
+                $root = "variants/{$width}/{$format}";
+                $watermarked = array_filter($disk->directories($root), fn (string $dir) => preg_match('#/[0-9a-f]{16}$#', $dir) === 1);
+
+                foreach ([$root, ...$watermarked] as $dir) {
+                    $done = $disk->deleteDirectory("{$dir}/{$prefix}") && $done;
+                }
+            }
+        }
+
+        return $done;
     }
 }

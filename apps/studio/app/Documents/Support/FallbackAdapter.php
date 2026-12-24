@@ -121,6 +121,22 @@ class FallbackAdapter implements FilesystemAdapter
         $this->onBoth($path, fn (FilesystemAdapter $adapter) => $adapter->deleteDirectory($path));
     }
 
+    /** Throws when the documents bucket cannot answer. */
+    public function existsInPrimary(string $path): bool
+    {
+        return $this->has($this->primary, 'fileExists', $path);
+    }
+
+    /** After a rewrite: the old copy in the media bucket would keep what the new one dropped. */
+    public function deleteFallback(string $path): void
+    {
+        try {
+            $this->fallback->getAdapter()->delete($path);
+        } catch (Throwable $e) {
+            throw new DocumentStorageFailed("Cannot delete {$path} on media", previous: $e);
+        }
+    }
+
     public function listContents(string $path, bool $deep): iterable
     {
         $seen = [];

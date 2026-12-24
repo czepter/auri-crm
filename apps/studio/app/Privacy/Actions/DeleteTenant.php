@@ -2,6 +2,10 @@
 
 namespace App\Privacy\Actions;
 
+use App\Gallery\Actions\DeleteGallery;
+use App\Gallery\Jobs\PurgeGalleryObjects;
+use App\Media\Models\MultipartUpload;
+use App\Media\Support\ImageVariant;
 use App\Models\StudioSettings;
 use App\Settings\Jobs\ReadStudioSettingsJob;
 use App\Support\AuditLogger;
@@ -11,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 /**
  * #490: die einzige Stelle, die ein Studio löscht. Übrig bleibt eine leere
@@ -48,22 +53,50 @@ class DeleteTenant
                 $queue->clear($name);
             }
         }
+
+        // Erst nach dem Leeren der Queues, sonst ginge er mit. Fängt Varianten, die ein offener Abruf nach files() schrieb.
+        PurgeGalleryObjects::dispatch("galleries/{$tenantId}/")->delay(PurgeGalleryObjects::SECOND_RUN_DELAY);
     }
 
-    /** Alles unter `<Verzeichnis>/<Studio>` auf allen Platten; die Fragebogen-Dateien liegen ohne Studio im Pfad. */
+    /**
+     * Alles unter `<Verzeichnis>/<Studio>` auf allen Platten. Ohne Studio im
+     * Pfad liegen die Fragebogen-Dateien, die Uploads in Quarantäne, die
+     * Dateien gelöschter Galerien und die verkleinerten Fassungen; sie
+     * findet nur, was die Zeilen über sie wissen.
+     */
     private function files(string $tenantId): void
     {
         $documents = Storage::disk('documents');
+        $media = Storage::disk('media');
 
         $paths = DB::table('form_instance_files')->where('tenant_id', $tenantId)->pluck('path');
-        $paths->map(fn (string $path) => dirname($path))->unique()->each(fn (string $dir) => $documents->deleteDirectory($dir));
+        $paths->map(fn (string $path) => dirname($path))->unique()->each(fn (string $dir) => $this->done($documents->deleteDirectory($dir), $dir));
+
+        DB::table('audit_logs')->where('tenant_id', $tenantId)->where('event', 'gallery.deleted')->whereNotNull('subject')->pluck('subject')
+            ->map(fn (string $gallery) => DeleteGallery::exportPath($gallery))
+            ->chunk(500)
+            ->each(fn ($chunk) => $this->done($documents->delete($chunk->values()->all()), 'exports/galleries/'));
+
+        DB::table('multipart_uploads')->where('tenant_id', $tenantId)->where('key', 'like', MultipartUpload::QUARANTINE_PREFIX.'%')->pluck('key')
+            ->map(fn (string $key) => dirname($key))->unique()
+            ->each(fn (string $dir) => $this->done($media->deleteDirectory($dir), $dir));
+
+        $this->done(ImageVariant::purge($media, "galleries/{$tenantId}"), 'variants/');
 
         foreach (['local', 'documents', 'media'] as $name) {
             $disk = Storage::disk($name);
 
             foreach ($disk->directories() as $directory) {
-                $disk->deleteDirectory("{$directory}/{$tenantId}");
+                $this->done($disk->deleteDirectory("{$directory}/{$tenantId}"), "{$directory}/{$tenantId}");
             }
+        }
+    }
+
+    /** Ein Abbruch lässt die Zeilen stehen; der nächste Lauf von studio:delete-due findet die Pfade wieder. */
+    private function done(bool $deleted, string $path): void
+    {
+        if (! $deleted) {
+            throw new RuntimeException("Cannot delete {$path}");
         }
     }
 
