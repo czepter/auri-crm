@@ -15,7 +15,7 @@ uses(RefreshDatabase::class);
 
 // syntheticJpeg() and completedUpload() live in tests/Pest.php.
 
-beforeEach(fn () => Storage::fake('s3'));
+beforeEach(fn () => Storage::fake('media'));
 
 it('ingests a completed upload into a Ready asset with checksum, dimensions, phash and blurhash', function () {
     $gallery = Gallery::factory()->create();
@@ -36,8 +36,8 @@ it('ingests a completed upload into a Ready asset with checksum, dimensions, pha
         ->and($asset->key)->not->toBeNull()
         ->and($asset->error)->toBeNull();
 
-    Storage::disk('s3')->assertExists($asset->key);
-    Storage::disk('s3')->assertMissing($upload->key);
+    Storage::disk('media')->assertExists($asset->key);
+    Storage::disk('media')->assertMissing($upload->key);
 
     expect($upload->fresh()->processed_at)->not->toBeNull()
         ->and($upload->fresh()->asset_id)->toBe($asset->id);
@@ -69,7 +69,7 @@ it('clamps the derivative ladder to the source width and never upscales', functi
         ->and($derivatives->pluck('format')->sort()->values()->all())->toBe(['avif', 'webp']);
 
     foreach ($derivatives as $derivative) {
-        Storage::disk('s3')->assertExists($derivative->key);
+        Storage::disk('media')->assertExists($derivative->key);
         expect($derivative->bytes)->toBeGreaterThan(0);
     }
 });
@@ -104,7 +104,7 @@ it('is idempotent on checksum: the same bytes uploaded twice converge on one ass
 
     // The duplicate's own quarantine copy is cleaned up rather than kept
     // alongside the asset it never became.
-    Storage::disk('s3')->assertMissing($second->key);
+    Storage::disk('media')->assertMissing($second->key);
 });
 
 it('does nothing on a second invocation for the same upload — no duplicate asset, no re-run', function () {
@@ -151,7 +151,7 @@ it('marks a corrupt upload Failed with an error, rather than throwing, and leave
 
     // Never promoted, never silently deleted — left for an operator to find
     // via G-04's "needs attention" tray.
-    Storage::disk('s3')->assertExists($upload->key);
+    Storage::disk('media')->assertExists($upload->key);
 
     Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context) => $context['upload'] === $upload->public_id
         && $context['exception'] instanceof UnreadableImageException);
@@ -160,7 +160,7 @@ it('marks a corrupt upload Failed with an error, rather than throwing, and leave
 it('marks an upload whose quarantine object is gone as failed, not unreadable', function () {
     $gallery = Gallery::factory()->create();
     $upload = completedUpload($gallery, syntheticJpeg());
-    Storage::disk('s3')->delete($upload->key);
+    Storage::disk('media')->delete($upload->key);
 
     app(IngestCompletedUpload::class)($upload);
 
@@ -210,4 +210,17 @@ it('waits for the whole batch before taking a cover', function () {
 
     expect($gallery->fresh()->cover_asset_id)
         ->toBe(Asset::where('filename', 'a.jpg')->sole()->id);
+});
+
+it('keeps the original and its derivatives in the media area', function () {
+    Storage::fake('documents');
+    $upload = completedUpload(Gallery::factory()->create(), syntheticJpeg());
+
+    app(IngestCompletedUpload::class)($upload);
+
+    $asset = Asset::sole();
+    foreach ([$asset->key, ...$asset->derivatives->pluck('key')] as $key) {
+        Storage::disk('media')->assertExists($key);
+        Storage::disk('documents')->assertMissing($key);
+    }
 });

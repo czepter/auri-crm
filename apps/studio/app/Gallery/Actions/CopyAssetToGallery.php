@@ -26,7 +26,7 @@ class CopyAssetToGallery
             return;
         }
 
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('media');
         $id = substr(hash('sha256', "copy:{$target->id}:{$source->id}"), 0, 24);
         $base = "galleries/{$target->tenant_id}/{$target->public_id}";
         $key = "{$base}/originals/{$id}/{$source->filename}";

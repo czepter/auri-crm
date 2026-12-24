@@ -57,7 +57,7 @@ function ownCreditNote(Invoice $invoice, int $amount = 1_000): CreditNote
 }
 
 it('stores an import with the file and without, reason as empty text, nothing of an issued one', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $invoice = creditedInvoice();
 
     $with = importCreditNote($invoice, [], legacyPdf());
@@ -66,7 +66,7 @@ it('stores an import with the file and without, reason as empty text, nothing of
     expect($with->isImported())->toBeTrue()->and($with->hasFile())->toBeTrue()->and($with->issued_at->utc()->format('Y-m-d H:i'))->toBe('2019-08-02 12:00')
         ->and($without->reason)->toBe('')->and($without->hasFile())->toBeFalse()
         ->and($without->pdf_path)->toBeNull()->and($without->template_id)->toBeNull()->and($without->stripe_refund_id)->toBeNull();
-    Storage::disk('s3')->assertExists($with->file_path);
+    Storage::disk('documents')->assertExists($with->file_path);
     expect(AuditLog::where('event', 'payments.credit_note.imported')->count())->toBe(2);
 });
 
@@ -95,7 +95,7 @@ it('caps all credit notes of an invoice at its total, own and imported together'
 });
 
 it('returns the existing credit note for a repeat that already fills the total, and refuses other figures', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $invoice = creditedInvoice(['total' => 23_800]);
     $first = importCreditNote($invoice);
 
@@ -111,7 +111,7 @@ it('returns the existing credit note for a repeat that already fills the total, 
 });
 
 it('answers 404 on every route of an own invoice and of an own credit note, and refuses a cancelled import', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $own = Invoice::forceCreate(['number' => 'R-1', 'issued_at' => now()]);
     $invoice = creditedInvoice();
@@ -134,7 +134,7 @@ it('answers 404 on every route of an own invoice and of an own credit note, and 
 });
 
 it('refuses a date before the invoice day and words the errors with the labels of the form', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $invoice = creditedInvoice();
 
@@ -150,7 +150,7 @@ it('refuses a date before the invoice day and words the errors with the labels o
 });
 
 it('imports through the form, requires the file, ignores keys it did not ask for and gives the original back', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $invoice = creditedInvoice();
     $file = legacyPdf('Gutschrift "Juni".pdf');
@@ -181,7 +181,7 @@ it('imports through the form, requires the file, ignores keys it did not ask for
 });
 
 it('edits an import, replaces the file and removes the old object, then deletes it with its file', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $invoice = creditedInvoice();
     $note = importCreditNote($invoice, [], legacyPdf());
@@ -191,19 +191,19 @@ it('edits an import, replaces the file and removes the old object, then deletes 
 
     $note->refresh();
     expect($note->number)->toBe('GS-9')->and($note->amount)->toBe(500)->and($note->reason)->toBe('')->and($note->file_name)->toBe('neu.pdf');
-    Storage::disk('s3')->assertMissing($old);
-    Storage::disk('s3')->assertExists($note->file_path);
+    Storage::disk('documents')->assertMissing($old);
+    Storage::disk('documents')->assertExists($note->file_path);
     expect(AuditLog::where('event', 'payments.credit_note.import_updated')->count())->toBe(1);
 
     $this->delete("/rechnungen/{$invoice->public_id}/gutschrift/{$note->public_id}/hochgeladen")->assertRedirect()
         ->assertSessionHas('status', 'Gutschrift GS-9 gelöscht');
     expect(CreditNote::count())->toBe(0);
-    Storage::disk('s3')->assertMissing($note->file_path);
+    Storage::disk('documents')->assertMissing($note->file_path);
     expect(AuditLog::where('event', 'payments.credit_note.import_deleted')->count())->toBe(1);
 });
 
 it('attaches a file later and refuses a second one', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $invoice = creditedInvoice();
     $note = importCreditNote($invoice);
@@ -251,7 +251,7 @@ it('refuses an own credit note with 0 left when imports exceed what was paid', f
 });
 
 it('sends nothing, dispatches nothing and calls no Stripe API for an import, an edit, a delete or a file', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $invoice = creditedInvoice();
     Notification::fake();
     Queue::fake();
@@ -267,7 +267,7 @@ it('sends nothing, dispatches nothing and calls no Stripe API for an import, an 
 });
 
 it('deletes an import with its imported credit notes and their files, and refuses while an own one exists', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $invoice = creditedInvoice();
     $note = importCreditNote($invoice, [], legacyPdf());
     $kept = creditedInvoice(['number' => 'B']);
@@ -279,18 +279,18 @@ it('deletes an import with its imported credit notes and their files, and refuse
     $later = importCreditNote($invoice, ['number' => 'GS-LATE']);
     app(AttachOriginalFile::class)($later, legacyPdf('later.pdf', 'z'));
     $later->refresh();
-    Storage::disk('s3')->assertExists($later->file_path);
+    Storage::disk('documents')->assertExists($later->file_path);
 
     app(DeleteImportedInvoice::class)($invoice);
 
     expect(Invoice::count())->toBe(1)->and(CreditNote::count())->toBe(1);
-    Storage::disk('s3')->assertMissing($note->file_path);
-    Storage::disk('s3')->assertMissing($later->file_path);
+    Storage::disk('documents')->assertMissing($note->file_path);
+    Storage::disk('documents')->assertMissing($later->file_path);
     expect(AuditLog::where('event', 'payments.credit_note.import_deleted')->count())->toBe(2);
 });
 
 it('lists imported credit notes in the row data of the invoice page', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $invoice = creditedInvoice();
     $own = ownCreditNote($invoice);
@@ -308,7 +308,7 @@ it('lists imported credit notes in the row data of the invoice page', function (
 });
 
 it('refuses a contributor and treats another tenant as absent', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $invoice = creditedInvoice();
     $note = importCreditNote($invoice);
 

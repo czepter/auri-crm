@@ -238,7 +238,7 @@ it('takes an untouched studio acceptance back', function () {
 
 it('refuses to take back what something was built on', function (string $reason, Closure $touch) {
     StudioSettings::current()->update(['tax_number' => '22/123/45678']);
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
     $quote = openQuote($this->case, stages: 2);
     $quote->items()->create(['title' => 'Basis', 'unit_price' => 100_000]);

@@ -4,9 +4,9 @@ use App\Media\Models\MultipartUpload;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Artisan;
 
-// The command itself talks to a real Aws\S3\S3Client (Storage::disk('s3')
+// The command itself talks to a real Aws\S3\S3Client (Storage::disk('media')
 // ->getClient()) — no fake for that boundary exists in this repo yet
-// (Storage::fake('s3') swaps the driver for local disk, which has no
+// (Storage::fake('media') swaps the driver for local disk, which has no
 // multipart-upload API to exercise), so this proves the seam is wired
 // rather than re-testing the AWS SDK's own ListMultipartUploads/
 // AbortMultipartUpload calls.

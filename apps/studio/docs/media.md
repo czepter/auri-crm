@@ -1,7 +1,7 @@
 # Media storage (G-01a)
 
 Object storage for galleries — originals, derivatives and ZIP builds — lives
-on an S3-compatible bucket behind Laravel's `s3` disk (`config/filesystems.php`),
+on an S3-compatible bucket behind Laravel's `media` disk (`config/filesystems.php`),
 via Flysystem and the AWS SDK. Nothing else: no `StorageDriverInterface`, no
 second abstraction on top of the one Flysystem already provides.
 
@@ -9,7 +9,7 @@ second abstraction on top of the one Flysystem already provides.
 
 `AWS_ENDPOINT` (plus `AWS_USE_PATH_STYLE_ENDPOINT`, `AWS_BUCKET`,
 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`) is all the
-`s3` disk needs to point at any S3-compatible provider — self-hosted RustFS or
+`media` disk needs to point at any S3-compatible provider — self-hosted RustFS or
 MinIO, IONOS Object Storage, Hetzner Object Storage. Nothing in `app/` names
 one of these; only the Compose files' `rustfs` service and its
 env values do, because that service has to be something.
@@ -77,7 +77,7 @@ built request directly (before the signer runs) rather than through the
 SDK's own `v4-unsigned-body` signature option, which S3Client's own
 resolved `signature_version` config blocks a per-command override from
 reaching. `request_checksum_calculation` is set to `when_required` on the
-`s3` disk for the same reason: the SDK's default opt-in trailer checksum
+`media` disk for the same reason: the SDK's default opt-in trailer checksum
 also hashes (and so seeks) the body up front, and would otherwise defeat
 the same streaming requirement it exists to protect.
 
@@ -159,7 +159,7 @@ output object key.
 
 `App\Gallery\Actions\BuildGalleryZip` does the actual assembly — S3 to S3,
 same "no server-side copy" rule as everywhere else in this doc: each member
-is read from the `s3` disk and written straight into a
+is read from the `media` disk and written straight into a
 [zipstream-php](https://github.com/maennchen/zipstream-php) archive (STORE,
 not DEFLATE — photos are already compressed; ZIP64 explicitly disabled, the
 interoperability floor across Explorer, Finder, iOS Files and Files by
@@ -178,7 +178,7 @@ threshold rather than a multi-gigabyte fixture.
 Clients never receive a storage path or a presigned URL — the application
 proxies every download. `App\Gallery\Http\Controllers\DownloadZipPartController`
 (routes/portal.php, `gallery.gate:download` + `signed`) is the only way a
-built `ZipBuildPart`'s bytes leave the `s3` disk, same rule
+built `ZipBuildPart`'s bytes leave the `media` disk, same rule
 `GalleryImageController` already applies to image bytes above.
 
 `Storage::download()` is deliberately not used: it never looks at the

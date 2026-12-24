@@ -477,14 +477,14 @@ class DemoContentSeeder extends Seeder
 
     /**
      * Sets are created or renamed in order, each filled with generated images.
-     * The tiles are encoded on the fly from the original on the s3 disk, so a
+     * The tiles are encoded on the fly from the original on the media disk, so a
      * row without an object is a broken tile.
      *
      * @param  array<string, int>  $sets  set name => image count
      */
     private function seedImages(Gallery $gallery, array $sets): void
     {
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('media');
         $existing = $gallery->sets()->get();
         $taken = now()->subDays(30);
         $number = 0;
@@ -502,7 +502,7 @@ class DemoContentSeeder extends Seeder
 
                 // The disk is configured throw=false: a dead endpoint would
                 // otherwise seed rows with no bytes.
-                throw_unless($disk->put($key, $bytes), RuntimeException::class, "Seeding {$key} to the s3 disk failed");
+                throw_unless($disk->put($key, $bytes), RuntimeException::class, "Seeding {$key} to the media disk failed");
 
                 Asset::create([
                     'gallery_id' => $gallery->id,

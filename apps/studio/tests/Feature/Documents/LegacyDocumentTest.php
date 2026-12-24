@@ -17,7 +17,7 @@ use Illuminate\Support\Str;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->admin = staffMember(StaffRole::Admin);
     $this->actingAs($this->admin, 'staff');
 });
@@ -51,7 +51,7 @@ it('files a contract with its file under a contact', function () {
         ->and($document->file_path)->toBe("legacy-documents/{$document->tenant_id}/{$document->public_id}-".substr($document->file_sha256, 0, 8).'.pdf')
         ->and($document->file_sha256)->toBe(hash_file('sha256', $file->getRealPath()))
         ->and($document->created_by)->toBe($this->admin->id);
-    Storage::disk('s3')->assertExists($document->file_path);
+    Storage::disk('documents')->assertExists($document->file_path);
     expect(AuditLog::where('event', 'legacy_document.created')->count())->toBe(1)
         ->and(json_encode(AuditLog::where('event', 'legacy_document.created')->first()->context))->not->toContain('V-2019-1');
 });
@@ -116,12 +116,12 @@ it('refuses the same file twice and leaves no row or object behind', function ()
         ->assertSessionHasErrors(['file' => 'Diese Datei ist schon hochgeladen.']);
 
     expect(LegacyDocument::count())->toBe(1)
-        ->and(Storage::disk('s3')->allFiles('legacy-documents'))->toHaveCount(1);
+        ->and(Storage::disk('documents')->allFiles('legacy-documents'))->toHaveCount(1);
     $this->post('/vertraege/dokumente', legacyBody($contact, ['number' => 'Y', 'file' => legacyPdf('other.pdf', 'b')]))->assertSessionHasNoErrors();
 });
 
 it('leaves no row when the disk fails', function () {
-    Storage::shouldReceive('disk')->with('s3')->andReturn(new class
+    Storage::shouldReceive('disk')->with('documents')->andReturn(new class
     {
         public function putFileAs(): bool
         {
@@ -174,7 +174,7 @@ it('deletes the row and its object', function () {
 
     $this->delete("/vertraege/dokumente/{$document->public_id}")->assertRedirect();
 
-    expect(LegacyDocument::count())->toBe(0)->and(Storage::disk('s3')->allFiles())->toBe([]);
+    expect(LegacyDocument::count())->toBe(0)->and(Storage::disk('documents')->allFiles())->toBe([]);
     expect(AuditLog::where('event', 'legacy_document.deleted')->count())->toBe(1);
 });
 
@@ -225,9 +225,19 @@ it('removes the object when the delete starts from a stale read', function () {
 
     app(AttachOriginalFile::class)(LegacyDocument::find($document->id), legacyPdf());
     $path = LegacyDocument::find($document->id)->file_path;
-    Storage::disk('s3')->assertExists($path);
+    Storage::disk('documents')->assertExists($path);
 
     app(DeleteLegacyDocument::class)($stale);
 
-    Storage::disk('s3')->assertMissing($path);
+    Storage::disk('documents')->assertMissing($path);
+});
+
+it('files an original in the documents area', function () {
+    Storage::fake('media');
+
+    $this->post('/vertraege/dokumente', legacyBody(Contact::factory()->create()))->assertRedirect();
+
+    $path = LegacyDocument::sole()->file_path;
+    Storage::disk('documents')->assertExists($path);
+    Storage::disk('media')->assertMissing($path);
 });

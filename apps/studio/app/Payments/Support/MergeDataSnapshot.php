@@ -31,7 +31,7 @@ final class MergeDataSnapshot
      */
     public static function remember(string $documentPath, Closure $build): array
     {
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('documents');
         $path = self::pathFor($documentPath);
 
         if ($disk->exists($path)) {
@@ -59,7 +59,7 @@ final class MergeDataSnapshot
     public static function stored(string $documentPath): ?array
     {
         try {
-            $json = Storage::disk('s3')->get(self::pathFor($documentPath));
+            $json = Storage::disk('documents')->get(self::pathFor($documentPath));
         } catch (Throwable $e) {
             report($e);
 

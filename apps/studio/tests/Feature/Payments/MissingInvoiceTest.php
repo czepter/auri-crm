@@ -149,7 +149,7 @@ it('repeats the hint on the ladder like any overdue rate', function () {
 it('hints at the replacement rate of a Korrektur once its date comes, and at nothing after a Wegfall', function (CancellationKind $kind, bool $hint) {
     $this->travelTo('2026-08-01 10:00:00');
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
-    Storage::fake('s3');
+    Storage::fake('documents');
     $rate = invoiceablePlan();
     app(IssueInvoice::class)($rate);
     app(CancelInvoice::class)($rate->fresh()->invoice, $kind, 'Falscher Empfänger');

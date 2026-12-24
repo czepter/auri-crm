@@ -14,14 +14,14 @@ beforeEach(function () {
     useSurface(Surface::API);
     StudioSettings::query()->update(['gallery_home_mode' => 'overview']);
     StudioSettings::forgetCurrent();
-    Storage::fake('s3');
+    Storage::fake('media');
 });
 
 /** @param array<string, mixed> $attributes */
 function coverGallery(array $attributes = []): GalleryVersion
 {
     foreach (['cover.jpg', 'other.jpg'] as $key) {
-        Storage::disk('s3')->put("galleries/c/{$key}", syntheticJpeg(800, 500));
+        Storage::disk('media')->put("galleries/c/{$key}", syntheticJpeg(800, 500));
     }
 
     $gallery = Gallery::factory()->create(['listed_on_home' => true, ...$attributes]);
@@ -42,16 +42,16 @@ it('serves the cover unwatermarked while the image route keeps every key waterma
     $response = test()->get("/api/gallery-home/covers/{$version->public_id}?w=800&fmt=jpeg")->assertOk();
 
     expect($response->headers->get('Cache-Control'))->toContain('max-age=300')
-        ->and(Storage::disk('s3')->exists('variants/800/jpeg/galleries/c/cover.jpg.jpeg'))->toBeTrue();
+        ->and(Storage::disk('media')->exists('variants/800/jpeg/galleries/c/cover.jpg.jpeg'))->toBeTrue();
 
     $mark = GalleryWatermark::for($version->gallery)->key();
 
     foreach (['cover.jpg', 'other.jpg'] as $key) {
         test()->get("/api/gallery-versions/{$version->public_id}/images/galleries/c/{$key}?w=800&fmt=jpeg")->assertOk();
-        expect(Storage::disk('s3')->exists("variants/800/jpeg/{$mark}/galleries/c/{$key}.jpeg"))->toBeTrue();
+        expect(Storage::disk('media')->exists("variants/800/jpeg/{$mark}/galleries/c/{$key}.jpeg"))->toBeTrue();
     }
 
-    expect(Storage::disk('s3')->exists('variants/800/jpeg/galleries/c/other.jpg.jpeg'))->toBeFalse();
+    expect(Storage::disk('media')->exists('variants/800/jpeg/galleries/c/other.jpg.jpeg'))->toBeFalse();
     test()->get("/api/gallery-home/covers/{$version->public_id}/galleries/c/other.jpg?w=800&fmt=jpeg")->assertNotFound();
 });
 

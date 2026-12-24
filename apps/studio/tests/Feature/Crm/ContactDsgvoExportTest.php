@@ -110,7 +110,7 @@ it('lists the archived documents of a contact without paths or hashes', function
 });
 
 it('lists the invoices of a contact without paths or hashes', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $contact = Contact::factory()->create();
     $invoice = app(ImportInvoice::class)(
         ['number' => '2019-0114', 'issued_on' => '2019-06-21', 'total' => 119_000, 'vat_rate' => 1900],

@@ -166,14 +166,14 @@ class MarketingScreenshotSeeder extends Seeder
     /**
      * Placeholder photos so the gallery grid and detail screenshots have
      * something real to show — same approach as E2eSeeder::seedGallery(),
-     * since GalleryImageController serves derivatives off real s3 bytes and
+     * since GalleryImageController serves derivatives off real media bytes and
      * a gallery with rows but no objects is broken tiles, not an empty state.
      *
      * @return list<string> the asset keys, in gallery order
      */
     private function seedGalleryPhotos(Gallery $gallery): array
     {
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('media');
         $set = $gallery->sets()->first();
         $keys = [];
 

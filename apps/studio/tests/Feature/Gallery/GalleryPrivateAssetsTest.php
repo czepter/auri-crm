@@ -34,7 +34,7 @@ const HIDDEN_KEY = 'galleries/p/hidden.jpg';
 
 function privateGallery(): Gallery
 {
-    Storage::fake('s3');
+    Storage::fake('media');
     $gallery = Gallery::factory()->for(ClientCase::factory()->create(['portal_visible' => true]), 'case')->create();
     $set = $gallery->sets()->first();
     $set->update(['access' => GallerySet::GUESTS]);
@@ -49,7 +49,7 @@ function privateGallery(): Gallery
             'gallery_id' => $gallery->id, 'gallery_set_id' => $set->id, 'key' => $key,
             'filename' => basename($key), 'status' => AssetStatus::Ready, 'byte_size' => strlen($bytes),
         ]);
-        Storage::disk('s3')->put($key, $bytes);
+        Storage::disk('media')->put($key, $bytes);
     }
 
     return tap($gallery->fresh())->publish()->fresh();

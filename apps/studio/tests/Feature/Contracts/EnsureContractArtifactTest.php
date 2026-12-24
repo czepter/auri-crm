@@ -26,7 +26,7 @@ uses(RefreshDatabase::class);
 it('renders the missing artifact from the database when the client opens the contract', function () {
     useSurface(Surface::PORTAL);
     config(['inertia.ssr.enabled' => false]);
-    Storage::fake('s3');
+    Storage::fake('documents');
     Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-rendered-on-view', 200)]);
 
     $template = DocumentTemplate::factory()->create(['body' => '<p>{{ contact.name }} — {{ project.name }}</p>']);
@@ -55,13 +55,13 @@ it('renders the missing artifact from the database when the client opens the con
         ->and($contract->artifact_path)->toBe("contracts/{$contract->tenant_id}/{$contract->public_id}.pdf")
         ->and($contract->hasArtifact())->toBeTrue();
 
-    Storage::disk('s3')->assertExists($contract->artifact_path);
+    Storage::disk('documents')->assertExists($contract->artifact_path);
 });
 
 it('escapes merge-field values in the rendered contract', function () {
     useSurface(Surface::PORTAL);
     config(['inertia.ssr.enabled' => false]);
-    Storage::fake('s3');
+    Storage::fake('documents');
     Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-rendered-on-view', 200)]);
 
     $template = DocumentTemplate::factory()->create(['body' => '<p>{{ contact.name }}</p>']);
@@ -85,7 +85,7 @@ it('escapes merge-field values in the rendered contract', function () {
 it('leaves a signed contract alone even when its bytes are gone', function () {
     useSurface(Surface::PORTAL);
     config(['inertia.ssr.enabled' => false]);
-    Storage::fake('s3');
+    Storage::fake('documents');
     Http::fake();
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
@@ -96,7 +96,7 @@ it('leaves a signed contract alone even when its bytes are gone', function () {
 
     // The signature holds a sha256 of exactly these bytes. Losing them must
     // never mint replacements a signature would then appear to cover.
-    Storage::disk('s3')->delete($contract->artifact_path);
+    Storage::disk('documents')->delete($contract->artifact_path);
 
     $this->actingAs($contact, 'portal')
         ->get("/projekte/{$project->public_id}/vertrag")
@@ -104,4 +104,22 @@ it('leaves a signed contract alone even when its bytes are gone', function () {
 
     Http::assertNothingSent();
     expect($contract->fresh()->artifact_path)->toBe($contract->artifact_path);
+});
+
+it('files a contract artifact in the documents area', function () {
+    useSurface(Surface::PORTAL);
+    config(['inertia.ssr.enabled' => false]);
+    Storage::fake('media');
+    Storage::fake('documents');
+    Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-rendered', 200)]);
+    $project = bookedContactProject();
+    $project->update(['portal_visible' => true]);
+    $contract = Contract::factory()->for($project, 'case')->for(DocumentTemplate::factory(), 'template')
+        ->create(['status' => ContractStatus::Rendered, 'artifact_path' => 'contracts/gone.pdf', 'rendered_at' => now()]);
+
+    $this->actingAs($project->contacts()->sole(), 'portal')->get("/projekte/{$project->public_id}/vertrag")->assertOk();
+
+    $path = $contract->fresh()->artifact_path;
+    Storage::disk('documents')->assertExists($path);
+    Storage::disk('media')->assertMissing($path);
 });

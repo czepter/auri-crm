@@ -216,7 +216,7 @@ class EraseContactDsgvo
         $paths = $documents->pluck('file_path')->filter()->all();
         $documents->each->delete();
 
-        DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
+        DB::afterCommit(fn () => Storage::disk('documents')->delete($paths));
     }
 
     private function purgeParts(ClientCase $project, RetentionPolicyData $policy): void
@@ -256,7 +256,7 @@ class EraseContactDsgvo
         $paths = $quotes->pluck('file_path')->filter()->all();
         Quote::whereIn('id', $quotes->pluck('id'))->delete();
 
-        DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
+        DB::afterCommit(fn () => Storage::disk('documents')->delete($paths));
     }
 
     private function purgeFormFiles(ClientCase $project): void
@@ -271,21 +271,21 @@ class EraseContactDsgvo
 
     private function purgeStorageObjects(ClientCase $project): void
     {
-        $s3 = Storage::disk('s3');
+        $media = Storage::disk('media');
 
         foreach ($project->galleries as $gallery) {
             foreach (Asset::where('gallery_id', $gallery->id)->with('derivatives')->get() as $asset) {
-                $s3->delete($asset->key);
-                $s3->delete($asset->derivatives->pluck('key')->all());
+                $media->delete($asset->key);
+                $media->delete($asset->derivatives->pluck('key')->all());
             }
 
             foreach ($gallery->multipartUploads as $upload) {
-                $s3->delete($upload->key);
+                $media->delete($upload->key);
             }
 
             foreach ($gallery->versions as $version) {
                 foreach ($version->zipBuilds as $zipBuild) {
-                    $s3->delete($zipBuild->parts->pluck('key')->all());
+                    $media->delete($zipBuild->parts->pluck('key')->all());
                 }
             }
         }

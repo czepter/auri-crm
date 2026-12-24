@@ -133,7 +133,7 @@ it('refuses another gallery\'s asset on the original route', function () {
 });
 
 it('serves a draft asset\'s preview bytes without any published version', function () {
-    Storage::fake('s3');
+    Storage::fake('media');
     $asset = Asset::factory()->create([
         'gallery_id' => $this->gallery->id, 'gallery_set_id' => $this->highlights->id,
         'key' => 'galleries/test/a.jpg',
@@ -141,7 +141,7 @@ it('serves a draft asset\'s preview bytes without any published version', functi
     $image = imagecreatetruecolor(200, 100);
     ob_start();
     imagejpeg($image);
-    Storage::disk('s3')->put($asset->key, ob_get_clean());
+    Storage::disk('media')->put($asset->key, ob_get_clean());
 
     $this->get("/galerien/{$this->gallery->public_id}/bilder/{$asset->public_id}/vorschau?w=400&fmt=jpeg")
         ->assertOk()
@@ -149,16 +149,16 @@ it('serves a draft asset\'s preview bytes without any published version', functi
 });
 
 it('refuses another gallery\'s asset on the preview route', function () {
-    // The bytes genuinely exist and are servable — Storage::fake('s3') plus
+    // The bytes genuinely exist and are servable — Storage::fake('media') plus
     // a real file at $foreign->key — so the only thing that can produce a
     // 404 here is the ownership guard itself, not ImageVariant::deliver()'s
     // own "no such key" check.
-    Storage::fake('s3');
+    Storage::fake('media');
     $foreign = Asset::factory()->create(['key' => 'galleries/other/a.jpg']);
     $image = imagecreatetruecolor(200, 100);
     ob_start();
     imagejpeg($image);
-    Storage::disk('s3')->put($foreign->key, ob_get_clean());
+    Storage::disk('media')->put($foreign->key, ob_get_clean());
 
     $this->get("/galerien/{$this->gallery->public_id}/bilder/{$foreign->public_id}/vorschau?w=400&fmt=jpeg")
         ->assertNotFound();

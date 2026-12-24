@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
 });
 
@@ -25,13 +25,13 @@ it('stores a block picture under the tenant’s own catalogue folder', function 
     $path = $item->fresh()->image_path;
 
     expect($path)->toStartWith("catalog/{$package->tenant_id}/");
-    Storage::disk('s3')->assertExists($path);
+    Storage::disk('documents')->assertExists($path);
 });
 
 // Der Befund aus der Sicherheitspruefung: ein Pfad aus dem Formular waere das
 // Lesen jeder Datei auf dem Disk, ueber eine Route, die das Bild ausliefert.
 it('refuses to take a stored path from the form', function () {
-    Storage::disk('s3')->put('contracts/secret.pdf', '%PDF-geheim');
+    Storage::disk('documents')->put('contracts/secret.pdf', '%PDF-geheim');
 
     $package = Package::factory()->create();
     $item = PackageItem::factory()->for($package)->create();
@@ -74,7 +74,7 @@ it('keeps the picture across a save that replaces every row', function () {
 });
 
 it('serves a block picture to every role', function (StaffRole $role) {
-    Storage::disk('s3')->put('catalog/a.png', 'png');
+    Storage::disk('documents')->put('catalog/a.png', 'png');
     $package = Package::factory()->create();
     $item = PackageItem::factory()->for($package)->create(['image_path' => 'catalog/a.png']);
 
@@ -111,4 +111,17 @@ it('takes a second upload after a save with the ids the editor holds', function 
 
     expect($first->fresh()->image_path)->not->toBeNull()
         ->and($second->fresh()->image_path)->not->toBeNull();
+});
+
+it('files a block picture in the documents area', function () {
+    Storage::fake('media');
+    $package = Package::factory()->create();
+    $item = PackageItem::factory()->for($package)->create();
+
+    $this->post("/pakete/{$package->public_id}/positionen/{$item->public_id}/bild", ['image' => UploadedFile::fake()->image('album.png')])
+        ->assertRedirect();
+
+    $path = $item->fresh()->image_path;
+    Storage::disk('documents')->assertExists($path);
+    Storage::disk('media')->assertMissing($path);
 });

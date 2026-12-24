@@ -22,7 +22,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 });
 
@@ -292,8 +292,8 @@ it('shows the sheet without freezing anything where no snapshot exists', functio
     $this->actingAs(staffMember(), 'staff')->get("/rechnungen/{$invoice->public_id}/vorschau")
         ->assertOk()->assertSee($invoice->number);
 
-    Storage::disk('s3')->assertMissing(MergeDataSnapshot::pathFor($invoice->pdf_path));
-    expect(Storage::disk('s3')->allFiles())->toBe([]);
+    Storage::disk('documents')->assertMissing(MergeDataSnapshot::pathFor($invoice->pdf_path));
+    expect(Storage::disk('documents')->allFiles())->toBe([]);
 });
 
 it('has no sheet for an imported invoice', function () {

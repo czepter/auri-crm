@@ -55,7 +55,7 @@ it('starts a fresh multipart upload under the quarantine prefix', function () {
 
     $sent = $handler->getLastCommand()->toArray();
     expect($sent['Key'])->toBe($upload->key)
-        ->and($sent['Bucket'])->toBe(config('filesystems.disks.s3.bucket'));
+        ->and($sent['Bucket'])->toBe(config('filesystems.disks.media.bucket'));
 });
 
 it('answers 503 with a readable message when the storage is unreachable', function () {
@@ -81,7 +81,7 @@ it('never puts a storage path, bucket name or upload id in the response body', f
 
     expect($response->getContent())
         ->not->toContain('super-secret-upload-id')
-        ->not->toContain(config('filesystems.disks.s3.bucket'))
+        ->not->toContain(config('filesystems.disks.media.bucket'))
         ->not->toContain(MultipartUpload::QUARANTINE_PREFIX);
 });
 

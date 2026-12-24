@@ -19,7 +19,7 @@ beforeEach(function () {
 });
 
 it('keeps a half-filled form as a draft without drawing a number, and drops it once issued', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $admin = $this->actingAs(staffMember(StaffRole::Admin), 'staff');
@@ -81,7 +81,7 @@ it('keeps a staff member from issuing with a draft of a project they cannot see'
 });
 
 it('sends a reload of an issued draft on to the invoice instead of a 404', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $admin = $this->actingAs(staffMember(StaffRole::Admin), 'staff');

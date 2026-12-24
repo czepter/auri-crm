@@ -13,14 +13,14 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     useSurface(Surface::API);
-    Storage::fake('s3');
+    Storage::fake('media');
 });
 
 function galleryWithOriginal(): Gallery
 {
     $gallery = Gallery::factory()->create();
     $asset = Asset::factory()->for($gallery)->create(['key' => 'galleries/t/a/original.jpg', 'filename' => 'IMG_0001.jpg']);
-    Storage::disk('s3')->put($asset->key, 'bytes');
+    Storage::disk('media')->put($asset->key, 'bytes');
     GalleryVersion::factory()->for($gallery)->create(['assets' => [['key' => $asset->key, 'width' => 4000, 'height' => 3000]]]);
 
     return $gallery->fresh();

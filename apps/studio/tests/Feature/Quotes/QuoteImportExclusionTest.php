@@ -54,7 +54,7 @@ function oldImport(ClientCase $project, array $override = []): Quote
 }
 
 it('keeps the VAT of issued invoices when an import is accepted later', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $installment = invoiceablePlan();
     $invoice = app(IssueInvoice::class)($installment)->fresh();
     $before = InvoiceFigures::forInvoice($invoice);
@@ -169,7 +169,7 @@ it('fires nothing, notifies nobody and writes no quote events for an import', fu
 });
 
 it('answers 404 on the own-quote endpoints for an import and writes nothing', function (string $status, string $method, string $path) {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Mail::fake();
     $project = ClientCase::factory()->create();
     $import = oldImport($project, $status === 'sent' ? ['status' => 'sent', 'accepted_on' => null] : []);

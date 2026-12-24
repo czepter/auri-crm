@@ -57,7 +57,7 @@ final class OriginalPreview
     private function withCopy(Model $model, callable $use): mixed
     {
         abort_unless($model->hasFile(), 404);
-        $source = Storage::disk('s3')->readStream($model->file_path);
+        $source = Storage::disk('documents')->readStream($model->file_path);
         abort_if($source === null, 404);
 
         $path = tempnam(sys_get_temp_dir(), 'original');

@@ -30,7 +30,7 @@ function anniversaryBytes(): string
 /** @return array{ClientCase, GalleryVersion} */
 function anniversaryCase(): array
 {
-    Storage::fake('s3');
+    Storage::fake('media');
     $case = ClientCase::factory()->create();
     $case->attachContact(Contact::factory()->create(['email' => 'lena@example.test']), CaseContactRole::Primary);
     $gallery = Gallery::factory()->create(['case_id' => $case->id]);
@@ -39,7 +39,7 @@ function anniversaryCase(): array
     $set->update(['access' => GallerySet::INTERNAL]);
 
     foreach (['galleries/g/cover.jpg', 'galleries/g/private.jpg'] as $key) {
-        Storage::disk('s3')->put($key, anniversaryBytes());
+        Storage::disk('media')->put($key, anniversaryBytes());
         Asset::factory()->create(['gallery_id' => $gallery->id, 'gallery_set_id' => $set->id, 'key' => $key, 'filename' => basename($key), 'width' => 2000, 'height' => 1000]);
     }
 

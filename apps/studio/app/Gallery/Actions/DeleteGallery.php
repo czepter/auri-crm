@@ -29,7 +29,7 @@ class DeleteGallery
     {
         $path = "exports/galleries/{$gallery->public_id}.json";
 
-        Storage::disk('s3')->put($path, json_encode($this->export($gallery), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        Storage::disk('documents')->put($path, json_encode($this->export($gallery), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
         $prefix = "galleries/{$gallery->tenant_id}/{$gallery->public_id}/";
         $strays = $this->keys($gallery)->reject(fn (string $key) => str_starts_with($key, $prefix))->values()->all();

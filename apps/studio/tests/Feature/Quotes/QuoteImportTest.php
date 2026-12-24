@@ -188,7 +188,7 @@ it('opens the guard for an import only, keyed on the stored column', function ()
 });
 
 it('replaces fields and items on update, keeps frozen lines and swaps the file', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $project = ClientCase::factory()->create();
     $quote = importedQuote(['total' => 119_001, 'tax_lines' => [['rate' => 1900, 'net' => 100_001, 'vat' => 19_000]]], $project, legacyPdf());
     $old = $quote->file_path;
@@ -197,7 +197,7 @@ it('replaces fields and items on update, keeps frozen lines and swaps the file',
 
     expect($same->number)->toBe('A-2019-08')->and($same->file_name)->toBe('neu.pdf')->and($same->file_path)->not->toBe($old)
         ->and(DB::table('quote_items')->count())->toBe(1);
-    Storage::disk('s3')->assertMissing($old);
+    Storage::disk('documents')->assertMissing($old);
 
     $changed = app(UpdateImportedQuote::class)($same, quoteData(['number' => 'A-2019-08', 'total' => 59_500, 'status' => 'sent', 'accepted_on' => null]), $project, null);
 
@@ -207,7 +207,7 @@ it('replaces fields and items on update, keeps frozen lines and swaps the file',
 });
 
 it('deletes the row, its items and its file', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $quote = importedQuote([], null, legacyPdf());
     $path = $quote->file_path;
 
@@ -215,7 +215,7 @@ it('deletes the row, its items and its file', function () {
 
     expect(Quote::count())->toBe(0)->and(DB::table('quote_items')->count())->toBe(0)
         ->and(AuditLog::where('event', 'quote.import_deleted')->count())->toBe(1);
-    Storage::disk('s3')->assertMissing($path);
+    Storage::disk('documents')->assertMissing($path);
 });
 
 it('answers 404 on the import actions for an own quote', function () {
@@ -226,7 +226,7 @@ it('answers 404 on the import actions for an own quote', function () {
 });
 
 it('imports through the form, shows the detail page and gives the original back byte for byte', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $project = ClientCase::factory()->create();
     $file = legacyPdf('Angebot "Juni".pdf');
 
@@ -247,7 +247,7 @@ it('imports through the form, shows the detail page and gives the original back 
 });
 
 it('requires a file, turns the number clash into a field error and ignores keys it did not ask for', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $project = ClientCase::factory()->create();
 
@@ -262,7 +262,7 @@ it('requires a file, turns the number clash into a field error and ignores keys 
 });
 
 it('words the errors with the labels of the form and takes acceptance only for accepted', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $project = ClientCase::factory()->create();
 
@@ -279,7 +279,7 @@ it('words the errors with the labels of the form and takes acceptance only for a
 });
 
 it('edits an import through the form and moves it only with authority over both projects', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $old = ClientCase::factory()->create();
     $new = ClientCase::factory()->create();
@@ -293,7 +293,7 @@ it('edits an import through the form and moves it only with authority over both 
 });
 
 it('deletes through the form', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $quote = importedQuote([], null, legacyPdf());
 
@@ -303,7 +303,7 @@ it('deletes through the form', function () {
 });
 
 it('lets a contributor see the row and the page but not upload, edit, delete or fetch the file', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $quote = importedQuote([], null, legacyPdf());
     $project = $quote->case;
 
@@ -322,7 +322,7 @@ it('lets a contributor see the row and the page but not upload, edit, delete or 
 });
 
 it('treats a project of another tenant as absent', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $foreign = ClientCase::factory()->create();
     DB::table('cases')->where('id', $foreign->id)->update(['tenant_id' => (string) Str::uuid()]);
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
@@ -344,7 +344,7 @@ it('answers 404 on every import route for an own quote', function () {
 });
 
 it('attaches a file to an import once and refuses a second', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $quote = importedQuote();
 
@@ -355,7 +355,7 @@ it('attaches a file to an import once and refuses a second', function () {
 });
 
 it('lists imports with their flag and the upload right on /angebote', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $quote = importedQuote([], null, legacyPdf());
     Quote::factory()->create(['status' => 'draft']);
 

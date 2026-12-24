@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->travelTo('2026-09-05 12:00:00');
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');

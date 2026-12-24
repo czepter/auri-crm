@@ -82,7 +82,7 @@ it('catches a duplicate even when the earlier upload failed', function () {
 
 // syntheticJpeg() and completedUpload() live in tests/Pest.php.
 it('lets a replacement inherit set and cover role', function () {
-    Storage::fake('s3');
+    Storage::fake('media');
 
     $old = Asset::factory()->create([
         'gallery_id' => $this->gallery->id, 'gallery_set_id' => $this->set->id,

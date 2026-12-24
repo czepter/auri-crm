@@ -64,7 +64,7 @@ class IngestCompletedUpload
         }
 
         /** @var FilesystemAdapter $disk */
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('media');
         $workDir = sys_get_temp_dir().'/ingest-'.Str::random(12);
         File::ensureDirectoryExists($workDir);
         $originalPath = "{$workDir}/original";

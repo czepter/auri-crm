@@ -26,7 +26,7 @@ class PurgeGalleryObjects implements ShouldQueue
 
     public function handle(): void
     {
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('media');
 
         $disk->deleteDirectory(rtrim($this->prefix, '/'));
 

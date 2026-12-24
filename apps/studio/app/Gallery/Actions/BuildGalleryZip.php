@@ -27,7 +27,7 @@ use ZipStream\ZipStream;
 /**
  * G-10 (#59): builds a ZipBuild's archive(s) — streamed through the
  * application, S3 to S3, never spooled to local disk. Every member is read
- * from the `s3` disk a chunk at a time and written straight into a
+ * from the `media` disk a chunk at a time and written straight into a
  * ZipStream, whose own output is wired to a callback stream
  * (ZipStream\Stream\CallbackStreamWrapper) that App\Media\Services\
  * MultipartZipUploader buffers to fixed 16MiB parts and multipart-uploads
@@ -69,7 +69,7 @@ class BuildGalleryZip
         $volumes = ZipVolumePlanner::plan($members, $splitThresholdBytes);
 
         /** @var FilesystemAdapter $disk */
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('media');
 
         try {
             foreach ($volumes as $index => $volumeMembers) {

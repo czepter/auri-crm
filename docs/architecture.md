@@ -191,7 +191,7 @@ incomplete multipart uploads, sweeping date-offset automation rules), from a
 dedicated scheduler container in a deployment. See
 [studio/docs/queue.md](../apps/studio/docs/queue.md).
 
-Object storage is Laravel's `s3` disk and nothing else — no
+Object storage is Laravel's `media` and `documents` disks and nothing else — no
 `StorageDriverInterface` over the abstraction Flysystem already provides.
 Nothing in `app/` names a provider; only the Compose files' env values do,
 which is what keeps RustFS (local and deployed) and any hosted

@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('s3');
-    Storage::disk('s3')->put('galleries/g/a.jpg', 'original');
+    Storage::fake('media');
+    Storage::disk('media')->put('galleries/g/a.jpg', 'original');
     $this->actingAs(User::factory()->withMfa()->create(['role' => StaffRole::Admin]), 'staff');
     $this->gallery = Gallery::factory()->create(['title' => 'Hochzeit', 'design' => ['cover' => 'geteilt', 'type' => 'serif', 'colour' => 'sand', 'size' => 'mittel', 'spacing' => 'eng', 'flow' => 'zeilen']]);
     $this->gallery->sets()->delete();

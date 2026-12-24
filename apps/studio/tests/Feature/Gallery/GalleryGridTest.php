@@ -76,11 +76,11 @@ it('still asks a signed-in client for the password on someone else\'s gallery', 
 });
 
 it('serves image bytes on the portal surface once the gate is cleared', function () {
-    Storage::fake('s3');
+    Storage::fake('media');
     $image = imagecreatetruecolor(200, 100);
     ob_start();
     imagejpeg($image);
-    Storage::disk('s3')->put('galleries/g1/a.jpg', ob_get_clean());
+    Storage::disk('media')->put('galleries/g1/a.jpg', ob_get_clean());
 
     $version = publishedGallery()->currentVersion;
 

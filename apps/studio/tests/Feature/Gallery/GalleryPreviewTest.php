@@ -95,13 +95,13 @@ it('opens a revoked preview link exactly as a request carrying no pass does', fu
 
 it('serves draft image bytes to a request carrying a valid preview pass', function () {
     useSurface(Surface::API);
-    Storage::fake('s3');
+    Storage::fake('media');
     $set = GallerySet::where('gallery_id', $this->gallery->id)->first();
     $asset = Asset::factory()->create(['gallery_id' => $this->gallery->id, 'gallery_set_id' => $set->id, 'key' => 'galleries/g1/a.jpg']);
     $image = imagecreatetruecolor(200, 100);
     ob_start();
     imagejpeg($image);
-    Storage::disk('s3')->put($asset->key, ob_get_clean());
+    Storage::disk('media')->put($asset->key, ob_get_clean());
 
     $token = app(GalleryPreviewPass::class)->issue($this->gallery, GalleryPreviewPass::BUTTON_MINUTES);
 
@@ -111,10 +111,10 @@ it('serves draft image bytes to a request carrying a valid preview pass', functi
 
 it('refuses draft image bytes without a valid preview pass', function () {
     useSurface(Surface::API);
-    Storage::fake('s3');
+    Storage::fake('media');
     $set = GallerySet::where('gallery_id', $this->gallery->id)->first();
     $asset = Asset::factory()->create(['gallery_id' => $this->gallery->id, 'gallery_set_id' => $set->id, 'key' => 'galleries/g1/a.jpg']);
-    Storage::disk('s3')->put($asset->key, 'irrelevant');
+    Storage::disk('media')->put($asset->key, 'irrelevant');
 
     $this->get("/api/galleries/{$this->gallery->public_id}/entwurf-bilder/{$asset->key}?w=400&fmt=jpeg")
         ->assertNotFound();
@@ -122,9 +122,9 @@ it('refuses draft image bytes without a valid preview pass', function () {
 
 it('refuses another gallery\'s asset on the draft image route, even with a valid pass for this one', function () {
     useSurface(Surface::API);
-    Storage::fake('s3');
+    Storage::fake('media');
     $foreign = Asset::factory()->create(['key' => 'galleries/other/a.jpg']);
-    Storage::disk('s3')->put($foreign->key, 'irrelevant');
+    Storage::disk('media')->put($foreign->key, 'irrelevant');
 
     $token = app(GalleryPreviewPass::class)->issue($this->gallery, GalleryPreviewPass::BUTTON_MINUTES);
 
@@ -208,10 +208,10 @@ it('answers an array preview parameter with a 404, not a 500', function () {
 
     $this->getJson("/api/galleries/{$this->gallery->public_id}?preview[]=x")->assertNotFound();
 
-    Storage::fake('s3');
+    Storage::fake('media');
     $set = GallerySet::where('gallery_id', $this->gallery->id)->first();
     $asset = Asset::factory()->create(['gallery_id' => $this->gallery->id, 'gallery_set_id' => $set->id, 'key' => 'galleries/g1/a.jpg']);
-    Storage::disk('s3')->put($asset->key, 'irrelevant');
+    Storage::disk('media')->put($asset->key, 'irrelevant');
 
     $this->get("/api/galleries/{$this->gallery->public_id}/entwurf-bilder/{$asset->key}?w=400&fmt=jpeg&preview[]=x")
         ->assertNotFound();
@@ -256,7 +256,7 @@ it('opens the draft with a preview pass alone on a gallery that also has a view 
 // people outside" — a preview link already sitting in an inbox must die
 // with it, on both routes that ever honoured the token at all.
 it('refuses an outstanding preview token on both routes once the gallery is withdrawn', function () {
-    Storage::fake('s3');
+    Storage::fake('media');
     $set = GallerySet::where('gallery_id', $this->gallery->id)->first();
     $asset = Asset::factory()->create(['gallery_id' => $this->gallery->id, 'gallery_set_id' => $set->id, 'key' => 'galleries/g1/a.jpg']);
     $this->gallery->fresh()->publish();

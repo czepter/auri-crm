@@ -206,13 +206,13 @@ class PackageController extends Controller
         $request->validate(['image' => ['required', 'file', 'mimes:png,jpg,jpeg', 'max:4096']]);
 
         $old = $packageItem->image_path;
-        $path = $request->file('image')->store("catalog/{$package->tenant_id}", 's3');
+        $path = $request->file('image')->store("catalog/{$package->tenant_id}", 'documents');
 
         // Altbestand: Angebote und Duplikate zeigen teils auf dieselbe Datei.
         if ($old !== null && $old !== $path
             && ! QuoteItem::query()->where('image_path', $old)->exists()
             && ! PackageItem::query()->where('image_path', $old)->whereKeyNot($packageItem->id)->exists()) {
-            Storage::disk('s3')->delete($old);
+            Storage::disk('documents')->delete($old);
         }
 
         $packageItem->update(['image_path' => $path]);
@@ -255,7 +255,7 @@ class PackageController extends Controller
 
         abort_if($path === null, 404);
 
-        return Storage::disk('s3')->response($path);
+        return Storage::disk('documents')->response($path);
     }
 
     public function image(Package $package, PackageItem $packageItem): StreamedResponse
@@ -264,7 +264,7 @@ class PackageController extends Controller
 
         abort_unless($packageItem->package_id === $package->id && $packageItem->image_path !== null, 404);
 
-        return Storage::disk('s3')->response($packageItem->image_path);
+        return Storage::disk('documents')->response($packageItem->image_path);
     }
 
     /** @return CatalogItemData[] */

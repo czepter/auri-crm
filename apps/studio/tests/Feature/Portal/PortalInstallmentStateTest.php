@@ -33,7 +33,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     useSurface(Surface::PORTAL);
     Cache::store('redis')->flush();
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
     StudioSettings::query()->first()->update([
         'portal_payment_status_enabled' => true,

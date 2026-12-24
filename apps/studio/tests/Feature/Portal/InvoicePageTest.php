@@ -45,7 +45,7 @@ beforeEach(function () {
 /** @return array{0: ClientCase, 1: Contact, 2: Invoice} */
 function portalIssuedInvoice(): array
 {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
@@ -207,7 +207,7 @@ it('renders the invoice PDF on download when none is stored', function () {
         ->assertOk()
         ->assertHeader('content-type', 'application/pdf');
 
-    Storage::disk('s3')->assertExists($invoice->fresh()->pdf_path);
+    Storage::disk('documents')->assertExists($invoice->fresh()->pdf_path);
 });
 
 it('serves no imported invoice in the plan, the page or the PDF', function () {
@@ -303,7 +303,7 @@ it('builds the page live when the snapshot cannot be read', function () {
     [$project, $contact, $invoice] = portalFinalInvoice(frozen: true);
     $disk = Mockery::mock(Filesystem::class);
     $disk->shouldReceive('get')->andThrow(new RuntimeException('403'));
-    Storage::set('s3', $disk);
+    Storage::set('documents', $disk);
 
     $props = portalInvoicePage($contact, $project, $invoice);
 

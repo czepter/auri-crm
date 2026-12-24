@@ -82,7 +82,7 @@ class ImageVariant
     }
 
     /**
-     * The encoded bytes for $key at $width/$format, from the `s3` disk if
+     * The encoded bytes for $key at $width/$format, from the `media` disk if
      * this combination has been asked for before, otherwise produced and
      * cached there for next time. Callers own confirming that $key is one
      * this request is allowed to see — this only knows how to fetch it.
@@ -92,7 +92,7 @@ class ImageVariant
      */
     public static function deliver(string $key, int $width, string $format, ?Watermark $watermark = null): string
     {
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('media');
         $cached = $watermark === null
             ? "variants/{$width}/{$format}/{$key}.{$format}"
             : "variants/{$width}/{$format}/{$watermark->key()}/{$key}.{$format}";

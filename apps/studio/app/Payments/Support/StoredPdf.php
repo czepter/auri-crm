@@ -14,7 +14,7 @@ final class StoredPdf
 {
     public static function response(Invoice|CreditNote $document, string $name): StreamedResponse
     {
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('documents');
 
         // A PDF written to the container-local disk before eb324978 is gone;
         // the render job re-renders it from the frozen merge data.
@@ -60,6 +60,6 @@ final class StoredPdf
 
     private static function read(Invoice $invoice): ?string
     {
-        return $invoice->pdf_path === null ? null : Storage::disk('s3')->get($invoice->pdf_path);
+        return $invoice->pdf_path === null ? null : Storage::disk('documents')->get($invoice->pdf_path);
     }
 }

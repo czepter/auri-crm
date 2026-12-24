@@ -25,7 +25,7 @@ beforeEach(function () {
 /** An issued invoice whose PDF is on the faked disk. */
 function mailableInvoice()
 {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     DocumentTemplate::factory()->create([
         'type' => DocumentTemplateType::Invoice,
@@ -38,7 +38,7 @@ function mailableInvoice()
 }
 
 it('sends the issue button into the compose screen', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
 
     $installment = invoiceablePlan();
@@ -129,14 +129,14 @@ it('renders a missing PDF on demand for the compose screen and the send', functi
     Notification::fake();
 
     $invoice = mailableInvoice();
-    Storage::disk('s3')->delete($invoice->pdf_path);
+    Storage::disk('documents')->delete($invoice->pdf_path);
 
     $admin = staffMember(StaffRole::Admin);
 
     expect($this->actingAs($admin, 'staff')->get("/rechnungen/{$invoice->public_id}/versenden")
         ->assertOk()->viewData('page')['props']['pdfMissing'])->toBeFalse();
 
-    Storage::disk('s3')->delete($invoice->fresh()->pdf_path);
+    Storage::disk('documents')->delete($invoice->fresh()->pdf_path);
 
     $this->actingAs($admin, 'staff')
         ->post("/rechnungen/{$invoice->public_id}/versenden", ['subject' => 'Rechnung'])
@@ -147,7 +147,7 @@ it('renders a missing PDF on demand for the compose screen and the send', functi
         InvoiceSent::class,
         fn (InvoiceSent $notification, array $channels, $notifiable) => $notification->toMail($notifiable)->rawAttachments[0]['data'] === '%PDF-1.4 fake',
     );
-    expect(Storage::disk('s3')->exists($invoice->fresh()->pdf_path))->toBeTrue();
+    expect(Storage::disk('documents')->exists($invoice->fresh()->pdf_path))->toBeTrue();
 });
 
 it('blocks the send instead of failing when the store refuses the PDF', function () {
@@ -158,7 +158,7 @@ it('blocks the send instead of failing when the store refuses the PDF', function
 
     $refusing = Mockery::mock(Filesystem::class);
     $refusing->shouldReceive('get', 'exists', 'put')->andThrow(UnableToCheckFileExistence::forLocation($path));
-    Storage::shouldReceive('disk')->with('s3')->andReturn($refusing);
+    Storage::shouldReceive('disk')->with('documents')->andReturn($refusing);
 
     $admin = staffMember(StaffRole::Admin);
 

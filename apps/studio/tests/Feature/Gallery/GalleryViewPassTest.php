@@ -208,10 +208,10 @@ it('counts address and public_id of one gallery against the same limit', functio
 
 function gatedImageUrl(Gallery $gallery, string $query = ''): string
 {
-    Storage::fake('s3');
+    Storage::fake('media');
     ob_start();
     imagejpeg(imagecreatetruecolor(200, 100));
-    Storage::disk('s3')->put('galleries/g1/a.jpg', ob_get_clean());
+    Storage::disk('media')->put('galleries/g1/a.jpg', ob_get_clean());
 
     return "/api/gallery-versions/{$gallery->currentVersion->public_id}/images/galleries/g1/a.jpg?w=400&fmt=jpeg".$query;
 }

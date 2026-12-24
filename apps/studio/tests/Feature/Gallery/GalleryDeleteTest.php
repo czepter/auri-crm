@@ -23,7 +23,8 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('s3');
+    Storage::fake('media');
+    Storage::fake('documents');
     $this->admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
     $this->actingAs($this->admin, 'staff');
 
@@ -31,9 +32,9 @@ beforeEach(function () {
         $base = "galleries/{$gallery->tenant_id}/{$gallery->public_id}";
         $asset = Asset::factory()->create(['gallery_id' => $gallery->id, 'key' => "{$base}/originals/a/x.jpg", 'filename' => 'x.jpg']);
         AssetDerivative::factory()->create(['asset_id' => $asset->id, 'key' => "{$base}/derivatives/a/800.webp"]);
-        Storage::disk('s3')->put($asset->key, 'original');
-        Storage::disk('s3')->put("{$base}/derivatives/a/800.webp", 'derivative');
-        Storage::disk('s3')->put("{$base}/zips/b/part-1.zip", 'zip');
+        Storage::disk('media')->put($asset->key, 'original');
+        Storage::disk('media')->put("{$base}/derivatives/a/800.webp", 'derivative');
+        Storage::disk('media')->put("{$base}/zips/b/part-1.zip", 'zip');
 
         return $asset;
     };
@@ -56,18 +57,18 @@ it('removes rows and storage objects, writes the export and a project note, and 
     GalleryDownloadLink::create(['gallery_id' => $gallery->id, 'token_hash' => 'h', 'expires_at' => now()->addDay()]);
     $build = ZipBuild::factory()->create(['gallery_version_id' => $version->id]);
     ZipBuildPart::factory()->create(['zip_build_id' => $build->id, 'key' => 'elsewhere/part-1.zip']);
-    Storage::disk('s3')->put('elsewhere/part-1.zip', 'zip');
+    Storage::disk('media')->put('elsewhere/part-1.zip', 'zip');
 
     $this->delete("/galerien/{$gallery->public_id}", ['title' => 'Hochzeit'])->assertRedirect(route('galleries.index'));
 
     expect(Gallery::find($gallery->id))->toBeNull()
         ->and(Asset::where('gallery_id', $gallery->id)->count())->toBe(0)
         ->and(AssetFavorite::count() + AssetComment::count() + AssetHide::count() + GalleryView::count() + GalleryGuest::count() + GalleryDownloadLink::count() + ZipBuild::count() + ZipBuildPart::count())->toBe(0)
-        ->and(Storage::disk('s3')->exists('elsewhere/part-1.zip'))->toBeFalse()
-        ->and(Storage::disk('s3')->allFiles("galleries/{$gallery->tenant_id}/{$gallery->public_id}"))->toBe([])
-        ->and(Storage::disk('s3')->exists($kept->key))->toBeTrue()
+        ->and(Storage::disk('media')->exists('elsewhere/part-1.zip'))->toBeFalse()
+        ->and(Storage::disk('media')->allFiles("galleries/{$gallery->tenant_id}/{$gallery->public_id}"))->toBe([])
+        ->and(Storage::disk('media')->exists($kept->key))->toBeTrue()
         ->and(Gallery::find($other->id))->not->toBeNull()
-        ->and(Storage::disk('s3')->get("exports/galleries/{$gallery->public_id}.json"))->toContain('Schön')
+        ->and(Storage::disk('documents')->get("exports/galleries/{$gallery->public_id}.json"))->toContain('Schön')
         ->and($case->notes()->first()->body)->toContain("exports/galleries/{$gallery->public_id}.json")
         ->and(AuditLog::where('event', 'gallery.deleted')->count())->toBe(1);
 });
@@ -88,12 +89,21 @@ it('is forbidden without the owner capability', function () {
 });
 
 it('purges idempotently and tolerates objects that are gone', function () {
-    Storage::disk('s3')->put('galleries/t/g/originals/a/x.jpg', 'x');
-    Storage::disk('s3')->put('quarantine/q/x.jpg', 'x');
+    Storage::disk('media')->put('galleries/t/g/originals/a/x.jpg', 'x');
+    Storage::disk('media')->put('quarantine/q/x.jpg', 'x');
 
     $job = new PurgeGalleryObjects('galleries/t/g/', ['quarantine/q/x.jpg', 'quarantine/missing.jpg']);
     $job->handle();
     $job->handle();
 
-    expect(Storage::disk('s3')->allFiles())->toBe([]);
+    expect(Storage::disk('media')->allFiles())->toBe([]);
+});
+
+it('writes the export of a deleted gallery into the documents area', function () {
+    $gallery = Gallery::factory()->create(['title' => 'Hochzeit']);
+
+    $this->delete("/galerien/{$gallery->public_id}", ['title' => 'Hochzeit']);
+
+    Storage::disk('documents')->assertExists("exports/galleries/{$gallery->public_id}.json");
+    Storage::disk('media')->assertMissing("exports/galleries/{$gallery->public_id}.json");
 });

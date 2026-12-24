@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * G-08: the only way an image's bytes leave the `s3` disk — the browser
+ * G-08: the only way an image's bytes leave the `media` disk — the browser
  * never gets a bucket URL or a presigned one (G-01a's docs/media.md,
  * "Delivery"). Scoped to one GalleryVersion, not to the Gallery it belongs
  * to, because a version's assets never change after publish() writes them

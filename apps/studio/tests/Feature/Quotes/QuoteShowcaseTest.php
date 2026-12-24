@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 it('copies the bytes onto the quote, so removing the package picture leaves it standing', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $package = Package::factory()->create();
     $package->addShowcaseImage(UploadedFile::fake()->image('schaufenster.jpg'));
@@ -29,11 +29,11 @@ it('copies the bytes onto the quote, so removing the package picture leaves it s
     $package->removeShowcaseImage(0);
 
     expect($quote->fresh()->showcasePaths())->toHaveCount(1)
-        ->and(Storage::disk('s3')->exists($copied[0]))->toBeTrue();
+        ->and(Storage::disk('documents')->exists($copied[0]))->toBeTrue();
 });
 
 it('drops the file with the path', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $package = Package::factory()->create();
     $package->addShowcaseImage(UploadedFile::fake()->image('schaufenster.jpg'));
@@ -42,11 +42,11 @@ it('drops the file with the path', function () {
     $package->removeShowcaseImage(0);
 
     expect($package->fresh()->showcasePaths())->toBe([])
-        ->and(Storage::disk('s3')->exists($path))->toBeFalse();
+        ->and(Storage::disk('documents')->exists($path))->toBeFalse();
 });
 
 it('lets quote managers change the showcase and refuses the rest', function (StaffRole $role, bool $allowed) {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $quote = Quote::factory()->create(['case_id' => ClientCase::factory()->create()->id]);
     $this->actingAs(staffMember($role), 'staff');
 
@@ -62,3 +62,15 @@ it('lets quote managers change the showcase and refuses the rest', function (Sta
     'contributor without crew' => [StaffRole::Contributor, false],
     'reader' => [StaffRole::Reader, false],
 ]);
+
+it('files a showcase picture in the documents area', function () {
+    Storage::fake('media');
+    Storage::fake('documents');
+    $package = Package::factory()->create();
+
+    $package->addShowcaseImage(UploadedFile::fake()->image('schaufenster.jpg'));
+
+    $path = $package->showcasePaths()[0];
+    Storage::disk('documents')->assertExists($path);
+    Storage::disk('media')->assertMissing($path);
+});
