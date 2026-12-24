@@ -2,12 +2,12 @@
 
 namespace App\Payments\Actions;
 
+use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Models\User;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 /** Deletes an imported credit note with its file. Own credit notes are issued documents and answer 404. */
 class DeleteImportedCreditNote
@@ -24,7 +24,7 @@ class DeleteImportedCreditNote
             $locked->delete();
 
             if ($path !== null) {
-                DB::afterCommit(fn () => Storage::disk('documents')->delete($path));
+                PurgeDocumentObjects::dispatch([$path])->afterCommit();
             }
 
             AuditLogger::record(

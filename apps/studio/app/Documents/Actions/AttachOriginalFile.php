@@ -2,6 +2,7 @@
 
 namespace App\Documents\Actions;
 
+use App\Documents\Jobs\PurgeDocumentObjects;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
@@ -62,7 +63,7 @@ class AttachOriginalFile
             }
 
             if ($previous !== null && $previous !== $path) {
-                DB::afterCommit(fn () => Storage::disk('documents')->delete($previous));
+                PurgeDocumentObjects::dispatch([$previous])->afterCommit();
             }
         });
 

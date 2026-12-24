@@ -2,11 +2,11 @@
 
 namespace App\Documents\Actions;
 
+use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Documents\Models\LegacyDocument;
 use App\Models\User;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class DeleteLegacyDocument
 {
@@ -18,7 +18,7 @@ class DeleteLegacyDocument
             $document->delete();
 
             if ($path !== null) {
-                DB::afterCommit(fn () => Storage::disk('documents')->delete($path));
+                PurgeDocumentObjects::dispatch([$path])->afterCommit();
             }
 
             AuditLogger::record(

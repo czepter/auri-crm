@@ -2,11 +2,11 @@
 
 namespace App\Quotes\Actions;
 
+use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Models\User;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 /** Deletes an imported quote with its items and its file. */
 class DeleteImportedQuote
@@ -25,7 +25,7 @@ class DeleteImportedQuote
             $locked->delete();
 
             if ($path !== null) {
-                DB::afterCommit(fn () => Storage::disk('documents')->delete($path));
+                PurgeDocumentObjects::dispatch([$path])->afterCommit();
             }
 
             AuditLogger::record(

@@ -13,6 +13,7 @@ use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
+use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
@@ -213,10 +214,10 @@ class EraseContactDsgvo
     private function purgeLegacyDocuments(Contact $contact): void
     {
         $documents = LegacyDocument::where('contact_id', $contact->id)->lockForUpdate()->get();
-        $paths = $documents->pluck('file_path')->filter()->all();
+        $paths = $documents->pluck('file_path')->filter()->values()->all();
         $documents->each->delete();
 
-        DB::afterCommit(fn () => Storage::disk('documents')->delete($paths));
+        PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
     }
 
     private function purgeParts(ClientCase $project, RetentionPolicyData $policy): void
@@ -253,10 +254,10 @@ class EraseContactDsgvo
         Quote::where('case_id', $project->id)->lockForUpdate()->get(['id']);
         ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
         $quotes = Quote::where('case_id', $project->id)->lockForUpdate()->get(['id', 'file_path']);
-        $paths = $quotes->pluck('file_path')->filter()->all();
+        $paths = $quotes->pluck('file_path')->filter()->values()->all();
         Quote::whereIn('id', $quotes->pluck('id'))->delete();
 
-        DB::afterCommit(fn () => Storage::disk('documents')->delete($paths));
+        PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
     }
 
     private function purgeFormFiles(ClientCase $project): void
