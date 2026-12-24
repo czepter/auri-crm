@@ -352,6 +352,17 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30
+      rustfs-documents:
+        image: rustfs/rustfs:1.0.0-rc.1
+        env:
+          RUSTFS_ADDRESS: ":9000"
+          RUSTFS_ACCESS_KEY: studio
+          RUSTFS_SECRET_KEY: studio-documents-secret
+        options: >-
+          --health-cmd "curl --fail http://localhost:9000/minio/health/live"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v7
       - working-directory: apps/studio
@@ -383,6 +394,10 @@ jobs:
           sed -i 's/^REDIS_PORT=.*/REDIS_PORT=6379/' .env
           sed -i 's|^AWS_ENDPOINT=.*|AWS_ENDPOINT=http://rustfs:9000|' .env
           sed -i 's/^AWS_USE_PATH_STYLE_ENDPOINT=.*/AWS_USE_PATH_STYLE_ENDPOINT=true/' .env
+          sed -i 's/^DOCUMENTS_BUCKET=.*/DOCUMENTS_BUCKET=documents/' .env
+          sed -i 's|^DOCUMENTS_ENDPOINT=.*|DOCUMENTS_ENDPOINT=http://rustfs-documents:9000|' .env
+          sed -i 's/^DOCUMENTS_ACCESS_KEY_ID=.*/DOCUMENTS_ACCESS_KEY_ID=studio/' .env
+          sed -i 's/^DOCUMENTS_SECRET_ACCESS_KEY=.*/DOCUMENTS_SECRET_ACCESS_KEY=studio-documents-secret/' .env
           php artisan key:generate
           php artisan migrate --force
       # docker-compose.yml's rustfs-init does this with aws-cli; a service
@@ -392,6 +407,11 @@ jobs:
           --aws-sigv4 aws:amz:us-east-1:s3
           --user studio:studio-media-secret
           http://rustfs:9000/media
+      - run: >-
+          curl --fail --silent --show-error -X PUT
+          --aws-sigv4 aws:amz:us-east-1:s3
+          --user studio:studio-documents-secret
+          http://rustfs-documents:9000/documents
       - working-directory: apps/studio
         env:
           APP_SURFACE: admin

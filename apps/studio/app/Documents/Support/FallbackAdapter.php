@@ -189,7 +189,8 @@ class FallbackAdapter implements FilesystemAdapter
     {
         $failed = [];
 
-        foreach ([$this->primary, $this->fallback] as $disk) {
+        // Media first: storage:move-documents re-checks the source after copying, which only catches a copy written after the media delete.
+        foreach ([$this->fallback, $this->primary] as $disk) {
             try {
                 $operation($disk->getAdapter());
             } catch (Throwable $e) {

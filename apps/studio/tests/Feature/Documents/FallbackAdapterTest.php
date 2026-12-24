@@ -17,8 +17,11 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\Utils;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\Filesystem;
+use League\Flysystem\Local\LocalFilesystemAdapter;
 
 uses(RefreshDatabase::class);
 
@@ -135,6 +138,27 @@ it('deletes files and directories in both buckets', function () {
     foreach (['media', 'documents-bucket'] as $disk) {
         expect(Storage::disk($disk)->allFiles())->toBe([]);
     }
+});
+
+it('leaves no copy behind when the move command copies during a delete', function () {
+    Storage::disk('media')->put('invoices/a.pdf', 'x');
+    $media = new class(Storage::disk('media')->path('')) extends LocalFilesystemAdapter
+    {
+        public function delete(string $path): void
+        {
+            if ($this->fileExists($path)) {
+                Storage::disk('documents-bucket')->put($path, $this->read($path));
+            }
+
+            parent::delete($path);
+        }
+    };
+    Storage::set('media', new FilesystemAdapter(new Filesystem($media), $media));
+
+    Storage::disk('documents')->delete('invoices/a.pdf');
+
+    expect(Storage::disk('media')->allFiles())->toBe([])
+        ->and(Storage::disk('documents-bucket')->allFiles())->toBe([]);
 });
 
 it('tries both sides, throws when one fails and survives a retry', function (string $broken, string $healthy) {
