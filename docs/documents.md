@@ -296,7 +296,7 @@ conditionals. `DocumentTemplate::scopeForShootKind()` returns every generic
 ## Deploy
 
 Gotenberg ships as the `gotenberg` service in `docker-compose.yml`, pinned to
-major version 8. As M-00's own `docs/queue.md` already flagged: this
+major version 9. As M-00's own `docs/queue.md` already flagged: this
 repository has no production deploy configuration (no `fly.toml`,
 `render.yaml`, Kubernetes manifests, or `deploy/` directory — checked again
 for this story) — `.github/workflows/ci.yml` runs tests only. Wherever a

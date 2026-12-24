@@ -518,14 +518,14 @@ services:
       retries: 20
 
   gotenberg:
-    image: gotenberg/gotenberg:8
+    image: gotenberg/gotenberg:9
     restart: unless-stopped
     environment:
       CHROMIUM_MAX_CONCURRENCY: "2"
       CHROMIUM_MAX_QUEUE_SIZE: "8"
       CHROMIUM_RESTART_AFTER: "10"
       LIBREOFFICE_DISABLE_ROUTES: "true"
-      PDFENGINES_DISABLE_ROUTES: "true"
+      PDF_DISABLE_ROUTES: "true"
     mem_limit: 640m
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:3000/health"]
