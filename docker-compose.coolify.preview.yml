@@ -50,6 +50,43 @@ services:
       rustfs:
         condition: service_healthy
 
+  # ADR-0002: Dokumente auf eigenem Volume. Ohne Domain, jeder Abruf läuft durch die App.
+  rustfs-documents:
+    image: rustfs/rustfs:1.0.0-rc.1
+    restart: unless-stopped
+    expose:
+      - "9000"
+    environment:
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      RUSTFS_SECRET_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
+      RUSTFS_OBS_LOGGER_LEVEL: error
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - rustfsdocuments:/data
+    command: ["/data"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rustfs-documents-init:
+    image: amazon/aws-cli:2.42.3
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://rustfs-documents:9000
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+    entrypoint: >
+      sh -c 'aws s3api head-bucket --bucket "$$DOCUMENTS_BUCKET" || aws s3api create-bucket --bucket "$$DOCUMENTS_BUCKET"'
+    depends_on:
+      rustfs-documents:
+        condition: service_healthy
+
   api:
     image: auri-studio-preview:${SOURCE_COMMIT:-local}
     pull_policy: never
@@ -71,6 +108,10 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
       MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
@@ -103,6 +144,8 @@ services:
       migrate:
         condition: service_completed_successfully
       rustfs-init:
+        condition: service_completed_successfully
+      rustfs-documents-init:
         condition: service_completed_successfully
       demo-seed:
         condition: service_completed_successfully
@@ -162,6 +205,10 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
       MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
@@ -181,6 +228,8 @@ services:
       migrate:
         condition: service_completed_successfully
       rustfs-init:
+        condition: service_completed_successfully
+      rustfs-documents-init:
         condition: service_completed_successfully
       demo-seed:
         condition: service_completed_successfully
@@ -212,6 +261,10 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
       API_URL: ${SERVICE_FQDN_API}
@@ -248,6 +301,8 @@ services:
         condition: service_completed_successfully
       rustfs-init:
         condition: service_completed_successfully
+      rustfs-documents-init:
+        condition: service_completed_successfully
       demo-seed:
         condition: service_completed_successfully
 
@@ -272,6 +327,10 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
@@ -302,6 +361,8 @@ services:
         condition: service_completed_successfully
       rustfs-init:
         condition: service_completed_successfully
+      rustfs-documents-init:
+        condition: service_completed_successfully
       demo-seed:
         condition: service_completed_successfully
 
@@ -327,6 +388,10 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
@@ -351,6 +416,8 @@ services:
         condition: service_completed_successfully
       rustfs-init:
         condition: service_completed_successfully
+      rustfs-documents-init:
+        condition: service_completed_successfully
       demo-seed:
         condition: service_completed_successfully
 
@@ -367,11 +434,17 @@ services:
       DB_USERNAME: ${SERVICE_USER_POSTGRES}
       DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
       REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      rustfs-documents-init:
+        condition: service_completed_successfully
 
   demo-seed:
     image: auri-studio-preview:${SOURCE_COMMIT:-local}
@@ -392,6 +465,10 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
@@ -403,6 +480,8 @@ services:
       migrate:
         condition: service_completed_successfully
       rustfs-init:
+        condition: service_completed_successfully
+      rustfs-documents-init:
         condition: service_completed_successfully
 
   postgres:
@@ -477,3 +556,4 @@ volumes:
   pgdata:
   redisdata:
   rustfsdata:
+  rustfsdocuments:

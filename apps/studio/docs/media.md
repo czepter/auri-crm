@@ -1,27 +1,33 @@
 # Media storage (G-01a)
 
-Object storage for galleries — originals, derivatives and ZIP builds — lives
-on an S3-compatible bucket behind Laravel's `media` disk (`config/filesystems.php`),
-via Flysystem and the AWS SDK. No `StorageDriverInterface`, no second
-abstraction on top of the one Flysystem already provides.
+Object storage sits behind two disks (`config/filesystems.php`), each with its
+own bucket ([ADR-0002](../../../docs/adr/0002-getrennte-speicherbereiche.md)):
 
-Documents (invoices, contracts, originals, branding, catalog images) use the
-`documents` disk. Without `DOCUMENTS_BUCKET` it is the same bucket as `media`.
-With it, `documents` writes to that bucket, reads fall back to `media` and
-deletes hit both until `php artisan storage:move-documents` has copied the old
-files ([ADR-0002](../../../docs/adr/0002-getrennte-speicherbereiche.md)).
+- `media`: gallery originals, derivatives, ZIP builds and studio exports, on
+  the `rustfs` service.
+- `documents`: invoices, contracts, original files, branding and catalog
+  images, on the `rustfs-documents` service. Reads fall back to `media` and
+  deletes hit both, for the copies `php artisan storage:move-documents` leaves
+  there.
+
+Without `DOCUMENTS_BUCKET`, `documents` is the same bucket as `media`. Both go
+through Flysystem and the AWS SDK. No `StorageDriverInterface`, no second
+abstraction on top of the one Flysystem already provides.
 
 ## The storage engine is undecided on purpose
 
 `AWS_ENDPOINT` (plus `AWS_USE_PATH_STYLE_ENDPOINT`, `AWS_BUCKET`,
 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`) is all the
-`media` disk needs to point at any S3-compatible provider — self-hosted RustFS or
+`media` disk needs to point at any S3-compatible provider (`documents` takes
+`DOCUMENTS_ENDPOINT`, `DOCUMENTS_BUCKET`, `DOCUMENTS_ACCESS_KEY_ID` and
+`DOCUMENTS_SECRET_ACCESS_KEY`) — self-hosted RustFS or
 MinIO, IONOS Object Storage, Hetzner Object Storage. Nothing in `app/` names
-one of these; only the Compose files' `rustfs` service and its
-env values do, because that service has to be something.
+one of these; only the Compose files' `rustfs` services and their
+env values do, because those services have to be something.
 
-`docker compose up` starts `rustfs` alongside `php` and `worker`, with a
-`media` bucket created by `rustfs-init` and credentials set directly on the
+`docker compose up` starts `rustfs` and `rustfs-documents` alongside `php` and
+`worker`, with the `media` and `documents` buckets created by `rustfs-init` and
+`rustfs-documents-init` and credentials set directly on the
 `php`/`worker` services' `environment:` — the same pattern `docker-compose.yml` already uses
 for `DB_HOST` and friends, so a plain `docker compose up` works without
 touching `.env`.
