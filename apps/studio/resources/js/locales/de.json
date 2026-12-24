@@ -1354,6 +1354,7 @@
     "stageUnit": "Einheit",
     "stageAmount": "Betrag",
     "stageDue": "Fällig am",
+    "stageDueWithoutDate": "Ohne Datum am Shooting-Termin fällig, ohne Termin am Tag der Annahme.",
     "stageNameDeposit": "Anzahlung",
     "stageNameReservation": "Reservierungsgebühr",
     "stageNameInstallment": "Abschlag",
