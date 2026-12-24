@@ -427,7 +427,7 @@ services:
   # runs (docker-compose.coolify.yml). config/filesystems.php's `s3` disk names
   # no provider; IONOS or Hetzner Object Storage would do equally.
   rustfs:
-    image: rustfs/rustfs:1.0.0-rc.1
+    image: rustfs/rustfs:1.1.0
     command: ["/data"]
     environment:
       RUSTFS_ADDRESS: ":9000"
@@ -464,7 +464,7 @@ services:
 
   # ADR-0002: documents on a volume of their own, apart from the media above.
   rustfs-documents:
-    image: rustfs/rustfs:1.0.0-rc.1
+    image: rustfs/rustfs:1.1.0
     command: ["/data"]
     environment:
       RUSTFS_ADDRESS: ":9000"

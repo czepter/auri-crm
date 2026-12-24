@@ -198,7 +198,7 @@ jobs:
           --health-timeout 3s
           --health-retries 30
       rustfs:
-        image: rustfs/rustfs:1.0.0-rc.1
+        image: rustfs/rustfs:1.1.0
         env:
           RUSTFS_ADDRESS: ":9000"
           RUSTFS_ACCESS_KEY: studio
@@ -342,7 +342,7 @@ jobs:
       # Same image and credentials as docker-compose.yml's rustfs; the image
       # serves RUSTFS_VOLUMES=/data without a command.
       rustfs:
-        image: rustfs/rustfs:1.0.0-rc.1
+        image: rustfs/rustfs:1.1.0
         env:
           RUSTFS_ADDRESS: ":9000"
           RUSTFS_ACCESS_KEY: studio
@@ -353,7 +353,7 @@ jobs:
           --health-timeout 3s
           --health-retries 30
       rustfs-documents:
-        image: rustfs/rustfs:1.0.0-rc.1
+        image: rustfs/rustfs:1.1.0
         env:
           RUSTFS_ADDRESS: ":9000"
           RUSTFS_ACCESS_KEY: studio
