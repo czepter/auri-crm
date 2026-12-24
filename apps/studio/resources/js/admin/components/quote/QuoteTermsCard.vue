@@ -86,7 +86,7 @@ function removeStage(index: number) {
       <Input :aria-label="$t('quotes.stageNote')" v-model="stage.note" class="min-w-[220px] flex-1" type="text" :placeholder="$t('quotes.stageNote')" @blur="emit('change')" />
       <DatePicker :aria-label="$t('quotes.stageDue')" v-model="stage.dueOn" class="w-40" :aria-describedby="dueHint(index, stage) ? `${id}-due-${index}` : undefined" @blur="emit('change')" />
       <p v-if="labelError(index)" :id="`${id}-${index}`" class="w-full text-small text-destructive">{{ labelError(index) }}</p>
-      <p v-if="dueHint(index, stage)" :id="`${id}-due-${index}`" class="w-full text-small text-ink-2 sm:text-right">{{ $t('quotes.stageDueOnAcceptance') }}</p>
+      <p v-if="dueHint(index, stage)" :id="`${id}-due-${index}`" class="w-full text-small text-ink-2 sm:text-right">{{ $t('quotes.stageDueWithoutDate') }}</p>
     </div>
 
     <div class="mt-1 flex items-center gap-2">

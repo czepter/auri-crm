@@ -57,7 +57,7 @@ describe('QuoteTermsCard', () => {
     app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
     app.mount(root)
 
-    const hints = () => [...root.querySelectorAll('p')].filter((p) => p.textContent === de.quotes.stageDueOnAcceptance)
+    const hints = () => [...root.querySelectorAll('p')].filter((p) => p.textContent === de.quotes.stageDueWithoutDate)
     const dates = () => root.querySelectorAll<HTMLInputElement>(`input[aria-label="${de.quotes.stageDue}"]`)
 
     expect(hints()).toHaveLength(1)
