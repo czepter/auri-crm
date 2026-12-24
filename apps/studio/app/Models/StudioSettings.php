@@ -237,11 +237,17 @@ class StudioSettings extends Model
         return filled($this->care_mail_notice) ? $this->care_mail_notice : self::defaultCareMailNotice($this->client_register);
     }
 
+    /** Without a reply address an answer reaches nobody; the unsubscribe link AutomationReminder adds to every contact mail still does. */
     public static function defaultCareMailNotice(?string $register): string
     {
-        return $register === 'formal'
-            ? 'Wir nutzen Ihre E-Mail-Adresse, um Ihnen gelegentlich zu Jahrestagen zu gratulieren. Dem können Sie jederzeit widersprechen, mit einer Antwort auf eine unserer Mails oder über den Abmeldelink darin. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.'
-            : 'Wir nutzen deine E-Mail-Adresse, um dir gelegentlich zu Jahrestagen zu gratulieren. Dem kannst du jederzeit widersprechen, mit einer Antwort auf eine unserer Mails oder über den Abmeldelink darin. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.';
+        $replies = self::current()->replyAddress() !== null;
+
+        return match (true) {
+            $register === 'formal' && $replies => 'Wir nutzen Ihre E-Mail-Adresse, um Ihnen gelegentlich zu Jahrestagen zu gratulieren. Dem können Sie jederzeit widersprechen, mit einer Antwort auf eine unserer Mails oder über den Abmeldelink darin. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.',
+            $register === 'formal' => 'Wir nutzen Ihre E-Mail-Adresse, um Ihnen gelegentlich zu Jahrestagen zu gratulieren. Dem können Sie jederzeit über den Abmeldelink in unseren Mails widersprechen. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.',
+            $replies => 'Wir nutzen deine E-Mail-Adresse, um dir gelegentlich zu Jahrestagen zu gratulieren. Dem kannst du jederzeit widersprechen, mit einer Antwort auf eine unserer Mails oder über den Abmeldelink darin. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.',
+            default => 'Wir nutzen deine E-Mail-Adresse, um dir gelegentlich zu Jahrestagen zu gratulieren. Dem kannst du jederzeit über den Abmeldelink in unseren Mails widersprechen. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.',
+        };
     }
 
     /**

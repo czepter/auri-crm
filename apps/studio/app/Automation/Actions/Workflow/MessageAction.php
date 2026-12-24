@@ -25,6 +25,16 @@ class MessageAction implements WorkflowAction
     // Until #851 the standard templates typed the greeting into the body; copies seeded then still carry it.
     private const TYPED_GREETINGS = ["Hallo {Vorname},\n\n", "Guten Tag {Vorname} {Nachname},\n\n"];
 
+    // AURIC-335: the standard templates' requests for a reply, dropped while no reply reaches the studio. A studio's own wording stays.
+    private const REPLY_REQUESTS = [
+        ' Antwortet einfach auf diese Mail, dann finden wir einen passenden Tag.',
+        ' Antworten Sie einfach auf diese Mail, dann finden wir einen passenden Tag.',
+        ' Wenn ihr ihn noch nutzen möchtet, antwortet einfach auf diese Mail.',
+        ' Wenn Sie ihn noch nutzen möchten, antworten Sie einfach auf diese Mail.',
+        ' Wenn ihr Lust auf ein Paarshooting habt, antwortet einfach auf diese Mail.',
+        ' Wenn Sie Lust auf ein Paarshooting haben, antworten Sie einfach auf diese Mail.',
+    ];
+
     public function __construct(
         private readonly WorkflowPlaceholders $placeholders,
         private readonly NotificationPreferences $preferences,
@@ -94,6 +104,10 @@ class MessageAction implements WorkflowAction
 
         [$subject, $missingSubject] = $this->placeholders->fill($params['subject'] ?? '', $case, $addressee);
         [$body, $missingBody] = $this->placeholders->fill(self::withoutTypedGreeting($params['body']), $case, $addressee);
+
+        if (StudioSettings::current()->replyAddress() === null) {
+            $body = str_replace(self::REPLY_REQUESTS, '', $body);
+        }
 
         return [
             'subject' => $subject,
