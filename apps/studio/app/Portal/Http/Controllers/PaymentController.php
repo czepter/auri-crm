@@ -13,6 +13,7 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PaymentSettings;
 use App\Payments\Support\PdfFilename;
 use App\Payments\Support\StoredPdf;
@@ -119,7 +120,9 @@ class PaymentController extends Controller
 
         $record($request, $row, 'portal');
 
-        $document = InvoiceDocument::forInvoice($row, $mergeData->forInvoice($row));
+        // The figures the client's PDF was rendered from; status, credit notes and the button stay live.
+        $frozen = $row->pdf_path === null ? null : MergeDataSnapshot::stored($row->pdf_path);
+        $document = InvoiceDocument::forInvoice($row, $frozen ?? $mergeData->forInvoice($row));
         $open = $row->installments->first(fn (PaymentInstallment $one) => in_array($one->status, PaymentInstallmentStatus::open(), true));
 
         return Inertia::render('Payments/Invoice', [

@@ -9,14 +9,21 @@ use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteItem;
 use App\Support\GotenbergClient;
 use App\Support\Surface;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
@@ -232,4 +239,105 @@ it('serves no credit note of an imported invoice', function () {
     $this->actingAs($contact, 'portal')
         ->get("/projekte/{$project->public_id}/zahlungen/{$import->public_id}/gutschrift/{$note->public_id}")
         ->assertNotFound();
+});
+
+// --- Die Seite aus den Daten der ausgestellten Rechnung ------------------
+
+/** @return array{0: ClientCase, 1: Contact, 2: Invoice} An Endrechnung over an accepted quote. */
+function portalFinalInvoice(bool $frozen): array
+{
+    [$project, $contact] = portalIssuedInvoice();
+    $project->paymentPlan->installments()->delete();
+
+    $quote = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft]);
+    $quote->items()->create(['title' => 'Hochzeitsreportage', 'quantity' => 1, 'unit_price' => 100_000, 'sort_order' => 0]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $installment = PaymentInstallment::factory()->for($project->paymentPlan, 'plan')->create([
+        'amount' => $quote->fresh()->gross(),
+        'due_on' => now()->addWeek()->toDateString(),
+    ]);
+    $invoice = app(IssueInvoice::class)($installment)->fresh();
+
+    if ($frozen) {
+        $path = "invoices/{$invoice->tenant_id}/{$invoice->public_id}.pdf";
+        app(RenderInvoicePdf::class)->forInvoice($invoice, snapshotPath: $path);
+        $invoice->update(['pdf_path' => $path]);
+    }
+
+    // Query builder: an accepted quote's lines cannot change through the model.
+    QuoteItem::query()->where('quote_id', $quote->id)->update(['title' => 'Nachträglich geändert']);
+
+    return [$project, $contact, $invoice->fresh()];
+}
+
+function portalInvoicePage(Contact $contact, ClientCase $project, Invoice $invoice): array
+{
+    return test()->actingAs($contact, 'portal')
+        ->get("/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+}
+
+it('shows the lines frozen with the issued invoice, not what the quote says now', function () {
+    [$project, $contact, $invoice] = portalFinalInvoice(frozen: true);
+
+    $props = portalInvoicePage($contact, $project, $invoice);
+
+    expect(collect($props['invoice']['lines'])->pluck('title')->all())->toBe(['Hochzeitsreportage'])
+        ->and($props['invoice']['statusLabel'])->toBe('Offen')
+        ->and($props['invoice']['hasDocument'])->toBeTrue();
+});
+
+it('builds the page live for an invoice without a snapshot', function () {
+    [$project, $contact, $invoice] = portalFinalInvoice(frozen: false);
+
+    $props = portalInvoicePage($contact, $project, $invoice);
+
+    expect(collect($props['invoice']['lines'])->pluck('title')->all())->toBe(['Nachträglich geändert']);
+});
+
+it('builds the page live when the snapshot cannot be read', function () {
+    [$project, $contact, $invoice] = portalFinalInvoice(frozen: true);
+    $disk = Mockery::mock(Filesystem::class);
+    $disk->shouldReceive('get')->andThrow(new RuntimeException('403'));
+    Storage::set('s3', $disk);
+
+    $props = portalInvoicePage($contact, $project, $invoice);
+
+    expect(collect($props['invoice']['lines'])->pluck('title')->all())->toBe(['Nachträglich geändert']);
+});
+
+it('keeps the status live on a frozen invoice once it is paid', function () {
+    [$project, $contact, $invoice] = portalFinalInvoice(frozen: true);
+    StudioSettings::query()->update(['payments_stripe_enabled' => true]);
+    Cache::store('redis')->flush();
+
+    expect(portalInvoicePage($contact, $project, $invoice)['payInstallmentId'])->not->toBeNull();
+
+    app(MarkInstallmentPaid::class)($invoice->installments->first(), SettledVia::Transfer, today()->toDateString(), null);
+
+    $props = portalInvoicePage($contact, $project, $invoice);
+
+    expect($props['invoice']['statusLabel'])->toBe('Bezahlt')
+        ->and($props['payInstallmentId'])->toBeNull()
+        ->and(collect($props['invoice']['lines'])->pluck('title')->all())->toBe(['Hochzeitsreportage']);
+});
+
+it('keeps the status live on a frozen invoice once it is cancelled', function () {
+    [$project, $contact, $invoice] = portalFinalInvoice(frozen: true);
+    StudioSettings::query()->update(['payments_stripe_enabled' => true]);
+    Cache::store('redis')->flush();
+
+    expect(portalInvoicePage($contact, $project, $invoice)['payInstallmentId'])->not->toBeNull();
+
+    app(CancelInvoice::class)($invoice, CancellationKind::Void, 'Termin abgesagt');
+
+    $props = portalInvoicePage($contact, $project, $invoice);
+
+    expect($props['invoice']['statusLabel'])->toBe('Storniert')
+        ->and($props['payInstallmentId'])->toBeNull()
+        ->and(collect($props['invoice']['lines'])->pluck('title')->all())->toBe(['Hochzeitsreportage']);
 });
