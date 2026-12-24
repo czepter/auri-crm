@@ -167,6 +167,25 @@ Der Adapter löscht in beiden Buckets und wirft, sobald eine Seite fehlschlägt,
 nachdem er die andere versucht hat. S3-`DeleteObject` auf ein fehlendes
 Objekt gelingt, also ist jede Wiederholung harmlos.
 
+Reihenfolge: erst der Medienbucket, dann der Dokumentbucket. Andersherum
+bliebe ein Rennen mit `storage:move-documents` offen: Die App löscht im
+Dokumentbucket (dort liegt noch nichts), der Befehl schreibt seine Kopie und
+sieht die Quelle noch, dann löscht die App im Medienbucket. Die Kopie
+überlebte, und der Vergleich meldete sie nicht, weil er nur Quellschlüssel
+zählt. Mit dem Medienbucket zuerst gilt für jede Verschränkung:
+
+- Endet das Schreiben des Befehls vor dem Löschen im Medienbucket, entfernt
+  das anschließende Löschen im Dokumentbucket die Kopie.
+- Endet es danach, sieht Schritt 3 des Befehls die Quelle nicht mehr und
+  entfernt die Kopie selbst.
+- Liest der Befehl erst nach dem Löschen im Medienbucket, findet er nichts
+  zu kopieren.
+- Scheitert das Löschen im Medienbucket, versucht der Adapter trotzdem den
+  Dokumentbucket und wirft. Bis zur Wiederholung kann der Befehl die noch
+  vorhandene Quelle erneut kopieren; die Wiederholung löscht wieder erst
+  im Medienbucket, dann die Kopie. Bleibt der Job endgültig liegen, liegen
+  beide Kopien noch, und der gescheiterte Job ist sichtbar.
+
 Damit der Fehler ankommt, wirft der Adapter keinen `UnableToDeleteFile`,
 den Laravel bei `'throw' => false` verschluckt, sondern eine eigene Ausnahme.
 `'throw' => true` für die ganze Disk ginge nicht: Dann wirft auch `get()` bei
@@ -206,12 +225,17 @@ Ein Befehl in `app/Media/Console/Commands`, mehrfach ausführbar, löscht nie.
 3. Prüft nach jeder Kopie, ob die Quelle noch existiert. Fehlt sie, wurde sie
    während der Kopie gelöscht (DSGVO, Galerie, Studio), und die frische
    Kopie wird wieder entfernt.
-4. Vergleicht je Präfix Anzahl und Gesamtgröße in Quelle und Ziel und für
-   jeden Schlüssel in beiden die SHA-256 der Bytes (gestreamt; ETags sind über
-   Anbieter und Mehrteil-Uploads nicht vergleichbar). Abweichungen werden mit
-   `lastModified` beider Seiten gelistet; erwartet sind sie nur bei
-   Schlüsseln, die nach dem Deploy an gleicher Stelle neu geschrieben wurden
-   (`branding/<studio>/logo.*`, `kontakt.webp`).
+4. Gibt je Präfix Anzahl und Gesamtgröße in Quelle und Ziel aus und
+   vergleicht für jeden Quellschlüssel die SHA-256 der Bytes im Ziel
+   (gestreamt; ETags sind über Anbieter und Mehrteil-Uploads nicht
+   vergleichbar). Die Summen entscheiden nicht über den Exit-Code: Nach dem
+   Deploy liegen neue Dokumente nur im Ziel, gleiche Zahlen gäbe es nie.
+   Fehlt ein Quellschlüssel im Ziel oder weicht er ab, wird er mit
+   `lastModified` beider Seiten gelistet. Ist das Ziel neuer, wurde es nach
+   dem Deploy an gleicher Stelle neu geschrieben (`branding/<studio>/logo.*`,
+   `kontakt.webp`); das wird gemeldet, lässt den Lauf aber nicht scheitern.
+   Ein älteres oder gleich altes Ziel ist ein verlorenes Rennen und lässt ihn
+   scheitern.
 5. Prüft jede Pfadspalte der Datenbank gegen den Dokumentbucket ohne
    Rückfall: `invoices.pdf_path` (und `.json`, sofern im Quellbucket
    vorhanden), `credit_notes.pdf_path`, `file_path` an Rechnung, Gutschrift,
@@ -220,7 +244,8 @@ Ein Befehl in `app/Media/Console/Commands`, mehrfach ausführbar, löscht nie.
    `portal_contact_avatar_path`, `package_items.image_path`,
    `quote_items.image_path`, `showcase_paths` an Paket und Angebot,
    `packages.portal_image_path`. Fehlende werden gelistet.
-6. Exit-Code ungleich 0, solange Schritt 4 oder 5 etwas meldet.
+6. Exit-Code ungleich 0, solange Schritt 4 einen fehlenden oder nicht neueren
+   Schlüssel oder Schritt 5 eine fehlende Datei meldet.
 
 Optionen: `--dry-run` (nur zählen und vergleichen), `--reverse` (Rückweg,
 unten). Bricht der Befehl ab, setzt ein neuer Lauf dort fort, weil Schritt 2
@@ -258,15 +283,20 @@ Dokumentbucket. Ein reines Zurücksetzen von `VERSION` ließe die alte Version
 sie nicht finden, und sie würde Rechnungs-PDFs und Snapshots neu erzeugen
 (Befund 1).
 
-1. `php artisan down` auf der neuen Version, damit nichts mehr geschrieben wird.
+1. `php artisan down` auf der neuen Version, damit nichts mehr geschrieben
+   wird, und zwar in jedem App-Container (`admin`, `portal`, `api`, `horizon`,
+   `scheduler`): Der Wartungsmodus liegt als Datei im Container, und die
+   Container teilen keinen Speicher.
 2. `php artisan storage:move-documents --reverse`: kopiert vom Dokument- in
    den Medienbucket alle Schlüssel, die dort fehlen oder andere Bytes haben.
    Hier ist der Dokumentbucket maßgeblich, also wird überschrieben. Löschungen
    nach dem Umschalten haben beide Kopien getroffen und kommen nicht zurück.
    Vergleich wie Schritt 4, Exit 0 erst ohne Abweichung.
 3. `VERSION` auf den vorigen Stand, neu deployen. Der Dienst
-   `rustfs-documents` darf mit Volume weiterlaufen; die alte Version liest
-   die `DOCUMENTS_*`-Variablen nicht.
+   `rustfs-documents` darf mit Volume weiterlaufen. Eine Version ohne den
+   Rückfall-Adapter (PR 2) liest die `DOCUMENTS_*`-Variablen nicht. Eine
+   Version mit PR 2 liest sie aus der unveränderten Compose-Datei und bleibt
+   getrennt; für sie ist dieser Rückweg nicht nötig.
 
 #### Erneut umschalten nach einem Rückweg
 
