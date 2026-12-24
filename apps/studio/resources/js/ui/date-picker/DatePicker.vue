@@ -36,6 +36,9 @@ const emits = defineEmits<{
   (e: "blur", text: string): void
 }>()
 
+// Aria attributes belong on the input, not the wrapping div.
+defineOptions({ inheritAttrs: false })
+
 const open = ref(false)
 const text = ref(props.modelValue ? toGerman(props.modelValue) : "")
 
@@ -84,6 +87,7 @@ function onBlur() {
 <template>
   <div class="relative" data-slot="date-picker">
     <input
+      v-bind="$attrs"
       :id="id"
       :value="text"
       :required="required"
