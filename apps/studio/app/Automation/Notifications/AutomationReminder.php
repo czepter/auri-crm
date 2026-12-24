@@ -5,6 +5,7 @@ namespace App\Automation\Notifications;
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Models\Contact;
 use App\Gallery\Support\GalleryMailImage;
+use App\Models\StudioSettings;
 use App\Notifications\Contracts\ReachesTelegram;
 use App\Notifications\Data\TelegramMessage;
 use App\Payments\Concerns\AttachesInvoicePdf;
@@ -72,6 +73,11 @@ class AutomationReminder extends Notification implements ReachesTelegram
         $this->attachInvoicePdf($message, $this->invoice);
 
         return $this->appendStudioMailIdentity($message);
+    }
+
+    protected function studioReplyTo(StudioSettings $settings): ?string
+    {
+        return $settings->replyAddress();
     }
 
     public function subject(): string
