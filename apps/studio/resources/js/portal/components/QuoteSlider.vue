@@ -8,7 +8,7 @@
  * stehen immer im DOM und blenden zurück, statt entfernt zu werden. Das
  * Wachsen ist eine Blende und kein Umbau.
  */
-import { computed, ref, useId } from 'vue'
+import { computed, ref } from 'vue'
 import { useForm, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { formatEuros, formatPercent } from '@/lib/money'
@@ -16,6 +16,7 @@ import { applyDiscount, payable, quoteDiscount } from '@/lib/quoteTotals'
 import PortalChip from '@/portal/components/PortalChip.vue'
 import PortalField from '@/portal/components/PortalField.vue'
 import ValueFlash from '@/portal/components/ValueFlash.vue'
+import { useAcceptChecks } from '@/portal/lib/acceptChecks'
 import { dayDate, daysUntil, shortDate } from '@/portal/lib/dates'
 import { splitStages } from '@/portal/lib/paymentStages'
 import { Button } from '@/ui/button'
@@ -145,15 +146,10 @@ const taxRows = computed(() =>
     : []
 )
 
-const attempted = ref(false)
-const signatureRow = ref<HTMLElement>()
-const termsRow = ref<HTMLElement>()
-const signatureErrorId = useId()
-const termsErrorId = useId()
-const signatureMissing = computed(() => !form.signature.trim())
-const termsMissing = computed(() => (agbUrl.value !== null || widerrufUrl.value !== null) && !form.terms)
-const signatureError = computed(() => (attempted.value && signatureMissing.value ? t('portal.quoteSignatureMissing') : form.errors.signature))
-const termsError = computed(() => (attempted.value && termsMissing.value ? t('portal.quoteTermsMissing') : null))
+const { signatureRow, termsRow, signatureErrorId, termsErrorId, signatureError, termsError, focusMissing } = useAcceptChecks(
+  form,
+  computed(() => agbUrl.value !== null || widerrufUrl.value !== null)
+)
 
 // Die Leiste weicht PortalTabbar aus, und die steht nur mit portalNav — der geteilte Link hat keine.
 const tabbar = computed(() => !!usePage().props.portalNav)
@@ -171,19 +167,7 @@ function tileImage(index: number) {
 }
 
 function accept() {
-  attempted.value = true
-  const open = signatureMissing.value
-    ? signatureRow.value?.querySelector('input')
-    : termsMissing.value
-      ? termsRow.value?.querySelector<HTMLElement>('[role="checkbox"]')
-      : null
-  if (open) {
-    // Mittig, sonst liegt das Feld unter der klebenden Leiste.
-    open.scrollIntoView({ block: 'center' })
-    open.focus({ preventScroll: true })
-
-    return
-  }
+  if (focusMissing()) return
 
   form
     .transform((data) => ({ ...data, hours: timed.value ? hours.value : null, items: [...chosen.value] }))

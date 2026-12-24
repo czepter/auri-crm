@@ -12,6 +12,7 @@ import PortalRail from '@/portal/components/PortalRail.vue'
 import PortalShell from '@/portal/components/PortalShell.vue'
 import PortalWrap from '@/portal/components/PortalWrap.vue'
 import QuoteSlider from '@/portal/components/QuoteSlider.vue'
+import { useAcceptChecks } from '@/portal/lib/acceptChecks'
 import PortalChip from '@/portal/components/PortalChip.vue'
 import PortalField from '@/portal/components/PortalField.vue'
 import { dayDate, daysUntil } from '@/portal/lib/dates'
@@ -103,7 +104,14 @@ onMounted(() => {
 // form declares — see App\Quotes\Actions\AcceptQuote.
 const rejection = computed(() => (form.errors as Record<string, string>).quote ?? (form.errors as Record<string, string>).terms)
 
+const { signatureRow, termsRow, signatureErrorId, termsErrorId, signatureError, termsError, focusMissing } = useAcceptChecks(
+  form,
+  computed(() => agbUrl.value !== null || widerrufUrl.value !== null)
+)
+
 function accept() {
+  if (focusMissing()) return
+
   form.post(props.acceptUrl ?? `/projekte/${props.project.id}/angebot/annehmen`, { preserveScroll: true })
 }
 
@@ -252,24 +260,41 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
             <p v-if="rejection" class="text-body text-destructive">{{ rejection }}</p>
 
             <div v-if="quote.status === 'sent' && !quote.expired && canAccept" class="flex flex-wrap items-center gap-x-6 gap-y-4">
-              <div class="grid w-full max-w-[420px] gap-2">
+              <div ref="signatureRow" class="grid w-full max-w-[420px] gap-2">
                 <PortalField :label="$t('portal.signature')">
-                  <Input v-model="form.signature" type="text" required maxlength="255" autocomplete="name" :placeholder="$t('portal.signaturePlaceholder')" />
+                  <Input
+                    v-model="form.signature"
+                    type="text"
+                    required
+                    maxlength="255"
+                    autocomplete="name"
+                    :placeholder="$t('portal.signaturePlaceholder')"
+                    :aria-invalid="signatureError ? true : undefined"
+                    :aria-describedby="signatureError ? signatureErrorId : undefined"
+                  />
                 </PortalField>
-                <p v-if="form.errors.signature" class="text-small text-destructive">{{ form.errors.signature }}</p>
+                <p v-if="signatureError" :id="signatureErrorId" class="text-small text-destructive">{{ signatureError }}</p>
               </div>
 
-              <div
-                v-if="agbUrl || widerrufUrl"
-                class="flex min-w-0 flex-1 basis-60 items-start gap-4 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-[17px] [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
-              >
-                <Checkbox id="quote-terms" v-model="form.terms" required />
-                <Label variant="inline" for="quote-terms">
-                  <a v-if="agbUrl" :href="agbUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerAgb') }}</a>
-                  <template v-if="agbUrl && widerrufUrl">{{ ` ${$t('portal.quoteTermsAnd')} ` }}</template>
-                  <a v-if="widerrufUrl" :href="widerrufUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerWiderruf') }}</a>
-                  {{ $t('portal.quoteTerms') }}
-                </Label>
+              <div v-if="agbUrl || widerrufUrl" ref="termsRow" class="grid min-w-0 flex-1 basis-60 gap-2">
+                <div
+                  class="flex items-start gap-4 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-[17px] [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
+                >
+                  <Checkbox
+                    id="quote-terms"
+                    v-model="form.terms"
+                    required
+                    :aria-invalid="termsError ? true : undefined"
+                    :aria-describedby="termsError ? termsErrorId : undefined"
+                  />
+                  <Label variant="inline" for="quote-terms">
+                    <a v-if="agbUrl" :href="agbUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerAgb') }}</a>
+                    <template v-if="agbUrl && widerrufUrl">{{ ` ${$t('portal.quoteTermsAnd')} ` }}</template>
+                    <a v-if="widerrufUrl" :href="widerrufUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerWiderruf') }}</a>
+                    {{ $t('portal.quoteTerms') }}
+                  </Label>
+                </div>
+                <p v-if="termsError" :id="termsErrorId" class="text-small text-destructive">{{ termsError }}</p>
               </div>
 
               <Button
@@ -277,7 +302,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
                 variant="portal"
                 type="button"
                 :state="form.processing ? 'loading' : 'idle'"
-                :disabled="form.processing || !form.signature.trim() || ((agbUrl !== null || widerrufUrl !== null) && !form.terms)"
+                :disabled="form.processing"
                 @click="accept"
               >
                 {{ $t('portal.quoteAccept') }}
