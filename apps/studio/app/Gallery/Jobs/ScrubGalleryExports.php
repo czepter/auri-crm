@@ -55,20 +55,21 @@ class ScrubGalleryExports implements ShouldQueue
                 $kept[$list] = array_values(array_filter($export[$list] ?? [], fn (array $entry) => ! $this->theirs($entry)));
             }
 
-            if ($kept == $export) {
+            $adapter = $disk->getAdapter();
+            $fallback = $adapter instanceof FallbackAdapter ? $adapter : null;
+
+            if ($kept != $export) {
+                // One PUT: the object is replaced whole or not at all.
+                if (! $disk->put($path, json_encode($kept, DeleteGallery::EXPORT_JSON))) {
+                    throw new DocumentStorageFailed("Cannot write {$path}");
+                }
+            } elseif (! $fallback?->existsInPrimary($path)) {
+                // Nothing to change and not moved yet: the media copy is the only one.
                 continue;
             }
 
-            // One PUT: the object is replaced whole or not at all.
-            if (! $disk->put($path, json_encode($kept, DeleteGallery::EXPORT_JSON))) {
-                throw new DocumentStorageFailed("Cannot write {$path}");
-            }
-
-            $adapter = $disk->getAdapter();
-
-            if ($adapter instanceof FallbackAdapter) {
-                $adapter->deleteFallback($path);
-            }
+            // Also on a retry that finds the clean copy already written: the old one still carries the person.
+            $fallback?->deleteFallback($path);
         }
     }
 
