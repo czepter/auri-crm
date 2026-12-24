@@ -14,7 +14,7 @@ services:
   # Service steht deshalb vor den Services, die auf ihn verweisen. Einzige
   # Ausnahme ist admin: admin und api verweisen aufeinander.
   rustfs:
-    image: rustfs/rustfs:1.0.0-rc.1
+    image: rustfs/rustfs:1.1.0
     restart: unless-stopped
     expose:
       - "9000"
@@ -52,7 +52,7 @@ services:
 
   # ADR-0002: Dokumente auf eigenem Volume. Ohne Domain, jeder Abruf läuft durch die App.
   rustfs-documents:
-    image: rustfs/rustfs:1.0.0-rc.1
+    image: rustfs/rustfs:1.1.0
     restart: unless-stopped
     expose:
       - "9000"

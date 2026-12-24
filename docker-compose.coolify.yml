@@ -392,7 +392,7 @@ services:
       retries: 12
 
   rustfs:
-    image: rustfs/rustfs:1.0.0-rc.1
+    image: rustfs/rustfs:1.1.0
     restart: unless-stopped
     environment:
       SERVICE_URL_RUSTFS_9000:
@@ -428,7 +428,7 @@ services:
 
   # ADR-0002: documents on a volume of their own. No domain, every document download goes through the app.
   rustfs-documents:
-    image: rustfs/rustfs:1.0.0-rc.1
+    image: rustfs/rustfs:1.1.0
     restart: unless-stopped
     environment:
       RUSTFS_ADDRESS: ":9000"
