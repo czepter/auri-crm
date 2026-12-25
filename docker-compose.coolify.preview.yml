@@ -1,4 +1,5 @@
-# PR- und Branch-Previews auf Coolify, siehe docs/preview-deployments.md.
+# Preview eines Release-Commits auf Coolify, siehe docs/preview-deployments.md.
+# Images gibt es nur für Releases aus main, nie für dev.
 # Abgeleitet von docker-compose.coolify.yml. Unterschiede: Images per Commit-SHA
 # statt per Version aus GHCR, Mail geht an Mailpit, kein IMAP-Abruf,
 # Sentry-DSNs leer, Valkey statt Redis.

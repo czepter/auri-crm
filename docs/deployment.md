@@ -18,7 +18,8 @@ why of any individual line.
 
 `.github/workflows/release-image.yml` builds `docker/app/Dockerfile` and
 `docker/gallery/Dockerfile` once per published GitHub release, and pushes both
-to GHCR:
+to GHCR. The release commit must be in `main`, otherwise the workflow stops
+before building. There is no other trigger, so `dev` never gets an image:
 
 ```
 ghcr.io/czepter/auri-crm/studio     six services: admin, portal, api, horizon, scheduler, migrate
@@ -41,7 +42,6 @@ Tags per build:
 |---|---|---|
 | `v<version>` | Einem veröffentlichten GitHub-Release | Was `docker-compose.coolify.yml` benennt |
 | `latest` | Ebenfalls nur bei einem Release | Zeigt auf den neuesten Release |
-| `<branch>` | Manuell per `workflow_dispatch` | Einen Branch auf einem Staging-Stack testen |
 | `sha-<commit>` | Nie wieder bewegt | Einen konkreten Build benennen |
 
 `latest` und `v<version>` entstehen zusammen und zeigen auf dasselbe Image.
