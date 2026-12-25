@@ -29,7 +29,7 @@ use Illuminate\Support\Collection;
  *
  * T-22 answers the cadence this class left open. A second pass runs over the
  * installments already flagged and still unpaid, and the Fibonacci ladder
- * (App\Support\FibonacciReminderSchedule, anchored on due_on) decides which
+ * (App\Support\FibonacciReminderSchedule, anchored on payableOn()) decides which
  * of them are worth saying again — so the rhythm is in the sequence and not
  * in a setting nobody maintains. A row that leaves `scheduled`/`invoiced`
  * falls out of the query and needs no reset.
@@ -89,9 +89,9 @@ class DetectOverdueInstallments
             ->own()
             ->whereIn('status', [PaymentInstallmentStatus::Invoiced, PaymentInstallmentStatus::Partial])
             ->whereNull('before_due_reminder_sent_at')
-            ->whereDate('due_on', '>=', $today)
-            ->whereDate('due_on', '<=', now('UTC')->addDays(self::DUE_SOON_DAYS)->toDateString())
-            ->with('plan.case')
+            ->payable('>=', $today)
+            ->payable('<=', now('UTC')->addDays(self::DUE_SOON_DAYS)->toDateString())
+            ->with(['plan.case', 'invoice'])
             ->get();
 
         if ($soon->isEmpty()) {
@@ -118,10 +118,10 @@ class DetectOverdueInstallments
             ->lateOrLacksInvoice()
             ->whereNotNull('overdue_notified_at')
             ->onLivePlan()
-            ->with('plan.case')
+            ->with(['plan.case', 'invoice'])
             ->get()
             ->filter(fn (PaymentInstallment $installment) => FibonacciReminderSchedule::isDue(
-                $installment->due_on->toImmutable(),
+                $installment->payableOn()->toImmutable(),
                 $installment->overdue_reminders_sent,
             ));
 
@@ -135,7 +135,7 @@ class DetectOverdueInstallments
 
         foreach ($due as $installment) {
             $installment->forceFill([
-                'overdue_reminders_sent' => FibonacciReminderSchedule::reachedRungs($installment->due_on->toImmutable()),
+                'overdue_reminders_sent' => FibonacciReminderSchedule::reachedRungs($installment->payableOn()->toImmutable()),
             ])->save();
         }
     }
@@ -178,7 +178,7 @@ class DetectOverdueInstallments
             'overdue_reason' => $reason,
             // The first word goes out through the event below; the ladder
             // counts from there, so the next rung is a repeat and not a echo.
-            'overdue_reminders_sent' => FibonacciReminderSchedule::reachedRungs($installment->due_on->toImmutable()),
+            'overdue_reminders_sent' => FibonacciReminderSchedule::reachedRungs($installment->payableOn()->toImmutable()),
         ]);
 
         InstallmentOverdue::dispatch($installment);

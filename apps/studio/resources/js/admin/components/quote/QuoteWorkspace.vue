@@ -352,7 +352,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       :key="installment.id"
       class="flex items-center gap-2 py-2 text-small"
     >
-      <span class="w-[110px] flex-none text-ink-2">{{ dayWithWeekday(installment.invoiceDueOn ?? installment.dueOn) }}</span>
+      <span class="w-[110px] flex-none text-ink-2">{{ dayWithWeekday(installment.payableOn) }}</span>
       <span class="flex-1">{{ installment.label }}</span>
       <Link v-if="installment.invoiceId" class="text-small text-ink-2" :href="`/rechnungen/${installment.invoiceId}`">{{ installment.invoiceNumber }}</Link>
       <Chip v-if="installment.invoiceId && installment.status !== 'cancelled'" :tone="INVOICE_CHIP[installment.invoiceStatus!]">{{ installment.invoiceStatusLabel }}</Chip>

@@ -111,7 +111,7 @@ it('calls a rate open once its invoice is issued, sent or not', function () {
 it('calls an issued rate overdue once its date has passed', function () {
     [$project, $contact, $first] = auric94Plan();
     app(IssueInvoice::class)($first);
-    $first->refresh()->update(['due_on' => today()->subDay()->toDateString()]);
+    $this->travelTo($first->fresh()->payableOn()->addDay()->setTime(10, 0));
 
     $steps = auric94Project($project, $contact)['steps'];
 

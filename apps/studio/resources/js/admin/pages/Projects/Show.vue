@@ -519,7 +519,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             <div class="min-w-0 max-[640px]:col-span-3">
                                 <b class="block truncate font-semibold">{{ row.label }}</b>
                                 <div class="text-small text-ink-2">
-                                    {{ [row.invoiceNumber, $t("project.dueOn", { date: day(row.invoiceDueOn ?? row.dueOn) }), euro(row.amount), row.invoiceId && row.paidAmount > 0 && row.remaining > 0 ? $t("payments.open", { amount: euro(row.remaining) }) : null].filter(Boolean).join(" · ") }}
+                                    {{ [row.invoiceNumber, $t("project.dueOn", { date: day(row.payableOn) }), euro(row.amount), row.invoiceId && row.paidAmount > 0 && row.remaining > 0 ? $t("payments.open", { amount: euro(row.remaining) }) : null].filter(Boolean).join(" · ") }}
                                 </div>
                             </div>
                             <Chip v-if="row.invoiceId" class="justify-self-start" :tone="INVOICE_CHIP[row.invoiceStatus!]">{{ row.invoiceStatusLabel }}</Chip>

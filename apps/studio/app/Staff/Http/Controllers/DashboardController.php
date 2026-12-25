@@ -200,16 +200,16 @@ class DashboardController extends Controller
             ->whereIn('status', PaymentInstallmentStatus::open())
             ->tap($mine);
 
-        $late = (clone $scheduled)->late()->with(['plan.case', 'invoice.case'])->orderBy('due_on')->orderBy('id')->get();
-        $oldest = $late->first()?->due_on;
-        $next = (clone $scheduled)->whereDate('due_on', '>=', now()->toDateString())->orderBy('due_on')->first();
+        $late = (clone $scheduled)->late()->with(['plan.case', 'invoice.case'])->orderByPayable()->orderBy('id')->get();
+        $oldest = $late->first()?->payableOn();
+        $next = (clone $scheduled)->payable('>=', now()->toDateString())->orderByPayable()->first();
 
         return [
             'open' => (int) (clone $scheduled)->sum(DB::raw('greatest(0, amount - coalesce(paid_amount, 0))')),
             'overdue' => (int) $late->sum(fn (PaymentInstallment $rate) => $rate->remaining()),
             'overdueItems' => $this->overdueItems($late, $viewer),
             'overdueSinceDays' => $oldest === null ? null : (int) $oldest->diffInDays(today()),
-            'nextDueOn' => $next === null ? null : Carbon::parse($next->due_on)->format('Y-m-d'),
+            'nextDueOn' => $next?->payableOn()->format('Y-m-d'),
             'nextAmount' => $next?->remaining(),
         ];
     }

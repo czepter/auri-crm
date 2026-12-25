@@ -55,7 +55,7 @@ class ReadClientNextStep
                 'installment',
                 label: $installment->label,
                 amount: $installment->remaining,
-                dueOn: $installment->dueOn,
+                dueOn: $installment->payableOn,
                 overdue: $installment->isLate,
                 href: "{$base}/zahlungen",
             )];

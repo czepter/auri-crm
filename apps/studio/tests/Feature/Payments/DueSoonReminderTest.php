@@ -73,6 +73,7 @@ it('stays quiet for a rate nobody has issued', function () {
 });
 
 it('writes the reminder in the studio’s own wording, merge fields resolved', function () {
+    $this->travelTo('2026-08-20 10:00:00');
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
     mailDefault('payment_reminder', 'Erinnerung {{ reminder.invoiceNumber }}', 'Hallo {{ contact.name }}, {{ reminder.amount }} sind seit {{ reminder.dueOn }} offen.');
 
