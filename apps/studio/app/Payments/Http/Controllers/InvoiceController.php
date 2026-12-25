@@ -14,6 +14,7 @@ use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
+use App\Crm\Support\MailRecipient;
 use App\Documents\Actions\SeedStarterTemplates;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Enums\DocumentTemplateType;
@@ -581,8 +582,9 @@ class InvoiceController extends Controller
         self::authorizeProject($invoice->case);
         abort_if($invoice->isImported(), 404);
 
-        $recipients = $this->recipients($invoice);
-        $mail = (new InvoiceSent($invoice, '', MailPreview::MESSAGE))->toMail($recipients->first() ?? (object) []);
+        $recipient = $this->mailRecipient($invoice);
+        $contact = $recipient->contact;
+        $mail = (new InvoiceSent($invoice, '', MailPreview::MESSAGE))->toMail($contact ?? (object) []);
 
         return Inertia::render('Invoices/Send', [
             'invoiceId' => $invoice->public_id,
@@ -592,10 +594,11 @@ class InvoiceController extends Controller
                 'amount' => $invoice->amount(),
                 'statusLabel' => __("payments.invoiceStatus.{$invoice->status()}"),
             ],
-            'recipients' => $recipients->map(fn (Contact $contact) => ['name' => $contact->name, 'email' => $contact->email])->values(),
-            'subject' => InvoiceSent::defaultSubject($invoice),
-            'message' => InvoiceSent::defaultMessage($invoice),
-            'mailTemplates' => MailTemplateData::forCompose($invoice->case?->primaryShoot?->kind, app(InvoiceMergeData::class)->forInvoice($invoice)),
+            'recipients' => filled($contact?->email) ? [['name' => $contact->name, 'email' => $contact->email]] : [],
+            'blocker' => $recipient->blocker,
+            'subject' => InvoiceSent::defaultSubject($invoice, $contact),
+            'message' => InvoiceSent::defaultMessage($invoice, $contact),
+            'mailTemplates' => MailTemplateData::forCompose($invoice->case?->primaryShoot?->kind, InvoiceSent::mergeData($invoice, $contact)),
             'mergeFields' => collect(MergeFieldVocabulary::samples())->map(fn (string $sample, string $path) => ['path' => $path, 'sample' => $sample])->values()->all(),
             'shootKinds' => Shoot::kindSuggestions(),
             'occasion' => 'invoice_sent',
@@ -623,11 +626,10 @@ class InvoiceController extends Controller
             return back()->withErrors(['pdf' => __('payments.pdfUnavailable')]);
         }
 
-        foreach ($this->recipients($invoice) as $contact) {
-            $link = $invoice->case === null ? null : $issueLink($contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id);
+        $contact = $this->mailRecipient($invoice)->orFail('recipient');
+        $link = $invoice->case === null ? null : $issueLink($contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id);
 
-            $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null, $link));
-        }
+        $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null, $link));
 
         if ($invoice->sent_at === null) {
             $invoice->update(['sent_at' => now()]);
@@ -817,9 +819,17 @@ class InvoiceController extends Controller
         );
     }
 
+    /** Only an erased or missing invoice contact hands the mail to the project's primary. */
+    private function mailRecipient(Invoice $invoice): MailRecipient
+    {
+        return $invoice->contact !== null && $invoice->contact->dsgvo_erased_at === null
+            ? MailRecipient::of($invoice->contact, InvoiceSent::class)
+            : MailRecipient::primaryOf($invoice->case, InvoiceSent::class);
+    }
+
     /**
      * The invoice's own recipient — § 14 UStG names one Leistungsempfänger.
-     * Empty where they have no mail address, which the compose screen shows.
+     * Empty where they have no mail address.
      *
      * @return Collection<int, Contact>
      */

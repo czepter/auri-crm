@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -711,7 +712,7 @@ describe('Q-06: sending a quote', function () {
     });
 
     it('snapshots VAT, sets sent_at, and freezes the already-allocated number and computed amounts', function () {
-        $quote = Quote::factory()->create(['number' => 'AN-2026-1']);
+        $quote = Quote::factory()->for(mailableCase(), 'case')->create(['number' => 'AN-2026-1']);
         QuoteItem::factory()->for($quote)->create(['quantity' => 1, 'unit_price' => 453782]);
         $quote->recalculateTotal();
 
@@ -726,8 +727,8 @@ describe('Q-06: sending a quote', function () {
     });
 
     it('leaves each quote\'s own number untouched, independent across separate sends', function () {
-        $first = Quote::factory()->create(['number' => 'AN-2026-1']);
-        $second = Quote::factory()->create(['number' => 'AN-2026-2']);
+        $first = Quote::factory()->for(mailableCase(), 'case')->create(['number' => 'AN-2026-1']);
+        $second = Quote::factory()->for(mailableCase(), 'case')->create(['number' => 'AN-2026-2']);
 
         app(SendQuote::class)($first);
         app(SendQuote::class)($second);
@@ -737,14 +738,14 @@ describe('Q-06: sending a quote', function () {
     });
 
     it('refuses to send a quote that is already sent or superseded', function (QuoteStatus $status) {
-        $quote = Quote::factory()->create(['status' => $status]);
+        $quote = Quote::factory()->for(mailableCase(), 'case')->create(['status' => $status]);
 
         expect(fn () => app(SendQuote::class)($quote))->toThrow(DomainException::class);
     })->with([QuoteStatus::Sent, QuoteStatus::Superseded]);
 
     it('logs the send with the allocated number', function () {
         $user = quoteOwner();
-        $quote = Quote::factory()->create();
+        $quote = Quote::factory()->for(mailableCase(), 'case')->create();
 
         app(SendQuote::class)($quote, $user);
 
@@ -847,18 +848,18 @@ describe('Q-06: sending a quote', function () {
             ->and($body)->not->toContain('/rechtstexte/');
     });
 
-    it('sends no mail when the project has no contactable primary contact', function () {
+    it('refuses a quote the project has nobody to mail', function () {
         Notification::fake();
         $quote = Quote::factory()->create();
 
-        app(SendQuote::class)($quote);
-
+        expect(fn () => app(SendQuote::class)($quote))->toThrow(ValidationException::class)
+            ->and($quote->fresh()->status)->toBe(QuoteStatus::Draft);
         Notification::assertNothingSent();
     });
 
     it('is reachable through the controller, authorized the same as every other quote mutation', function () {
         $user = quoteOwner();
-        $project = ClientCase::factory()->create();
+        $project = mailableCase();
         $quote = Quote::factory()->for($project, 'case')->create();
         QuoteItem::factory()->for($quote)->create();
 
@@ -1203,7 +1204,7 @@ describe('Q-07: ClientCase::latestQuote()', function () {
     });
 
     it('still points at the superseded predecessor until its own revision is sent', function () {
-        $project = ClientCase::factory()->create();
+        $project = mailableCase();
         $predecessor = Quote::factory()->for($project, 'case')->create([
             'status' => QuoteStatus::Sent,
             'number' => 'AN-2026-1',

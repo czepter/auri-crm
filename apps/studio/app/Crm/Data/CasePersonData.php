@@ -20,6 +20,7 @@ class CasePersonData extends Data
         public string $role,
         public ?string $email,
         public ?string $phone,
+        public bool $erased,
     ) {}
 
     public static function fromContact(Contact $contact): self
@@ -30,6 +31,7 @@ class CasePersonData extends Data
             role: $contact->pivot->role,
             email: $contact->email,
             phone: $contact->phone,
+            erased: $contact->dsgvo_erased_at !== null,
         );
     }
 }

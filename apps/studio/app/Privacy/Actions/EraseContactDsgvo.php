@@ -87,6 +87,7 @@ class EraseContactDsgvo
                     if ($policy->name) {
                         $this->retitle($project, $contact);
                         $this->untitleDeletedGalleries($project);
+                        $project->handPrimaryOverFrom($contact);
                     }
 
                     $policy->order && $project->contacts()->detach($contact->id);

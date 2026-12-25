@@ -246,6 +246,15 @@ function bearerToken(mixed $tokenable): string
     return $tokenable->createToken('t')->plainTextToken;
 }
 
+/** A case a client mail can leave: a primary contact with an address. */
+function mailableCase(): ClientCase
+{
+    $case = ClientCase::factory()->create();
+    $case->attachContact(Contact::factory()->create(['email' => fake()->unique()->safeEmail()]), CaseContactRole::Primary);
+
+    return $case;
+}
+
 /**
  * A booked project with a primary contact — the fixture the merge fields
  * resolve against (project.name, contact.name, project.bookedAt). Lives here

@@ -810,6 +810,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('projects.galleries.store');
         Route::delete('/auftraege/{case}', [CaseController::class, 'destroy'])
             ->name('projects.destroy');
+        Route::post('/auftraege/{case}/hauptkontakt', [LeadContactController::class, 'primary'])
+            ->name('projects.primary-contact');
         Route::post('/auftraege/{case}/buchung', [CaseController::class, 'book'])
             ->name('projects.book');
         Route::post('/auftraege/{case}/abschluss', [CaseController::class, 'complete'])

@@ -176,6 +176,7 @@ name: string,
 role: string,
 email: string | null,
 phone: string | null,
+erased: boolean,
 };
 export type CasePositionData = {
 source: string,

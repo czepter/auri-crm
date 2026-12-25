@@ -4,6 +4,7 @@ namespace App\Quotes\Notifications;
 
 use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\Contact;
+use App\Crm\Support\MailRecipient;
 use App\Documents\Support\MailDefaults;
 use App\Models\StudioSettings;
 use App\Quotes\Models\Quote;
@@ -24,8 +25,8 @@ class QuoteFollowUp extends Notification
     public static function defaults(Quote $quote): array
     {
         $case = $quote->case;
-        $address = StudioSettings::current()->clientAddress($case->contacts()->count());
-        $name = $case->primaryContact()?->name;
+        $address = StudioSettings::current()->clientAddress($case->addresseeCount());
+        $name = MailRecipient::primaryOf($case, self::class)->contact?->name;
         $since = $quote->sent_at?->format('d.m.Y');
 
         $subject = [

@@ -539,6 +539,7 @@
     "showAllCount": "Alle {count} ansehen",
     "client": "Kunde",
     "contactDetails": "Kontaktdaten",
+    "setPrimaryContact": "Als Hauptkontakt festlegen",
     "view": "Ansehen",
     "send": "Senden",
     "tile": {

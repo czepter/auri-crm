@@ -4,6 +4,7 @@ namespace App\Gallery\Actions;
 
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Enums\DeepLinkTarget;
+use App\Crm\Support\MailRecipient;
 use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
@@ -33,6 +34,8 @@ class PublishGallery
     /** Publishes, records it and mails the project's primary contact when a subject is given. */
     public function announce(Gallery $gallery, ?User $actor, ?string $subject = null, ?string $message = null, bool $withPassword = false): ?GalleryVersion
     {
+        $contact = filled($subject) ? MailRecipient::primaryOf($gallery->case, GalleryPublished::class)->orFail('gallery') : null;
+
         $version = $this($gallery);
 
         AuditLogger::record(
@@ -46,9 +49,7 @@ class PublishGallery
             WorkflowEvent::record(WorkflowEventType::GalleryPublished, $gallery->case_id, ['gallery' => $gallery->public_id]);
         }
 
-        $contact = $gallery->case?->primaryContact();
-
-        if (filled($subject) && filled($contact?->email)) {
+        if ($contact !== null) {
             $link = $gallery->case === null ? null : ($this->issueLink)($contact, $gallery->case, DeepLinkTarget::Gallery, $gallery->public_id);
 
             $this->notifications->send($contact, new GalleryPublished($gallery, $subject, $message, $withPassword ? $gallery->view_password : null, $link));

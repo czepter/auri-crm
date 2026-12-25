@@ -11,6 +11,7 @@ const props = defineProps<{
   quote: App.Quotes.Data.QuoteData
   recipientName: string
   recipientEmail: string
+  blocker?: string | null
   address: 'sie' | 'du' | 'ihr'
   subject: string | null
   message: string | null
@@ -24,7 +25,7 @@ const props = defineProps<{
 
 const fallback: EditorDocument = {
   blocks: [
-    { type: 'paragraph', data: { text: `Hallo ${props.recipientName},` } },
+    { type: 'paragraph', data: { text: props.recipientName ? `Hallo ${props.recipientName},` : 'Hallo,' } },
     {
       type: 'paragraph',
       data: {
@@ -65,7 +66,8 @@ function send({ subject, message }: { subject: string; message: EditorDocument }
 
 <template>
   <SendByMailView
-    :recipients="[{ name: recipientName, email: recipientEmail }]"
+    :recipients="recipientName ? [{ name: recipientName, email: recipientEmail }] : []"
+    :reason="blocker"
     :subject="subject ?? $t('quotes.title')"
     :message="message"
     :mail-html="mailHtml"

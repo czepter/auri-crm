@@ -110,6 +110,9 @@ onUnmounted(() => removeEventListener("keydown", onKey));
  */
 const textEditing = ref(false);
 const kontakteEditing = ref(false);
+const canChoosePrimary = computed(
+    () => props.header.canManageShoots && !props.people.some((person) => person.role === "primary" && !person.erased),
+);
 const termineEditing = ref(false);
 
 const anfrage = useForm({
@@ -700,6 +703,12 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                     <Button v-else variant="secondary" class="ml-auto" as-child>
                                         <Link :href="`/kontakte/${person.id}`">{{ $t("project.contactDetails") }}</Link>
                                     </Button>
+                                    <Button
+                                        v-if="canChoosePrimary && !person.erased"
+                                        variant="secondary"
+                                        type="button"
+                                        @click="router.post(`/auftraege/${header.id}/hauptkontakt`, { contact: person.id }, { preserveScroll: true })"
+                                    >{{ $t("project.setPrimaryContact") }}</Button>
                                 </div>
                             </template>
                         </Panel>

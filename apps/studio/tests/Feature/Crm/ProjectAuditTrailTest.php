@@ -23,7 +23,7 @@ it('files a shoot status change under its project', function () {
 });
 
 it('files a sent quote under its project', function () {
-    $quote = Quote::factory()->create();
+    $quote = Quote::factory()->for(mailableCase(), 'case')->create();
 
     app(SendQuote::class)($quote);
 

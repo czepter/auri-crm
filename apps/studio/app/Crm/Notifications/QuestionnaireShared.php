@@ -34,7 +34,7 @@ class QuestionnaireShared extends Notification
             'sie' => 'Sie',
             'du' => 'dich',
             'ihr' => 'euch',
-        ][StudioSettings::current()->clientAddress($case->contacts()->count())];
+        ][StudioSettings::current()->clientAddress($case->addresseeCount())];
 
         $message = (new MailMessage)
             ->subject("Fragebogen: {$this->form->name}")
