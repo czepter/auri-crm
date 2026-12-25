@@ -68,6 +68,9 @@ class EraseContactDsgvo
     /** @var list<string> Favorite and comment files of deleted galleries that go whole. */
     private array $purgedExports = [];
 
+    /** @var list<string> Files of deleted galleries in this contact's projects that stay, title included. */
+    private array $untitledExports = [];
+
     public function __invoke(Contact $contact, ?User $actor = null, ?RetentionPolicyData $policy = null): void
     {
         $policy ??= RetentionPolicyData::everything();
@@ -75,12 +78,17 @@ class EraseContactDsgvo
         DB::transaction(function () use ($contact, $actor, $policy) {
             $contact = Contact::query()->whereKey($contact->id)->lockForUpdate()->firstOrFail();
             $this->purgedExports = [];
+            $this->untitledExports = [];
 
             foreach ($contact->cases()->get() as $project) {
                 $sharedWithSomeoneElse = $project->contacts()->whereKeyNot($contact->id)->exists();
 
                 if ($sharedWithSomeoneElse) {
-                    $policy->name && $this->retitle($project, $contact);
+                    if ($policy->name) {
+                        $this->retitle($project, $contact);
+                        $this->untitleDeletedGalleries($project);
+                    }
+
                     $policy->order && $project->contacts()->detach($contact->id);
 
                     continue;
@@ -320,7 +328,17 @@ class EraseContactDsgvo
             $this->deleteGalleries($project);
         }
 
-        $policy->name && $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+        if ($policy->name) {
+            $this->untitleDeletedGalleries($project);
+            $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+        }
+    }
+
+    /** AURIC-344: the title of a deleted gallery may carry the name, in its note and in its file. */
+    private function untitleDeletedGalleries(ClientCase $project): void
+    {
+        DeleteGallery::untitleNotes($project->id);
+        $this->untitledExports = [...$this->untitledExports, ...$this->deletedGalleryExports($project->id)];
     }
 
     /** An import's original goes with its row. */
@@ -368,9 +386,10 @@ class EraseContactDsgvo
     private function scrubGalleryExports(Contact $contact): void
     {
         $paths = array_values(array_diff($this->deletedGalleryExports(), $this->purgedExports));
+        $untitled = array_values(array_diff(array_unique($this->untitledExports), $this->purgedExports));
         $nameShared = Contact::query()->where('name', $contact->name)->whereKeyNot($contact->id)->exists();
 
-        ScrubGalleryExports::dispatchIf($paths !== [], $paths, $contact->public_id, $nameShared ? null : hash('sha256', $contact->name))->afterCommit();
+        ScrubGalleryExports::dispatchIf($paths !== [], $paths, $contact->public_id, $nameShared ? null : hash('sha256', $contact->name), $untitled)->afterCommit();
     }
 
     /**

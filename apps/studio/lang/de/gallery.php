@@ -48,6 +48,7 @@ return [
     'album_sent_task' => 'Album-Auswahl gesendet: :count Bilder',
     'prerelease_suffix' => 'Vorabversion',
     'deleted_note' => 'Galerie „:title“ gelöscht. Favoriten und Kommentare: :path',
+    'deleted_note_untitled' => 'Galerie gelöscht. Favoriten und Kommentare: :path',
 
     'mail_password' => 'Passwort: :password',
 

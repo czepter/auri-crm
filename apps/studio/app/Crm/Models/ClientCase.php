@@ -215,7 +215,9 @@ class ClientCase extends Model
      * AURIC-344: the automatic title rebuilt from whoever stays once $leaving
      * is gone, or null where the title is the studio's or nobody stays.
      * Without a stored origin, only an exact "Name — Projektart" of $leaving
-     * counts as automatic, or their bare name on a web-form inquiry.
+     * counts as automatic, or their bare name on a web-form inquiry. With
+     * one, the title must still read as that shape: a contact or project
+     * type renamed since makes it a doubt, and a doubt is the studio's.
      *
      * @return array{0: string, 1: CaseNameOrigin}|null
      */
@@ -232,7 +234,11 @@ class ClientCase extends Model
 
         $title = $stays === null ? null : $origin->compose($stays->name, $this->type);
 
-        return $title === null ? null : [$title, $origin];
+        if ($title === null || ! in_array($this->name, [$title, $origin->compose($leaving->name, $this->type)], true)) {
+            return null;
+        }
+
+        return [$title, $origin];
     }
 
     private function legacyNameOrigin(Contact $leaving): CaseNameOrigin
