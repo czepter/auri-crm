@@ -12,9 +12,8 @@ const props = defineProps<{
   recipientName: string
   recipientEmail: string
   blocker?: string | null
-  address: 'sie' | 'du' | 'ihr'
-  subject: string | null
-  message: string | null
+  subject: string
+  message: string
   mailHtml: string
   followUp?: boolean
   mailTemplates?: App.Documents.Data.MailTemplateData[]
@@ -23,25 +22,9 @@ const props = defineProps<{
   occasion?: string
 }>()
 
-const fallback: EditorDocument = {
-  blocks: [
-    { type: 'paragraph', data: { text: props.recipientName ? `Hallo ${props.recipientName},` : 'Hallo,' } },
-    {
-      type: 'paragraph',
-      data: {
-        text: {
-          sie: 'vielen Dank für Ihr Vertrauen — hier Ihr Angebot.',
-          du: 'vielen Dank für dein Vertrauen — hier dein Angebot.',
-          ihr: 'vielen Dank für euer Vertrauen — hier euer Angebot.',
-        }[props.address],
-      },
-    },
-  ],
+const message: EditorDocument = {
+  blocks: props.message.split('\n\n').map((text) => ({ type: 'paragraph', data: { text } })),
 }
-
-const message: EditorDocument = props.message === null
-  ? fallback
-  : { blocks: props.message.split('\n\n').map((text) => ({ type: 'paragraph', data: { text } })) }
 
 const back = () => (props.followUp ? `/anfragen/${props.projectId}` : `/auftraege/${props.projectId}`)
 
@@ -68,7 +51,7 @@ function send({ subject, message }: { subject: string; message: EditorDocument }
   <SendByMailView
     :recipients="recipientName ? [{ name: recipientName, email: recipientEmail }] : []"
     :reason="blocker"
-    :subject="subject ?? $t('quotes.title')"
+    :subject="subject"
     :message="message"
     :mail-html="mailHtml"
     :templates="mailTemplates"

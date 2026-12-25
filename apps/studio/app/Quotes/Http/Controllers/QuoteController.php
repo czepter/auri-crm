@@ -7,14 +7,16 @@ use App\Catalog\Models\CatalogItem;
 use App\Catalog\Models\Package;
 use App\Crm\Actions\BookCase;
 use App\Crm\Data\CaseSuggestionData;
+use App\Crm\Data\IssuedDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Shoot;
 use App\Crm\Support\MailRecipient;
 use App\Documents\Data\DocumentViewData;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\InlineHtmlSanitizer;
-use App\Documents\Support\MailDefaults;
 use App\Documents\Support\MergeFieldVocabulary;
 use App\Documents\Support\OriginalDownload;
 use App\Enums\Capability;
@@ -163,22 +165,26 @@ class QuoteController extends Controller
         $quote->loadMissing(['items', 'case']);
         $recipient = MailRecipient::primaryOf($quote->case, QuoteSent::class);
         $contact = $recipient->contact;
-        $default = MailDefaults::resolve('quote_sent', QuoteSent::mergeData($quote));
+        $blocker = $recipient->blocker ?? ($contact === null ? null : QuoteSent::blocker($quote, $contact));
+        $defaults = QuoteSent::defaults($quote);
+        // Stands in for the link SendQuote issues, so the preview has the button without minting a token.
+        $link = $blocker === null && $contact !== null
+            ? new IssuedDeepLink(rtrim(config('portal.url'), '/').'/link', ClientDeepLink::expiryFor(DeepLinkTarget::Quote, $quote->case))
+            : null;
 
         return Inertia::render('Quotes/Send', [
             'projectId' => $quote->case->public_id,
             'quote' => QuoteData::fromModel($quote),
             'recipientName' => $contact?->name ?? '',
             'recipientEmail' => $contact?->email ?? '',
-            'blocker' => $recipient->blocker,
-            'address' => StudioSettings::current()->clientAddress($quote->case->addresseeCount()),
-            'subject' => $default['subject'] ?? null,
-            'message' => $default['message'] ?? null,
+            'blocker' => $blocker,
+            'subject' => $defaults['subject'],
+            'message' => $defaults['message'],
             'mailTemplates' => MailTemplateData::forCompose($quote->case->primaryShoot?->kind, QuoteSent::mergeData($quote)),
             'mergeFields' => $this->mergeFields(),
             'shootKinds' => Shoot::kindSuggestions(),
             'occasion' => 'quote_sent',
-            'mailHtml' => MailPreview::html(new QuoteSent($quote, null, MailPreview::MESSAGE), $contact ?? (object) []),
+            'mailHtml' => MailPreview::html(new QuoteSent($quote, null, MailPreview::MESSAGE, $link), $contact ?? (object) []),
         ]);
     }
 
@@ -199,7 +205,6 @@ class QuoteController extends Controller
             'recipientName' => $contact?->name ?? '',
             'recipientEmail' => $contact?->email ?? '',
             'blocker' => $recipient->blocker,
-            'address' => StudioSettings::current()->clientAddress($quote->case->addresseeCount()),
             'subject' => $defaults['subject'],
             'message' => $defaults['message'],
             'mailHtml' => MailPreview::html(new QuoteFollowUp($quote, $defaults['subject'], MailPreview::MESSAGE), $contact ?? (object) []),

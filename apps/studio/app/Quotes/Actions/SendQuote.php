@@ -11,6 +11,7 @@ use App\Notifications\NotificationService;
 use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteSent;
 use Carbon\CarbonInterface;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The state change this whole sprint hangs off, and the first caller of
@@ -47,6 +48,10 @@ class SendQuote
         abort_if($quote->isImported(), 404);
 
         $contact = MailRecipient::primaryOf($quote->case, QuoteSent::class)->orFail('quote');
+
+        if ($blocker = QuoteSent::blocker($quote, $contact)) {
+            throw ValidationException::withMessages(['quote' => $blocker]);
+        }
 
         ($this->mark)($quote, 'mail', $actor, $at);
 

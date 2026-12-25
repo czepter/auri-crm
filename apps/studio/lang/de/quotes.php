@@ -21,6 +21,7 @@ return [
     'widerrufMissing' => 'Widerrufsbelehrung fehlt — unter Einstellungen · Impressum & AGB hinterlegen',
 
     'clientMailOff' => 'E-Mails an Kunden sind ausgeschaltet.',
+    'noQuoteLink' => ':name hat keinen Portal-Zugang mehr. Angebot herunterladen, selbst schicken und als gesendet markieren.',
 
     // Hochgeladene Angebote.
     'importNumberExists' => 'Das Angebot :number gibt es schon.',
