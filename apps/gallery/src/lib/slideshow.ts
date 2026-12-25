@@ -118,7 +118,7 @@ export function initSlideshow({ assets, apiBase, imageBase, gate }: LightboxData
   }
 
   const favorite = (): void => {
-    if (favBtn) lightbox.toggleFavorite(index)
+    if (favBtn) void lightbox.toggleFavorite(index)
   }
 
   const trapFocus = (event: KeyboardEvent): void => {
@@ -246,6 +246,7 @@ export function initSlideshow({ assets, apiBase, imageBase, gate }: LightboxData
   toggleBtn.addEventListener('click', () => setPlaying(!playing))
   favBtn?.addEventListener('click', favorite)
   lightbox.onFavorites(renderFavorite)
+  lightbox.onSignin(end)
 
   document.querySelectorAll('[data-slideshow-start]').forEach((btn) => btn.addEventListener('click', () => start(0, focusTile)))
 

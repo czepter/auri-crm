@@ -237,7 +237,8 @@ if (Astro.request.method === 'POST') {
 // Gerät liest, auf dem er auch die Galerie offen hat.
 const confirmToken = Astro.url.searchParams.get('bestaetigung')
 
-if (confirmToken !== null && guestPass === null) {
+// Auch mit Gastpass: er kann abgelaufen sein, und dann ist dieser Link der Weg zurück.
+if (confirmToken !== null) {
   const identity = await confirmGuest(apiBase, ref, requestId, { token: confirmToken }, pass)
 
   if (identity !== null) {
@@ -671,7 +672,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                       </button>
                     </div>
 
-                    {!gallery.draft && can.favorites && guestPass !== null && (
+                    {!gallery.draft && can.favorites && (
                       <button type="button" class="sspill ssfav" data-ss-favorite aria-pressed="false">
                         <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
                         Favorit
@@ -679,6 +680,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                     )}
                   </div>
                 </div>
+                <p class="favnote" role="status" data-fav-note />
               </div>
             )
           }
@@ -686,8 +688,9 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
           {
             // Ohne bestätigte Adresse gibt es Herz und Kommentar nicht: eine
             // Markierung ohne Absender wäre auf dem nächsten Gerät verloren,
-            // und unter jedem Kommentar stünde wieder „Gast".
-            !gallery.draft && guestPass === null && (can.favorites || can.comments) && (
+            // und unter jedem Kommentar stünde wieder „Gast". Auch mit
+            // Gastpass gerendert: ist er abgelaufen, öffnet das Herz dieses Blatt.
+            !gallery.draft && (can.favorites || can.comments) && (
               <section class="signin" id="anmelden" aria-labelledby="anmelden-titel" hidden={!codeSent && !tooManyCodes}>
                 <div class="sheethead">
                   <h2 id="anmelden-titel">{signinTitle(can)}</h2>
@@ -695,6 +698,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                     <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
                   </a>
                 </div>
+                <p class="reason" data-signin-reason hidden>Zum Markieren brauchen wir deinen Namen und deine E-Mail.</p>
                 {
                   codeSent ? (
                     <form method="POST">
@@ -913,6 +917,8 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
               localStorage.removeItem('gallery_guest_id')
             })
           </script>
+
+          <p class="favnote" role="status" data-fav-note />
 
           <footer class="gfoot">
             <span>{gallery.title}</span>

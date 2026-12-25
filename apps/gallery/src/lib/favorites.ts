@@ -70,21 +70,68 @@ export async function fetchFavorites(
   }
 }
 
-/** Flips one asset's favorite mark for this guest; resolves to the state it now holds. */
-export async function toggleFavorite(
+export type FavoriteResult = boolean | 'signin' | 'failed'
+
+/**
+ * Sets one asset's mark to `on`; resolves to the state the api now holds.
+ * 'signin' when the guest pass is missing, expired or refused, 'failed' for
+ * anything else — in both cases nothing changed on the server.
+ */
+export async function markFavorite(
   apiBase: string,
   versionPublicId: string,
   key: string,
+  on: boolean,
   pass?: string | null,
   guestPass?: string | null,
-): Promise<boolean> {
-  const response = await fetch(`${apiBase}${favoritesPath(versionPublicId, key)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...passHeader(pass) },
-    body: JSON.stringify({ guest_pass: guestPass }),
-  })
+): Promise<FavoriteResult> {
+  if (!guestPass) return 'signin'
 
-  const body: { favorited: boolean } = await response.json()
+  try {
+    const response = await fetch(`${apiBase}${favoritesPath(versionPublicId, key)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...passHeader(pass) },
+      body: JSON.stringify({ guest_pass: guestPass, favorited: on }),
+    })
+    if (response.status === 401 || response.status === 403) return 'signin'
+    if (!response.ok) return 'failed'
 
-  return body.favorited
+    const body: { favorited: boolean } = await response.json()
+
+    return body.favorited
+  } catch {
+    return 'failed'
+  }
+}
+
+export type HeldFavoriteStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+function heldKey(galleryRef: string): string {
+  return `gallery_held_favorite_${galleryRef}`
+}
+
+/**
+ * AURIC-111: the tap that opened the sign-in. localStorage, because signing
+ * in reloads the page and may finish in another tab through the mail link.
+ */
+export function holdFavorite(store: HeldFavoriteStore, galleryRef: string, key: string): void {
+  store.setItem(heldKey(galleryRef), key)
+}
+
+export function dropHeldFavorite(store: HeldFavoriteStore, galleryRef: string): void {
+  store.removeItem(heldKey(galleryRef))
+}
+
+/**
+ * What a page load does with a held tap. Signed in: hand it out, once.
+ * Sheet still open: keep it, the sign-in is under way. Neither: the guest
+ * walked away from the sign-in, so it goes.
+ */
+export function heldFavoriteOnLoad(store: HeldFavoriteStore, galleryRef: string, signedIn: boolean, midSignIn: boolean): string | null {
+  if (midSignIn) return null
+
+  const key = signedIn ? store.getItem(heldKey(galleryRef)) : null
+  store.removeItem(heldKey(galleryRef))
+
+  return key
 }
