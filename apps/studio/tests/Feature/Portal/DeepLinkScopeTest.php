@@ -190,3 +190,12 @@ it('honours the studio\'s age limit', function () {
     scopedRedeem($url);
     $this->assertGuest('portal');
 });
+
+it('refuses gallery and invoice links once the contact leaves the case', function (string $kind) {
+    [$contact, $url] = $kind === 'gallery' ? array_slice(galleryLink(), 1) : array_slice(invoiceLink(), 2);
+
+    ClientCase::sole()->contacts()->detach($contact->id);
+
+    scopedRedeem($url)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+    $this->assertGuest('portal');
+})->with(['gallery', 'invoice']);

@@ -75,7 +75,7 @@ class ClientDeepLink extends Model
         return $this->expires_at->isPast() && $this->isStillAddressed();
     }
 
-    /** Everything but the clock: not revoked, contact still allowed in, still the address it was sent to. */
+    /** Everything but the clock: not revoked, contact still allowed in and on the project, still the address it was sent to. */
     public function isStillAddressed(): bool
     {
         $contact = $this->contact;
@@ -84,7 +84,8 @@ class ClientDeepLink extends Model
             && $contact !== null
             && $contact->portal_access_revoked_at === null
             && filled($contact->email)
-            && hash_equals($this->email_hash, self::emailHash($contact->email));
+            && hash_equals($this->email_hash, self::emailHash($contact->email))
+            && $contact->cases()->whereKey($this->case_id)->exists();
     }
 
     public static function expiryFor(DeepLinkTarget $target, ClientCase $case): CarbonImmutable
