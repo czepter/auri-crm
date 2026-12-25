@@ -166,7 +166,6 @@ class GalleryPasswordController extends Controller
                 'views' => (int) $gallery->view_count,
                 'visible' => $guestKeys->count(),
                 'total' => count($version->assetsFor(true)),
-                'marks' => AssetFavorite::query()->where('gallery_version_id', $version->id)->whereIn('asset_key', $guestKeys)->count(),
                 'comments' => AssetComment::query()->where('gallery_version_id', $version->id)->whereIn('asset_key', $guestKeys)->count(),
             ] : null,
         ]);

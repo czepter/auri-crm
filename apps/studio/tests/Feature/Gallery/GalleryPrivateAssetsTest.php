@@ -7,6 +7,7 @@ use App\Gallery\Actions\BuildGalleryZip;
 use App\Gallery\Actions\SetAssetsPrivate;
 use App\Gallery\Actions\StartZipBuild;
 use App\Gallery\Jobs\BuildZip;
+use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GallerySet;
@@ -87,18 +88,20 @@ describe('guests', function () {
         $this->get("/galerien/{$gallery->public_id}/download/bild?key=".urlencode(HIDDEN_KEY))->assertNotFound();
     });
 
-    it('count only the hearts and comments on pictures they can see', function () {
+    // AURIC-56: no count of hearts; the client's own lists show those.
+    it('count only the comments on pictures they can see, and no hearts', function () {
         $gallery = privateGallery();
         $version = $gallery->currentVersion;
         foreach ([SHOWN_KEY, HIDDEN_KEY] as $key) {
             AssetFavorite::create(['gallery_version_id' => $version->id, 'asset_key' => $key, 'guest_identifier' => 'g-1']);
+            AssetComment::create(['gallery_version_id' => $version->id, 'asset_key' => $key, 'guest_identifier' => 'g-1', 'body' => 'schön']);
         }
         $contact = privateClient($gallery);
         makePrivate($gallery);
         useSurface(Surface::PORTAL);
 
         test()->actingAs($contact, 'portal')->get("/galerien/{$gallery->public_id}")
-            ->assertInertia(fn ($page) => $page->where('guests.marks', 1)->where('guests.visible', 1)->where('guests.total', 2)->has('assets', 2));
+            ->assertInertia(fn ($page) => $page->where('guests.comments', 1)->missing('guests.marks')->where('guests.visible', 1)->where('guests.total', 2)->has('assets', 2));
     });
 
     it('get their first picture as cover when the chosen one is private', function () {

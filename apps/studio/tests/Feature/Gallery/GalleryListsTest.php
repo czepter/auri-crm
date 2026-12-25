@@ -224,8 +224,7 @@ it('leaves the heart as a favorite the studio can count, and takes it back', fun
 
     $mark = AssetFavorite::query()->sole();
     expect($mark->contact_id)->toBe($contact->id)
-        ->and($mark->gallery_version_id)->toBe($gallery->currentVersion->id)
-        ->and(props("/galerien/{$gallery->public_id}")['guests']['marks'])->toBe(1);
+        ->and($mark->gallery_version_id)->toBe($gallery->currentVersion->id);
 
     test()->post("{$base}/listen/herz/bild", ['key' => 'galleries/g/a.jpg']);
     expect(AssetFavorite::query()->count())->toBe(0);
