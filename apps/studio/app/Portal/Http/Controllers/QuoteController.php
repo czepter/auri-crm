@@ -9,6 +9,7 @@ use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Http\Controllers\Controller;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Portal\Screens\ReadQuoteAcceptance;
 use App\Portal\Support\LegalTexts;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Actions\AcceptQuote;
@@ -35,7 +36,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class QuoteController extends Controller
 {
-    public function show(Request $request, string $case, RecordDocumentView $record, PortalSettings $settings): Response
+    public function show(Request $request, string $case, RecordDocumentView $record, PortalSettings $settings, ReadQuoteAcceptance $acceptance): Response
     {
         $contact = auth('portal')->user();
 
@@ -80,7 +81,8 @@ class QuoteController extends Controller
                 // flag has no say over. A stale tab keeps reading whatever
                 // it rendered; the server never trusts it back.
                 'expired' => $quote->valid_until !== null && $quote->valid_until->copy()->endOfDay()->isPast(),
-                'acceptedAt' => $quote->status === QuoteStatus::Accepted ? $quote->accepted_at?->format('Y-m-d') : null,
+                'acceptedAt' => $quote->status === QuoteStatus::Accepted ? $quote->acceptedOn() : null,
+                'acceptance' => $acceptance($quote, $contact),
             ],
         ]);
     }
@@ -136,6 +138,8 @@ class QuoteController extends Controller
 
         abort_if($found->latestQuote === null, 404);
 
+        $open = $found->latestQuote->status !== QuoteStatus::Accepted;
+
         // Q-12: a proposal, not a decision. AcceptQuote checks the hours
         // against the quote's own bounds and refuses a line the studio never
         // made switchable — validating the shape here would only be a second
@@ -166,6 +170,10 @@ class QuoteController extends Controller
 
         $book($found);
 
-        return back();
+        // A doubled submit finds the quote accepted and sends no second mail.
+        return $open ? back()->with(ReadQuoteAcceptance::FLASH, [
+            'quote' => $found->latestQuote->public_id,
+            'mailed' => filled($contact->email),
+        ]) : back();
     }
 }

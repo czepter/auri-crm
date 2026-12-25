@@ -2466,6 +2466,36 @@
     "quoteTerms": "akzeptiert",
     "quoteAccepted": "Angenommen am {date}",
     "quoteAwaiting": "Wartet auf Annahme",
+    "quoteAcceptance": {
+      "title": "Angebot angenommen am {date}.",
+      "mailed": "Die Bestätigung kommt per E-Mail.",
+      "nothingDue": {
+        "perRate": {
+          "du": "Du musst jetzt nichts bezahlen: Zu jeder Rate bekommst du eine Rechnung.",
+          "sie": "Sie müssen jetzt nichts bezahlen: Zu jeder Rate bekommen Sie eine Rechnung.",
+          "ihr": "Ihr müsst jetzt nichts bezahlen: Zu jeder Rate bekommt ihr eine Rechnung."
+        },
+        "once": {
+          "du": "Du musst jetzt nichts bezahlen: Du bekommst eine Rechnung.",
+          "sie": "Sie müssen jetzt nichts bezahlen: Sie bekommen eine Rechnung.",
+          "ihr": "Ihr müsst jetzt nichts bezahlen: Ihr bekommt eine Rechnung."
+        }
+      },
+      "invoice": {
+        "perRate": {
+          "du": "Zu jeder Rate bekommst du eine Rechnung.",
+          "sie": "Zu jeder Rate bekommen Sie eine Rechnung.",
+          "ihr": "Zu jeder Rate bekommt ihr eine Rechnung."
+        },
+        "once": {
+          "du": "Du bekommst eine Rechnung.",
+          "sie": "Sie bekommen eine Rechnung.",
+          "ihr": "Ihr bekommt eine Rechnung."
+        }
+      },
+      "open": "Eine Rechnung ist offen. | {n} Rechnungen sind offen.",
+      "payments": "Zahlungen"
+    },
     "accepted": "Angenommen",
     "quoteExpiredOn": "Abgelaufen am {date}",
     "messagesLinkTitle": "Nachrichten",

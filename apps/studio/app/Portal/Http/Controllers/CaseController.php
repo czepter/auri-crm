@@ -122,7 +122,7 @@ class CaseController extends Controller
                 'href' => "/projekte/{$found->public_id}/angebot",
                 'total' => $quote->gross(),
                 'validUntil' => $quote->valid_until?->format('Y-m-d'),
-                'acceptedOn' => $quote->accepted_at?->format('Y-m-d'),
+                'acceptedOn' => $quote->acceptedOn(),
             ] : null,
             'questionnaires' => $next->questionnaires($found),
             'contact' => [
@@ -218,7 +218,7 @@ class CaseController extends Controller
                 'kind' => 'quote',
                 'href' => "/projekte/{$found->public_id}/angebot",
                 'dueOn' => $found->latestQuote->valid_until?->format('Y-m-d'),
-                'acceptedOn' => $found->latestQuote->status === QuoteStatus::Accepted ? $found->latestQuote->accepted_at?->format('Y-m-d') : null,
+                'acceptedOn' => $found->latestQuote->status === QuoteStatus::Accepted ? $found->latestQuote->acceptedOn() : null,
                 'amount' => $found->latestQuote->gross(),
                 'settled' => $found->latestQuote->status === QuoteStatus::Accepted,
             ];
