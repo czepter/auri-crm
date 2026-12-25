@@ -155,3 +155,33 @@ it('does not notify the studio when a favorite is removed', function () {
 
     expect(InAppNotification::where('notifiable_type', $staff->getMorphClass())->where('notifiable_id', $staff->id)->count())->toBe(1);
 });
+
+// AURIC-111: der Betrachter schickt kein Accept, und eine HTML-Fehlerseite
+// zerbrach dort an response.json().
+it('refuses a missing or invalid guest pass with JSON, even when the caller did not ask for it', function () {
+    $version = publishedVersionWithAssets();
+    $path = "/api/gallery-versions/{$version->public_id}/favorites/galleries/g1/a.jpg";
+
+    $this->post($path, [])->assertForbidden()->assertHeader('Content-Type', 'application/json');
+    $this->post($path, ['guest_pass' => 'erfunden.erfunden.99999999999.erfunden'])
+        ->assertForbidden()
+        ->assertHeader('Content-Type', 'application/json');
+
+    expect(AssetFavorite::count())->toBe(0);
+});
+
+it('sets rather than flips when the wanted state is given', function () {
+    $version = publishedVersionWithAssets();
+    [$me, $pass] = confirmedGuest($version->gallery);
+    $path = "/api/gallery-versions/{$version->public_id}/favorites/galleries/g1/a.jpg";
+
+    $this->postJson($path, ['guest_pass' => $pass, 'favorited' => true])->assertOk()->assertJson(['favorited' => true]);
+    $this->postJson($path, ['guest_pass' => $pass, 'favorited' => true])->assertOk()->assertJson(['favorited' => true]);
+
+    expect(AssetFavorite::where('guest_identifier', $me->identifier)->count())->toBe(1);
+
+    $this->postJson($path, ['guest_pass' => $pass, 'favorited' => false])->assertOk()->assertJson(['favorited' => false]);
+    $this->postJson($path, ['guest_pass' => $pass, 'favorited' => false])->assertOk()->assertJson(['favorited' => false]);
+
+    expect(AssetFavorite::where('guest_identifier', $me->identifier)->count())->toBe(0);
+});

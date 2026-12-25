@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchFavorites, guestId, toggleFavorite, type GuestIdStore } from './favorites'
+import { dropHeldFavorite, fetchFavorites, guestId, heldFavoriteOnLoad, holdFavorite, markFavorite, type GuestIdStore, type HeldFavoriteStore } from './favorites'
 
 /** An in-memory stand-in for localStorage — vitest's `node` environment has no real one. */
 function memoryStore(): GuestIdStore {
@@ -79,21 +79,94 @@ describe('fetchFavorites', () => {
   })
 })
 
-describe('toggleFavorite', () => {
-  it('posts the guest pass and the encoded key, resolving to the resulting state', async () => {
+describe('markFavorite', () => {
+  const mark = (on = true, guestPass: string | null = 'g.1.2.sig') =>
+    markFavorite('https://api.example', 'ver_abc', 'galleries/g 1/a.jpg', on, null, guestPass)
+
+  it('posts the wanted state with the guest pass and the encoded key, resolving to what the api holds', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ favorited: true }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    const favorited = await toggleFavorite('https://api.example', 'ver_abc', 'galleries/g 1/a.jpg', null, 'g.1.2.sig')
-
-    expect(favorited).toBe(true)
+    expect(await mark(true)).toBe(true)
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.example/api/gallery-versions/ver_abc/favorites/galleries/g%201/a.jpg',
       expect.objectContaining({
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ guest_pass: 'g.1.2.sig' }),
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ guest_pass: 'g.1.2.sig', favorited: true }),
       }),
     )
+  })
+
+  it('asks for the sign-in without calling the api when nobody is signed in', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await mark(true, null)).toBe('signin')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('asks for the sign-in when the api refuses an expired or invalid pass', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"message":"Forbidden"}', { status: 403 })))
+    expect(await mark(false)).toBe('signin')
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"message":"Unauthenticated."}', { status: 401 })))
+    expect(await mark(false)).toBe('signin')
+  })
+
+  // Der Fehler aus AURIC-111: eine HTML-Seite, an der response.json() zerbrach.
+  it('reports a failure instead of throwing when the network or the server breaks', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    expect(await mark()).toBe('failed')
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<!DOCTYPE html>', { status: 500 })))
+    expect(await mark()).toBe('failed')
+  })
+})
+
+describe('held favorite', () => {
+  function storage(): HeldFavoriteStore {
+    const values = new Map<string, string>()
+
+    return {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key),
+    }
+  }
+
+  it('is handed out exactly once after the sign-in', () => {
+    const store = storage()
+    holdFavorite(store, 'g1', 'a.jpg')
+
+    expect(heldFavoriteOnLoad(store, 'g1', true, false)).toBe('a.jpg')
+    expect(heldFavoriteOnLoad(store, 'g1', true, false)).toBeNull()
+  })
+
+  it('survives the reloads while the sign-in sheet is still open', () => {
+    const store = storage()
+    holdFavorite(store, 'g1', 'a.jpg')
+
+    expect(heldFavoriteOnLoad(store, 'g1', false, true)).toBeNull()
+    expect(heldFavoriteOnLoad(store, 'g1', true, false)).toBe('a.jpg')
+  })
+
+  it('is gone after a cancelled or abandoned sign-in', () => {
+    const store = storage()
+    holdFavorite(store, 'g1', 'a.jpg')
+    dropHeldFavorite(store, 'g1')
+    expect(heldFavoriteOnLoad(store, 'g1', true, false)).toBeNull()
+
+    holdFavorite(store, 'g1', 'a.jpg')
+    expect(heldFavoriteOnLoad(store, 'g1', false, false)).toBeNull()
+    expect(heldFavoriteOnLoad(store, 'g1', true, false)).toBeNull()
+  })
+
+  it('belongs to one gallery only', () => {
+    const store = storage()
+    holdFavorite(store, 'g1', 'a.jpg')
+
+    expect(heldFavoriteOnLoad(store, 'g2', true, false)).toBeNull()
+    expect(heldFavoriteOnLoad(store, 'g1', true, false)).toBe('a.jpg')
   })
 })

@@ -69,10 +69,18 @@ class AssetFavoriteController extends Controller
             ->where('guest_identifier', $me->identifier)
             ->first();
 
-        if ($favorite) {
-            $favorite->delete();
+        // AURIC-111: a tap held over the sign-in sets rather than flips, so a
+        // heart the guest already had survives being redeemed.
+        $wanted = $request->has('favorited') ? $request->boolean('favorited') : $favorite === null;
+
+        if (! $wanted) {
+            $favorite?->delete();
 
             return response()->json(['favorited' => false]);
+        }
+
+        if ($favorite) {
+            return response()->json(['favorited' => true]);
         }
 
         try {

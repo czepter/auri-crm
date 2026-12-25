@@ -1,5 +1,5 @@
 import { imageUrl, srcSet, type GalleryAsset } from './images'
-import { fetchFavorites, toggleFavorite } from './favorites'
+import { dropHeldFavorite, fetchFavorites, heldFavoriteOnLoad, holdFavorite, markFavorite, type FavoriteResult } from './favorites'
 import { downloadImage } from './imageDownload'
 import { fetchComments, postComment, type GalleryComment } from './comments'
 
@@ -39,6 +39,8 @@ export interface LightboxData {
 
 export const STAGE_WIDTH = 1600
 
+export const FAVORITE_FAILED = 'Favorit nicht gespeichert. Versuch es noch einmal.'
+
 export type KeyIntent = 'close' | 'prev' | 'next' | 'favorite' | null
 
 /**
@@ -76,9 +78,11 @@ export interface LightboxHandle {
   close(): void
   index(): number
   isFavorite(index: number): boolean
-  toggleFavorite(index: number): void
+  toggleFavorite(index: number): Promise<FavoriteResult | null>
   /** Fires whenever the favorite set is re-rendered, from either side. */
   onFavorites(listener: () => void): void
+  /** Fires right before the sign-in sheet opens, so a fullscreen show can step aside. */
+  onSignin(listener: () => void): void
 }
 
 export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref, downloadUrl, downloadPin }: LightboxData): LightboxHandle | null {
@@ -116,6 +120,34 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
 
   const tileHearts = new Map<number, HTMLButtonElement>()
   const favoriteListeners: Array<() => void> = []
+  const signinListeners: Array<() => void> = []
+  const signin = document.getElementById('anmelden')
+  const signinReason = signin?.querySelector<HTMLElement>('[data-signin-reason]')
+  const notes = Array.from(document.querySelectorAll<HTMLElement>('[data-fav-note]'))
+  let noteTimer: ReturnType<typeof setTimeout> | undefined
+
+  const note = (text: string): void => {
+    notes.forEach((n) => (n.textContent = text))
+    clearTimeout(noteTimer)
+    noteTimer = setTimeout(() => notes.forEach((n) => (n.textContent = '')), 4000)
+  }
+
+  const askToSignIn = (key: string): void => {
+    holdFavorite(localStorage, ref, key)
+    signinListeners.forEach((listener) => listener())
+    if (!signin) return
+
+    const download = document.getElementById('herunterladen')
+    if (download) download.hidden = true
+    if (signinReason) signinReason.hidden = false
+    signin.hidden = false
+    signin.querySelector<HTMLInputElement>('input:not([type=hidden])')?.focus()
+  }
+
+  const cancelSignIn = (): void => {
+    dropHeldFavorite(localStorage, ref)
+    if (signinReason) signinReason.hidden = true
+  }
 
   const renderFavorite = (): void => {
     if (favBtn) favBtn.setAttribute('aria-pressed', String(favorited.has(assets[index].key)))
@@ -133,15 +165,23 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
     favoriteListeners.forEach((listener) => listener())
   }
 
-  const flip = (i: number): void => {
-    // Only ever called while interactive (favBtn click, tile heart click —
-    // both wired inside `if (interactive)` below), so versionPublicId is set.
-    void toggleFavorite(apiBase, versionPublicId as string, assets[i].key, pass, guestPass).then((on) => {
-      const key = assets[i].key
-      if (on) favorited.add(key)
+  // Only ever called while interactive (favBtn click, tile heart click —
+  // both wired inside `if (interactive)` below), so versionPublicId is set.
+  // The heart changes only on the api's answer, so it never shows a mark
+  // that was not stored.
+  const flip = async (i: number): Promise<FavoriteResult> => {
+    const key = assets[i].key
+    const result = await markFavorite(apiBase, versionPublicId as string, key, !favorited.has(key), pass, guestPass)
+
+    if (result === 'signin') askToSignIn(key)
+    else if (result === 'failed') note(FAVORITE_FAILED)
+    else {
+      if (result) favorited.add(key)
       else favorited.delete(key)
       renderFavorite()
-    })
+    }
+
+    return result
   }
 
   // Mockup galerie-lightbox.html: a name and a time above every line. The
@@ -221,7 +261,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
         // The tile is a link to the detail view; the heart on it is not.
         event.preventDefault()
         event.stopPropagation()
-        flip(i)
+        void flip(i)
       })
     }
   })
@@ -252,7 +292,10 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   stage?.addEventListener('pointercancel', () => (swipeFrom = null))
 
   if (interactive) {
-    favBtn?.addEventListener('click', () => flip(index))
+    favBtn?.addEventListener('click', () => void flip(index))
+
+    signin?.querySelector('[data-sheet-close]')?.addEventListener('click', cancelSignIn)
+    document.addEventListener('keydown', (event) => event.key === 'Escape' && cancelSignIn())
 
     const pinForm = root.querySelector<HTMLFormElement>('[data-lb-pin-form]')
     const pinInput = pinForm?.querySelector<HTMLInputElement>('input')
@@ -308,7 +351,16 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
     })
 
     if (favBtn || tileHearts.size > 0) {
-      void fetchFavorites(apiBase, versionPublicId as string, pass, guestPass).then((keys) => {
+      const held = heldFavoriteOnLoad(localStorage, ref, guestPass !== null, signin !== null && !signin.hidden)
+      const redeem = held !== null && assets.some((asset) => asset.key === held)
+        ? markFavorite(apiBase, versionPublicId as string, held, true, pass, guestPass)
+        : Promise.resolve(null)
+
+      void redeem.then((result) => {
+        if (result === 'failed') note(FAVORITE_FAILED)
+
+        return fetchFavorites(apiBase, versionPublicId as string, pass, guestPass)
+      }).then((keys) => {
         favorited = keys
         renderTileHearts()
         if (root.classList.contains('open')) renderFavorite()
@@ -319,12 +371,13 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   document.addEventListener('keydown', (event) => {
     if (!root.classList.contains('open')) return
 
-    const intent = keyIntent(event.key, document.activeElement === commentInput, event.ctrlKey || event.metaKey || event.altKey)
+    // Any field, not only the comment: the sign-in sheet opens over the lightbox.
+    const intent = keyIntent(event.key, document.activeElement instanceof HTMLInputElement, event.ctrlKey || event.metaKey || event.altKey)
 
     if (intent === 'close') close()
     if (intent === 'prev') step(-1)
     if (intent === 'next') step(1)
-    if (intent === 'favorite' && interactive && favBtn) flip(index)
+    if (intent === 'favorite' && interactive && favBtn) void flip(index)
   })
 
   return {
@@ -332,11 +385,12 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
     close,
     index: () => index,
     isFavorite: (i) => favorited.has(assets[i].key),
-    toggleFavorite: (i) => {
-      if (interactive) flip(i)
-    },
+    toggleFavorite: (i) => (interactive ? flip(i) : Promise.resolve(null)),
     onFavorites: (listener) => {
       favoriteListeners.push(listener)
+    },
+    onSignin: (listener) => {
+      signinListeners.push(listener)
     },
   }
 }

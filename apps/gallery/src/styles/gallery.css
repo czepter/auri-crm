@@ -156,7 +156,7 @@ img { max-width: 100%; height: auto; }
 /* Die Anmeldung. Ein Blatt über dem Raster, das der Link in der Leiste öffnet:
    ansehen darf jeder, und wer nur schaut, wegklicken muss er nichts. */
 .signin {
-  position: fixed; inset: auto 0 0; z-index: 20;
+  position: fixed; inset: auto 0 0; z-index: 60;
   max-width: calc(36rem + 2 * var(--s5)); margin: 0 auto; padding: var(--s4) var(--s5) var(--s5);
   background: var(--void-2); border: 1px solid var(--void-line); border-bottom: 0;
   border-radius: var(--r) var(--r) 0 0; box-shadow: 0 -20px 48px -16px rgba(0,0,0,.6);
@@ -181,6 +181,17 @@ img { max-width: 100%; height: auto; }
 .signin input[hidden] { display: none; }
 .signin .pin { display: flex; gap: var(--s2); }
 .signin .pin input { width: 44px; padding-inline: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.signin .reason { margin-bottom: var(--s4); }
+
+/* AURIC-111: why a heart did not stick. Fixed, so it shows over the lightbox
+   and, as the slideshow's own copy, inside its fullscreen. */
+.favnote {
+  position: fixed; left: 50%; bottom: var(--s7); z-index: 80; transform: translateX(-50%);
+  max-width: calc(100% - 2 * var(--s5)); margin: 0; padding: var(--s3) var(--s4);
+  border-radius: var(--r-sm); background: var(--void-2); color: var(--void-ink);
+  font: 400 var(--text-small)/var(--text-small--line-height) var(--sans);
+}
+.favnote:empty { display: none; }
 .sizes { display: flex; flex-wrap: wrap; gap: 0 var(--s5); margin: 0; padding: 0; border: 0; }
 .sizes legend { padding: 0; margin-bottom: var(--s2); font:600 var(--text-body)/var(--text-body--line-height) var(--sans); color: var(--void-ink-2); }
 .sizes label { display: flex; align-items: center; gap: var(--s2); height: 44px; color: var(--void-ink); cursor: pointer; }

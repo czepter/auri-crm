@@ -205,6 +205,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // report() call, via Illuminate\Queue\Worker.
         SentryIntegration::handles($exceptions);
 
+        // The api surface has no HTML client: the gallery viewer's fetch
+        // sends no Accept header and choked on the framework's error page.
+        $exceptions->shouldRenderJsonWhen(fn (Request $request) => Surface::current() === Surface::API || $request->expectsJson());
+
         // Rendering does not stop reporting: the storage failure still
         // reaches GlitchTip, the browser just gets a 503 it can show.
         $exceptions->render(function (AwsException $exception, Request $request) {
