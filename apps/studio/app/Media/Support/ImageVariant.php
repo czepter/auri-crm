@@ -2,9 +2,11 @@
 
 namespace App\Media\Support;
 
+use Closure;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -32,6 +34,15 @@ class ImageVariant
     /** @var list<string> */
     public const FORMATS = ['avif', 'webp', 'jpeg'];
 
+    /**
+     * Images processed at once per container: each costs libvips and GD
+     * hundreds of MB, and the api container has 512.
+     */
+    public const SLOTS = 2;
+
+    /** Below max_execution_time, so a waiting request still gets its 503 out. */
+    private const SLOT_WAIT_SECONDS = 15;
+
     public static function isAllowed(int $width, string $format): bool
     {
         return in_array($width, self::WIDTHS, true) && in_array($format, self::FORMATS, true);
@@ -45,16 +56,48 @@ class ImageVariant
     /** The image at $path, resized to $width (never upscaled) and encoded as $format. */
     public static function fromFile(string $path, int $width, string $format, ?Watermark $watermark = null): string
     {
-        $workDir = sys_get_temp_dir().'/variant-'.Str::random(12);
-        File::ensureDirectoryExists($workDir);
+        return self::inSlot(function () use ($path, $width, $format, $watermark) {
+            $workDir = sys_get_temp_dir().'/variant-'.Str::random(12);
+            File::ensureDirectoryExists($workDir);
 
-        try {
-            $shrunk = "{$workDir}/shrunk.png";
-            app(LibvipsDerivativePipeline::class)->shrink($path, $shrunk, $width);
+            try {
+                $shrunk = "{$workDir}/shrunk.png";
+                app(LibvipsDerivativePipeline::class)->shrink($path, $shrunk, $width);
 
-            return self::encode($shrunk, $format, $watermark);
-        } finally {
-            File::deleteDirectory($workDir);
+                return self::encode($shrunk, $format, $watermark);
+            } finally {
+                File::deleteDirectory($workDir);
+            }
+        });
+    }
+
+    /**
+     * flock is per open file, so threads of one FrankenPHP process exclude
+     * each other, and the kernel frees the slot of a process that dies.
+     *
+     * @param  Closure(): string  $work
+     */
+    private static function inSlot(Closure $work): string
+    {
+        $deadline = now()->addSeconds(self::SLOT_WAIT_SECONDS);
+
+        while (true) {
+            for ($slot = 0; $slot < self::SLOTS; $slot++) {
+                $handle = fopen(sys_get_temp_dir()."/image-variant-{$slot}.lock", 'c');
+
+                if (flock($handle, LOCK_EX | LOCK_NB)) {
+                    try {
+                        return $work();
+                    } finally {
+                        fclose($handle);
+                    }
+                }
+
+                fclose($handle);
+            }
+
+            abort_if(now()->gte($deadline), 503, headers: ['Retry-After' => '5']);
+            Sleep::usleep(50_000);
         }
     }
 

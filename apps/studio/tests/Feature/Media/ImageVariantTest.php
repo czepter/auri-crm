@@ -2,6 +2,9 @@
 
 use App\Catalog\Models\Package;
 use App\Enums\StaffRole;
+use App\Gallery\Actions\IngestCompletedUpload;
+use App\Gallery\Models\Gallery;
+use App\Media\Models\Asset;
 use App\Media\Support\ImageVariant;
 use App\Media\Support\Watermark;
 use App\Models\StudioSettings;
@@ -10,9 +13,15 @@ use App\Settings\Actions\UpdatePortalContactAvatar;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
+use Illuminate\Process\FakeProcessResult;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException as SymfonyTimeout;
+use Symfony\Component\Process\Process as SymfonyProcess;
 
 uses(RefreshDatabase::class);
 
@@ -152,21 +161,36 @@ it('leaves the original byte-identical', function () {
         ->and(Storage::disk('media')->allFiles('variants'))->toHaveCount(12);
 });
 
-it('keeps an EXIF orientation 6 portrait unrotated, as GD did', function () {
+/** A JPEG whose stored pixels are red on the left half, tagged with an EXIF orientation. */
+function orientedJpeg(int $orientation): string
+{
     $image = imagecreatetruecolor(1200, 800);
     imagefilledrectangle($image, 0, 0, 599, 799, 0xFF0000);
-    $exif = "Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
-    $bytes = "\xFF\xD8\xFF\xE1".pack('n', strlen($exif) + 2).$exif.substr(gdBytes($image), 2);
-    file_put_contents($path = scratchDir().'/orientation.jpg', $bytes);
-    expect(exif_read_data($path)['Orientation'])->toBe(6);
+    $exif = "Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".chr($orientation)."\0\0\0\0\0\0";
 
-    $old = gdOnly($bytes, 400, 'jpeg');
+    return "\xFF\xD8\xFF\xE1".pack('n', strlen($exif) + 2).$exif.substr(gdBytes($image), 2);
+}
+
+it('serves an EXIF rotated original upright and ingests the upright dimensions', function (int $orientation, array $preview, array $red, array $black, array $stored) {
+    $bytes = orientedJpeg($orientation);
+
     $new = variant($bytes, 400, 'jpeg');
 
-    expect([imagesx($new), imagesy($new)])->toBe([imagesx($old), imagesy($old)])->toBe([400, 267])
-        ->and(rgba($new, 100, 133)[0])->toBeGreaterThan(240)
-        ->and(rgba($new, 300, 133)[0])->toBeLessThan(15);
-});
+    expect([imagesx($new), imagesy($new)])->toBe($preview)
+        ->and(rgba($new, ...$red)[0])->toBeGreaterThan(240)
+        ->and(rgba($new, ...$black)[0])->toBeLessThan(15)
+        ->and(hash('sha256', Storage::disk('media')->get('galleries/v/a')))->toBe(hash('sha256', $bytes));
+
+    app(IngestCompletedUpload::class)(completedUpload(Gallery::factory()->create(), $bytes));
+
+    $asset = Asset::sole();
+    expect([$asset->width, $asset->height])->toBe($stored)
+        ->and(hash('sha256', Storage::disk('media')->get($asset->key)))->toBe(hash('sha256', $bytes));
+})->with([
+    'upside down (3)' => [3, [400, 267], [300, 133], [100, 133], [1200, 800]],
+    'quarter right (6)' => [6, [400, 600], [200, 150], [200, 450], [800, 1200]],
+    'quarter left (8)' => [8, [400, 600], [200, 450], [200, 150], [800, 1200]],
+]);
 
 it('keeps the device values of an embedded Display P3 profile, as GD did', function () {
     $dir = scratchDir();
@@ -227,6 +251,76 @@ it('throws on a defective original, caches nothing and leaves no temp files', fu
         ->and(Storage::disk('media')->allFiles('variants'))->toBe([])
         ->and(leftovers())->toBe($before);
 });
+
+/** @return list<resource> */
+function holdSlots(int $count): array
+{
+    return array_map(function (int $slot) {
+        $handle = fopen(sys_get_temp_dir()."/image-variant-{$slot}.lock", 'c');
+        expect(flock($handle, LOCK_EX | LOCK_NB))->toBeTrue();
+
+        return $handle;
+    }, range(0, $count - 1));
+}
+
+function allSlotsFree(): void
+{
+    array_map(fclose(...), holdSlots(ImageVariant::SLOTS));
+}
+
+it('answers 503 with Retry-After once every slot stayed taken, without running libvips', function () {
+    Storage::disk('media')->put('galleries/v/a', syntheticJpeg());
+    Sleep::fake(syncWithCarbon: true);
+    Process::fake();
+    $held = holdSlots(ImageVariant::SLOTS);
+    $started = now();
+
+    expect(fn () => ImageVariant::deliver('galleries/v/a', 400, 'jpeg'))->toThrow(
+        fn (HttpException $e) => expect($e->getStatusCode())->toBe(503)->and($e->getHeaders())->toHaveKey('Retry-After'),
+    );
+
+    expect($started->diffInSeconds(now()))->toBeGreaterThanOrEqual(15)->toBeLessThan(16)
+        ->and(leftovers())->toBe([]);
+    Process::assertNothingRan();
+});
+
+it('runs while one slot is still free', function () {
+    $held = holdSlots(ImageVariant::SLOTS - 1);
+    $new = variant(syntheticJpeg(), 400, 'jpeg');
+
+    expect(imagesx($new))->toBe(300);
+});
+
+it('waits for another process to free a slot', function () {
+    $locks = implode(' ', array_map(fn (int $slot) => sys_get_temp_dir()."/image-variant-{$slot}.lock", range(0, ImageVariant::SLOTS - 1)));
+    $holder = Process::start([PHP_BINARY, '-r', 'foreach (array_slice($argv, 1) as $f) { $h[] = $l = fopen($f, "c"); flock($l, LOCK_EX); } echo "held"; usleep(1_000_000);', '--', ...explode(' ', $locks)]);
+    while (! str_contains($holder->latestOutput(), 'held') && $holder->running()) {
+        usleep(10_000);
+    }
+    $started = microtime(true);
+
+    variant(syntheticJpeg(), 400, 'jpeg');
+
+    fwrite(STDERR, sprintf("waited %.2f s for a slot\n", microtime(true) - $started));
+    expect(microtime(true) - $started)->toBeGreaterThan(0.8);
+});
+
+it('frees the slot when libvips fails or times out', function (Closure $fail) {
+    Storage::disk('media')->put('galleries/v/a', syntheticJpeg());
+    Process::fake($fail);
+
+    foreach (range(1, ImageVariant::SLOTS + 1) as $attempt) {
+        expect(fn () => ImageVariant::deliver('galleries/v/a', 400, 'jpeg'))->toThrow(RuntimeException::class);
+    }
+
+    allSlotsFree();
+})->with([
+    'error' => fn () => Process::result(errorOutput: 'broken', exitCode: 1),
+    'timeout' => fn () => throw new ProcessTimedOutException(
+        new SymfonyTimeout(new SymfonyProcess(['vipsthumbnail'], timeout: 20), SymfonyTimeout::TYPE_GENERAL),
+        new FakeProcessResult,
+    ),
+]);
 
 it('stores logo, contact avatar and showcase picture as shrunk webp', function () {
     Storage::fake('documents');

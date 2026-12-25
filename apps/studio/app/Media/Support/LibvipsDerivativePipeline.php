@@ -45,25 +45,34 @@ class LibvipsDerivativePipeline
     /** Uploaded documents are untrusted: a hostile one must not hold the request. */
     private const PAGE_TIMEOUT = 20;
 
-    /** @return array{width: int, height: int} */
+    /** @return array{width: int, height: int} of the upright view, as vipsthumbnail rotates it */
     public function dimensions(string $path): array
     {
-        return [
-            'width' => $this->headerInt($path, 'width'),
-            'height' => $this->headerInt($path, 'height'),
-        ];
+        $width = $this->headerInt($path, 'width');
+        $height = $this->headerInt($path, 'height');
+
+        // EXIF orientations 5 to 8 turn the picture by a quarter.
+        return $this->optionalInt($path, 'orientation') >= 5
+            ? ['width' => $height, 'height' => $width]
+            : ['width' => $width, 'height' => $height];
     }
 
     /** jpg and png carry no n-pages field: they are one page. */
     public function pages(string $path): int
     {
-        $result = Process::timeout(self::PAGE_TIMEOUT)->run(['vipsheader', '-f', 'n-pages', $path]);
+        return $this->optionalInt($path, 'n-pages');
+    }
+
+    /** A header field not every image carries; absent means 1. */
+    private function optionalInt(string $path, string $field): int
+    {
+        $result = Process::timeout(self::PAGE_TIMEOUT)->run(['vipsheader', '-f', $field, $path]);
 
         if ($result->successful()) {
             return (int) trim($result->output());
         }
 
-        if (str_contains($result->errorOutput(), 'field "n-pages" not found')) {
+        if (str_contains($result->errorOutput(), "field \"{$field}\" not found")) {
             return 1;
         }
 
@@ -134,13 +143,10 @@ class LibvipsDerivativePipeline
         $this->run(['vipsthumbnail', $path, '--size', (string) $size, '--vips-concurrency=1', '-o', "{$outPath}[strip]"]);
     }
 
-    /**
-     * $path at most $width wide as a PNG. `>` only ever shrinks; --no-rotate
-     * keeps the pixel orientation the asset's stored width and height describe.
-     */
+    /** $path upright and at most $width wide as a PNG. `>` only ever shrinks. */
     public function shrink(string $path, string $outPath, int $width): void
     {
-        $this->run(['vipsthumbnail', $path, '--size', "{$width}x>", '--no-rotate', '--vips-concurrency=1', '-o', "{$outPath}[compression=1,strip]"], self::PAGE_TIMEOUT);
+        $this->run(['vipsthumbnail', $path, '--size', "{$width}x>", '--vips-concurrency=1', '-o', "{$outPath}[compression=1,strip]"], self::PAGE_TIMEOUT);
     }
 
     private function vipsthumbnail(string $source, int $width, string $output): void
