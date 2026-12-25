@@ -3,6 +3,7 @@
 namespace App\Privacy\Actions;
 
 use App\Automation\Models\AutomationRun;
+use App\Automation\Models\WorkflowDraft;
 use App\Catalog\Models\ServiceSuggestion;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
@@ -80,6 +81,8 @@ class EraseContactDsgvo
             $contact = Contact::query()->whereKey($contact->id)->lockForUpdate()->firstOrFail();
             $this->purgedExports = [];
             $this->untitledExports = [];
+
+            $policy->name && $this->deleteOpenDrafts($contact);
 
             foreach ($contact->cases()->get() as $project) {
                 $sharedWithSomeoneElse = $project->contacts()->whereKeyNot($contact->id)->exists();
@@ -238,6 +241,29 @@ class EraseContactDsgvo
             ->filter(fn (ClientCase $project) => $project->contacts()->whereKeyNot($contact->id)->exists()
                 && $project->titleWithout($contact) === null)
             ->values();
+    }
+
+    /**
+     * Open drafts to this person or naming them, as the placeholders and the
+     * greeting write a name. The run logged the step, so it is not written again.
+     */
+    private function deleteOpenDrafts(Contact $contact): void
+    {
+        [$first, $last] = array_pad(explode(' ', trim($contact->name), 2), 2, null);
+        $pattern = collect([$contact->name, $first, $last, $contact->email])
+            ->filter(fn (?string $name) => mb_strlen(trim((string) $name)) > 1)
+            ->map(fn (string $name) => '(?<![\pL\pN])'.preg_quote(trim($name), '/').'(?![\pL\pN])')
+            ->join('|');
+
+        WorkflowDraft::query()
+            ->where('status', 'open')
+            ->where(fn ($q) => $q->whereIn('case_id', $contact->cases()->select('cases.id'))
+                ->orWhereJsonContains('contact_ids', $contact->id))
+            ->lockForUpdate()
+            ->get()
+            ->filter(fn (WorkflowDraft $draft) => in_array($contact->id, $draft->contact_ids, true)
+                || ($pattern !== '' && preg_match("/{$pattern}/iu", $draft->subject."\n".$draft->body) === 1))
+            ->each->delete();
     }
 
     /** An automatic title loses the name with the person, and the galleries follow. */
