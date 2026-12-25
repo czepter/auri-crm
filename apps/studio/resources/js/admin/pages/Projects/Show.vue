@@ -502,7 +502,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
 
                     <ProjectChain v-if="chain.length > 1" :title="$t('project.chain')" :rows="chain" />
 
-                    <Panel v-if="installments.length && plan" :title="$t('dashboard.payments')">
+                    <Panel v-if="installments.length && plan" class="@container" :title="$t('dashboard.payments')">
                         <template v-if="header.canManagePaymentPlan && installments.some((row) => !row.invoiceNumber)" #action>
                             <Button variant="secondary" class="ml-auto" as-child>
                                 <Link :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t("project.invoiceAdd") }}</Link>
@@ -518,10 +518,10 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         <div
                             v-for="row in installments"
                             :key="row.id"
-                            class="grid min-h-16 grid-cols-[1fr_auto_auto] items-center gap-2 border-t border-rule py-2 first:border-t-0"
+                            class="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t border-rule py-2 first:border-t-0 @[480px]:grid-cols-[minmax(0,1fr)_auto_auto]"
                         >
-                            <div class="min-w-0 max-[640px]:col-span-3">
-                                <b class="block truncate font-semibold">{{ row.label }}</b>
+                            <div class="col-span-2 min-w-0 @[480px]:col-span-1">
+                                <b class="block break-words font-semibold">{{ row.label }}</b>
                                 <div class="text-small text-ink-2">
                                     {{ [row.invoiceNumber, $t("project.dueOn", { date: day(row.payableOn) }), euro(row.amount), row.invoiceId && row.paidAmount > 0 && row.remaining > 0 ? $t("payments.open", { amount: euro(row.remaining) }) : null].filter(Boolean).join(" · ") }}
                                 </div>
