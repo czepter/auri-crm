@@ -16,3 +16,8 @@ export function roleLabel(role: string): string {
 
 /** Die fünf bekannten als Vorschlagsliste für das Eingabefeld. */
 export const ROLE_SUGGESTIONS: string[] = Object.values(KNOWN)
+
+/** Was das Feld beim Speichern schickt: unverändert bleibt der gespeicherte Wert, also 'primary' statt „Hauptkontakt“. */
+export function roleValue(typed: string, stored: string): string {
+    return typed === roleLabel(stored) ? stored : typed
+}
