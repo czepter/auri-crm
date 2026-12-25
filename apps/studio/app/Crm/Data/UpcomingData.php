@@ -11,7 +11,7 @@ class UpcomingData extends Data
 {
     public function __construct(
         public string $key,
-        /** invoiceOverdue | invoiceUnsent | quoteExpiring | task | shoot */
+        /** invoiceOverdue | invoiceUnsent | invoiceMissing | quoteExpiring | task | shoot */
         public string $kind,
         public ?string $title,
         public string $date,
@@ -19,6 +19,8 @@ class UpcomingData extends Data
         // Days past the date; 0 while nothing is late.
         public int $days,
         public ?int $amount,
-        public string $href,
+        public ?string $href,
+        // The earliest rate without an invoice, only for who may issue it.
+        public ?string $installment = null,
     ) {}
 }

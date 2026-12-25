@@ -228,6 +228,12 @@ class PaymentInstallment extends Model
             ->whereDate('due_on', '<=', today()->toDateString());
     }
 
+    /** One definition of "Rechnung fehlt" for the overview and the project. */
+    public function scopeMissingInvoice(Builder $query): void
+    {
+        $query->lacksInvoice()->onLivePlan();
+    }
+
     /** What the studio is told about: late, or due without an invoice. */
     public function scopeLateOrLacksInvoice(Builder $query): void
     {

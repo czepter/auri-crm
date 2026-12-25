@@ -5,6 +5,7 @@ use App\Automation\Models\AutomationRun;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Screens\ReadUpcoming;
 use App\Enums\StaffRole;
 use App\Models\User;
 use App\Payments\Actions\CancelInvoice;
@@ -212,4 +213,84 @@ it('holds a reminder draft written for a rate without an invoice until the invoi
     invoiced($rate);
 
     expect(AutomationRun::awaitingFor($manager))->toHaveCount(1);
+});
+
+function upcomingMissing(ClientCase $project, StaffRole $role = StaffRole::Admin): array
+{
+    return array_values(array_filter(
+        app(ReadUpcoming::class)($project->fresh(), staffMember($role)),
+        fn ($item) => $item->kind === 'invoiceMissing',
+    ));
+}
+
+it('puts one missing invoice per project on Als Nächstes, with the open sum and the earliest date', function () {
+    $later = plannedRate('2027-03-09');
+    $earliest = PaymentInstallment::factory()->create([
+        'payment_plan_id' => $later->payment_plan_id,
+        'amount' => 30000,
+        'paid_amount' => 10000,
+        'status' => PaymentInstallmentStatus::Partial,
+        'due_on' => '2027-03-01',
+    ]);
+
+    $item = upcomingMissing($later->plan->case)[0];
+
+    expect(upcomingMissing($later->plan->case))->toHaveCount(1)
+        ->and($item->amount)->toBe(70000)
+        ->and($item->date)->toBe('2027-03-01')
+        ->and($item->overdue)->toBeFalse()
+        ->and($item->href)->toBeNull()
+        ->and($item->installment)->toBe($earliest->public_id);
+});
+
+it('shows the missing invoice on Als Nächstes exactly when the overview does', function (Closure $arrange, bool $missing) {
+    $project = $arrange->call($this);
+    $admin = staffMember(StaffRole::Admin);
+
+    $overview = app(ReadPaymentColumn::class)($admin)
+        ->contains(fn ($row) => $row->projectId === $project->public_id && $row->what === 'Rechnung fehlt');
+
+    expect($overview)->toBe($missing)
+        ->and(upcomingMissing($project) !== [])->toBe($missing);
+})->with([
+    'not yet due' => [fn () => plannedRate('2027-03-11')->plan->case, false],
+    'due today' => [fn () => plannedRate('2027-03-10')->plan->case, true],
+    'past due' => [fn () => plannedRate('2027-03-01')->plan->case, true],
+    'partly paid' => [fn () => plannedRate('2027-03-01', ['paid_amount' => 20000, 'status' => PaymentInstallmentStatus::Partial])->plan->case, true],
+    'paid' => [fn () => plannedRate('2027-03-01', ['status' => PaymentInstallmentStatus::Paid])->plan->case, false],
+    'settled plan' => [fn () => tap(plannedRate('2027-03-01'), fn ($rate) => $rate->plan->update(['settled_at' => now()]))->plan->case, false],
+    'invoiced' => [fn () => invoiced(plannedRate('2027-03-01'))->plan->case, false],
+    'Korrektur' => [fn () => cancelledRate(CancellationKind::Correction), true],
+    'Wegfall' => [fn () => cancelledRate(CancellationKind::Void), false],
+]);
+
+function cancelledRate(CancellationKind $kind): ClientCase
+{
+    test()->travelTo('2026-08-01 10:00:00');
+    app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
+    Storage::fake('documents');
+    $rate = invoiceablePlan();
+    app(IssueInvoice::class)($rate);
+    app(CancelInvoice::class)($rate->fresh()->invoice, $kind, 'Falscher Empfänger');
+    test()->travelTo('2026-09-01 10:00:00');
+
+    return $rate->plan->case;
+}
+
+it('names the missing invoice to who may not issue it, without the way to', function () {
+    $project = plannedRate('2027-03-01')->plan->case;
+
+    expect(upcomingMissing($project, StaffRole::Reader))->toHaveCount(1)
+        ->and(upcomingMissing($project, StaffRole::Reader)[0]->installment)->toBeNull();
+});
+
+it('leaves Als Nächstes empty only while no invoice is missing either', function () {
+    $project = plannedRate('2027-03-11')->plan->case;
+    $upcoming = fn () => app(ReadUpcoming::class)($project->fresh(), staffMember(StaffRole::Admin));
+
+    expect($upcoming())->toBeEmpty();
+
+    $this->travelTo('2027-03-11 10:00:00');
+
+    expect($upcoming())->toHaveCount(1);
 });

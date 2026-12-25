@@ -12,6 +12,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /** Overdue first, then by date. */
@@ -26,7 +27,8 @@ class ReadUpcoming
     {
         $base = "/auftraege/{$project->public_id}";
 
-        $invoices = $viewer->can('managePaymentPlan', $project) ? $this->invoices($project) : collect();
+        $manages = $viewer->can('managePaymentPlan', $project);
+        $invoices = $manages ? $this->invoices($project) : collect();
 
         $quotes = $project->quotes()->own()
             ->where('status', QuoteStatus::Sent)
@@ -47,6 +49,7 @@ class ReadUpcoming
             ->map(fn (Shoot $shoot) => $this->item("shoot-{$shoot->public_id}", 'shoot', $shoot->label ?? $shoot->kind, $shoot->date, "{$base}/shootings"));
 
         return collect()
+            ->concat($this->missingInvoice($project, $manages))
             ->concat($invoices)
             ->concat($quotes)
             ->concat($tasks)
@@ -54,6 +57,30 @@ class ReadUpcoming
             ->sort(fn (UpcomingData $a, UpcomingData $b) => [! $a->overdue, $a->date] <=> [! $b->overdue, $b->date])
             ->values()
             ->all();
+    }
+
+    /** @return Collection<int, UpcomingData> */
+    private function missingInvoice(ClientCase $project, bool $manages): Collection
+    {
+        $rates = PaymentInstallment::query()
+            ->missingInvoice()
+            ->whereHas('plan', fn (Builder $plan) => $plan->where('case_id', $project->id))
+            ->orderBy('due_on')
+            ->get();
+
+        if ($rates->isEmpty()) {
+            return collect();
+        }
+
+        return collect([$this->item(
+            'invoice-missing',
+            'invoiceMissing',
+            null,
+            $rates->first()->due_on,
+            null,
+            amount: $rates->sum(fn (PaymentInstallment $rate) => $rate->remaining()),
+            installment: $manages ? $rates->first()->public_id : null,
+        )]);
     }
 
     /** @return Collection<int, UpcomingData> */
@@ -80,7 +107,7 @@ class ReadUpcoming
             ->values();
     }
 
-    private function item(string $key, string $kind, ?string $title, CarbonInterface $date, string $href, bool $overdue = false, ?int $amount = null): UpcomingData
+    private function item(string $key, string $kind, ?string $title, CarbonInterface $date, ?string $href, bool $overdue = false, ?int $amount = null, ?string $installment = null): UpcomingData
     {
         return new UpcomingData(
             key: $key,
@@ -91,6 +118,7 @@ class ReadUpcoming
             days: $overdue ? (int) $date->copy()->startOfDay()->diffInDays(today()) : 0,
             amount: $amount,
             href: $href,
+            installment: $installment,
         );
     }
 }
