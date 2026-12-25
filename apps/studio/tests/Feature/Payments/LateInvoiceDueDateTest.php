@@ -1,6 +1,9 @@
 <?php
 
 use App\Automation\Models\AutomationRun;
+use App\Automation\Support\WorkflowAnchors;
+use App\Automation\Support\WorkflowPlaceholders;
+use App\Documents\Support\DocumentMergeData;
 use App\Enums\StaffRole;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Data\PortalPaymentPlanData;
@@ -149,6 +152,20 @@ it('counts arrears and reminders from the new date', function () {
     expect(AutomationRun::sole()->body)->toContain('war am 19.09.2026 fällig')
         ->and($this->rate->fresh()->client_reminders_sent)->toBe(1);
 });
+
+it('names in a workflow mail the rate and date the payment wait is anchored on', function (string $issuedOn, string $payableOn, string $named) {
+    $this->travelTo("{$issuedOn} 10:00:00");
+    issueRate($this->rate);
+    $project = $this->rate->plan->case->fresh();
+
+    [$text] = app(WorkflowPlaceholders::class)->fill('{Fälligkeit} {Betrag}', $project, null);
+
+    expect($text)->toBe($named.' '.DocumentMergeData::money($this->rate->amount))
+        ->and(app(WorkflowAnchors::class)->date('installment_due', $project)->toDateString())->toBe($payableOn);
+})->with([
+    'rate billed before its date' => ['2026-08-28', '2026-09-01', '01.09.2026'],
+    'rate billed after its date' => ['2026-09-05', '2026-09-19', '19.09.2026'],
+]);
 
 it('leaves an invoice issued before the rule on its rate\'s date', function () {
     $this->travelTo('2026-09-05 10:00:00');
