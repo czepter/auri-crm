@@ -67,6 +67,20 @@ it('reads the studio\'s own payment term', function () {
     expect($this->rate->fresh()->payableOn()->toDateString())->toBe('2026-10-05');
 });
 
+it('gives a late rate and a rate before the new date on the same invoice the later date together', function () {
+    $this->travelTo('2026-09-25 10:00:00');
+    $second = $this->rate->plan->installments()->where('id', '!=', $this->rate->id)->sole();
+
+    $invoice = issueRate($this->rate, ['items' => [
+        ['title' => 'Anzahlung', 'installment_id' => $this->rate->public_id],
+        ['title' => 'Restzahlung', 'installment_id' => $second->public_id],
+    ]]);
+
+    expect($this->rate->fresh()->payableOn()->toDateString())->toBe('2026-10-09')
+        ->and($second->fresh()->payableOn()->toDateString())->toBe('2026-10-09')
+        ->and($invoice->dueOn()->toDateString())->toBe('2026-10-09');
+});
+
 it('takes the date the studio enters, never one before the invoice date', function () {
     $this->travelTo('2026-09-05 10:00:00');
 
