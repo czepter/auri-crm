@@ -155,8 +155,10 @@ img { max-width: 100%; height: auto; }
 
 /* Die Anmeldung. Ein Blatt über dem Raster, das der Link in der Leiste öffnet:
    ansehen darf jeder, und wer nur schaut, wegklicken muss er nichts. */
+/* 100vw ist der sichtbare Bereich, 100% der Layout-Viewport: ragt die Seite
+   breiter, bleibt das Blatt trotzdem im Bild. */
 .signin {
-  position: fixed; inset: auto 0 0; z-index: 60;
+  position: fixed; inset: auto max(0px, 100% - 100vw) 0 0; z-index: 60;
   max-width: calc(36rem + 2 * var(--s5)); margin: 0 auto; padding: var(--s4) var(--s5) var(--s5);
   background: var(--void-2); border: 1px solid var(--void-line); border-bottom: 0;
   border-radius: var(--r) var(--r) 0 0; box-shadow: 0 -20px 48px -16px rgba(0,0,0,.6);
@@ -374,6 +376,8 @@ img { max-width: 100%; height: auto; }
   .cover { height: 82svh; }
   .covertext { bottom: var(--s7); }
   .bar .who { display: none; }
+  .bar { flex-wrap: wrap; column-gap: var(--s4); row-gap: var(--s2); }
+  .bar .barbtn { flex-basis: 100%; justify-content: center; }
   .lock > div { margin-top: var(--s6); }
 }
 
