@@ -42,7 +42,7 @@ it('lays the text over the delivered preview and leaves original and clean varia
 
     expect($marked)->not->toBe($clean)
         ->and(Storage::disk('media')->get('galleries/w/a.jpg'))->toBe($original)
-        ->and($clean)->toBe(ImageVariant::resizeAndEncode($original, 800, 'jpeg'));
+        ->and($clean)->toBe(ImageVariant::fromFile(Storage::disk('media')->path('galleries/w/a.jpg'), 800, 'jpeg'));
 });
 
 it('delivers the plain variant when no watermark is set', function () {
