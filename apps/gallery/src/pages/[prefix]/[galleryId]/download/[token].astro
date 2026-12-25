@@ -1,4 +1,6 @@
 ---
+import GalleryOffline from '../../../../components/GalleryOffline.astro'
+import { markOffline } from '../../../../lib/offline'
 import { galleryRef } from '../../../../lib/address'
 import { formatBytes, formatValidUntil, readDownloadLink } from '../../../../lib/download'
 import { imageUrl, passGate, versionImageBase } from '../../../../lib/images'
@@ -13,21 +15,20 @@ const { prefix, galleryId: slug, token } = Astro.params
 const page = await readDownloadLink(apiBase, galleryRef(prefix!, slug!), Astro.locals.requestId, token!)
 
 if (page === null) {
-  return new Response(null, { status: 404 })
-}
-
-if (page.state === 'expired') {
+  markOffline(Astro.response)
+} else if (page.state === 'expired') {
   Astro.response.status = 410
 }
 
 const SIZE_LABEL = { original: 'Original', web: 'Web' } as const
-const cover = page.gallery.cover
-const live = page.state === 'expired' ? null : page
-const again = page.state === 'expired' ? page.again : undefined
+const cover = page?.gallery.cover
+const live = page === null || page.state === 'expired' ? null : page
+const again = page?.state === 'expired' ? page.again : undefined
 const ready = live?.state === 'ready' ? live : null
 const label = live === null ? '' : live.list ? `${live.list} · ${SIZE_LABEL[live.size]}` : SIZE_LABEL[live.size]
 ---
 
+{page === null ? <GalleryOffline /> : (
 <html lang="de">
   <head>
     <meta charset="utf-8" />
@@ -83,3 +84,4 @@ const label = live === null ? '' : live.list ? `${live.list} · ${SIZE_LABEL[liv
     </section>
   </body>
 </html>
+)}

@@ -49,6 +49,19 @@ it('withdraws for guests and confirms it', function () {
     $this->getJson("/api/galleries/{$this->gallery->public_id}")->assertNotFound();
 });
 
+it('stays online when withdrawal fails after the first save', function () {
+    $this->post("/galerien/{$this->gallery->public_id}/veroeffentlichen");
+    Gallery::saving(function (Gallery $gallery) {
+        if ($gallery->isDirty('preview_pass_version')) {
+            throw new RuntimeException('rotation failed');
+        }
+    });
+
+    $this->delete("/galerien/{$this->gallery->public_id}/veroeffentlichung")->assertServerError();
+
+    expect($this->gallery->fresh()->unpublished_at)->toBeNull();
+});
+
 it('confirms a set visibility change and a rename', function () {
     $this->patch("/galerien/{$this->gallery->public_id}/sets/{$this->set->public_id}", ['access' => 'guests'])
         ->assertSessionHas('status', __('gallery.access_saved'));

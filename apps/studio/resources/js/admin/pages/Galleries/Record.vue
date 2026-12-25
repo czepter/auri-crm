@@ -180,6 +180,16 @@ function withdraw() {
   router.delete(`/galerien/${props.gallery.id}/veroeffentlichung`, {
     preserveScroll: true,
     onError: (bag) => toast.error(Object.values(bag)[0] ?? t('galleryRecord.actionFailed')),
+    onHttpException: () => {
+      toast.error(t('galleryRecord.withdrawFailed'))
+
+      return false
+    },
+    onNetworkError: () => {
+      toast.error(t('galleryRecord.withdrawUnknown'), { action: { label: t('galleryRecord.reload'), onClick: () => router.reload() } })
+
+      return false
+    },
   })
 }
 

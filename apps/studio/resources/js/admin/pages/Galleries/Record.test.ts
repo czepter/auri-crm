@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 // reka-ui 2.12 reads document.activeElement when a force-mounted menu renders, SSR included.
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, createSSRApp, nextTick } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createI18n } from 'vue-i18n'
+import { router } from '@inertiajs/vue3'
+import { toast } from 'vue-sonner'
 import de from '@/locales/de.json'
 import RecordPage from './Record.vue'
 import GallerySendDialog from '@/admin/components/gallery/GallerySendDialog.vue'
@@ -436,5 +438,46 @@ describe('Record', () => {
 
     expect(html).toContain(de.galleryRecord.withdraw)
     expect(html).not.toMatch(new RegExp(`<button[^>]*>\\s*${de.galleryRecord.withdraw}`))
+  })
+})
+
+describe('Record withdraw', () => {
+  async function withdraw() {
+    document.body.innerHTML = ''
+    const sent = vi.spyOn(router, 'delete').mockImplementation(() => {})
+    const error = vi.spyOn(toast, 'error').mockImplementation(() => 0)
+    const app = createApp(RecordPage, { ...base, figures: { ...base.figures, published: 1, assets: 2 } })
+    app.config.globalProperties.$page = { props: { brand: 'Atelier Nordlicht' } } as typeof app.config.globalProperties.$page
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(document.body.appendChild(document.createElement('div')))
+    await nextTick()
+
+    const click = async (selector: string) => {
+      const target = [...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.textContent?.trim() === de.galleryRecord.withdraw)
+      target!.click()
+      await nextTick()
+      await nextTick()
+    }
+    await click('[role="menuitem"]')
+    await click('[role="alertdialog"] button')
+    app.unmount()
+
+    return { options: sent.mock.calls[0]![1]!, error }
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('keeps the raw response of a failed request away and says the gallery stays online', async () => {
+    const { options, error } = await withdraw()
+
+    expect(options.onHttpException!({ status: 500 } as never)).toBe(false)
+    expect(error).toHaveBeenCalledWith(de.galleryRecord.withdrawFailed)
+  })
+
+  it('claims no state when the connection drops', async () => {
+    const { options, error } = await withdraw()
+
+    expect(options.onNetworkError!(new Error('offline') as never)).toBe(false)
+    expect(error).toHaveBeenCalledWith(de.galleryRecord.withdrawUnknown, expect.objectContaining({ action: expect.objectContaining({ label: de.galleryRecord.reload }) }))
   })
 })
