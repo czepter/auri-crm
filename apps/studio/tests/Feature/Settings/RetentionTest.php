@@ -186,3 +186,17 @@ it('removes the variants and favorite files with the galleries, and only takes t
         expect(json_decode(Storage::disk('documents')->get($export), true)['favorites'])->toBe([]);
     }
 })->with(['galleries go' => true, 'galleries stay' => false]);
+
+it('takes the gallery title out of the files of deleted galleries the run keeps, old ones included', function () {
+    Storage::fake('documents');
+    retentionMonths(12, new RetentionPolicyData(name: true, text: false, messages: false, offers: false, galleries: false, order: false));
+    $contact = inquiry();
+    $project = $contact->cases()->sole();
+    $current = deletedGalleryExport('neu', $project->id, [['file' => 'x.jpg', 'by' => $contact->name, 'contact' => $contact->public_id]], title: "{$contact->name} Portraits");
+    $old = deletedGalleryExport('alt', $project->id, [['file' => 'y.jpg', 'by' => $contact->name]], title: "{$contact->name} Portraits");
+
+    $this->artisan('retention:erase')->assertSuccessful();
+
+    expect(json_decode(Storage::disk('documents')->get($current), true))->toBe(['gallery' => 'neu', 'title' => null, 'favorites' => [], 'comments' => []])
+        ->and(json_decode(Storage::disk('documents')->get($old), true))->toBe(['gallery' => 'alt', 'title' => null, 'favorites' => [], 'comments' => []]);
+});

@@ -14,6 +14,8 @@ class PaymentInstallmentData extends Data
         public string $id,
         public int $amount,
         public string $dueOn,
+        // AURIC-341: what the client reads; dueOn stays the plan's date.
+        public string $payableOn,
         public string $status,
         public string $statusLabel,
         public int $sortOrder,
@@ -64,7 +66,6 @@ class PaymentInstallmentData extends Data
         public array $creditNotes,
         public ?string $invoiceStatus,
         public ?string $invoiceStatusLabel,
-        public ?string $invoiceDueOn,
     ) {}
 
     /**
@@ -78,6 +79,7 @@ class PaymentInstallmentData extends Data
             id: $installment->public_id,
             amount: $installment->amount,
             dueOn: $installment->due_on->format('Y-m-d'),
+            payableOn: $installment->payableOn()->format('Y-m-d'),
             status: $installment->status->value,
             statusLabel: $installment->status->label(),
             sortOrder: $installment->sort_order,
@@ -103,7 +105,6 @@ class PaymentInstallmentData extends Data
             ])->all(),
             invoiceStatus: $installment->invoice?->status(),
             invoiceStatusLabel: $installment->invoice === null ? null : __("payments.invoiceStatus.{$installment->invoice->status()}"),
-            invoiceDueOn: $installment->invoice?->dueOn()?->format('Y-m-d'),
         );
     }
 }

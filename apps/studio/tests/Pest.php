@@ -603,10 +603,10 @@ function seedLiveAutomationRules(): void
 }
 
 /** The file DeleteGallery leaves and the audit row that is the only trace of it, as before or after AURIC-337 by the shape of $favorites. */
-function deletedGalleryExport(string $gallery, ?int $caseId, array $favorites, array $comments = []): string
+function deletedGalleryExport(string $gallery, ?int $caseId, array $favorites, array $comments = [], string $title = 'Alt'): string
 {
     AuditLogger::record('gallery.deleted', subject: $gallery, projectId: $caseId);
-    Storage::disk('documents')->put($path = "exports/galleries/{$gallery}.json", json_encode(['gallery' => $gallery, 'title' => 'Alt', 'favorites' => $favorites, 'comments' => $comments]));
+    Storage::disk('documents')->put($path = "exports/galleries/{$gallery}.json", json_encode(['gallery' => $gallery, 'title' => $title, 'favorites' => $favorites, 'comments' => $comments]));
 
     return $path;
 }

@@ -43,7 +43,7 @@ class InstallmentOverdue extends StudioEventNotification
                 '%s — %s, fällig am %s (%s)',
                 $installment->plan->case->name,
                 number_format($installment->remaining() / 100, 2, ',', '.').' €',
-                $installment->due_on->format('d.m.Y'),
+                $installment->payableOn()->format('d.m.Y'),
                 $installment->lacksInvoice()
                     ? __('payments.invoiceMissing')
                     : ($installment->overdue_reason?->label() ?? 'Frist überschritten'),

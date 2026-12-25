@@ -50,7 +50,7 @@ class InvoiceRowData extends Data
     /** Days since the earliest rate that is late; null while nothing is. */
     private static function overdueDays(Invoice $invoice): ?int
     {
-        $due = $invoice->installments->filter->isLate()->min('due_on');
+        $due = $invoice->installments->filter->isLate()->map->payableOn()->min();
 
         return $due === null ? null : (int) abs($due->diffInDays(today()));
     }

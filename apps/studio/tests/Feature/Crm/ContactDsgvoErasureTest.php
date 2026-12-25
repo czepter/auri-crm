@@ -435,3 +435,52 @@ it('keeps an old favorite whose name another contact shares', function () {
 
     expect(json_decode(Storage::disk('documents')->get($path), true)['favorites'])->toBe([['file' => 'z.jpg', 'by' => 'Lena Meier']]);
 });
+
+/** Lena and Tom on one project; the export as the job should leave it, with $favorites left over. */
+function lenaAndTom(): array
+{
+    $lena = Contact::factory()->create(['name' => 'Lena Meier']);
+    $tom = Contact::factory()->create(['name' => 'Tom Kowalski']);
+    $project = ClientCase::factory()->create();
+    $project->attachContact($lena, CaseContactRole::Primary);
+    $project->attachContact($tom, CaseContactRole::Partner);
+
+    return [$lena, $tom, $project];
+}
+
+it('takes the gallery title out of the files of deleted galleries in a shared project', function () {
+    [$lena, $tom, $project] = lenaAndTom();
+    $toms = ['file' => 'x.jpg', 'by' => 'Tom Kowalski', 'contact' => $tom->public_id];
+    $path = deletedGalleryExport('geteilt', $project->id, [['file' => 'x.jpg', 'by' => 'Lena Meier', 'contact' => $lena->public_id], $toms], title: 'Lena Meier Portraits');
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$lena->public_id}/dsgvo/loeschen");
+
+    expect(json_decode(Storage::disk('documents')->get($path), true))
+        ->toBe(['gallery' => 'geteilt', 'title' => null, 'favorites' => [$toms], 'comments' => []]);
+});
+
+it('takes the gallery title out of an old file without contact ids on erasure', function () {
+    [$lena, , $project] = lenaAndTom();
+    $toms = ['file' => 'z.jpg', 'by' => 'Tom Kowalski'];
+    $path = deletedGalleryExport('alt', $project->id, [['file' => 'y.jpg', 'by' => 'Lena Meier'], $toms], [['file' => 'z.jpg', 'by' => 'Tom Kowalski', 'body' => 'Schön']], 'Lena Meier Portraits');
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$lena->public_id}/dsgvo/loeschen");
+
+    expect(json_decode(Storage::disk('documents')->get($path), true))
+        ->toBe(['gallery' => 'alt', 'title' => null, 'favorites' => [$toms], 'comments' => [['file' => 'z.jpg', 'by' => 'Tom Kowalski', 'body' => 'Schön']]]);
+});
+
+it('leaves the files of other projects and of galleries without one unchanged', function () {
+    [$lena, $tom] = lenaAndTom();
+    $other = ClientCase::factory()->create();
+    $other->attachContact($tom, CaseContactRole::Primary);
+    $paths = [
+        deletedGalleryExport('anderes', $other->id, [['file' => 'x.jpg', 'by' => 'Tom Kowalski', 'contact' => $tom->public_id]], title: 'Lena Meier Portraits'),
+        deletedGalleryExport('ohne-projekt', null, [['file' => 'z.jpg', 'by' => 'Tom Kowalski']], title: 'Lena Meier Portraits'),
+    ];
+    $before = array_map(fn (string $path) => Storage::disk('documents')->get($path), $paths);
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$lena->public_id}/dsgvo/loeschen");
+
+    expect(array_map(fn (string $path) => Storage::disk('documents')->get($path), $paths))->toBe($before);
+});

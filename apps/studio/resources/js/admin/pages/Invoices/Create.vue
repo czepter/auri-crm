@@ -98,10 +98,10 @@ const draft = ref<QuoteDraft>({
   timeSortOrder: 0,
 })
 
-const openRates = computed(() =>
-  (project.value ? props.rates[project.value.id] ?? [] : [])
-    .filter((rate) => !draft.value.rows.some((row) => row.installmentId === rate.id)),
-)
+const projectRates = computed(() => (project.value ? props.rates[project.value.id] ?? [] : []))
+const openRates = computed(() => projectRates.value.filter((rate) => !draft.value.rows.some((row) => row.installmentId === rate.id)))
+// A rate billed after its date is payable by "Fällig am" instead (AURIC-341).
+const billsLateRate = computed(() => projectRates.value.some((rate) => rate.dueOn < issuedOn.value && !openRates.value.includes(rate)))
 
 const openLines = computed(() =>
   (project.value ? props.quoteLines[project.value.id] ?? [] : [])
@@ -233,7 +233,7 @@ function saveDraft() {
               <Field v-slot="{ id }" :label="$t('payments.invoiceDate')" :error="errors.issued_on">
                 <DatePicker :id="id" v-model="issuedOn" required />
               </Field>
-              <template v-if="hasFreeRows || !draft.rows.length">
+              <template v-if="hasFreeRows || billsLateRate || !draft.rows.length">
                 <Field v-slot="{ id }" :label="$t('payments.dueOn')" :error="errors.due_on">
                   <DatePicker :id="id" v-model="dueOn" required />
                 </Field>

@@ -12,6 +12,7 @@ use App\Payments\Enums\SettledVia;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Database\Factories\Payments\PaymentInstallmentFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -42,6 +43,9 @@ class PaymentInstallment extends Model
         'stripe_checkout_session_id',
         'invoice_id', 'cancelled_at', 'awaits_invoice',
     ];
+
+    /** payableOn() as an SQL expression. */
+    private const PAYABLE_ON = 'greatest(payment_installments.due_on, coalesce((select invoices.due_on from invoices where invoices.id = payment_installments.invoice_id), payment_installments.due_on))';
 
     protected $attributes = ['status' => PaymentInstallmentStatus::Scheduled, 'sort_order' => 0, 'paid_amount' => 0];
 
@@ -155,12 +159,12 @@ class PaymentInstallment extends Model
         return max(0, (int) $this->amount - (int) $this->paid_amount);
     }
 
-    /** The one rule for "überfällig" in admin and portal: still owed, due before today. */
+    /** The one rule for "überfällig" in admin and portal: still owed, payable before today. */
     public function isLate(): bool
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! ($this->awaits_invoice && $this->invoice_id === null)
-            && $this->due_on->lt(today());
+            && $this->payableOn()->lt(today());
     }
 
     /** isLate() in SQL. */
@@ -168,7 +172,24 @@ class PaymentInstallment extends Model
     {
         $query->whereIn('status', PaymentInstallmentStatus::open())
             ->notAwaitingInvoice()
-            ->whereDate('due_on', '<', today()->toDateString());
+            ->payable('<', today()->toDateString());
+    }
+
+    /** AURIC-341: the day the client has to have paid by; the rate's own date until it is billed. */
+    public function payableOn(): CarbonInterface
+    {
+        return $this->invoice?->payableOn($this) ?? $this->due_on;
+    }
+
+    /** payableOn() compared in SQL. */
+    public function scopePayable(Builder $query, string $operator, string $date): void
+    {
+        $query->whereRaw(self::PAYABLE_ON." {$operator} ?", [$date]);
+    }
+
+    public function scopeOrderByPayable(Builder $query): void
+    {
+        $query->orderByRaw(self::PAYABLE_ON);
     }
 
     public function isInvoiced(): bool
@@ -215,9 +236,10 @@ class PaymentInstallment extends Model
 
     /**
      * AURIC-326: the day the client owes it from, which anything written to
-     * the client counts from. An invoice issued after the due date starts the
-     * count on its own day, so a late invoice is not followed by every
-     * reminder the missing one would have had. Null without an invoice.
+     * the client counts from. Since AURIC-341 payableOn() is never before the
+     * invoice; the issue date still holds for invoices issued earlier, so a
+     * late one is not followed by every reminder the missing one would have
+     * had. Null without an invoice.
      */
     public function owedFrom(): ?CarbonImmutable
     {
@@ -227,7 +249,7 @@ class PaymentInstallment extends Model
 
         $issued = $this->invoice->issued_at->setTimezone(StudioSettings::current()->localTimezone())->toDateString();
 
-        return CarbonImmutable::parse(max($this->due_on->toDateString(), $issued));
+        return CarbonImmutable::parse(max($this->payableOn()->toDateString(), $issued));
     }
 
     /**

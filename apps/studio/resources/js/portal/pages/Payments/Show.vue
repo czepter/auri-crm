@@ -19,7 +19,7 @@ type Installment = {
   amount: number
   remaining: number
   paidAmount: number
-  dueOn: string
+  payableOn: string
   status: string
   portalState: 'planned' | 'open' | 'overdue' | 'paid' | 'cancelled'
   cancelledOn: string | null
@@ -80,14 +80,14 @@ function payNow(installmentId: string) {
 const iban = computed(() => (props.bankDetails.iban ?? '').replace(/\s+/g, '').replace(/(.{4})(?=.)/g, '$1 '))
 
 // Seven months before the due date "Bezahlen" is a question, not a task.
-const soon = (installment: Installment) => installment.portalState === 'overdue' || daysUntil(installment.dueOn) <= 14
+const soon = (installment: Installment) => installment.portalState === 'overdue' || daysUntil(installment.payableOn) <= 14
 const payable = (installment: Installment) => props.payableIds.includes(installment.id)
 const copied = ref<string | null>(null)
 
 const DOT = { planned: 'neutral', overdue: 'late', paid: 'done', cancelled: 'done' } as const
 
 function stateLine(installment: Installment): string {
-  const date = dayDate(installment.dueOn)
+  const date = dayDate(installment.payableOn)
   const state = {
     planned: t('portal.plannedFor', { date }),
     open: t('portal.dueOn', { date }),

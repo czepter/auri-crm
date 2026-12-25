@@ -27,6 +27,24 @@ class DeleteGallery
         return "exports/galleries/{$galleryPublicId}.json";
     }
 
+    /**
+     * AURIC-344: the title may carry an erased name. Only notes in the exact
+     * shape written below change; one the studio wrote stays as it is.
+     */
+    public static function untitleNotes(int $projectId): void
+    {
+        $shape = '/^'.strtr(preg_quote(__('gallery.deleted_note', ['title' => "\x01", 'path' => "\x02"]), '/'), [
+            "\x01" => '.*',
+            "\x02" => '(exports\/galleries\/[^\s\/]+\.json)',
+        ]).'$/su';
+
+        foreach (InternalNote::query()->where('case_id', $projectId)->where('body', 'like', '%exports/galleries/%')->get() as $note) {
+            if (preg_match($shape, $note->body, $match) === 1) {
+                $note->forceFill(['body' => __('gallery.deleted_note_untitled', ['path' => $match[1]])])->save();
+            }
+        }
+    }
+
     public function __invoke(Gallery $gallery, ?User $actor): void
     {
         $path = self::exportPath($gallery->public_id);
@@ -47,7 +65,7 @@ class DeleteGallery
             AuditLogger::record(
                 event: 'gallery.deleted',
                 actor: $actor,
-                context: ['title' => $gallery->title, 'export' => $path],
+                context: ['export' => $path],
                 subject: $gallery->public_id,
                 projectId: $gallery->case_id,
             );

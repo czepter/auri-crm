@@ -69,7 +69,7 @@ class ReadUpcoming
                 $late = $invoice->installments->filter(fn (PaymentInstallment $rate) => $rate->isLate());
 
                 if ($late->isNotEmpty()) {
-                    return $this->item("invoice-{$invoice->public_id}", 'invoiceOverdue', $invoice->number, $late->min('due_on'), $href, true, $invoice->overdueAmount());
+                    return $this->item("invoice-{$invoice->public_id}", 'invoiceOverdue', $invoice->number, $late->map->payableOn()->min(), $href, true, $invoice->overdueAmount());
                 }
 
                 return $invoice->sent_at === null && ! $invoice->isImported() && ! $invoice->isPaid()

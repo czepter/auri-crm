@@ -432,6 +432,7 @@ final class ReadTools
                 'id' => $schema->string(),
                 'amount' => $schema->integer(),
                 'dueOn' => $schema->string(),
+                'payableOn' => $schema->string()->description('The date the client pays by. Later than dueOn when the invoice was issued after it.'),
                 'status' => $schema->string(),
                 'label' => $schema->string(),
                 'settledVia' => $schema->string()->nullable(),

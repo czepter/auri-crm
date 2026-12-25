@@ -5,6 +5,7 @@ namespace App\Payments\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use Database\Factories\Payments\PaymentPlanFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -46,6 +47,19 @@ class PaymentPlan extends Model
     public function installments(): HasMany
     {
         return $this->hasMany(PaymentInstallment::class)->orderBy('sort_order');
+    }
+
+    /** AURIC-326: the issued rate the client owes first; what payment workflows wait for and name. */
+    public function owedRate(): ?PaymentInstallment
+    {
+        return $this->installments()
+            ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Invoiced])
+            ->whereNotNull('due_on')
+            ->invoiced()
+            ->with('invoice')
+            ->get()
+            ->sortBy(fn (PaymentInstallment $rate) => $rate->owedFrom())
+            ->first();
     }
 
     /** #418: closed. Nothing chases it, nothing charges on it, nothing edits it. */

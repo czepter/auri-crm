@@ -6,6 +6,7 @@ const installment = (id: string, label: string, dueOn: string, amount: number, s
     id,
     amount,
     dueOn,
+    payableOn: dueOn,
     status,
     statusLabel: status === 'paid' ? 'Bezahlt' : 'Offen',
     sortOrder: 0,
@@ -25,7 +26,6 @@ const installment = (id: string, label: string, dueOn: string, amount: number, s
     creditNotes: [],
     invoiceStatus: null,
     invoiceStatusLabel: null,
-    invoiceDueOn: null,
 })
 
 const paymentPlan: App.Payments.Data.PaymentPlanData = {

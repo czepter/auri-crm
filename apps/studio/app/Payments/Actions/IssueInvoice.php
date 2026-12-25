@@ -19,6 +19,8 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Support\AuditLogger;
+use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -128,8 +130,15 @@ class IssueInvoice
             throw ValidationException::withMessages(['due_on' => __('validation.required', ['attribute' => 'Fällig am'])]);
         }
 
+        $issuedAt = self::issuedAt(Arr::pull($attributes, 'issued_on'));
+        $invoiceDueOn = self::dueOn($issuedAt, $picked->pluck('installment'), $dueOn);
+
+        if (($free->isNotEmpty() || $invoiceDueOn !== null) && filled($dueOn) && Carbon::parse($dueOn)->toDateString() < $issuedAt->toDateString()) {
+            throw ValidationException::withMessages(['due_on' => __('payments.dueBeforeIssued')]);
+        }
+
         return $this->issue(
-            ['contact_id' => $contact?->id, 'case_id' => $project?->id, ...$attributes],
+            ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $invoiceDueOn ?? $issuedAt->toDateString(), ...$attributes],
             function (Invoice $invoice) use ($positions, $dueOn) {
                 $defaultRate = StudioSettings::current()->vat_mode === 'small_business' ? 0 : StudioSettings::current()->effectiveVatRate();
 
@@ -180,13 +189,37 @@ class IssueInvoice
         );
     }
 
+    public static function issuedAt(?string $issuedOn): CarbonImmutable
+    {
+        return $issuedOn === null ? now()->toImmutable() : now()->toImmutable()->setDateFrom($issuedOn);
+    }
+
+    /**
+     * AURIC-341: what a rate billed after its own date is payable by — the
+     * form's date, else the studio's Zahlungsziel from the day of issue. Null
+     * when every rate is still ahead, which leaves each its own date.
+     *
+     * @param  Collection<int, PaymentInstallment>  $rates
+     */
+    public static function dueOn(CarbonImmutable $issuedAt, Collection $rates, ?string $dueOn): ?string
+    {
+        $issuedOn = $issuedAt->toDateString();
+
+        if (! $rates->contains(fn (PaymentInstallment $row) => $row->due_on->toDateString() < $issuedOn)) {
+            return null;
+        }
+
+        return filled($dueOn)
+            ? Carbon::parse($dueOn)->toDateString()
+            : CarbonImmutable::parse($issuedOn)->addDays(StudioSettings::current()->payment_term_days)->toDateString();
+    }
+
     /** @param  array<string, mixed>  $attributes */
     private function issue(array $attributes, \Closure $attach, ?User $actor): Invoice
     {
         // Ahead of the transaction: a number drawn for a document that cannot
         // be issued would leave a gap in the tenant's invoice sequence.
         $studio = StudioSettings::current()->profile();
-        $issuedOn = Arr::pull($attributes, 'issued_on');
 
         if (blank($studio['tax_number']) && blank($studio['vat_id'])) {
             throw ValidationException::withMessages(['invoice' => __('payments.taxIdentifierMissing')]);
@@ -198,11 +231,10 @@ class IssueInvoice
             ->orderBy('id')
             ->first();
 
-        $invoice = DB::transaction(function () use ($attributes, $issuedOn, $attach, $template, $actor) {
+        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor) {
             $invoice = Invoice::create([
                 ...$attributes,
                 'number' => ($this->allocate)(documentType: DocumentType::Invoice)['number'],
-                'issued_at' => $issuedOn === null ? now() : now()->setDateFrom($issuedOn),
                 'template_id' => $template?->id,
             ]);
 

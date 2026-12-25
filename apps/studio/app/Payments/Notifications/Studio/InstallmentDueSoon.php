@@ -39,7 +39,7 @@ class InstallmentDueSoon extends StudioEventNotification
                 '%s — %s, fällig am %s',
                 $installment->plan->case->name,
                 number_format($installment->remaining() / 100, 2, ',', '.').' €',
-                $installment->due_on->format('d.m.Y'),
+                $installment->payableOn()->format('d.m.Y'),
             ))
             ->values()
             ->all();

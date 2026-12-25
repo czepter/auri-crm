@@ -186,10 +186,14 @@ class Gallery extends Model
         return GalleryFormerAddress::at($prefix, $slug)->first()?->gallery;
     }
 
-    /** The slug of a link sent before prefixes existed, or null when two galleries share it. */
+    /** The slug of a link sent before prefixes existed, or null when two galleries have or had it. */
     public static function findByLegacySlug(string $slug): ?self
     {
-        $matches = static::query()->where('slug', $slug)->limit(2)->get();
+        $matches = static::query()
+            ->where(fn ($query) => $query->where('slug', $slug)
+                ->orWhereIn('id', GalleryFormerAddress::formerSlug($slug)->select('gallery_id')))
+            ->limit(2)
+            ->get();
 
         return $matches->count() === 1 ? $matches->first() : null;
     }
@@ -199,7 +203,9 @@ class Gallery extends Model
      * readable one before it, is kept only as an HMAC (see
      * GalleryFormerAddress), so links already sent keep working without
      * the old name being stored. Quietly: the hook above would write it
-     * readably.
+     * readably. Every gallery keeps its slug for `/g/` too, not only those
+     * from before prefixes: nothing in a row tells them apart, and the
+     * current slug answers there for every gallery as well.
      */
     public function moveAddressUnreadably(string $prefix, string $slug): void
     {
@@ -214,6 +220,10 @@ class Gallery extends Model
             foreach ($left as [$formerPrefix, $formerSlug]) {
                 GalleryFormerAddress::at($formerPrefix, $formerSlug)->delete();
                 GalleryFormerAddress::query()->create(['gallery_id' => $this->id, 'address_hash' => GalleryFormerAddress::hash($formerPrefix, $formerSlug)]);
+            }
+
+            if ($slug !== $this->slug) {
+                GalleryFormerAddress::rememberSlug($this, $this->slug);
             }
 
             $this->forceFill(['prefix' => $prefix, 'slug' => $slug])->saveQuietly();

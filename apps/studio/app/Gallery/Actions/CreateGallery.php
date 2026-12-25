@@ -48,7 +48,6 @@ class CreateGallery
             AuditLogger::record(
                 event: 'gallery.created',
                 actor: $actor,
-                context: ['title' => $gallery->title],
                 subject: $gallery->public_id,
             );
 

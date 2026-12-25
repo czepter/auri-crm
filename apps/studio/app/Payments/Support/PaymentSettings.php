@@ -54,7 +54,7 @@ final class PaymentSettings
         $iban = filled($settings->bank_iban);
 
         return ($stripe || $iban)
-            && ($row->isLate || Carbon::parse($row->dueOn)->lte(today()->addDays(14)) || ! $stripe);
+            && ($row->isLate || Carbon::parse($row->payableOn)->lte(today()->addDays(14)) || ! $stripe);
     }
 
     /** Anything but 'live' reads the test pair. */
