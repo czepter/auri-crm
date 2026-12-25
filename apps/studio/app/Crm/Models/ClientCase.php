@@ -475,10 +475,11 @@ class ClientCase extends Model
             return;
         }
 
-        $remaining = $this->contacts()->whereKeyNot($leaving->id)->whereNull('dsgvo_erased_at')->get()->unique('id');
+        $remaining = $this->contacts()->whereKeyNot($leaving->id)->whereNull('dsgvo_erased_at')->get();
+        $heir = $remaining->first(fn (Contact $contact) => in_array($contact->pivot->role, CaseContactRole::clientSide(), true));
 
-        if ($remaining->count() === 1) {
-            app(SetPrimaryContact::class)($this, $remaining->first());
+        if ($heir !== null && $remaining->unique('id')->count() === 1) {
+            app(SetPrimaryContact::class)($this, $heir);
         }
     }
 

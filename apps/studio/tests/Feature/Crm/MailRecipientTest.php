@@ -1,5 +1,7 @@
 <?php
 
+use App\Contracts\Enums\ContractState;
+use App\Contracts\Models\Contract;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -14,6 +16,7 @@ use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Notifications\Support\NotificationPreferences;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Notifications\CreditNoteSent;
 use App\Payments\Notifications\InvoiceSent;
 use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Data\RetentionPolicyData;
@@ -41,8 +44,8 @@ beforeEach(function () {
 function couple(?ClientCase $case = null): array
 {
     $case ??= ClientCase::factory()->create();
-    $clara = Contact::factory()->create(['name' => 'Clara', 'email' => 'clara@example.test']);
-    $emil = Contact::factory()->create(['name' => 'Emil', 'email' => 'emil@example.test']);
+    $clara = Contact::factory()->create(['name' => 'Clara', 'email' => fake()->unique()->safeEmail()]);
+    $emil = Contact::factory()->create(['name' => 'Emil', 'email' => fake()->unique()->safeEmail()]);
     $case->attachContact($clara, CaseContactRole::Primary);
     $case->attachContact($emil, CaseContactRole::Partner);
 
@@ -240,14 +243,72 @@ it('does not publish a gallery whose mail has nobody to go to', function () {
 it('repairs a primary erased before this release, once', function () {
     [$stale, $clara, $emil] = couple();
     $clara->forceFill(['dsgvo_erased_at' => now()])->save();
-    $empty = ClientCase::factory()->create();
-    $lone = Contact::factory()->create();
-    $empty->attachContact($lone, CaseContactRole::Partner);
+
+    [$detached, $carla, $erik] = couple();
+    DB::table('case_contacts')->where(['case_id' => $detached->id, 'contact_id' => $carla->id])->delete();
+
+    $vendorOnly = ClientCase::factory()->create();
+    $vendor = Contact::factory()->create();
+    $vendorOnly->attachContact($vendor, CaseContactRole::Vendor);
+
+    $two = ClientCase::factory()->create();
+    [$tom, $tina] = Contact::factory()->count(2)->create();
+    $two->attachContact($tom, CaseContactRole::Partner);
+    $two->attachContact($tina, CaseContactRole::Payer);
 
     $migration = require database_path('migrations/2026_12_25_130000_hand_primary_over_from_erased_contacts.php');
     $migration->up();
     $migration->up();
 
     expect(roles($stale))->toEqual([$clara->id => 'partner', $emil->id => 'primary'])
-        ->and(roles($empty))->toBe([$lone->id => 'partner']);
+        ->and(roles($detached))->toBe([$erik->id => 'primary'])
+        ->and(roles($vendorOnly))->toBe([$vendor->id => 'vendor'])
+        ->and(roles($two))->toEqual([$tom->id => 'partner', $tina->id => 'payer']);
+});
+
+it('never hands the primary role to a vendor', function () {
+    $case = ClientCase::factory()->create();
+    $clara = Contact::factory()->create(['email' => 'clara@example.test']);
+    $vendor = Contact::factory()->create(['email' => 'vendor@example.test']);
+    $case->attachContact($clara, CaseContactRole::Primary);
+    $case->attachContact($vendor, CaseContactRole::Vendor);
+
+    erase($clara, RetentionPolicyData::everything());
+
+    expect(roles($case))->toBe([$vendor->id => 'vendor']);
+});
+
+it('marks no contract sent whose mail reaches no signer', function () {
+    [$case, $clara] = couple();
+    $clara->update(['email' => null]);
+    $contract = Contract::factory()->for($case, 'case')->draft()->create();
+    $contract->signers()->create(['contact_id' => $clara->id]);
+
+    $props = $this->actingAs($this->owner, 'staff')->get("/vertraege/{$contract->public_id}/senden")->viewData('page')['props'];
+    expect($props['blocker'])->toBe(__('crm.noEmail', ['name' => 'Clara']));
+
+    $this->post("/vertraege/{$contract->public_id}/versenden", ['subject' => 'Vertrag'])
+        ->assertSessionHasErrors(['recipient' => __('crm.noEmail', ['name' => 'Clara'])]);
+
+    expect($contract->fresh()->state)->toBe(ContractState::Draft)
+        ->and($contract->fresh()->sent_at)->toBeNull()
+        ->and(AuditLog::query()->where('event', 'contract.sent')->exists())->toBeFalse();
+    Notification::assertNothingSent();
+});
+
+it('mails a credit note on an erased recipient\'s invoice to the new primary', function () {
+    app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
+    test()->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->andReturn('%PDF-1.4 fake');
+    $invoice = creditableInstallment()->invoice;
+    $clara = $invoice->contact;
+    $emil = Contact::factory()->create(['name' => 'Emil', 'email' => 'emil@example.test']);
+    $invoice->case->attachContact($emil, CaseContactRole::Partner);
+    erase($clara);
+
+    $this->actingAs($this->owner, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/gutschrift", ['amount' => 10_000, 'reason' => 'Rückgabe', 'send' => true])
+        ->assertSessionHasNoErrors();
+
+    Notification::assertSentTo($emil, CreditNoteSent::class, fn (CreditNoteSent $mail) => str_contains(implode(' ', $mail->toMail($emil)->introLines), 'Hallo Emil'));
+    expect($invoice->fresh()->contact_id)->toBe($clara->id);
 });

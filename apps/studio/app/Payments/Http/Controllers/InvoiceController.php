@@ -582,7 +582,7 @@ class InvoiceController extends Controller
         self::authorizeProject($invoice->case);
         abort_if($invoice->isImported(), 404);
 
-        $recipient = $this->mailRecipient($invoice);
+        $recipient = self::mailRecipient($invoice);
         $contact = $recipient->contact;
         $mail = (new InvoiceSent($invoice, '', MailPreview::MESSAGE))->toMail($contact ?? (object) []);
 
@@ -626,7 +626,7 @@ class InvoiceController extends Controller
             return back()->withErrors(['pdf' => __('payments.pdfUnavailable')]);
         }
 
-        $contact = $this->mailRecipient($invoice)->orFail('recipient');
+        $contact = self::mailRecipient($invoice)->orFail('recipient');
         $link = $invoice->case === null ? null : $issueLink($contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id);
 
         $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null, $link));
@@ -730,10 +730,10 @@ class InvoiceController extends Controller
 
         $invoice->creditNoteDraft()->delete();
 
-        if ($request->boolean('send')) {
-            foreach ($this->recipients($invoice) as $contact) {
-                app(NotificationService::class)->send($contact, new CreditNoteSent($note));
-            }
+        $recipient = self::mailRecipient($invoice, CreditNoteSent::class);
+
+        if ($request->boolean('send') && $recipient->blocker === null) {
+            app(NotificationService::class)->send($recipient->contact, new CreditNoteSent($note));
         }
 
         return back();
@@ -786,7 +786,7 @@ class InvoiceController extends Controller
         ]))->setRelation('invoice', $invoice)->setRelation('template', null);
 
         $html = ($validated['format'] ?? 'pdf') === 'mail'
-            ? MailPreview::html(new CreditNoteSent($note), $invoice->contact ?? (object) [])
+            ? MailPreview::html(new CreditNoteSent($note), self::mailRecipient($invoice, CreditNoteSent::class)->contact ?? (object) [])
             : $render->forCreditNote($note);
 
         return response($html, 200, ['Content-Type' => 'text/html']);
@@ -819,22 +819,11 @@ class InvoiceController extends Controller
         );
     }
 
-    /** Only an erased or missing invoice contact hands the mail to the project's primary. */
-    private function mailRecipient(Invoice $invoice): MailRecipient
+    /** Only an erased or missing invoice contact hands the mail to the project's primary; the document keeps its own. */
+    public static function mailRecipient(Invoice $invoice, string $notification = InvoiceSent::class): MailRecipient
     {
         return $invoice->contact !== null && $invoice->contact->dsgvo_erased_at === null
-            ? MailRecipient::of($invoice->contact, InvoiceSent::class)
-            : MailRecipient::primaryOf($invoice->case, InvoiceSent::class);
-    }
-
-    /**
-     * The invoice's own recipient — § 14 UStG names one Leistungsempfänger.
-     * Empty where they have no mail address.
-     *
-     * @return Collection<int, Contact>
-     */
-    private function recipients(Invoice $invoice)
-    {
-        return filled($invoice->contact?->email) ? collect([$invoice->contact]) : collect();
+            ? MailRecipient::of($invoice->contact, $notification)
+            : MailRecipient::primaryOf($invoice->case, $notification);
     }
 }
