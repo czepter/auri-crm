@@ -44,7 +44,7 @@ class LeadStageController extends Controller
                 $next,
                 auth('staff')->user(),
                 isset($validated['entered_at']) ? CarbonImmutable::parse($validated['entered_at']) : null,
-            ));
+            ), auth('staff')->user());
         } catch (DomainException $e) {
             // A rejected transition is a validation failure to the studio, not
             // a 500 — the board renders it beside the card they clicked.

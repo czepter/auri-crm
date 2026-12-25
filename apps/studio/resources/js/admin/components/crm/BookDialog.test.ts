@@ -84,6 +84,8 @@ describe('BookDialog', () => {
     expect(mocks.remove.mock.calls[0][0]).toBe('/angebote/q1/angenommen')
     mocks.remove.mock.calls[0][1].onError({ quote: 'Annahme bleibt' })
     expect(mocks.toast.error).toHaveBeenCalledWith('Annahme bleibt')
+    mocks.remove.mock.calls[0][1].onSuccess()
+    expect(mocks.toast).toHaveBeenCalledWith('Annahme zurückgenommen. Angebot AN-1 ist wieder offen.')
   })
 
   it('preselects none of several quotes', async () => {

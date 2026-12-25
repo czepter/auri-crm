@@ -40,7 +40,7 @@ function book(accept: boolean) {
     onSuccess: () => {
       if (!quote) return void toast(message)
 
-      toast(message, { duration: 10_000, action: { label: t('common.undo'), onClick: () => undo(quote.id) } })
+      toast(message, { duration: 10_000, action: { label: t('common.undo'), onClick: () => undo(quote) } })
     },
     onError: (errors) => void toast.error(Object.values(errors)[0]),
     onFinish: () => {
@@ -50,8 +50,12 @@ function book(accept: boolean) {
   })
 }
 
-function undo(id: string) {
-  router.delete(`/angebote/${id}/angenommen`, { preserveScroll: true, onError: (errors) => void toast.error(Object.values(errors)[0]) })
+function undo({ id, number }: App.Crm.Screens.CaseHeaderData['openQuotes'][number]) {
+  router.delete(`/angebote/${id}/angenommen`, {
+    preserveScroll: true,
+    onSuccess: () => void toast(t('bookDialog.revoked', { number })),
+    onError: (errors) => void toast.error(Object.values(errors)[0]),
+  })
 }
 
 function focusSafe(event: Event) {

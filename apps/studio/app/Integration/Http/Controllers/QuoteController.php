@@ -152,6 +152,7 @@ class QuoteController extends Controller
             $validated['items'] ?? null,
             at: $this->date($validated['accepted_at'] ?? null),
             via: 'api',
+            actor: $this->actor($request),
         );
 
         return $this->answer($quote);

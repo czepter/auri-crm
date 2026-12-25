@@ -475,7 +475,7 @@ class QuoteController extends Controller
         $this->authorize('manageQuotes', $quote->case);
         abort_if($quote->isImported(), 404);
 
-        $accept($quote);
+        $accept($quote, auth('staff')->user());
 
         // Every role manages quotes, but booking is Admin-only (StaffRole):
         // the yes is recorded either way, the booking only when this user may book.

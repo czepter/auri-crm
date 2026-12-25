@@ -3,6 +3,7 @@
 namespace App\Quotes\Actions;
 
 use App\Crm\Models\ClientCase;
+use App\Models\User;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Closure;
@@ -19,9 +20,9 @@ class AcceptQuoteAndBook
     public function __construct(private readonly AcceptQuoteByStudio $accept) {}
 
     /** @param  Closure(): mixed  $book */
-    public function __invoke(ClientCase $case, ?string $quoteId, Closure $book): void
+    public function __invoke(ClientCase $case, ?string $quoteId, Closure $book, User $actor): void
     {
-        DB::transaction(function () use ($case, $quoteId, $book) {
+        DB::transaction(function () use ($case, $quoteId, $book, $actor) {
             if ($quoteId !== null && Gate::allows('manageQuotes', $case)) {
                 $quote = Quote::query()->own()->where('case_id', $case->id)->where('public_id', $quoteId)->lockForUpdate()->first();
 
@@ -34,7 +35,7 @@ class AcceptQuoteAndBook
                     throw ValidationException::withMessages(['quote' => __('quotes.notOpen')]);
                 }
 
-                ($this->accept)($quote);
+                ($this->accept)($quote, $actor);
             }
 
             $book();

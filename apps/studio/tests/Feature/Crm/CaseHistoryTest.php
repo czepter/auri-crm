@@ -96,6 +96,35 @@ it('names the client on what the client did', function () {
     expect(history()->rows[0]->actor)->toBe($contact->name);
 });
 
+it('names the client who accepted herself', function () {
+    $contact = bookedContactProject()->primaryContact();
+    logged('quote.accepted', ['contact' => $contact->public_id, 'via' => 'sign_in']);
+
+    expect(history()->rows[0]->actor)->toBe($contact->name);
+});
+
+it('does not name the client on a yes the studio or the API recorded', function (string $via) {
+    $contact = bookedContactProject()->primaryContact();
+    logged('quote.accepted', ['contact' => $contact->public_id, 'via' => $via]);
+
+    expect(history()->rows[0]->actor)->toBeNull();
+})->with(['staff', 'api']);
+
+it('names the token user on a yes recorded through the API', function () {
+    $contact = bookedContactProject()->primaryContact();
+    AuditLogger::record('quote.accepted', $this->admin, ['contact' => $contact->public_id, 'via' => 'api'], null, $this->project->id);
+
+    expect(history()->rows[0]->actor)->toBe($this->admin->name);
+});
+
+it('never folds a yes of the studio into one of the client', function () {
+    $contact = bookedContactProject()->primaryContact();
+    logged('quote.accepted', ['contact' => $contact->public_id, 'via' => 'staff']);
+    logged('quote.accepted', ['contact' => $contact->public_id, 'via' => 'sign_in']);
+
+    expect(history()->rows)->toHaveCount(2);
+});
+
 it('leaves money out for someone without the payment right', function () {
     logged('payments.invoice.issued', ['number' => 'RE-1']);
     logged('payment_installment.paid');
