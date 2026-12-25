@@ -39,18 +39,23 @@ export function xsrfHeader(): Record<string, string> {
 /** The server's own readable message for a storage outage (503), as opposed to a bare status line. */
 export class StorageUnavailableError extends Error {}
 
-/** Carries the server's own readable message, fit to show as is. */
+/** A 422's validation message, fit to show as is. */
 export class UploadError extends Error {}
 
 async function asJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { message?: string } | null
 
-    if (response.status === 503) {
-      throw new StorageUnavailableError(body?.message ?? 'Service Unavailable')
+    if (response.status === 503 && body?.message) {
+      throw new StorageUnavailableError(body.message)
     }
 
-    throw new UploadError(body?.message || `${response.status} ${response.statusText}`)
+    if (response.status === 422 && body?.message) {
+      throw new UploadError(body.message)
+    }
+
+    // A status line or a framework default like "Server Error": for the console, never the screen.
+    throw new Error(`${response.status} ${response.statusText} ${body?.message ?? ''}`.trim())
   }
 
   return response.json() as Promise<T>

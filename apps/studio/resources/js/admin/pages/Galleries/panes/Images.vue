@@ -238,7 +238,7 @@ let working = false
 let gone = false
 let sequence = 0
 const review = ref<{ files: File[]; setId: string; duplicates: { filename: string; size: number; assetId: string }[] } | null>(null)
-const precheckError = ref(false)
+const precheck = ref<{ files: File[]; setId: string; cause?: string } | null>(null)
 
 function keyOf(file: File): string {
   return `${file.name}:${file.size}`
@@ -284,14 +284,22 @@ function chooseSet(setId: string) {
   void start(files, setId)
 }
 
+function causeOf(error: unknown): string | undefined {
+  if (error instanceof UploadError || error instanceof StorageUnavailableError) return error.message
+  if (error instanceof TypeError) return t('media.connectionLost')
+
+  console.error(error)
+  return undefined
+}
+
 async function start(files: File[], setId: string) {
-  precheckError.value = false
+  precheck.value = null
   let duplicates
 
   try {
     duplicates = await checkDuplicates(props.gallery.id, files.map((file) => ({ filename: file.name, size: file.size })))
-  } catch {
-    precheckError.value = true
+  } catch (error) {
+    precheck.value = { files, setId, cause: causeOf(error) }
     return
   }
 
@@ -351,8 +359,7 @@ async function work() {
       if (signal.aborted) continue
 
       current.status = 'error'
-      if (error instanceof UploadError || error instanceof StorageUnavailableError) current.error = error.message
-      else current.error = error instanceof TypeError ? t('media.connectionLost') : undefined
+      current.error = causeOf(error)
     }
   }
 
@@ -362,6 +369,19 @@ async function work() {
 function cancelUploads() {
   controller?.abort()
   tray.value = tray.value.filter((row) => row.status === 'done' || row.status === 'error')
+}
+
+function recheck() {
+  if (precheck.value === null) return
+
+  const { files, setId } = precheck.value
+  pane.value?.focus({ preventScroll: true })
+  void start(files, setId)
+}
+
+function closeTray() {
+  tray.value = []
+  precheck.value = null
 }
 
 function retryUploads() {
@@ -601,8 +621,6 @@ onUnmounted(() => {
       </Button>
     </template>
 
-    <p v-if="precheckError" class="mt-2 text-small text-destructive">{{ $t('media.precheckFailed') }}</p>
-
     <div v-if="failedAssets.length > 0" class="mt-6">
       <div class="mb-2 text-small  font-semibold text-faint">
         {{ $t('media.needsAttention') }} · {{ $t('media.needsAttentionCount', failedAssets.length) }}
@@ -618,7 +636,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <UploadTray :rows="tray" @cancel="cancelUploads" @retry="retryUploads" @close="tray = []" />
+    <UploadTray :rows="tray" :precheck="precheck" @cancel="cancelUploads" @retry="retryUploads" @recheck="recheck" @close="closeTray" />
     <SetPickerDialog :open="awaitingSet.length > 0" :sets="sets" @choose="chooseSet" @cancel="awaitingSet = []" />
     <DuplicateDialog :open="review !== null" :duplicates="review?.duplicates ?? []" @skip="skipDuplicates" @replace="replaceDuplicates" />
 
