@@ -7,6 +7,7 @@ use App\Crm\Actions\NotifyStudio;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Models\Contact;
 use App\Enums\WorkflowEventType;
+use App\Models\User;
 use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
 use App\Quotes\Enums\QuoteStatus;
@@ -60,6 +61,7 @@ class AcceptQuote
      * @param  ?CarbonInterface  $at  when the yes was given, for one entered after the fact
      * @param  ?string  $signature  the name the client typed; null for a yes recorded by staff or the API
      * @param  string  $via  deep_link | sign_in | share_link | staff | api
+     * @param  ?User  $actor  the staff user who recorded the yes; null for the client's own
      */
     public function __invoke(
         Quote $quote,
@@ -71,6 +73,7 @@ class AcceptQuote
         ?string $signature = null,
         ?string $userAgent = null,
         string $via = 'staff',
+        ?User $actor = null,
     ): Quote {
         abort_if($quote->isImported(), 404);
 
@@ -98,7 +101,7 @@ class AcceptQuote
             ? $this->configuration($quote, $hours, $selectedItemIds)
             : [];
 
-        DB::transaction(function () use ($quote, $contact, $ip, $configuration, $at, $signature, $userAgent, $via, $before) {
+        DB::transaction(function () use ($quote, $contact, $ip, $configuration, $at, $signature, $userAgent, $via, $before, $actor) {
             $acceptedAt = $at ?? now();
 
             $quote->update([
@@ -128,10 +131,11 @@ class AcceptQuote
                 QuoteItem::query()->whereKey($itemId)->update(['selected' => $selected]);
             }
 
-            // actor is null, not $contact — AuditLog::actor_id is a foreign
-            // key to staff users, and a Contact is never one.
+            // actor is the studio's person or null, never $contact — AuditLog::actor_id
+            // is a foreign key to staff users, and a Contact is never one.
             AuditLogger::record(
                 event: 'quote.accepted',
+                actor: $actor,
                 context: ['project' => $quote->case->public_id, 'contact' => $contact->public_id, 'number' => $quote->number, 'via' => $via, ...$before],
                 subject: $quote->public_id,
                 projectId: $quote->case_id,

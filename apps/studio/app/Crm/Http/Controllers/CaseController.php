@@ -548,7 +548,7 @@ class CaseController extends Controller
         // race, and the second press should leave the screen consistent.
         $validated = $request->validate(['quote' => ['nullable', 'string']]);
 
-        $acceptAndBook($case, $validated['quote'] ?? null, fn () => $book($case, auth('staff')->user()));
+        $acceptAndBook($case, $validated['quote'] ?? null, fn () => $book($case, auth('staff')->user()), auth('staff')->user());
 
         return back();
     }

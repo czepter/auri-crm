@@ -39,8 +39,9 @@ class ReadCaseHistory
             $hasTime = $occurred === null || ! str_contains($occurred, 'T00:00:00');
             $at = $occurred === null ? $log->created_at : CarbonImmutable::parse($occurred);
             $day = $hasTime ? $at->setTimezone($zone)->format('Y-m-d') : substr($occurred, 0, 10);
+            $byContact = isset($log->context['contact']) && ! in_array($log->context['via'] ?? null, ['staff', 'api'], true);
             $actor = $log->actor?->name ?? match (true) {
-                isset($log->context['contact']) => $contacts[$log->context['contact']] ?? null,
+                $byContact => $contacts[$log->context['contact']] ?? null,
                 $log->event === 'lead.captured' && in_array($log->context['via'] ?? null, ['web_form', 'portal'], true) => $client,
                 default => null,
             };
@@ -51,7 +52,7 @@ class ReadCaseHistory
                 'at' => $at,
                 'hasTime' => $hasTime,
                 'actor' => $actor,
-                'group' => implode('|', [$day, $log->event, $log->actor_id ?? $actor]),
+                'group' => implode('|', [$day, $log->event, $log->actor_id ?? ($byContact ? 'contact:'.$log->context['contact'] : $actor)]),
                 'sort' => [$day, $at->getTimestamp(), $log->id],
             ];
         })->sort(fn (array $a, array $b) => $b['sort'] <=> $a['sort']);

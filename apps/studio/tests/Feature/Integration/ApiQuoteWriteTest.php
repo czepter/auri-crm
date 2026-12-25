@@ -1,10 +1,12 @@
 <?php
 
 use App\Catalog\Models\Package;
+use App\Crm\Actions\ReadCaseHistory;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Enums\Capability;
+use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -174,6 +176,20 @@ it('records a past quote as sent and accepted, silently', function () {
         // MarkQuoteSent's own value, not SendQuote's 'mail'.
         ->and($quote->fresh()->sent_channel)->toBe('self');
     Notification::assertNothingSent();
+});
+
+it('names nobody for a yes recorded through a token without a person', function () {
+    $project = ClientCase::factory()->create();
+    $project->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent]);
+
+    $this->withHeader('Idempotency-Key', 'accept-nobody')
+        ->postJson("/api/quotes/{$quote->public_id}/accept")
+        ->assertOk();
+
+    $row = collect(app(ReadCaseHistory::class)($project, staffMember(StaffRole::Admin))->rows)->sole();
+
+    expect($row->label)->toContain('angenommen')->and($row->actor)->toBeNull();
 });
 
 // #396: AcceptQuote::configuration() deselects every switchable line the

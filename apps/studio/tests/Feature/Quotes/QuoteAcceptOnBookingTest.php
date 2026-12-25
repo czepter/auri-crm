@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Actions\ReadCaseHistory;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadStage;
 use App\Crm\Models\ClientCase;
@@ -119,6 +120,31 @@ it('accepts as the studio, then books', function (string $route, int $stages) {
     Notification::assertSentTo($this->admin, QuoteAccepted::class);
     Notification::assertNotSentTo($this->contact, QuoteAcceptanceConfirmation::class);
 })->with(['project', 'lead'])->with([0, 2]);
+
+function historyActor(string $label): ?string
+{
+    return collect(app(ReadCaseHistory::class)(test()->case->fresh(), test()->admin)->rows)->firstWhere('label', $label)?->actor;
+}
+
+it('names the studio member who accepted on booking, never the client', function (string $route) {
+    $quote = openQuote($this->case);
+
+    bookFrom($route, ['quote' => $quote->public_id])->assertSessionHasNoErrors();
+
+    expect(historyActor('Angebot AN-1 vom Studio als angenommen markiert'))->toBe($this->admin->name);
+
+    revoke($quote)->assertSessionHasNoErrors();
+
+    expect(historyActor('Annahme von Angebot AN-1 zurückgenommen'))->toBe($this->admin->name);
+})->with(['project', 'lead']);
+
+it('names the studio member who marked the quote accepted', function () {
+    $quote = openQuote($this->case);
+
+    $this->actingAs($this->admin, 'staff')->post("/angebote/{$quote->public_id}/angenommen")->assertSessionHasNoErrors();
+
+    expect(historyActor('Angebot AN-1 vom Studio als angenommen markiert'))->toBe($this->admin->name);
+});
 
 it('names whose yes it was in the history', function (?string $via, string $label) {
     $log = new AuditLog(['event' => 'quote.accepted', 'context' => ['number' => 'AN-1', ...$via ? ['via' => $via] : []]]);

@@ -806,7 +806,8 @@
     "bookOnly": "Nur buchen",
     "bookAndAccept": "Auch als angenommen markieren",
     "stillOpen": "Projekt gebucht. Angebot {numbers} bleibt offen. | Projekt gebucht. Angebote {numbers} bleiben offen.",
-    "accepted": "Projekt gebucht. Angebot {number} als angenommen markiert."
+    "accepted": "Projekt gebucht. Angebot {number} als angenommen markiert.",
+    "revoked": "Annahme zurückgenommen. Angebot {number} ist wieder offen."
   },
   "documentState": {
     "quoteWaiting": "Wartet auf Annahme",
