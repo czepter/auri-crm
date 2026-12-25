@@ -10,7 +10,9 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
+use App\Crm\Models\ProjectType;
 use App\Crm\Models\Task;
+use App\Crm\Support\CrmVocabulary;
 use App\Enums\StaffRole;
 use App\Gallery\Actions\CreateGallery;
 use App\Gallery\Actions\DeleteGallery;
@@ -137,6 +139,31 @@ it('rebuilds an exact match from before the origin was stored and keeps a near m
 
 it('keeps an old title once the contact was renamed after it was built', function () {
     $project = coupleProject('TEST Paar Anna — Hochzeit');
+    $this->anna->update(['name' => 'TEST Anna Berg']);
+
+    eraseAnna();
+
+    expect($project->fresh()->name)->toBe('TEST Paar Anna — Hochzeit');
+});
+
+it('keeps an automatic title once its project type was renamed or changed after it was built', function () {
+    $stored = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $legacy = coupleProject('TEST Paar Anna — Hochzeit');
+    $changed = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    ProjectType::query()->where('key', 'wedding')->sole()->update(['name' => 'Trauung']);
+    app(CrmVocabulary::class)->forget();
+    $changed->update(['type' => ProjectType::query()->where('key', '!=', 'wedding')->orderBy('id')->firstOrFail()->key]);
+
+    expect(collect(props("/kontakte/{$this->anna->public_id}")['keptTitles'])->pluck('id')->all())
+        ->toEqualCanonicalizing([$stored->public_id, $legacy->public_id, $changed->public_id]);
+
+    eraseAnna();
+
+    expect([$stored->fresh()->name, $legacy->fresh()->name, $changed->fresh()->name])->each->toBe('TEST Paar Anna — Hochzeit');
+});
+
+it('keeps a title with a stored origin once the contact was renamed after it was built', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
     $this->anna->update(['name' => 'TEST Anna Berg']);
 
     eraseAnna();
