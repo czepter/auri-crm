@@ -45,8 +45,7 @@ class ReadPaymentColumn
         ));
 
         $uninvoiced = PaymentInstallment::query()
-            ->lacksInvoice()
-            ->onLivePlan()
+            ->missingInvoice()
             ->tap($mine)
             ->with('plan.case')
             ->orderBy('due_on')

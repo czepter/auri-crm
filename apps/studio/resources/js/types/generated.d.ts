@@ -472,7 +472,8 @@ date: string,
 overdue: boolean,
 days: number,
 amount: number | null,
-href: string,
+href: string | null,
+installment: string | null,
 };
 }
 namespace Enums {

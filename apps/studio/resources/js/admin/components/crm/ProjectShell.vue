@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUpdate, onMounted, ref, useSlots, useTemplateRef } from 'vue'
+import { computed, onBeforeUpdate, onMounted, ref, useSlots, useTemplateRef, watch } from 'vue'
 import { useResizeObserver, useScroll } from '@vueuse/core'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import Page from '@/ui/page/Page.vue'
@@ -9,6 +9,7 @@ import { usePageCommands } from '@/admin/lib/paletteCommands'
 import { useI18n } from 'vue-i18n'
 import StageTrack from '@/admin/components/crm/StageTrack.vue'
 import SettlePlanDialog from '@/admin/components/payments/SettlePlanDialog.vue'
+import InstallmentInvoiceDialog from '@/admin/components/payments/InstallmentInvoiceDialog.vue'
 import { Ellipsis } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
 import { Field } from '@/ui/field'
@@ -105,7 +106,12 @@ const slots = useSlots()
 const staged = ref(!!slots.stage)
 onBeforeUpdate(() => (staged.value = !!slots.stage))
 
-// Issuing a rate from here skips its dialog, so a refusal (AURIC-357) needs a voice of its own.
+// The rate the next step would bill; its number is final, so the dialog asks first (AURIC-88).
+const nextRate = computed(() => props.header.paymentPlan?.installments.find((row) => props.header.nextAction?.post === `/raten/${row.id}/rechnung`))
+const issuingNext = ref(false)
+// A dialog unmounted while open must not reappear for the next rate.
+watch(() => nextRate.value?.id, () => (issuingNext.value = false))
+
 function postNextAction() {
   router.post(props.header.nextAction!.post!, {}, { preserveScroll: true, onError: (errors) => toast.error(Object.values(errors)[0]) })
 }
@@ -115,7 +121,7 @@ usePageCommands(() => {
 
   return [
     ...(!staged.value && nextAction
-      ? [{ id: 'next', title: t(nextAction.label), ...(nextAction.href ? { href: nextAction.href } : { run: postNextAction }) }]
+      ? [{ id: 'next', title: t(nextAction.label), ...(nextAction.href ? { href: nextAction.href } : { run: nextRate.value ? () => (issuingNext.value = true) : postNextAction }) }]
       : []),
     ...(!staged.value && !isBooked && canBook ? [{ id: 'book', title: t('project.book'), run: () => (booking.value = true) }] : []),
     ...(canComplete && !isCompleted ? [{ id: 'complete', title: t('project.completeMenu'), run: complete }] : []),
@@ -152,6 +158,11 @@ usePageCommands(() => {
               <Button v-if="header.nextAction.href" variant="default" as-child class="max-[640px]:min-h-11">
                 <Link :href="header.nextAction.href">{{ $t(header.nextAction.label) }}</Link>
               </Button>
+              <InstallmentInvoiceDialog v-else-if="nextRate" v-model:open="issuingNext" :installment="nextRate" :project-id="header.id" :people="header.people">
+                <Button variant="default" type="button" class="max-[640px]:min-h-11">
+                  {{ $t(header.nextAction.label) }}
+                </Button>
+              </InstallmentInvoiceDialog>
               <Button v-else variant="default" type="button" class="max-[640px]:min-h-11" @click="postNextAction">
                 {{ $t(header.nextAction.label) }}
               </Button>

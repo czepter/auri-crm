@@ -383,7 +383,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 <ProjectStep v-else :header="header" :shoots="shoots" />
             </template>
 
-                    <ProjectUpcoming class="mt-4" :items="upcoming" />
+                    <ProjectUpcoming class="mt-4" :items="upcoming" :header="header" />
 
                     <Alert
                         v-if="stalled"

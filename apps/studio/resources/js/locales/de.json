@@ -515,6 +515,7 @@
       "invoice": "Rechnung",
       "invoiceOverdue": "{title} ist seit {count} Tag überfällig · {amount} | {title} ist seit {count} Tagen überfällig · {amount}",
       "invoiceUnsent": "{title} ist noch nicht gesendet",
+      "invoiceMissing": "Rechnung fehlt · fällig am {date} · {amount}",
       "quoteExpiring": "{title} läuft am {date} ab",
       "taskToday": "{title} · fällig heute",
       "taskOverdue": "{title} · seit {count} Tag überfällig | {title} · seit {count} Tagen überfällig",
