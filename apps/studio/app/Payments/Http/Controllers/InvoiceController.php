@@ -471,7 +471,7 @@ class InvoiceController extends Controller
         return collect($validated['items'] ?? [])
             ->reject(fn (array $item) => isset($item['installment_id']) && ! $rows->has($item['installment_id']))
             ->map(fn (array $item) => [
-                'title' => $item['title'] ?? '',
+                'title' => isset($item['installment_id']) ? PaymentPlanData::invoiceLineFor($rows[$item['installment_id']]) : ($item['title'] ?? ''),
                 'description' => $item['description'] ?? null,
                 'quantity' => $item['quantity'] ?? 1,
                 'unit_price' => $item['unit_price'] ?? 0,
