@@ -30,6 +30,7 @@ import ProjectFields from "@/admin/components/crm/ProjectFields.vue";
 import type { ProjectFieldValues } from "@/admin/components/crm/ProjectFields.vue";
 import ProjectShell from "@/admin/components/crm/ProjectShell.vue";
 import TaskCreateDialog from "@/admin/components/crm/TaskCreateDialog.vue";
+import InstallmentInvoiceDialog from "@/admin/components/payments/InstallmentInvoiceDialog.vue";
 import Card from "@/ui/page/Card.vue";
 import { ROLE_SUGGESTIONS, roleLabel } from "@/admin/lib/roles";
 import Section from "@/ui/page/Section.vue";
@@ -139,7 +140,7 @@ function createGallery() {
 usePageCommands(() => [
     ...(createQuote.value ? [{ id: "quote", title: t("quotes.create"), href: `/angebote/neu?projekt=${props.header.id}` }] : []),
     ...(sendHref.value ? [{ id: "send-quote", title: t("lead.sendQuote"), href: sendHref.value }] : []),
-    ...(dueRate.value ? [{ id: "rate", title: t("payments.issueInvoice"), run: () => issueRate(dueRate.value!.id) }] : []),
+    ...(dueRate.value ? [{ id: "rate", title: t("payments.issueInvoice"), run: () => (issuingDue.value = true) }] : []),
     ...(addGallery.value ? [{ id: "gallery", title: t("galleries.create"), run: createGallery }] : []),
 ]);
 
@@ -159,9 +160,7 @@ function createPlan() {
     planFromQuote.post(`${base.value}/zahlungsplan/aus-angebot`, { preserveScroll: true });
 }
 
-function issueRate(id: string) {
-    router.post(`/raten/${id}/rechnung`, {}, { preserveScroll: true });
-}
+const issuingDue = ref(false);
 
 function movePhase(stage: string) {
     router.post(`${base.value}/stufe`, { stage }, { preserveScroll: true });
@@ -370,9 +369,11 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 <Button v-else-if="createQuote" variant="default" as-child class="max-[640px]:min-h-11">
                     <Link :href="`/angebote/neu?projekt=${header.id}`">{{ $t("quotes.create") }}</Link>
                 </Button>
-                <Button v-else-if="dueRate" variant="default" type="button" class="max-[640px]:min-h-11" @click="issueRate(dueRate.id)">
-                    {{ $t("payments.issueInvoice") }}
-                </Button>
+                <InstallmentInvoiceDialog v-else-if="dueRate" :installment="dueRate" :people="header.people">
+                    <Button variant="default" type="button" class="max-[640px]:min-h-11">
+                        {{ $t("payments.issueInvoice") }}
+                    </Button>
+                </InstallmentInvoiceDialog>
                 <Button v-else-if="addGallery" variant="default" type="button" class="max-[640px]:min-h-11" @click="createGallery">
                     {{ $t("galleries.create") }}
                 </Button>
@@ -530,9 +531,11 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             <Button v-if="row.invoiceId" variant="secondary" as-child>
                                 <Link :href="`/rechnungen/${row.invoiceId}`">{{ $t("project.toInvoice") }}</Link>
                             </Button>
-                            <Button v-else-if="canIssue" variant="secondary" type="button" @click="issueRate(row.id)">
-                                {{ $t("payments.issueInvoice") }}
-                            </Button>
+                            <InstallmentInvoiceDialog v-else-if="canIssue" :installment="row" :people="header.people">
+                                <Button variant="secondary" type="button">
+                                    {{ $t("payments.issueInvoice") }}
+                                </Button>
+                            </InstallmentInvoiceDialog>
                             <span v-else />
                         </div>
                     </Panel>
@@ -759,5 +762,6 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         />
                     </Panel>
         </ProjectShell>
+        <InstallmentInvoiceDialog v-if="dueRate" bare v-model:open="issuingDue" :installment="dueRate" :people="header.people" />
     </AdminLayout>
 </template>

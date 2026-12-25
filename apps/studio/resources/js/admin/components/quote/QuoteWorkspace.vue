@@ -358,12 +358,6 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       <Chip v-if="installment.invoiceId && installment.status !== 'cancelled'" :tone="INVOICE_CHIP[installment.invoiceStatus!]">{{ installment.invoiceStatusLabel }}</Chip>
       <Chip v-else :tone="RATE_CHIP[installment.status] ?? 'neutral'">{{ installment.statusLabel }}</Chip>
       <span class="w-[110px] flex-none text-right font-semibold tabular-nums">{{ formatEuros(installment.amount) }}</span>
-      <Button
-        v-if="canManagePaymentPlan && !installment.invoiceId && installment.status !== 'cancelled'"
-        variant="outline"
-        type="button"
-        @click="router.post(`/raten/${installment.id}/rechnung`)"
-      >{{ $t('payments.issueInvoice') }}</Button>
       <InstallmentPaidDialog
         v-if="canManagePaymentPlan && !installment.invoiceId && installment.status !== 'cancelled' && installment.remaining > 0"
         :installment-id="installment.id"
