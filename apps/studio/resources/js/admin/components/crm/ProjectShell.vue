@@ -105,12 +105,17 @@ const slots = useSlots()
 const staged = ref(!!slots.stage)
 onBeforeUpdate(() => (staged.value = !!slots.stage))
 
+// Issuing a rate from here skips its dialog, so a refusal (AURIC-357) needs a voice of its own.
+function postNextAction() {
+  router.post(props.header.nextAction!.post!, {}, { preserveScroll: true, onError: (errors) => toast.error(Object.values(errors)[0]) })
+}
+
 usePageCommands(() => {
   const { nextAction, canBook, isBooked, canComplete, isCompleted } = props.header
 
   return [
     ...(!staged.value && nextAction
-      ? [{ id: 'next', title: t(nextAction.label), ...(nextAction.href ? { href: nextAction.href } : { run: () => router.post(nextAction.post!, {}, { preserveScroll: true }) }) }]
+      ? [{ id: 'next', title: t(nextAction.label), ...(nextAction.href ? { href: nextAction.href } : { run: postNextAction }) }]
       : []),
     ...(!staged.value && !isBooked && canBook ? [{ id: 'book', title: t('project.book'), run: () => (booking.value = true) }] : []),
     ...(canComplete && !isCompleted ? [{ id: 'complete', title: t('project.completeMenu'), run: complete }] : []),
@@ -147,7 +152,7 @@ usePageCommands(() => {
               <Button v-if="header.nextAction.href" variant="default" as-child class="max-[640px]:min-h-11">
                 <Link :href="header.nextAction.href">{{ $t(header.nextAction.label) }}</Link>
               </Button>
-              <Button v-else variant="default" type="button" class="max-[640px]:min-h-11" @click="router.post(header.nextAction.post!, {}, { preserveScroll: true })">
+              <Button v-else variant="default" type="button" class="max-[640px]:min-h-11" @click="postNextAction">
                 {{ $t(header.nextAction.label) }}
               </Button>
             </template>

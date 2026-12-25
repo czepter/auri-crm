@@ -44,7 +44,7 @@ async function open(people = [primary]) {
   const root = document.createElement('div')
   document.body.append(root)
   createApp({
-    render: () => h(InstallmentInvoiceDialog, { installment: { id: 'r-2', label: 'Anzahlung', amount: 29_500 }, people }, () => h('button', { type: 'button' }, 'Rechnung stellen')),
+    render: () => h(InstallmentInvoiceDialog, { installment: { id: 'r-2', label: 'Anzahlung', amount: 29_500 }, projectId: 'p-7', people }, () => h('button', { type: 'button' }, 'Rechnung stellen')),
   })
     .use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
     .mount(root)
@@ -121,4 +121,20 @@ it.each([
 
   expect(description()).toContain(text)
   expect(description()).not.toContain('Marie Fuhrmann')
+})
+
+it.each([
+  [[{ ...primary, name: '[gelöscht]', erased: true }]],
+  [[{ ...primary, role: 'partner' }]],
+  [[]],
+])('refuses to issue without a usable primary and links to where one is set', async (people) => {
+  await open(people)
+
+  button(de.payments.issueInvoice).click()
+  await settle()
+
+  expect(button(de.payments.issueInvoice).disabled).toBe(true)
+  expect(post).not.toHaveBeenCalled()
+  expect(dialog()!.querySelector('a')!.getAttribute('href')).toBe('/auftraege/p-7#kunde')
+  expect(description()).not.toContain(de.payments.issueConsequence)
 })

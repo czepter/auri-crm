@@ -213,6 +213,7 @@ export type CaseSuggestionData = {
 id: string,
 name: string,
 contactName: string | null,
+contactErased: boolean,
 isBooked: boolean,
 galleryDefaults: {
 downloads: boolean | null,

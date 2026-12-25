@@ -369,7 +369,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 <Button v-else-if="createQuote" variant="default" as-child class="max-[640px]:min-h-11">
                     <Link :href="`/angebote/neu?projekt=${header.id}`">{{ $t("quotes.create") }}</Link>
                 </Button>
-                <InstallmentInvoiceDialog v-else-if="dueRate" :installment="dueRate" :people="header.people">
+                <InstallmentInvoiceDialog v-else-if="dueRate" :installment="dueRate" :project-id="header.id" :people="header.people">
                     <Button variant="default" type="button" class="max-[640px]:min-h-11">
                         {{ $t("payments.issueInvoice") }}
                     </Button>
@@ -531,7 +531,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             <Button v-if="row.invoiceId" variant="secondary" as-child>
                                 <Link :href="`/rechnungen/${row.invoiceId}`">{{ $t("project.toInvoice") }}</Link>
                             </Button>
-                            <InstallmentInvoiceDialog v-else-if="canIssue" :installment="row" :people="header.people">
+                            <InstallmentInvoiceDialog v-else-if="canIssue" :installment="row" :project-id="header.id" :people="header.people">
                                 <Button variant="secondary" type="button">
                                     {{ $t("payments.issueInvoice") }}
                                 </Button>
@@ -550,7 +550,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 </div>
 
                 <div class="flex flex-col gap-4">
-                    <Panel :title="$t('project.client')">
+                    <Panel id="kunde" :title="$t('project.client')">
                         <template v-if="header.canManageShoots && !kontakteEditing" #action>
                             <Button class="ml-auto px-4" variant="ghost" type="button" @click="kontakteEditing = true">
                                 {{ $t("lead.edit") }}
@@ -762,6 +762,6 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         />
                     </Panel>
         </ProjectShell>
-        <InstallmentInvoiceDialog v-if="dueRate" bare v-model:open="issuingDue" :installment="dueRate" :people="header.people" />
+        <InstallmentInvoiceDialog v-if="dueRate" bare v-model:open="issuingDue" :installment="dueRate" :project-id="header.id" :people="header.people" />
     </AdminLayout>
 </template>

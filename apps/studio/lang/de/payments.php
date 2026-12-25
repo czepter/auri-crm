@@ -4,6 +4,10 @@ return [
     // Steht am Rechnungs-Button, weil das die einzige Stelle ist, an der die
     // Angabe fällig wird — gefragt wird sie beim Einrichten nicht.
     'taxIdentifierMissing' => 'Steuernummer oder USt-IdNr. fehlt',
+    'invoiceNoPrimaryContact' => 'Kein Hauptkontakt im Projekt',
+    'invoicePrimaryContactErased' => 'Hauptkontakt gelöscht (DSGVO)',
+    'invoiceNoRecipient' => 'Kein Empfänger',
+    'invoiceRecipientErased' => 'Empfänger gelöscht (DSGVO)',
 
     // #408: eine bezahlte Rate ist ein Fall für die Gutschrift, nicht für
     // den Storno — welcher von beiden, sagt der Vertrag.
@@ -19,7 +23,6 @@ return [
     'dueBeforeIssued' => 'Frühestens am Rechnungsdatum',
     'invoice' => 'Rechnung',
     'previewNumber' => 'Entwurf',
-    'previewRecipient' => 'Empfänger',
     'invoice' => 'Rechnung',
     'pdfUnavailable' => 'PDF-Anhang nicht verfügbar',
     'invoiceStatus' => [

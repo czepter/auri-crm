@@ -6,6 +6,7 @@ const fuhrmann: App.Crm.Data.CaseSuggestionData = {
   id: 'p-fuhrmann',
   name: 'Hochzeit Marie & Adrian',
   contactName: 'Marie Fuhrmann',
+  contactErased: false,
   isBooked: true,
   galleryDefaults: { downloads: null, lists: null, comments: null },
 }

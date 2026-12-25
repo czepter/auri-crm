@@ -1606,6 +1606,7 @@
     "issueConsequence": "Rechnungsnummer wird vergeben, danach nur Storno.",
     "issueNoRecipient": "Kein Hauptkontakt",
     "issueRecipientErased": "Hauptkontakt gelöscht (DSGVO)",
+    "issuePickPrimary": "Hauptkontakt festlegen",
     "invoiceRendering": "{number} — wird erstellt",
     "storno": "Storno",
     "stornoAction": "Rechnung stornieren",

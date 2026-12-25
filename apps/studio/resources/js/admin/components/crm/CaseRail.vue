@@ -92,7 +92,7 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
                 <span v-if="instalment.status === 'paid'">{{ instalment.statusLabel }}</span>
                 <span v-else-if="instalment.isLate" class="text-destructive">{{ $t('dashboard.overdue') }}</span>
                 <Link v-if="instalment.invoiceId" :href="`/rechnungen/${instalment.invoiceId}`" class="ml-auto text-ring no-underline hover:underline">{{ instalment.invoiceNumber }}</Link>
-                <InstallmentInvoiceDialog v-else-if="header.canManagePaymentPlan && instalment.status !== 'cancelled'" :installment="instalment" :people="header.people">
+                <InstallmentInvoiceDialog v-else-if="header.canManagePaymentPlan && instalment.status !== 'cancelled'" :installment="instalment" :project-id="header.id" :people="header.people">
                     <button
                         type="button"
                         class="ml-auto cursor-pointer border-0 bg-transparent p-0 text-small text-ring hover:underline"

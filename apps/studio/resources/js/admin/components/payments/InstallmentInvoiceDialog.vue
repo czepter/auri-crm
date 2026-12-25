@@ -2,10 +2,11 @@
 /*
  * AURIC-88. Die Rechnungsnummer ist vergeben, sobald der Server antwortet;
  * danach bleibt nur Storno. Der Empfänger ist der Hauptkontakt, denn den
- * schreibt IssueInvoice auf die Rechnung.
+ * schreibt IssueInvoice auf die Rechnung. Ohne ihn verweigert der Server
+ * das Ausstellen (AURIC-357).
  */
 import { computed, watch } from 'vue'
-import { useForm } from '@inertiajs/vue3'
+import { Link, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
 import { formatEuros } from '@/lib/money'
@@ -23,6 +24,7 @@ import {
 
 const props = defineProps<{
   installment: { id: string; label: string; amount: number | string }
+  projectId: string
   people: Pick<App.Crm.Data.CasePersonData, 'name' | 'role' | 'erased'>[]
   bare?: boolean
 }>()
@@ -31,10 +33,11 @@ const open = defineModel<boolean>('open', { default: false })
 const form = useForm({})
 const { t } = useI18n()
 
+const primary = computed(() => props.people.find((person) => person.role === 'primary'))
+const blocked = computed(() => !primary.value || primary.value.erased)
 const recipient = computed(() => {
-  const primary = props.people.find((person) => person.role === 'primary')
-  if (!primary) return t('payments.issueNoRecipient')
-  return primary.erased ? t('payments.issueRecipientErased') : primary.name
+  if (!primary.value) return t('payments.issueNoRecipient')
+  return primary.value.erased ? t('payments.issueRecipientErased') : primary.value.name
 })
 const error = computed(() => Object.values(form.errors)[0])
 
@@ -62,16 +65,20 @@ function submit() {
         <DialogTitle>{{ $t('payments.issueTitle', { label: installment.label }) }}</DialogTitle>
         <DialogDescription>
           <span class="block">{{ recipient }} · {{ formatEuros(Number(installment.amount)) }}</span>
-          <span class="mt-2 block">{{ $t('payments.issueConsequence') }}</span>
+          <span v-if="!blocked" class="mt-2 block">{{ $t('payments.issueConsequence') }}</span>
         </DialogDescription>
       </DialogHeader>
 
-      <DialogBody v-if="error">
+      <DialogBody v-if="blocked">
+        <Link class="text-ring underline" :href="`/auftraege/${projectId}#kunde`" @click="open = false">{{ $t('payments.issuePickPrimary') }}</Link>
+      </DialogBody>
+
+      <DialogBody v-else-if="error">
         <p role="alert" class="m-0 text-small text-destructive">{{ error }}</p>
       </DialogBody>
 
       <DialogFooter>
-        <Button class="ml-auto max-sm:h-11" type="button" :disabled="form.processing" @click="submit">
+        <Button class="ml-auto max-sm:h-11" type="button" :disabled="blocked || form.processing" @click="submit">
           {{ $t('payments.issueInvoice') }}
         </Button>
         <DialogClose as-child>
