@@ -3,15 +3,18 @@
 namespace App\Media\Support;
 
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
  * G-08: the widths and formats the gallery grid is allowed to ask for, plus
- * the GD resize/encode itself. GD ships with the `gd` extension this app
- * already requires (composer.json, CI) and covers AVIF/WebP encoding
- * natively as of PHP 8.1 — no Intervention Image, no second image library
- * for what one already-installed extension does.
+ * the resize/encode itself. libvips shrinks first, because GD holding a
+ * camera original does not fit the 128M limit.
+ * GD ships with the `gd` extension this app already requires (composer.json,
+ * CI) and covers AVIF/WebP encoding natively as of PHP 8.1 — no Intervention
+ * Image, no second image library for what one already-installed extension does.
  *
  * The encode happens once per width and format, keyed by the original's own
  * object key rather than by the GalleryVersion or Gallery asking for it: two
@@ -39,29 +42,41 @@ class ImageVariant
         return "image/{$format}";
     }
 
-    /** Resizes to $width (never upscaled) and encodes as $format. */
-    public static function resizeAndEncode(string $bytes, int $width, string $format, ?Watermark $watermark = null): string
+    /** The image at $path, resized to $width (never upscaled) and encoded as $format. */
+    public static function fromFile(string $path, int $width, string $format, ?Watermark $watermark = null): string
     {
-        $source = @imagecreatefromstring($bytes);
-        if ($source === false) {
+        $workDir = sys_get_temp_dir().'/variant-'.Str::random(12);
+        File::ensureDirectoryExists($workDir);
+
+        try {
+            $shrunk = "{$workDir}/shrunk.png";
+            app(LibvipsDerivativePipeline::class)->shrink($path, $shrunk, $width);
+
+            return self::encode($shrunk, $format, $watermark);
+        } finally {
+            File::deleteDirectory($workDir);
+        }
+    }
+
+    private static function encode(string $png, string $format, ?Watermark $watermark): string
+    {
+        $target = @imagecreatefrompng($png);
+        if ($target === false) {
             throw new RuntimeException('Not a decodable image.');
         }
 
-        $sourceWidth = imagesx($source);
-        $sourceHeight = imagesy($source);
-        $targetWidth = min($width, $sourceWidth);
-        $targetHeight = max(1, (int) round($sourceHeight * ($targetWidth / $sourceWidth)));
+        imagepalettetotruecolor($target);
 
-        $target = imagecreatetruecolor($targetWidth, $targetHeight);
-
-        // jpeg has no alpha channel — leaving these on would matte transparent
-        // pixels to black instead of the flattened background jpeg expects.
+        // jpeg has no alpha channel, so transparent pixels are matted to black.
+        // Only then a second canvas: two at 2400 × 3600 crowd the 128M limit.
+        // Byte 25 is the PNG colour type, bit 4 its alpha channel.
         if ($format !== 'jpeg') {
-            imagealphablending($target, false);
             imagesavealpha($target, true);
+        } elseif (ord(file_get_contents($png, offset: 25, length: 1)) & 4) {
+            $source = $target;
+            $target = imagecreatetruecolor(imagesx($source), imagesy($source));
+            imagecopy($target, $source, 0, 0, 0, 0, imagesx($source), imagesy($source));
         }
-
-        imagecopyresampled($target, $source, 0, 0, 0, 0, $targetWidth, $targetHeight, $sourceWidth, $sourceHeight);
 
         $watermark?->paint($target);
 
@@ -104,7 +119,16 @@ class ImageVariant
 
         abort_unless($disk->exists($key), 404);
 
-        $variant = self::resizeAndEncode($disk->get($key), $width, $format, $watermark);
+        $original = tempnam(sys_get_temp_dir(), 'original-');
+
+        try {
+            stream_copy_to_stream($disk->readStream($key), $local = fopen($original, 'wb'));
+            fclose($local);
+            $variant = self::fromFile($original, $width, $format, $watermark);
+        } finally {
+            unlink($original);
+        }
+
         $disk->put($cached, $variant);
 
         return $variant;

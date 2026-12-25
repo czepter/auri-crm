@@ -31,7 +31,7 @@ class StoreStudioLogo
             $path = $file->storeAs("branding/{$row->tenant_id}", 'logo.svg', 'documents');
         } else {
             $path = "branding/{$row->tenant_id}/logo.webp";
-            Storage::disk('documents')->put($path, ImageVariant::resizeAndEncode($file->get(), 800, 'webp'));
+            Storage::disk('documents')->put($path, ImageVariant::fromFile($file->getRealPath(), 800, 'webp'));
         }
 
         if ($old !== null && $old !== $path) {

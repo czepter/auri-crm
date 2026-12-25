@@ -134,6 +134,15 @@ class LibvipsDerivativePipeline
         $this->run(['vipsthumbnail', $path, '--size', (string) $size, '--vips-concurrency=1', '-o', "{$outPath}[strip]"]);
     }
 
+    /**
+     * $path at most $width wide as a PNG. `>` only ever shrinks; --no-rotate
+     * keeps the pixel orientation the asset's stored width and height describe.
+     */
+    public function shrink(string $path, string $outPath, int $width): void
+    {
+        $this->run(['vipsthumbnail', $path, '--size', "{$width}x>", '--no-rotate', '--vips-concurrency=1', '-o', "{$outPath}[compression=1,strip]"], self::PAGE_TIMEOUT);
+    }
+
     private function vipsthumbnail(string $source, int $width, string $output): void
     {
         $this->run(['vipsthumbnail', $source, '--size', (string) $width, '--vips-concurrency=1', '-o', $output]);
