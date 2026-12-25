@@ -79,7 +79,7 @@ it('hands the primary role to the one person left and mails them', function (Ret
     expect($case->fresh()->primaryContact()->id)->toBe($emil->id);
 
     $props = $this->actingAs($this->owner, 'staff')->get("/angebote/{$quote->public_id}/senden")->viewData('page')['props'];
-    expect($props['recipientName'])->toBe('Emil')->and($props['blocker'])->toBeNull()->and($props['address'])->toBe('du');
+    expect($props['recipientName'])->toBe('Emil')->and($props['blocker'])->toBeNull()->and($props['subject'])->toStartWith('Dein Angebot');
 
     $this->post("/angebote/{$quote->public_id}/versenden", ['message' => 'Hallo Emil,'])->assertSessionHasNoErrors();
 

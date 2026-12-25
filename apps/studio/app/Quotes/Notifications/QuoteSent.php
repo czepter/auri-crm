@@ -2,13 +2,16 @@
 
 namespace App\Quotes\Notifications;
 
+use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Support\CaseMergeData;
 use App\Crm\Support\MailRecipient;
 use App\Documents\Support\DocumentMergeData;
+use App\Documents\Support\MailDefaults;
 use App\Models\StudioSettings;
 use App\Portal\Support\LegalTexts;
+use App\Portal\Support\PortalSettings;
 use App\Quotes\Models\Quote;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -37,10 +40,11 @@ use Illuminate\Support\Number;
  */
 class QuoteSent extends Notification
 {
+    use AppliesStudioMailIdentity;
+
     /**
      * $customSubject and $customMessage: the compose screen's own fields —
-     * both null on every other caller (markSent's own direct send, the
-     * tests below), which keeps this exactly the mail it was before.
+     * defaults() stands in for whichever is missing.
      */
     public function __construct(
         private readonly Quote $quote,
@@ -66,6 +70,52 @@ class QuoteSent extends Notification
         ];
     }
 
+    /** @return array{subject: string, message: string} */
+    public static function defaults(Quote $quote): array
+    {
+        $case = $quote->case;
+        $studio = StudioSettings::current();
+        $address = $studio->clientAddress($case->addresseeCount());
+        $contact = MailRecipient::primaryOf($case, self::class)->contact;
+        $accept = self::acceptableOnline($quote, $contact);
+
+        $subject = ['sie' => 'Ihr', 'du' => 'Dein', 'ihr' => 'Euer'][$address]." Angebot {$quote->number}"
+            .(filled($studio->display_name) ? " von {$studio->display_name}" : '');
+
+        $body = [
+            'sie' => 'hier ist Ihr Angebot. Sie können es online ansehen'.($accept ? ' und annehmen.' : '.'),
+            'du' => 'hier ist dein Angebot. Du kannst es online ansehen'.($accept ? ' und annehmen.' : '.'),
+            'ihr' => 'hier ist euer Angebot. Ihr könnt es online ansehen'.($accept ? ' und annehmen.' : '.'),
+        ][$address];
+
+        $default = MailDefaults::resolve('quote_sent', self::mergeData($quote));
+
+        return [
+            'subject' => $default['subject'] ?? $subject,
+            'message' => $default['message'] ?? 'Hallo'.($contact?->name ? " {$contact->name}" : '').",\n\n{$body}",
+        ];
+    }
+
+    /** SendQuote always mails a deep link, and ClientDeepLink::isStillAddressed() refuses a revoked contact. */
+    public static function blocker(Quote $quote, Contact $contact): ?string
+    {
+        return $contact->portal_access_revoked_at !== null
+            ? __('quotes.noQuoteLink', ['name' => $contact->name])
+            : null;
+    }
+
+    private static function acceptableOnline(Quote $quote, ?Contact $contact): bool
+    {
+        if ($contact === null || $quote->valid_until?->copy()->endOfDay()->isPast()) {
+            return false;
+        }
+
+        // Same gates as the two accept screens: Portal QuoteController (canAccept) and QuoteShareController::acceptable().
+        $gate = $quote->case->portal_visible ? $contact : $quote->recipientContact;
+
+        return $gate !== null && app(PortalSettings::class)->acceptQuotesEnabled($gate);
+    }
+
     /** @return list<string> */
     public function via(object $notifiable): array
     {
@@ -74,23 +124,15 @@ class QuoteSent extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $possessive = [
-            'sie' => 'Ihr',
-            'du' => 'Dein',
-            'ihr' => 'Euer',
-        ][StudioSettings::current()->clientAddress($this->quote->case->addresseeCount())];
+        $custom = trim($this->customMessage ?? '');
+        $defaults = $this->customSubject && $custom !== '' ? null : self::defaults($this->quote);
 
-        $message = (new MailMessage)->subject($this->customSubject ?: "{$possessive} Angebot {$this->quote->number}");
+        $message = (new MailMessage)->subject($this->customSubject ?: $defaults['subject']);
 
-        if ($this->customMessage !== null && trim($this->customMessage) !== '') {
-            // The compose screen's paragraphs, blank-line separated —
-            // already the studio's own greeting, so MailMessage's own
-            // ->greeting() would double it.
-            foreach (preg_split('/\n{2,}/', trim($this->customMessage)) as $paragraph) {
-                $message->line($paragraph);
-            }
-        } else {
-            $message->greeting('Hallo,');
+        // Blank-line separated paragraphs that carry their own greeting, so
+        // MailMessage's ->greeting() would double it.
+        foreach (preg_split('/\n{2,}/', $custom !== '' ? $custom : trim($defaults['message'])) as $paragraph) {
+            $message->line($paragraph);
         }
 
         // The same figure QuoteWorkspace's own summaryRows shows: Rabatt only
@@ -150,6 +192,6 @@ class QuoteSent extends Notification
             );
         }
 
-        return $message;
+        return $this->appendStudioMailIdentity($message);
     }
 }

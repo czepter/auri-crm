@@ -2,6 +2,7 @@
 
 namespace App\Quotes\Notifications;
 
+use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Support\MailRecipient;
@@ -14,6 +15,8 @@ use Illuminate\Notifications\Notification;
 /** A nudge about a quote that went out and has had no answer. Not Transactional: the unsubscribe applies. */
 class QuoteFollowUp extends Notification
 {
+    use AppliesStudioMailIdentity;
+
     public function __construct(
         private readonly Quote $quote,
         private readonly string $customSubject,
@@ -73,6 +76,6 @@ class QuoteFollowUp extends Notification
             $message->line('[Benachrichtigungen abbestellen]('.config('portal.url')."/abmelden/{$notifiable->public_id}".')');
         }
 
-        return $message;
+        return $this->appendStudioMailIdentity($message);
     }
 }
