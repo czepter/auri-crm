@@ -2,6 +2,7 @@
 
 namespace App\Gallery\Http\Controllers;
 
+use App\Gallery\Actions\RecordGalleryView;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\AssetHide;
@@ -9,7 +10,6 @@ use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GallerySet;
 use App\Gallery\Models\GalleryVersion;
-use App\Gallery\Models\GalleryView;
 use App\Gallery\Models\PrivateAsset;
 use App\Gallery\Support\GalleryAccessSession;
 use App\Gallery\Support\GalleryDesign;
@@ -19,7 +19,6 @@ use App\Gallery\Support\GalleryVisitor;
 use App\Http\Controllers\Controller;
 use App\Media\Enums\ZipBuildSize;
 use App\Portal\Support\PortalSettings;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -52,7 +51,7 @@ class GalleryPasswordController extends Controller
 {
     public function __construct(private readonly GalleryVisitor $visitor) {}
 
-    public function show(Request $request, Gallery $gallery, GalleryAccessSession $claims): Response
+    public function show(Request $request, Gallery $gallery, GalleryAccessSession $claims, RecordGalleryView $recordView): Response
     {
         // G-14: withdrawn closes this entry point too — it is the one this
         // whole screen exists behind, so a link that still resolves the
@@ -63,7 +62,7 @@ class GalleryPasswordController extends Controller
         $version = $unlocked ? $gallery->currentVersion : null;
 
         if ($unlocked) {
-            $this->countView($request, $gallery);
+            $recordView($gallery, $this->visitor->guestId(), $this->visitor->client($gallery));
         }
 
         // "So sehen es Gäste": der Kunde sieht serverseitig, was ein Gast sieht.
@@ -300,44 +299,6 @@ class GalleryPasswordController extends Controller
             ->push($album)
             ->concat($lists)
             ->values();
-    }
-
-    /**
-     * C-21 (#256): "Aufgerufen", as a row rather than a counter.
-     *
-     * Once per visitor per day, which is the folding DownloadEvent already
-     * uses: a couple showing their parents the pictures on a laptop is one
-     * visit, not forty. The unique index enforces it, so two tabs opening at
-     * once cannot write two rows — the second collides and is swallowed here
-     * rather than becoming a 500 in front of a guest.
-     *
-     * galleries.view_count stays and keeps being incremented: it is what the
-     * couple's own screen shows, and it counts what happened before this
-     * table existed.
-     */
-    private function countView(Request $request, Gallery $gallery): void
-    {
-        $seen = "gallery_viewed.{$gallery->public_id}";
-
-        if (! $request->session()->has($seen)) {
-            $request->session()->put($seen, true);
-            $gallery->increment('view_count');
-        }
-
-        try {
-            GalleryView::query()->insertOrIgnore([
-                'tenant_id' => config('tenancy.tenant_id'),
-                'gallery_id' => $gallery->id,
-                'contact_id' => $this->visitor->client($gallery)?->id,
-                'visitor_identifier' => $this->visitor->guestId(),
-                'viewed_on' => now()->toDateString(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        } catch (UniqueConstraintViolationException) {
-            // Two tabs on the same second. The row exists, which is the whole
-            // point of the write.
-        }
     }
 
     /**

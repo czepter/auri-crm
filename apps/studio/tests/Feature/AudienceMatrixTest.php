@@ -128,6 +128,9 @@ const PUBLIC_ROUTES = [
         // GalleryGuestController.
         'api/galleries/{gallery}/guest',
         'api/galleries/{gallery}/guest/bestaetigung',
+        // AURIC-355: the guest viewer's view, behind the same view pass as the
+        // read route, rate limited per IP and gallery (GalleryViewController).
+        'api/galleries/{gallery}/aufruf',
         'api/galleries/{gallery}', 'api/gallery-address/{reference}', 'api/gallery-home', 'api/gallery-home/covers/{galleryVersion}', 'api/gallery-versions/{galleryVersion}/images/{key}',
         'api/gallery-versions/{galleryVersion}/favorites', 'api/gallery-versions/{galleryVersion}/favorites/{key}',
         'api/gallery-versions/{galleryVersion}/comments',
