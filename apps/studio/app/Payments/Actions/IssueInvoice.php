@@ -45,7 +45,9 @@ use Illuminate\Validation\ValidationException;
  *
  * What it does refuse is a studio with neither Steuernummer nor USt-IdNr.:
  * § 14 UStG requires one of them. Neither is asked for during first-run
- * setup — this is where they fall due.
+ * setup — this is where they fall due. Equally an invoice nobody can receive
+ * (AURIC-357): a project's goes to its primary contact, and an erased one
+ * would print "[gelöscht]" on a number that can then only be voided.
  */
 class IssueInvoice
 {
@@ -103,6 +105,8 @@ class IssueInvoice
      */
     public function positions(?Contact $contact, ?ClientCase $project, array $positions, ?string $dueOn, array $attributes = [], ?User $actor = null): Invoice
     {
+        self::ensureRecipient($contact, $project);
+
         $positions = collect($positions)->values();
         [$picked, $free] = $positions->partition(fn (array $position) => ($position['installment'] ?? null) !== null);
 
@@ -187,6 +191,23 @@ class IssueInvoice
             },
             $actor,
         );
+    }
+
+    private static function ensureRecipient(?Contact $contact, ?ClientCase $project): void
+    {
+        $primary = $project?->primaryContact();
+
+        $refusal = match (true) {
+            $project !== null && $primary === null => 'payments.invoiceNoPrimaryContact',
+            (bool) $primary?->isDsgvoErased() => 'payments.invoicePrimaryContactErased',
+            $contact === null => 'payments.invoiceNoRecipient',
+            $contact->isDsgvoErased() => 'payments.invoiceRecipientErased',
+            default => null,
+        };
+
+        if ($refusal !== null) {
+            throw ValidationException::withMessages(['invoice' => __($refusal)]);
+        }
     }
 
     public static function issuedAt(?string $issuedOn): CarbonImmutable

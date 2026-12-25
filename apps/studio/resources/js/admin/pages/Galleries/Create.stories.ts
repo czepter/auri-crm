@@ -5,6 +5,7 @@ const project: App.Crm.Data.CaseSuggestionData = {
   id: 'p-rahn',
   name: 'Hochzeit Rahn',
   contactName: 'Jana Rahn',
+  contactErased: false,
   isBooked: true,
   galleryDefaults: { downloads: true, lists: true, comments: null },
 }

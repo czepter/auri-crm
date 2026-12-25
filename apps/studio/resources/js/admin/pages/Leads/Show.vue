@@ -611,7 +611,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                     </div>
 
                     <div class="flex flex-col gap-4">
-                        <Panel :title="$t('contacts.title')">
+                        <Panel id="kunde" :title="$t('contacts.title')">
                             <template v-if="header.canManageShoots && !kontakteEditing" #action>
                                 <Button class="ml-auto px-4" variant="ghost" type="button" @click="kontakteEditing = true">
                                     {{ $t("lead.edit") }}

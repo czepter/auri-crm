@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { router, useForm } from '@inertiajs/vue3'
+import { Link, router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import InvoiceTargetTypeahead from '@/admin/components/payments/InvoiceTargetTypeahead.vue'
@@ -96,6 +96,13 @@ const draft = ref<QuoteDraft>({
   timeTitle: null,
   timeDescription: null,
   timeSortOrder: 0,
+})
+
+// IssueInvoice refuses a project without a usable primary contact (AURIC-357).
+const recipientBlock = computed(() => {
+  if (!project.value) return null
+  if (project.value.contactName === null) return 'payments.issueNoRecipient'
+  return project.value.contactErased ? 'payments.issueRecipientErased' : null
 })
 
 const projectRates = computed(() => (project.value ? props.rates[project.value.id] ?? [] : []))
@@ -198,7 +205,12 @@ function saveDraft() {
         <Button type="button" variant="outline" :disabled="form.processing" @click="saveDraft">
           {{ $t('invoicesCreate.saveDraft') }}
         </Button>
-        <Button type="submit" form="invoice" :disabled="!draft.rows.length || (!contact && !newContact && !project) || form.processing">
+        <Button
+          type="submit"
+          form="invoice"
+          :disabled="!draft.rows.length || (!contact && !newContact && !project) || !!recipientBlock || form.processing"
+          :aria-describedby="recipientBlock ? 'invoice-recipient-block' : undefined"
+        >
           {{ $t('invoicesCreate.submit') }}
         </Button>
       </template>
@@ -227,6 +239,10 @@ function saveDraft() {
                 :billable="billable"
                 @create-new="(term) => (newContact = { name: term, email: '', street: '', postcode: '', city: '' })"
               />
+              <p v-if="recipientBlock && project" id="invoice-recipient-block" role="alert" class="m-0 text-small text-destructive">
+                {{ $t(recipientBlock) }} ·
+                <Link class="text-ring underline" :href="`/auftraege/${project.id}#kunde`">{{ $t('payments.issuePickPrimary') }}</Link>
+              </p>
             </Field>
 
             <div class="grid gap-2">

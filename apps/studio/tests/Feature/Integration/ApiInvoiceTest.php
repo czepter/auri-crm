@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Enums\Capability;
@@ -53,6 +54,7 @@ it('issues an invoice from positions and lists and shows it', function () {
 it('links an invoice for the client only while its project shows in the portal', function () {
     $contact = Contact::factory()->create();
     $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $project->attachContact($contact, CaseContactRole::Primary);
 
     $id = $this->withHeader('Idempotency-Key', 'inv-link')
         ->postJson('/api/invoices', invoiceBody($contact, ['case_id' => $project->public_id]))
