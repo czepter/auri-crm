@@ -130,6 +130,19 @@ describe('uploadFile', () => {
     expect(error.message).toBe('Datei zu groß.')
   })
 
+  it('keeps a 500 out of UploadError, so its status line never reaches the screen', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: false, status: 500, statusText: 'Internal Server Error', json: async () => ({ message: 'Server Error' }) }),
+    )
+
+    const error = await uploadFile('/uploads', new File(['x'], 'a.jpg'), () => {}, 's1').catch((e) => e)
+
+    expect(error).not.toBeInstanceOf(UploadError)
+    expect(error).not.toBeInstanceOf(StorageUnavailableError)
+    expect(error.message).toBe('500 Internal Server Error Server Error')
+  })
+
   it('discards its own session and rejects when aborted', async () => {
     const controller = new AbortController()
     const fetchMock = vi.fn((url: string, init: RequestInit) => {

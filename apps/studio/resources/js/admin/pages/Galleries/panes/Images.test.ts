@@ -1,29 +1,43 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { router } from '@inertiajs/vue3'
 import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
 import Images from './Images.vue'
+import { StorageUnavailableError, UploadError } from '@/admin/lib/multipartUpload'
 
 const mocks = vi.hoisted(() => ({
-  tray: {} as { rows: { name: string; status: string; error?: string }[]; cancel: () => void; retry: () => void },
+  tray: {} as {
+    rows: { name: string; status: string; error?: string }[]
+    precheck: { cause?: string } | null
+    cancel: () => void
+    retry: () => void
+    recheck: () => void
+  },
   upload: vi.fn(),
+  check: vi.fn(),
 }))
 
 vi.mock('@/admin/lib/multipartUpload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/admin/lib/multipartUpload')>()),
-  checkDuplicates: () => Promise.resolve([]),
+  checkDuplicates: (...args: unknown[]) => mocks.check(...args),
   uploadFile: mocks.upload,
 }))
 vi.mock('@/admin/components/gallery/UploadTray.vue', () => ({
   default: {
-    props: ['rows'],
-    emits: ['cancel', 'retry', 'close'],
+    props: ['rows', 'precheck'],
+    emits: ['cancel', 'retry', 'recheck', 'close'],
     setup(props: any, { emit }: any) {
       return () => {
-        mocks.tray = { rows: props.rows, cancel: () => emit('cancel'), retry: () => emit('retry') }
+        mocks.tray = {
+          rows: props.rows,
+          precheck: props.precheck,
+          cancel: () => emit('cancel'),
+          retry: () => emit('retry'),
+          recheck: () => emit('recheck'),
+        }
         return h('span', props.rows.map((row: any) => row.status).join())
       }
     },
@@ -258,7 +272,10 @@ describe('Images in the browser', () => {
     document.body.innerHTML = ''
     vi.restoreAllMocks()
     mocks.upload.mockReset()
+    mocks.check.mockReset()
   })
+
+  beforeEach(() => mocks.check.mockResolvedValue([]))
 
   // 3:2 at 200px high is 300px wide: three to a 1000px row.
   const many = Array.from({ length: 12 }, (_, i) => photo(`p${i}`, 'a'))
@@ -411,5 +428,59 @@ describe('Images in the browser', () => {
     await settle()
 
     expect(mocks.tray.rows[0]).toMatchObject({ status: 'done' })
+  })
+
+  describe('upload failures', () => {
+    const choose = async (root: HTMLElement, names: string[]) => {
+      const input = root.querySelector<HTMLInputElement>('input[type="file"]')!
+      Object.defineProperty(input, 'files', { value: names.map((name) => new File(['x'], name)), configurable: true })
+      input.dispatchEvent(new Event('change'))
+      await settle()
+    }
+
+    it('retries a failed precheck with the same files and set, once per double click', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const root = await mount({ ...base, activeSetId: 'b' })
+      mocks.check.mockRejectedValueOnce(new Error('500 Internal Server Error'))
+      mocks.upload.mockResolvedValue({ gallerySetId: 'b' })
+
+      await choose(root, ['one.jpg', 'two.jpg'])
+
+      expect(mocks.tray.precheck).toEqual({ files: expect.any(Array), setId: 'b', cause: undefined })
+      expect(mocks.upload).not.toHaveBeenCalled()
+
+      mocks.tray.recheck()
+      mocks.tray.recheck()
+      await settle()
+
+      expect(mocks.check).toHaveBeenCalledTimes(2)
+      expect(mocks.check.mock.calls[1]).toEqual(mocks.check.mock.calls[0])
+      expect(mocks.tray.precheck).toBeNull()
+      expect(mocks.upload.mock.calls.map((call) => [(call[1] as File).name, call[3]])).toEqual([['one.jpg', 'b'], ['two.jpg', 'b']])
+    })
+
+    it('keeps the status line of a failed transfer off the row', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const root = await mount({ ...solo, activeSetId: 'a' })
+      mocks.upload.mockRejectedValue(new Error('500 Internal Server Error'))
+
+      await choose(root, ['one.jpg'])
+
+      expect(mocks.tray.rows[0]).toMatchObject({ status: 'error', error: undefined })
+      expect(console.error).toHaveBeenCalled()
+    })
+
+    it('keeps a cause the server named readable, on the row and on the precheck', async () => {
+      const root = await mount({ ...solo, activeSetId: 'a' })
+      const cause = 'Speicher nicht erreichbar. Später erneut versuchen.'
+      mocks.upload.mockRejectedValue(new StorageUnavailableError(cause))
+
+      await choose(root, ['one.jpg'])
+      expect(mocks.tray.rows[0]).toMatchObject({ status: 'error', error: cause })
+
+      mocks.check.mockRejectedValueOnce(new UploadError('Datei zu groß.'))
+      await choose(root, ['two.jpg'])
+      expect(mocks.tray.precheck?.cause).toBe('Datei zu groß.')
+    })
   })
 })

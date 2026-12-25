@@ -13,10 +13,10 @@ const row = (name: string, status: TrayRow['status'], extra: Partial<TrayRow> = 
   key: name, file: new File([], name), name, size: 100, loaded: 0, percent: 0, status, ...extra,
 })
 
-function mount(rows: TrayRow[]) {
-  const on = { onCancel: vi.fn(), onRetry: vi.fn(), onClose: vi.fn() }
+function mount(rows: TrayRow[], precheck: { cause?: string } | null = null) {
+  const on = { onCancel: vi.fn(), onRetry: vi.fn(), onRecheck: vi.fn(), onClose: vi.fn() }
   const root = document.body.appendChild(document.createElement('div'))
-  createApp({ render: () => h(UploadTray, { rows, ...on }) })
+  createApp({ render: () => h(UploadTray, { rows, precheck, ...on }) })
     .use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
     .mount(root)
 
@@ -51,7 +51,31 @@ describe('UploadTray', () => {
     const tray = mount([row('a.jpg', 'error'), row('b.jpg', 'error')])
 
     expect(tray.root.textContent).toContain('2 erneut hochladen')
-    expect(tray.root.textContent).toContain(de.media.failed)
+    expect(tray.root.textContent).toContain('Nicht hochgeladen')
+  })
+
+  it('alerts a failed precheck with the retry, saying nothing travelled', () => {
+    const tray = mount([], {})
+
+    expect(tray.root.querySelector('[role=alert]')?.textContent).toContain(
+      'Hochladen hat nicht geklappt. Es wurde kein Bild übertragen. Versuch es noch einmal.',
+    )
+    tray.press('Erneut versuchen')
+    expect(tray.onRecheck).toHaveBeenCalled()
+  })
+
+  it('leaves out that nothing travelled once a picture has', () => {
+    const tray = mount([row('a.jpg', 'done')], {})
+
+    expect(tray.root.querySelector('[role=alert]')?.textContent).toContain('Hochladen hat nicht geklappt. Versuch es noch einmal.')
+    expect(tray.root.textContent).not.toContain(de.media.nothingTransferred)
+  })
+
+  it('names a known precheck cause instead of the generic sentence', () => {
+    const tray = mount([], { cause: 'Speicher nicht erreichbar. Später erneut versuchen.' })
+
+    expect(tray.root.querySelector('[role=alert]')?.textContent).toContain('Speicher nicht erreichbar.')
+    expect(tray.root.textContent).not.toContain(de.media.precheckFailed)
   })
 
   it('says how many landed and where a resumed one went', () => {
