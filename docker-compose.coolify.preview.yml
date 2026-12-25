@@ -1,8 +1,11 @@
 # PR- und Branch-Previews auf Coolify, siehe docs/preview-deployments.md.
-# Abgeleitet von docker-compose.coolify.yml. Unterschiede: Images werden auf
-# dem Server gebaut statt aus GHCR gezogen, Mail geht an Mailpit, kein
-# IMAP-Abruf, Sentry-DSNs leer, Valkey statt Redis. Nur admin baut das Studio-Image; die anderen
-# Studio-Services nutzen dasselbe Tag und dürfen es nie pullen.
+# Abgeleitet von docker-compose.coolify.yml. Unterschiede: Images per Commit-SHA
+# statt per Version aus GHCR, Mail geht an Mailpit, kein IMAP-Abruf,
+# Sentry-DSNs leer, Valkey statt Redis.
+#
+# Kein build: und kein Dienst ohne Limits. Builds auf dem Server haben ihn
+# vermutlich überlastet; fehlt das Image in GHCR, scheitert der Deploy am Pull.
+# docker/app/check-coolify-compose.php --preview prüft beides.
 #
 # MAIL_URL steht fest auf smtp://mailpit:1025 und ist keine Coolify-Variable:
 # Ein Preview oder eine Demo enthält echte Kundenadressen, und kein Wert aus
@@ -16,6 +19,8 @@ services:
   rustfs:
     image: rustfs/rustfs:1.1.0
     restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.5"
     expose:
       - "9000"
     environment:
@@ -54,6 +59,8 @@ services:
   rustfs-documents:
     image: rustfs/rustfs:1.1.0
     restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.5"
     expose:
       - "9000"
     environment:
@@ -88,9 +95,11 @@ services:
         condition: service_healthy
 
   api:
-    image: auri-studio-preview:${SOURCE_COMMIT:-local}
-    pull_policy: never
+    image: ghcr.io/czepter/auri-crm/studio:sha-${SOURCE_COMMIT}
+    pull_policy: missing
     restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1"
     expose:
       - "8080"
     environment:
@@ -152,12 +161,11 @@ services:
         condition: service_completed_successfully
 
   gallery:
-    build:
-      context: .
-      dockerfile: docker/gallery/Dockerfile
-      target: gallery
-    image: auri-gallery-preview:${SOURCE_COMMIT:-local}
+    image: ghcr.io/czepter/auri-crm/gallery:sha-${SOURCE_COMMIT}
+    pull_policy: missing
     restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.5"
     expose:
       - "4321"
     environment:
@@ -182,9 +190,11 @@ services:
         condition: service_healthy
 
   portal:
-    image: auri-studio-preview:${SOURCE_COMMIT:-local}
-    pull_policy: never
+    image: ghcr.io/czepter/auri-crm/studio:sha-${SOURCE_COMMIT}
+    pull_policy: missing
     restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1"
     expose:
       - "8080"
     environment:
@@ -236,15 +246,11 @@ services:
         condition: service_completed_successfully
 
   admin:
-    build:
-      context: .
-      dockerfile: docker/app/Dockerfile
-      target: app
-      args:
-        APP_VERSION: preview-${SOURCE_COMMIT:-local}
-        SENTRY_RELEASE: ${SOURCE_COMMIT:-local}
-    image: auri-studio-preview:${SOURCE_COMMIT:-local}
+    image: ghcr.io/czepter/auri-crm/studio:sha-${SOURCE_COMMIT}
+    pull_policy: missing
     restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1"
     expose:
       - "8080"
     environment:
@@ -308,12 +314,13 @@ services:
         condition: service_completed_successfully
 
   horizon:
-    image: auri-studio-preview:${SOURCE_COMMIT:-local}
-    pull_policy: never
+    image: ghcr.io/czepter/auri-crm/studio:sha-${SOURCE_COMMIT}
+    pull_policy: missing
     restart: unless-stopped
     command: php artisan horizon
     stop_grace_period: 60s
     mem_limit: 1g
+    cpus: "1"
     environment:
       APP_SURFACE: admin
       APP_URL: ${SERVICE_FQDN_ADMIN}
@@ -368,9 +375,11 @@ services:
         condition: service_completed_successfully
 
   scheduler:
-    image: auri-studio-preview:${SOURCE_COMMIT:-local}
-    pull_policy: never
+    image: ghcr.io/czepter/auri-crm/studio:sha-${SOURCE_COMMIT}
+    pull_policy: missing
     restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.5"
     command: php artisan schedule:work
     healthcheck:
       disable: true
@@ -424,8 +433,8 @@ services:
         condition: service_completed_successfully
 
   migrate:
-    image: auri-studio-preview:${SOURCE_COMMIT:-local}
-    pull_policy: never
+    image: ghcr.io/czepter/auri-crm/studio:sha-${SOURCE_COMMIT}
+    pull_policy: missing
     restart: "no"
     command: php artisan migrate --force --isolated
     environment:
@@ -449,8 +458,8 @@ services:
         condition: service_completed_successfully
 
   demo-seed:
-    image: auri-studio-preview:${SOURCE_COMMIT:-local}
-    pull_policy: never
+    image: ghcr.io/czepter/auri-crm/studio:sha-${SOURCE_COMMIT}
+    pull_policy: missing
     restart: "no"
     command: php artisan db:seed --class=DemoContentSeeder --force
     environment:
@@ -490,6 +499,8 @@ services:
   postgres:
     image: postgres:19-alpine
     restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-studio}
       POSTGRES_USER: ${SERVICE_USER_POSTGRES}
@@ -505,6 +516,8 @@ services:
   redis:
     image: valkey/valkey:9-alpine
     restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.5"
     command: valkey-server --appendonly yes --requirepass ${SERVICE_PASSWORD_REDIS}
     environment:
       REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
@@ -530,6 +543,7 @@ services:
       LIBREOFFICE_DISABLE_ROUTES: "true"
       PDF_DISABLE_ROUTES: "true"
     mem_limit: 640m
+    cpus: "1"
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:3000/health"]
       interval: 10s
@@ -539,6 +553,8 @@ services:
   mailpit:
     image: axllent/mailpit
     restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.25"
     # MP_UI_AUTH braucht "user:passwort" in einem Wert, Coolify erzeugt
     # SERVICE_* aber nur als ganzen Wert; deshalb erst im Container verbunden.
     entrypoint:

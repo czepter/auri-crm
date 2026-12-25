@@ -1,18 +1,18 @@
 # Preview-Deployments
 
 `docker-compose.coolify.preview.yml` startet einen Branch oder Pull Request
-als eigenen Stack auf Coolify. Anders als `docker-compose.coolify.yml` baut
-die Datei beide Images auf dem Coolify-Server aus dem ausgecheckten Stand,
-statt einen Release-Tag aus GHCR zu ziehen. Damit läuft jeder Commit, ohne
-dass vorher ein Release oder ein `workflow_dispatch` nötig ist.
+als eigenen Stack auf Coolify. Der Server baut nichts: Beide Images kommen
+aus GHCR, gebaut von `.github/workflows/release-image.yml`, getaggt mit dem
+Commit, den Coolify deployt. Jeder dauerhaft laufende Service hat `mem_limit`
+und `cpus`, zusammen höchstens 5 GB RAM.
 
 Unterschiede zu Prod, sonst ist die Datei identisch:
 
 | | Prod | Preview |
 |---|---|---|
-| Studio-Image | `ghcr.io/.../studio:${VERSION}` | gebaut von `admin` (`docker/app/Dockerfile`, Stage `app`), Tag `auri-studio-preview:${SOURCE_COMMIT}` |
-| Übrige Studio-Services | dasselbe GHCR-Image | dasselbe lokale Tag, `pull_policy: never`, kein eigener Build |
-| Gallery | `ghcr.io/.../gallery:${VERSION}` | gebaut aus `docker/gallery/Dockerfile`, Stage `gallery` |
+| Studio-Image | `ghcr.io/.../studio:${VERSION}` | `ghcr.io/.../studio:sha-${SOURCE_COMMIT}` |
+| Gallery | `ghcr.io/.../gallery:${VERSION}` | `ghcr.io/.../gallery:sha-${SOURCE_COMMIT}` |
+| Limits | nur `horizon` und `gotenberg` | jeder dauerhaft laufende Service |
 | Mail | `MAIL_URL` | fest `smtp://mailpit:1025`, nicht überschreibbar; Mailpit als eigener Service mit Domain und Login |
 | IMAP-Abruf | `MAIL_INBOUND_IMAP_*` | entfernt; `mail:poll-inbound` meldet dann „nichts zu tun“ |
 | Sentry | `STUDIO_SENTRY_DSN`, `GALLERY_SENTRY_DSN` | Default leer, das SDK bleibt inaktiv |
@@ -20,6 +20,27 @@ Unterschiede zu Prod, sonst ist die Datei identisch:
 
 Ein Preview hat eigenes Postgres, Valkey, RustFS und Mailpit in eigenen Named
 Volumes. Es sieht keine Prod-Daten und verschickt keine echten Mails.
+
+## Deployen
+
+1. In GitHub unter Actions den Workflow „Release images“ mit „Run workflow“
+   auf dem Branch starten, den Coolify deployt (`dev`).
+2. Warten, bis der Lauf grün ist. Er pusht beide Images als
+   `sha-<voller Commit>` und `<branch>`; `latest` und Versions-Tags bleiben
+   unverändert.
+3. In Coolify deployen.
+
+Ist der Branch seit dem Lauf weitergewandert, gibt es für den neuen Commit
+kein Image. Der Deploy scheitert dann beim Pull, ohne auf einen Build
+auszuweichen. Workflow erneut starten, dann deployen. Ein Push auf `dev`
+löst über die Watch Paths weiterhin einen Deploy aus, der aus demselben
+Grund scheitert.
+
+Der Coolify-Server braucht Leserechte auf `ghcr.io/czepter/auri-crm/*`:
+ein `docker login ghcr.io` mit einem Token, das `read:packages` hat. Der
+Token steht nie im Repo. Ohne Login antwortet GHCR auf den Pull mit `denied`.
+
+`APP_VERSION` im Image ist der Branch (`dev`), `SENTRY_RELEASE` der Commit.
 
 ## Demo-Daten
 
@@ -87,8 +108,8 @@ verschickt nie an echte Adressen, auch nicht nach einer Änderung in Coolify.
 Steht `MAIL_URL` aus einer älteren Version noch in den Variablen der
 Resource, wirkt es nicht mehr und kann gelöscht werden.
 
-`SOURCE_COMMIT` liefert Coolify. Fehlt es, heißen die Images `...:local`
-und `APP_VERSION` ist `preview-local`.
+`SOURCE_COMMIT` liefert Coolify. Fehlt es, heißt der Tag `sha-` und der
+Pull scheitert.
 
 Die Magic Variables (`SERVICE_FQDN_*`, `SERVICE_URL_*`, `SERVICE_USER_*`,
 `SERVICE_PASSWORD_*`, `SERVICE_REALBASE64_*`) stehen genau wie in Prod und
@@ -97,8 +118,11 @@ Datei ändern; `docker/app/check-coolify-compose.php` prüft die Regeln dazu
 auch für diese Datei:
 
 ```sh
-php docker/app/check-coolify-compose.php docker-compose.coolify.preview.yml
+php docker/app/check-coolify-compose.php --preview docker-compose.coolify.preview.yml
 ```
+
+`--preview` lässt die Prüfung zusätzlich an jedem `build:` und an jedem
+dauerhaft laufenden Service ohne `mem_limit` oder `cpus` scheitern.
 
 ## Valkey statt Redis
 
@@ -127,23 +151,26 @@ nach `/data/appendonlydir`. Die App gegen Valkey ist ungeprüft.
 
 ## Aufräumen
 
-Ein geschlossener PR sollte sein Preview mitnehmen. Gebaute Images bleiben
+Ein geschlossener PR sollte sein Preview mitnehmen. Gezogene Images bleiben
 pro Commit-Tag auf dem Server liegen, bis Coolifys Docker Cleanup sie
-entfernt.
+entfernt. In GHCR bleiben die `sha-*`-Tags ebenfalls liegen.
 
 ## Ungeprüft
 
 - Ob Coolify bei einer Compose-Application je PR für alle sechs Services
   eigene Preview-Domains sauber vergibt und die `SERVICE_FQDN_*`-Werte
   entsprechend setzt.
-- Ob Coolify `SOURCE_COMMIT` bei Compose-Builds schon beim Interpolieren der
-  Datei setzt oder nur mit „Include Source Commit in Build“.
-- Ob Coolify vor `up` ein `docker compose pull` ausführt und dabei an den
-  lokalen Tags scheitert. Compose selbst baut vor dem Start und überspringt
-  `pull_policy: never`.
+- Ob Coolify `SOURCE_COMMIT` bei Compose-Deploys schon beim Interpolieren
+  der Datei als vollen Commit setzt oder nur mit „Include Source Commit in
+  Build“. Ohne den vollen Commit passt kein Tag.
+- Ob Coolify bei einem gescheiterten Pull die laufenden Container stehen
+  lässt.
 - Ob beim Schließen eines PRs auch die Volumes des Previews gelöscht werden.
-- Ein Build mit beiden Images auf dem Server ist nicht gemessen; RAM und
-  Dauer auf dem VPS sind offen.
+- Die Limits außer `horizon` (1 GB) und `gotenberg` (640 MB) sind geschätzt,
+  nicht gemessen. Ein Container über `mem_limit` wird vom Kernel beendet und
+  von `restart: unless-stopped` neu gestartet.
+- Previews für PRs aus Forks: der Workflow läuft nur im Repo, für ihren
+  Commit gibt es kein Image.
 - Valkey warnt beim Start, wenn `vm.overcommit_memory` auf dem Host nicht 1
   ist; Hintergrund-Saves können dann fehlschlagen. Stand auf dem
   Coolify-Server unbekannt, Redis in Prod betrifft es genauso.
