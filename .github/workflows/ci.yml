@@ -57,6 +57,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check the preview Compose file against Coolify's parser rules
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo php:8.5-cli php docker/app/check-coolify-compose.php docker-compose.coolify.preview.yml
+      - name: Check the production Compose file against Coolify's parser rules
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo php:8.5-cli php docker/app/check-coolify-compose.php docker-compose.coolify.yml
 
   changes:
     runs-on: ubuntu-latest

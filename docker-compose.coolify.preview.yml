@@ -118,6 +118,7 @@ services:
       ADMIN_URL: ${SERVICE_FQDN_ADMIN}
       # AURIC-130: der Anmelde-Link der Gast-Galerie zeigt aufs Portal.
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
+      GALLERY_URL: ${SERVICE_URL_GALLERY}
       MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
@@ -377,6 +378,7 @@ services:
       APP_SURFACE: admin
       APP_URL: ${SERVICE_FQDN_ADMIN}
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
+      GALLERY_URL: ${SERVICE_URL_GALLERY}
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
       SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}
       DB_DATABASE: ${POSTGRES_DB:-studio}
@@ -472,6 +474,7 @@ services:
       MAIL_URL: smtp://mailpit:1025
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
+      GALLERY_URL: ${SERVICE_URL_GALLERY}
     depends_on:
       postgres:
         condition: service_healthy

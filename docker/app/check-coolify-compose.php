@@ -2,11 +2,11 @@
 
 /**
  * Checks docker-compose.coolify.yml against the rules Coolify's compose parser
- * enforces but never reports (1-4), and the one this app enforces on itself
- * (5). Every one of them fails silently: the stack deploys, the containers
+ * enforces but never reports (1-4), and the ones this app enforces on itself
+ * (5-6). Every one of them fails silently: the stack deploys, the containers
  * start, and a variable is empty, a domain points at the wrong container, or a
- * mail carries the wrong host. Run by .github/workflows/release-image.yml
- * before the image is built.
+ * mail carries the wrong host. Run by .github/workflows/ci.yml on every pull
+ * request and by .github/workflows/release-image.yml before the image is built.
  *
  * Deliberately a text scan rather than a YAML parse: rule 3 is about the order
  * keys appear in, and every parser — including `docker compose config`, which
@@ -22,6 +22,8 @@ $declaredOwnFqdn = [];
 $referencedFqdn = [];
 $surface = [];
 $appUrl = [];
+$mailUrl = [];
+$galleryUrl = [];
 
 foreach ($lines as $i => $line) {
     $no = $i + 1;
@@ -69,6 +71,14 @@ foreach ($lines as $i => $line) {
         $appUrl[$service] = [$no, $value];
     }
 
+    if ($key === 'MAIL_URL') {
+        $mailUrl[$service] = $no;
+    }
+
+    if ($key === 'GALLERY_URL') {
+        $galleryUrl[$service] = $value;
+    }
+
     // Rule 2: a SERVICE_* variable is only generated when it is the whole value.
     // shared.php gates on `$value?->startsWith('$')`, so a prefix, a suffix or a
     // second reference in the same value leaves it ungenerated and empty.
@@ -106,6 +116,15 @@ foreach ($appUrl as $name => [$no, $value]) {
 
     if ($value !== $expected) {
         $errors[] = "$no: $name.APP_URL = $value but APP_SURFACE is {$surface[$name]} — expected $expected.";
+    }
+}
+
+// Rule 6: any studio container that sends mail can compose a gallery link
+// (Gallery::publicUrl()), and without GALLERY_URL config/services.php falls
+// back to http://localhost:4321 — the mail goes out with a dead link (AURIC-349).
+foreach ($mailUrl as $name => $no) {
+    if (isset($surface[$name]) && ($galleryUrl[$name] ?? null) !== '${SERVICE_URL_GALLERY}') {
+        $errors[] = "$no: $name sends mail but GALLERY_URL is not \${SERVICE_URL_GALLERY} — its gallery links would point at localhost.";
     }
 }
 
