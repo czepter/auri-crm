@@ -8,10 +8,12 @@ use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Http\Controllers\Controller;
+use App\Portal\Screens\ReadQuoteAcceptance;
 use App\Portal\Support\LegalTexts;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Data\QuoteData;
+use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,7 +33,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class QuoteShareController extends Controller
 {
-    public function show(Quote $quote, PortalSettings $settings): Response
+    public function show(Quote $quote, PortalSettings $settings, ReadQuoteAcceptance $acceptance): Response
     {
         $quote->loadMissing(['items', 'predecessor', 'paymentStages', 'case', 'recipientContact']);
 
@@ -52,7 +54,8 @@ class QuoteShareController extends Controller
                     escape: true,
                 ))->all(),
                 'expired' => $quote->valid_until !== null && $quote->valid_until->copy()->endOfDay()->isPast(),
-                'acceptedAt' => $quote->accepted_at?->format('Y-m-d'),
+                'acceptedAt' => $quote->acceptedOn(),
+                'acceptance' => $acceptance($quote, null),
             ],
         ]);
     }
@@ -86,6 +89,8 @@ class QuoteShareController extends Controller
     {
         abort_unless($this->acceptable($quote, $settings), 404);
 
+        $open = $quote->status !== QuoteStatus::Accepted;
+
         $validated = $request->validate([
             'hours' => ['nullable', 'integer', 'min:0'],
             'items' => ['array'],
@@ -110,7 +115,10 @@ class QuoteShareController extends Controller
 
         $book($quote->case);
 
-        return back();
+        return $open ? back()->with(ReadQuoteAcceptance::FLASH, [
+            'quote' => $quote->public_id,
+            'mailed' => filled($quote->recipientContact->email),
+        ]) : back();
     }
 
     private function acceptable(Quote $quote, PortalSettings $settings): bool

@@ -246,6 +246,12 @@ class Quote extends Model
         return $this->hasMany(QuoteAcceptance::class);
     }
 
+    /** The day of the acceptance on the studio's clock, as every portal screen prints it. */
+    public function acceptedOn(): ?string
+    {
+        return $this->accepted_at?->setTimezone(StudioSettings::current()->localTimezone())->toDateString();
+    }
+
     /** The portal contact who accepted this quote — App\Quotes\Actions\AcceptQuote's own write. Null until then. */
     public function acceptedBy(): BelongsTo
     {
