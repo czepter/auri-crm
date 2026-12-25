@@ -80,7 +80,7 @@ class QuoteController extends Controller
         ], null);
     }
 
-    /** Without $payer the page belongs to a mail link: no invoices and no share_token. */
+    /** Without $payer the page belongs to a mail link: no invoices. */
     private function page(Request $request, ClientCase $found, array $props, ?Contact $payer): Response
     {
         $contact = auth('portal')->user();
@@ -100,7 +100,6 @@ class QuoteController extends Controller
             'canAccept' => app(PortalSettings::class)->acceptQuotesEnabled($contact),
             'quote' => $quote === null ? null : [
                 ...QuoteData::forPortal($quote)->toArray(),
-                ...($payer === null ? ['portalUrl' => null] : []),
                 // #480: the letter as the client reads it — fields filled, escaped.
                 ...collect(['intro' => $quote->intro, 'outro' => $quote->outro])->map(fn (?string $html) => MergeFieldResolver::resolve(
                     InlineHtmlSanitizer::letter($html) ?? '',
