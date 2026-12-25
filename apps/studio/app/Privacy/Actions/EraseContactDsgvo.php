@@ -25,6 +25,7 @@ use App\Gallery\Jobs\ScrubGalleryExports;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryPrereleaseSignup;
 use App\Gallery\Models\GalleryView;
@@ -132,6 +133,8 @@ class EraseContactDsgvo
             // to no project of theirs at all.
             if ($contact->email !== null) {
                 GalleryPrereleaseSignup::where('email', GalleryPrereleaseSignup::normalizeEmail($contact->email))->delete();
+                // Cascades to the download links mailed to this address and the builds it waits on.
+                GalleryGuest::where('email', mb_strtolower(trim($contact->email)))->delete();
             }
             $contact->tokens()->delete();
             InAppNotification::where('notifiable_type', Contact::class)->where('notifiable_id', $contact->id)->delete();

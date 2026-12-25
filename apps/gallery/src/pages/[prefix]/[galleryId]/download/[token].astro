@@ -1,6 +1,6 @@
 ---
 import { galleryRef } from '../../../../lib/address'
-import { formatBytes, readDownloadLink } from '../../../../lib/download'
+import { formatBytes, formatValidUntil, readDownloadLink } from '../../../../lib/download'
 import { imageUrl, passGate, versionImageBase } from '../../../../lib/images'
 import { objectPosition } from '../../../../lib/design'
 import '../../../../styles/app.css'
@@ -16,8 +16,16 @@ if (page === null) {
   return new Response(null, { status: 404 })
 }
 
+if (page.state === 'expired') {
+  Astro.response.status = 410
+}
+
 const SIZE_LABEL = { original: 'Original', web: 'Web' } as const
 const cover = page.gallery.cover
+const live = page.state === 'expired' ? null : page
+const again = page.state === 'expired' ? page.again : undefined
+const ready = live?.state === 'ready' ? live : null
+const label = live === null ? '' : live.list ? `${live.list} · ${SIZE_LABEL[live.size]}` : SIZE_LABEL[live.size]
 ---
 
 <html lang="de">
@@ -39,23 +47,38 @@ const cover = page.gallery.cover
       )}
       <div class="lock">
         <h1 class="display">{page.gallery.title}</h1>
-        <p class="meta">{page.gallery.count} Bilder</p>
+        {live === null ? (
+          <>
+            <p class="meta">Link abgelaufen</p>
+            <div>
+              <a class="barbtn solid" href={again}>Bilder neu anfordern</a>
+            </div>
+          </>
+        ) : (
+          <>
+            <p class="meta">{live.gallery.count} Bilder · gültig bis {formatValidUntil(live.expiresAt)}</p>
 
-        <div>
-          <ul class="dl">
-            <li>
-              <span class="dl-name">{SIZE_LABEL[page.size]}</span>
-              <span class="dl-size">{formatBytes(page.bytes)}</span>
-              <span class="dl-parts">
-                {page.parts.map((part) => (
-                  <a class="barbtn solid" href={`${publicApi}${part.path}`}>
-                    {page.parts.length > 1 ? `Teil ${part.number}` : 'Herunterladen'}
-                  </a>
-                ))}
-              </span>
-            </li>
-          </ul>
-        </div>
+            {ready === null ? (
+              <p class="meta">{label} wird neu vorbereitet. Der Link kommt per Mail.</p>
+            ) : (
+              <div>
+                <ul class="dl">
+                  <li>
+                    <span class="dl-name">{label}</span>
+                    <span class="dl-size">{formatBytes(ready.bytes)}</span>
+                    <span class="dl-parts">
+                      {ready.parts.map((part) => (
+                        <a class="barbtn solid" href={`${publicApi}${part.path}`}>
+                          {ready.parts.length > 1 ? `Teil ${part.number}` : 'Herunterladen'}
+                        </a>
+                      ))}
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            )}
+          </>
+        )}
       </div>
     </section>
   </body>

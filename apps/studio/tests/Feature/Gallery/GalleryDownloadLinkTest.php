@@ -1,6 +1,5 @@
 <?php
 
-use App\Gallery\Actions\IssueGalleryDownloadLink;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryDownloadLink;
 use App\Support\Surface;
@@ -13,16 +12,24 @@ beforeEach(function () {
     $this->gallery = Gallery::factory()->create();
 });
 
-it('mints a link that redirects into the download screen', function () {
-    $url = app(IssueGalleryDownloadLink::class)($this->gallery);
+// Portal links minted before AURIC-348 carry no build; they keep leading into the download screen until they expire.
+function legacyPortalLink(Gallery $gallery): string
+{
+    GalleryDownloadLink::create([
+        'gallery_id' => $gallery->id,
+        'token_hash' => GalleryDownloadLink::hash('alt'),
+        'expires_at' => now()->addDays(GalleryDownloadLink::VALID_FOR_DAYS),
+    ]);
 
-    expect(GalleryDownloadLink::count())->toBe(1);
+    return "/galerien/{$gallery->public_id}/download/mail/alt";
+}
 
-    $this->get($url)->assertRedirect("/galerien/{$this->gallery->public_id}/download");
+it('redirects a link from an older mail into the download screen', function () {
+    $this->get(legacyPortalLink($this->gallery))->assertRedirect("/galerien/{$this->gallery->public_id}/download");
 });
 
 it('stops working once the token expires', function () {
-    $url = app(IssueGalleryDownloadLink::class)($this->gallery);
+    $url = legacyPortalLink($this->gallery);
 
     $this->travel(GalleryDownloadLink::VALID_FOR_DAYS + 1)->days();
 
@@ -30,10 +37,8 @@ it('stops working once the token expires', function () {
 });
 
 it('refuses a token minted for a different gallery', function () {
-    $url = app(IssueGalleryDownloadLink::class)($this->gallery);
+    legacyPortalLink($this->gallery);
     $other = Gallery::factory()->create();
 
-    $token = str($url)->afterLast('/')->toString();
-
-    $this->get("/galerien/{$other->public_id}/download/mail/{$token}")->assertNotFound();
+    $this->get("/galerien/{$other->public_id}/download/mail/alt")->assertNotFound();
 });

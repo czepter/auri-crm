@@ -12,11 +12,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * The "Herunterladen" mail's own link. Reusable until it expires, unlike
  * ClientAccess or EmailChange — a client returns to the same mail days
  * apart, not once. The archive it leads to is never deleted just because
- * this row goes stale; GalleryDownloadController::prepare() rebuilds one
- * that has, on request, from the download screen itself.
+ * this row goes stale; GalleryDownloadOfferController::show() rebuilds one
+ * that is no longer Ready when the link is opened.
  *
- * Ein Gast-Link trägt Bau und Gast: das Token allein öffnet dessen Teile auf
- * der Galerie-Adresse, ohne PIN und ohne Ansichtspasswort.
+ * Ein Link trägt Bau und Gast: das Token allein öffnet dessen Teile auf der
+ * Galerie-Adresse, ohne Anmeldung, PIN oder Ansichtspasswort.
  */
 class GalleryDownloadLink extends Model
 {
@@ -24,7 +24,7 @@ class GalleryDownloadLink extends Model
 
     public const VALID_FOR_DAYS = 7;
 
-    protected $fillable = ['gallery_id', 'zip_build_id', 'gallery_guest_id', 'token_hash', 'expires_at'];
+    protected $fillable = ['gallery_id', 'zip_build_id', 'gallery_guest_id', 'token_hash', 'expires_at', 'download_pin_version', 'view_password_version'];
 
     protected $hidden = ['token_hash'];
 
@@ -62,5 +62,23 @@ class GalleryDownloadLink extends Model
     public static function forToken(string $token): ?self
     {
         return static::query()->live()->where('token_hash', self::hash($token))->first();
+    }
+
+    /** Expired links included, so the page can say how to ask again. */
+    public static function anyForToken(string $token): ?self
+    {
+        return static::query()->where('token_hash', self::hash($token))->first();
+    }
+
+    public function isExpired(): bool
+    {
+        return ! $this->expires_at->isFuture();
+    }
+
+    /** A PIN or view password rotated after the mail closes the link, like it closes every session that cleared it. */
+    public function outlivedGates(Gallery $gallery): bool
+    {
+        return ($this->download_pin_version !== null && $this->download_pin_version !== $gallery->download_pin_version)
+            || ($this->view_password_version !== null && $this->view_password_version !== $gallery->view_password_version);
     }
 }

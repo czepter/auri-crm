@@ -2749,7 +2749,7 @@
     "preparing": "wird vorbereitet",
     "yourFiles": "Eure Dateien",
     "partOf": "Teil {at} von {of}",
-    "partsLive": "Die Dateien liegen 24 Stunden bereit. Danach hier neu vorbereiten.",
+    "partsLive": "Die Dateien liegen 7 Tage bereit. Danach hier neu vorbereiten.",
     "buildFailed": "Beim Vorbereiten ist etwas schiefgegangen. Bitte noch einmal versuchen."
   },
   "media": {

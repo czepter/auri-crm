@@ -32,10 +32,16 @@ describe('requestDownloadLink', () => {
 })
 
 describe('readDownloadLink', () => {
-  it('is null once the token is gone', async () => {
+  it('is null for an unknown token or a closed gallery', async () => {
     answer(404)
 
     expect(await readDownloadLink('https://api.example', 'abc', 'req-1', 't')).toBeNull()
+  })
+
+  it('reads an expired link, so the page can say how to ask again', async () => {
+    answer(410, { state: 'expired', again: 'https://galerie.example/a/b' })
+
+    expect(await readDownloadLink('https://api.example', 'abc', 'req-1', 't')).toMatchObject({ state: 'expired' })
   })
 })
 
