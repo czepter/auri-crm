@@ -52,6 +52,12 @@ class QuoteFollowUp extends Notification
         ];
     }
 
+    /** QuoteSent's rule: the follow-up carries the same deep link. Only the way out differs, there is nothing to mark as sent. */
+    public static function blocker(Quote $quote, Contact $contact): ?string
+    {
+        return QuoteSent::blocker($quote, $contact) === null ? null : __('quotes.noFollowUpLink', ['name' => $contact->name]);
+    }
+
     /** @return list<string> */
     public function via(object $notifiable): array
     {

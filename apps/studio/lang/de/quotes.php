@@ -22,6 +22,7 @@ return [
 
     'clientMailOff' => 'E-Mails an Kunden sind ausgeschaltet.',
     'noQuoteLink' => ':name hat keinen Portal-Zugang mehr. Angebot herunterladen, selbst schicken und als gesendet markieren.',
+    'noFollowUpLink' => ':name hat keinen Portal-Zugang mehr. Angebot herunterladen und selbst schicken.',
 
     // Hochgeladene Angebote.
     'importNumberExists' => 'Das Angebot :number gibt es schon.',
