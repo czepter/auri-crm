@@ -96,7 +96,7 @@ class QuoteSent extends Notification
         ];
     }
 
-    /** SendQuote always mails a deep link, and ClientDeepLink::isStillAddressed() refuses a revoked contact. */
+    /** SendQuote and FollowUpQuote always mail a deep link, and ClientDeepLink::isStillAddressed() refuses a revoked contact. */
     public static function blocker(Quote $quote, Contact $contact): ?string
     {
         return $contact->portal_access_revoked_at !== null

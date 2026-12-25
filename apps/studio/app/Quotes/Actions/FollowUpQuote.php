@@ -12,6 +12,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteFollowUp;
 use App\Support\AuditLogger;
 use DomainException;
+use Illuminate\Validation\ValidationException;
 
 class FollowUpQuote
 {
@@ -29,6 +30,10 @@ class FollowUpQuote
         }
 
         $contact = MailRecipient::primaryOf($quote->case, QuoteFollowUp::class)->orFail('quote');
+
+        if ($blocker = QuoteFollowUp::blocker($quote, $contact)) {
+            throw ValidationException::withMessages(['quote' => $blocker]);
+        }
 
         $link = ($this->issueLink)($contact, $quote->case, DeepLinkTarget::Quote);
 

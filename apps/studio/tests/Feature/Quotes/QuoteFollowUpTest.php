@@ -1,13 +1,16 @@
 <?php
 
 use App\Crm\Enums\CaseContactRole;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
+use App\Models\AuditLog;
 use App\Quotes\Actions\FollowUpQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteFollowUp;
+use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 
@@ -102,4 +105,65 @@ it('fasst ein versendetes Angebot im gebuchten Projekt nach', function () {
         ->assertRedirect();
 
     Notification::assertSentTo($contact, QuoteFollowUp::class);
+});
+
+it('fasst nicht nach, wenn der Portal-Zugang widerrufen ist, und wieder, sobald er frei ist', function () {
+    Notification::fake();
+
+    [$user, $project] = studioWithProject();
+    $contact = Contact::factory()->create(['name' => 'Lena', 'email' => 'kunde@example.test']);
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'sent_at' => now()->subDays(5)]);
+    $contact->revokePortalAccess();
+    $blocker = __('quotes.noFollowUpLink', ['name' => 'Lena']);
+    $this->actingAs($user, 'staff');
+
+    expect($this->get("/angebote/{$quote->public_id}/nachfassen")->viewData('page')['props']['blocker'])->toBe($blocker);
+
+    $this->post("/angebote/{$quote->public_id}/nachfassen", ['subject' => 'Ihr Angebot', 'message' => 'Hallo'])
+        ->assertSessionHasErrors(['quote' => $blocker]);
+
+    expect(AuditLog::where('event', 'quote.followed_up')->exists())->toBeFalse()
+        ->and(ClientDeepLink::query()->exists())->toBeFalse();
+    Notification::assertNothingSent();
+
+    $contact->forceFill(['portal_access_revoked_at' => null])->save();
+
+    expect($this->get("/angebote/{$quote->public_id}/nachfassen")->viewData('page')['props']['blocker'])->toBeNull();
+
+    $this->post("/angebote/{$quote->public_id}/nachfassen", ['subject' => 'Ihr Angebot', 'message' => 'Hallo'])
+        ->assertSessionHasNoErrors();
+
+    Notification::assertSentTo($contact, QuoteFollowUp::class);
+    expect(AuditLog::where('event', 'quote.followed_up')->count())->toBe(1);
+});
+
+it('fasst bei ausgeschaltetem Portal mit einem Link nach, der das Angebot öffnet', function () {
+    Notification::fake();
+
+    [$user, $project] = studioWithProject();
+    $project->update(['portal_visible' => false]);
+    $contact = Contact::factory()->create(['email' => 'kunde@example.test']);
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'sent_at' => now()->subDays(5)]);
+
+    $this->actingAs($user, 'staff');
+
+    expect($this->get("/angebote/{$quote->public_id}/nachfassen")->viewData('page')['props']['mailHtml'])->toContain(config('portal.url').'/link');
+
+    $this->post("/angebote/{$quote->public_id}/nachfassen", ['subject' => 'Ihr Angebot', 'message' => 'Hallo'])
+        ->assertSessionHasNoErrors();
+
+    $url = null;
+    Notification::assertSentTo($contact, function (QuoteFollowUp $mail) use ($contact, &$url) {
+        $url = $mail->toMail($contact)->actionUrl;
+
+        return true;
+    });
+
+    useSurface(Surface::PORTAL);
+
+    $this->withHeader('X-Inertia', 'true')->post('/link', ['token' => substr(strstr($url, '#'), 1)])
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', "/angebot/{$quote->fresh()->share_token}/teilen");
 });

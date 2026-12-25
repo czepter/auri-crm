@@ -197,17 +197,22 @@ class QuoteController extends Controller
         $quote->loadMissing(['items', 'case']);
         $recipient = MailRecipient::primaryOf($quote->case, QuoteFollowUp::class);
         $contact = $recipient->contact;
+        $blocker = $recipient->blocker ?? ($contact === null ? null : QuoteFollowUp::blocker($quote, $contact));
         $defaults = QuoteFollowUp::defaults($quote);
+        // Same stand-in as compose(): FollowUpQuote issues the real link.
+        $link = $blocker === null && $contact !== null
+            ? new IssuedDeepLink(rtrim(config('portal.url'), '/').'/link', ClientDeepLink::expiryFor(DeepLinkTarget::Quote, $quote->case))
+            : null;
 
         return Inertia::render('Quotes/Send', [
             'projectId' => $quote->case->public_id,
             'quote' => QuoteData::fromModel($quote),
             'recipientName' => $contact?->name ?? '',
             'recipientEmail' => $contact?->email ?? '',
-            'blocker' => $recipient->blocker,
+            'blocker' => $blocker,
             'subject' => $defaults['subject'],
             'message' => $defaults['message'],
-            'mailHtml' => MailPreview::html(new QuoteFollowUp($quote, $defaults['subject'], MailPreview::MESSAGE), $contact ?? (object) []),
+            'mailHtml' => MailPreview::html(new QuoteFollowUp($quote, $defaults['subject'], MailPreview::MESSAGE, $link), $contact ?? (object) []),
             'followUp' => true,
             'mailTemplates' => MailTemplateData::forCompose($quote->case->primaryShoot?->kind, QuoteSent::mergeData($quote)),
             'shootKinds' => Shoot::kindSuggestions(),

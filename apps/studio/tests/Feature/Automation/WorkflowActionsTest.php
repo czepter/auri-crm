@@ -170,6 +170,21 @@ it('drafts an automatic mail whose placeholder has no value', function () {
     Notification::assertNothingSent();
 });
 
+// AURIC-359: no workflow mail carries a quote link yet; once {Angebot-Link} gets a value, a revoked contact must still get none.
+it('drafts a quote follow-up to a revoked contact instead of sending a link', function () {
+    config(['automation.workflow_auto_send' => true]);
+    [$case, $contact] = wfaCase();
+    $contact->revokePortalAccess();
+
+    $run = wfaAdvance(wfaRun([wfaMail('Dein Angebot gilt noch drei Tage: {Angebot-Link}')], WorkflowMode::Automatic, $case));
+
+    expect($run->logs()->sole())
+        ->result->toBe(WorkflowStepResult::Draft)
+        ->reason_code->toBe(WorkflowReason::MissingFacts->value)
+        ->and(WorkflowDraft::query()->sole()->missing)->toBe(['Angebot-Link']);
+    Notification::assertNothingSent();
+});
+
 it('creates a task with due date and assignee', function () {
     [$case] = wfaCase();
     $assignee = User::factory()->create();
