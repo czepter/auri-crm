@@ -80,7 +80,11 @@ class EraseContactDsgvo
                 $sharedWithSomeoneElse = $project->contacts()->whereKeyNot($contact->id)->exists();
 
                 if ($sharedWithSomeoneElse) {
-                    $policy->name && $this->retitle($project, $contact);
+                    if ($policy->name) {
+                        $this->retitle($project, $contact);
+                        DeleteGallery::untitleNotes($project->id);
+                    }
+
                     $policy->order && $project->contacts()->detach($contact->id);
 
                     continue;
@@ -320,7 +324,10 @@ class EraseContactDsgvo
             $this->deleteGalleries($project);
         }
 
-        $policy->name && $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+        if ($policy->name) {
+            DeleteGallery::untitleNotes($project->id);
+            $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+        }
     }
 
     /** An import's original goes with its row. */

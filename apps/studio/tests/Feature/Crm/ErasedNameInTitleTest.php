@@ -7,12 +7,16 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\CaseNameOrigin;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Enums\StaffRole;
+use App\Gallery\Actions\CreateGallery;
+use App\Gallery\Actions\DeleteGallery;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryVersion;
+use App\Models\AuditLog;
 use App\Models\RecentView;
 use App\Models\User;
 use App\Payments\Models\Invoice;
@@ -281,4 +285,120 @@ it('moves the address in the retention run too', function () {
 
     expect($gallery->fresh()->reference())->toBe('test-paar-bert-hochzeit~test-paar-bert-hochzeit')
         ->and(mb_strtolower(galleryAddressRows()))->not->toContain('paar-anna');
+});
+
+/** galleries, gallery_former_addresses and internal_notes, as one lowercase string. */
+function erasedNameRows(): string
+{
+    return mb_strtolower(json_encode([
+        DB::table('galleries')->get(),
+        DB::table('gallery_former_addresses')->get(),
+        DB::table('internal_notes')->get(),
+    ], JSON_UNESCAPED_UNICODE));
+}
+
+it('still leads a slug-only link from before prefixes to the new address', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit'])->publish();
+
+    eraseAnna();
+
+    expect(erasedNameRows())->not->toContain('paar-anna')->not->toContain('paar anna');
+
+    useSurface(Surface::API);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit')->assertOk()->assertExactJson(['path' => 'test-paar-bert-hochzeit/test-paar-bert-hochzeit']);
+
+    $own = config('tenancy.tenant_id');
+    config(['tenancy.tenant_id' => '00000000-0000-4000-8000-00000000beef']);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit')->assertNotFound();
+    config(['tenancy.tenant_id' => $own]);
+});
+
+it('keeps every earlier slug-only link working across two erasures', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $carl = Contact::factory()->create(['name' => 'TEST Paar Carl']);
+    $project->attachContact($carl, CaseContactRole::Payer);
+    Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit'])->publish();
+
+    eraseAnna();
+    app(EraseContactDsgvo::class)($this->bert->fresh());
+
+    expect(erasedNameRows())->not->toContain('paar-anna')->not->toContain('paar-bert')->not->toContain('paar bert');
+
+    useSurface(Surface::API);
+    foreach (['test-paar-anna-hochzeit', 'test-paar-bert-hochzeit'] as $slug) {
+        $this->getJson("/api/gallery-address/{$slug}")->assertOk()->assertExactJson(['path' => 'test-paar-carl-hochzeit/test-paar-carl-hochzeit']);
+    }
+});
+
+it('answers 404 for a slug-only link two galleries have or had', function () {
+    foreach ([1, 2] as $n) {
+        Gallery::factory()->for(coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType), 'case')
+            ->create(['title' => 'TEST Paar Anna — Hochzeit'])->publish();
+    }
+    $single = Gallery::factory()->for(coupleProject('TEST Paar Anna — Taufe', CaseNameOrigin::ContactAndType), 'case')
+        ->create(['title' => 'TEST Paar Anna — Taufe']);
+    $single->publish();
+
+    eraseAnna();
+
+    useSurface(Surface::API);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit')->assertNotFound();
+    $this->getJson('/api/gallery-address/test-paar-anna-taufe')->assertOk();
+
+    Gallery::factory()->create(['slug' => 'test-paar-anna-taufe', 'title' => 'TEST Neu'])->publish();
+    $this->getJson('/api/gallery-address/test-paar-anna-taufe')->assertNotFound();
+});
+
+it('keeps a withdrawn gallery at 404 under its former slug', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    $gallery->publish();
+
+    eraseAnna();
+
+    useSurface(Surface::API);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit')->assertOk();
+
+    $gallery->fresh()->forceFill(['unpublished_at' => now()])->save();
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit')->assertNotFound();
+});
+
+it('takes the title out of deleted-gallery notes and leaves a hand-written note alone', function () {
+    $project = coupleProject('TEST Anna & Bert', CaseNameOrigin::Studio);
+    $old = InternalNote::factory()->create(['case_id' => $project->id, 'body' => __('gallery.deleted_note', ['title' => 'TEST Paar Anna — Hochzeit', 'path' => 'exports/galleries/gal_old.json'])]);
+    $hand = InternalNote::factory()->create(['case_id' => $project->id, 'body' => 'Galerie „Trauung“ gelöscht. Favoriten und Kommentare: exports/galleries/gal_x.json, Kopie an Bert']);
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'Paar Anna Standesamt']);
+    app(DeleteGallery::class)($gallery, $this->owner);
+
+    eraseAnna();
+
+    expect($old->fresh()->body)->toBe('Galerie gelöscht. Favoriten und Kommentare: exports/galleries/gal_old.json')
+        ->and($project->notes()->where('body', 'like', "%{$gallery->public_id}%")->value('body'))
+        ->toBe("Galerie gelöscht. Favoriten und Kommentare: exports/galleries/{$gallery->public_id}.json")
+        ->and($hand->fresh()->body)->toBe('Galerie „Trauung“ gelöscht. Favoriten und Kommentare: exports/galleries/gal_x.json, Kopie an Bert')
+        ->and(erasedNameRows())->not->toContain('paar anna');
+});
+
+it('takes the title out of deleted-gallery notes in a retention run that keeps the notes', function () {
+    $project = ClientCase::factory()->create(['name' => 'TEST Paar Anna — Hochzeit', 'type' => 'wedding']);
+    $project->attachContact($this->anna, CaseContactRole::Primary);
+    $note = InternalNote::factory()->create(['case_id' => $project->id, 'body' => __('gallery.deleted_note', ['title' => 'TEST Paar Anna — Hochzeit', 'path' => 'exports/galleries/gal_old.json'])]);
+
+    app(EraseContactDsgvo::class)($this->anna, null, RetentionPolicyData::fromStored(['name']));
+
+    expect($note->fresh()->body)->toBe('Galerie gelöscht. Favoriten und Kommentare: exports/galleries/gal_old.json')
+        ->and(erasedNameRows())->not->toContain('paar anna');
+});
+
+it('writes no gallery title into the audit log on create and delete', function () {
+    $project = ClientCase::factory()->create();
+    $gallery = app(CreateGallery::class)(['title' => 'TEST Paar Anna — Hochzeit'], $project, null, $this->owner);
+    app(DeleteGallery::class)($gallery, $this->owner);
+
+    $logs = AuditLog::query()->whereIn('event', ['gallery.created', 'gallery.deleted'])->get();
+
+    expect($logs)->toHaveCount(2)
+        ->and(mb_strtolower($logs->toJson(JSON_UNESCAPED_UNICODE)))->not->toContain('paar anna')
+        ->and($logs->firstWhere('event', 'gallery.deleted')->context)->toBe(['export' => DeleteGallery::exportPath($gallery->public_id)]);
 });
