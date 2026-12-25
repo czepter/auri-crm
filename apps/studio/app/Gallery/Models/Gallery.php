@@ -15,6 +15,7 @@ use App\Media\Models\Asset;
 use App\Media\Models\MultipartUpload;
 use App\Payments\Models\Invoice;
 use App\Portal\Support\ReturnTo;
+use App\Support\RecordVisit;
 use Carbon\CarbonImmutable;
 use Database\Factories\Gallery\GalleryFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -610,7 +611,13 @@ class Gallery extends Model
             );
         });
 
+        static::deleted(fn (Gallery $gallery) => RecordVisit::forget([$gallery->public_id]));
+
         static::updated(function (Gallery $gallery) {
+            if ($gallery->wasChanged('title')) {
+                RecordVisit::retitle($gallery->public_id, $gallery->title ?? $gallery->case?->name ?? '');
+            }
+
             if (! $gallery->wasChanged(['prefix', 'slug'])) {
                 return;
             }

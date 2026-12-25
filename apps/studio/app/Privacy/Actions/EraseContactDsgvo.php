@@ -38,6 +38,7 @@ use App\Privacy\Data\RetentionPolicyData;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteAcceptance;
 use App\Support\AuditLogger;
+use App\Support\RecordVisit;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -184,7 +185,7 @@ class EraseContactDsgvo
 
         $this->purgeQuotes($project);
         Thread::where('case_id', $project->id)->delete();
-        Gallery::where('case_id', $project->id)->delete();
+        $this->deleteGalleries($project);
         $this->purgeFormFiles($project);
         $project->formInstances()->delete();
         Task::where('case_id', $project->id)->delete();
@@ -205,6 +206,15 @@ class EraseContactDsgvo
         }
 
         $project->delete();
+    }
+
+    /** In bulk, so without model events: the palette rows go by hand. */
+    private function deleteGalleries(ClientCase $project): void
+    {
+        $galleries = Gallery::where('case_id', $project->id);
+
+        RecordVisit::forget($galleries->pluck('public_id')->all());
+        $galleries->delete();
     }
 
     /** The original stays as the record to keep; its name may carry the person's. */
@@ -245,7 +255,7 @@ class EraseContactDsgvo
 
         if ($policy->galleries) {
             $this->purgeStorageObjects($project);
-            Gallery::where('case_id', $project->id)->delete();
+            $this->deleteGalleries($project);
         }
 
         $policy->name && $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();

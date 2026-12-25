@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Models\Quote;
+use App\Support\RecordVisit;
 use BackedEnum;
 use Database\Factories\Crm\ClientCaseFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -160,6 +161,14 @@ class ClientCase extends Model
                 $project->type_other = null;
             }
         });
+
+        static::updated(function (self $project) {
+            if ($project->wasChanged('name')) {
+                RecordVisit::retitle($project->public_id, $project->name);
+            }
+        });
+
+        static::deleted(fn (self $project) => RecordVisit::forget([$project->public_id]));
     }
 
     public function contacts(): BelongsToMany

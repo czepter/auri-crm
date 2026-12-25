@@ -42,7 +42,6 @@ use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\DocumentMergeData;
 use App\Engagement\Data\ThreadData;
 use App\Http\Controllers\Controller;
-use App\Models\RecentView;
 use App\Models\User;
 use App\Payments\Data\InvoiceRowData;
 use App\Quotes\Actions\AcceptQuoteAndBook;
@@ -589,7 +588,6 @@ class CaseController extends Controller
         }
 
         $case->delete();
-        RecentView::query()->where('subject_id', $case->public_id)->delete();
 
         LiveUpdate::publish();
 

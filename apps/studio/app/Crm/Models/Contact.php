@@ -7,6 +7,7 @@ use App\Concerns\HasPublicId;
 use App\Crm\Enums\ConsentPurpose;
 use App\Engagement\Models\Thread;
 use App\Models\StudioSettings;
+use App\Support\RecordVisit;
 use Database\Factories\Crm\ContactFactory;
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -77,6 +78,12 @@ class Contact extends Model implements Authenticatable
 
             if ($welcome !== []) {
                 $contact->portal_overrides = $welcome;
+            }
+        });
+
+        static::updated(function (self $contact) {
+            if ($contact->wasChanged('name')) {
+                RecordVisit::retitle($contact->public_id, $contact->name);
             }
         });
     }
