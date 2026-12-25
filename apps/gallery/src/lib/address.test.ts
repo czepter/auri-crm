@@ -57,12 +57,11 @@ describe('unlockedRedirect', () => {
     expect(response?.headers.get('Location')).toBe('/meier/neu?set=s1')
   })
 
-  it('sends an address with nothing behind it to the home page', async () => {
+  it('answers 404 for an address with nothing behind it', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 404 })))
 
     const response = await unlockedRedirect('https://api.example', 'meier~feier', 'req-1', url, '/meier/feier')
 
-    expect(response?.status).toBe(302)
-    expect(response?.headers.get('Location')).toBe('/')
+    expect(response?.status).toBe(404)
   })
 })

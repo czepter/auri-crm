@@ -1,5 +1,13 @@
 ---
+import GalleryOffline from '../components/GalleryOffline.astro'
 import { legacyRedirect } from '../lib/address'
+import { markOffline } from '../lib/offline'
 
-return legacyRedirect(process.env.API_URL ?? 'http://localhost:8000', Astro.params.galleryId!, Astro.locals.requestId, Astro.url)
+const response = await legacyRedirect(process.env.API_URL ?? 'http://localhost:8000', Astro.params.galleryId!, Astro.locals.requestId, Astro.url)
+
+if (response.status !== 404) return response
+
+markOffline(Astro.response)
 ---
+
+<GalleryOffline />

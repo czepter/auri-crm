@@ -1,4 +1,6 @@
 ---
+import GalleryOffline from '../../components/GalleryOffline.astro'
+import { markOffline } from '../../lib/offline'
 import { draftImageBase, FORMATS, imageUrl, passGate, previewGate, srcSet, versionImageBase, type GalleryAsset } from '../../lib/images'
 import { galleryRef, unlockedRedirect } from '../../lib/address'
 import { callApi } from '../../lib/apiClient'
@@ -288,15 +290,20 @@ const locked = gallery === null && !prerelease && response.status === 404
 // 409 only comes back to a guest the password already let in.
 const unpublished = response.status === 409
 
+let offline = false
+
 if (locked && Astro.request.method === 'GET') {
   const redirect = await unlockedRedirect(apiBase, ref, requestId, Astro.url, basePath)
 
-  if (redirect !== null) return redirect
+  offline = redirect?.status === 404
+  if (redirect !== null && !offline) return redirect
 }
+
+if (offline) markOffline(Astro.response)
 
 let gateHeading = 'Galerie'
 
-if (locked || unpublished) {
+if (!offline && (locked || unpublished)) {
   const listed = await callApi(apiBase, `/api/gallery-home?adresse=${encodeURIComponent(`${prefix}/${slug}`)}`, requestId, {
     headers: { Accept: 'application/json' },
   })
@@ -333,6 +340,7 @@ const imageBase = gallery === null ? '' : gallery.draft ? draftImageBase(gallery
 const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.image_pass)
 ---
 
+{offline ? <GalleryOffline /> : (
 <html lang="de" {...designAttrs(design)}>
   <head>
     <meta charset="utf-8" />
@@ -1017,3 +1025,4 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
     }
   </body>
 </html>
+)}
