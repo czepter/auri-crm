@@ -146,10 +146,14 @@ class Contact extends Model implements Authenticatable
         return $this->belongsToMany(Thread::class, 'thread_participants');
     }
 
-    /** Only projects the studio has chosen to show (vision §3.1). */
+    /**
+     * Only projects the studio has chosen to show (vision §3.1). A voucher
+     * recipient sits on the buyer's case for the reminders alone; any other
+     * role on the same case still counts.
+     */
     public function visibleProjects(): BelongsToMany
     {
-        return $this->cases()->where('portal_visible', true);
+        return $this->cases()->where('portal_visible', true)->wherePivot('role', '!=', Voucher::RECIPIENT_ROLE);
     }
 
     public function deepLinks(): HasMany
