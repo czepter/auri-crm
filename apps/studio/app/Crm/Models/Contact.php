@@ -171,6 +171,7 @@ class Contact extends Model implements Authenticatable
     public function cases(): BelongsToMany
     {
         return $this->belongsToMany(ClientCase::class, 'case_contacts')
+            ->using(CaseContact::class)
             ->withPivot('role')
             ->withTimestamps();
     }

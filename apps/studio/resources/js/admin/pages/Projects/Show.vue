@@ -256,7 +256,7 @@ const kontakteEditing = ref(false);
 const canChoosePrimary = computed(
     () => props.header.canManageShoots && !props.header.people.some((person) => person.role === "primary" && !person.erased),
 );
-const kontakte = useForm({ people: props.header.people.map((person) => ({ id: person.id, role: person.role })) });
+const kontakte = useForm({ people: props.header.people.map((person) => ({ id: person.id, role: roleLabel(person.role) })) });
 
 function saveKontakte() {
     kontakte.patch(`/auftraege/${props.header.id}`, {
@@ -567,7 +567,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                                 class="flex items-end gap-2 py-2 border-t border-rule first:border-t-0 max-[640px]:flex-wrap"
                             >
                                 <span class="min-w-[148px] flex-1 pb-2 font-semibold">{{ header.people[index].name }}</span>
-                                <Field v-slot="{ id }" dense class="w-[168px] flex-none" :label="$t('leads.role')">
+                                <Field v-slot="{ id }" dense class="w-[168px] flex-none" :label="$t('leads.role')" :error="kontakte.errors[`people.${index}.role`]">
                                     <Input :id="id" v-model="person.role" type="text" list="rollen" />
                                 </Field>
                             </div>

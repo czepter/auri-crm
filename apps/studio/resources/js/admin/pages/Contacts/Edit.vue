@@ -26,6 +26,7 @@ import { MAX_DOTS, type Tone } from '@/admin/lib/metricDots'
 import { filledProfiles, withOpenRow } from '@/admin/lib/socialProfile'
 import { Mail, Phone } from 'lucide-vue-next'
 import { shortDate } from '@/admin/lib/dates'
+import { roleLabel } from '@/admin/lib/roles'
 import LegacyDocumentSection from '@/admin/components/document/LegacyDocumentSection.vue'
 
 const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? ''
@@ -504,7 +505,7 @@ function eraseDsgvoData() {
                   {{ person.name }}
                 </Link>
                 <div v-if="person.role" class="mt-px text-small text-ink-2">
-                  {{ $t(`contacts.role.${person.role}`) }}
+                  {{ roleLabel(person.role) }}
                 </div>
               </div>
               </section>
@@ -601,7 +602,7 @@ function eraseDsgvoData() {
                       <Link class="no-underline hover:underline" :href="`/auftraege/${project.id}`">{{ project.name }}</Link>
                     </div>
                     <div class="mt-px text-small text-ink-2">
-                      {{ $t(`contacts.role.${project.role}`) }}
+                      {{ roleLabel(project.role) }}
                       <template v-if="project.date"> · {{ day(project.date) }}</template>
                     </div>
                   </div>

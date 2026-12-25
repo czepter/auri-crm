@@ -376,8 +376,8 @@ class ContractController extends Controller
             $contract,
             "/vertraege/{$contract->public_id}/pdf",
             $case->contacts->mapWithKeys(
-                fn ($contact) => [$contact->id => CaseContactRole::from($contact->pivot->role)]
-            )->all(),
+                fn ($contact) => [$contact->id => CaseContactRole::tryFrom($contact->pivot->role)]
+            )->filter()->all(),
         );
     }
 }

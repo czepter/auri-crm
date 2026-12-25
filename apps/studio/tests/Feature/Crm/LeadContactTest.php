@@ -154,8 +154,8 @@ it('attaches the new row together with the edited people', function () {
 
     expect($lead->case->contacts()->pluck('case_contacts.role', 'contacts.name')->sortKeys()->all())->toBe([
         'Jana Rahn-Kleist' => 'primary',
-        'Mara Ost' => CaseContactRole::Partner->label(),
-        'Tom Rahn' => 'Partner',
+        'Mara Ost' => 'partner',
+        'Tom Rahn' => 'partner',
     ]);
 });
 

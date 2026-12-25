@@ -20,23 +20,12 @@ class AttachCaseContact
 {
     public function __construct(private CreateContact $createContact) {}
 
-    /**
-     * Der Hauptkontakt heißt technisch 'primary' und wird beim Erfassen so
-     * angelegt; seine Beschriftung ist, was auf dem Bildschirm steht. Beide
-     * Schreibweisen zeigen auf dieselbe Rolle und sind deshalb beide gesperrt.
-     */
-    public static function isPrimary(string $role): bool
-    {
-        return $role === CaseContactRole::Primary->value
-            || $role === CaseContactRole::Primary->label();
-    }
-
     /** @param  array{contact_id?: ?string, name?: ?string, email?: ?string, phone?: ?string, role?: ?string}  $input */
     public function __invoke(ClientCase $case, User $actor, array $input, string $prefix = ''): void
     {
-        $role = $input['role'] ?? CaseContactRole::Partner->label();
+        $role = $input['role'] ?? CaseContactRole::Partner->value;
 
-        if (self::isPrimary($role)) {
+        if (CaseContactRole::isPrimary($role)) {
             throw ValidationException::withMessages([$prefix.'role' => __('crm.primaryRole')]);
         }
 

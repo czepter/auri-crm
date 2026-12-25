@@ -30,6 +30,30 @@ enum CaseContactRole: string implements HasLabel
         return [self::Partner->value, self::Payer->value];
     }
 
+    /** AURIC-363: ein getippter Vorschlag ist die bekannte Rolle, alles andere bleibt, wie es dasteht. */
+    public static function normalize(string $role): string
+    {
+        $role = trim($role);
+        $needle = mb_strtolower($role);
+
+        foreach (self::cases() as $case) {
+            if ($needle === $case->value || $needle === mb_strtolower($case->label())) {
+                return $case->value;
+            }
+        }
+
+        return $role;
+    }
+
+    /**
+     * Der Hauptkontakt heißt technisch 'primary' und steht auf dem Bildschirm
+     * als „Hauptkontakt“; beide Schreibweisen sind dieselbe Rolle.
+     */
+    public static function isPrimary(string $role): bool
+    {
+        return self::normalize($role) === self::Primary->value;
+    }
+
     public function label(): string
     {
         return match ($this) {

@@ -179,6 +179,7 @@ class ClientCase extends Model
     public function contacts(): BelongsToMany
     {
         return $this->belongsToMany(Contact::class, 'case_contacts')
+            ->using(CaseContact::class)
             ->withPivot('role')
             ->withTimestamps();
     }
@@ -197,10 +198,16 @@ class ClientCase extends Model
     public function attachContact(Contact $contact, CaseContactRole|string $role): void
     {
         $this->contacts()->attach($contact, [
-            'role' => $role instanceof CaseContactRole ? $role->value : $role,
+            'role' => $role instanceof CaseContactRole ? $role->value : CaseContactRole::normalize($role),
             'tenant_id' => config('tenancy.tenant_id'),
             'public_id' => (string) new Cuid2,
         ]);
+        $this->unsetRelation('contacts');
+    }
+
+    public function setContactRole(Contact $contact, string $role): void
+    {
+        $this->contacts()->updateExistingPivot($contact->id, ['role' => CaseContactRole::normalize($role)]);
         $this->unsetRelation('contacts');
     }
 

@@ -217,7 +217,7 @@ class LeadCaseController extends Controller
                 $lead->update($leadFields);
             }
 
-            foreach ($validated['people'] ?? [] as $person) {
+            foreach ($validated['people'] ?? [] as $index => $person) {
                 $contact = $case->contacts()->where('contacts.public_id', $person['id'])->first();
 
                 if ($contact === null) {
@@ -253,7 +253,11 @@ class LeadCaseController extends Controller
                 // partielle Unique-Index, und wer bucht, entscheidet die
                 // Erfassung.
                 if (filled($person['role'] ?? null) && $contact->pivot->role !== CaseContactRole::Primary->value) {
-                    $case->contacts()->updateExistingPivot($contact->id, ['role' => $person['role']]);
+                    if (CaseContactRole::isPrimary($person['role'])) {
+                        throw ValidationException::withMessages(["people.{$index}.role" => __('crm.primaryRole')]);
+                    }
+
+                    $case->setContactRole($contact, $person['role']);
                 }
             }
 

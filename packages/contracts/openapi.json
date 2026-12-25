@@ -871,17 +871,7 @@
                                             ]
                                         },
                                         "role": {
-                                            "anyOf": [
-                                                {
-                                                    "type": "string"
-                                                },
-                                                {
-                                                    "type": "string",
-                                                    "enum": [
-                                                        "partner"
-                                                    ]
-                                                }
-                                            ]
+                                            "type": "string"
                                         }
                                     },
                                     "required": [
