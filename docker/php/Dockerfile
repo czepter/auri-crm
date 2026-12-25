@@ -1,4 +1,4 @@
-FROM php:8.5-cli
+FROM php:8.6-cli
 
 # Composer resolves against THIS image's PHP rather than its own bundled one.
 # The standalone composer:2 image ships a different runtime, and when those two
