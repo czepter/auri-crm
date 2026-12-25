@@ -120,11 +120,19 @@ class InvoiceMergeData implements MergeDataProvider
         ];
     }
 
-    /** "Hochzeit Kranz — Anzahlung, 2. Rate", or the positions' titles. */
+    /**
+     * The positions' titles as written at issue (AURIC-79). An invoice issued
+     * before that stored the bare rate label and printed it after the
+     * project's name, "Hochzeit Kranz — Anzahlung, 2. Rate", and keeps doing so.
+     */
     private function description(Invoice $invoice): string
     {
         if ($invoice->items->whereNull('payment_installment_id')->isNotEmpty()) {
             return $invoice->items->pluck('title')->implode(', ');
+        }
+
+        if ($invoice->items->contains(fn (InvoiceItem $item) => $item->installment !== null && $item->title !== PaymentPlanData::labelForInstallment($item->installment))) {
+            return $invoice->items->pluck('title')->implode('; ');
         }
 
         $rates = $invoice->installments

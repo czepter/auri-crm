@@ -177,7 +177,7 @@ it('puts several rates of one plan on one invoice, one number and one sum', func
         ->and($invoice->fresh('installments')->amount())->toBe(150_000)
         ->and($rates->map->fresh()->pluck('invoice_id')->unique()->all())->toBe([$invoice->id])
         ->and(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['description'])
-        ->toBe('Hochzeit Meier & Kowalski — Anzahlung, Restbetrag');
+        ->toBe('Anzahlung, Portrait; Restbetrag, Portrait');
 });
 
 it('refuses a rate that already sits on another invoice', function () {

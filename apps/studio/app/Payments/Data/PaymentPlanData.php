@@ -85,6 +85,24 @@ class PaymentPlanData extends Data
         return self::labelFor($index === false ? 0 : (int) $index, count($siblings));
     }
 
+    /**
+     * AURIC-79: the position a rate bills, written onto the invoice at issue.
+     * No project name: it can name a person, and the recipient is already
+     * on the invoice.
+     */
+    public static function invoiceLineFor(PaymentInstallment $installment): string
+    {
+        $project = $installment->plan?->case;
+        $date = $project?->primaryShoot?->date?->format('d.m.Y');
+        $number = $installment->acceptedQuote()?->number;
+
+        return collect([
+            self::labelForInstallment($installment),
+            $number === null ? null : "zu Angebot {$number}",
+            $project?->type === null ? null : $project->typeLabel().($date === null ? '' : " am {$date}"),
+        ])->filter()->implode(', ');
+    }
+
     /** Anzahlung, first; Restbetrag, last; "N. Rate" in between — mockup 04-auftrag's own vocabulary. */
     private static function labelFor(int $index, int $count): string
     {

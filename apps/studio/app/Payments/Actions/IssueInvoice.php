@@ -84,7 +84,7 @@ class IssueInvoice
         return $this->positions(
             $project->primaryContact(),
             $project,
-            $installments->map(fn (PaymentInstallment $row) => ['title' => PaymentPlanData::labelForInstallment($row), 'installment' => $row])->all(),
+            $installments->map(fn (PaymentInstallment $row) => ['title' => PaymentPlanData::invoiceLineFor($row), 'installment' => $row])->all(),
             null,
             $texts,
             $actor,
