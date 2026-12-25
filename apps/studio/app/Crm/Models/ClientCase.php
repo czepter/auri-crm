@@ -7,7 +7,9 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Contracts\Models\Contract;
 use App\Crm\Enums\BookedVia;
+use App\Crm\Enums\CaptureChannel;
 use App\Crm\Enums\CaseContactRole;
+use App\Crm\Enums\CaseNameOrigin;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
@@ -79,6 +81,8 @@ class ClientCase extends Model
             'close_outcome' => LeadOutcome::class,
             // Written only through CaseController::toggleReviewMark().
             'review_marked_at' => 'immutable_datetime',
+            // Written only through CaptureInquiry, RequestService and rename().
+            'name_origin' => CaseNameOrigin::class,
         ];
     }
 
@@ -197,6 +201,47 @@ class ClientCase extends Model
             'public_id' => (string) new Cuid2,
         ]);
         $this->unsetRelation('contacts');
+    }
+
+    /** AURIC-344: a title the studio typed is the studio's, and erasure leaves it alone. */
+    public function rename(string $name): void
+    {
+        if ($name !== $this->name) {
+            $this->forceFill(['name' => $name, 'name_origin' => CaseNameOrigin::Studio])->save();
+        }
+    }
+
+    /**
+     * AURIC-344: the automatic title rebuilt from whoever stays once $leaving
+     * is gone, or null where the title is the studio's or nobody stays.
+     * Without a stored origin, only an exact "Name — Projektart" of $leaving
+     * counts as automatic, or their bare name on a web-form inquiry.
+     *
+     * @return array{0: string, 1: CaseNameOrigin}|null
+     */
+    public function titleWithout(Contact $leaving): ?array
+    {
+        $origin = $this->name_origin ?? $this->legacyNameOrigin($leaving);
+
+        $stays = $this->contacts()
+            ->whereKeyNot($leaving->id)
+            ->whereNull('dsgvo_erased_at')
+            ->orderByRaw('case_contacts.role = ? desc', [CaseContactRole::Primary->value])
+            ->orderBy('case_contacts.id')
+            ->first();
+
+        $title = $stays === null ? null : $origin->compose($stays->name, $this->type);
+
+        return $title === null ? null : [$title, $origin];
+    }
+
+    private function legacyNameOrigin(Contact $leaving): CaseNameOrigin
+    {
+        $origin = CaseNameOrigin::of($this->name, $leaving->name, $this->type);
+
+        return $origin === CaseNameOrigin::Contact && $this->lead?->captured_via !== CaptureChannel::WebForm
+            ? CaseNameOrigin::Studio
+            : $origin;
     }
 
     public function lead(): HasOne

@@ -4,6 +4,7 @@ namespace App\Crm\Actions;
 
 use App\Crm\Data\CaptureInquiryData;
 use App\Crm\Enums\CaseContactRole;
+use App\Crm\Enums\CaseNameOrigin;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
 use App\Crm\Events\LeadCaptured;
@@ -46,8 +47,9 @@ class CaptureInquiry
         return DB::transaction(function () use ($data, $actor) {
             $contact = $this->resolveContact($data);
 
-            $project = ClientCase::create([
+            $project = ClientCase::forceCreate([
                 'name' => $data->project_name,
+                'name_origin' => $this->nameOrigin($data, $contact),
                 'type' => $data->type,
                 'type_other' => $data->type_other,
                 // Off for a stranger (vision §3.1), on for a client the
@@ -159,6 +161,20 @@ class CaptureInquiry
             'email' => $data->contact_email,
             'phone' => $data->contact_phone,
         ]);
+    }
+
+    /**
+     * AURIC-344: decided here, not taken from the form. The proposal is built
+     * from the name as typed, which the stored one can override.
+     */
+    private function nameOrigin(CaptureInquiryData $data, Contact $contact): CaseNameOrigin
+    {
+        $type = $this->stages->type($data->type);
+        $origin = CaseNameOrigin::of($data->project_name, $contact->name, $type);
+
+        return $origin === CaseNameOrigin::Studio && filled($data->contact_name)
+            ? CaseNameOrigin::of($data->project_name, $data->contact_name, $type)
+            : $origin;
     }
 
     private function kindFor(ProjectType|string|null $type): string

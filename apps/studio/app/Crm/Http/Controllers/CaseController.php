@@ -260,7 +260,7 @@ class CaseController extends Controller
 
         DB::transaction(function () use ($case, $validated, $advance, $writeFields) {
             if (array_key_exists('name', $validated)) {
-                $case->update(['name' => $validated['name']]);
+                $case->rename($validated['name']);
             }
 
             if ($case->lead !== null) {

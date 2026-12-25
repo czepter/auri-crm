@@ -1,0 +1,284 @@
+<?php
+
+use App\Crm\Actions\CaptureInquiry;
+use App\Crm\Data\CaptureInquiryData;
+use App\Crm\Enums\CaptureChannel;
+use App\Crm\Enums\CaseContactRole;
+use App\Crm\Enums\CaseNameOrigin;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
+use App\Crm\Models\Lead;
+use App\Enums\StaffRole;
+use App\Gallery\Models\AssetComment;
+use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryList;
+use App\Gallery\Models\GalleryVersion;
+use App\Models\RecentView;
+use App\Models\User;
+use App\Payments\Models\Invoice;
+use App\Payments\Models\PaymentPlan;
+use App\Privacy\Actions\EraseContactDsgvo;
+use App\Privacy\Data\RetentionPolicyData;
+use App\Support\Surface;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    Storage::fake('media');
+    Storage::fake('documents');
+    $this->owner = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $this->actingAs($this->owner, 'staff');
+    $this->anna = Contact::factory()->create(['name' => 'TEST Paar Anna', 'email' => 'anna@example.test']);
+    $this->bert = Contact::factory()->create(['name' => 'TEST Paar Bert', 'email' => 'bert@example.test']);
+});
+
+/** Anna primary, Bert partner; null origin is a project from before the origin was stored. */
+function coupleProject(string $name, ?CaseNameOrigin $origin = null): ClientCase
+{
+    $project = ClientCase::factory()->create(['name' => $name, 'type' => 'wedding']);
+    $project->forceFill(['name_origin' => $origin])->save();
+    $project->attachContact(test()->anna, CaseContactRole::Primary);
+    $project->attachContact(test()->bert, CaseContactRole::Partner);
+
+    return $project;
+}
+
+function eraseAnna(): void
+{
+    test()->post('/kontakte/'.test()->anna->public_id.'/dsgvo/loeschen')->assertRedirect('/kontakte');
+}
+
+it('stores the origin the server sees, whatever the form claims', function () {
+    $capture = fn (array $overrides) => $this->post('/anfragen', [
+        'contact_id' => $this->anna->public_id,
+        'project_name' => 'TEST Paar Anna — Hochzeit',
+        'type' => 'wedding',
+        ...$overrides,
+    ])->assertRedirect();
+
+    $capture([]);
+    $capture(['project_name' => 'TEST Gut Basthorst']);
+    $capture(['contact_id' => null, 'contact_name' => 'TEST Anna', 'contact_email' => 'anna@example.test', 'project_name' => 'TEST Anna — Hochzeit']);
+
+    expect(ClientCase::query()->orderBy('id')->pluck('name_origin')->all())
+        ->toBe([CaseNameOrigin::ContactAndType, CaseNameOrigin::Studio, CaseNameOrigin::ContactAndType]);
+});
+
+it('gives a web-form inquiry without a title the bare-name origin', function () {
+    $project = app(CaptureInquiry::class)(new CaptureInquiryData(
+        contact_id: null, contact_name: 'TEST Paar Anna', contact_email: 'anna@example.test', contact_phone: null,
+        project_name: 'TEST Paar Anna', type: 'wedding', source: null, captured_via: CaptureChannel::WebForm,
+        date: null, inquiry_text: null, referred_by_contact_id: null,
+    ), null);
+
+    expect($project->name_origin)->toBe(CaseNameOrigin::Contact);
+});
+
+it('turns a renamed title into the studio\'s', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+
+    $this->patch("/auftraege/{$project->public_id}", ['name' => 'TEST Paar Anna — Hochzeit'])->assertRedirect();
+    expect($project->fresh()->name_origin)->toBe(CaseNameOrigin::ContactAndType);
+
+    $this->patch("/auftraege/{$project->public_id}", ['name' => 'TEST Anna & Bert'])->assertRedirect();
+    expect($project->fresh()->name_origin)->toBe(CaseNameOrigin::Studio);
+});
+
+it('rebuilds an automatic title from the contact who stays, everywhere it was shown', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    $this->get("/auftraege/{$project->public_id}")->assertOk();
+    $this->get("/galerien/{$gallery->public_id}")->assertOk();
+
+    eraseAnna();
+
+    expect($project->fresh()->name)->toBe('TEST Paar Bert — Hochzeit')
+        ->and($project->fresh()->name_origin)->toBe(CaseNameOrigin::ContactAndType)
+        ->and($gallery->fresh()->title)->toBe('TEST Paar Bert — Hochzeit')
+        ->and(RecentView::query()->pluck('title')->all())->each->toBe('TEST Paar Bert — Hochzeit')
+        ->and($this->getJson('/suche?q=Paar Anna')->json('results'))->toBe([])
+        ->and(json_encode(props("/kontakte/{$this->bert->public_id}")['projects']))->not->toContain('Paar Anna');
+});
+
+it('rebuilds a bare-name title from before the origin was stored, for a web-form inquiry only', function () {
+    $webForm = coupleProject('TEST Paar Anna');
+    Lead::factory()->for($webForm, 'case')->create(['captured_via' => CaptureChannel::WebForm]);
+    $byPhone = coupleProject('TEST Paar Anna');
+    Lead::factory()->for($byPhone, 'case')->create(['captured_via' => CaptureChannel::Phone]);
+
+    eraseAnna();
+
+    expect($webForm->fresh()->name)->toBe('TEST Paar Bert')
+        ->and($byPhone->fresh()->name)->toBe('TEST Paar Anna');
+});
+
+it('rebuilds an exact match from before the origin was stored and keeps a near miss', function () {
+    $exact = coupleProject('TEST Paar Anna — Hochzeit');
+    $typo = coupleProject('TEST Paar Anna — Hochzeitsfeier');
+    $otherDash = coupleProject('TEST Paar Anna - Hochzeit');
+
+    eraseAnna();
+
+    expect($exact->fresh()->name)->toBe('TEST Paar Bert — Hochzeit')
+        ->and($exact->fresh()->name_origin)->toBe(CaseNameOrigin::ContactAndType)
+        ->and($typo->fresh()->name)->toBe('TEST Paar Anna — Hochzeitsfeier')
+        ->and($otherDash->fresh()->name)->toBe('TEST Paar Anna - Hochzeit');
+});
+
+it('keeps an old title once the contact was renamed after it was built', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit');
+    $this->anna->update(['name' => 'TEST Anna Berg']);
+
+    eraseAnna();
+
+    expect($project->fresh()->name)->toBe('TEST Paar Anna — Hochzeit');
+});
+
+it('keeps the studio\'s title and names it in the dialog beforehand', function () {
+    $studio = coupleProject('TEST Anna & Bert', CaseNameOrigin::Studio);
+    coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $sole = ClientCase::factory()->create(['name' => 'TEST Nur Anna']);
+    $sole->attachContact($this->anna, CaseContactRole::Primary);
+
+    expect(props("/kontakte/{$this->anna->public_id}")['keptTitles'])->toBe([['id' => $studio->public_id, 'name' => 'TEST Anna & Bert']]);
+
+    eraseAnna();
+
+    expect($studio->fresh()->name)->toBe('TEST Anna & Bert');
+});
+
+it('does the same in the retention run, where the contact stays on the project', function () {
+    $automatic = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $studio = coupleProject('TEST Anna & Bert', CaseNameOrigin::Studio);
+
+    app(EraseContactDsgvo::class)($this->anna, null, RetentionPolicyData::anonymize());
+
+    expect($automatic->fresh()->name)->toBe('TEST Paar Bert — Hochzeit')
+        ->and($studio->fresh()->name)->toBe('TEST Anna & Bert');
+});
+
+it('writes [gelöscht] where nobody stays and leaves the issued invoice as it was', function () {
+    $project = ClientCase::factory()->create(['name' => 'TEST Paar Anna — Hochzeit', 'type' => 'wedding']);
+    $project->forceFill(['name_origin' => CaseNameOrigin::ContactAndType])->save();
+    $project->attachContact($this->anna, CaseContactRole::Primary);
+    PaymentPlan::factory()->for(markBooked($project), 'case')->create(['total' => 100000]);
+    $invoice = Invoice::create(['number' => 'RE-2026-0001', 'issued_at' => now(), 'contact_id' => $this->anna->id, 'case_id' => $project->id, 'intro' => 'TEST Paar Anna — Hochzeit']);
+    $before = $invoice->fresh()->getAttributes();
+
+    eraseAnna();
+
+    expect($project->fresh()->name)->toBe('[gelöscht]')
+        ->and($invoice->fresh()->getAttributes())->toBe($before);
+});
+
+it('drops the erased person\'s favorite lists and keeps everyone else\'s', function () {
+    $project = coupleProject('TEST Anna & Bert', CaseNameOrigin::Studio);
+    $gallery = Gallery::factory()->for($project, 'case')->create();
+    $version = GalleryVersion::factory()->for($gallery)->create();
+    GalleryList::unnamedFor($gallery, $this->anna)->items()->create(['asset_key' => 'a.jpg']);
+    $berts = GalleryList::albumFor($gallery, $this->bert);
+    $berts->update(['sent_at' => now(), 'sent_by_contact_id' => $this->anna->id]);
+    AssetComment::factory()->for($version)->create(['contact_id' => $this->bert->id, 'body' => 'TEST Bitte in Farbe']);
+
+    eraseAnna();
+
+    expect(GalleryList::query()->pluck('contact_id')->all())->toBe([$this->bert->id])
+        ->and($berts->fresh()->sent_by_contact_id)->toBeNull()
+        ->and(AssetComment::query()->pluck('body')->all())->toBe(['TEST Bitte in Farbe']);
+});
+
+it('leaves a project of another studio alone', function () {
+    coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $own = config('tenancy.tenant_id');
+    config(['tenancy.tenant_id' => '00000000-0000-4000-8000-00000000beef']);
+    $foreign = ClientCase::factory()->create(['name' => 'TEST Paar Anna — Hochzeit', 'type' => 'wedding']);
+    $foreign->attachContact(Contact::factory()->create(['name' => 'TEST Paar Anna', 'portal_overrides' => null]), CaseContactRole::Primary);
+    $foreign->attachContact(Contact::factory()->create(['name' => 'TEST Paar Carl', 'portal_overrides' => null]), CaseContactRole::Partner);
+    config(['tenancy.tenant_id' => $own]);
+
+    eraseAnna();
+
+    expect(ClientCase::query()->withoutGlobalScopes()->whereKey($foreign->id)->value('name'))->toBe('TEST Paar Anna — Hochzeit');
+});
+
+/** Every stored column of the project's galleries and their former addresses, as one string. */
+function galleryAddressRows(): string
+{
+    return json_encode([DB::table('galleries')->get(), DB::table('gallery_former_addresses')->get()], JSON_UNESCAPED_UNICODE);
+}
+
+it('moves every gallery of the project off the old name, and old links still lead there', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $copied = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    $trauung = Gallery::factory()->for($project, 'case')->create(['title' => 'Trauung alt']);
+    $trauung->update(['slug' => 'trauung']);
+    $copied->publish();
+    $trauung->publish();
+    expect([$copied->fresh()->reference(), $trauung->fresh()->reference()])
+        ->toBe(['test-paar-anna-hochzeit~test-paar-anna-hochzeit', 'test-paar-anna-hochzeit~trauung']);
+
+    eraseAnna();
+
+    expect([$copied->fresh()->reference(), $trauung->fresh()->reference()])
+        ->toBe(['test-paar-bert-hochzeit~test-paar-bert-hochzeit', 'test-paar-bert-hochzeit~trauung'])
+        ->and(mb_strtolower(galleryAddressRows()))->not->toContain('paar-anna')->not->toContain('paar anna');
+
+    useSurface(Surface::API);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit~test-paar-anna-hochzeit')->assertOk()->assertExactJson(['path' => 'test-paar-bert-hochzeit/test-paar-bert-hochzeit']);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit~trauung-alt')->assertOk()->assertExactJson(['path' => 'test-paar-bert-hochzeit/trauung']);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit~trauung')->assertOk()->assertExactJson(['path' => 'test-paar-bert-hochzeit/trauung']);
+    $this->getJson('/api/gallery-address/trauung')->assertOk()->assertExactJson(['path' => 'test-paar-bert-hochzeit/trauung']);
+});
+
+it('lets a gallery that takes the old address again win over the hashed one', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit'])->publish();
+
+    eraseAnna();
+
+    $newcomer = Gallery::factory()->create(['prefix' => 'test-paar-anna-hochzeit', 'slug' => 'test-paar-anna-hochzeit', 'title' => 'TEST Neu']);
+    $newcomer->publish();
+
+    useSurface(Surface::API);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit~test-paar-anna-hochzeit')->assertOk()->assertExactJson(['path' => 'test-paar-anna-hochzeit/test-paar-anna-hochzeit']);
+});
+
+it('still finds an old link after the app key changed, through the previous key', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit'])->publish();
+
+    eraseAnna();
+
+    $old = config('app.key');
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.previous_keys' => [$old]]);
+
+    useSurface(Surface::API);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit~test-paar-anna-hochzeit')->assertOk();
+
+    config(['app.previous_keys' => []]);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit~test-paar-anna-hochzeit')->assertNotFound();
+});
+
+it('leaves address and title of a studio title alone', function () {
+    $project = coupleProject('TEST Anna & Bert', CaseNameOrigin::Studio);
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Anna & Bert']);
+    $before = $gallery->fresh()->only(['prefix', 'slug', 'title']);
+
+    eraseAnna();
+
+    expect($gallery->fresh()->only(['prefix', 'slug', 'title']))->toBe($before)
+        ->and(DB::table('gallery_former_addresses')->count())->toBe(0);
+});
+
+it('moves the address in the retention run too', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+
+    app(EraseContactDsgvo::class)($this->anna, null, RetentionPolicyData::anonymize());
+
+    expect($gallery->fresh()->reference())->toBe('test-paar-bert-hochzeit~test-paar-bert-hochzeit')
+        ->and(mb_strtolower(galleryAddressRows()))->not->toContain('paar-anna');
+});

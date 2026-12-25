@@ -19,7 +19,7 @@ import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Textarea } from '@/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
 import { formatEuros, formatEurosRounded } from '@/lib/money'
 import { useI18n } from 'vue-i18n'
 import { MAX_DOTS, type Tone } from '@/admin/lib/metricDots'
@@ -96,6 +96,7 @@ const props = defineProps<{
   canSendPortalAccess: boolean
   dsgvoErasedAt: string | null
   canManageDsgvo: boolean
+  keptTitles: { id: string; name: string }[]
   dsgvoRequests: { id: string; kind: string; requestedAt: string }[]
   portalDefaults: Record<string, string | boolean | null>
   portalOverrides: Record<string, string | boolean>
@@ -562,6 +563,12 @@ function eraseDsgvoData() {
                   <AlertDialogContent>
                     <AlertDialogHeader>
                       <AlertDialogTitle>{{ $t('contacts.dsgvoEraseConfirm', { name: contact.name }) }}</AlertDialogTitle>
+                      <AlertDialogDescription v-if="keptTitles.length" as="div">
+                        {{ $t('contacts.dsgvoKeptTitles', { name: contact.name }) }}
+                        <ul class="mt-2">
+                          <li v-for="project in keptTitles" :key="project.id">{{ project.name }}</li>
+                        </ul>
+                      </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <!-- the accent fill is reserved for the one action here

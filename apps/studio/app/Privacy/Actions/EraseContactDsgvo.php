@@ -25,8 +25,10 @@ use App\Gallery\Jobs\ScrubGalleryExports;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryPrereleaseSignup;
 use App\Gallery\Models\GalleryView;
+use App\Gallery\Support\GallerySlug;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Notifications\Models\InAppNotification;
@@ -39,6 +41,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteAcceptance;
 use App\Support\AuditLogger;
 use App\Support\RecordVisit;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -77,6 +80,7 @@ class EraseContactDsgvo
                 $sharedWithSomeoneElse = $project->contacts()->whereKeyNot($contact->id)->exists();
 
                 if ($sharedWithSomeoneElse) {
+                    $policy->name && $this->retitle($project, $contact);
                     $policy->order && $project->contacts()->detach($contact->id);
 
                     continue;
@@ -105,6 +109,8 @@ class EraseContactDsgvo
 
             AssetComment::where('contact_id', $contact->id)->delete();
             AssetFavorite::where('contact_id', $contact->id)->delete();
+            GalleryList::where('contact_id', $contact->id)->delete();
+            GalleryList::where('sent_by_contact_id', $contact->id)->update(['sent_by_contact_id' => null]);
             GalleryView::where('contact_id', $contact->id)->delete();
             ClientAccess::where('contact_id', $contact->id)->delete();
             ClientDeepLink::where('contact_id', $contact->id)->delete();
@@ -206,6 +212,62 @@ class EraseContactDsgvo
         }
 
         $project->delete();
+    }
+
+    /**
+     * AURIC-344: shared projects whose title stays as it is and may still
+     * carry this contact's name. The erasure dialog names them beforehand.
+     *
+     * @return Collection<int, ClientCase>
+     */
+    public static function keptTitles(Contact $contact): Collection
+    {
+        return $contact->cases()->get()
+            ->filter(fn (ClientCase $project) => $project->contacts()->whereKeyNot($contact->id)->exists()
+                && $project->titleWithout($contact) === null)
+            ->values();
+    }
+
+    /**
+     * An automatic title loses the name with the person. Galleries follow:
+     * a title copied from it, the shared prefix built from it, and a slug
+     * built from the copied title. A slug the studio chose stays.
+     */
+    private function retitle(ClientCase $project, Contact $leaving): void
+    {
+        [$title, $origin] = $project->titleWithout($leaving) ?? [null, null];
+
+        if ($title === null || $title === $project->name) {
+            return;
+        }
+
+        $taken = fn (string $prefix) => fn (string $candidate) => Gallery::query()->withoutGlobalScope('tenant')
+            ->where('prefix', $prefix)->where('slug', $candidate)->exists();
+        $prefix = GallerySlug::unique($title, fn (string $candidate) => Gallery::query()->withoutGlobalScope('tenant')->where('prefix', $candidate)->exists());
+
+        $project->galleries()->get()
+            ->sortBy(fn (Gallery $gallery) => self::sluggedFrom($gallery->slug, $project->name))
+            ->each(function (Gallery $gallery) use ($project, $title, $prefix, $taken) {
+                if ($gallery->title === $project->name) {
+                    $gallery->update(['title' => $title]);
+                }
+
+                $gallery->moveAddressUnreadably($prefix, self::sluggedFrom($gallery->slug, $project->name)
+                    ? GallerySlug::unique($gallery->title ?? $title, $taken($prefix))
+                    : $gallery->slug);
+            });
+
+        $project->forceFill(['name' => $title, 'name_origin' => $origin])->save();
+    }
+
+    /** Whether GallerySlug::unique() made $slug from $name, suffix and shortening included. */
+    private static function sluggedFrom(string $slug, string $name): bool
+    {
+        $base = GallerySlug::format($name);
+
+        return $slug === $base
+            || (preg_match('/^(.+)-\d+$/', $slug, $match) === 1 && str_starts_with($base, $match[1])
+                && ($match[1] === $base || strlen($slug) === GallerySlug::MAX));
     }
 
     /** In bulk, so without model events: the palette rows go by hand. */

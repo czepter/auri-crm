@@ -248,6 +248,7 @@
     "dsgvoErase": "Kontakt löschen",
     "dsgvoErased": "Gelöscht am {date}",
     "dsgvoEraseConfirm": "{name} und alle zugehörigen Daten unwiderruflich löschen? Unterzeichnete Verträge und Protokolleinträge bleiben aus gesetzlichen Gründen erhalten.",
+    "dsgvoKeptTitles": "Im Titel dieser Projekte kann {name} stehen bleiben, auch im Kundenportal und in der Galerie-Adresse:",
     "tab": {
       "overview": "Übersicht",
       "bookings": "Buchungen",
