@@ -17,6 +17,10 @@ use Illuminate\Support\Facades\Storage;
  * gehört. Ein älterer trägt nur den Namen; er geht nur, wenn beim Löschen
  * kein anderer Kontakt so hieß ($nameHash sonst null). Der Name selbst steht
  * nie in der Queue, nur sein Hash.
+ *
+ * AURIC-344: In den Dateien aus $untitled, den gelöschten Galerien der
+ * Projekte dieser Person, wird außerdem `title` geleert; den tragen alle
+ * Dateien, die älteren ohne `contact` eingeschlossen.
  */
 class ScrubGalleryExports implements ShouldQueue
 {
@@ -27,9 +31,21 @@ class ScrubGalleryExports implements ShouldQueue
     /** @var list<int> */
     public array $backoff = [10, 60, 300, 900];
 
-    /** @param  list<string>  $paths */
-    public function __construct(public readonly array $paths, public readonly string $contact, public readonly ?string $nameHash)
+    /**
+     * Not promoted: a job queued before this property existed unserializes
+     * to the default instead of an uninitialized property.
+     *
+     * @var list<string>
+     */
+    public array $untitled = [];
+
+    /**
+     * @param  list<string>  $paths
+     * @param  list<string>  $untitled
+     */
+    public function __construct(public readonly array $paths, public readonly string $contact, public readonly ?string $nameHash, array $untitled = [])
     {
+        $this->untitled = $untitled;
         $this->onQueue('default');
     }
 
@@ -37,7 +53,7 @@ class ScrubGalleryExports implements ShouldQueue
     {
         $disk = Storage::disk('documents');
 
-        foreach ($this->paths as $path) {
+        foreach (array_unique([...$this->paths, ...$this->untitled]) as $path) {
             $json = $disk->get($path);
 
             if ($json === null) {
@@ -53,6 +69,10 @@ class ScrubGalleryExports implements ShouldQueue
 
             foreach (['favorites', 'comments'] as $list) {
                 $kept[$list] = array_values(array_filter($export[$list] ?? [], fn (array $entry) => ! $this->theirs($entry)));
+            }
+
+            if (in_array($path, $this->untitled, true) && isset($export['title'])) {
+                $kept['title'] = null;
             }
 
             $adapter = $disk->getAdapter();
