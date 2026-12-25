@@ -109,7 +109,7 @@ final class WorkflowTools
             new ToolDefinition(
                 name: 'publish_workflow',
                 title: 'Publish a workflow',
-                description: 'Freezes the draft as the next version. Runs already started stay on their version. Refused while the draft has errors.',
+                description: 'Freezes the draft as the next version. Runs already started stay on their version. Refused while the draft has errors or the workflow is automatic.',
                 method: 'POST',
                 path: '/workflows/{workflow}/publish',
                 schema: fn (JsonSchema $schema) => [
