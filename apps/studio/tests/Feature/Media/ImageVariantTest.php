@@ -10,9 +10,15 @@ use App\Settings\Actions\UpdatePortalContactAvatar;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
+use Illuminate\Process\FakeProcessResult;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException as SymfonyTimeout;
+use Symfony\Component\Process\Process as SymfonyProcess;
 
 uses(RefreshDatabase::class);
 
@@ -227,6 +233,90 @@ it('throws on a defective original, caches nothing and leaves no temp files', fu
         ->and(Storage::disk('media')->allFiles('variants'))->toBe([])
         ->and(leftovers())->toBe($before);
 });
+
+/** @return list<resource> */
+function holdSlots(int $count): array
+{
+    return array_map(function (int $slot) {
+        $handle = fopen(sys_get_temp_dir()."/image-variant-{$slot}.lock", 'c');
+        expect(flock($handle, LOCK_EX | LOCK_NB))->toBeTrue();
+
+        return $handle;
+    }, range(0, $count - 1));
+}
+
+function allSlotsFree(): void
+{
+    array_map(fclose(...), holdSlots(config('filesystems.image_variant_slots')));
+}
+
+it('answers 503 with Retry-After once every slot stayed taken, without running libvips', function () {
+    Storage::disk('media')->put('galleries/v/a', syntheticJpeg());
+    Sleep::fake(syncWithCarbon: true);
+    Process::fake();
+    $held = holdSlots(config('filesystems.image_variant_slots'));
+    $started = now();
+
+    expect(fn () => ImageVariant::deliver('galleries/v/a', 400, 'jpeg'))->toThrow(
+        fn (HttpException $e) => expect($e->getStatusCode())->toBe(503)->and($e->getHeaders())->toHaveKey('Retry-After'),
+    );
+
+    expect($started->diffInSeconds(now()))->toBeGreaterThanOrEqual(15)->toBeLessThan(16)
+        ->and(leftovers())->toBe([]);
+    Process::assertNothingRan();
+});
+
+it('runs while one slot is still free', function () {
+    $held = holdSlots(config('filesystems.image_variant_slots') - 1);
+    $new = variant(syntheticJpeg(), 400, 'jpeg');
+
+    expect(imagesx($new))->toBe(300);
+});
+
+it('waits for another process to free a slot', function () {
+    $locks = implode(' ', array_map(fn (int $slot) => sys_get_temp_dir()."/image-variant-{$slot}.lock", range(0, config('filesystems.image_variant_slots') - 1)));
+    $holder = Process::start([PHP_BINARY, '-r', 'foreach (array_slice($argv, 1) as $f) { $h[] = $l = fopen($f, "c"); flock($l, LOCK_EX); } echo "held"; usleep(1_000_000);', '--', ...explode(' ', $locks)]);
+    while (! str_contains($holder->latestOutput(), 'held') && $holder->running()) {
+        usleep(10_000);
+    }
+    $started = microtime(true);
+
+    variant(syntheticJpeg(), 400, 'jpeg');
+
+    expect(microtime(true) - $started)->toBeGreaterThan(0.8);
+});
+
+it('frees the slots of a process killed with SIGKILL', function () {
+    $locks = array_map(fn (int $slot) => sys_get_temp_dir()."/image-variant-{$slot}.lock", range(0, config('filesystems.image_variant_slots') - 1));
+    $holder = Process::start([PHP_BINARY, '-r', 'foreach (array_slice($argv, 1) as $f) { $h[] = $l = fopen($f, "c"); flock($l, LOCK_EX); } echo "held"; sleep(60);', '--', ...$locks]);
+    while (! str_contains($holder->latestOutput(), 'held') && $holder->running()) {
+        usleep(10_000);
+    }
+
+    $holder->signal(SIGKILL);
+    $holder->wait();
+
+    allSlotsFree();
+});
+
+it('frees the slot when libvips fails or times out', function (Closure $fail) {
+    Storage::disk('media')->put('galleries/v/a', syntheticJpeg());
+    Process::fake($fail);
+
+    foreach (range(1, config('filesystems.image_variant_slots') + 1) as $attempt) {
+        expect(fn () => ImageVariant::deliver('galleries/v/a', 400, 'jpeg'))->toThrow(RuntimeException::class);
+    }
+
+    allSlotsFree();
+})->with([
+    'error' => fn () => Process::result(errorOutput: 'broken', exitCode: 1),
+    // Symfony reports a signalled child as 128 + signal.
+    'killed by SIGKILL' => fn () => Process::result(errorOutput: 'Killed', exitCode: 137),
+    'timeout' => fn () => throw new ProcessTimedOutException(
+        new SymfonyTimeout(new SymfonyProcess(['vipsthumbnail'], timeout: 20), SymfonyTimeout::TYPE_GENERAL),
+        new FakeProcessResult,
+    ),
+]);
 
 it('stores logo, contact avatar and showcase picture as shrunk webp', function () {
     Storage::fake('documents');
