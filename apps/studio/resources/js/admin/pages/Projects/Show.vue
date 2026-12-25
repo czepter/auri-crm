@@ -254,6 +254,9 @@ function saveAnfrage() {
 }
 
 const kontakteEditing = ref(false);
+const canChoosePrimary = computed(
+    () => props.header.canManageShoots && !props.header.people.some((person) => person.role === "primary" && !person.erased),
+);
 const kontakte = useForm({ people: props.header.people.map((person) => ({ id: person.id, role: person.role })) });
 
 function saveKontakte() {
@@ -589,6 +592,12 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             <Button v-else variant="secondary" class="ml-auto" as-child>
                                 <Link :href="`/kontakte/${person.id}`">{{ $t("project.contactDetails") }}</Link>
                             </Button>
+                            <Button
+                                v-if="canChoosePrimary && !person.erased"
+                                variant="secondary"
+                                type="button"
+                                @click="router.post(`/auftraege/${header.id}/hauptkontakt`, { contact: person.id }, { preserveScroll: true })"
+                            >{{ $t("project.setPrimaryContact") }}</Button>
                         </div>
                         </template>
 

@@ -5,6 +5,7 @@ namespace App\Quotes\Notifications;
 use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Support\CaseMergeData;
+use App\Crm\Support\MailRecipient;
 use App\Documents\Support\DocumentMergeData;
 use App\Models\StudioSettings;
 use App\Portal\Support\LegalTexts;
@@ -55,7 +56,7 @@ class QuoteSent extends Notification
 
         return [
             ...app(DocumentMergeData::class)->forCase($case),
-            'contact' => CaseMergeData::contact($case->primaryContact()),
+            'contact' => CaseMergeData::contact(MailRecipient::primaryOf($case, self::class)->contact),
             'quote' => [
                 'number' => $quote->number,
                 'sentOn' => $quote->sent_at?->format('d.m.Y') ?? '',
@@ -77,7 +78,7 @@ class QuoteSent extends Notification
             'sie' => 'Ihr',
             'du' => 'Dein',
             'ihr' => 'Euer',
-        ][StudioSettings::current()->clientAddress($this->quote->case->contacts()->count())];
+        ][StudioSettings::current()->clientAddress($this->quote->case->addresseeCount())];
 
         $message = (new MailMessage)->subject($this->customSubject ?: "{$possessive} Angebot {$this->quote->number}");
 

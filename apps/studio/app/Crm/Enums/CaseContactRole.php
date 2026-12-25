@@ -19,6 +19,17 @@ enum CaseContactRole: string implements HasLabel
     case Planner = 'planner';
     case Vendor = 'vendor';
 
+    /**
+     * Who inherits the primary role without the studio choosing: the client's
+     * side. A planner, a vendor or a typed role like „Trauredner" never does.
+     *
+     * @return list<string>
+     */
+    public static function clientSide(): array
+    {
+        return [self::Partner->value, self::Payer->value];
+    }
+
     public function label(): string
     {
         return match ($this) {

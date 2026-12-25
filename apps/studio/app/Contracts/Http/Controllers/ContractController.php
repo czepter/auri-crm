@@ -13,7 +13,9 @@ use App\Contracts\Support\ContractTimeline;
 use App\Crm\Actions\DeriveCasePosition;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Crm\Screens\CaseHeaderData;
+use App\Crm\Support\MailRecipient;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\DocumentBlockCatalog;
@@ -33,6 +35,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -203,7 +206,7 @@ class ContractController extends Controller
 
         abort_unless($contract->state === ContractState::Draft, 404);
 
-        $recipients = $this->recipients($contract);
+        [$recipients, $blocker] = $this->recipients($contract);
 
         return Inertia::render('Contracts/Send', [
             'projectId' => $contract->case->public_id,
@@ -211,6 +214,7 @@ class ContractController extends Controller
             'recipients' => $recipients
                 ->map(fn ($contact) => ['name' => $contact->name, 'email' => $contact->email])
                 ->values(),
+            'blocker' => $blocker,
             'mailHtml' => MailPreview::html(new ContractSent($contract, '', MailPreview::MESSAGE), $recipients->first() ?? (object) []),
         ]);
     }
@@ -231,6 +235,13 @@ class ContractController extends Controller
             'message' => ['nullable', 'string'],
         ]);
 
+        $mailed = filled($validated['subject'] ?? null);
+        [$recipients, $blocker] = $this->recipients($contract);
+
+        if ($mailed && $blocker !== null) {
+            throw ValidationException::withMessages(['recipient' => $blocker]);
+        }
+
         $contract->markSent();
 
         if (! $contract->hasArtifact()) {
@@ -245,22 +256,32 @@ class ContractController extends Controller
             projectId: $contract->case_id,
         );
 
-        if (blank($validated['subject'] ?? null)) {
+        if (! $mailed) {
             return back();
         }
 
-        foreach ($this->recipients($contract) as $contact) {
+        foreach ($recipients as $contact) {
             $notifications->send($contact, new ContractSent($contract, $validated['subject'], $validated['message'] ?? null));
         }
 
         return redirect("/auftraege/{$contract->case->public_id}/vertrag");
     }
 
-    private function recipients(Contract $contract): Collection
+    /**
+     * The signers a mail reaches, and why none does. Signers are named in
+     * the contract, so nobody else stands in for one.
+     *
+     * @return array{0: Collection<int, Contact>, 1: string|null}
+     */
+    private function recipients(Contract $contract): array
     {
-        return $contract->signers()->with('contact')->get()
+        $checked = $contract->signers()->with('contact')->get()
             ->pluck('contact')
-            ->filter(fn ($contact) => filled($contact?->email));
+            ->filter()
+            ->map(fn (Contact $contact) => MailRecipient::of($contact, ContractSent::class));
+        $reached = $checked->filter(fn (MailRecipient $recipient) => $recipient->blocker === null)->map->contact->values();
+
+        return [$reached, $reached->isEmpty() ? ($checked->first()?->blocker ?? __('crm.noRecipient')) : null];
     }
 
     /**

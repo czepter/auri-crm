@@ -71,14 +71,14 @@ const projectTrack = [
 ]
 
 export const people: App.Crm.Data.CasePersonData[] = [
-    { id: 'c-jana', name: 'Jana Rahn', role: 'primary', email: 'jana.rahn@posteo.de', phone: '0176 2841 9930' },
-    { id: 'c-michael', name: 'Michael Rahn', role: 'partner', email: 'michael.rahn@posteo.de', phone: null },
+    { id: 'c-jana', name: 'Jana Rahn', role: 'primary', email: 'jana.rahn@posteo.de', phone: '0176 2841 9930', erased: false },
+    { id: 'c-michael', name: 'Michael Rahn', role: 'partner', email: 'michael.rahn@posteo.de', phone: null, erased: false },
 ]
 
 export const leadPeople: App.Crm.Data.CasePersonData[] = [
-    { id: 'c-lena', name: 'Lena Brandt', role: 'primary', email: 'lena.brandt@web.de', phone: '0151 7742 1108' },
-    { id: 'c-tom', name: 'Tom Brandt', role: 'partner', email: null, phone: null },
-    { id: 'c-kerstin', name: 'Kerstin Voß', role: 'vendor', email: 'kontakt@freie-trauung-voss.de', phone: null },
+    { id: 'c-lena', name: 'Lena Brandt', role: 'primary', email: 'lena.brandt@web.de', phone: '0151 7742 1108', erased: false },
+    { id: 'c-tom', name: 'Tom Brandt', role: 'partner', email: null, phone: null, erased: false },
+    { id: 'c-kerstin', name: 'Kerstin Voß', role: 'vendor', email: 'kontakt@freie-trauung-voss.de', phone: null, erased: false },
 ]
 
 function shootOf(row: Partial<App.Crm.Data.ShootData> & Pick<App.Crm.Data.ShootData, 'id'>): App.Crm.Data.ShootData {

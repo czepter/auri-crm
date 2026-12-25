@@ -3,6 +3,7 @@
 namespace App\Gallery\Http\Controllers;
 
 use App\Crm\Models\ProjectType;
+use App\Crm\Support\MailRecipient;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Support\DocumentMergeData;
 use App\Gallery\Actions\CopyGalleryAssets;
@@ -20,6 +21,7 @@ use App\Gallery\Models\GallerySet;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Models\GalleryView;
 use App\Gallery\Models\PrivateAsset;
+use App\Gallery\Notifications\GalleryPublished;
 use App\Gallery\Support\DraftDeviation;
 use App\Gallery\Support\GalleryActivity;
 use App\Gallery\Support\GalleryDesign;
@@ -166,7 +168,8 @@ class GalleryRecordController extends Controller
             ->oldest()
             ->get();
 
-        $primary = $gallery->case?->primaryContact();
+        $mail = MailRecipient::primaryOf($gallery->case, GalleryPublished::class);
+        $primary = $mail->contact;
 
         return Inertia::render('Galleries/Record', [
             // Bereich, Set und Abschnitt kommen aus dem Pfad, nicht aus einem
@@ -220,8 +223,9 @@ class GalleryRecordController extends Controller
                 'canDelete' => auth('staff')->user()->can('delete', $gallery),
                 'copy' => $gallery->copyProgress(),
                 // Der Senden-Dialog zeigt den E-Mail-Reiter nur, wenn es einen Empfänger gibt.
-                'canMail' => filled($primary?->email),
+                'canMail' => $mail->blocker === null,
                 'recipient' => $primary ? ['name' => $primary->name, 'email' => $primary->email] : null,
+                'mailBlocker' => $gallery->case === null ? null : $mail->blocker,
                 'mailMessage' => $this->mailMessage($gallery),
                 'studioName' => StudioSettings::current()->display_name,
                 'viewMode' => $gallery->view_mode,

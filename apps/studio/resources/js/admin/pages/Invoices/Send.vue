@@ -24,6 +24,7 @@ const props = defineProps<{
   shootKinds?: string[]
   occasion?: string
   pdfMissing?: boolean
+  blocker?: string | null
 }>()
 
 const message: EditorDocument = {
@@ -51,6 +52,7 @@ function send({ subject, message }: { subject: string; message: EditorDocument }
     :merge-fields="mergeFields"
     :shoot-kinds="shootKinds"
     :blocked="pdfMissing"
+    :reason="blocker"
     :save-as="occasion ? { occasion, invoice: invoiceId } : undefined"
     @cancel="cancel"
     @send="send"

@@ -68,7 +68,7 @@ class DeepLinkController extends Controller
 
         return Inertia::render('DeepLinkExpired', [
             'maskedEmail' => $link === null ? null : $this->mask($link->contact->email),
-            'address' => $link === null ? null : StudioSettings::current()->clientAddress($link->case->contacts()->count()),
+            'address' => $link === null ? null : StudioSettings::current()->clientAddress($link->case->addresseeCount()),
         ]);
     }
 

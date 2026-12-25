@@ -9,6 +9,7 @@ use App\Crm\Actions\BookCase;
 use App\Crm\Data\CaseSuggestionData;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Shoot;
+use App\Crm\Support\MailRecipient;
 use App\Documents\Data\DocumentViewData;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Models\DocumentTemplate;
@@ -160,7 +161,8 @@ class QuoteController extends Controller
         }
 
         $quote->loadMissing(['items', 'case']);
-        $contact = $quote->case->primaryContact();
+        $recipient = MailRecipient::primaryOf($quote->case, QuoteSent::class);
+        $contact = $recipient->contact;
         $default = MailDefaults::resolve('quote_sent', QuoteSent::mergeData($quote));
 
         return Inertia::render('Quotes/Send', [
@@ -168,7 +170,8 @@ class QuoteController extends Controller
             'quote' => QuoteData::fromModel($quote),
             'recipientName' => $contact?->name ?? '',
             'recipientEmail' => $contact?->email ?? '',
-            'address' => StudioSettings::current()->clientAddress($quote->case->contacts()->count()),
+            'blocker' => $recipient->blocker,
+            'address' => StudioSettings::current()->clientAddress($quote->case->addresseeCount()),
             'subject' => $default['subject'] ?? null,
             'message' => $default['message'] ?? null,
             'mailTemplates' => MailTemplateData::forCompose($quote->case->primaryShoot?->kind, QuoteSent::mergeData($quote)),
@@ -186,7 +189,8 @@ class QuoteController extends Controller
         abort_unless($quote->status === QuoteStatus::Sent, 404);
 
         $quote->loadMissing(['items', 'case']);
-        $contact = $quote->case->primaryContact();
+        $recipient = MailRecipient::primaryOf($quote->case, QuoteFollowUp::class);
+        $contact = $recipient->contact;
         $defaults = QuoteFollowUp::defaults($quote);
 
         return Inertia::render('Quotes/Send', [
@@ -194,7 +198,8 @@ class QuoteController extends Controller
             'quote' => QuoteData::fromModel($quote),
             'recipientName' => $contact?->name ?? '',
             'recipientEmail' => $contact?->email ?? '',
-            'address' => StudioSettings::current()->clientAddress($quote->case->contacts()->count()),
+            'blocker' => $recipient->blocker,
+            'address' => StudioSettings::current()->clientAddress($quote->case->addresseeCount()),
             'subject' => $defaults['subject'],
             'message' => $defaults['message'],
             'mailHtml' => MailPreview::html(new QuoteFollowUp($quote, $defaults['subject'], MailPreview::MESSAGE), $contact ?? (object) []),

@@ -4,6 +4,7 @@ namespace App\Quotes\Actions;
 
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Enums\DeepLinkTarget;
+use App\Crm\Support\MailRecipient;
 use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Quotes\Enums\QuoteStatus;
@@ -11,7 +12,6 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteFollowUp;
 use App\Support\AuditLogger;
 use DomainException;
-use Illuminate\Validation\ValidationException;
 
 class FollowUpQuote
 {
@@ -28,11 +28,7 @@ class FollowUpQuote
             throw new DomainException("Quote {$quote->public_id} is {$quote->status->value}, only a sent quote can be followed up.");
         }
 
-        $contact = $quote->case->primaryContact();
-
-        if ($contact === null || blank($contact->email)) {
-            throw ValidationException::withMessages(['quote' => __('quotes.followUpNoContact')]);
-        }
+        $contact = MailRecipient::primaryOf($quote->case, QuoteFollowUp::class)->orFail('quote');
 
         $link = ($this->issueLink)($contact, $quote->case, DeepLinkTarget::Quote);
 

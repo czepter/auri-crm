@@ -36,6 +36,7 @@ const props = withDefaults(
     saveAs?: { occasion: string; quote?: string; invoice?: string }
     processing?: boolean
     blocked?: boolean
+    reason?: string | null
   }>(),
   { palette: () => [], mergeFields: () => [], templates: () => [], shootKinds: () => [] },
 )
@@ -94,6 +95,8 @@ const previewHtml = computed(() =>
 )
 
 function send() {
+  // aria-disabled keeps the button focusable, so it does not stop the click itself.
+  if (props.reason) return
   emit('send', { subject: subject.value, message: message.value })
 }
 </script>
@@ -110,7 +113,7 @@ function send() {
       <div class="flex w-1/2 flex-none flex-col gap-4 overflow-y-auto p-6 max-[640px]:w-full max-[640px]:overflow-visible max-[640px]:p-4">
         <slot name="document" />
 
-        <Field :label="$t('sendMail.recipient')" dense>
+        <Field v-if="recipients.length" :label="$t('sendMail.recipient')" dense>
           <div class="flex flex-col gap-2">
             <div v-for="recipient in recipients" :key="recipient.email" class="flex items-center gap-2 rounded-md border border-border px-3 py-2">
               <div class="flex size-[26px] flex-none items-center justify-center rounded-full bg-sunk text-small font-semibold text-ink-2">
@@ -146,8 +149,9 @@ function send() {
           </div>
         </Field>
 
-        <div class="flex justify-end border-t border-border pt-4">
-          <Button variant="default" type="button" :state="processing ? 'loading' : 'idle'" :disabled="blocked" @click="send">{{ $t('sendMail.submit') }}</Button>
+        <div class="flex flex-wrap items-center justify-end gap-4 border-t border-border pt-4">
+          <p v-if="reason" id="send-reason" class="m-0 text-small text-destructive">{{ reason }}</p>
+          <Button variant="default" type="button" :state="processing ? 'loading' : 'idle'" :disabled="blocked" :aria-disabled="reason ? true : undefined" :aria-describedby="reason ? 'send-reason' : undefined" :class="reason && 'opacity-50'" @click="send">{{ $t('sendMail.submit') }}</Button>
         </div>
       </div>
 

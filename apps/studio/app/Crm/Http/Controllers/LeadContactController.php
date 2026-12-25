@@ -3,6 +3,7 @@
 namespace App\Crm\Http\Controllers;
 
 use App\Crm\Actions\CreateContact;
+use App\Crm\Actions\SetPrimaryContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -58,6 +59,21 @@ class LeadContactController extends Controller
         if (! $case->contacts()->whereKey($contact->id)->wherePivot('role', $role)->exists()) {
             $case->attachContact($contact, $role);
         }
+
+        return back();
+    }
+
+    public function primary(Request $request, ClientCase $case, SetPrimaryContact $setPrimary): RedirectResponse
+    {
+        $this->authorize('manageShoots', $case);
+
+        $validated = $request->validate(['contact' => ['required', 'string']]);
+
+        $contact = $case->contacts()->where('contacts.public_id', $validated['contact'])->whereNull('dsgvo_erased_at')->first();
+
+        abort_if($contact === null, 422);
+
+        $setPrimary($case, $contact);
 
         return back();
     }

@@ -25,6 +25,7 @@ const props = defineProps<{
     viewPassword: string | null
     downloadPin: string | null
     mailMessage?: string | null
+    mailBlocker?: string | null
   }
   sets: { name: string; access: 'internal' | 'guests' }[]
   total: number
@@ -38,7 +39,7 @@ const emit = defineEmits<{ closeAutoFocus: [event: Event] }>()
 
 const { t } = useI18n()
 const showingQr = ref(false)
-const mailing = computed(() => tab.value === 'mail' && !!props.recipient?.email)
+const mailing = computed(() => tab.value === 'mail' && !!props.recipient?.email && !props.gallery.mailBlocker)
 const couple = computed(() => props.recipient?.name ?? t('galleryRecord.permission.client'))
 const guestsSee = computed(() => {
   const shared = props.sets.filter((set) => set.access === 'guests')
@@ -125,12 +126,13 @@ function rotatePassword() {
         </template>
 
         <template v-else>
-          <section v-if="recipient?.email || gallery.signinUrl" class="flex flex-col gap-2 rounded-lg border border-border p-4" aria-labelledby="share-couple">
+          <section v-if="recipient?.email || gallery.signinUrl || gallery.mailBlocker" class="flex flex-col gap-2 rounded-lg border border-border p-4" aria-labelledby="share-couple">
             <h3 id="share-couple" class="m-0 text-body font-semibold">{{ couple }}</h3>
             <p class="m-0 text-body text-ink-2">{{ $t('galleryRecord.sharesAll', { count: total }, total) }}</p>
             <p v-if="gallery.signinUrl" class="m-0 text-body break-all select-all">{{ gallery.signinUrl }}</p>
             <div class="flex flex-wrap gap-2">
-              <Button v-if="recipient?.email" type="button" :class="BUTTON" @click="tab = 'mail'">{{ $t('galleryRecord.writeMail') }}</Button>
+              <p v-if="gallery.mailBlocker" class="m-0 basis-full text-small text-destructive">{{ gallery.mailBlocker }}</p>
+              <Button v-else-if="recipient?.email" type="button" :class="BUTTON" @click="tab = 'mail'">{{ $t('galleryRecord.writeMail') }}</Button>
               <CopyButton
                 v-if="gallery.signinUrl"
                 :value="gallery.signinUrl"

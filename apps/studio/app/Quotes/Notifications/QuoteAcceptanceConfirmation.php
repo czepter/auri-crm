@@ -60,7 +60,7 @@ class QuoteAcceptanceConfirmation extends Notification implements IgnoresClientM
                     ? 'Das wart ihr nicht? Antwortet auf diese Mail oder meldet euch bei uns.'
                     : 'Das wart ihr nicht? Meldet euch bitte bei uns.',
             ],
-        ][$settings->clientAddress($this->quote->case->contacts()->count())];
+        ][$settings->clientAddress($this->quote->case->addresseeCount())];
 
         $default = MailDefaults::resolve('quote_accepted', QuoteSent::mergeData($this->quote));
 

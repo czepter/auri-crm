@@ -6,6 +6,7 @@ use App\Catalog\Models\Package;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Contracts\Models\Contract;
+use App\Crm\Actions\SetPrimaryContact;
 use App\Crm\Enums\BookedVia;
 use App\Crm\Enums\CaptureChannel;
 use App\Crm\Enums\CaseContactRole;
@@ -459,6 +460,27 @@ class ClientCase extends Model
         return $this->contacts()
             ->wherePivot('role', CaseContactRole::Primary->value)
             ->first();
+    }
+
+    /** Du or ihr: an anonymised contact can stay attached, nobody writes to them. */
+    public function addresseeCount(): int
+    {
+        return $this->contacts()->whereNull('dsgvo_erased_at')->count();
+    }
+
+    /** Before $leaving is erased: hands the primary role on where there is nobody to choose between. */
+    public function handPrimaryOverFrom(Contact $leaving): void
+    {
+        if ($this->primaryContact()?->id !== $leaving->id) {
+            return;
+        }
+
+        $remaining = $this->contacts()->whereKeyNot($leaving->id)->whereNull('dsgvo_erased_at')->get();
+        $heir = $remaining->first(fn (Contact $contact) => in_array($contact->pivot->role, CaseContactRole::clientSide(), true));
+
+        if ($heir !== null && $remaining->unique('id')->count() === 1) {
+            app(SetPrimaryContact::class)($this, $heir);
+        }
     }
 
     // `case` alone: the default would derive client_case_id from the class name.

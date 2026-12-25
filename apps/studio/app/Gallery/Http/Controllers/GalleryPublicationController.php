@@ -29,9 +29,7 @@ class GalleryPublicationController extends Controller
 
         $publish->announce($gallery, auth('staff')->user(), $subject, $validated['message'] ?? null, $request->boolean('include_password'));
 
-        $mailed = filled($subject) && filled($gallery->case?->primaryContact()?->email);
-
-        return back()->with('status', __($mailed ? 'gallery.mail_sent' : 'gallery.published'));
+        return back()->with('status', __(filled($subject) ? 'gallery.mail_sent' : 'gallery.published'));
     }
 
     public function destroy(Gallery $gallery, WithdrawGallery $withdraw): RedirectResponse

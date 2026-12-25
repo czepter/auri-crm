@@ -4,13 +4,13 @@ namespace App\Quotes\Actions;
 
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Enums\DeepLinkTarget;
-use App\Models\StudioSettings;
+use App\Crm\Models\Contact;
+use App\Crm\Support\MailRecipient;
 use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteSent;
 use Carbon\CarbonInterface;
-use Illuminate\Validation\ValidationException;
 
 /**
  * The state change this whole sprint hangs off, and the first caller of
@@ -46,15 +46,11 @@ class SendQuote
     ): Quote {
         abort_if($quote->isImported(), 404);
 
-        // WithholdClientMail would drop the mail silently after the quote is
-        // already marked sent, so the switch is checked before any state change.
-        if (! StudioSettings::current()->mail_clients_enabled) {
-            throw ValidationException::withMessages(['quote' => __('quotes.clientMailOff')]);
-        }
+        $contact = MailRecipient::primaryOf($quote->case, QuoteSent::class)->orFail('quote');
 
         ($this->mark)($quote, 'mail', $actor, $at);
 
-        $this->mail($quote->fresh(), $subject, $message);
+        $this->mail($quote->fresh(), $contact, $subject, $message);
 
         return $quote;
     }
@@ -66,24 +62,14 @@ class SendQuote
      * dispatching a job — and outside the DB transaction above, so a mail
      * failure can never roll back a send that already committed.
      *
-     * Silent when there is nothing to send to: ClientCaseFactory attaches no
-     * contact by default, and an inquiry-stage project may genuinely have
-     * none yet — neither is an error a quote-send should fail on.
-     *
      * E-07/T-11: through NotificationService, addressed to the Contact
      * itself rather than Notification::route('mail', ...) — the on-demand
      * shape this used before Contact carried Notifiable. Naming the Contact
      * is what lets T-11's preferences apply; an on-demand address carries
      * no identity they could key on.
      */
-    private function mail(Quote $quote, ?string $subject, ?string $message): void
+    private function mail(Quote $quote, Contact $contact, ?string $subject, ?string $message): void
     {
-        $contact = $quote->case->primaryContact();
-
-        if ($contact === null || blank($contact->email)) {
-            return;
-        }
-
         $link = ($this->issueLink)($contact, $quote->case, DeepLinkTarget::Quote);
 
         $this->notifications->send($contact, new QuoteSent($quote, $subject, $message, $link));

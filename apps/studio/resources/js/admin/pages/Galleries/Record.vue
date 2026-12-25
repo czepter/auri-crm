@@ -79,6 +79,7 @@ const props = withDefaults(defineProps<{
     copy: { done: number; total: number } | null
     canMail: boolean
     recipient: { name: string; email: string } | null
+    mailBlocker?: string | null
     mailMessage?: string | null
     listedOnHome: boolean
     homePinned: boolean
