@@ -483,4 +483,91 @@ describe('Images in the browser', () => {
       expect(mocks.tray.precheck?.cause).toBe('Datei zu groß.')
     })
   })
+
+  describe('stalled upload', () => {
+    const file = new File(['x'], 'IMG_9.jpg', { lastModified: 1_749_000_000_123 })
+    const upload = { id: 'u1', setId: 'a', filename: 'IMG_9.jpg', size: 1, modifiedAt: 1_749_000_000_000, stage: 'stalled' }
+    const stalled = { ...solo, activeSetId: 'a', assets: [], pendingUploads: [upload] }
+    const button = (root: HTMLElement, label: string) =>
+      [...root.querySelectorAll('button')].find((el) => el.textContent?.trim() === label)
+    const fetched = () => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}'))
+    const repick = async (root: HTMLElement, chosen: File) => {
+      await click(button(root, de.media.reupload))
+      const input = root.querySelector<HTMLInputElement>('input[type="file"]:not([multiple])')!
+      Object.defineProperty(input, 'files', { value: [chosen], configurable: true })
+      input.dispatchEvent(new Event('change'))
+      await settle()
+    }
+
+    it('reads as not uploaded, with both ways out', async () => {
+      const root = await mount(stalled)
+
+      expect(root.textContent).toContain(de.media.failed)
+      expect(button(root, de.media.reupload)).toBeDefined()
+      expect(button(root, de.common.remove)).toBeDefined()
+      expect(root.textContent).not.toContain(de.media.transferring)
+      expect(root.textContent).not.toContain(de.media.pendingCount.split(' | ')[0])
+      expect(root.textContent).not.toContain(de.galleryRecord.emptyTitle)
+    })
+
+    it('leaves an upload running in another tab alone', async () => {
+      const fetch = fetched()
+      const root = await mount({ ...stalled, pendingUploads: [{ ...upload, stage: 'transferring' }] })
+
+      expect(root.textContent).toContain(de.media.transferring)
+      expect(root.textContent).toContain(de.media.pendingCount.split(' | ')[0])
+      expect(fetch).not.toHaveBeenCalled()
+    })
+
+    it('re-sends the same file into its row without a duplicate check', async () => {
+      const actual = await vi.importActual<typeof import('@/admin/lib/multipartUpload')>('@/admin/lib/multipartUpload')
+      mocks.upload.mockImplementation(actual.uploadFile)
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>(() => {}))
+      const root = await mount(stalled)
+
+      await repick(root, file)
+
+      expect(mocks.check).not.toHaveBeenCalled()
+      expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([['/galerien/g1/uploads', 'POST']])
+      expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({
+        filename: 'IMG_9.jpg',
+        file_size: 1,
+        file_modified_at: 1_749_000_000_123,
+        gallery_set_id: 'a',
+      })
+      expect(button(root, de.media.reupload)).toBeUndefined()
+    })
+
+    it('shows the row again when re-sending fails', async () => {
+      mocks.upload.mockRejectedValue(new TypeError('offline'))
+      const root = await mount(stalled)
+
+      await repick(root, file)
+
+      expect(button(root, de.media.reupload)).toBeDefined()
+    })
+
+    it('refuses another file and sends nothing', async () => {
+      const fetch = fetched()
+      const root = await mount(stalled)
+
+      await repick(root, new File(['xy'], 'IMG_9.jpg', { lastModified: 1_749_000_000_000 }))
+
+      expect(root.querySelector('[role="alert"]')?.textContent).toBe(de.media.otherFile)
+      expect(mocks.upload).not.toHaveBeenCalled()
+      expect(fetch).not.toHaveBeenCalled()
+    })
+
+    it('removes the row on request', async () => {
+      const fetch = fetched()
+      const reload = vi.spyOn(router, 'reload').mockImplementation(() => {})
+      const root = await mount(stalled)
+
+      await click(button(root, de.common.remove))
+
+      expect(fetch).toHaveBeenCalledWith('/uploads/u1', expect.objectContaining({ method: 'DELETE' }))
+      expect(reload).toHaveBeenCalledWith({ only: ['pendingUploads'] })
+    })
+  })
 })

@@ -59,6 +59,16 @@ class ReapIncompleteMultipartUploads extends Command
                     continue;
                 }
 
+                // `Initiated` is the start of the upload, not its last part.
+                $alive = MultipartUpload::withoutGlobalScopes()
+                    ->where('upload_id', $upload['UploadId'])
+                    ->where('updated_at', '>', $cutoff)
+                    ->exists();
+
+                if ($alive) {
+                    continue;
+                }
+
                 $client->abortMultipartUpload([
                     'Bucket' => $bucket,
                     'Key' => $upload['Key'],

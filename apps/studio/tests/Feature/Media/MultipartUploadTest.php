@@ -250,6 +250,42 @@ it('streams a part straight through to UploadPart and hands back its etag', func
         ->and((string) $handler->getLastRequest()->getBody())->toBe($bytes);
 });
 
+it('turns a stalled upload back into a transferring one when a late part arrives', function () {
+    $upload = MultipartUpload::factory()->create();
+    app()->instance(S3Client::class, mockS3Client(new MockHandler([new Result(['ETag' => '"part-1-etag"'])])));
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $stage = fn () => $this->get("/galerien/{$upload->gallery->public_id}")->viewData('page')['props']['pendingUploads'][0]['stage'];
+
+    $this->travel(16)->minutes();
+    expect($stage())->toBe('stalled');
+
+    $this->call('PUT', "/uploads/{$upload->public_id}/teile/1", [], [], [], $this->transformHeadersToServerVars([
+        'Content-Length' => '3',
+    ]), 'abc')->assertOk();
+
+    expect($stage())->toBe('transferring')
+        ->and(MultipartUpload::count())->toBe(1);
+});
+
+it('counts a re-picked file as a life sign of its stalled session', function () {
+    $gallery = Gallery::factory()->create();
+    $fingerprint = m01FileFingerprint($gallery);
+    app()->instance(S3Client::class, mockS3Client(new MockHandler([
+        new Result(['UploadId' => 'upload-abc']),
+        new Result(['Parts' => [], 'IsTruncated' => false]),
+    ])));
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+
+    $first = $this->postJson("/galerien/{$gallery->public_id}/uploads", $fingerprint)->assertOk();
+    $this->travel(16)->minutes();
+    expect(MultipartUpload::sole()->isStalled())->toBeTrue();
+
+    $second = $this->postJson("/galerien/{$gallery->public_id}/uploads", $fingerprint)->assertOk();
+
+    expect($second->json('upload.public_id'))->toBe($first->json('upload.public_id'))
+        ->and(MultipartUpload::sole()->isStalled())->toBeFalse();
+});
+
 it('rejects a part number outside the S3 1..10000 range', function () {
     $upload = MultipartUpload::factory()->create();
     app()->instance(S3Client::class, mockS3Client(new MockHandler));
@@ -335,6 +371,20 @@ it('aborts an in-progress upload on the operator\'s own cancel', function () {
     $sent = $handler->getLastCommand()->toArray();
     expect($sent['UploadId'])->toBe($upload->upload_id)
         ->and($sent['Key'])->toBe($upload->key);
+});
+
+it('retires a row whose upload the bucket already dropped', function () {
+    $upload = MultipartUpload::factory()->create();
+    app()->instance(S3Client::class, mockS3Client(new MockHandler([
+        new S3Exception('The specified upload does not exist.', new Command('AbortMultipartUpload'), ['code' => 'NoSuchUpload']),
+    ])));
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->deleteJson("/uploads/{$upload->public_id}")
+        ->assertOk()
+        ->assertJson(['status' => 'aborted']);
+
+    expect($upload->fresh()->status)->toBe(MultipartUploadStatus::Aborted);
 });
 
 it('refuses a role without ManageShoots, and lets one with it through', function (StaffRole $role, int $status) {

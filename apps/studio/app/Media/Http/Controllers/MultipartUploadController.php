@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Media\Enums\MultipartUploadStatus;
 use App\Media\Models\MultipartUpload;
 use App\Media\Services\MultipartUploadGateway;
+use Aws\S3\Exception\S3Exception;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -101,6 +102,8 @@ class MultipartUploadController extends Controller
             $contentLength,
         );
 
+        $multipartUpload->touch();
+
         return response()->json(['part_number' => $partNumber, 'etag' => $etag]);
     }
 
@@ -137,7 +140,12 @@ class MultipartUploadController extends Controller
 
         abort_unless($multipartUpload->status === MultipartUploadStatus::InProgress, 409);
 
-        $this->gateway->abort($multipartUpload->key, $multipartUpload->upload_id);
+        try {
+            $this->gateway->abort($multipartUpload->key, $multipartUpload->upload_id);
+        } catch (S3Exception $e) {
+            // The reaper may have aborted it in the bucket already; the row still has to go.
+            throw_unless($e->getAwsErrorCode() === 'NoSuchUpload', $e);
+        }
 
         $multipartUpload->forceFill([
             'status' => MultipartUploadStatus::Aborted,
