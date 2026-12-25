@@ -130,6 +130,7 @@ These get the change rejected outright:
 ## Project specifics
 
 - Backlog lives in GitHub issues/project board, never in files.
+- Deployment images are built only on a release from `main`, never for `dev`.
 - Studio tests need the admin surface: `-e APP_SURFACE=admin` on the container.
   Do not hardcode it in `phpunit.xml`.
 - Domain-first layout under `apps/studio/app` (`Crm`, `Quotes`, `Portal`, …),

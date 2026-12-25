@@ -1,9 +1,10 @@
 # Preview-Deployments
 
-`docker-compose.coolify.preview.yml` startet einen Branch oder Pull Request
+`docker-compose.coolify.preview.yml` startet einen Release-Commit aus `main`
 als eigenen Stack auf Coolify. Der Server baut nichts: Beide Images kommen
-aus GHCR, gebaut von `.github/workflows/release-image.yml`, getaggt mit dem
-Commit, den Coolify deployt. Jeder dauerhaft laufende Service hat `mem_limit`
+aus GHCR, gebaut von `.github/workflows/release-image.yml` bei einem Release,
+getaggt mit dem Commit, den Coolify deployt. Für `dev`, andere Branches und
+Pull Requests gibt es keine Images. Jeder dauerhaft laufende Service hat `mem_limit`
 und `cpus`, zusammen höchstens 5 GB RAM.
 
 Unterschiede zu Prod, sonst ist die Datei identisch:
@@ -23,24 +24,15 @@ Volumes. Es sieht keine Prod-Daten und verschickt keine echten Mails.
 
 ## Deployen
 
-1. In GitHub unter Actions den Workflow „Release images“ mit „Run workflow“
-   auf dem Branch starten, den Coolify deployt (`dev`).
-2. Warten, bis der Lauf grün ist. Er pusht beide Images als
-   `sha-<voller Commit>` und `<branch>`; `latest` und Versions-Tags bleiben
-   unverändert.
-3. In Coolify deployen.
-
-Ist der Branch seit dem Lauf weitergewandert, gibt es für den neuen Commit
-kein Image. Der Deploy scheitert dann beim Pull, ohne auf einen Build
-auszuweichen. Workflow erneut starten, dann deployen. Ein Push auf `dev`
-löst über die Watch Paths weiterhin einen Deploy aus, der aus demselben
-Grund scheitert.
+Coolify muss einen Commit deployen, zu dem ein Release lief. Jeder andere
+Commit hat kein `sha-<voller Commit>`-Image, der Deploy scheitert dann beim
+Pull, ohne auf einen Build auszuweichen.
 
 Der Coolify-Server braucht Leserechte auf `ghcr.io/czepter/auri-crm/*`:
 ein `docker login ghcr.io` mit einem Token, das `read:packages` hat. Der
 Token steht nie im Repo. Ohne Login antwortet GHCR auf den Pull mit `denied`.
 
-`APP_VERSION` im Image ist der Branch (`dev`), `SENTRY_RELEASE` der Commit.
+`APP_VERSION` im Image ist der Release-Tag, `SENTRY_RELEASE` der Commit.
 
 ## Demo-Daten
 
@@ -80,8 +72,7 @@ docker compose run --rm -e APP_SURFACE=admin -e DEMO_SEED=true -e REDIS_CLIENT=p
 1. Neue Resource, Quelle ist das GitHub-Repo über die GitHub App.
 2. Build Pack **Docker Compose**, Base Directory `/`, Docker Compose
    Location `/docker-compose.coolify.preview.yml`.
-3. Branch `dev` für ein dauerhaftes Preview, oder Preview Deployments für
-   Pull Requests einschalten.
+3. Branch `main`.
 4. Domains für `admin`, `portal`, `api`, `gallery`, `rustfs` und `mailpit`
    prüfen. Jede braucht den internen Port: admin, portal und api `:8080`,
    gallery `:4321`, rustfs `:9000`, mailpit `:8025`. Bei `admin` fehlt er
@@ -169,8 +160,6 @@ entfernt. In GHCR bleiben die `sha-*`-Tags ebenfalls liegen.
 - Die Limits außer `horizon` (1 GB) und `gotenberg` (640 MB) sind geschätzt,
   nicht gemessen. Ein Container über `mem_limit` wird vom Kernel beendet und
   von `restart: unless-stopped` neu gestartet.
-- Previews für PRs aus Forks: der Workflow läuft nur im Repo, für ihren
-  Commit gibt es kein Image.
 - Valkey warnt beim Start, wenn `vm.overcommit_memory` auf dem Host nicht 1
   ist; Hintergrund-Saves können dann fehlschlagen. Stand auf dem
   Coolify-Server unbekannt, Redis in Prod betrifft es genauso.
