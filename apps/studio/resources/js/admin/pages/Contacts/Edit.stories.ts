@@ -63,6 +63,7 @@ const meta = {
     canSendPortalAccess: true,
     dsgvoErasedAt: null,
     canManageDsgvo: true,
+    keptTitles: [],
     dsgvoRequests: [],
     suggestions: [
       {

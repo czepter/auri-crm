@@ -34,6 +34,7 @@ use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
 use App\Portal\Notifications\PortalAccessInvitation;
 use App\Portal\Support\PortalSettings;
+use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Models\DsgvoRequest;
 use App\Settings\Rules\ValidFormat;
 use App\Support\AuditLogger;
@@ -347,6 +348,9 @@ class ContactController extends Controller
             'canSendPortalAccess' => LiveUpdate::live(filled($contact->email) && ($user?->can('sendPortalAccess', $contact) ?? false)),
             'dsgvoErasedAt' => LiveUpdate::live($contact->dsgvo_erased_at?->toIso8601String()),
             'canManageDsgvo' => LiveUpdate::live($user?->can('eraseDsgvoData', $contact) ?? false),
+            'keptTitles' => LiveUpdate::live(fn () => $contact->isDsgvoErased() || ! $user?->can('eraseDsgvoData', $contact) ? [] : EraseContactDsgvo::keptTitles($contact)
+                ->map(fn (ClientCase $project) => ['id' => $project->public_id, 'name' => $project->name])
+                ->all()),
             // P-09 (#228): what the portal does for THIS client. Per contact
             // and not per project — a venue with forty dates a year is set up
             // once. Each value is three-valued: absent means inherit, which

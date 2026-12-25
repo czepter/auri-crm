@@ -53,6 +53,26 @@ class RecordVisit
     }
 
     /**
+     * Every user's row for these records. A deleted record has no page left,
+     * and a row pointing at one would be a 404.
+     *
+     * @param  list<string>  $subjectIds
+     */
+    public static function forget(array $subjectIds): void
+    {
+        RecentView::query()->whereIn('subject_id', $subjectIds)->delete();
+    }
+
+    /**
+     * Every user's copy of the title. Waiting for the next visit is fine for
+     * a rename, not for an erased name (AURIC-339).
+     */
+    public static function retitle(string $subjectId, string $title): void
+    {
+        RecentView::query()->where('subject_id', $subjectId)->update(['title' => $title]);
+    }
+
+    /**
      * The palette's own list. Mixed in visit order rather than grouped by
      * kind: grouped, it would be sorted by something nobody is looking for.
      *

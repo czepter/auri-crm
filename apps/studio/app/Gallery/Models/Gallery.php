@@ -15,6 +15,7 @@ use App\Media\Models\Asset;
 use App\Media\Models\MultipartUpload;
 use App\Payments\Models\Invoice;
 use App\Portal\Support\ReturnTo;
+use App\Support\RecordVisit;
 use Carbon\CarbonImmutable;
 use Database\Factories\Gallery\GalleryFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -182,7 +183,7 @@ class Gallery extends Model
             return null;
         }
 
-        return GalleryFormerAddress::query()->where('prefix', $prefix)->where('slug', $slug)->first()?->gallery;
+        return GalleryFormerAddress::at($prefix, $slug)->first()?->gallery;
     }
 
     /** The slug of a link sent before prefixes existed, or null when two galleries share it. */
@@ -191,6 +192,32 @@ class Gallery extends Model
         $matches = static::query()->where('slug', $slug)->limit(2)->get();
 
         return $matches->count() === 1 ? $matches->first() : null;
+    }
+
+    /**
+     * AURIC-344: a move after an erasure. The address being left, and every
+     * readable one before it, is kept only as an HMAC (see
+     * GalleryFormerAddress), so links already sent keep working without
+     * the old name being stored. Quietly: the hook above would write it
+     * readably.
+     */
+    public function moveAddressUnreadably(string $prefix, string $slug): void
+    {
+        DB::transaction(function () use ($prefix, $slug) {
+            $left = GalleryFormerAddress::query()->where('gallery_id', $this->id)->whereNotNull('prefix')->get(['prefix', 'slug'])
+                ->map(fn (GalleryFormerAddress $former) => [$former->prefix, $former->slug])
+                ->push([$this->prefix, $this->slug]);
+
+            GalleryFormerAddress::query()->where('gallery_id', $this->id)->whereNotNull('prefix')->delete();
+            GalleryFormerAddress::at($prefix, $slug)->delete();
+
+            foreach ($left as [$formerPrefix, $formerSlug]) {
+                GalleryFormerAddress::at($formerPrefix, $formerSlug)->delete();
+                GalleryFormerAddress::query()->create(['gallery_id' => $this->id, 'address_hash' => GalleryFormerAddress::hash($formerPrefix, $formerSlug)]);
+            }
+
+            $this->forceFill(['prefix' => $prefix, 'slug' => $slug])->saveQuietly();
+        });
     }
 
     public function reference(): string
@@ -610,12 +637,19 @@ class Gallery extends Model
             );
         });
 
+        static::deleted(fn (Gallery $gallery) => RecordVisit::forget([$gallery->public_id]));
+
         static::updated(function (Gallery $gallery) {
+            if ($gallery->wasChanged('title')) {
+                RecordVisit::retitle($gallery->public_id, $gallery->title ?? $gallery->case?->name ?? '');
+            }
+
             if (! $gallery->wasChanged(['prefix', 'slug'])) {
                 return;
             }
 
-            GalleryFormerAddress::query()->where('prefix', $gallery->prefix)->where('slug', $gallery->slug)->delete();
+            GalleryFormerAddress::at($gallery->prefix, $gallery->slug)->delete();
+            GalleryFormerAddress::at($gallery->getOriginal('prefix'), $gallery->getOriginal('slug'))->whereNull('prefix')->delete();
             GalleryFormerAddress::query()->updateOrCreate(
                 ['prefix' => $gallery->getOriginal('prefix'), 'slug' => $gallery->getOriginal('slug')],
                 ['gallery_id' => $gallery->id],
