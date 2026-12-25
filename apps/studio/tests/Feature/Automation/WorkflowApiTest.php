@@ -104,6 +104,27 @@ it('lets a token set draft and off but never automatic or paused', function () {
     expect(AuditLog::query()->where('event', 'workflow.mode_changed')->count())->toBe(2);
 });
 
+it('publishes an automatic workflow only after a token set it to draft', function () {
+    $id = workflowWrite('POST', '/api/workflows', ['name' => 'Anfrage', 'graph' => noteGraph('Live')])->json('data.id');
+    workflowWrite('POST', "/api/workflows/{$id}/publish")->assertOk();
+    WorkflowDefinition::query()->where('public_id', $id)->update(['mode' => WorkflowMode::Automatic]);
+
+    workflowWrite('PUT', "/api/workflows/{$id}/draft", ['graph' => noteGraph('Neu'), 'expected_revision' => null])->assertOk();
+    workflowWrite('POST', "/api/workflows/{$id}/publish")->assertForbidden();
+
+    $this->getJson("/api/workflows/{$id}")
+        ->assertJsonPath('data.mode', 'automatic')
+        ->assertJsonPath('data.published.version', 1)
+        ->assertJsonPath('data.published.graph.nodes.1.params.text', 'Live')
+        ->assertJsonPath('data.draft.graph.nodes.1.params.text', 'Neu');
+
+    workflowWrite('PATCH', "/api/workflows/{$id}/mode", ['mode' => 'draft'])->assertOk();
+    workflowWrite('POST', "/api/workflows/{$id}/publish")
+        ->assertOk()
+        ->assertJsonPath('data.mode', 'draft')
+        ->assertJsonPath('data.published.graph.nodes.1.params.text', 'Neu');
+});
+
 it('lets a token pause every workflow but not lift the pause', function () {
     workflowWrite('PATCH', '/api/workflows/pause', ['paused' => false])->assertForbidden();
     workflowWrite('PATCH', '/api/workflows/pause', ['paused' => true])->assertOk()->assertJsonPath('data.paused', true);

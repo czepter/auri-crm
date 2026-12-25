@@ -174,6 +174,8 @@ class WorkflowApiController extends Controller
 
     public function publish(WorkflowDefinition $workflow, PublishWorkflowVersion $publish): JsonResponse
     {
+        abort_if($workflow->mode === WorkflowMode::Automatic, 403, 'Einen automatischen Workflow veröffentlicht nur der Inhaber in Auri. Stell ihn vorher auf draft.');
+
         $draft = $this->draft($workflow) ?? abort(422, 'Kein Entwurf vorhanden.');
         $errors = $this->errors($draft->graph);
 

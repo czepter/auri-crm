@@ -224,6 +224,19 @@ it('publishes as automatic only while automatic sending is allowed', function ()
     expect($workflow->refresh()->mode)->toBe(WorkflowMode::Automatic);
 });
 
+it('lets the owner publish a new version of an automatic workflow', function () {
+    $workflow = publishedWorkflow();
+    $workflow->update(['mode' => WorkflowMode::Automatic]);
+    $draft = editorDraft($workflow);
+    config(['automation.workflow_auto_send' => true]);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic'])
+        ->assertSessionHasNoErrors();
+
+    expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Published)
+        ->and($workflow->refresh()->mode)->toBe(WorkflowMode::Automatic);
+});
+
 it('discards the draft and nothing else', function () {
     $workflow = publishedWorkflow();
     $draft = editorDraft($workflow);
