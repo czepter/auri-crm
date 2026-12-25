@@ -191,3 +191,41 @@ it('never reads a stored non-primary row as primary', function () {
     expect($case->contacts()->whereKey($contact->id)->first()->pivot->role)->toBe('hauptkontakt')
         ->and($case->primaryContact()->id)->toBe($primary->id);
 });
+
+it('hands the primary role to a person added through + Kontakt with the preset role', function (array $role) {
+    [$case, $primary] = roleCase();
+    $contact = Contact::factory()->create();
+
+    $this->post("/anfragen/{$case->public_id}/kontakte", ['contact_id' => $contact->public_id, ...$role])
+        ->assertSessionHasNoErrors();
+
+    eraseContact($primary);
+
+    expect(storedRole($contact))->toBe('primary');
+})->with([
+    'ohne Rolle' => [[]],
+    'vorbelegt' => [['role' => 'Partner/in']],
+]);
+
+it('hands the primary role to a row stored as text before normalisation', function (string $legacy) {
+    [$case, $primary] = roleCase();
+    $contact = secondPerson($case);
+    DB::table('case_contacts')->where('contact_id', $contact->id)->update(['role' => $legacy]);
+
+    eraseContact($primary);
+
+    expect(storedRole($contact))->toBe('primary');
+})->with(['Partner', 'Partner/in']);
+
+it('leaves a free role stored before normalisation as it is', function () {
+    [$case, $primary] = roleCase();
+    $contact = secondPerson($case);
+    DB::table('case_contacts')->where('contact_id', $contact->id)->update(['role' => 'Trauzeugin']);
+
+    expect($case->contacts()->whereKey($contact->id)->first()->pivot->role)->toBe('Trauzeugin');
+
+    eraseContact($primary);
+
+    expect(storedRole($contact))->toBe('Trauzeugin')
+        ->and($case->primaryContact())->toBeNull();
+});
