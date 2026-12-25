@@ -494,9 +494,10 @@ class InvoiceController extends Controller
     {
         $project = $this->case($validated);
 
+        $issuedAt = IssueInvoice::issuedAt($validated['issued_on'] ?? null);
         $invoice = new Invoice([
             'number' => __('payments.previewNumber'),
-            'issued_at' => isset($validated['issued_on']) ? now()->setDateFrom($validated['issued_on']) : now(),
+            'issued_at' => $issuedAt,
             'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
             'discount_type' => $validated['discount_type'] ?? null,
@@ -513,6 +514,7 @@ class InvoiceController extends Controller
 
         $free = $items->whereNull('payment_installment_id');
         $installments = $items->pluck('installment')->filter()->values();
+        $invoice->due_on = IssueInvoice::dueOn($issuedAt, $installments, $validated['due_on'] ?? null) ?? $issuedAt->toDateString();
 
         if ($free->isNotEmpty()) {
             $installments->push(new PaymentInstallment([
@@ -521,6 +523,8 @@ class InvoiceController extends Controller
                 'status' => PaymentInstallmentStatus::Invoiced,
             ]));
         }
+
+        $installments->each->setRelation('invoice', $invoice);
 
         $contact = match (true) {
             isset($validated['contact_id']) => Contact::query()->where('public_id', $validated['contact_id'])->first(),

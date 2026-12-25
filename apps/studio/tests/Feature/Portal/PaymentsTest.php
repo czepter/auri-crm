@@ -152,7 +152,7 @@ it('counts a rate invoiced outside the plan, and calls only a past due date over
 
     $invoice = app(IssueInvoice::class)->positions($contact, $project, [
         ['title' => 'Anzahlung', 'quantity' => 1, 'unit_price' => 50000],
-    ], today()->subDay()->toDateString(), [], null);
+    ], today()->toDateString(), [], null);
     $invoice->installments()->update(['status' => PaymentInstallmentStatus::Paid, 'paid_amount' => $invoice->amount()]);
 
     $plan = $this->actingAs($contact, 'portal')

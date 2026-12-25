@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    $this->travelTo('2026-08-20 10:00:00');
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
 });
 

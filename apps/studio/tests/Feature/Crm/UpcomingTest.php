@@ -18,12 +18,13 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Storage::fake('documents');
-    $this->travelTo('2026-09-05 12:00:00');
+    $this->travelTo('2026-08-20 12:00:00');
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $deposit = invoiceablePlan();
     $this->project = $deposit->plan->case;
     $this->invoice = app(IssueInvoice::class)($deposit);
+    $this->travelTo('2026-09-05 12:00:00');
 });
 
 function upcoming(?StaffRole $role = StaffRole::Admin): array

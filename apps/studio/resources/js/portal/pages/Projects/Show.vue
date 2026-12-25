@@ -131,13 +131,13 @@ const owed = (row: Rate) => row.portalState === 'open' || row.portalState === 'o
 const PAYMENT_DOT = { cancelled: 'neutral', paid: 'done', planned: 'neutral', overdue: 'late' } as const
 
 function paymentState(row: Rate) {
-  if (row.portalState === 'open') return daysUntil(row.dueOn) <= 14 ? 'due' : 'open'
+  if (row.portalState === 'open') return daysUntil(row.payableOn) <= 14 ? 'due' : 'open'
 
   return PAYMENT_DOT[row.portalState]
 }
 
 function paymentNote(row: Rate) {
-  const date = dayDate(row.dueOn)
+  const date = dayDate(row.payableOn)
   const state = {
     paid: row.statusLabel,
     cancelled: null,

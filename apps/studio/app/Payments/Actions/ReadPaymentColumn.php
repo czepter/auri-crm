@@ -83,7 +83,7 @@ class ReadPaymentColumn
             ->get()
             ->map(function (PaymentInstallment $installment) {
                 $project = $installment->plan->case;
-                $days = (int) $installment->due_on->copy()->startOfDay()->diffInDays(today());
+                $days = (int) $installment->payableOn()->copy()->startOfDay()->diffInDays(today());
 
                 return new DomainRowData(
                     projectId: $project->public_id,

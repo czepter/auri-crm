@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Bus;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    $this->travelTo('2026-08-20 10:00:00');
     useSurface(Surface::API);
     Bus::fake();
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);

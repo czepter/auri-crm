@@ -51,7 +51,7 @@ it('shows one status, due date and open amount on every screen', function (strin
     $owed = in_array($project['status'], array_column(PaymentInstallmentStatus::open(), 'value'), true) ? $project['remaining'] : 0;
     expect($project['invoiceStatus'])->toBe($status)
         ->and($project['invoiceStatusLabel'])->toBe($label)
-        ->and($project['invoiceDueOn'] ?? $project['dueOn'])->toBe($due)
+        ->and($project['payableOn'])->toBe($due)
         ->and($owed)->toBe($open);
 
     foreach ([

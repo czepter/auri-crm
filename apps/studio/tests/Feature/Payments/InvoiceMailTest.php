@@ -114,6 +114,7 @@ it('puts each send into the project timeline', function () {
 });
 
 it('starts the compose screen from the studio’s own wording, merge fields resolved', function () {
+    $this->travelTo('2026-08-20 10:00:00');
     mailDefault('invoice_sent', 'Rechnung {{ invoice.number }} von {{ studio.name }}', 'Hallo {{ contact.name }}, anbei {{ invoice.gross }}, fällig am {{ invoice.dueOn }}.');
 
     $invoice = app(IssueInvoice::class)(invoiceablePlan());

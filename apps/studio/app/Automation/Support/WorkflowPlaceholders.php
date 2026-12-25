@@ -53,7 +53,7 @@ class WorkflowPlaceholders
             'Projekttyp' => $case->type?->name,
             'Wunschtermin', 'Shooting-Datum' => $case->primaryShoot?->date?->format('d.m.Y'),
             'Betrag' => ($installment = $this->nextInstallment($case)) === null ? null : DocumentMergeData::money($installment->remaining()),
-            'Fälligkeit' => $this->nextInstallment($case)?->due_on?->format('d.m.Y'),
+            'Fälligkeit' => $this->nextInstallment($case)?->payableOn()->format('d.m.Y'),
             'Galerie-Link' => $case->galleries()->whereNull('unpublished_at')->whereHas('versions')->latest()->first()?->publicUrl(),
             'Galerie-Bild' => GalleryMailImage::for($case),
             'Gutschein-Code' => $case->voucher?->code,
@@ -87,7 +87,8 @@ class WorkflowPlaceholders
 
     private function nextInstallment(ClientCase $case): ?PaymentInstallment
     {
-        return $case->paymentPlan?->installments()
+        // The rate the installment_due anchor waits for; before any invoice, the next one in the plan.
+        return $case->paymentPlan?->owedRate() ?? $case->paymentPlan?->installments()
             ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Partial])
             ->reorder('due_on')
             ->first();

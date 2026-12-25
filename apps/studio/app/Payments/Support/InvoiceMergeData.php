@@ -81,7 +81,7 @@ class InvoiceMergeData implements MergeDataProvider
     {
         $figures = InvoiceFigures::forInvoice($invoice);
         $installments = $invoice->installments;
-        $dueOn = $installments->max('due_on')?->format('d.m.Y') ?? '';
+        $dueOn = $installments->map(fn (PaymentInstallment $row) => $invoice->payableOn($row))->max()?->format('d.m.Y') ?? '';
         // paid_on is only ever written alongside the paid status, by
         // MarkInstallmentPaid — its presence is the settlement.
         $receivedOn = $installments->every(fn (PaymentInstallment $row) => $row->paid_on?->lt($invoice->issued_at) ?? false)

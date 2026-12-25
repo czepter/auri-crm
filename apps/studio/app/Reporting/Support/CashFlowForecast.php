@@ -48,7 +48,7 @@ class CashFlowForecast
             'overdue' => self::overdue($start, $type),
             'projects' => self::projectsBehind($type, fn ($query) => $query
                 ->whereIn('payment_installments.status', PaymentInstallmentStatus::open())
-                ->where('payment_installments.due_on', '<=', $end)),
+                ->payable('<=', $end->toDateString())),
             'quotes' => self::openQuotes($type)
                 ->where('status', QuoteStatus::Sent)
                 ->whereNotNull('valid_until')
@@ -85,7 +85,7 @@ class CashFlowForecast
     {
         return (int) self::installments($type)
             ->whereIn('status', PaymentInstallmentStatus::open())
-            ->where('due_on', '<', $start)
+            ->payable('<', $start->toDateString())
             ->sum(DB::raw('greatest(0, amount - coalesce(paid_amount, 0))'));
     }
 
@@ -125,7 +125,8 @@ class CashFlowForecast
                 // Expected: unpaid installments falling due in the month.
                 'due' => (int) self::installments($type)
                     ->whereIn('status', PaymentInstallmentStatus::open())
-                    ->whereBetween('due_on', [$monthStart, $monthEnd])
+                    ->payable('>=', $monthStart->toDateString())
+                    ->payable('<=', $monthEnd->toDateString())
                     ->sum(DB::raw('greatest(0, amount - coalesce(paid_amount, 0))')),
 
                 // Received keys on the settlement date, not the due date —

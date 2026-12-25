@@ -227,7 +227,11 @@ it('does not flag a replacement rate as late until it has an invoice again', fun
     expect($replacement->fresh()->isLate())->toBeFalse()
         ->and($replacement->fresh()->overdue_notified_at)->not->toBeNull();
 
+    // AURIC-341: issued after its date, it is payable within the studio's term.
     app(IssueInvoice::class)($replacement->fresh());
+    expect($replacement->fresh()->isLate())->toBeFalse();
+
+    $this->travelTo($replacement->fresh()->payableOn()->addDay()->setTime(10, 0));
     app(DetectOverdueInstallments::class)();
 
     expect($replacement->fresh()->isLate())->toBeTrue()

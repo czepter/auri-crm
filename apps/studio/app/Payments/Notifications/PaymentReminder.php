@@ -57,7 +57,7 @@ class PaymentReminder
         $project = $this->installment->plan->case;
 
         $amount = Number::currency($this->installment->remaining() / 100, in: 'EUR', locale: 'de');
-        $dueOn = $this->installment->due_on->format('d.m.Y');
+        $dueOn = $this->installment->payableOn()->format('d.m.Y');
         $data = [
             ...app(DocumentMergeData::class)->forCase($project),
             'contact' => CaseMergeData::contact($contact),

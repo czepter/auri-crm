@@ -290,6 +290,7 @@ it('marks an invoice without a project paid, and retires it', function () {
 
 // #480: a rate of the plan and a free position on one invoice.
 it('bills a picked rate at its own gross and charges free positions on top', function () {
+    $this->travelTo('2026-08-20 10:00:00');
     Storage::fake('documents');
     Bus::fake();
 
@@ -322,6 +323,7 @@ it('refuses a rate from another project', function () {
 });
 
 it('lets staff issue an invoice without a project to a new contact', function () {
+    $this->travelTo('2026-08-20 10:00:00');
     Storage::fake('documents');
     Bus::fake();
 
@@ -441,6 +443,7 @@ it('sends the invoice number to the client as the reference to transfer under', 
 });
 
 it('bills lines of the accepted quote and offers only those no invoice carries yet', function () {
+    $this->travelTo('2026-08-20 10:00:00');
     Storage::fake('documents');
     Bus::fake();
 

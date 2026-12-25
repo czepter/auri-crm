@@ -290,6 +290,7 @@ it('validates every tool with an output schema against it', function (string $to
 })->with(fn () => collect(CrmServer::definitions())->filter(fn ($definition) => $definition->outputSchema !== null)->pluck('name')->all());
 
 it('issues an invoice from positions and a credit note through the invoice tools', function () {
+    $this->travelTo('2026-08-20 10:00:00');
     Bus::fake();
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
     mcpBearer(Capability::ManageContracts);

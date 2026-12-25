@@ -11,7 +11,6 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Support\CrmVocabulary;
 use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
-use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -56,16 +55,7 @@ class WorkflowAnchors
             'recurring_date' => $run?->occurs_on?->toDateString(),
             'inquiry_captured' => $case->lead?->captured_at,
             'quote_valid_until' => $case->quotes()->where('status', QuoteStatus::Sent)->whereNotNull('valid_until')->first()?->valid_until?->toDateString(),
-            // AURIC-326: only a rate the client has an invoice for.
-            'installment_due' => $case->paymentPlan?->installments()
-                ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Invoiced])
-                ->whereNotNull('due_on')
-                ->invoiced()
-                ->with('invoice')
-                ->get()
-                ->map(fn (PaymentInstallment $rate) => $rate->owedFrom())
-                ->min()
-                ?->toDateString(),
+            'installment_due' => $case->paymentPlan?->owedRate()?->owedFrom()?->toDateString(),
             'questionnaire_due' => $case->tasks()->open()->where('audience', TaskAudience::Client)->whereNotNull('due_on')->min('due_on'),
             'shoot_date' => $case->shoots()->uncancelled()->whereNotNull('date')->reorder()->orderByDesc('is_primary')->orderBy('date')->first()?->date?->toDateString(),
             'delivered' => $case->primaryShoot()
