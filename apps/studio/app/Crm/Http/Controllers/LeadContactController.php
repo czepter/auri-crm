@@ -4,6 +4,7 @@ namespace App\Crm\Http\Controllers;
 
 use App\Crm\Actions\AttachCaseContact;
 use App\Crm\Actions\SetPrimaryContact;
+use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Http\Controllers\Controller;
@@ -66,7 +67,7 @@ class LeadContactController extends Controller
 
         $role = $case->contacts()->whereKey($contact->id)->first()?->pivot->role;
 
-        abort_if($role === null || AttachCaseContact::isPrimary($role), 422);
+        abort_if($role === null || $role === CaseContactRole::Primary->value, 422);
 
         $case->contacts()->detach($contact->id);
 

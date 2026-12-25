@@ -285,13 +285,17 @@ class CaseController extends Controller
                 $this->moveShoots($case, $validated['stage']);
             }
 
-            foreach ($validated['people'] ?? [] as $person) {
+            foreach ($validated['people'] ?? [] as $index => $person) {
                 $contact = $case->contacts()->where('contacts.public_id', $person['id'])->first();
 
                 // Der Hauptkontakt behält seine Rolle: an ihr hängt der
                 // partielle Unique-Index auf case_contacts.
                 if ($contact !== null && $contact->pivot->role !== CaseContactRole::Primary->value) {
-                    $case->contacts()->updateExistingPivot($contact->id, ['role' => $person['role']]);
+                    if (CaseContactRole::isPrimary($person['role'])) {
+                        throw ValidationException::withMessages(["people.{$index}.role" => __('crm.primaryRole')]);
+                    }
+
+                    $case->setContactRole($contact, $person['role']);
                 }
             }
 

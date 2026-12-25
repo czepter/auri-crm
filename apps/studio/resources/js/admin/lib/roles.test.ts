@@ -9,10 +9,10 @@ describe('roleLabel', () => {
 
     it('leaves a freely written role as it was typed', () => {
         expect(roleLabel('Trauredner')).toBe('Trauredner')
+        expect(roleLabel('Trauzeugin')).toBe('Trauzeugin')
     })
 
-    it('offers the known five as suggestions', () => {
-        expect(ROLE_SUGGESTIONS).toContain('Hauptkontakt')
-        expect(ROLE_SUGGESTIONS).toContain('Dienstleister')
+    it('suggests every known role but the reserved Hauptkontakt', () => {
+        expect(ROLE_SUGGESTIONS).toEqual(['Partner', 'Zahlt', 'Planung', 'Dienstleister'])
     })
 })
