@@ -2,6 +2,7 @@
 import { type App, createApp, h, nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { router } from '@inertiajs/vue3'
 import de from '@/locales/de.json'
 import Show from './Show.vue'
 
@@ -147,10 +148,45 @@ describe('Gallery/Show', () => {
 
   it('says how many pictures guests see and links the preview', () => {
     const lists = [{ id: 'herz', listId: 'l1', name: null, keys: [], covers: [], changedAt: '2026-12-01T10:00:00Z' }]
-    const root = mountShow(lists, { guests: { views: 0, marks: 0, comments: 0, visible: 2, total: 3 } })
+    const root = mountShow(lists, { guests: { views: 0, comments: 0, visible: 2, total: 3 } })
 
     expect(root.textContent).toContain('Gäste sehen 2 von 3 Bildern')
     expect(root.querySelector<HTMLAnchorElement>('a[href$="?vorschau=gaeste"]')).not.toBeNull()
+  })
+
+  it('counts visits and comments, and no marks', () => {
+    const lists = [{ id: 'herz', listId: 'l1', name: null, keys: ['b'], covers: [], changedAt: '2026-12-01T10:00:00Z' }]
+    const root = mountShow(lists, { guests: { views: 1, comments: 2, visible: 3, total: 3 } })
+
+    expect(root.textContent).toContain('1 Aufruf · 2 Kommentare')
+    expect(root.textContent).not.toContain('markiert')
+  })
+
+  it.each([
+    ['confirms', true, 'Favorit entfernt', 'true'],
+    ['reports a failed', false, 'Favorit nicht entfernt', 'true'],
+  ])('%s removal of a client heart and shows the stored state', async (_, ok, note, pressed) => {
+    vi.spyOn(router, 'post').mockImplementation((_url, _data, options) => {
+      if (ok) options?.onSuccess?.({} as never)
+      options?.onFinish?.({} as never)
+    })
+    const lists = [{ id: 'herz', listId: 'l1', name: null, keys: ['b'], covers: [], changedAt: '2026-12-01T10:00:00Z' }]
+    const root = mountShow(lists)
+    root.querySelector<HTMLButtonElement>('button[aria-label="Bild 2 von 3 als Favorit markieren"]')!.click()
+    await nextTick()
+
+    expect(router.post).toHaveBeenCalledWith('/galerien/g1/eure-auswahl/listen/herz/bild', { key: 'b' }, expect.anything())
+    expect(root.querySelector('p[role="status"]')?.textContent?.trim()).toBe(note)
+    expect(root.querySelector('button[aria-label="Bild 2 von 3 als Favorit markieren"]')!.getAttribute('aria-pressed')).toBe(pressed)
+  })
+
+  it('reports a failed guest removal and keeps the heart', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 500 })))
+    const root = mountShow(null)
+    root.querySelector<HTMLButtonElement>('button[aria-label="Bild 2 von 3 als Favorit markieren"]')!.click()
+
+    await vi.waitFor(() => expect(root.querySelector('p[role="status"]')?.textContent?.trim()).toBe('Favorit nicht entfernt'))
+    expect(root.querySelector('button[aria-label="Bild 2 von 3 als Favorit markieren"]')!.getAttribute('aria-pressed')).toBe('true')
   })
 
   it('draws no banner without an open invoice', () => {

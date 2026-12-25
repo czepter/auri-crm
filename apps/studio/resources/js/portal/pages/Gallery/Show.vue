@@ -97,7 +97,7 @@ const props = defineProps<{
   // lightbox ever opens. Null for a client, whose hearts are a list.
   favorited: string[] | null
   gates: { viewPassword: string | null; downloadPin: string | null; emailVerification: boolean } | null
-  guests: { views: number; marks: number; comments: number; visible: number; total: number } | null
+  guests: { views: number; comments: number; visible: number; total: number } | null
 }>()
 
 const base = computed(() => `/galerien/${props.gallery.id}`)
@@ -569,7 +569,7 @@ async function heart(key: string) {
         const next = new Map(pending.value)
         next.delete(key)
         pending.value = next
-        noteHeart(saved ? t(want ? 'gallery.favoriteSaved' : 'gallery.favoriteRemoved') : t('gallery.favoriteFailed'))
+        noteHeart(t(saved ? (want ? 'gallery.favoriteSaved' : 'gallery.favoriteRemoved') : want ? 'gallery.favoriteFailed' : 'gallery.favoriteRemoveFailed'))
       },
     })
 
@@ -581,7 +581,8 @@ async function heart(key: string) {
   const settled = await syncHeart(key, want, server)
 
   setHeart(key, settled ?? server)
-  noteHeart(settled === null ? t('gallery.favoriteFailed') : t(settled ? 'gallery.favoriteSaved' : 'gallery.favoriteRemoved'))
+  // A failed request settles on the server's state, not on null.
+  noteHeart(t(settled === want ? (want ? 'gallery.favoriteSaved' : 'gallery.favoriteRemoved') : want ? 'gallery.favoriteFailed' : 'gallery.favoriteRemoveFailed'))
 }
 
 /* gallery.css, inlined where the same shape recurs on this screen. The sheet
@@ -1018,7 +1019,7 @@ const COVER_INPUT = [
           <GalleryGates v-if="gates" :gates="gates" :messaging="messaging" />
 
           <p v-if="guests" class="mt-4 text-small  tabular-nums text-muted-foreground">
-            {{ $t('gallery.guestsLine', { views: $t('gallery.views', guests.views), marks: $t('gallery.marks', guests.marks), comments: $t('gallery.comments', guests.comments) }) }}
+            {{ $t('gallery.guestsLine', { views: $t('gallery.views', guests.views), comments: $t('gallery.comments', guests.comments) }) }}
           </p>
         </div>
       </section>
