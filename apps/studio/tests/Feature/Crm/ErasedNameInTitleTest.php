@@ -20,9 +20,12 @@ use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryVersion;
+use App\Gallery\Support\DraftDeviation;
 use App\Gallery\Support\GalleryActivity;
+use App\Media\Models\Asset;
 use App\Models\AuditLog;
 use App\Models\RecentView;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentPlan;
@@ -447,4 +450,200 @@ it('writes no task title into the audit log on complete and reopen', function ()
         ->and(mb_strtolower($logs->toJson(JSON_UNESCAPED_UNICODE)))->not->toContain('paar anna')
         ->and($logs->pluck('subject')->unique()->all())->toBe([$task->public_id])
         ->and($logs->pluck('case_id')->unique()->all())->toBe([$project->id]);
+});
+
+/**
+ * What guests read on the api surface: the gallery itself (null behind a
+ * password), its home-page tile and the password page's heading, each with
+ * its whole response.
+ *
+ * @return list<array{0: ?string, 1: string}>
+ */
+function guestTitles(Gallery $gallery): array
+{
+    $gallery = $gallery->fresh();
+    useSurface(Surface::API);
+    StudioSettings::query()->update(['gallery_home_mode' => 'overview']);
+    StudioSettings::forgetCurrent();
+    $read = test()->getJson("/api/galleries/{$gallery->public_id}");
+    $home = test()->getJson('/api/gallery-home')->assertOk();
+    $heading = test()->getJson("/api/gallery-home?adresse={$gallery->prefix}/{$gallery->slug}")->assertOk();
+
+    return [
+        [$read->isOk() ? $read->json('gallery.title') : null, $read->content()],
+        [collect($home->json('galleries'))->firstWhere('path', "{$gallery->prefix}/{$gallery->slug}")['title'] ?? null, $home->content()],
+        [$heading->json('title'), $heading->content()],
+    ];
+}
+
+/** @return array<string, mixed> */
+function versionFingerprint(GalleryVersion $version): array
+{
+    return $version->fresh()->only(['public_id', 'version', 'published_at', 'assets', 'design', 'cover_key']);
+}
+
+it('serves the new title to guests of a published gallery, in every version, with nothing left to publish', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit', 'listed_on_home' => true]);
+    $first = $gallery->publish();
+    $second = $gallery->publish();
+    $before = [versionFingerprint($first), versionFingerprint($second)];
+
+    eraseAnna();
+
+    expect($gallery->versions()->pluck('title')->all())->toBe(['TEST Paar Bert — Hochzeit', 'TEST Paar Bert — Hochzeit'])
+        ->and([versionFingerprint($first), versionFingerprint($second)])->toEqual($before)
+        ->and(DraftDeviation::of($gallery->fresh()))->toBeFalse();
+
+    foreach (guestTitles($gallery) as [$title, $body]) {
+        expect($title)->toBe('TEST Paar Bert — Hochzeit')
+            ->and(mb_strtolower($body))->not->toContain('paar anna');
+    }
+});
+
+it('keeps unpublished pictures, design and cover unpublished while the published title follows', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    $published = Asset::factory()->create(['gallery_id' => $gallery->id]);
+    $version = $gallery->publish();
+    $before = versionFingerprint($version);
+    $added = Asset::factory()->create(['gallery_id' => $gallery->id]);
+    $gallery->update(['design' => ['colour' => 'olive'], 'cover_asset_id' => $added->id]);
+
+    eraseAnna();
+
+    expect($gallery->versions()->count())->toBe(1)
+        ->and(versionFingerprint($version))->toEqual($before)
+        ->and($version->fresh()->title)->toBe('TEST Paar Bert — Hochzeit')
+        ->and(DraftDeviation::of($gallery->fresh()))->toBeTrue();
+
+    useSurface(Surface::API);
+    $read = $this->getJson("/api/galleries/{$gallery->public_id}")->assertOk();
+    expect($read->json('gallery.version.assets.*.key'))->toBe([$published->key])
+        ->and($read->json('gallery.design.colour'))->not->toBe('olive')
+        ->and($read->json('gallery.cover.key'))->not->toBe($added->key);
+});
+
+it('renames only the published title once the studio renamed the draft without publishing', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    $version = $gallery->publish();
+    $gallery->update(['title' => 'TEST Hochzeit am See']);
+
+    eraseAnna();
+
+    expect($gallery->fresh()->title)->toBe('TEST Hochzeit am See')
+        ->and($version->fresh()->title)->toBe('TEST Paar Bert — Hochzeit')
+        ->and(DraftDeviation::of($gallery->fresh()))->toBeTrue();
+});
+
+it('leaves a gallery title of the studio\'s own in draft and versions', function () {
+    $automatic = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $own = Gallery::factory()->for($automatic, 'case')->create(['title' => 'TEST Trauung Paar Anna']);
+    $own->publish();
+    $studio = coupleProject('TEST Anna & Bert', CaseNameOrigin::Studio);
+    $copied = Gallery::factory()->for($studio, 'case')->create(['title' => 'TEST Anna & Bert']);
+    $copied->publish();
+
+    eraseAnna();
+
+    expect([$own->fresh()->title, $own->versions()->value('title')])->each->toBe('TEST Trauung Paar Anna')
+        ->and([$copied->fresh()->title, $copied->versions()->value('title')])->each->toBe('TEST Anna & Bert');
+});
+
+it('serves the new title on the home tile and the password page of a gallery behind a password', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit', 'listed_on_home' => true]);
+    $gallery->publish();
+    $gallery->rotateViewPassword('basthorst2026');
+
+    eraseAnna();
+
+    [$read, $tile, $heading] = guestTitles($gallery);
+    expect($read[0])->toBeNull()
+        ->and([$tile[0], $heading[0]])->each->toBe('TEST Paar Bert — Hochzeit')
+        ->and(mb_strtolower($tile[1].$heading[1]))->not->toContain('paar anna');
+});
+
+it('renames the versions of withdrawn and expired galleries too', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $withdrawn = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    $withdrawn->publish();
+    $withdrawn->forceFill(['unpublished_at' => now()])->save();
+    $expired = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    $expired->publish();
+    $expired->update(['expires_at' => now()->subDay()]);
+
+    eraseAnna();
+
+    expect(GalleryVersion::query()->pluck('title')->all())->toBe(['TEST Paar Bert — Hochzeit', 'TEST Paar Bert — Hochzeit']);
+});
+
+it('leaves the versions of other projects and other studios alone', function () {
+    coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $other = ClientCase::factory()->create(['name' => 'TEST Paar Anna — Hochzeit', 'type' => 'wedding']);
+    $other->attachContact(Contact::factory()->create(['name' => 'TEST Paar Anna']), CaseContactRole::Primary);
+    $other->attachContact(Contact::factory()->create(['name' => 'TEST Paar Carl']), CaseContactRole::Partner);
+    $ours = Gallery::factory()->for($other, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    $ours->publish();
+    $own = config('tenancy.tenant_id');
+    config(['tenancy.tenant_id' => '00000000-0000-4000-8000-00000000beef']);
+    GalleryVersion::factory()->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    config(['tenancy.tenant_id' => $own]);
+
+    eraseAnna();
+
+    expect(GalleryVersion::query()->withoutGlobalScopes()->pluck('title')->all())->each->toBe('TEST Paar Anna — Hochzeit')
+        ->and($ours->fresh()->title)->toBe('TEST Paar Anna — Hochzeit');
+});
+
+it('rebuilds draft and published title from the contact who stays in the retention run', function () {
+    $project = coupleProject('TEST Paar Anna — Hochzeit', CaseNameOrigin::ContactAndType);
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    $version = $gallery->publish();
+
+    app(EraseContactDsgvo::class)($this->anna, null, RetentionPolicyData::fromStored(['name']));
+
+    expect([$gallery->fresh()->title, $version->fresh()->title])->each->toBe('TEST Paar Bert — Hochzeit')
+        ->and($gallery->fresh()->reference())->toBe('test-paar-bert-hochzeit~test-paar-bert-hochzeit')
+        ->and(DraftDeviation::of($gallery->fresh()))->toBeFalse();
+});
+
+it('calls the gallery Galerie and moves its address off the name in a retention run that keeps galleries and nobody stays', function () {
+    $project = ClientCase::factory()->create(['name' => 'TEST Paar Anna — Hochzeit', 'type' => 'wedding']);
+    $project->forceFill(['name_origin' => CaseNameOrigin::ContactAndType])->save();
+    $project->attachContact($this->anna, CaseContactRole::Primary);
+    $copied = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit', 'listed_on_home' => true]);
+    $copied->publish();
+    $copied->publish();
+    $own = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Trauung']);
+    $own->publish();
+
+    app(EraseContactDsgvo::class)($this->anna, null, RetentionPolicyData::fromStored(['name']));
+
+    expect($project->fresh()->name)->toBe('[gelöscht]')
+        ->and([$copied->fresh()->title, ...$copied->versions()->pluck('title')])->each->toBe('Galerie')
+        ->and([$own->fresh()->title, $own->versions()->value('title')])->each->toBe('TEST Trauung')
+        ->and([$copied->fresh()->reference(), $own->fresh()->reference()])->toBe(['galerie~galerie', 'galerie~test-trauung'])
+        ->and(DraftDeviation::of($copied->fresh()))->toBeFalse()
+        ->and(mb_strtolower(galleryAddressRows()))->not->toContain('paar-anna')->not->toContain('paar anna');
+
+    foreach (guestTitles($copied) as [$title, $body]) {
+        expect($title)->toBe('Galerie')
+            ->and(mb_strtolower($body))->not->toContain('paar anna');
+    }
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit~test-paar-anna-hochzeit')->assertOk()->assertExactJson(['path' => 'galerie/galerie']);
+    $this->getJson('/api/gallery-address/test-paar-anna-hochzeit~test-trauung')->assertOk()->assertExactJson(['path' => 'galerie/test-trauung']);
+});
+
+it('leaves no gallery and no version behind in a retention run that deletes galleries', function () {
+    $project = ClientCase::factory()->create(['name' => 'TEST Paar Anna — Hochzeit', 'type' => 'wedding']);
+    $project->attachContact($this->anna, CaseContactRole::Primary);
+    Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit'])->publish();
+
+    app(EraseContactDsgvo::class)($this->anna, null, RetentionPolicyData::fromStored(['name', 'galleries']));
+
+    expect($project->fresh()->name)->toBe('[gelöscht]')
+        ->and(Gallery::query()->count())->toBe(0)
+        ->and(GalleryVersion::query()->count())->toBe(0);
 });

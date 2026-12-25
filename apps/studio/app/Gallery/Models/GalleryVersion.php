@@ -18,6 +18,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * (or a cache, per G-08) already pointing at this row must keep seeing
  * exactly what it saw the day it was published, no matter how many times the
  * gallery's draft state is edited and republished afterwards.
+ *
+ * One exception: a DSGVO erasure or the retention run rewrites title where
+ * it is the automatic title carrying the erased name (EraseContactDsgvo::
+ * retitleGalleries()). A new version would publish whatever else the draft
+ * holds, and leaving the row would keep serving the name. Nothing else
+ * changes, so image addresses, ZIPs and favorites stay valid.
  */
 class GalleryVersion extends Model
 {

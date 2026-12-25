@@ -39,8 +39,9 @@ use LogicException;
  * served. draftAssets() is its counterpart for pictures, read live off the
  * assets table rather than stored on this row. publish() is the only way
  * their contents reach a GalleryVersion, and once written that row never
- * changes again; see publish() for why, and G-08 (version-scoped caching)
- * for the story that relies on it.
+ * changes again, save the erased name in its title (see GalleryVersion);
+ * see publish() for why, and G-08 (version-scoped caching) for the story
+ * that relies on it.
  *
  * G-06's three gates (view password, download PIN, verified email) live here
  * too, deliberately outside $fillable — the only way to set or clear one is
