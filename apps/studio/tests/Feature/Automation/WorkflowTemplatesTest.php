@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia;
 
 uses(RefreshDatabase::class);
@@ -183,6 +184,20 @@ it('offers an update only when the copy differs by more than a typed greeting', 
     'greeting' => [fn (string $body) => "Hallo {Vorname},\n\n".$body, false],
     'greeting and text' => [fn (string $body) => "Hallo {Vorname},\n\n".$body.' Neu.', true],
 ]);
+
+it('seeds the standard on an upgrade from v0.26.1 after onboarding', function () {
+    Schema::dropColumns('workflow_versions', 'source_template_version');
+    StudioSettings::current()->forceFill(['onboarding_completed_at' => now()])->save();
+
+    // An upgrade from v0.26.1 runs these after 2026_12_20_110000, up to the first template seed.
+    collect(app('migrator')->getMigrationFiles(database_path('migrations')))
+        ->filter(fn ($path, $name) => $name > '2026_12_20_110000_add_submitted_at_to_form_instances' && $name <= '2026_12_20_120000_seed_workflow_templates')
+        ->each(fn ($path) => (require $path)->up());
+    (require database_path('migrations/2026_12_21_120000_add_source_template_version_to_workflow_versions.php'))->up();
+
+    expect(WorkflowDefinition::count())->toBe(count(app(WorkflowTemplates::class)->all()))
+        ->and(DB::table('workflow_versions')->whereNull('source_template_version')->exists())->toBeFalse();
+});
 
 it('repairs a definition bumped past its live version, once', function () {
     app(SeedWorkflowTemplates::class)();
