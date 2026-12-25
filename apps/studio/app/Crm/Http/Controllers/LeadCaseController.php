@@ -2,6 +2,7 @@
 
 namespace App\Crm\Http\Controllers;
 
+use App\Crm\Actions\AttachCaseContact;
 use App\Crm\Actions\BuildThread;
 use App\Crm\Actions\CheckDateAvailability;
 use App\Crm\Actions\DeriveCasePosition;
@@ -162,7 +163,7 @@ class LeadCaseController extends Controller
      * edit. Refused rather than silently dropped: a save that reports success
      * and changes nothing is worse than one that says no.
      */
-    public function update(Request $request, ClientCase $case, UpdateContact $updateContact): RedirectResponse
+    public function update(Request $request, ClientCase $case, UpdateContact $updateContact, AttachCaseContact $attach): RedirectResponse
     {
         $lead = $case->lead()->firstOrFail();
         // The same authority that moves a shoot: the case's own fields are
@@ -195,9 +196,12 @@ class LeadCaseController extends Controller
             'shoots.*.venue_city' => ['nullable', 'string', 'max:255'],
             'shoots.*.call_time' => ['nullable', 'date_format:H:i'],
             'shoots.*.end_time' => ['nullable', 'date_format:H:i'],
+            // Die neue Zeile der Kontaktkarte: mit den übrigen Kontakten
+            // gespeichert oder gar nicht.
+            ...($request->has('contact') ? LeadContactController::rules('contact.') : []),
         ]);
 
-        DB::transaction(function () use ($case, $lead, $validated, $updateContact) {
+        DB::transaction(function () use ($case, $lead, $validated, $updateContact, $attach) {
             // Ein Termin verschiebt sich, auch nachdem gebucht wurde — das ist
             // der häufigste Vorgang überhaupt und war bis hierher ein 422.
             if (array_key_exists('type', $validated)) {
@@ -251,6 +255,10 @@ class LeadCaseController extends Controller
                 if (filled($person['role'] ?? null) && $contact->pivot->role !== CaseContactRole::Primary->value) {
                     $case->contacts()->updateExistingPivot($contact->id, ['role' => $person['role']]);
                 }
+            }
+
+            if (isset($validated['contact'])) {
+                $attach($case, auth('staff')->user(), $validated['contact'], 'contact.');
             }
 
             foreach ($validated['shoots'] ?? [] as $row) {
