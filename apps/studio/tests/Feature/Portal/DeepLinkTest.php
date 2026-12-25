@@ -7,6 +7,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
+use App\Crm\Models\Voucher;
 use App\Crm\Notifications\QuestionnaireShared;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
@@ -295,4 +296,82 @@ it('lets the studio block a contact\'s mail links, ending their open session', f
     $this->flushSession();
     openLink($url)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
     expect(auth('portal')->check())->toBeFalse();
+});
+
+/** @return array{0: Contact, 1: ClientCase, 2: string} a second contact on the case and their quote link */
+function secondContactLink(): array
+{
+    [, $case] = linkedCase();
+    $second = Contact::factory()->create(['email' => 'ben@beispiel.de']);
+    $case->attachContact($second, 'Trauzeuge');
+
+    return [$second, $case, app(IssueClientDeepLink::class)($second, $case, DeepLinkTarget::Quote)->url];
+}
+
+it('refuses the link of a contact no longer on the case, and keeps the others', function (bool $portalVisible) {
+    Notification::fake();
+    [$primary, $case] = linkedCase(['portal_visible' => $portalVisible]);
+    linkedQuote($case);
+    $form = FormInstance::factory()->for($case, 'case')->create(['shared_at' => now()]);
+    $second = Contact::factory()->create(['email' => 'ben@beispiel.de']);
+    $case->attachContact($second, 'Trauzeuge');
+
+    $issue = app(IssueClientDeepLink::class);
+    $targets = [[DeepLinkTarget::Quote, null], [DeepLinkTarget::Questionnaire, $form->public_id], [DeepLinkTarget::Message, null]];
+    $links = array_map(fn (array $target) => [$issue($second, $case, ...$target)->url, $issue($primary, $case, ...$target)->url], $targets);
+
+    $case->contacts()->detach($second->id);
+
+    foreach ($links as [$removed, $remaining]) {
+        app('auth')->forgetGuards();
+        $this->flushSession();
+        openLink($removed)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+        $this->assertGuest('portal');
+        $this->post('/link/neu')->assertRedirect('/link/abgelaufen');
+
+        app('auth')->forgetGuards();
+        $this->flushSession();
+        expect(openLink($remaining)->headers->get('X-Inertia-Location'))->not->toBe('/link/abgelaufen')
+            ->and(auth('portal')->id())->toBe($primary->id);
+    }
+
+    Notification::assertNothingSent();
+})->with(['portal shown' => true, 'portal hidden' => false]);
+
+it('ends an open deep-link session on the next click once the contact leaves the case', function () {
+    [$second, $case, $url] = secondContactLink();
+    openLink($url);
+    $this->get("/projekte/{$case->public_id}")->assertOk();
+
+    $case->contacts()->detach($second->id);
+
+    $this->get("/projekte/{$case->public_id}")->assertRedirect();
+    $this->assertGuest('portal');
+});
+
+it('accepts the old link again once the contact is back on the case', function () {
+    [$second, $case, $url] = secondContactLink();
+    $case->contacts()->detach($second->id);
+    openLink($url)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+
+    app('auth')->forgetGuards();
+    $this->flushSession();
+    $case->attachContact($second, 'Trauzeuge');
+
+    openLink($url)->assertHeader('X-Inertia-Location', "/projekte/{$case->public_id}/angebot");
+    expect(auth('portal')->id())->toBe($second->id);
+});
+
+it('accepts the link of a voucher recipient on the case', function () {
+    [, $case] = linkedCase();
+    $recipient = Contact::factory()->create(['email' => 'carla@beispiel.de']);
+    $case->attachContact($recipient, Voucher::RECIPIENT_ROLE);
+
+    $link = ClientDeepLink::forToken(linkToken(app(IssueClientDeepLink::class)($recipient, $case, DeepLinkTarget::Message)->url));
+
+    expect($link->isUsable())->toBeTrue();
+
+    $case->contacts()->detach($recipient->id);
+
+    expect($link->fresh()->isUsable())->toBeFalse();
 });
