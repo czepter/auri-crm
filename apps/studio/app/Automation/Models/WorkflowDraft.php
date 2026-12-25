@@ -7,6 +7,7 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\Voucher;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Collection;
@@ -59,7 +60,13 @@ class WorkflowDraft extends Model
     /** @return Collection<int, Contact> */
     public function contacts(): Collection
     {
-        return Contact::query()->whereIn('id', $this->contact_ids)->get();
+        // Checked on read: a waiting draft may still carry a voucher recipient's id.
+        $recipientOnly = $this->case->contacts()
+            ->wherePivot('role', Voucher::RECIPIENT_ROLE)
+            ->whereNotIn('contacts.id', $this->case->clientContacts()->select('contacts.id'))
+            ->pluck('contacts.id');
+
+        return Contact::query()->whereIn('id', $this->contact_ids)->whereNotIn('id', $recipientOnly)->get();
     }
 
     public function run(): BelongsTo

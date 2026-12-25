@@ -131,7 +131,7 @@ class MessageAction implements WorkflowAction
     /** @return Collection<int, Contact> */
     private function recipients(ClientCase $case): Collection
     {
-        return $case->contacts()->whereNotNull('email')->get()
+        return $case->mailContacts()
             ->reject(fn (Contact $contact) => $this->preferences->unsubscribed($contact))
             ->values();
     }

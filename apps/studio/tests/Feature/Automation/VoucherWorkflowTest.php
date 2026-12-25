@@ -75,7 +75,7 @@ it('issues a voucher to buyer and recipient and drafts a reminder 8 and 2 weeks 
     expect($first->node_id)->toBe('erinnerung_1')
         ->and($first->missing)->toBe([])
         ->and($first->body)->toContain('150,00')->toContain('WEIHNACHT-7')->toContain('30.06.2027')
-        ->and(count($first->contact_ids))->toBe(2);
+        ->and($first->contact_ids)->toBe([$voucher->buyer->id]);
 
     voucherTick('2027-06-16 09:01');
     expect(WorkflowDraft::orderBy('id')->pluck('node_id')->all())->toBe(['erinnerung_1', 'erinnerung_2']);
@@ -96,7 +96,7 @@ it('writes no reminder without care consent', function () {
     StudioSettings::current()->forceFill(['care_mail_basis' => 'opt_in'])->save();
     StudioSettings::forgetCurrent();
     $case = voucherCase();
-    Contact::where('email', 'lena@example.test')->sole()->consents()->create(['purpose' => ConsentPurpose::Care, 'status' => ConsentStatus::Granted, 'source' => ConsentSource::Studio, 'recorded_at' => now()]);
+    Contact::where('email', 'max@example.test')->sole()->consents()->create(['purpose' => ConsentPurpose::Care, 'status' => ConsentStatus::Granted, 'source' => ConsentSource::Studio, 'recorded_at' => now()]);
 
     voucherTick('2027-05-05 09:01');
 
