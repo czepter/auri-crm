@@ -5,6 +5,7 @@ namespace App\Portal\Http\Controllers;
 use App\Crm\Actions\NotifyStudio;
 use App\Crm\Data\FormInstanceFieldData;
 use App\Crm\Enums\FormFieldType;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
@@ -13,6 +14,7 @@ use App\Enums\WorkflowEventType;
 use App\Http\Controllers\Controller;
 use App\Models\WorkflowEvent;
 use App\Portal\Notifications\Studio\QuestionnaireSubmitted;
+use App\Portal\Support\LinkedCase;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -61,6 +63,11 @@ class QuestionnaireController extends Controller
         return $this->render($this->findShared($token), null, "/fragebogen/{$token}");
     }
 
+    public function showLinked(ClientDeepLink $link): Response
+    {
+        return $this->render($this->findLinked($link), auth('portal')->user(), "/link/{$link->public_id}/fragebogen");
+    }
+
     private function render(FormInstance $instance, ?Contact $contact, string $baseUrl): Response
     {
         return Inertia::render('Questionnaire', [
@@ -90,6 +97,11 @@ class QuestionnaireController extends Controller
     public function updateShared(Request $request, string $token): RedirectResponse
     {
         return $this->save($request, $this->findShared($token), null);
+    }
+
+    public function updateLinked(Request $request, ClientDeepLink $link): RedirectResponse
+    {
+        return $this->save($request, $this->findLinked($link), auth('portal')->user());
     }
 
     private function save(Request $request, FormInstance $instance, ?Contact $contact): RedirectResponse
@@ -167,6 +179,11 @@ class QuestionnaireController extends Controller
         return $this->send($this->findShared($token), $file);
     }
 
+    public function downloadLinked(ClientDeepLink $link, string $file): StreamedResponse
+    {
+        return $this->send($this->findLinked($link), $file);
+    }
+
     private function send(FormInstance $instance, string $file): StreamedResponse
     {
         $found = FormInstanceFile::query()
@@ -185,6 +202,11 @@ class QuestionnaireController extends Controller
     public function uploadShared(Request $request, string $token): RedirectResponse
     {
         return $this->store($request, $this->findShared($token), null);
+    }
+
+    public function uploadLinked(Request $request, ClientDeepLink $link): RedirectResponse
+    {
+        return $this->store($request, $this->findLinked($link), auth('portal')->user());
     }
 
     private function store(Request $request, FormInstance $instance, ?Contact $contact): RedirectResponse
@@ -221,6 +243,11 @@ class QuestionnaireController extends Controller
     public function destroySharedFile(string $token, string $file): RedirectResponse
     {
         return $this->remove($this->findShared($token), null, $file);
+    }
+
+    public function destroyLinkedFile(ClientDeepLink $link, string $file): RedirectResponse
+    {
+        return $this->remove($this->findLinked($link), auth('portal')->user(), $file);
     }
 
     private function remove(FormInstance $instance, ?Contact $contact, string $file): RedirectResponse
@@ -302,6 +329,11 @@ class QuestionnaireController extends Controller
             ->where('public_id', $questionnaire)
             ->with(self::WITH)
             ->firstOrFail();
+    }
+
+    private function findLinked(ClientDeepLink $link): FormInstance
+    {
+        return LinkedCase::questionnaire($link)->load(self::WITH);
     }
 
     private function findShared(string $token): FormInstance

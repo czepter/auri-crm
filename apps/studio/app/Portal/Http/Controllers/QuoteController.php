@@ -3,6 +3,10 @@
 namespace App\Portal\Http\Controllers;
 
 use App\Crm\Actions\BookOnClientAcceptance;
+use App\Crm\Enums\DeepLinkTarget;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
+use App\Crm\Models\Contact;
 use App\Documents\Actions\RecordDocumentView;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\InlineHtmlSanitizer;
@@ -11,6 +15,7 @@ use App\Http\Controllers\Controller;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Portal\Screens\ReadQuoteAcceptance;
 use App\Portal\Support\LegalTexts;
+use App\Portal\Support\LinkedCase;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Data\QuoteData;
@@ -36,21 +41,15 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class QuoteController extends Controller
 {
-    public function show(Request $request, string $case, RecordDocumentView $record, PortalSettings $settings, ReadQuoteAcceptance $acceptance): Response
+    public function show(Request $request, string $case): Response
     {
         $contact = auth('portal')->user();
 
         $found = $contact->visibleProjects()->where('cases.public_id', $case)
-            ->with(['latestQuote.items', 'latestQuote.predecessor', 'latestQuote.paymentStages', 'primaryShoot', 'paymentPlan.installments'])
+            ->with(['primaryShoot', 'paymentPlan.installments'])
             ->firstOrFail();
-        $quote = $found->latestQuote;
 
-        if ($quote !== null) {
-            $record($request, $quote, 'portal');
-        }
-
-        return Inertia::render('Quotes/Show', [
-            'contact' => ['name' => $contact->name],
+        return $this->page($request, $found, [
             'showSwitcher' => $contact->visibleProjects()->count() > 1,
             'project' => [
                 'id' => $found->public_id,
@@ -59,18 +58,49 @@ class QuoteController extends Controller
                 'venue' => $found->primaryShoot?->venue(),
                 'href' => "/projekte/{$found->public_id}",
             ],
-            // T-08's own switch (default off): the affordance half of "accept
-            // quotes online", the accept() route below is the authorisation
-            // half via `portal.capability:accept_quotes`. Never hides an
-            // already-accepted quote — only the button that would accept one.
-            'canAccept' => $settings->acceptQuotesEnabled($contact),
             // Per stage, in plan order: the accepted quote shows which are settled.
             'stagePaid' => ($found->paymentPlan?->installments ?? collect())
                 ->reject->isCancelled()->sortBy('sort_order')
                 ->map(fn ($installment) => $installment->status === PaymentInstallmentStatus::Paid)
                 ->values()->all(),
+        ], $contact);
+    }
+
+    public function showLinked(Request $request, ClientDeepLink $link): Response
+    {
+        $case = LinkedCase::for($link, DeepLinkTarget::Quote);
+        abort_if($case->latestQuote === null, 404);
+        $base = "/link/{$link->public_id}/angebot";
+
+        return $this->page($request, $case, [
+            'showSwitcher' => false,
+            'project' => ['id' => $case->public_id, 'name' => $case->name],
+            'acceptUrl' => "{$base}/annehmen",
+            'imageUrlBase' => $base,
+        ], null);
+    }
+
+    /** Without $payer the page belongs to a mail link: no invoices and no share_token. */
+    private function page(Request $request, ClientCase $found, array $props, ?Contact $payer): Response
+    {
+        $contact = auth('portal')->user();
+        $quote = $found->loadMissing(['latestQuote.items', 'latestQuote.predecessor', 'latestQuote.paymentStages'])->latestQuote;
+
+        if ($quote !== null) {
+            app(RecordDocumentView::class)($request, $quote, 'portal');
+        }
+
+        return Inertia::render('Quotes/Show', [
+            'contact' => ['name' => $contact->name],
+            ...$props,
+            // T-08's own switch (default off): the affordance half of "accept
+            // quotes online", the accept() route below is the authorisation
+            // half via `portal.capability:accept_quotes`. Never hides an
+            // already-accepted quote — only the button that would accept one.
+            'canAccept' => app(PortalSettings::class)->acceptQuotesEnabled($contact),
             'quote' => $quote === null ? null : [
                 ...QuoteData::forPortal($quote)->toArray(),
+                ...($payer === null ? ['portalUrl' => null] : []),
                 // #480: the letter as the client reads it — fields filled, escaped.
                 ...collect(['intro' => $quote->intro, 'outro' => $quote->outro])->map(fn (?string $html) => MergeFieldResolver::resolve(
                     InlineHtmlSanitizer::letter($html) ?? '',
@@ -82,7 +112,7 @@ class QuoteController extends Controller
                 // it rendered; the server never trusts it back.
                 'expired' => $quote->valid_until !== null && $quote->valid_until->copy()->endOfDay()->isPast(),
                 'acceptedAt' => $quote->status === QuoteStatus::Accepted ? $quote->acceptedOn() : null,
-                'acceptance' => $acceptance($quote, $contact),
+                'acceptance' => app(ReadQuoteAcceptance::class)($quote, $payer),
             ],
         ]);
     }
@@ -100,11 +130,12 @@ class QuoteController extends Controller
 
         $found = $contact->visibleProjects()->where('cases.public_id', $case)->firstOrFail();
 
-        $path = $found->latestQuote?->showcasePaths()[$index] ?? null;
+        return $this->picture($found->latestQuote?->showcasePaths()[$index] ?? null);
+    }
 
-        abort_if($path === null, 404);
-
-        return Storage::disk('documents')->response($path);
+    public function showcaseLinked(ClientDeepLink $link, int $index): StreamedResponse
+    {
+        return $this->picture(LinkedCase::for($link, DeepLinkTarget::Quote)->latestQuote?->showcasePaths()[$index] ?? null);
     }
 
     public function image(string $case, string $item): StreamedResponse
@@ -115,8 +146,16 @@ class QuoteController extends Controller
             ->with('latestQuote.items')
             ->firstOrFail();
 
-        $path = $found->latestQuote?->items->firstWhere('public_id', $item)?->image_path;
+        return $this->picture($found->latestQuote?->items->firstWhere('public_id', $item)?->image_path);
+    }
 
+    public function imageLinked(ClientDeepLink $link, string $item): StreamedResponse
+    {
+        return $this->picture(LinkedCase::for($link, DeepLinkTarget::Quote)->latestQuote?->items->firstWhere('public_id', $item)?->image_path);
+    }
+
+    private function picture(?string $path): StreamedResponse
+    {
         abort_if($path === null, 404);
 
         return Storage::disk('documents')->response($path);
@@ -130,11 +169,19 @@ class QuoteController extends Controller
      */
     public function accept(Request $request, string $case, AcceptQuote $accept, BookOnClientAcceptance $book): RedirectResponse
     {
-        $contact = auth('portal')->user();
+        $found = auth('portal')->user()->visibleProjects()->where('cases.public_id', $case)->firstOrFail();
 
-        $found = $contact->visibleProjects()->where('cases.public_id', $case)
-            ->with('latestQuote')
-            ->firstOrFail();
+        return $this->submit($request, $found, $accept, $book);
+    }
+
+    public function acceptLinked(Request $request, ClientDeepLink $link, AcceptQuote $accept, BookOnClientAcceptance $book): RedirectResponse
+    {
+        return $this->submit($request, LinkedCase::for($link, DeepLinkTarget::Quote), $accept, $book);
+    }
+
+    private function submit(Request $request, ClientCase $found, AcceptQuote $accept, BookOnClientAcceptance $book): RedirectResponse
+    {
+        $contact = auth('portal')->user();
 
         abort_if($found->latestQuote === null, 404);
 
