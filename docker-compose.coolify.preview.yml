@@ -105,6 +105,8 @@ services:
     environment:
       SERVICE_URL_API_8080:
       APP_SURFACE: api
+      # AURIC-370: bei 512m bekommt schon der zweite Slot OOM-Kills.
+      IMAGE_VARIANT_SLOTS: "1"
       APP_URL: ${SERVICE_FQDN_API}
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
       SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN:-}

@@ -110,4 +110,8 @@ return [
         public_path('storage') => storage_path('app/public'),
     ],
 
+    // App\Media\Support\ImageVariant: images libvips and GD process at once
+    // per container, each costing up to a few hundred MB.
+    'image_variant_slots' => (int) env('IMAGE_VARIANT_SLOTS', 2),
+
 ];

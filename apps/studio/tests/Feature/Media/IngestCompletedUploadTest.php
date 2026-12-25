@@ -224,3 +224,15 @@ it('keeps the original and its derivatives in the media area', function () {
         Storage::disk('documents')->assertMissing($key);
     }
 });
+
+it('marks the upload Failed once when the job dies without reaching its own catch', function () {
+    $upload = completedUpload(Gallery::factory()->create(), syntheticJpeg());
+
+    (new ProcessIngestedAsset($upload))->failed();
+    (new ProcessIngestedAsset($upload))->failed();
+
+    expect(Asset::sole()->status)->toBe(AssetStatus::Failed)
+        ->and(Asset::sole()->error)->toBe('failed')
+        ->and($upload->fresh()->processed_at)->not->toBeNull()
+        ->and($upload->fresh()->asset_id)->toBe(Asset::sole()->id);
+});

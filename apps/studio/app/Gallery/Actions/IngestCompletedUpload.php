@@ -92,37 +92,60 @@ class IngestCompletedUpload
         } catch (Throwable $e) {
             Log::warning('Gallery ingest failed.', ['upload' => $upload->public_id, 'exception' => $e]);
 
-            $asset = $checksum !== null
-                ? Asset::firstOrNew(['gallery_id' => $upload->gallery_id, 'checksum' => $checksum])
-                : new Asset(['gallery_id' => $upload->gallery_id]);
-
-            $asset->fill([
-                'gallery_set_id' => $upload->gallery_set_id,
-                'status' => AssetStatus::Failed,
-                'error' => $e instanceof UnreadableImageException ? 'unreadable' : 'failed',
-                'filename' => $upload->filename,
-                'byte_size' => $upload->file_size,
-            ])->save();
-
-            $upload->forceFill(['processed_at' => now(), 'asset_id' => $asset->id])->save();
+            $this->markFailed($upload, $checksum, $e instanceof UnreadableImageException ? 'unreadable' : 'failed');
         } finally {
             File::deleteDirectory($workDir);
 
-            // Erst wenn der Stapel durch ist. Parallele Sitzungen werden in
-            // beliebiger Reihenfolge fertig; solange noch eine offen ist,
-            // waere „das erste Bild" das zufaellig schnellste.
-            $stillRunning = MultipartUpload::query()
-                ->where('gallery_id', $upload->gallery_id)
-                ->where('status', '!=', MultipartUploadStatus::Aborted)
-                ->whereNull('processed_at')
-                ->exists();
-
-            if (! $stillRunning && $upload->gallery !== null) {
-                ($this->ensureCover)($upload->gallery);
-            }
-
-            LiveUpdate::publish();
+            $this->conclude($upload);
         }
+    }
+
+    /** For a job that died without reaching the catch above: a timeout or a killed worker. */
+    public function abandon(MultipartUpload $multipartUpload): void
+    {
+        $upload = $multipartUpload->fresh();
+
+        if ($upload === null || $upload->status !== MultipartUploadStatus::Completed || $upload->processed_at !== null) {
+            return;
+        }
+
+        $this->markFailed($upload, null, 'failed');
+        $this->conclude($upload);
+    }
+
+    private function markFailed(MultipartUpload $upload, ?string $checksum, string $error): void
+    {
+        $asset = $checksum !== null
+            ? Asset::firstOrNew(['gallery_id' => $upload->gallery_id, 'checksum' => $checksum])
+            : new Asset(['gallery_id' => $upload->gallery_id]);
+
+        $asset->fill([
+            'gallery_set_id' => $upload->gallery_set_id,
+            'status' => AssetStatus::Failed,
+            'error' => $error,
+            'filename' => $upload->filename,
+            'byte_size' => $upload->file_size,
+        ])->save();
+
+        $upload->forceFill(['processed_at' => now(), 'asset_id' => $asset->id])->save();
+    }
+
+    private function conclude(MultipartUpload $upload): void
+    {
+        // Erst wenn der Stapel durch ist. Parallele Sitzungen werden in
+        // beliebiger Reihenfolge fertig; solange noch eine offen ist,
+        // waere „das erste Bild" das zufaellig schnellste.
+        $stillRunning = MultipartUpload::query()
+            ->where('gallery_id', $upload->gallery_id)
+            ->where('status', '!=', MultipartUploadStatus::Aborted)
+            ->whereNull('processed_at')
+            ->exists();
+
+        if (! $stillRunning && $upload->gallery !== null) {
+            ($this->ensureCover)($upload->gallery);
+        }
+
+        LiveUpdate::publish();
     }
 
     /** Everything past "we have the bytes and they're new" — left to throw freely, the caller's catch is what turns any of it into a Failed asset. */
