@@ -38,8 +38,8 @@ class NotifyZipWaiters
                     return;
                 }
 
-                // Der Gast-Link trägt Bau und Gast, also einer je Wartendem.
-                $url = ($this->issueLink)($gallery, $zipBuild->guests ? $zipBuild : null, $waiter->guest);
+                // Der Link trägt Bau und Gast, also einer je Wartendem.
+                $url = ($this->issueLink)($gallery, $zipBuild, $waiter->guest);
 
                 SendMailNotification::dispatch(
                     Notification::route('mail', $waiter->guest->email),

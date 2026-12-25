@@ -98,17 +98,16 @@ it('carries the address from the download screen through to the mail', function 
     );
 });
 
-// Ein Gast-Bau führt auf die Galerie-Adresse, ein Portal-Bau ins Portal.
-it('links a guest archive to the gallery address and a portal archive to the portal', function () {
-    waits($this->gallery, $this->build, 'anna@example.test');
+// AURIC-348: auch ein Portal-Bau führt auf die Galerie-Adresse, mit einem Token an Bau und Gast.
+it('links a portal archive to the gallery address, bound to the build', function () {
+    $guest = waits($this->gallery, $this->build, 'anna@example.test');
 
     app(NotifyZipWaiters::class)($this->build);
 
-    $this->build->forceFill(['guests' => true])->save();
-    ZipBuildWaiter::query()->update(['notified_at' => null]);
-
-    app(NotifyZipWaiters::class)($this->build->fresh());
-
-    expect(GalleryDownloadLink::query()->whereNull('zip_build_id')->count())->toBe(1)
-        ->and(GalleryDownloadLink::query()->where('zip_build_id', $this->build->id)->count())->toBe(1);
+    Notification::assertSentOnDemand(GalleryZipReady::class, function (GalleryZipReady $mail, $channels, $notifiable) {
+        return str_contains($mail->toMail($notifiable)->actionUrl, $this->gallery->publicUrl().'/download/');
+    });
+    expect(GalleryDownloadLink::sole())
+        ->zip_build_id->toBe($this->build->id)
+        ->gallery_guest_id->toBe($guest->id);
 });

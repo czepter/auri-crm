@@ -16,15 +16,12 @@ use Illuminate\Notifications\Notification;
  * Seite und lädt neu. Genau dafür wird beim Herunterladen nach einer
  * Adresse gefragt — ohne diese Mail wäre sie eine Erhebung ohne Zweck.
  *
- * Der Link (IssueGalleryDownloadLink) führt zurück auf den Download-Schirm
- * und nicht auf ein Band: die Bänder tragen eigene, signierte Adressen, die
- * der Schirm bei jedem Aufruf neu ausstellt. Der Mail-Link selbst trägt ein
+ * Der Link (IssueGalleryDownloadLink) führt auf die Galerie-Adresse und
+ * nicht auf ein Band: die Bänder tragen eigene, signierte Adressen, die die
+ * Seite bei jedem Aufruf neu ausstellt. Der Mail-Link selbst trägt ein
  * gespeichertes Token mit eigener Gültigkeit — GalleryDownloadLink::
- * VALID_FOR_DAYS —, unabhängig davon, ob das Archiv dahinter noch frisch ist
- * oder auf Anfrage neu gebaut wird.
- *
- * Bei Gast-Bauten führt der Link auf die Galerie-Adresse und öffnet dort die
- * Teile des Archivs allein mit seinem Token.
+ * VALID_FOR_DAYS — und öffnet allein die Teile seines Archivs, für Gast- und
+ * Portal-Bauten gleich.
  */
 class GalleryZipReady extends Notification implements IgnoresClientMailSwitch
 {

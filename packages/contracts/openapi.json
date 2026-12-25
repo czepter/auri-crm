@@ -4429,6 +4429,7 @@
         "/galleries/{gallery}/download-mail/{token}": {
             "get": {
                 "operationId": "galleries.download.mail",
+                "summary": "Die Seite hinter dem Link aus der Mail, f\u00fcr Gast- und Portal-Bauten.\nDas Token \u00f6ffnet genau seinen Bau: Fassung, Auswahl und Gr\u00f6\u00dfe kommen\naus der Zeile, nie aus der Anfrage",
                 "tags": [
                     "GalleryDownloadOffer"
                 ],
@@ -4532,11 +4533,28 @@
                                             ]
                                         },
                                         "size": {
-                                            "type": "string",
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ],
                                             "enum": [
                                                 "original",
-                                                "web"
+                                                "web",
+                                                null
                                             ]
+                                        },
+                                        "list": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "expiresAt": {
+                                            "type": "string"
+                                        },
+                                        "state": {
+                                            "type": "string",
+                                            "const": "ready"
                                         },
                                         "bytes": {
                                             "type": "integer"
@@ -4567,8 +4585,173 @@
                                     "required": [
                                         "gallery",
                                         "size",
+                                        "list",
+                                        "expiresAt",
+                                        "state",
                                         "bytes",
                                         "parts"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "202": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "gallery": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "title": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "count": {
+                                                    "type": "integer",
+                                                    "minimum": 0
+                                                },
+                                                "cover": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "key": {},
+                                                        "focal": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "properties": {
+                                                                "x": {
+                                                                    "type": [
+                                                                        "integer",
+                                                                        "null"
+                                                                    ]
+                                                                },
+                                                                "y": {
+                                                                    "type": [
+                                                                        "integer",
+                                                                        "null"
+                                                                    ]
+                                                                }
+                                                            },
+                                                            "required": [
+                                                                "x",
+                                                                "y"
+                                                            ]
+                                                        },
+                                                        "version": {
+                                                            "type": "string"
+                                                        },
+                                                        "pass": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "key",
+                                                        "focal",
+                                                        "version",
+                                                        "pass"
+                                                    ]
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "title",
+                                                "count",
+                                                "cover"
+                                            ]
+                                        },
+                                        "size": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ],
+                                            "enum": [
+                                                "original",
+                                                "web",
+                                                null
+                                            ]
+                                        },
+                                        "list": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "expiresAt": {
+                                            "type": "string"
+                                        },
+                                        "state": {
+                                            "type": "string",
+                                            "const": "preparing"
+                                        }
+                                    },
+                                    "required": [
+                                        "gallery",
+                                        "size",
+                                        "list",
+                                        "expiresAt",
+                                        "state"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "state": {
+                                            "type": "string",
+                                            "const": "expired"
+                                        },
+                                        "gallery": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "title": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "cover": {
+                                                    "type": "null"
+                                                }
+                                            },
+                                            "required": [
+                                                "id",
+                                                "title",
+                                                "cover"
+                                            ]
+                                        },
+                                        "again": {
+                                            "type": "string",
+                                            "description": "Ein Portal-Bau wird im Portal neu angefordert, ein Gast-Bau auf der Galerie."
+                                        }
+                                    },
+                                    "required": [
+                                        "state",
+                                        "gallery",
+                                        "again"
                                     ]
                                 }
                             }

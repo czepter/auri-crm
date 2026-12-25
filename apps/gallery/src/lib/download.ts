@@ -1,7 +1,7 @@
 import { callApi } from './apiClient'
 import type { GalleryCover } from './design'
 
-export interface DownloadLinkPage {
+interface DownloadLinkBase {
   gallery: {
     id: string
     title: string
@@ -9,9 +9,14 @@ export interface DownloadLinkPage {
     cover: (GalleryCover & { key: string; version: string; pass: string | null }) | null
   }
   size: 'original' | 'web'
-  bytes: number
-  parts: { number: number; bytes: number; path: string }[]
+  list: string | null
+  expiresAt: string
 }
+
+export type DownloadLinkPage =
+  | (DownloadLinkBase & { state: 'ready'; bytes: number; parts: { number: number; bytes: number; path: string }[] })
+  | (DownloadLinkBase & { state: 'preparing' })
+  | { state: 'expired'; gallery: { id: string; title: string; cover: null }; again: string }
 
 export type DownloadLinkResult = 'sent' | 'pin' | 'throttled' | 'failed'
 
@@ -47,7 +52,7 @@ export async function requestDownloadLink(
   return 'failed'
 }
 
-/** Die Teile hinter dem Token aus der Mail; null heißt abgelaufen oder unbekannt. */
+/** Die Teile hinter dem Token aus der Mail; null heißt unbekannt oder gesperrt. */
 export async function readDownloadLink(
   apiBase: string,
   galleryId: string,
@@ -61,7 +66,11 @@ export async function readDownloadLink(
     { headers: { Accept: 'application/json' } },
   )
 
-  return response.ok ? await response.json() : null
+  return response.ok || response.status === 410 ? await response.json() : null
+}
+
+export function formatValidUntil(iso: string): string {
+  return new Date(iso).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', timeZone: 'Europe/Berlin' })
 }
 
 export function formatBytes(bytes: number): string {

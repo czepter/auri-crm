@@ -6,6 +6,7 @@ use App\Gallery\Actions\StartZipBuild;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryDownloadLink;
 use App\Gallery\Models\GalleryGuest;
+use App\Gallery\Support\GalleryDownloadGate;
 use App\Gallery\Support\GallerySecretGate;
 use App\Gallery\Support\GalleryViewPass;
 use App\Http\Controllers\Controller;
@@ -69,32 +70,48 @@ class GalleryDownloadOfferController extends Controller
         return response()->json(['sent' => true], 202);
     }
 
-    public function show(Gallery $gallery, string $token, GalleryViewPass $view): JsonResponse
+    /**
+     * Die Seite hinter dem Link aus der Mail, für Gast- und Portal-Bauten.
+     * Das Token öffnet genau seinen Bau: Fassung, Auswahl und Größe kommen
+     * aus der Zeile, nie aus der Anfrage.
+     */
+    public function show(Gallery $gallery, string $token, GalleryViewPass $view, StartZipBuild $start): JsonResponse
     {
-        $link = GalleryDownloadLink::forToken($token);
+        $link = GalleryDownloadLink::anyForToken($token);
         $build = $link?->zipBuild;
         $guest = $link?->guest;
-
-        abort_if($gallery->isWithdrawn(), 404);
-        abort_unless($link !== null && $link->gallery_id === $gallery->id && $build !== null && $guest !== null, 404);
-        abort_unless($build->status === ZipBuildStatus::Ready && $build->parts()->exists(), 404);
-
         $version = $gallery->currentVersion;
 
-        abort_if($version === null, 404);
+        abort_unless($link !== null && $link->gallery_id === $gallery->id && $build !== null && $guest !== null, 404);
+        abort_if(in_array($gallery->lifecycle(), ['withdrawn', 'expired'], true) || $link->outlivedGates($gallery), 404);
+        abort_if($version === null || ! GalleryDownloadGate::allowsSize($gallery, $build->size), 404);
 
-        $keys = collect($version->assetsFor(false))
+        // Eine neue Fassung hat andere Bilder: der alte Bau ist nicht mehr dieser Download.
+        if ($link->isExpired() || $build->gallery_version_id !== $version->id) {
+            return response()->json([
+                'state' => 'expired',
+                'gallery' => ['id' => $gallery->public_id, 'title' => $gallery->title, 'cover' => null],
+                // Ein Portal-Bau wird im Portal neu angefordert, ein Gast-Bau auf der Galerie.
+                'again' => $build->guests
+                    ? $gallery->publicUrl().'/download'
+                    : rtrim((string) config('portal.url'), '/')."/galerien/{$gallery->public_id}/download",
+            ], 410);
+        }
+
+        $keys = collect($version->assetsFor(! $build->guests))
             ->map(fn (array|string $asset) => is_array($asset) ? ($asset['key'] ?? null) : $asset)
             ->filter()
             ->values();
+
+        if ($build->galleryList !== null) {
+            $keys = $keys->intersect($build->galleryList->items->pluck('asset_key'))->values();
+        }
 
         // Das Titelbild hinter der Seite. Eine gesperrte Galerie zeigt
         // auch auf der Galerieseite kein Bild.
         $coverKey = $gallery->view_mode === 'locked' ? null : ($version->coverKeyFor(false) ?? $keys->first());
 
-        $parts = $build->parts()->orderBy('part_number')->get();
-
-        return response()->json([
+        $page = [
             'gallery' => [
                 'id' => $gallery->public_id,
                 'title' => $gallery->title,
@@ -106,6 +123,22 @@ class GalleryDownloadOfferController extends Controller
                 ],
             ],
             'size' => $build->size->value,
+            'list' => $build->galleryList?->name,
+            'expiresAt' => $link->expires_at->toIso8601String(),
+        ];
+
+        // Neu gebaut, als privat markiert oder fehlgeschlagen: dieselbe Auswahl neu, die Mail kommt an den Gast des Links.
+        if ($build->status !== ZipBuildStatus::Ready || ! $build->parts()->exists()) {
+            $start($version, $build->size, $build->galleryList, $guest->email, GalleryDownloadController::PARTS_LIVE_HOURS, $build->guests);
+
+            return response()->json([...$page, 'state' => 'preparing'], 202);
+        }
+
+        $parts = $build->parts()->orderBy('part_number')->get();
+
+        return response()->json([
+            ...$page,
+            'state' => 'ready',
             'bytes' => (int) $parts->sum('byte_size'),
             'parts' => $parts->map(fn (ZipBuildPart $part) => [
                 'number' => $part->part_number,
