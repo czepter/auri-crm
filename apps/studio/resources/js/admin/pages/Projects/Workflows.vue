@@ -17,7 +17,7 @@ type Entry = {
   at: string
   result: string
   source: 'workflow' | 'reminder'
-  workflow: string
+  workflow: string | null
   step: string | null
   takenOver: boolean
   kind: string | null
@@ -49,7 +49,7 @@ const tag = (entry: Entry) => (entry.channel && te(`drafts.channel.${entry.chann
 const step = (entry: Entry) => (entry.wait ? waitName(t, entry.wait) : entry.step)
 const reason = (entry: Entry) => logReason(t, entry.reason, entry.reasonCode, entry.wait)
 
-const origin = (item: { workflow: string; step: string | null; source?: string }) =>
+const origin = (item: { workflow: string | null; step: string | null; source?: string }) =>
   [item.workflow, item.step].filter(Boolean).join(' · ')
 
 const page = usePage()
@@ -74,7 +74,7 @@ const when = (step: { at: string | null; event: string | null }) => (step.at ? a
               <li v-for="entry in shown" :key="entry.id" class="grid grid-cols-[136px_minmax(0,1fr)_auto] items-baseline gap-4 border-b border-rule py-2">
                 <span class="text-small tabular-nums text-ink-2">{{ at(entry.at) }}</span>
                 <div class="min-w-0">
-                  <b class="block font-semibold">{{ logResult(t, entry.result, entry.kind) }}: {{ origin({ ...entry, step: step(entry) }) }}</b>
+                  <b class="block font-semibold">{{ [logResult(t, entry.result, entry.kind), origin({ ...entry, step: step(entry) })].filter(Boolean).join(': ') }}</b>
                   <span class="text-small text-ink-2">
                     {{ [tag(entry) !== kind(entry) && kind(entry), reason(entry), entry.version && $t('workflowLog.version', { version: entry.version }), entry.takenOver && $t('workflowLog.takenOver')].filter(Boolean).join(' · ') }}
                   </span>

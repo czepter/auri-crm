@@ -38,6 +38,9 @@ enum WorkflowReason: string implements HasLabel
     case CaseBooked = 'case_booked';
     case Retried = 'retried';
     case ErrorStop = 'error_stop';
+    case ContactErased = 'contact_erased';
+    /** The same, where the workflow's own name carries the person's. */
+    case ContactErasedUnnamed = 'contact_erased_unnamed';
 
     public static function forReply(WorkflowEventType $reply): self
     {
@@ -77,6 +80,7 @@ enum WorkflowReason: string implements HasLabel
             self::CaseBooked => 'Projekt gebucht',
             self::Retried => 'Nach Fehler erneut ausgeführt',
             self::ErrorStop => 'Workflow wegen Fehlern gestoppt',
+            self::ContactErased, self::ContactErasedUnnamed => 'Mit Kontakt gelöscht',
         };
     }
 }

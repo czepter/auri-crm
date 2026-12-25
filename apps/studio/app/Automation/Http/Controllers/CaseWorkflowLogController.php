@@ -3,6 +3,7 @@
 namespace App\Automation\Http\Controllers;
 
 use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowRunStatus;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDraft;
@@ -53,7 +54,7 @@ class CaseWorkflowLogController extends Controller
                 'at' => $log->occurred_at->toIso8601String(),
                 'result' => $log->result->value,
                 'source' => 'workflow',
-                'workflow' => $log->run->definition->name,
+                'workflow' => $log->reason_code === WorkflowReason::ContactErasedUnnamed->value ? null : $log->run->definition->name,
                 'step' => $this->label($this->node($log->run, $log->node_id), $subjects->get($log->effect_key)),
                 'takenOver' => $this->takenOver($log->run),
                 'kind' => ((array) ($this->node($log->run, $log->node_id)['params'] ?? []))['kind'] ?? null,
