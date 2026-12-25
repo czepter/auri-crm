@@ -159,7 +159,8 @@ class GalleryRecordController extends Controller
         // waiting on the media.ingest queue (completed, processed_at null).
         // A Completed row with processed_at set already resolved into an
         // Asset (Ready or Failed) and is excluded — this is only the gap
-        // between "sent" and "ingest concluded".
+        // between "sent" and "ingest concluded". An in_progress row without
+        // a recent life sign reads as stalled.
         $pendingUploads = fn () => MultipartUpload::query()
             ->where('gallery_id', $gallery->id)
             ->where('status', '!=', MultipartUploadStatus::Aborted)
@@ -381,7 +382,13 @@ class GalleryRecordController extends Controller
                 'id' => $upload->public_id,
                 'setId' => $upload->set->public_id,
                 'filename' => $upload->filename,
-                'stage' => $upload->status === MultipartUploadStatus::InProgress ? 'transferring' : 'processing',
+                'stage' => match (true) {
+                    $upload->isStalled() => 'stalled',
+                    $upload->status === MultipartUploadStatus::InProgress => 'transferring',
+                    default => 'processing',
+                },
+                'size' => $upload->file_size,
+                'modifiedAt' => $upload->file_modified_at->getTimestampMs(),
             ])->all()),
         ]);
     }

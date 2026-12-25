@@ -2814,7 +2814,10 @@
     "recheck": "Erneut versuchen",
     "transferring": "Wird übertragen",
     "processing": "Wird verarbeitet",
-    "pendingCount": "1 in Bearbeitung | {count} in Bearbeitung"
+    "pendingCount": "1 in Bearbeitung | {count} in Bearbeitung",
+    "reupload": "Erneut hochladen",
+    "removeOne": "{name} entfernen",
+    "otherFile": "Nicht dieselbe Datei"
   },
   "palette": {
     "search": "Suchen",

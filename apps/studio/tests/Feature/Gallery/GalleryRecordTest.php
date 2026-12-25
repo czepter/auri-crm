@@ -14,6 +14,7 @@ use App\Media\Models\MultipartUpload;
 use App\Media\Support\ImageVariant;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
@@ -81,6 +82,35 @@ it('reports a still-transferring upload as pending, distinct from one waiting on
 
     expect($pending['transferring.jpg']['stage'])->toBe('transferring')
         ->and($pending['queued.jpg']['stage'])->toBe('processing');
+});
+
+it('reports an upload without a recent life sign as stalled', function () {
+    $gallery = Gallery::factory()->for(ClientCase::factory(), 'case')->create();
+    MultipartUpload::factory()->create(['gallery_id' => $gallery->id, 'updated_at' => now()->subMinutes(16)]);
+
+    expect(props("/galerien/{$gallery->public_id}")['pendingUploads'][0]['stage'])->toBe('stalled');
+});
+
+it('keeps a slow upload transferring while parts still arrive', function () {
+    $gallery = Gallery::factory()->for(ClientCase::factory(), 'case')->create();
+    MultipartUpload::factory()->create([
+        'gallery_id' => $gallery->id, 'created_at' => now()->subHours(3), 'updated_at' => now()->subMinutes(10),
+    ]);
+
+    expect(props("/galerien/{$gallery->public_id}")['pendingUploads'][0]['stage'])->toBe('transferring');
+});
+
+it('hands the pending row its file size and modification time', function () {
+    $gallery = Gallery::factory()->for(ClientCase::factory(), 'case')->create();
+    MultipartUpload::factory()->create([
+        'gallery_id' => $gallery->id, 'file_size' => 24_800_000,
+        'file_modified_at' => Carbon::createFromTimestampMs(1_749_000_000_000),
+    ]);
+
+    $row = props("/galerien/{$gallery->public_id}")['pendingUploads'][0];
+
+    expect($row['size'])->toBe(24_800_000)
+        ->and($row['modifiedAt'])->toBe(1_749_000_000_000);
 });
 
 it('leaves a concluded or aborted upload out of pendingUploads', function () {

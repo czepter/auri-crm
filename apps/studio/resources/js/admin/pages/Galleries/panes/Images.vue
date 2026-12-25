@@ -14,7 +14,7 @@ import { useI18n } from 'vue-i18n'
 import { useLocalStorage, useMediaQuery } from '@vueuse/core'
 import { Plus, TriangleAlert, Upload, Users } from 'lucide-vue-next'
 import { applyClick, uploadTarget, type SelectionState } from '@/admin/lib/gallerySelection'
-import { checkDuplicates, StorageUnavailableError, UploadError, uploadFile } from '@/admin/lib/multipartUpload'
+import { abortUpload, checkDuplicates, StorageUnavailableError, UploadError, uploadFile } from '@/admin/lib/multipartUpload'
 import { droppedFiles } from '@/admin/lib/droppedFiles'
 import AssetLightbox from '@/admin/components/gallery/AssetLightbox.vue'
 import DropZone from '@/admin/components/gallery/DropZone.vue'
@@ -45,7 +45,9 @@ interface PendingUploadRow {
   id: string
   setId: string
   filename: string
-  stage: 'transferring' | 'processing'
+  stage: 'transferring' | 'processing' | 'stalled'
+  size: number
+  modifiedAt: number
 }
 
 type SetAction =
@@ -80,6 +82,13 @@ const inView = computed(() =>
 )
 const favoriteCount = computed(() => inView.value.filter((asset) => asset.favorites > 0).length)
 
+const tray = ref<TrayRow[]>([])
+const resent = ref(new Map<string, File>())
+// A re-sent row stays hidden only while its file is still on its way in this tab.
+const resending = computed(
+  () => new Set([...resent.value].filter(([, file]) => tray.value.some((row) => row.file === file && row.status !== 'error')).map(([id]) => id)),
+)
+
 // The backend orders `assets` like Gallery::draftAssets(); grouping keeps that order.
 const sections = computed(() => {
   const keys = props.favoriteKeys === null ? null : new Set(props.favoriteKeys)
@@ -89,7 +98,8 @@ const sections = computed(() => {
       set,
       index,
       assets: props.assets.filter((asset) => asset.setId === set.id && (keys === null || keys.has(asset.key))),
-      pending: props.pendingUploads.filter((upload) => upload.setId === set.id),
+      pending: props.pendingUploads.filter((upload) => upload.setId === set.id && upload.stage !== 'stalled'),
+      stalled: props.pendingUploads.filter((upload) => upload.setId === set.id && upload.stage === 'stalled' && !resending.value.has(upload.id)),
     }))
     .filter((section) => (props.activeSetId === null || section.set.id === props.activeSetId) && (keys === null || section.assets.length > 0))
 })
@@ -231,7 +241,6 @@ function retryFailed(publicId: string) {
   router.post(`/medien/${publicId}/wiederholen`, {}, { preserveScroll: true })
 }
 
-const tray = ref<TrayRow[]>([])
 const jobs = new Map<string, { setId: string; replaces?: string }>()
 let controller: AbortController | null = null
 let working = false
@@ -262,6 +271,42 @@ function chosen(event: Event) {
 
   input.value = ''
   void picked(files, pickTarget)
+}
+
+const reupload = ref<HTMLInputElement | null>(null)
+let reuploadRow: PendingUploadRow | null = null
+const mismatched = ref<string | null>(null)
+
+function pickAgain(upload: PendingUploadRow) {
+  reuploadRow = upload
+  mismatched.value = null
+  reupload.value?.click()
+}
+
+function chosenAgain(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  const upload = reuploadRow
+
+  input.value = ''
+  if (!file || !upload) return
+
+  // The server keeps the fingerprint's time to the second only.
+  const same = file.name === upload.filename && file.size === upload.size && Math.floor(file.lastModified / 1000) === Math.floor(upload.modifiedAt / 1000)
+
+  if (!same) {
+    mismatched.value = upload.id
+    return
+  }
+
+  resent.value.set(upload.id, file)
+  // No duplicate check: the server resumes this row, with its set and replace target.
+  enqueue([file], upload.setId, new Map())
+}
+
+async function discard(id: string) {
+  await abortUpload(id)
+  router.reload({ only: ['pendingUploads'] })
 }
 
 async function picked(files: File[], setId: string | null) {
@@ -475,6 +520,7 @@ onUnmounted(() => {
     </div>
 
     <input ref="picker" type="file" multiple class="hidden" @change="chosen" />
+    <input ref="reupload" type="file" class="hidden" @change="chosenAgain" />
 
     <DropZone
       v-if="blank"
@@ -588,6 +634,20 @@ onUnmounted(() => {
           </li>
         </ul>
 
+        <div v-if="section.stalled.length > 0" class="mb-2 overflow-hidden surface-card">
+          <div v-for="upload in section.stalled" :key="upload.id" class="flex items-center gap-2 border-t border-border p-2 text-small first:border-t-0 max-[640px]:flex-col max-[640px]:items-start">
+            <span class="min-w-0 break-words font-semibold text-foreground max-[640px]:max-w-full">{{ upload.filename }}</span>
+            <span class="min-w-0 break-words text-ink-2 max-[640px]:max-w-full">{{ $t('media.failed') }}</span>
+            <span v-if="mismatched === upload.id" role="alert" class="min-w-0 break-words text-ink-2 max-[640px]:max-w-full">{{ $t('media.otherFile') }}</span>
+            <Button class="ml-auto shrink-0 max-[640px]:ml-0 max-[640px]:h-11" variant="outline" type="button" :disabled="!online" :aria-label="$t('media.retryOne', { name: upload.filename })" @click="pickAgain(upload)">
+              {{ $t('media.reupload') }}
+            </Button>
+            <Button class="shrink-0 max-[640px]:h-11" variant="outline" type="button" :disabled="!online" :aria-label="$t('media.removeOne', { name: upload.filename })" @click="discard(upload.id)">
+              {{ $t('common.remove') }}
+            </Button>
+          </div>
+        </div>
+
         <PhotoGrid
           v-if="section.assets.length > 0"
           :assets="section.assets"
@@ -601,7 +661,7 @@ onUnmounted(() => {
           @show-all="expanded.add(section.set.id)"
         />
         <DropZone
-          v-else-if="activeSetId !== null && section.pending.length === 0"
+          v-else-if="activeSetId !== null && section.pending.length === 0 && section.stalled.length === 0"
           :set-name="section.set.name"
           secondary
           :disabled="!online"

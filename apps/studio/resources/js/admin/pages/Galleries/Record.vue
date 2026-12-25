@@ -106,7 +106,7 @@ const props = withDefaults(defineProps<{
   activity?: ActivityData
   favoriteKeys?: string[] | null
   failedAssets?: { publicId: string; filename: string; error: string }[]
-  pendingUploads?: { id: string; setId: string; filename: string; stage: 'transferring' | 'processing' }[]
+  pendingUploads?: { id: string; setId: string; filename: string; stage: 'transferring' | 'processing' | 'stalled'; size: number; modifiedAt: number }[]
   // Bereich, Set und Abschnitt kommen aus dem Pfad. Als ref() warf jedes
   // Neuladen den Menschen zurück auf Bilder/Alle.
   nav: App.Gallery.Data.GalleryNavData
