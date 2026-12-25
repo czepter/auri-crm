@@ -45,7 +45,7 @@ class ReadQuoteAcceptance
 
         return [
             'on' => $quote->acceptedOn(),
-            'address' => StudioSettings::current()->clientAddress($case->contacts()->count()),
+            'address' => StudioSettings::current()->clientAddress($case->addresseeCount()),
             'installments' => $installments,
             'openInvoices' => $openInvoices,
             'paymentsHref' => $openInvoices && $this->settings->paymentStatusEnabled($contact) ? "/projekte/{$case->public_id}/zahlungen" : null,

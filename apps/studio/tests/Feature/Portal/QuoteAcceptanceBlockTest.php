@@ -165,6 +165,15 @@ it('announces the mail while client mail is off, because the confirmation still 
     expect(auric93Mailed($contact))->toBeTrue();
 });
 
+it('addresses one remaining contact as du when the other was erased', function () {
+    StudioSettings::query()->update(['client_register' => 'informal']);
+    Cache::store('redis')->flush();
+    [$project, $contact] = auric93Quote();
+    $project->attachContact(Contact::factory()->create(['dsgvo_erased_at' => now()]), CaseContactRole::Partner);
+
+    expect(auric93Accept($project, $contact)['address'])->toBe('du');
+});
+
 it('does not announce a mail to a contact without an address', function () {
     [$project, $contact] = auric93Quote(contact: ['email' => null]);
 
