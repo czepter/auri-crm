@@ -70,6 +70,9 @@ use Illuminate\Support\Facades\DB;
  */
 class EraseContactDsgvo
 {
+    // Ordinary German words too: alone they would match almost any draft.
+    private const NAME_PARTICLES = ['von', 'van', 'de', 'der', 'den', 'zu', 'vom', 'zum', 'zur', 'di', 'da', 'du', 'del', 'la', 'le', 'ten', 'ter'];
+
     /** @var list<string> Favorite and comment files of deleted galleries that go whole. */
     private array $purgedExports = [];
 
@@ -254,8 +257,8 @@ class EraseContactDsgvo
     {
         $words = str($contact->name)->squish()->explode(' ');
         // As the greeting, {Vorname} and {Nachname} write a name.
-        $names = collect([trim($contact->name), $words->first().' '.$words->last(), $words->first(), $words->slice(1)->join(' '), $words->last()])
-            ->filter(fn (string $name) => mb_strlen($name) > 1)
+        $names = collect([trim($contact->name), $words->first().' '.$words->last(), $words->slice(1)->join(' '), ...$words])
+            ->filter(fn (string $name) => mb_strlen($name) > 1 && ! in_array(mb_strtolower($name), self::NAME_PARTICLES, true))
             ->unique();
         $occurs = fn (string $term, string $text) => preg_match('/(?<![\pL\pN])'.preg_quote($term, '/').'(?![\pL\pN])/iu', $text) === 1;
 

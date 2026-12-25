@@ -192,3 +192,12 @@ it('does not let the buyer\'s care mail use up the voucher recipient\'s quarter'
     expect($run->logs()->where('node_id', 'a')->sole()->reason_code)->not->toBe(WorkflowReason::CareMailQuota->value)
         ->and(WorkflowDraft::where('case_id', $own->id)->count())->toBe(1);
 });
+
+it('sends the care mail to the buyer alone when the voucher recipient unsubscribed', function () {
+    app(NotificationPreferences::class)->set($this->recipient, '*', 'mail', false);
+
+    recipientMailRun($this->case, WorkflowMode::Automatic, now()->toDateString());
+
+    Notification::assertSentTo($this->buyer, AutomationReminder::class);
+    Notification::assertNotSentTo($this->recipient, AutomationReminder::class);
+});

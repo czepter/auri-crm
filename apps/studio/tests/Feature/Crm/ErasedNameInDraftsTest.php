@@ -155,6 +155,21 @@ it('counts a name part only where nobody else on the case carries it', function 
     'umlauts upper' => ['Jürgen Öztürk', 'Tom Meier', 'HERR ÖZTÜRK', 'Hallo Tom,'],
 ]);
 
+it('counts every word of a name on its own', function (string $leaving, string $staying, string $text, bool $stays) {
+    [$case, $gone, $kept] = erasedCouple($leaving, $staying);
+    $draft = openDraft($case, [$kept], 'Termin', $text);
+
+    app(EraseContactDsgvo::class)($gone);
+
+    expect(survives($draft))->toBe($stays);
+})->with([
+    'middle name' => ['Lena Maria Meier', 'Tom Meier', 'Maria kommt mit.', false],
+    'middle name shared' => ['Lena Maria Meier', 'Maria Schulz', 'Maria kommt mit.', true],
+    'particle' => ['Lena von Meier', 'Tom Kowalski', 'Die Bilder von gestern sind da.', true],
+    'particle capitalized' => ['Lena Von Meier', 'Tom Kowalski', 'Die Bilder von gestern sind da.', true],
+    'surname nobody else carries' => ['Lena Maria Meier', 'Tom Kowalski', 'Frau Meier kommt.', false],
+]);
+
 it('logs which draft went, without its content', function (RetentionPolicyData $policy) {
     [$case, $lena, $tom] = erasedCouple();
     $draft = openDraft($case, [$lena], 'Geheimer Betreff', 'Hallo Lena, geheimer Text.');
@@ -253,4 +268,25 @@ it('writes no entry when the project goes with its only contact', function () {
     app(EraseContactDsgvo::class)($lena);
 
     expect(survives($draft))->toBeFalse()->and(WorkflowRunLog::query()->count())->toBe(0);
+});
+
+it('keeps a draft greeting a remaining contact who shares a word of the erased name', function (string $text) {
+    [$case, $lena, $maria] = erasedCouple(staying: 'Maria Kowalski');
+    $draft = openDraft($case, [$maria], 'Termin', $text);
+
+    app(EraseContactDsgvo::class)($lena);
+
+    expect(survives($draft))->toBeTrue();
+})->with([
+    'the shared word' => 'Hallo Maria,',
+    'a longer word' => 'Hallo Marianne,',
+]);
+
+it('matches a word of the erased name only as a whole word', function () {
+    [$case, $lena, $tom] = erasedCouple();
+    $draft = openDraft($case, [$tom], 'Termin', 'Hallo Tom, Marianne kommt mit.');
+
+    app(EraseContactDsgvo::class)($lena);
+
+    expect(survives($draft))->toBeTrue();
 });

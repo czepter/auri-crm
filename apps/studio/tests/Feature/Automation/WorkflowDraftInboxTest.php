@@ -19,6 +19,7 @@ use App\Enums\WorkflowEventType;
 use App\Models\StudioSettings;
 use App\Models\WorkflowEvent;
 use App\Notifications\Models\TelegramPending;
+use App\Notifications\Support\NotificationPreferences;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 
@@ -86,6 +87,16 @@ it('lists the draft under Entwürfe and counts it on the Posteingang', function 
     $this->actingAs($this->owner, 'staff')
         ->get('/posteingang')
         ->assertInertia(fn ($page) => $page->where('workflowDrafts', 1));
+});
+
+it('keeps a workflow mail from a contact who unsubscribed', function () {
+    app(NotificationPreferences::class)->set($this->contact, '*', 'mail', false);
+
+    $this->actingAs($this->owner, 'staff')
+        ->post("/posteingang/workflow-entwuerfe/{$this->draft->public_id}/senden", ['subject' => 'Dein Termin', 'body' => 'Neu.'])
+        ->assertSessionHasErrors(['body' => WorkflowReason::NoRecipient->label()]);
+
+    Notification::assertNotSentTo($this->contact, AutomationReminder::class);
 });
 
 it('sends the draft once, records who approved it and whether the text changed', function () {

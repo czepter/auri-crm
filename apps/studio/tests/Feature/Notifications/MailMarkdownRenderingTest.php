@@ -3,9 +3,8 @@
 use App\Crm\Models\Contact;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Notifications\GalleryGuestCode;
+use App\Gallery\Notifications\GalleryPublished;
 use App\Portal\Notifications\ClientAccessLink;
-use App\Quotes\Models\Quote;
-use App\Quotes\Notifications\QuoteSent;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -36,9 +35,9 @@ it('bolds the gallery guest code instead of leaving literal asterisks', function
 
 it('turns the unsubscribe markdown link into a real anchor', function () {
     $contact = Contact::factory()->create();
-    $quote = Quote::factory()->create();
+    $gallery = Gallery::factory()->create();
 
-    $html = (string) (new QuoteSent($quote))->toMail($contact)->render();
+    $html = (string) (new GalleryPublished($gallery, 'Galerie', null))->toMail($contact)->render();
 
     expect((string) $html)
         ->toContain('<a href="'.config('portal.url')."/abmelden/{$contact->public_id}".'"')

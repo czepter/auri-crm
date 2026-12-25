@@ -5,6 +5,7 @@ namespace App\Automation\Http\Controllers;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Notifications\AutomationReminder;
+use App\Automation\Notifications\PaymentReminderMail;
 use App\Crm\Models\Contact;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
@@ -29,6 +30,7 @@ class AutomationDraftController extends Controller
         $this->authorizeDraft($automationRun);
 
         $contacts = $automationRun->contacts();
+        $mail = $automationRun->anchorable instanceof PaymentInstallment ? PaymentReminderMail::class : AutomationReminder::class;
 
         return Inertia::render('Automation/SendDraft', [
             'draftId' => $automationRun->public_id,
@@ -36,7 +38,7 @@ class AutomationDraftController extends Controller
             'body' => $automationRun->body,
             'recipients' => $contacts->map(fn (Contact $contact) => ['name' => $contact->name, 'email' => $contact->email])->values()->all(),
             'mailHtml' => MailPreview::html(
-                new AutomationReminder($automationRun->subject, MailPreview::MESSAGE),
+                new $mail($automationRun->subject, MailPreview::MESSAGE),
                 $contacts->first() ?? (object) [],
             ),
         ]);
@@ -61,10 +63,12 @@ class AutomationDraftController extends Controller
 
         $installment = $automationRun->anchorable instanceof PaymentInstallment ? $automationRun->anchorable : null;
 
+        $mail = $installment === null ? AutomationReminder::class : PaymentReminderMail::class;
+
         try {
             foreach ($automationRun->contacts() as $contact) {
                 $mailBody = $installment === null ? null : (new PaymentReminder($installment))->withInvoiceLink($validated['message'], $contact);
-                $notifications->send($contact, new AutomationReminder($validated['subject'], $validated['message'], $installment?->invoice, $mailBody));
+                $notifications->send($contact, new $mail($validated['subject'], $validated['message'], $installment?->invoice, $mailBody));
             }
         } catch (Throwable $e) {
             $automationRun->update(['status' => AutomationRunStatus::Failed, 'error' => $e->getMessage()]);

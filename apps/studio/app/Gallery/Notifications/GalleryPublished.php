@@ -11,7 +11,7 @@ use Illuminate\Notifications\Notification;
 
 /**
  * Veröffentlichen from the compose screen, to the project's primary contact.
- * Not Transactional: like QuoteSent it is news about the booking, which
+ * Not Transactional: it is news about the booking, which
  * preferences, quiet hours and the unsubscribe link may all hold.
  */
 class GalleryPublished extends Notification
