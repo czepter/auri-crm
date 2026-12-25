@@ -1,6 +1,7 @@
 <?php
 
 use App\Crm\Actions\CaptureInquiry;
+use App\Crm\Actions\CompleteTask;
 use App\Crm\Data\CaptureInquiryData;
 use App\Crm\Enums\CaptureChannel;
 use App\Crm\Enums\CaseContactRole;
@@ -9,6 +10,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
+use App\Crm\Models\Task;
 use App\Enums\StaffRole;
 use App\Gallery\Actions\CreateGallery;
 use App\Gallery\Actions\DeleteGallery;
@@ -16,6 +18,7 @@ use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryVersion;
+use App\Gallery\Support\GalleryActivity;
 use App\Models\AuditLog;
 use App\Models\RecentView;
 use App\Models\User;
@@ -401,4 +404,20 @@ it('writes no gallery title into the audit log on create and delete', function (
     expect($logs)->toHaveCount(2)
         ->and(mb_strtolower($logs->toJson(JSON_UNESCAPED_UNICODE)))->not->toContain('paar anna')
         ->and($logs->firstWhere('event', 'gallery.deleted')->context)->toBe(['export' => DeleteGallery::exportPath($gallery->public_id)]);
+});
+
+it('writes no task title into the audit log on complete and reopen', function () {
+    $project = ClientCase::factory()->create();
+    $gallery = Gallery::factory()->for($project, 'case')->create(['title' => 'TEST Paar Anna — Hochzeit']);
+    $task = Task::factory()->create(['case_id' => $project->id, 'title' => GalleryActivity::taskTitle($gallery)]);
+
+    app(CompleteTask::class)($task, $this->owner);
+    app(CompleteTask::class)->reopen($task->fresh(), $this->owner);
+
+    $logs = AuditLog::query()->whereIn('event', ['task.completed', 'task.reopened'])->get();
+
+    expect($logs)->toHaveCount(2)
+        ->and(mb_strtolower($logs->toJson(JSON_UNESCAPED_UNICODE)))->not->toContain('paar anna')
+        ->and($logs->pluck('subject')->unique()->all())->toBe([$task->public_id])
+        ->and($logs->pluck('case_id')->unique()->all())->toBe([$project->id]);
 });

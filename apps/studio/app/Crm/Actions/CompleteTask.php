@@ -36,7 +36,6 @@ class CompleteTask
         AuditLogger::record(
             event: 'task.completed',
             actor: $actor,
-            context: ['title' => $task->title],
             subject: $task->public_id,
             projectId: $task->case_id,
         );
@@ -55,7 +54,6 @@ class CompleteTask
         AuditLogger::record(
             event: 'task.reopened',
             actor: $actor,
-            context: ['title' => $task->title],
             subject: $task->public_id,
             projectId: $task->case_id,
         );
