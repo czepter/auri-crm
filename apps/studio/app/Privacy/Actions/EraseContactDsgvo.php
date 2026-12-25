@@ -240,11 +240,7 @@ class EraseContactDsgvo
             ->values();
     }
 
-    /**
-     * An automatic title loses the name with the person. Galleries follow:
-     * a title copied from it, the shared prefix built from it, and a slug
-     * built from the copied title. A slug the studio chose stays.
-     */
+    /** An automatic title loses the name with the person, and the galleries follow. */
     private function retitle(ClientCase $project, Contact $leaving): void
     {
         [$title, $origin] = $project->titleWithout($leaving) ?? [null, null];
@@ -253,6 +249,19 @@ class EraseContactDsgvo
             return;
         }
 
+        $this->retitleGalleries($project, $title);
+        $project->forceFill(['name' => $title, 'name_origin' => $origin])->save();
+    }
+
+    /**
+     * Before the project's own title changes: a gallery title copied from it,
+     * in the draft and in every version on its own, the shared prefix built
+     * from it, and a slug built from the copied title. A slug the studio
+     * chose stays. A version keeps everything else, unpublished changes
+     * stay unpublished (see GalleryVersion).
+     */
+    private function retitleGalleries(ClientCase $project, string $title): void
+    {
         $taken = fn (string $prefix) => fn (string $candidate) => Gallery::query()->withoutGlobalScope('tenant')
             ->where('prefix', $prefix)->where('slug', $candidate)->exists();
         $prefix = GallerySlug::unique($title, fn (string $candidate) => Gallery::query()->withoutGlobalScope('tenant')->where('prefix', $candidate)->exists());
@@ -264,12 +273,12 @@ class EraseContactDsgvo
                     $gallery->update(['title' => $title]);
                 }
 
+                $gallery->versions()->where('title', $project->name)->update(['title' => $title]);
+
                 $gallery->moveAddressUnreadably($prefix, self::sluggedFrom($gallery->slug, $project->name)
                     ? GallerySlug::unique($gallery->title ?? $title, $taken($prefix))
                     : $gallery->slug);
             });
-
-        $project->forceFill(['name' => $title, 'name_origin' => $origin])->save();
     }
 
     /** Whether GallerySlug::unique() made $slug from $name, suffix and shortening included. */
@@ -334,6 +343,7 @@ class EraseContactDsgvo
 
         if ($policy->name) {
             $this->untitleDeletedGalleries($project);
+            $this->retitleGalleries($project, 'Galerie');
             $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
         }
     }
