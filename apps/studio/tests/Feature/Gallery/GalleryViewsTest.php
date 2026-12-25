@@ -32,7 +32,8 @@ it('records one view per visitor and day, however often the page is opened', fun
     test()->get("/galerien/{$gallery->public_id}")->assertOk();
     test()->get("/galerien/{$gallery->public_id}")->assertOk();
 
-    expect(GalleryView::query()->where('gallery_id', $gallery->id)->count())->toBe(1);
+    expect(GalleryView::query()->where('gallery_id', $gallery->id)->count())->toBe(1)
+        ->and($gallery->fresh()->view_count)->toBe(1);
 });
 
 it('names the client where one is signed in, and leaves a guest nameless', function () {

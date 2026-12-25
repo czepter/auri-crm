@@ -970,12 +970,14 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             import { initSlideshow } from '../../lib/slideshow'
             import { browserStorage, introPending, markIntroSeen, type IntroRow } from '../../lib/intro'
             import { initShare } from '../../lib/share'
+            import { countView } from '../../lib/views'
 
             const lightboxData = (window as unknown as { __lightboxData: LightboxData }).__lightboxData
             const page = (window as unknown as { __pageData: { shareUrl: string; title: string; introRef: string; introOn: boolean; introLines: IntroRow[] } }).__pageData
 
             initSlideshow(lightboxData, initLightbox(lightboxData), page.title)
             initShare(page.shareUrl, page.title)
+            countView(lightboxData.apiBase, lightboxData.ref, lightboxData.versionPublicId, lightboxData.pass, lightboxData.guestPass)
 
             const intro = document.getElementById('intro')
 

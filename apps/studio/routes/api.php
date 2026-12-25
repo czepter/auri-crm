@@ -18,6 +18,7 @@ use App\Gallery\Http\Controllers\GalleryImageDownloadController;
 use App\Gallery\Http\Controllers\GalleryPassController;
 use App\Gallery\Http\Controllers\GalleryPrereleaseSignupController;
 use App\Gallery\Http\Controllers\GalleryReadController;
+use App\Gallery\Http\Controllers\GalleryViewController;
 use App\Http\Controllers\GuestIdentityController;
 use App\Http\Controllers\HealthController;
 use App\Integration\Http\Controllers\CaseContactController;
@@ -118,6 +119,9 @@ Route::get('/galleries/{gallery}/entwurf-bilder/{key}', GalleryDraftImageControl
 // `/{prefix}/{slug}` route reads with `prefix~slug`, its `/{public_id}`
 // redirect with the public_id (Gallery::resolveRouteBinding()).
 Route::get('/galleries/{gallery}', GalleryReadController::class)->name('api.galleries.show');
+
+// AURIC-355: the guest viewer's "Aufgerufen", posted from the browser after load.
+Route::post('/galleries/{gallery}/aufruf', GalleryViewController::class)->name('api.galleries.view');
 
 Route::get('/gallery-address/{reference}', GalleryAddressController::class)->name('api.gallery-address.show');
 
