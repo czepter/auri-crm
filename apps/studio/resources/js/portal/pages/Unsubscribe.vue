@@ -41,9 +41,10 @@ onMounted(() => {
           {{ $t('portal.unsubscribeTitle') }}
         </h1>
 
-        <p class="mt-6 max-w-[52ch] text-body  text-muted-foreground">
-          {{ unsubscribed ? $t('portal.unsubscribeDone') : $t('portal.unsubscribeHint') }}
-        </p>
+        <div class="mt-6 grid max-w-[52ch] gap-2 text-body text-muted-foreground">
+          <p v-if="unsubscribed" class="m-0">{{ $t('portal.unsubscribeDone') }}</p>
+          <p class="m-0">{{ $t('portal.unsubscribeHint') }}</p>
+        </div>
 
         <form v-if="!unsubscribed" class="mt-8" @submit.prevent="submit">
           <Button variant="portal" type="submit" :state="form.processing ? 'loading' : 'idle'" :disabled="form.processing">

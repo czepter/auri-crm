@@ -219,6 +219,16 @@ describe.each(['workflow', 'reminder'] as const)('Entwurf verschwindet (%s)', (s
 
     expect(notice()).toBe(de.drafts.gone)
   })
+
+  it.each([de.inbox.send, de.inbox.discard])('shows the notice when the server finds the draft decided elsewhere (%s)', async (action) => {
+    const props = await mount(drafts())
+    await click(button(action))
+    sent[0].fail?.({ draft: de.drafts.gone })
+    await remove(props, 'a')
+
+    expect(notice()).toBe(de.drafts.gone)
+    expect(document.querySelector('main form')).toBeNull()
+  })
 })
 
 describe('Entwurf-Auswahl', () => {

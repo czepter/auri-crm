@@ -13,6 +13,7 @@ use App\Notifications\NotificationService;
 use App\Notifications\Support\MailPreview;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Notifications\PaymentReminder;
+use App\Support\LiveUpdate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -27,6 +28,7 @@ class AutomationDraftController extends Controller
 {
     public function compose(AutomationRun $automationRun): Response
     {
+        abort_unless($automationRun->status === AutomationRunStatus::AwaitingApproval, 404);
         $this->authorizeDraft($automationRun);
 
         $contacts = $automationRun->contacts();
@@ -59,7 +61,9 @@ class AutomationDraftController extends Controller
             ->where('status', AutomationRunStatus::AwaitingApproval)
             ->update(['status' => AutomationRunStatus::Sent, 'subject' => $validated['subject'], 'body' => $validated['message']]);
 
-        abort_if($claimed === 0, 404);
+        if ($claimed === 0) {
+            WorkflowDraftController::gone();
+        }
 
         $installment = $automationRun->anchorable instanceof PaymentInstallment ? $automationRun->anchorable : null;
 
@@ -76,6 +80,8 @@ class AutomationDraftController extends Controller
             throw $e;
         }
 
+        LiveUpdate::publish();
+
         return redirect('/posteingang/entwuerfe')->with('status', __('automation.draft_sent'));
     }
 
@@ -83,7 +89,16 @@ class AutomationDraftController extends Controller
     {
         $this->authorizeDraft($automationRun);
 
-        $automationRun->update(['status' => AutomationRunStatus::Skipped]);
+        $claimed = AutomationRun::query()
+            ->whereKey($automationRun->getKey())
+            ->where('status', AutomationRunStatus::AwaitingApproval)
+            ->update(['status' => AutomationRunStatus::Skipped]);
+
+        if ($claimed === 0) {
+            WorkflowDraftController::gone();
+        }
+
+        LiveUpdate::publish();
 
         return redirect('/posteingang/entwuerfe')->with('status', __('automation.draft_discarded'));
     }
@@ -91,7 +106,10 @@ class AutomationDraftController extends Controller
     private function authorizeDraft(AutomationRun $run): void
     {
         abort_unless(auth('staff')->user()?->can(Capability::ManageMessages->value) ?? false, 403);
-        abort_unless($run->status === AutomationRunStatus::AwaitingApproval, 404);
+
+        if ($run->status !== AutomationRunStatus::AwaitingApproval) {
+            WorkflowDraftController::gone();
+        }
 
         if ($run->anchorable === null) {
             abort_unless(auth('staff')->user()->can(Capability::ViewAllCases->value), 403);

@@ -1,5 +1,6 @@
 <?php
 
+use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Notifications\AutomationReminder;
 use App\Automation\Notifications\PaymentReminderMail;
@@ -23,8 +24,11 @@ use App\Payments\Models\PaymentPlan;
 use App\Payments\Notifications\InvoiceSent;
 use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteSent;
+use App\Support\LiveUpdate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
@@ -203,3 +207,38 @@ it('rolls the rule column back with drafts that belong to no rule present', func
 
     Artisan::call('migrate', ['--path' => "database/migrations/{$migration}.php", '--force' => true]);
 });
+
+it('tells the open tabs when a reminder draft is sent or discarded', function (string $action) {
+    Notification::fake();
+    draftedReminder();
+    config(['services.mercure.url' => 'http://hub/.well-known/mercure', 'services.mercure.publisher_key' => 'publisher-key']);
+    Http::fake();
+
+    $this->actingAs(staffMember(StaffRole::Manager), 'staff')
+        ->post('/posteingang/entwuerfe/'.AutomationRun::sole()->public_id."/{$action}", ['subject' => 'Erinnerung', 'message' => 'Text'])
+        ->assertSessionHasNoErrors();
+
+    Http::assertSent(fn (Request $request) => $request['topic'] === LiveUpdate::topic());
+})->with(['versenden', 'verwerfen']);
+
+it('answers an action on a reminder decided in another tab with the list', function (string $decided, string $action) {
+    Notification::fake();
+    [, , $contacts] = draftedReminder([CaseContactRole::Partner, CaseContactRole::Payer]);
+    [$draft, $other] = AutomationRun::query()->orderBy('id')->get()->all();
+    match ($decided) {
+        'sent' => $draft->update(['status' => AutomationRunStatus::Sent]),
+        'discarded' => $draft->update(['status' => AutomationRunStatus::Skipped]),
+        'deleted' => $draft->delete(),
+    };
+
+    $this->actingAs(staffMember(StaffRole::Manager), 'staff')
+        ->from('/posteingang/entwuerfe')
+        ->post("/posteingang/entwuerfe/{$draft->public_id}/{$action}", ['subject' => 'Erinnerung', 'message' => 'Aus dem alten Tab.'])
+        ->assertRedirect('/posteingang/entwuerfe')
+        ->assertSessionHasErrors(['draft' => 'Diesen Entwurf gibt es nicht mehr']);
+
+    Notification::assertNotSentTo($contacts, PaymentReminderMail::class);
+    Notification::assertNotSentTo($contacts, AutomationReminder::class);
+    expect($draft->fresh()?->only(['status', 'body']))->toBe($decided === 'deleted' ? null : $draft->only(['status', 'body']))
+        ->and($other->fresh()->only(['status', 'subject', 'body']))->toBe($other->only(['status', 'subject', 'body']));
+})->with(['sent', 'discarded', 'deleted'])->with(['versenden', 'verwerfen']);

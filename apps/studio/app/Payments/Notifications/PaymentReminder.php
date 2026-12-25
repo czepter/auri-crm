@@ -58,16 +58,20 @@ class PaymentReminder
 
         $amount = Number::currency($this->installment->remaining() / 100, in: 'EUR', locale: 'de');
         $dueOn = $this->installment->payableOn()->format('d.m.Y');
+        $number = $this->installment->invoice?->number ?? '';
+        $case = app(DocumentMergeData::class)->forCase($project);
         $data = [
-            ...app(DocumentMergeData::class)->forCase($project),
+            ...$case,
             'contact' => CaseMergeData::contact($contact),
             // #414: der offene Rest, nicht der Ratenbetrag — eine angezahlte
             // Rate wird sonst über einen Betrag angemahnt, der schon kleiner ist.
             'reminder' => [
                 'amount' => $amount,
                 'dueOn' => $dueOn,
-                'invoiceNumber' => $this->installment->invoice?->number ?? '',
+                'invoiceNumber' => $number,
             ],
+            // The starter template and templates saved from it write the invoice paths.
+            'invoice' => ['number' => $number, 'gross' => $amount, 'dueOn' => $dueOn] + $case['invoice'],
         ];
 
         $default = MailDefaults::resolve('payment_reminder', $data);

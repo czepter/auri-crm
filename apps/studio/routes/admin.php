@@ -455,19 +455,25 @@ Route::middleware('audience:staff')->group(function () {
         Route::get('/posteingang/entwuerfe', [WorkflowDraftController::class, 'index'])
             ->name('workflow-drafts.index');
         Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/senden', [WorkflowDraftController::class, 'send'])
-            ->name('workflow-drafts.send');
+            ->name('workflow-drafts.send')
+            ->missing(fn () => WorkflowDraftController::gone());
         Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/verwerfen', [WorkflowDraftController::class, 'discard'])
-            ->name('workflow-drafts.discard');
+            ->name('workflow-drafts.discard')
+            ->missing(fn () => WorkflowDraftController::gone());
         Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/erneuern', [WorkflowDraftController::class, 'renew'])
-            ->name('workflow-drafts.renew');
+            ->name('workflow-drafts.renew')
+            ->missing(fn () => WorkflowDraftController::gone());
         Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/ki', [WorkflowDraftController::class, 'improve'])
-            ->name('workflow-drafts.improve');
+            ->name('workflow-drafts.improve')
+            ->missing(fn () => WorkflowDraftController::gone());
         Route::get('/posteingang/entwuerfe/{automationRun}/senden', [AutomationDraftController::class, 'compose'])
             ->name('automation-drafts.compose');
         Route::post('/posteingang/entwuerfe/{automationRun}/versenden', [AutomationDraftController::class, 'send'])
-            ->name('automation-drafts.send');
+            ->name('automation-drafts.send')
+            ->missing(fn () => WorkflowDraftController::gone());
         Route::post('/posteingang/entwuerfe/{automationRun}/verwerfen', [AutomationDraftController::class, 'discard'])
-            ->name('automation-drafts.discard');
+            ->name('automation-drafts.discard')
+            ->missing(fn () => WorkflowDraftController::gone());
 
         // S-13 + M-07. One screen: how the studio is doing, and what is
         // coming in. Gated on ViewAllCases inside the controller — these

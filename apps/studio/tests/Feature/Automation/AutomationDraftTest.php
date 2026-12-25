@@ -81,7 +81,7 @@ it('sends the edited text and records it', function () {
 
     $this->actingAs($this->owner, 'staff')
         ->post("/posteingang/entwuerfe/{$this->draft->public_id}/versenden", ['subject' => 'Eure Buchung', 'message' => 'Bis bald.'])
-        ->assertNotFound();
+        ->assertSessionHasErrors('draft');
 
     Notification::assertSentToTimes($this->contact, AutomationReminder::class, 1);
 });

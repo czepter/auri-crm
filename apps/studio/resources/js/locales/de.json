@@ -247,7 +247,7 @@
     "dsgvoExport": "Daten exportieren",
     "dsgvoErase": "Kontakt löschen",
     "dsgvoErased": "Gelöscht am {date}",
-    "dsgvoEraseConfirm": "{name} und alle zugehörigen Daten unwiderruflich löschen? Unterzeichnete Verträge und Protokolleinträge bleiben aus gesetzlichen Gründen erhalten.",
+    "dsgvoEraseConfirm": "{name} und alle zugehörigen Daten unwiderruflich löschen? Unterzeichnete Verträge und Protokolleinträge bleiben aus gesetzlichen Gründen erhalten. Einzelne Angaben wie Name, Kontaktdaten oder Kommentare können stehen bleiben, etwa in Nachrichten, Aufgaben, Rechnungsentwürfen, Protokollen und Bestätigungen, in Projekten mit weiteren Personen auch in Titeln.",
     "dsgvoKeptTitles": "Im Titel dieser Projekte kann {name} stehen bleiben, auch im Kundenportal und in der Galerie-Adresse:",
     "tab": {
       "overview": "Übersicht",
@@ -2380,7 +2380,7 @@
     "dataCopy": "Datenkopie",
     "dataCopyHint": "Alles, was zu euch gespeichert ist, als Datei.",
     "erasure": "Löschung",
-    "erasureHint": "Unterschriebene Verträge und Rechnungen bleiben zehn Jahre aufbewahrungspflichtig. Alles andere wird gelöscht.",
+    "erasureHint": "Unterschriebene Verträge und Rechnungen bleiben zehn Jahre aufbewahrungspflichtig. Deine übrigen Daten werden weitgehend gelöscht. Einzelne Angaben wie Name, Kontaktdaten oder Kommentare können stehen bleiben, etwa in Nachrichten, Aufgaben, Rechnungsentwürfen, Protokollen und Bestätigungen, in gemeinsamen Projekten auch in Titeln.",
     "request": "Anfragen",
     "requested": "Angefragt",
     "inquiryReceived": "Wir schauen uns den Termin an und melden uns mit einem Angebot.",

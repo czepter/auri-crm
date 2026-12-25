@@ -170,6 +170,18 @@ it('counts every word of a name on its own', function (string $leaving, string $
     'surname nobody else carries' => ['Lena Maria Meier', 'Tom Kowalski', 'Frau Meier kommt.', false],
 ]);
 
+it('does not count a conjunction in a name', function (string $text, bool $stays) {
+    [$case, $gone, $kept] = erasedCouple('Anna und Tom Berg', 'Lena Kowalski');
+    $draft = openDraft($case, [$kept], 'Termin', $text);
+
+    app(EraseContactDsgvo::class)($gone);
+
+    expect(survives($draft))->toBe($stays);
+})->with([
+    'only und' => ['Hallo Lena, Bilder und Rechnung kommen morgen.', true],
+    'first name' => ['Hallo Lena, Anna kommt mit.', false],
+]);
+
 it('logs which draft went, without its content', function (RetentionPolicyData $policy) {
     [$case, $lena, $tom] = erasedCouple();
     $draft = openDraft($case, [$lena], 'Geheimer Betreff', 'Hallo Lena, geheimer Text.');
