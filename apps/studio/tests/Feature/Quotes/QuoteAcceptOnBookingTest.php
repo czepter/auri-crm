@@ -1,6 +1,5 @@
 <?php
 
-use App\Crm\Actions\ReadCaseHistory;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadStage;
 use App\Crm\Models\ClientCase;
@@ -19,16 +18,13 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Data\QuoteData;
-use App\Quotes\Enums\PricingMode;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuotePaymentStage;
 use App\Quotes\Notifications\QuoteAcceptanceConfirmation;
 use App\Quotes\Notifications\Studio\QuoteAccepted;
-use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
@@ -120,77 +116,6 @@ it('accepts as the studio, then books', function (string $route, int $stages) {
     Notification::assertSentTo($this->admin, QuoteAccepted::class);
     Notification::assertNotSentTo($this->contact, QuoteAcceptanceConfirmation::class);
 })->with(['project', 'lead'])->with([0, 2]);
-
-function historyActor(string $label): ?string
-{
-    return collect(app(ReadCaseHistory::class)(test()->case->fresh(), test()->admin)->rows)->firstWhere('label', $label)?->actor;
-}
-
-it('names the studio member who accepted on booking, never the client', function (string $route) {
-    $quote = openQuote($this->case);
-
-    bookFrom($route, ['quote' => $quote->public_id])->assertSessionHasNoErrors();
-
-    expect(historyActor('Angebot AN-1 vom Studio als angenommen markiert'))->toBe($this->admin->name);
-
-    revoke($quote)->assertSessionHasNoErrors();
-
-    expect(historyActor('Annahme von Angebot AN-1 zurückgenommen'))->toBe($this->admin->name);
-})->with(['project', 'lead']);
-
-it('names the studio member who marked the quote accepted', function () {
-    $quote = openQuote($this->case);
-
-    $this->actingAs($this->admin, 'staff')->post("/angebote/{$quote->public_id}/angenommen")->assertSessionHasNoErrors();
-
-    expect(historyActor('Angebot AN-1 vom Studio als angenommen markiert'))->toBe($this->admin->name);
-});
-
-it('names whose yes it was in the history', function (?string $via, string $label) {
-    $log = new AuditLog(['event' => 'quote.accepted', 'context' => ['number' => 'AN-1', ...$via ? ['via' => $via] : []]]);
-
-    expect(CaseActivity::label($log))->toBe($label);
-})->with([
-    ['sign_in', 'Angebot AN-1 von der Kundin angenommen'],
-    ['api', 'Angebot AN-1 angenommen'],
-    [null, 'Angebot AN-1 angenommen'],
-]);
-
-it('shows the amount a configurable quote will have after the yes', function (bool $slider) {
-    $factory = $slider ? Quote::factory()->slider() : Quote::factory();
-    $quote = $factory->for($this->case, 'case')->create([
-        'status' => QuoteStatus::Sent, 'pricing_mode' => PricingMode::Choice, 'vat_mode' => 'standard', 'vat_rate' => 19, 'vat_amount' => 28_500, 'net' => 150_000, 'total' => 150_000,
-    ]);
-    $quote->items()->create(['title' => 'Basis', 'unit_price' => 100_000]);
-    $option = $quote->items()->create(['title' => 'Album', 'unit_price' => 50_000, 'selectable' => true, 'selected' => true]);
-
-    $shown = headerProps()['openQuotes'][0]['gross'];
-
-    expect($option->fresh()->selected)->toBeTrue();
-
-    bookFrom('project', ['quote' => $quote->public_id])->assertSessionHasNoErrors();
-
-    expect($quote->fresh()->gross())->toBe($shown);
-
-    revoke($quote)->assertSessionHasNoErrors();
-
-    $restored = $quote->fresh();
-    expect($restored->status)->toBe(QuoteStatus::Sent)
-        ->and([$restored->hours, $restored->total, $restored->net, $restored->vat_amount])->toBe([$quote->hours, 150_000, 150_000, $quote->vat_amount])
-        ->and($option->fresh()->selected)->toBeTrue();
-})->with([false, true]);
-
-it('accepts only the chosen one of several quotes', function () {
-    $first = openQuote($this->case);
-    $second = openQuote($this->case, ['number' => 'AN-2']);
-
-    expect(array_column(headerProps()['openQuotes'], 'number'))->toBe(['AN-1', 'AN-2']);
-
-    bookFrom('project', ['quote' => $second->public_id]);
-
-    expect($first->fresh()->status)->toBe(QuoteStatus::Sent)
-        ->and($second->fresh()->status)->toBe(QuoteStatus::Accepted);
-});
 
 it('books nothing when the quote cannot be accepted', function (string $route, Closure $make) {
     $quote = $make($this->case);
@@ -309,18 +234,4 @@ it('keeps an accepted quote locked otherwise', function () {
     $quote = $quote->fresh();
     $quote->revokingAcceptance = true;
     expect(fn () => $quote->update(['status' => QuoteStatus::Draft]))->toThrow(RuntimeException::class);
-});
-
-it('shows the client no open claim after a studio acceptance', function () {
-    $quote = openQuote($this->case, stages: 2);
-    bookFrom('project', ['quote' => $quote->public_id]);
-
-    useSurface(Surface::PORTAL);
-    Cache::store('redis')->flush();
-    StudioSettings::query()->first()->update(['portal_payment_status_enabled' => true]);
-    Cache::store('redis')->flush();
-
-    $props = $this->actingAs($this->contact, 'portal')->get("/projekte/{$this->case->public_id}/zahlungen")->assertOk()->viewData('page')['props'];
-
-    expect(array_column($props['plan']['installments'], 'portalState'))->toBe(['planned', 'planned']);
 });

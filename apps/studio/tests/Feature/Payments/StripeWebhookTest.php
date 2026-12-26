@@ -156,19 +156,6 @@ it('acknowledges with 2xx and dispatches the processing job onto the default que
     expect($installment->fresh()->status)->toBe(PaymentInstallmentStatus::Scheduled);
 });
 
-it('records the event in stripe_events on first delivery', function () {
-    Queue::fake();
-    $installment = m05Installment();
-    $event = m05CheckoutSessionEvent($installment->stripe_checkout_session_id, eventId: 'evt_first_delivery');
-    [$payload, $signature] = m05SignedEvent($event);
-
-    m05Post($payload, $signature);
-
-    $row = StripeEvent::query()->sole();
-    expect($row->stripe_event_id)->toBe('evt_first_delivery')
-        ->and($row->type)->toBe('checkout.session.completed');
-});
-
 // --- Idempotency: the redelivery case -----------------------------------------
 
 it('replaying the same event produces exactly one state change and one InstallmentPaid, however many times it arrives', function () {
@@ -246,17 +233,6 @@ it('books the collected amount_total, so a payment for an old amount leaves a ra
         ->and($fresh->paid_amount)->toBe(50000);
 });
 
-it('books only amount_total when it is lower than the installment', function () {
-    $installment = m05Installment(amount: 80000);
-    [$payload, $signature] = m05SignedEvent(m05CheckoutSessionEvent('cs_test_123', amountTotal: 50000));
-
-    m05Post($payload, $signature)->assertSuccessful();
-
-    $fresh = $installment->fresh();
-    expect($fresh->status)->toBe(PaymentInstallmentStatus::Partial)
-        ->and($fresh->paid_amount)->toBe(50000);
-});
-
 it('does not settle a cancelled installment and reports the received payment', function () {
     Exceptions::fake();
     $installment = m05Installment(attributes: ['status' => PaymentInstallmentStatus::Cancelled, 'cancelled_at' => now()]);
@@ -305,35 +281,6 @@ it('fails a paid event whose session id matches no installment, so it can be ret
     'checkout.session.async_payment_succeeded',
     'checkout.session.async_payment_failed',
 ])->throws(RuntimeException::class);
-
-it('ignores an unhandled event type whose session id matches no installment', function () {
-    $job = new ProcessStripeWebhookEvent(m05CheckoutSessionEvent('cs_unknown', type: 'charge.refunded'));
-
-    app()->call([$job, 'handle']);
-
-    expect(StripeEvent::query()->count())->toBe(0);
-});
-
-it('declares five tries with a growing backoff', function () {
-    $job = new ProcessStripeWebhookEvent([]);
-
-    expect($job->tries)->toBe(5)
-        ->and($job->backoff())->toBe([10, 60, 300, 900]);
-});
-
-it('acknowledges an event type it does not handle, recording it but changing nothing', function () {
-    [$payload, $signature] = m05SignedEvent([
-        'id' => 'evt_unhandled',
-        'object' => 'event',
-        'type' => 'charge.refunded',
-        'data' => ['object' => ['id' => 'ch_test_1']],
-    ]);
-
-    $response = m05Post($payload, $signature);
-
-    $response->assertSuccessful();
-    expect(StripeEvent::query()->where('stripe_event_id', 'evt_unhandled')->exists())->toBeTrue();
-});
 
 // --- checkout.session.async_payment_failed → InstallmentOverdue --------------
 

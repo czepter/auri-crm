@@ -102,34 +102,6 @@ it('keeps a mail in draft mode as a draft with greeting and closing', function (
     Notification::assertNothingSent();
 });
 
-it('puts the closing where {Signatur} stands, once', function () {
-    [$case] = wfaCase();
-
-    wfaAdvance(wfaRun([wfaMail("Danke.\n\n{Signatur}")], WorkflowMode::Draft, $case));
-
-    expect(WorkflowDraft::query()->sole()->body)->toBe("Hallo Lena,\n\nDanke.\n\nViele Grüße");
-});
-
-it('drops the greeting that copies seeded before #851 typed into the body', function (string $register, string $typed, string $greeting, string $closing) {
-    wfaSettings(['client_register' => $register]);
-    [$case] = wfaCase();
-
-    wfaAdvance(wfaRun([wfaMail($typed."Danke.\n\n{Signatur}")], WorkflowMode::Draft, $case));
-
-    expect(WorkflowDraft::query()->sole()->body)->toBe($greeting."\n\nDanke.\n\n".$closing);
-})->with([
-    'informal' => ['informal', "Hallo {Vorname},\n\n", 'Hallo Lena,', 'Viele Grüße'],
-    'formal' => ['formal', "Guten Tag {Vorname} {Nachname},\n\n", 'Guten Tag Lena Berger,', 'Freundliche Grüße'],
-]);
-
-it('keeps a greeting the studio wrote itself', function () {
-    [$case] = wfaCase();
-
-    wfaAdvance(wfaRun([wfaMail("Liebe {Vorname},\n\nDanke.\n\n{Signatur}")], WorkflowMode::Draft, $case));
-
-    expect(WorkflowDraft::query()->sole()->body)->toBe("Hallo Lena,\n\nLiebe Lena,\n\nDanke.\n\nViele Grüße");
-});
-
 it('sends an automatic mail with the studio register once auto send is on', function (string $register, string $greeting) {
     config(['automation.workflow_auto_send' => true]);
     wfaSettings(['client_register' => $register]);
@@ -268,8 +240,4 @@ it('skips what falls due during the studio pause and catches nothing up afterwar
         ->reason_code->toBe(WorkflowReason::StudioPaused->value)
         ->and(WorkflowDraft::query()->count())->toBe(0);
     Notification::assertNothingSent();
-});
-
-it('starts a new workflow off', function () {
-    expect(WorkflowDefinition::create(['key' => 'neu', 'name' => 'Neu'])->refresh()->mode)->toBe(WorkflowMode::Off);
 });

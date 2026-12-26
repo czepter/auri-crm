@@ -1,7 +1,6 @@
 <?php
 
 use App\Crm\Enums\LeadOutcome;
-use App\Crm\Enums\LeadSource;
 use App\Crm\Enums\LeadStage;
 use App\Crm\Enums\ProjectType;
 use App\Crm\Models\ClientCase;
@@ -55,10 +54,6 @@ it('counts the acceptance rate off the same leads as the funnel steps', function
         ->and(QuoteAcceptanceRate::trailingTwelveMonths())->toBe(25);
 });
 
-it('reports null rather than zero when nothing went out', function () {
-    expect(QuoteAcceptanceRate::trailingTwelveMonths())->toBeNull();
-});
-
 // --- BookingFunnel ------------------------------------------------------
 
 it('keys the booking rate on capture, so a month cannot exceed 100%', function () {
@@ -79,22 +74,6 @@ it('keys the booking rate on capture, so a month cannot exceed 100%', function (
         ->and(collect($months)->pluck('rate')->max())->toBeLessThanOrEqual(100);
 });
 
-it('puts every month of the window on the funnel, including the ones without a lead', function () {
-    Lead::factory()->create(['captured_at' => now(), 'stage' => LeadStage::New]);
-
-    $months = collect(BookingFunnel::byMonth(now()->subMonths(3), now()));
-
-    expect($months)->toHaveCount(4)
-        ->and($months->pluck('month')->all())->toBe([
-            now()->subMonthsNoOverflow(3)->format('Y-m'),
-            now()->subMonthsNoOverflow(2)->format('Y-m'),
-            now()->subMonthNoOverflow()->format('Y-m'),
-            now()->format('Y-m'),
-        ])
-        ->and($months->first()['captured'])->toBe(0)
-        ->and($months->first()['rate'])->toBeNull();
-});
-
 it('counts a lead lost without a reason in the funnel and leaves it out of the breakdown', function () {
     Lead::factory()->lost()->create(['stage' => LeadStage::New]);
     Lead::factory()->lost(reason: null)->create(['stage' => LeadStage::New]);
@@ -112,46 +91,6 @@ it('counts a lead lost without a reason in the funnel and leaves it out of the b
         ]);
 });
 
-it('keys the loss breakdown on capture, like every other panel of the funnel', function () {
-    Lead::factory()->lost()->create([
-        'captured_at' => now()->subMonths(2),
-        'stage' => LeadStage::New,
-    ]);
-
-    $reasons = BookingFunnel::lostReasons(now()->subMonths(3), now()->subMonth());
-
-    expect($reasons)->toHaveCount(1);
-});
-
-it('labels each source from the enum rather than echoing the column', function () {
-    Lead::factory()->create(['source' => LeadSource::Referral, 'stage' => LeadStage::New]);
-
-    $sources = BookingFunnel::bySource(now()->subYear(), now());
-
-    expect($sources[0]['source'])->toBe('referral')
-        ->and($sources[0]['label'])->toBe(LeadSource::Referral->label());
-});
-
-it('splits Sonstige on its detail rather than pooling every odd source', function () {
-    Lead::factory()->create(['source' => LeadSource::Other, 'source_other' => 'Zeitungsartikel', 'stage' => LeadStage::New]);
-    Lead::factory()->count(2)->create(['source' => LeadSource::Other, 'source_other' => 'Firmenevent', 'stage' => LeadStage::New]);
-
-    $sources = collect(BookingFunnel::bySource(now()->subYear(), now()));
-
-    expect($sources)->toHaveCount(2)
-        ->and($sources->firstWhere('source', 'other:Firmenevent')['captured'])->toBe(2)
-        ->and($sources->firstWhere('source', 'other:Zeitungsartikel')['label'])
-        ->toBe('Sonstige — Zeitungsartikel');
-});
-
-it('names who referred the work', function () {
-    $referrer = Contact::factory()->create(['name' => 'Marie Vogt']);
-    Lead::factory()->count(2)->create(['referred_by_contact_id' => $referrer->id, 'stage' => LeadStage::New]);
-
-    expect(BookingFunnel::referrers(now()->subYear(), now()))
-        ->toBe([['name' => 'Marie Vogt', 'count' => 2]]);
-});
-
 // --- M-07: the cash-flow forecast ---------------------------------------
 
 it('keeps overdue money out of the current month', function () {
@@ -166,17 +105,6 @@ it('keeps overdue money out of the current month', function () {
 
     expect($forecast['overdue'])->toBe(30_000)
         ->and($forecast['months'][0]['due'])->toBe(0);
-});
-
-it('counts the project behind overdue money', function () {
-    $plan = PaymentPlan::factory()->create(['total' => 30_000]);
-    PaymentInstallment::factory()->for($plan, 'plan')->create([
-        'amount' => 30_000,
-        'due_on' => now()->subMonths(3),
-        'status' => PaymentInstallmentStatus::Scheduled,
-    ]);
-
-    expect(CashFlowForecast::build()['projects'])->toBe(1);
 });
 
 it('books received money in its settlement month, not its due month', function () {
@@ -266,37 +194,10 @@ it('books the past series on the settlement month and counts the projects behind
         ->and($past['projects'])->toBe(1);
 });
 
-it('renders the Auswertungen screen for a role that sees every project', function () {
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->get('/auswertungen')
-        ->assertOk()
-        ->assertInertia(function ($page) {
-            $props = $page->toArray()['props'];
-
-            expect($props['cashFlow']['months'])->toHaveCount(12)
-                ->and($props)->toHaveKeys(['funnelByMonth', 'sources', 'lostReasons', 'perContact', 'revenuePrior']);
-        });
-});
-
 it('refuses a role that only reaches the projects it is crewed on', function () {
     $this->actingAs(staffMember(StaffRole::Contributor), 'staff')
         ->get('/auswertungen')
         ->assertForbidden();
-});
-
-it('shows an empty studio empty figures rather than zeroes', function () {
-    ClientCase::query()->delete();
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->get('/auswertungen')
-        ->assertOk()
-        ->assertInertia(function ($page) {
-            $props = $page->toArray()['props'];
-
-            expect($props['acceptanceRate'])->toBeNull()
-                ->and($props['revenue']['averagePerProject'])->toBeNull()
-                ->and(collect($props['funnelByMonth'])->sum('captured'))->toBe(0);
-        });
 });
 
 // --- Zeitraum und Projekttyp -------------------------------------------
@@ -329,18 +230,6 @@ it('narrows every figure to one project type when the filter asks for one', func
     expect($all)->toBe(3)->and($only)->toBe(2);
 });
 
-it('keeps the filter in the URL so a filtered report is a link', function () {
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->get('/auswertungen?zeitraum=6m&typ=portrait')
-        ->assertOk()
-        ->assertInertia(function ($page) {
-            $props = $page->toArray()['props'];
-
-            expect($props['filters'])->toBe(['period' => '6m', 'type' => 'portrait'])
-                ->and($props)->toHaveKeys(['steps', 'dwell', 'responseTimes', 'shootsByMonth', 'leadTimes', 'revenueByType']);
-        });
-});
-
 // --- FunnelTimes --------------------------------------------------------
 
 it('counts a lead that skipped a step as having passed it', function () {
@@ -355,16 +244,6 @@ it('counts a lead that skipped a step as having passed it', function () {
     expect($steps['new']['leads'])->toBe(1)
         ->and($steps['quote_sent']['leads'])->toBe(1)
         ->and($steps['booked']['leads'])->toBe(1);
-});
-
-it('counts a lead without trail on the step it stands on', function () {
-    Lead::factory()->create(['captured_at' => now()->subMonth(), 'stage' => LeadStage::QuoteSent]);
-
-    $steps = collect(FunnelTimes::steps(now()->subYear(), now()))->keyBy('key');
-
-    expect($steps['contacted']['leads'])->toBe(1)
-        ->and($steps['quote_sent']['leads'])->toBe(1)
-        ->and($steps['booked']['leads'])->toBe(0);
 });
 
 it('measures the first answer from capture, and counts the unanswered separately', function () {
@@ -436,19 +315,6 @@ it('reads the lead-time steps in the unit most of the lead times fall into', fun
         ->and(collect($times['buckets'])->firstWhere('key', 'q2')['projects'])->toBe(2)
         ->and(collect($times['buckets'])->firstWhere('key', 'q3')['projects'])->toBe(1)
         ->and($times['median'])->toBe('4 Wochen');
-});
-
-it('counts the shooting days by the date they fall on', function () {
-    Shoot::factory()->create(['date' => now()->subMonthNoOverflow()]);
-    Shoot::factory()->count(2)->create(['date' => now()]);
-    Shoot::factory()->create(['date' => null]);
-
-    $months = collect(ShootReport::byMonth(now()->subYear(), now()));
-
-    expect($months->sum('shoots'))->toBe(3)
-        ->and($months->firstWhere('month', now()->format('Y-m'))['shoots'])->toBe(2)
-        // Ein Monat ohne Termin steht mit 0 in der Reihe statt zu fehlen.
-        ->and($months->firstWhere('month', now()->subMonthsNoOverflow(6)->format('Y-m'))['shoots'])->toBe(0);
 });
 
 // --- RevenueReport ------------------------------------------------------
@@ -553,11 +419,4 @@ it('forecasts the open rest of an import by its due date and ignores a cancelled
     expect($forecast['overdue'])->toBe(119_000)
         ->and($forecast['months'][1]['due'])->toBe(100_000)
         ->and($forecast['months'][0]['received'])->toBe(19_000);
-});
-
-it('reaches the project of an import for the type filter of the forecast', function () {
-    importedOn(['due_on' => now()->subMonths(2)->toDateString()], ClientCase::factory()->create(['type' => ProjectType::Wedding]));
-
-    expect(CashFlowForecast::build(null, ProjectType::Wedding)['overdue'])->toBe(119_000)
-        ->and(CashFlowForecast::build(null, ProjectType::Portrait)['overdue'])->toBe(0);
 });

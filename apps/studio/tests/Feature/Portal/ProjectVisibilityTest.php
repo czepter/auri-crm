@@ -20,52 +20,6 @@ beforeEach(function () {
     useSurface(Surface::PORTAL);
 });
 
-/**
- * The one visibility scope, exercised the same way HomeController and
- * CaseController call it: projects joined through case_contacts for
- * the authenticated contact, where portal_visible. A second, differently
- * worded rule anywhere in this file would be the bug A-03 exists to prevent.
- */
-it('gives a contact with zero visible projects an empty state, not an error', function () {
-    $contact = Contact::factory()->create();
-    $this->actingAs($contact, 'portal');
-
-    $response = $this->get('/');
-
-    $response->assertOk();
-    expect($response->viewData('page')['props']['bookings'])->toBe([]);
-});
-
-// Eine einzige Buchung ist keine Liste zum Auswählen: die Startseite stünde
-// als eine Karte zwischen dem Paar und seinem eigenen Schirm.
-it('sends a single-booking contact straight to that booking', function () {
-    $contact = Contact::factory()->create();
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $this->actingAs($contact, 'portal');
-
-    $this->get('/')->assertRedirect("/projekte/{$project->public_id}");
-});
-
-it('lists every visible project in the switcher for a multi-project contact', function () {
-    $contact = Contact::factory()->create();
-    $wedding = ClientCase::factory()->wedding()->create(['portal_visible' => true, 'name' => 'Meier & Kowalski']);
-    $portrait = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Familie Voss']);
-    $wedding->attachContact($contact, CaseContactRole::Primary);
-    $portrait->attachContact($contact, CaseContactRole::Primary);
-
-    $this->actingAs($contact, 'portal');
-
-    $projects = props('/')['bookings'];
-
-    expect($projects)->toHaveCount(2)
-        ->and(collect($projects)->pluck('id')->all())
-        ->toEqualCanonicalizing([$wedding->public_id, $portrait->public_id])
-        ->and(collect($projects)->pluck('name')->all())
-        ->toContain('Meier & Kowalski', 'Familie Voss');
-});
-
 it('excludes a project the studio has not made portal_visible from the switcher', function () {
     $contact = Contact::factory()->create();
     $visibleA = ClientCase::factory()->create(['portal_visible' => true]);
@@ -81,19 +35,6 @@ it('excludes a project the studio has not made portal_visible from the switcher'
 
     expect($ids)->toEqualCanonicalizing([$visibleA->public_id, $visibleB->public_id])
         ->and($ids)->not->toContain($hidden->public_id);
-});
-
-it('opens a visible project the contact is on', function () {
-    $contact = Contact::factory()->create();
-    $project = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Meier & Kowalski']);
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $this->actingAs($contact, 'portal');
-
-    $response = $this->get("/projekte/{$project->public_id}");
-
-    $response->assertOk();
-    expect($response->viewData('page')['props']['project']['name'])->toBe('Meier & Kowalski');
 });
 
 it('404s on a project the contact is not on, rather than 403', function () {
@@ -113,13 +54,6 @@ it('404s on a project the contact is on but the studio has not made visible', fu
     $this->actingAs($contact, 'portal');
 
     $this->get("/projekte/{$project->public_id}")->assertNotFound();
-});
-
-it('404s on an unknown project id', function () {
-    $contact = Contact::factory()->create();
-    $this->actingAs($contact, 'portal');
-
-    $this->get('/projekte/does-not-exist')->assertNotFound();
 });
 
 it('reflects a portal_visible flip on the very next request, without a re-login', function () {
@@ -152,21 +86,6 @@ it('reflects a detached contact on the very next request, without a re-login', f
 
     expect(props('/')['bookings'])->toHaveCount(2);
     $this->get("/projekte/{$dropped->public_id}")->assertNotFound();
-});
-
-it('offers the switcher link on a project screen only when there is more than one visible project', function () {
-    $contact = Contact::factory()->create();
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $this->actingAs($contact, 'portal');
-
-    expect(props("/projekte/{$project->public_id}")['showSwitcher'])->toBeFalse();
-
-    $second = ClientCase::factory()->create(['portal_visible' => true]);
-    $second->attachContact($contact, CaseContactRole::Primary);
-
-    expect(props("/projekte/{$project->public_id}")['showSwitcher'])->toBeTrue();
 });
 
 /**

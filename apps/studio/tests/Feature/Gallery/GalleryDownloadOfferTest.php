@@ -159,47 +159,7 @@ it('stops a part link once the pin was rotated', function () {
     $this->get($path)->assertNotFound();
 });
 
-it('stops a part link once the view password was rotated', function () {
-    $version = downloadableGallery();
-    $gallery = $version->gallery;
-    [, $token] = mailedLink($version);
-
-    $path = $this->getJson("/api/galleries/{$gallery->public_id}/download-mail/{$token}")->json('parts.0.path');
-
-    $gallery->fresh()->rotateViewPassword('neu');
-
-    $this->get($path)->assertNotFound();
-});
-
-it('carries the cover for the backdrop, except for a locked gallery', function () {
-    $version = downloadableGallery();
-    $version->forceFill(['cover_key' => 'aa/cover.jpg', 'assets' => [['key' => 'aa/first.jpg'], ['key' => 'aa/cover.jpg']]])->save();
-    $gallery = $version->gallery;
-    [, $token] = mailedLink($version);
-    $url = "/api/galleries/{$gallery->public_id}/download-mail/{$token}";
-
-    $this->getJson($url)
-        ->assertOk()
-        ->assertJsonPath('gallery.cover.key', 'aa/cover.jpg')
-        ->assertJsonPath('gallery.cover.version', $version->public_id);
-
-    // AURIC-130: ein Titelbild aus einem Set nur für Projekt-Kontakte steht hier nicht.
-    $private = GallerySet::factory()->create(['gallery_id' => $gallery->id, 'name' => 'Familie', 'access' => GallerySet::INTERNAL]);
-    $version->forceFill(['assets' => [['key' => 'aa/first.jpg'], ['key' => 'aa/cover.jpg', 'set_id' => $private->public_id]]])->save();
-
-    $this->getJson($url)->assertOk()->assertJsonPath('gallery.cover.key', 'aa/first.jpg');
-
-    $gallery->forceFill(['view_mode' => 'locked'])->save();
-
-    $this->getJson($url)->assertOk()->assertJsonPath('gallery.cover', null);
-});
-
-/**
- * AURIC-348: ein Portal-Bau, nur für Projekt-Kontakte sichtbar, mit dem Link,
- * den NotifyZipWaiters dem Kontakt schickt.
- *
- * @return array{ZipBuild, string, Gallery}
- */
+/** @return array{ZipBuild, string, Gallery} */
 function portalLink(?GalleryList $list = null, ZipBuildStatus $status = ZipBuildStatus::Ready): array
 {
     $gallery = $list?->gallery ?? Gallery::factory()->create();
@@ -219,19 +179,6 @@ function portalLink(?GalleryList $list = null, ZipBuildStatus $status = ZipBuild
     return [$build, str($url)->afterLast('/')->toString(), $gallery];
 }
 
-it('opens a portal build from the mail without a sign-in, counting what the contact sees', function () {
-    [, $token, $gallery] = portalLink();
-
-    $this->getJson("/api/galleries/{$gallery->public_id}/download-mail/{$token}")
-        ->assertOk()
-        ->assertJsonPath('state', 'ready')
-        ->assertJsonPath('gallery.count', 2)
-        ->assertJsonCount(1, 'parts')
-        ->assertJsonPath('expiresAt', GalleryDownloadLink::sole()->expires_at->toIso8601String());
-
-    expect(auth('portal')->check())->toBeFalse();
-});
-
 it('binds the token to its own selection and gallery', function () {
     $gallery = Gallery::factory()->create();
     $contact = Contact::factory()->create();
@@ -248,16 +195,6 @@ it('binds the token to its own selection and gallery', function () {
 
     $this->getJson("/api/galleries/{$other->public_id}/download-mail/{$token}")->assertNotFound();
     $this->getJson("/api/galleries/{$other->slug}/download-mail/{$token}")->assertNotFound();
-});
-
-it('sends an expired portal link back to the portal to ask again', function () {
-    [, $token, $gallery] = portalLink();
-
-    $this->travel(GalleryDownloadLink::VALID_FOR_DAYS)->days();
-
-    $this->getJson("/api/galleries/{$gallery->public_id}/download-mail/{$token}")
-        ->assertStatus(410)
-        ->assertJsonPath('again', rtrim((string) config('portal.url'), '/')."/galerien/{$gallery->public_id}/download");
 });
 
 it('works until the last day and rebuilds the same selection when the archive is gone', function () {

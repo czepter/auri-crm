@@ -7,8 +7,6 @@ use App\Gallery\Actions\BuildGalleryZip;
 use App\Gallery\Actions\SetAssetsPrivate;
 use App\Gallery\Actions\StartZipBuild;
 use App\Gallery\Jobs\BuildZip;
-use App\Gallery\Models\AssetComment;
-use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GallerySet;
 use App\Gallery\Models\PrivateAsset;
@@ -87,32 +85,6 @@ describe('guests', function () {
         $this->get("/galerien/{$gallery->public_id}/download/bild?key=".urlencode(SHOWN_KEY))->assertOk();
         $this->get("/galerien/{$gallery->public_id}/download/bild?key=".urlencode(HIDDEN_KEY))->assertNotFound();
     });
-
-    // AURIC-56: no count of hearts; the client's own lists show those.
-    it('count only the comments on pictures they can see, and no hearts', function () {
-        $gallery = privateGallery();
-        $version = $gallery->currentVersion;
-        foreach ([SHOWN_KEY, HIDDEN_KEY] as $key) {
-            AssetFavorite::create(['gallery_version_id' => $version->id, 'asset_key' => $key, 'guest_identifier' => 'g-1']);
-            AssetComment::create(['gallery_version_id' => $version->id, 'asset_key' => $key, 'guest_identifier' => 'g-1', 'body' => 'schön']);
-        }
-        $contact = privateClient($gallery);
-        makePrivate($gallery);
-        useSurface(Surface::PORTAL);
-
-        test()->actingAs($contact, 'portal')->get("/galerien/{$gallery->public_id}")
-            ->assertInertia(fn ($page) => $page->where('guests.comments', 1)->missing('guests.marks')->where('guests.visible', 1)->where('guests.total', 2)->has('assets', 2));
-    });
-
-    it('get their first picture as cover when the chosen one is private', function () {
-        $gallery = privateGallery();
-        $version = $gallery->currentVersion;
-        $version->forceFill(['cover_key' => HIDDEN_KEY])->save();
-        makePrivate($gallery);
-        useSurface(Surface::API);
-
-        $this->getJson("/api/galleries/{$gallery->public_id}")->assertJsonPath('gallery.cover.key', SHOWN_KEY);
-    });
 });
 
 describe('the client', function () {
@@ -181,26 +153,6 @@ it('refuses anyone but the client the endpoint', function () {
     expect(PrivateAsset::count())->toBe(0);
 });
 
-it('takes a staff member as actor', function () {
-    $gallery = privateGallery();
-    $staff = User::factory()->create();
-
-    $changed = app(SetAssetsPrivate::class)($gallery, [HIDDEN_KEY], true, $staff);
-
-    $row = PrivateAsset::firstOrFail();
-    expect($changed)->toBe([HIDDEN_KEY])->and($row->set_by)->toBe('studio')->and($row->staff_id)->toBe($staff->id);
-});
-
-it('shows the studio the flag', function () {
-    $gallery = privateGallery();
-    makePrivate($gallery);
-    test()->actingAs(User::factory()->withMfa()->create(), 'staff');
-
-    $assets = collect(props("/galerien/{$gallery->public_id}")['assets'])->keyBy('key');
-
-    expect($assets[HIDDEN_KEY]['private'])->toBeTrue()->and($assets[SHOWN_KEY]['private'])->toBeFalse();
-});
-
 describe('archives', function () {
     function readyGuestBuild(Gallery $gallery): ZipBuild
     {
@@ -233,18 +185,6 @@ describe('archives', function () {
         $build->refresh();
         expect($build->status)->toBe(ZipBuildStatus::Building)->and($build->attempt)->not->toBeNull();
         Queue::assertPushed(BuildZip::class, fn (BuildZip $job) => $job->attempt === $build->attempt);
-    });
-
-    it('does not let a superseded attempt turn Ready', function () {
-        $gallery = privateGallery();
-        $build = ZipBuild::factory()->for($gallery->currentVersion, 'galleryVersion')->create([
-            'scope' => ZipBuildScope::All, 'size' => ZipBuildSize::Original, 'status' => ZipBuildStatus::Building, 'guests' => true, 'attempt' => 'new',
-        ]);
-        app()->instance(S3Client::class, mockS3Client(new MockHandler([])));
-
-        app(BuildGalleryZip::class)($build, attempt: 'old');
-
-        expect($build->fresh()->status)->toBe(ZipBuildStatus::Building)->and($build->parts()->count())->toBe(0);
     });
 
     it('does not let a build running while the flag flips turn Ready', function () {

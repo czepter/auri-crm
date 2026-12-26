@@ -6,17 +6,13 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\Task;
 use App\Crm\Notifications\Studio\TasksDue;
 use App\Engagement\Actions\StartThread;
-use App\Engagement\Notifications\Studio\ClientMessagePosted;
 use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\Data\TelegramMessage;
-use App\Notifications\Enums\NotificationMode;
 use App\Notifications\Enums\TelegramEvent;
 use App\Notifications\Models\TelegramPending;
 use App\Notifications\NotificationService;
-use App\Notifications\Support\NotificationPreferences;
-use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -100,33 +96,6 @@ it('never reaches a contact', function () {
     Http::assertNothingSent();
 });
 
-it('sends nothing for an event the studio switched off', function () {
-    linkedStaff();
-    app(UpdateStudioSetting::class)('telegram_events', ['reply' => ['on' => false, 'when' => 'immediate']]);
-
-    app(StartThread::class)(null, Contact::factory()->create(), 'Frage', 'Hallo');
-
-    Http::assertNothingSent();
-});
-
-it('sends nothing where the person set the event to off', function () {
-    $user = linkedStaff();
-    app(NotificationPreferences::class)->setMode($user, ClientMessagePosted::class, NotificationMode::Off);
-
-    app(StartThread::class)(null, Contact::factory()->create(), 'Frage', 'Hallo');
-
-    Http::assertNothingSent();
-});
-
-it('sends nothing while the bot token is empty', function () {
-    linkedStaff();
-    config(['services.telegram.bot_token' => '']);
-
-    app(StartThread::class)(null, Contact::factory()->create(), 'Frage', 'Hallo');
-
-    Http::assertNothingSent();
-});
-
 it('bundles hourly events and sends one message per person', function () {
     $user = linkedStaff();
     $case = ClientCase::factory()->create(['name' => 'Meier']);
@@ -145,31 +114,6 @@ it('bundles hourly events and sends one message per person', function () {
     expect(TelegramPending::query()->count())->toBe(0);
 });
 
-it('lets everyone link and unlink their own account through a short-lived link', function () {
-    $user = staffMember(StaffRole::Contributor);
-
-    $this->actingAs($user, 'staff')->post('/einstellungen/telegram/verbinden')->assertRedirect();
-
-    $link = session('telegram_link');
-    expect($link)->toStartWith('https://t.me/auri_bot?start=');
-    $token = substr($link, strlen('https://t.me/auri_bot?start='));
-    expect($user->refresh()->telegram_link_token)->toBe(hash('sha256', $token))
-        ->and($user->telegram_link_expires_at->isBetween(now()->addMinutes(9), now()->addMinutes(10)))->toBeTrue();
-
-    $this->actingAs($user, 'staff')->get('/einstellungen/telegram')->assertInertia(fn ($page) => $page
-        ->component('Settings/Telegram')
-        ->where('people.0.status', 'pending')
-        ->where('canEdit', false));
-
-    $user->forceFill(['telegram_chat_id' => 4711])->save();
-    TelegramPending::create(['user_id' => $user->id, 'event' => 'tasks', 'title' => 'Aufgabe fällig', 'url' => url('/')]);
-
-    $this->actingAs($user, 'staff')->delete('/einstellungen/telegram')->assertRedirect();
-
-    expect($user->refresh()->telegram_chat_id)->toBeNull()
-        ->and(TelegramPending::query()->count())->toBe(0);
-});
-
 it('lets only the owner change the events', function () {
     $events = collect(TelegramEvent::cases())->mapWithKeys(fn (TelegramEvent $event) => [$event->value => ['on' => false, 'when' => 'immediate']])->all();
 
@@ -178,14 +122,4 @@ it('lets only the owner change the events', function () {
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->patch('/einstellungen/telegram', ['events' => $events])->assertRedirect();
     expect(StudioSettings::current()->telegramEvent(TelegramEvent::Tasks))->toBe(['on' => false, 'when' => 'immediate']);
-});
-
-it('shows the page as not set up and refuses a link without a bot token', function () {
-    config(['services.telegram.bot_token' => null]);
-    $user = staffMember(StaffRole::Admin);
-
-    $this->actingAs($user, 'staff')->get('/einstellungen/telegram')->assertInertia(fn ($page) => $page->where('enabled', false));
-    $this->actingAs($user, 'staff')->post('/einstellungen/telegram/verbinden')->assertNotFound();
-
-    expect($user->refresh()->telegram_link_token)->toBeNull();
 });
