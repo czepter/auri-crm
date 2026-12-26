@@ -1609,6 +1609,8 @@
     "issueInvoice": "Rechnung stellen",
     "issueTitle": "{label} in Rechnung stellen?",
     "issueConsequence": "Rechnungsnummer wird vergeben, danach nur Storno.",
+    "issueUnclearQuote": "Auri weiß nicht, zu welchem Angebot diese Rate gehört. Prüf Positionen und Steuer, bevor du die Rechnung stellst.",
+    "issueUnclearQuote": "Auri weiß nicht, zu welchem Angebot diese Rate gehört. Prüf Positionen und Steuer, bevor du die Rechnung stellst.",
     "issueNoRecipient": "Kein Hauptkontakt",
     "issueRecipientErased": "Hauptkontakt gelöscht (DSGVO)",
     "issuePickPrimary": "Hauptkontakt festlegen",

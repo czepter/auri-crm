@@ -66,6 +66,9 @@ class PaymentInstallmentData extends Data
         public array $creditNotes,
         public ?string $invoiceStatus,
         public ?string $invoiceStatusLabel,
+        public ?string $quoteNumber,
+        // Several accepted quotes and no quote_id: the studio has to check what it bills.
+        public bool $unclear,
     ) {}
 
     /**
@@ -105,6 +108,8 @@ class PaymentInstallmentData extends Data
             ])->all(),
             invoiceStatus: $installment->invoice?->status(),
             invoiceStatusLabel: $installment->invoice === null ? null : __("payments.invoiceStatus.{$installment->invoice->status()}"),
+            quoteNumber: $installment->assignedQuote()?->number,
+            unclear: $installment->hasUnclearQuote(),
         );
     }
 }

@@ -58,7 +58,7 @@ function auric444aAssign(PaymentInstallment $rate, Quote $quote, string $owner):
 {
     $other = Quote::factory()->create(['case_id' => $quote->case_id, 'status' => QuoteStatus::Accepted, 'accepted_at' => now()->subDay(), ...Quote::computeVat(0)]);
 
-    $rate->update(['quote_id' => ['own' => $quote->id, 'none' => null, 'other' => $other->id][$owner]]);
+    $rate->plan->installments()->update(['quote_id' => ['own' => $quote->id, 'none' => null, 'other' => $other->id][$owner]]);
 }
 
 function auric444aBody(Quote $quote, PaymentInstallment $rate): array

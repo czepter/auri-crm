@@ -1109,6 +1109,8 @@ hasDocument: boolean,
 }[],
 invoiceStatus: string | null,
 invoiceStatusLabel: string | null,
+quoteNumber: string | null,
+unclear: boolean,
 };
 export type PaymentPlanData = {
 id: string,
@@ -1149,6 +1151,8 @@ hasDocument: boolean,
 }[],
 invoiceStatus: string | null,
 invoiceStatusLabel: string | null,
+quoteNumber: string | null,
+unclear: boolean,
 };
 export type PortalPaymentPlanData = {
 paidTotal: number,

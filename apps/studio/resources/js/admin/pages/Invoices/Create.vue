@@ -18,7 +18,7 @@ import { Input } from '@/ui/input'
 import { centsToEuros, eurosToCents, formatDiscount, formatEuros } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
 
-type Rate = { id: string; label: string; amount: number; dueOn: string }
+type Rate = { id: string; label: string; amount: number; dueOn: string; unclear?: boolean }
 type DraftPayload = {
   contact?: { name: string; email: string; street: string; postcode: string; city: string }
   issued_on?: string | null
@@ -121,6 +121,7 @@ const projectRates = computed(() => (project.value ? props.rates[project.value.i
 const openRates = computed(() => projectRates.value.filter((rate) => !draft.value.rows.some((row) => row.installmentId === rate.id)))
 // A rate billed after its date is payable by "Fällig am" instead (AURIC-341).
 const billsLateRate = computed(() => projectRates.value.some((rate) => rate.dueOn < issuedOn.value && !openRates.value.includes(rate)))
+const billsUnclearRate = computed(() => projectRates.value.some((rate) => rate.unclear && !openRates.value.includes(rate)))
 
 const projectLines = computed(() => (project.value ? props.quoteLines[project.value.id] ?? [] : []))
 const rowOf = (line: QuoteLine) =>
@@ -299,6 +300,7 @@ function saveDraft() {
               </Button>
             </div>
           </Field>
+          <p v-if="billsUnclearRate" class="m-0 text-small text-muted-foreground">{{ $t('payments.issueUnclearQuote') }}</p>
 
           <div v-if="openLines.length || quoteNotice || quoteGap" class="grid justify-items-start gap-2">
             <Button v-if="openLines.length" variant="outline" type="button" @click="takeLines">

@@ -10,6 +10,7 @@ use App\Payments\Actions\IssueInvoice;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
 use App\Quotes\Enums\QuoteStatus;
@@ -53,7 +54,7 @@ function auric444bQuote(ClientCase $project, string $title, int $net, int $rate)
 /**
  * Angebot A (1.190,00 € mit 19 %) und B (535,00 € mit 7 %), Raten abwechselnd: A, B, A, B.
  *
- * @return array{ClientCase, Quote, Quote, array<int, App\Payments\Models\PaymentInstallment>}
+ * @return array{ClientCase, Quote, Quote, array<int, PaymentInstallment>}
  */
 function auric444bTwoQuotes(bool $assigned = true): array
 {

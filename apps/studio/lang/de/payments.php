@@ -22,6 +22,8 @@ return [
     'quoteTimeBilled' => 'Der Zeitpreis ist schon berechnet.',
     'invoiceOnePlan' => 'Raten eines Zahlungsplans wählen',
     'finalTakesNoPositions' => 'Endrechnung ohne weitere Positionen',
+    'mixedQuotes' => 'Raten verschiedener Angebote gehen nur auf getrennte Rechnungen.',
+    'finalNeedsOthers' => 'Die Schlussrechnung geht erst, wenn alle anderen Raten dieses Angebots berechnet sind. Noch offen: :rates. Stell sie zuerst oder nimm sie mit auf diese Rechnung.',
     'issuedBeforeLatest' => 'Frühestens :date',
     'dueBeforeIssued' => 'Frühestens am Rechnungsdatum',
     'invoice' => 'Rechnung',

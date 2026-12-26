@@ -23,7 +23,7 @@ import {
 } from '@/ui/dialog'
 
 const props = defineProps<{
-  installment: { id: string; label: string; amount: number | string }
+  installment: { id: string; label: string; amount: number | string; unclear?: boolean }
   projectId: string
   people: Pick<App.Crm.Data.CasePersonData, 'name' | 'role' | 'erased'>[]
   bare?: boolean
@@ -66,6 +66,7 @@ function submit() {
         <DialogDescription>
           <span class="block">{{ recipient }} · {{ formatEuros(Number(installment.amount)) }}</span>
           <span v-if="!blocked" class="mt-2 block">{{ $t('payments.issueConsequence') }}</span>
+          <span v-if="!blocked && installment.unclear" class="mt-2 block">{{ $t('payments.issueUnclearQuote') }}</span>
         </DialogDescription>
       </DialogHeader>
 

@@ -172,7 +172,7 @@ class InvoiceController extends Controller
         $rates = $plans->mapWithKeys(fn (PaymentPlan $plan) => [
             $plan->case->public_id => collect(PaymentPlanData::fromModel($plan)->installments)
                 ->filter(fn ($row) => $row->invoiceNumber === null && $row->status !== 'cancelled')
-                ->map(fn ($row) => ['id' => $row->id, 'label' => $row->label, 'amount' => $row->amount, 'dueOn' => $row->dueOn])
+                ->map(fn ($row) => ['id' => $row->id, 'label' => $row->label, 'amount' => $row->amount, 'dueOn' => $row->dueOn, 'unclear' => $row->unclear])
                 ->values(),
         ]);
 

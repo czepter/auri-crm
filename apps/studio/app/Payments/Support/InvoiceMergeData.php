@@ -204,7 +204,8 @@ class InvoiceMergeData implements MergeDataProvider
      */
     private function finalInvoice(Invoice $invoice): array
     {
-        $final = $invoice->installments->first(fn (PaymentInstallment $row) => $row->isFinal());
+        // was_final is what was issued; null on a preview and on invoices older than the column.
+        $final = $invoice->installments->first(fn (PaymentInstallment $row) => $invoice->was_final ?? $row->isFinal());
         $quote = $final?->acceptedQuote()?->asSeenByClient();
 
         if ($quote === null) {
@@ -288,7 +289,7 @@ class InvoiceMergeData implements MergeDataProvider
     }
 
     /**
-     * Every earlier invoice on the plan that still stands, as the deduction it
+     * Every earlier invoice on the same quote's rates that still stands, as the deduction it
      * is — one line per invoice, however many rates it carried. A credited
      * one is deducted net of its Gutschriften: that much of the Teilentgelt
      * was handed back and was never part of the Leistung.
@@ -297,14 +298,18 @@ class InvoiceMergeData implements MergeDataProvider
      */
     private function deposits(Invoice $invoice): array
     {
+        $rate = $invoice->installments->first();
+        $group = $rate?->quoteGroupKey();
+
         return Invoice::query()
             // An unsaved preview comes after every invoice that exists.
             ->when($invoice->exists, fn ($query) => $query->where('id', '<', $invoice->id))
             ->whereNull('cancelled_at')
-            ->whereHas('installments', fn ($query) => $query->where('payment_plan_id', $invoice->installments->first()?->payment_plan_id))
+            ->whereHas('installments', fn ($query) => $query->where('payment_plan_id', $rate?->payment_plan_id))
             ->with(['installments', 'creditNotes', 'case'])
             ->orderBy('id')
             ->get()
+            ->filter(fn (Invoice $earlier) => $earlier->installments->contains(fn (PaymentInstallment $row) => $row->quoteGroupKey() === $group))
             ->map(function (Invoice $earlier) {
                 $figures = InvoiceFigures::forInvoice($earlier)->share($earlier->amount() - $earlier->creditedAmount());
 

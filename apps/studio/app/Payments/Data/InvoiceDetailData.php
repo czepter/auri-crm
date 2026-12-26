@@ -46,7 +46,7 @@ class InvoiceDetailData extends Data
         $invoice->loadMissing(['items.installment', 'installments.plan', 'creditNotes', 'contact', 'case', 'views']);
 
         $figures = InvoiceFigures::forInvoice($invoice);
-        $quote = $invoice->case === null || $invoice->isImported() ? null : Quote::query()
+        $quote = $invoice->case === null || $invoice->isImported() ? null : $invoice->installments->first()?->acceptedQuote() ?? Quote::query()
             ->own()
             ->where('case_id', $invoice->case_id)
             ->where('status', QuoteStatus::Accepted)

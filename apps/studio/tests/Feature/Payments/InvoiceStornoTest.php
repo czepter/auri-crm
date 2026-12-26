@@ -228,6 +228,8 @@ it('does not flag a replacement rate as late until it has an invoice again', fun
         ->and($replacement->fresh()->overdue_notified_at)->not->toBeNull();
 
     // AURIC-341: issued after its date, it is payable within the studio's term.
+    // The replacement is the last rate, so the other one is billed first.
+    app(IssueInvoice::class)($installment->plan->installments()->whereNull('cancelled_at')->whereNull('invoice_id')->whereKeyNot($replacement->id)->sole());
     app(IssueInvoice::class)($replacement->fresh());
     expect($replacement->fresh()->isLate())->toBeFalse();
 

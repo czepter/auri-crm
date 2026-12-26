@@ -51,6 +51,7 @@ it('names the rate, the quote and the Leistung with its date on the first rate',
 });
 
 it('names every later rate the same way', function () {
+    app(IssueInvoice::class)($this->rate);
     $invoice = app(IssueInvoice::class)(secondRate($this->rate));
 
     expect(printedLine($invoice))->toBe('Restbetrag, zu Angebot AN-2026-32, Hochzeit am 17.07.2027');
@@ -86,6 +87,7 @@ it('writes each rate its own line when several rates share one invoice', functio
 it('writes the replacement rate after a Korrektur the same way', function () {
     app(CancelInvoice::class)(app(IssueInvoice::class)($this->rate), CancellationKind::Correction, 'Falscher Empfänger');
     $replacement = $this->rate->plan->installments()->whereNull('cancelled_at')->whereNull('invoice_id')->where('title', 'Bei der Zusage')->sole();
+    app(IssueInvoice::class)($this->rate->plan->installments()->whereNull('invoice_id')->whereNull('cancelled_at')->whereKeyNot($replacement->id)->sole());
 
     expect(printedLine(app(IssueInvoice::class)($replacement)))->toBe('Bei der Zusage, zu Angebot AN-2026-32, Hochzeit am 17.07.2027');
 });

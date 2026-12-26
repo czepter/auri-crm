@@ -161,13 +161,9 @@ final class InvoiceFigures
         return count($quoteLines) < 2 ? $figures : $figures->splitOver($quoteLines);
     }
 
-    /**
-     * A revision chain (Q-06) leaves at most one row in `accepted`, so this
-     * cannot silently pick between two.
-     */
     private static function acceptedQuote(Invoice $invoice): ?Quote
     {
-        return $invoice->case?->quotes()
+        return $invoice->installments->first()?->acceptedQuote() ?? $invoice->case?->quotes()
             ->own()
             ->where('status', 'accepted')
             ->latest('accepted_at')
