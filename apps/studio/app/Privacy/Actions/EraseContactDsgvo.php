@@ -16,6 +16,7 @@ use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
+use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\InboundMessage;
@@ -57,7 +58,8 @@ use Illuminate\Support\Facades\DB;
  * enforces it, so erasure means scrubbing this row's identifying columns in
  * place, never removing it. Every table this contact's projects touch is
  * purged outright, storage objects included, except a booked project's
- * invoices and signed contracts (see purgeSoleContactProject).
+ * invoices and signed contracts (see purgeSoleContactProject) and uploaded
+ * contracts (see purgeLegacyDocuments).
  *
  * A project shared with another contact (a partner, a payer, a planner) is
  * never touched beyond this contact's own fingerprints on it — the other
@@ -365,10 +367,10 @@ class EraseContactDsgvo
             ->each(fn (CreditNote $note) => $note->forceFill(['file_name' => 'dokument.'.pathinfo($note->file_path, PATHINFO_EXTENSION)])->save());
     }
 
-    /** Contracts and other files go with their objects. */
+    /** Uploaded contracts stay; other files go with their objects. */
     private function purgeLegacyDocuments(Contact $contact): void
     {
-        $documents = LegacyDocument::where('contact_id', $contact->id)->lockForUpdate()->get();
+        $documents = LegacyDocument::where('contact_id', $contact->id)->ofTypes([LegacyDocumentType::Other])->lockForUpdate()->get();
         $paths = $documents->pluck('file_path')->filter()->values()->all();
         $documents->each->delete();
 

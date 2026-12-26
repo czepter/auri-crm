@@ -297,20 +297,38 @@ it('deletes uploaded form files from the disk', function () {
     expect(FormInstanceFile::query()->exists())->toBeFalse();
 });
 
-it('deletes the uploaded documents of a contact with their files', function () {
+it('keeps the uploaded contracts of a contact and deletes the other uploads with their files', function () {
     $contact = Contact::factory()->create();
+    $project = dsgvoErasableProject($contact);
     $mine = collect([LegacyDocumentType::Contract, LegacyDocumentType::Other])->map(fn ($type) => LegacyDocument::factory()->create([
-        'type' => $type, 'contact_id' => $contact->id, 'note' => 'Zahlt immer spät', 'file_name' => 'Müller.pdf', 'file_path' => "legacy-documents/t/mine-{$type->value}.pdf",
+        'type' => $type, 'contact_id' => $contact->id, 'case_id' => $project->id, 'file_path' => "legacy-documents/t/mine-{$type->value}.pdf",
     ]));
-    $other = LegacyDocument::factory()->create(['contact_id' => Contact::factory()->create()->id, 'file_path' => 'legacy-documents/t/other.pdf']);
-    foreach ($mine->push($other) as $document) {
+    $other = LegacyDocument::factory()->create(['type' => LegacyDocumentType::Other, 'contact_id' => Contact::factory()->create()->id, 'file_path' => 'legacy-documents/t/other.pdf']);
+    foreach ([...$mine, $other] as $document) {
         Storage::disk('documents')->put($document->file_path, 'x');
     }
+    $contract = $mine->first();
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
 
-    expect(LegacyDocument::pluck('id')->all())->toBe([$other->id]);
-    expect(Storage::disk('documents')->allFiles())->toBe([$other->file_path]);
+    expect(LegacyDocument::orderBy('id')->pluck('id')->all())->toBe([$contract->id, $other->id]);
+    expect(Storage::disk('documents')->allFiles())->toEqualCanonicalizing([$contract->file_path, $other->file_path]);
+    $this->get("/kontakte/{$contact->public_id}")
+        ->assertInertia(fn ($page) => $page->has('uploads', 1)->where('uploads.0.id', $contract->public_id)->where('uploads.0.hasDocument', true));
+    $this->get('/vertraege')
+        ->assertInertia(fn ($page) => $page->has('uploads', 1)->where('uploads.0.id', $contract->public_id));
+});
+
+it('deletes a kept uploaded contract of an erased contact on request', function () {
+    $contact = Contact::factory()->create();
+    $contract = LegacyDocument::factory()->create(['type' => LegacyDocumentType::Contract, 'contact_id' => $contact->id, 'file_path' => 'legacy-documents/t/mine.pdf']);
+    Storage::disk('documents')->put($contract->file_path, 'x');
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen");
+
+    $this->delete("/vertraege/dokumente/{$contract->public_id}")->assertRedirect();
+
+    expect(LegacyDocument::query()->exists())->toBeFalse();
+    Storage::disk('documents')->assertMissing($contract->file_path);
 });
 
 it('keeps the original of an imported invoice and drops the name it carries', function () {
