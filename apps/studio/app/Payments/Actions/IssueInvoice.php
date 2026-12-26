@@ -130,7 +130,9 @@ class IssueInvoice
             }
         }
 
-        if ($free->isNotEmpty() && $picked->contains(fn (array $position) => $position['installment']->isFinal())) {
+        $final = $picked->contains(fn (array $position) => $position['installment']->isFinal());
+
+        if ($free->isNotEmpty() && $final) {
             throw ValidationException::withMessages(['items' => __('payments.finalTakesNoPositions')]);
         }
 
@@ -146,7 +148,7 @@ class IssueInvoice
         }
 
         return $this->issue(
-            ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $invoiceDueOn ?? $issuedAt->toDateString(), ...$attributes],
+            ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $invoiceDueOn ?? $issuedAt->toDateString(), 'was_final' => $final, ...$attributes],
             function (Invoice $invoice) use ($positions, $dueOn) {
                 $defaultRate = StudioSettings::current()->vat_mode === 'small_business' ? 0 : StudioSettings::current()->effectiveVatRate();
 

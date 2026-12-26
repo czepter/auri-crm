@@ -58,7 +58,7 @@ class Quote extends Model
     /** Set by RevokeStudioAcceptance alone: the one way an accepted quote goes back to sent. */
     public bool $revokingAcceptance = false;
 
-    protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'vat_covers_time', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
+    protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'vat_covers_time', 'payments_waived_at', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
 
     // The bearer credential QuoteShareController checks — never worth
     // serialising alongside the rest of the model, the same call
@@ -85,6 +85,7 @@ class Quote extends Model
             'is_addendum' => 'boolean',
             'discount_hidden' => 'boolean',
             'vat_covers_time' => 'boolean',
+            'payments_waived_at' => 'immutable_datetime',
             'showcase_paths' => 'array',
             'imported_at' => 'immutable_datetime',
             'tax_lines' => 'array',
@@ -104,8 +105,9 @@ class Quote extends Model
      * superseded — what ReviseQuote's predecessor half performs — or status
      * bundled with the acceptance columns together, to accepted — what
      * App\Quotes\Actions\AcceptQuote performs, including Q-12's `hours`
-     * and `total`. An accepted or
-     * superseded quote allows nothing more, ever.
+     * and `total`. An accepted quote
+     * still takes `payments_waived_at`, which no document prints; a
+     * superseded one allows nothing more, ever.
      */
     protected static function booted(): void
     {
@@ -146,6 +148,7 @@ class Quote extends Model
             $allowed = match (true) {
                 $original === QuoteStatus::Sent->value => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hours', 'total', ...$sliderAcceptance],
                 $original === QuoteStatus::Accepted->value && $quote->revokingAcceptance && $quote->status === QuoteStatus::Sent => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', ...AcceptQuote::CONFIGURED],
+                $original === QuoteStatus::Accepted->value => ['payments_waived_at', 'updated_at'],
                 default => [],
             };
             $blocked = array_diff(array_keys($quote->getDirty()), $allowed);
