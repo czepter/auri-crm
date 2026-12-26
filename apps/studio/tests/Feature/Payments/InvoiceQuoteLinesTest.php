@@ -95,6 +95,7 @@ function auric409IssueFromLines($test, ClientCase $project, array $lines): Invoi
             'discount_value' => $line['discountValue'] ?? null,
             'vat_rate' => $line['vatRate'],
             'quote_item_id' => $line['id'],
+            'time_quote_id' => $line['timeQuoteId'] ?? null,
         ], $lines),
     ])->assertSessionHasNoErrors()->assertRedirect();
 

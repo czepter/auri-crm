@@ -51,10 +51,10 @@ use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PdfFilename;
+use App\Payments\Support\QuoteLines;
 use App\Payments\Support\StoredPdf;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
-use App\Quotes\Models\QuoteItem;
 use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
@@ -193,7 +193,8 @@ class InvoiceController extends Controller
         return Inertia::render('Invoices/Create', [
             'rates' => $rates,
             'quoteLines' => $this->unbilledQuoteLines($acceptedQuotes),
-            'timedQuotes' => $acceptedQuotes->filter->hasSlider()->map(fn (Quote $quote) => $quote->case->public_id)->values(),
+            'quoteNotices' => $this->byProject($acceptedQuotes->filter->hasSlider(), QuoteLines::notice(...)),
+            'quoteGap' => $this->byProject($acceptedQuotes, QuoteLines::gap(...)),
             'billable' => $billable,
             'project' => $project === null ? null : CaseSuggestionData::fromModel($project),
             'packages' => PackageData::collect(Package::active()->with('items')->orderBy('name')->get()),
@@ -262,6 +263,7 @@ class InvoiceController extends Controller
     private function draftAttributes(Request $request): array
     {
         $validated = $request->validate($this->rules());
+        QuoteLines::refuse($validated);
 
         return [
             'payload' => $validated,
@@ -300,28 +302,22 @@ class InvoiceController extends Controller
      */
     private function unbilledQuoteLines(EloquentCollection $quotes): Collection
     {
-        $billed = InvoiceItem::query()
-            ->whereIn('quote_item_id', $quotes->pluck('items')->flatten()->pluck('id'))
-            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at'))
-            ->pluck('quote_item_id')
-            ->all();
+        $lines = QuoteLines::unbilled($quotes);
 
-        return $quotes
-            ->mapWithKeys(fn (Quote $quote) => [
-                $quote->case->public_id => $quote->items
-                    ->reject(fn (QuoteItem $item) => in_array($item->id, $billed, true)
-                        || ($quote->isConfigurable() && ! $item->isCharged()))
-                    ->map(fn (QuoteItem $item) => [
-                        'id' => $item->public_id,
-                        'title' => $item->title,
-                        'description' => $item->description,
-                        'quantity' => (int) $item->quantity,
-                        'unitPrice' => (int) $item->unit_price,
-                        'vatRate' => $item->vat_rate,
-                    ])
-                    ->values(),
-            ])
+        return $quotes->toBase()
+            ->mapWithKeys(fn (Quote $quote, int $key) => [$quote->case->public_id => $lines[$key]])
             ->filter(fn (Collection $lines) => $lines->isNotEmpty());
+    }
+
+    /**
+     * @param  EloquentCollection<int, Quote>  $quotes
+     * @return Collection<string, mixed> without the projects $value has nothing for
+     */
+    private function byProject(EloquentCollection $quotes, \Closure $value): Collection
+    {
+        return $quotes->toBase()
+            ->mapWithKeys(fn (Quote $quote) => [$quote->case->public_id => $value($quote)])
+            ->filter();
     }
 
     public function store(Request $request, IssueInvoice $issue, CreateContact $createContact): RedirectResponse
@@ -338,6 +334,7 @@ class InvoiceController extends Controller
         ]);
 
         $project = $this->case($validated);
+        QuoteLines::refuse($validated);
         $contact = match (true) {
             isset($validated['contact_id']) => Contact::query()->where('public_id', $validated['contact_id'])->firstOrFail(),
             isset($validated['contact']['name']) => $createContact(array_filter($validated['contact'], fn ($value) => $value !== null)),
@@ -437,7 +434,8 @@ class InvoiceController extends Controller
             'items.*.discount_value' => ['nullable', 'integer', 'min:1'],
             'items.*.vat_rate' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'items.*.installment_id' => ['nullable', 'string'],
-            'items.*.quote_item_id' => ['nullable', 'string'],
+            'items.*.quote_item_id' => ['nullable', 'string', 'prohibits:items.*.installment_id'],
+            'items.*.time_quote_id' => ['nullable', 'string', 'prohibits:items.*.installment_id,items.*.quote_item_id'],
         ];
     }
 
@@ -470,16 +468,11 @@ class InvoiceController extends Controller
 
         // A position may only name a line of the accepted quote of the project it is billed to.
         $lineIds = collect($validated['items'] ?? [])->pluck('quote_item_id')->filter();
-        $lines = QuoteItem::query()
-            ->whereIn('public_id', $lineIds)
-            ->whereHas('quote', fn ($quote) => $quote
-                ->whereNull('imported_at')
-                ->where('status', QuoteStatus::Accepted)
-                ->whereHas('case', fn ($project) => $project->where('public_id', $validated['case_id'] ?? null)))
-            ->get()
-            ->keyBy('public_id');
+        $lines = QuoteLines::items($lineIds->all(), $validated['case_id'] ?? null)->get()->keyBy('public_id');
+        $timeIds = collect($validated['items'] ?? [])->pluck('time_quote_id')->filter();
+        $times = QuoteLines::hourlyQuotes($timeIds->all(), $validated['case_id'] ?? null)->get()->keyBy('public_id');
 
-        abort_if($strict && $lines->count() !== $lineIds->unique()->count(), 404);
+        abort_if($strict && ($lines->count() !== $lineIds->unique()->count() || $times->count() !== $timeIds->unique()->count()), 404);
 
         return collect($validated['items'] ?? [])
             ->reject(fn (array $item) => isset($item['installment_id']) && ! $rows->has($item['installment_id']))
@@ -493,6 +486,7 @@ class InvoiceController extends Controller
                 'vat_rate' => $item['vat_rate'] ?? null,
                 'installment' => isset($item['installment_id']) ? $rows[$item['installment_id']] : null,
                 'quote_item_id' => isset($item['quote_item_id']) ? $lines[$item['quote_item_id']]?->id : null,
+                'time_quote_id' => isset($item['time_quote_id']) ? $times->get($item['time_quote_id'])?->id : null,
             ])
             ->values()
             ->all();
