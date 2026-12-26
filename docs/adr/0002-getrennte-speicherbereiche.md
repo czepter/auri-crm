@@ -357,7 +357,7 @@ Medienbereich erzeugt kein Code einen signierten Link auf ein Dokument.
 | Aktion | documents | media |
 |---|---|---|
 | `DeleteGallery` | schreibt `exports/galleries/<galerie>.json` | `PurgeGalleryObjects` löscht Präfix, verstreute Schlüssel und `variants/` |
-| `EraseContactDsgvo` | Altdokumente, Angebots-Originale, Fragebogen-Dateien, `exports/galleries/` (ganz oder ohne die Person) | über `PurgeGalleryObjects`: Assets, Ableitungen, Uploads, ZIP-Teile, `variants/` |
+| `EraseContactDsgvo` | Altdokumente der Art „Sonstiges“ (Verträge bleiben), Angebots-Originale, Fragebogen-Dateien, `exports/galleries/` (ganz oder ohne die Person) | über `PurgeGalleryObjects`: Assets, Ableitungen, Uploads, ZIP-Teile, `variants/` |
 | `DeleteTenant` | `<präfix>/<studio>`, Fragebogen-Verzeichnisse, `exports/galleries/` | `<präfix>/<studio>`, `quarantine/`, `variants/` |
 | `StudioExport::pruning()` | – | Export-ZIP |
 

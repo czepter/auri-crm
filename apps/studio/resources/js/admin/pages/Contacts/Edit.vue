@@ -25,6 +25,7 @@ import { useI18n } from 'vue-i18n'
 import { MAX_DOTS, type Tone } from '@/admin/lib/metricDots'
 import { filledProfiles, withOpenRow } from '@/admin/lib/socialProfile'
 import { Mail, Phone } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
 import { shortDate } from '@/admin/lib/dates'
 import { roleLabel } from '@/admin/lib/roles'
 import LegacyDocumentSection from '@/admin/components/document/LegacyDocumentSection.vue'
@@ -150,7 +151,7 @@ function revokeDeepLinks() {
 // Irreversible, and named as such — the same worded-to-the-scope guard
 // revokePortalAccess uses above, and the only one that takes the accent
 // button, because it is the only one that cannot be undone.
-const portal = useForm({
+const portalValues = () => ({
   // On means every booking captured for this contact is born visible; the
   // switch on a single project still overrides it afterwards.
   portal_visible: asChoice(props.portalOverrides.portal_visible),
@@ -166,6 +167,8 @@ const portal = useForm({
   welcome_active: (props.portalOverrides.welcome_active as string) ?? '',
   welcome_done: (props.portalOverrides.welcome_done as string) ?? '',
 })
+
+const portal = useForm(portalValues())
 
 function asChoice(value: string | boolean | undefined) {
   return value === undefined ? '' : value ? '1' : '0'
@@ -238,10 +241,17 @@ const payload = (): Record<string, unknown> => ({ ...form.data(), social_profile
 const edited = new Set<string>()
 let focused: string | null = null
 
+// The server trims what it stores, so an untrimmed greeting is not a change.
+const portalPayload = () => Object.fromEntries(Object.entries(portal.data()).map(([key, value]) => [key, value.trim()]))
+
 const state = computed(() => saveState([{
   processing: form.processing,
   hasErrors: form.hasErrors,
   isDirty: changedKeys(saved, payload()).length > 0,
+}, {
+  processing: portal.processing,
+  hasErrors: portal.hasErrors,
+  isDirty: changedKeys<Record<string, string>>(portalValues(), portalPayload()).length > 0,
 }]))
 
 function take(withEmail: boolean) {
@@ -335,7 +345,7 @@ function focusOut(event: FocusEvent) {
 }
 
 function eraseDsgvoData() {
-  router.post(`/kontakte/${props.contact.id}/dsgvo/loeschen`)
+  router.post(`/kontakte/${props.contact.id}/dsgvo/loeschen`, {}, { onError: (errors) => void toast.error(errors.erase) })
 }
 </script>
 

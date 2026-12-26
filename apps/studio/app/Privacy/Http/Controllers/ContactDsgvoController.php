@@ -10,6 +10,7 @@ use App\Privacy\Actions\ExportContactDsgvoData;
 use App\Privacy\Models\DsgvoRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
+use Throwable;
 
 /**
  * X-04: DSGVO subject-access export and deletion, as admin actions rather
@@ -39,7 +40,13 @@ class ContactDsgvoController extends Controller
 
         abort_if($contact->isDsgvoErased(), 409, 'Dieser Kontakt wurde bereits gelöscht.');
 
-        $erase($contact, auth('staff')->user());
+        try {
+            $erase($contact, auth('staff')->user());
+        } catch (Throwable $e) {
+            report($e);
+
+            return back()->withErrors(['erase' => __('crm.eraseFailed')]);
+        }
 
         $this->close($contact, DsgvoRequest::ERASURE);
 

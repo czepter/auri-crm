@@ -16,6 +16,7 @@ use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
+use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\InboundMessage;
@@ -57,7 +58,8 @@ use Illuminate\Support\Facades\DB;
  * enforces it, so erasure means scrubbing this row's identifying columns in
  * place, never removing it. Every table this contact's projects touch is
  * purged outright, storage objects included, except a booked project's
- * invoices (see purgeSoleContactProject).
+ * invoices and signed contracts (see purgeSoleContactProject) and uploaded
+ * contracts (see purgeLegacyDocuments).
  *
  * A project shared with another contact (a partner, a payer, a planner) is
  * never touched beyond this contact's own fingerprints on it — the other
@@ -199,7 +201,8 @@ class EraseContactDsgvo
      * A project with a payment plan stays, booking included, under a
      * scrubbed name: the plan carries allocated invoice numbers and issued
      * invoices, which § 147 AO requires kept (Art. 17(3)(b) DSGVO) and which
-     * UnbookCase refuses to drop for the same reason.
+     * UnbookCase refuses to drop for the same reason. A signed contract keeps
+     * its project the same way: the signature refuses the delete.
      */
     private function purgeSoleContactProject(ClientCase $project, RetentionPolicyData $policy): void
     {
@@ -209,7 +212,7 @@ class EraseContactDsgvo
             return;
         }
 
-        $keepsInvoices = $project->paymentPlan()->exists();
+        $keepsProject = $project->paymentPlan()->exists() || $project->contracts()->whereHas('signature')->exists();
 
         $this->purgeStorageObjects($project);
 
@@ -229,7 +232,7 @@ class EraseContactDsgvo
             ->orWhere(fn ($q) => $q->where('anchorable_type', Shoot::class)->whereIn('anchorable_id', $shootIds))
             ->delete();
 
-        if ($keepsInvoices) {
+        if ($keepsProject) {
             $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
 
             return;
@@ -364,10 +367,10 @@ class EraseContactDsgvo
             ->each(fn (CreditNote $note) => $note->forceFill(['file_name' => 'dokument.'.pathinfo($note->file_path, PATHINFO_EXTENSION)])->save());
     }
 
-    /** Contracts and other files go with their objects. */
+    /** Uploaded contracts stay; other files go with their objects. */
     private function purgeLegacyDocuments(Contact $contact): void
     {
-        $documents = LegacyDocument::where('contact_id', $contact->id)->lockForUpdate()->get();
+        $documents = LegacyDocument::where('contact_id', $contact->id)->ofTypes([LegacyDocumentType::Other])->lockForUpdate()->get();
         $paths = $documents->pluck('file_path')->filter()->values()->all();
         $documents->each->delete();
 
@@ -427,12 +430,15 @@ class EraseContactDsgvo
 
     private function purgeFormFiles(ClientCase $project): void
     {
-        FormInstanceFile::query()
+        $files = FormInstanceFile::query()
             ->whereIn('form_instance_field_id', FormInstanceField::query()
                 ->whereIn('form_instance_id', $project->formInstances()->select('form_instances.id'))
                 ->select('id'))
-            ->get()
-            ->each->purge();
+            ->get(['id', 'path']);
+        $paths = $files->pluck('path')->all();
+        FormInstanceFile::whereIn('id', $files->pluck('id'))->delete();
+
+        PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
     }
 
     private function purgeStorageObjects(ClientCase $project): void

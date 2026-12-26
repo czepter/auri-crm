@@ -195,6 +195,25 @@ it('stores only the keys that actually depart from the default', function () {
     expect($contact->fresh()->portal_overrides)->toBe(['accept_quotes' => true]);
 });
 
+it('keeps the signing switch across a reload', function () {
+    useSurface(Surface::ADMIN);
+
+    $contact = Contact::factory()->create();
+    $staff = staffMember();
+
+    test()->actingAs($staff, 'staff')
+        ->patch("/kontakte/{$contact->public_id}/portal", ['sign_contracts' => false])
+        ->assertSessionHasNoErrors();
+
+    $props = test()->actingAs($staff, 'staff')
+        ->get("/kontakte/{$contact->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($contact->fresh()->portal_overrides)->toBe(['sign_contracts' => false])
+        ->and((array) $props['portalOverrides'])->toBe(['sign_contracts' => false]);
+});
+
 it('clears the whole override set when every row is back on Standard', function () {
     useSurface(Surface::ADMIN);
 

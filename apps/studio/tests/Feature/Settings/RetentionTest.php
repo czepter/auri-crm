@@ -5,6 +5,8 @@ use App\Crm\Enums\LeadOutcome;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Models\LegacyDocument;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
 use App\Models\AuditLog;
@@ -63,6 +65,23 @@ it('anonymizes lost and declined inquiries past the deadline, once, keeping the 
         ->and(Lead::query()->whereNotNull('inquiry_text')->count())->toBe(0)
         ->and(ClientCase::query()->where('name', '[gelöscht]')->count())->toBe(2)
         ->and(AuditLog::query()->where('event', 'retention.erased')->sole()->context)->toBe(['count' => 2, 'months' => 12]);
+});
+
+it('keeps uploaded contracts past the deadline and deletes the other uploads', function () {
+    Storage::fake('documents');
+    retentionMonths(12);
+    $contact = inquiry();
+    [$contract, $other] = array_map(fn (LegacyDocumentType $type) => LegacyDocument::factory()->create([
+        'type' => $type, 'contact_id' => $contact->id, 'file_path' => "legacy-documents/t/{$type->value}.pdf",
+    ]), [LegacyDocumentType::Contract, LegacyDocumentType::Other]);
+    Storage::disk('documents')->put($contract->file_path, 'x');
+    Storage::disk('documents')->put($other->file_path, 'x');
+
+    $this->artisan('retention:erase')->assertSuccessful();
+
+    expect(erased($contact))->toBeTrue()
+        ->and(LegacyDocument::pluck('id')->all())->toBe([$contract->id]);
+    expect(Storage::disk('documents')->allFiles())->toBe([$contract->file_path]);
 });
 
 it('keeps open and closed inquiries and those within the deadline', function () {
