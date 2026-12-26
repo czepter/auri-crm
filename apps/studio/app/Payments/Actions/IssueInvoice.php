@@ -6,6 +6,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
+use App\Documents\Support\DocumentMergeData;
 use App\Enums\WorkflowEventType;
 use App\Models\StudioSettings;
 use App\Models\User;
@@ -19,6 +20,7 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteLines;
+use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
@@ -129,7 +131,13 @@ class IssueInvoice
             }
         }
 
-        if ($free->isNotEmpty() && $picked->contains(fn (array $position) => $position['installment']->isFinal())) {
+        if ($picked->map(fn (array $position) => $position['installment']->quoteGroupKey())->unique()->count() > 1) {
+            throw ValidationException::withMessages(['items' => __('payments.mixedQuotes')]);
+        }
+
+        $final = $picked->contains(fn (array $position) => $position['installment']->isFinal());
+
+        if ($free->isNotEmpty() && $final) {
             throw ValidationException::withMessages(['items' => __('payments.finalTakesNoPositions')]);
         }
 
@@ -194,27 +202,68 @@ class IssueInvoice
                 }
             },
             $actor,
-            fn () => self::ensureQuotePartsOpen($positions),
+            function () use ($project, $positions) {
+                self::ensureQuotePartsOpen($project, $positions);
+
+                return ['was_final' => self::ensureFinalComplete($positions)];
+            },
         );
     }
 
     /**
      * Locks what the positions bill before looking, so two issues at once
-     * cannot both take it.
+     * cannot both take it. Always project, quotes, lines, or two issues
+     * deadlock. A rate without a quote may belong to any accepted one.
      *
      * @param  Collection<int, array<string, mixed>>  $positions
      */
-    private static function ensureQuotePartsOpen(Collection $positions): void
+    private static function ensureQuotePartsOpen(?ClientCase $project, Collection $positions): void
     {
+        if ($project !== null) {
+            ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
+        }
+
+        $rates = $positions->pluck('installment')->filter();
+        $quoteIds = $positions->pluck('time_quote_id')->merge($rates->pluck('quote_id'))->filter()->unique();
+
+        if ($rates->contains('quote_id', null)) {
+            $quoteIds = $quoteIds->merge(Quote::query()->own()->where('case_id', $project?->id)->where('status', QuoteStatus::Accepted)->pluck('id'));
+        }
+
+        $quotes = Quote::query()->whereKey($quoteIds->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $items = QuoteItem::query()->whereKey($positions->pluck('quote_item_id')->filter()->all())
-            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-        $quotes = Quote::query()->whereKey($positions->pluck('time_quote_id')->filter()->all())
             ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
         QuoteLines::ensureOpen($positions->map(fn (array $position) => [
             'item' => $items->get($position['quote_item_id'] ?? 0),
             'quote' => $quotes->get($position['time_quote_id'] ?? 0),
+            'rate' => $position['installment'] ?? null,
         ])->all());
+    }
+
+    /**
+     * The Schlussrechnung deducts what was billed before it, so its quote's
+     * other rates have to be billed first or sit on it. Read after the locks.
+     *
+     * @param  Collection<int, array<string, mixed>>  $positions
+     * @return bool whether this is a Schlussrechnung
+     */
+    private static function ensureFinalComplete(Collection $positions): bool
+    {
+        $ids = $positions->pluck('installment')->filter()->pluck('id');
+        $final = PaymentInstallment::query()->whereKey($ids->all())->get()->filter->isFinal();
+        $open = $final->toBase()
+            ->flatMap(fn (PaymentInstallment $row) => $row->groupRows())
+            ->reject(fn (PaymentInstallment $row) => $row->isInvoiced() || $ids->contains($row->id))
+            ->unique('id');
+
+        if ($open->isNotEmpty()) {
+            throw ValidationException::withMessages(['items' => __('payments.finalNeedsOthers', [
+                'rates' => $open->map(fn (PaymentInstallment $row) => PaymentPlanData::labelForInstallment($row).' über '.DocumentMergeData::money((int) $row->amount))->implode(', '),
+            ])]);
+        }
+
+        return $final->isNotEmpty();
     }
 
     private static function ensureRecipient(?Contact $contact, ?ClientCase $project): void
@@ -277,10 +326,9 @@ class IssueInvoice
             ->first();
 
         $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard) {
-            $guard();
-
             $invoice = Invoice::create([
                 ...$attributes,
+                ...$guard(),
                 'number' => ($this->allocate)(documentType: DocumentType::Invoice)['number'],
                 'template_id' => $template?->id,
             ]);

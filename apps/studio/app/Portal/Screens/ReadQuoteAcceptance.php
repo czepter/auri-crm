@@ -5,6 +5,7 @@ namespace App\Portal\Screens;
 use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
 use App\Payments\Data\PortalPaymentPlanData;
+use App\Payments\Models\PaymentInstallment;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -37,10 +38,20 @@ class ReadQuoteAcceptance
         $installments = $quote->paymentStages->count() > 1;
 
         if ($contact !== null) {
-            $plan = PortalPaymentPlanData::forCase($case);
-            $owed = collect($plan?->installments ?? [])->whereIn('portalState', ['open', 'overdue']);
-            $openInvoices = $owed->pluck('invoiceId')->unique()->count();
-            $installments = $installments || collect($plan?->installments ?? [])->where('portalState', '!=', 'cancelled')->count() > 1;
+            $rates = collect(PortalPaymentPlanData::forCase($case)?->installments ?? []);
+            $groups = null;
+
+            if ($case->quotes()->own()->where('status', QuoteStatus::Accepted)->count() > 1) {
+                $groups = ($case->paymentPlan?->installments ?? collect())->reject->isCancelled()
+                    ->mapWithKeys(fn (PaymentInstallment $rate) => [$rate->public_id => $rate->quoteGroupKey()]);
+                $rates = $rates->whereIn('id', $groups->filter(fn (string|int $key) => $key === $quote->id)->keys());
+            }
+
+            // Rates that could mean several quotes say nothing about this one.
+            if (! $groups?->contains('unclear')) {
+                $openInvoices = $rates->whereIn('portalState', ['open', 'overdue'])->pluck('invoiceId')->unique()->count();
+                $installments = $installments || $rates->where('portalState', '!=', 'cancelled')->count() > 1;
+            }
         }
 
         return [

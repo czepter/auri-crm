@@ -58,3 +58,24 @@ describe('Positionen aus dem Angebot', () => {
     ])
   })
 })
+
+// AURIC-444: eine Rate ohne klares Angebot.
+describe('Unklare Rate', () => {
+  it.each([true, false])('warns once it is on the invoice: %s', async (unclear) => {
+    const project = (meta.args as { billable: App.Crm.Data.CaseSuggestionData[] }).billable[0]
+    const rates = { [project.id]: [{ id: 'ra-9', label: 'Restzahlung', amount: 29_500, dueOn: '2026-11-22', unclear }] }
+    const app = createApp(Create, { ...(meta.args as object), project, rates } as never)
+    app.config.globalProperties.$page = { props: { brand: 'Atelier Nordlicht' } } as typeof app.config.globalProperties.$page
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    const root = document.createElement('div')
+    document.body.append(root)
+    app.mount(root)
+
+    expect(root.textContent).not.toContain(de.payments.issueUnclearQuote)
+
+    ;[...root.querySelectorAll('button')].find((node) => node.textContent?.includes('Restzahlung'))!.click()
+    await nextTick()
+
+    expect(root.textContent!.includes(de.payments.issueUnclearQuote)).toBe(unclear)
+  })
+})

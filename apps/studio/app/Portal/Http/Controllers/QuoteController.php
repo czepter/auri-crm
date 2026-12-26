@@ -58,9 +58,10 @@ class QuoteController extends Controller
                 'venue' => $found->primaryShoot?->venue(),
                 'href' => "/projekte/{$found->public_id}",
             ],
-            // Per stage, in plan order: the accepted quote shows which are settled.
+            // Per stage, in plan order: the accepted quote shows which of its own rates are settled.
             'stagePaid' => ($found->paymentPlan?->installments ?? collect())
                 ->reject->isCancelled()->sortBy('sort_order')
+                ->filter(fn ($installment) => $installment->quoteGroupKey() === $found->latestQuote?->id)
                 ->map(fn ($installment) => $installment->status === PaymentInstallmentStatus::Paid)
                 ->values()->all(),
         ], $contact);

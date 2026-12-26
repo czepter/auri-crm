@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -51,23 +52,27 @@ it('keeps the quote on the rate that replaces a corrected one', function () {
 
     app(CancelInvoice::class)($invoice, CancellationKind::Correction, 'Tippfehler');
 
-    $replacement = $this->plan->installments()->get()->last();
+    $replacement = $this->plan->installments()->where('awaits_invoice', true)->sole();
 
-    expect($replacement->awaits_invoice)->toBeTrue()
-        ->and($replacement->quote_id)->toBe($this->quote->id);
+    expect($replacement->quote_id)->toBe($this->quote->id);
 });
 
 it('hands an added rate the quote all rates share', function () {
     expect(auric409qExtend($this->plan))->toBe($this->quote->id);
 });
 
-it('leaves an added rate without a quote when the rates differ or have none', function (string $case) {
-    $other = Quote::factory()->create(['case_id' => $this->quote->case_id]);
-    $rows = $this->plan->installments();
-
-    $case === 'mixed'
-        ? $rows->first()->update(['quote_id' => $other->id])
-        : $rows->update(['quote_id' => null]);
+it('leaves an added rate without a quote when the rates have none', function () {
+    $this->plan->installments()->update(['quote_id' => null]);
 
     expect(auric409qExtend($this->plan))->toBeNull();
-})->with(['mixed', 'none']);
+});
+
+// AURIC-444: Auri would not know which quote a new rate of a mixed plan bills.
+it('adds no rate when the rates differ', function () {
+    $other = Quote::factory()->create(['case_id' => $this->quote->case_id]);
+    $this->plan->installments()->first()->update(['quote_id' => $other->id]);
+    $before = $this->plan->installments()->count();
+
+    expect(fn () => auric409qExtend($this->plan))->toThrow(ValidationException::class)
+        ->and($this->plan->installments()->count())->toBe($before);
+});

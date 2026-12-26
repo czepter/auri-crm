@@ -16,6 +16,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Quotes\Support\VatLines;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 
 /**
  * The invoice and Gutschrift blocks: empty on every other document, filled
@@ -33,7 +34,7 @@ class InvoiceMergeData implements MergeDataProvider
     {
         return [
             'invoice' => array_fill_keys(self::INVOICE_KEYS, '')
-                + ['vatLines' => [], 'lines' => [], 'deposits' => [], 'totalNet' => '', 'totalVat' => '', 'totalGross' => ''],
+                + ['vatLines' => [], 'lines' => [], 'deposits' => [], 'totalNet' => '', 'totalVat' => '', 'totalGross' => '', 'deviation' => ''],
             'creditNote' => $this->creditNote(null, null),
         ];
     }
@@ -147,7 +148,7 @@ class InvoiceMergeData implements MergeDataProvider
      * from a payment plan prints the installment's net — its gross split at
      * the line's rate — so the lines add up to what the plan asks for.
      *
-     * @return array{lines: list<array<string, string>>, deposits: list<array<string, string>>, totalNet: string, totalVat: string, totalGross: string}
+     * @return array{lines: list<array<string, string>>, deposits: list<array<string, string>>, totalNet: string, totalVat: string, totalGross: string, deviation: string}
      */
     private function positionLines(Invoice $invoice, InvoiceFigures $figures): array
     {
@@ -186,6 +187,7 @@ class InvoiceMergeData implements MergeDataProvider
         return [
             'lines' => $lines,
             'deposits' => [],
+            'deviation' => '',
             'totalNet' => DocumentMergeData::money($figures->net),
             'totalVat' => DocumentMergeData::money($figures->vat),
             'totalGross' => DocumentMergeData::money($figures->gross),
@@ -200,22 +202,26 @@ class InvoiceMergeData implements MergeDataProvider
      * total — the quote is what the client agreed to, and a plan can hold a
      * Nachtrag or a voided rate that never described a supply.
      *
-     * @return array{lines: list<array<string, string>>, deposits: list<array<string, string>>, totalNet: string, totalVat: string, totalGross: string}
+     * @return array{lines: list<array<string, string>>, deposits: list<array<string, string>>, totalNet: string, totalVat: string, totalGross: string, deviation: string}
      */
     private function finalInvoice(Invoice $invoice): array
     {
-        $final = $invoice->installments->first(fn (PaymentInstallment $row) => $row->isFinal());
+        // was_final is what was issued; null on a preview and on invoices older than the column.
+        $final = $invoice->installments->first(fn (PaymentInstallment $row) => $invoice->was_final ?? $row->isFinal());
         $quote = $final?->acceptedQuote()?->asSeenByClient();
 
         if ($quote === null) {
-            return ['lines' => [], 'deposits' => [], 'totalNet' => '', 'totalVat' => '', 'totalGross' => ''];
+            return ['lines' => [], 'deposits' => [], 'totalNet' => '', 'totalVat' => '', 'totalGross' => '', 'deviation' => ''];
         }
 
         $vat = $quote->vat_mode === 'standard' ? (int) $quote->vat_amount : 0;
+        $deposits = InvoiceFigures::deposits($invoice);
+        $deviation = $this->deviation($invoice, $final, $deposits);
 
         return [
             'lines' => $quote->hasSlider() ? $this->sliderLine($quote) : $this->quoteLines($quote),
-            'deposits' => $this->deposits($invoice),
+            'deposits' => $this->deposits($deposits),
+            'deviation' => $deviation === 0 ? '' : ($deviation > 0 ? '+' : '−').DocumentMergeData::money(abs($deviation)),
             'totalNet' => DocumentMergeData::money((int) $quote->net),
             'totalVat' => DocumentMergeData::money($vat),
             'totalGross' => DocumentMergeData::money((int) $quote->net + $vat),
@@ -288,38 +294,44 @@ class InvoiceMergeData implements MergeDataProvider
     }
 
     /**
-     * Every earlier invoice on the plan that still stands, as the deduction it
-     * is — one line per invoice, however many rates it carried. A credited
-     * one is deducted net of its Gutschriften: that much of the Teilentgelt
-     * was handed back and was never part of the Leistung.
+     * Each earlier Teilentgelt as the deduction it is — one line per invoice,
+     * however many rates it carried. A credited one is deducted net of its
+     * Gutschriften: that much was handed back and was never part of the Leistung.
      *
      * @return list<array<string, string|int>>
      */
-    private function deposits(Invoice $invoice): array
+    private function deposits(Collection $deposits): array
     {
-        return Invoice::query()
-            // An unsaved preview comes after every invoice that exists.
-            ->when($invoice->exists, fn ($query) => $query->where('id', '<', $invoice->id))
-            ->whereNull('cancelled_at')
-            ->whereHas('installments', fn ($query) => $query->where('payment_plan_id', $invoice->installments->first()?->payment_plan_id))
-            ->with(['installments', 'creditNotes', 'case'])
-            ->orderBy('id')
-            ->get()
-            ->map(function (Invoice $earlier) {
-                $figures = InvoiceFigures::forInvoice($earlier)->share($earlier->amount() - $earlier->creditedAmount());
-
-                return [
-                    'title' => $earlier->installments->map(fn ($row) => PaymentPlanData::labelForInstallment($row))->implode(', '),
-                    'number' => $earlier->number,
-                    'date' => $earlier->issued_at->format('d.m.Y'),
-                    'net' => DocumentMergeData::money($figures->net),
-                    'vat' => DocumentMergeData::money($figures->vat),
-                    'gross' => DocumentMergeData::money($figures->gross),
-                    'vatAmount' => $figures->vat,
-                ];
-            })
-            ->values()
+        return $deposits
+            ->map(fn (array $deposit) => [
+                'title' => $deposit['invoice']->installments->map(fn ($row) => PaymentPlanData::labelForInstallment($row))->implode(', '),
+                'number' => $deposit['invoice']->number,
+                'date' => $deposit['invoice']->issued_at->format('d.m.Y'),
+                'net' => DocumentMergeData::money($deposit['figures']->net),
+                'vat' => DocumentMergeData::money($deposit['figures']->vat),
+                'gross' => DocumentMergeData::money($deposit['figures']->gross),
+                'vatAmount' => $deposit['figures']->vat,
+            ])
             ->all();
+    }
+
+    /**
+     * Zero unless this is the Schlussrechnung of a clearly assigned quote and
+     * more than a rounding cent off it.
+     *
+     * @param  Collection<int, array{invoice: Invoice, figures: InvoiceFigures}>  $deposits
+     */
+    private function deviation(Invoice $invoice, PaymentInstallment $final, Collection $deposits): int
+    {
+        $quote = $invoice->exists && $invoice->was_final === null ? null : $final->assignedQuote();
+
+        if ($quote === null) {
+            return 0;
+        }
+
+        $difference = $invoice->amount() + $deposits->sum(fn (array $deposit) => $deposit['figures']->gross) - $quote->gross();
+
+        return abs($difference) > 1 ? $difference : 0;
     }
 
     /**

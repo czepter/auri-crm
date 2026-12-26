@@ -99,7 +99,7 @@ class CancelInvoice
                 'status' => PaymentInstallmentStatus::Scheduled,
                 'awaits_invoice' => true,
                 'quote_id' => $installment->quote_id,
-                'sort_order' => (int) $installment->plan->installments()->max('sort_order') + 1,
+                'sort_order' => $installment->sort_order,
             ]);
         } else {
             $installment->plan->decrement('total', $installment->amount);

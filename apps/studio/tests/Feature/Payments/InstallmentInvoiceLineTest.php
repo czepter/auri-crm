@@ -51,6 +51,7 @@ it('names the rate, the quote and the Leistung with its date on the first rate',
 });
 
 it('names every later rate the same way', function () {
+    app(IssueInvoice::class)($this->rate);
     $invoice = app(IssueInvoice::class)(secondRate($this->rate));
 
     expect(printedLine($invoice))->toBe('Restbetrag, zu Angebot AN-2026-32, Hochzeit am 17.07.2027');

@@ -6,7 +6,7 @@ import QuoteList from '@/admin/components/quote/QuoteList.vue'
 defineProps<{
   header: App.Crm.Screens.CaseHeaderData
   quotes: App.Quotes.Data.QuoteData[]
-  payments: { number: string | null; rows: { label: string; amount: number }[] } | null
+  payments: InstanceType<typeof QuoteList>['$props']['payments']
 }>()
 </script>
 
@@ -17,6 +17,7 @@ defineProps<{
         :project-id="header.id"
         :can-manage-quotes="header.canManageQuotes"
         :can-upload="header.canManageContracts"
+        :can-manage-payment-plan="header.canManagePaymentPlan"
         :quotes="quotes"
         :payments="payments"
       />

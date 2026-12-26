@@ -3,12 +3,16 @@
 namespace App\Payments\Http\Controllers;
 
 use App\Crm\Models\ClientCase;
+use App\Documents\Support\DocumentMergeData;
 use App\Http\Controllers\Controller;
+use App\Payments\Actions\AddQuoteInstallments;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\CreatePaymentPlanFromQuote;
 use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Actions\UpdatePaymentPlan;
 use App\Payments\Models\PaymentPlan;
+use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -50,6 +54,32 @@ class PaymentPlanController extends Controller
         return back();
     }
 
+    public function addRates(ClientCase $case, Quote $quote, AddQuoteInstallments $add): RedirectResponse
+    {
+        $this->authorize('managePaymentPlan', $case);
+
+        abort_unless($quote->case_id === $case->id, 404);
+
+        $add($case, $quote, auth('staff')->user());
+
+        return back();
+    }
+
+    /** „Nicht nötig“ for one quote, or without one for every accepted quote of the project. */
+    public function waive(ClientCase $case, ?Quote $quote = null): RedirectResponse
+    {
+        $this->authorize('managePaymentPlan', $case);
+
+        abort_unless($quote === null || $quote->case_id === $case->id, 404);
+
+        $case->quotes()->own()->where('status', QuoteStatus::Accepted)
+            ->when($quote, fn ($query) => $query->whereKey($quote->id))
+            ->get()
+            ->each->update(['payments_waived_at' => now()]);
+
+        return back();
+    }
+
     public function update(Request $request, PaymentPlan $paymentPlan, UpdatePaymentPlan $update): RedirectResponse
     {
         $this->authorize('managePaymentPlan', $paymentPlan->case);
@@ -82,7 +112,10 @@ class PaymentPlanController extends Controller
                 ->sum(fn ($item) => (int) ($issued[$item['public_id'] ?? ''] ?? $item['amount'] ?? 0));
 
             if ($sum !== $total) {
-                $validator->errors()->add('installments', "Installments sum to {$sum}, not the plan total of {$total}.");
+                $validator->errors()->add('installments', __('payments.sumDiffers', [
+                    'sum' => DocumentMergeData::money($sum),
+                    'total' => DocumentMergeData::money($total),
+                ]));
             }
         });
 

@@ -78,7 +78,7 @@ it('deletes the inquiry on a plain click, without reloading the deleted page for
 const rate = { id: 'i-9', label: 'Anzahlung', amount: 141_000, dueOn: '2026-09-01', payableOn: '2026-09-01', status: 'scheduled' as const, statusLabel: 'Offen', invoiceId: null, invoiceNumber: null, isLate: true, paidAmount: 0, remaining: 141_000 } as App.Payments.Data.PaymentInstallmentData
 const rateHeader: App.Crm.Screens.CaseHeaderData = {
   ...header,
-  paymentPlan: { id: 'pp-1', total: 141_000, openTotal: 141_000, reference: null, settledOn: null, installments: [rate] },
+  paymentPlan: { id: 'pp-1', total: 141_000, openTotal: 141_000, reference: null, settledOn: null, installments: [rate], hints: [], offers: [], takesNewRates: true },
   nextAction: { label: 'project.depositIssueStep', href: null, post: '/raten/i-9/rechnung' },
 }
 const completeHeader: App.Crm.Screens.CaseHeaderData = {

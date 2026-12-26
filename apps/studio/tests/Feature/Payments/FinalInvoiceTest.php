@@ -198,7 +198,8 @@ it('cancels a cancelled installment out of isFinal', function () {
     $plan = planBehindQuote(['2026-09-01', '2026-10-01']);
     [$first, $last] = $plan->installments()->orderBy('sort_order')->get()->all();
 
-    $invoice = app(IssueInvoice::class)($last);
+    app(IssueInvoice::class)($first);
+    $invoice = app(IssueInvoice::class)($last->fresh());
     app(CancelInvoice::class)($invoice, CancellationKind::Void, 'Restleistung entfallen');
 
     expect($first->fresh()->isFinal())->toBeTrue();

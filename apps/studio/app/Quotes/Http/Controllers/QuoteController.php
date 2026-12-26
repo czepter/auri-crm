@@ -24,6 +24,8 @@ use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Notifications\Support\MailPreview;
 use App\Payments\Actions\RevokeStudioAcceptance;
+use App\Payments\Data\PaymentPlanData;
+use App\Payments\Support\QuotePayments;
 use App\Quotes\Actions\AcceptQuoteByStudio;
 use App\Quotes\Actions\AdoptQuoteRecipient;
 use App\Quotes\Actions\CreatePackageFromQuote;
@@ -120,6 +122,9 @@ class QuoteController extends Controller
             ]);
         }
 
+        $plan = $viewer->can('managePaymentPlan', $quote->case) ? $quote->case->paymentPlan : null;
+        $rateOffer = $plan === null ? null : collect(QuotePayments::offers($plan))->firstWhere('id', $quote->public_id);
+
         return Inertia::render('Quotes/Show', [
             'projectId' => $quote->case->public_id,
             'projectName' => LiveUpdate::live($quote->case->name),
@@ -129,6 +134,12 @@ class QuoteController extends Controller
             // stays on the Angebote tab, not in this quote's own capsule.
             'canManagePaymentPlan' => false,
             'paymentPlan' => null,
+            // AURIC-444: rates this accepted quote does not have yet.
+            'rateOffer' => LiveUpdate::live($rateOffer),
+            // While the existing rates could mean several quotes, the studio picks one.
+            'rateChoice' => LiveUpdate::live($rateOffer !== null && QuotePayments::unclear($plan)
+                ? PaymentPlanData::fromModel($plan, hints: true)
+                : null),
             ...array_map(LiveUpdate::live(...), Arr::only($workspace($quote->case, $viewer), ['packages', 'catalogItems', 'contacts', 'canManageCatalog', 'vatSettings'])),
             'quotes' => LiveUpdate::live([QuoteData::fromModel($quote)]),
             // QuoteData carries the recipient only as a contact id (the

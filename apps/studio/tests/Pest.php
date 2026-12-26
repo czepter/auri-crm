@@ -32,6 +32,7 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuotePaymentStage;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\AuditLogger;
 use App\Support\Surface;
@@ -629,4 +630,37 @@ function cachedVariants(string $key): array
     }
 
     return $paths;
+}
+
+/**
+ * AURIC-444: an accepted quote sent at its own VAT rate, one position per net amount.
+ *
+ * @param  int|list<int>  $net
+ */
+function auric444cQuote(ClientCase $project, int|array $net, int $rate = 1900, string $title = 'Position', array $attributes = [], array $stages = []): Quote
+{
+    app(UpdateStudioSetting::class)('vat_mode', 'standard', null);
+    app(UpdateStudioSetting::class)('vat_rate', $rate, null);
+
+    $quote = Quote::factory()->create([
+        'case_id' => $project->id,
+        'status' => QuoteStatus::Draft,
+        'number' => 'AN-'.(Quote::query()->count() + 1),
+        ...$attributes,
+    ]);
+    foreach (array_values((array) $net) as $index => $price) {
+        $quote->items()->create(['title' => trim($title.' '.($index ?: '')), 'quantity' => 1, 'unit_price' => $price, 'sort_order' => $index]);
+    }
+
+    foreach ($stages as $index => $percent) {
+        QuotePaymentStage::factory()->for($quote)->create(['percent' => $percent, 'minimum' => 0, 'sort_order' => $index]);
+    }
+
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    app(UpdateStudioSetting::class)('vat_rate', 1900, null);
+
+    return $quote->fresh();
 }

@@ -92,6 +92,8 @@ return [
     'payment_installment.payment_undone' => 'Zahlung zurückgenommen',
     'payment_plan.created' => 'Zahlungsplan angelegt',
     'payment_plan.deleted' => 'Zahlungsplan gelöscht',
+    'payment_plan.extended' => 'Raten angelegt',
+    'payment_plan.reduced' => 'Raten entfernt',
     'payment_plan.settled' => 'Zahlungsplan abgeglichen',
     'payment_plan.updated' => 'Zahlungsplan geändert',
     'payments.credit_note.file_attached' => 'Datei zur Gutschrift hochgeladen',

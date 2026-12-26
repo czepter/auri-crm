@@ -40,11 +40,11 @@ const settle = async () => {
 
 const primary = { name: 'Marie Fuhrmann', role: 'primary', erased: false }
 
-async function open(people = [primary]) {
+async function open(people = [primary], rate: { unclear?: boolean; deviation?: App.Payments.Data.PaymentInstallmentData['deviation'] } = {}) {
   const root = document.createElement('div')
   document.body.append(root)
   createApp({
-    render: () => h(InstallmentInvoiceDialog, { installment: { id: 'r-2', label: 'Anzahlung', amount: 29_500 }, projectId: 'p-7', people }, () => h('button', { type: 'button' }, 'Rechnung stellen')),
+    render: () => h(InstallmentInvoiceDialog, { installment: { id: 'r-2', label: 'Anzahlung', amount: 29_500, ...rate }, projectId: 'p-7', people }, () => h('button', { type: 'button' }, 'Rechnung stellen')),
   })
     .use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
     .mount(root)
@@ -137,4 +137,18 @@ it.each([
   expect(post).not.toHaveBeenCalled()
   expect(dialog()!.querySelector('a')!.getAttribute('href')).toBe('/auftraege/p-7#kunde')
   expect(description()).not.toContain(de.payments.issueConsequence)
+})
+
+it.each([true, false])('warns before issuing a rate without a clear quote: %s', async (unclear) => {
+  await open([primary], { unclear })
+
+  expect(description().includes(de.payments.issueUnclearQuote)).toBe(unclear)
+})
+
+it('names the difference to the quote before the Schlussrechnung is issued', async () => {
+  await open([primary], { deviation: { quote: 'AN-2026-1', billed: 129_000, gross: 119_000, difference: 10_000, invoiceId: null } })
+
+  expect(description()).toContain('AN-2026-1')
+  expect(description()).toContain('1.290,00')
+  expect(description()).toContain('1.190,00')
 })

@@ -86,7 +86,7 @@ final class QuoteLines
             'base' => $item->discountedLineTotal(),
         ])->all();
 
-        $hours = $quote->hasSlider() ? (int) ($quote->hours ?? $quote->min_hours) : 0;
+        $hours = self::hours($quote);
 
         if ($hours > 0) {
             $position = $quote->items->take((int) $quote->time_sort_order)->filter(fn (QuoteItem $item) => $item->isCharged())->count();
@@ -153,12 +153,54 @@ final class QuoteLines
         ];
     }
 
+    private static function hours(Quote $quote): int
+    {
+        return $quote->hasSlider() ? (int) ($quote->hours ?? $quote->min_hours) : 0;
+    }
+
     public static function timeBilled(Quote $quote): bool
     {
-        return self::notice($quote) !== null || InvoiceItem::query()
+        return self::notice($quote) !== null || self::timeInvoiced($quote);
+    }
+
+    private static function timeInvoiced(Quote $quote): bool
+    {
+        return InvoiceItem::query()
             ->where('time_quote_id', $quote->id)
             ->whereHas('invoice', fn (Builder $invoice) => $invoice->whereNull('cancelled_at'))
             ->exists();
+    }
+
+    /** Live rates of the quote; one without a quote_id is the only accepted quote's. */
+    public static function hasRates(Quote $quote): bool
+    {
+        $sole = Quote::query()->own()->where('case_id', $quote->case_id)->where('status', QuoteStatus::Accepted)->count() === 1;
+
+        return PaymentInstallment::query()
+            ->whereNull('cancelled_at')
+            ->whereHas('plan', fn (Builder $plan) => $plan->where('case_id', $quote->case_id))
+            ->where(fn (Builder $rate) => $rate->where('quote_id', $quote->id)
+                ->when($sole, fn (Builder $rate) => $rate->orWhereNull('quote_id')))
+            ->exists();
+    }
+
+    /** Nothing of the quote needs rates any more: it has its own, or free invoices carry all of it. */
+    public static function settledQuote(Quote $quote): bool
+    {
+        return self::hasRates($quote) || self::fullyBilled($quote);
+    }
+
+    private static function fullyBilled(Quote $quote): bool
+    {
+        $charged = $quote->items->filter(fn (QuoteItem $item) => $item->isCharged())->pluck('id')->all();
+
+        return self::billedItems($charged)->count() === count($charged)
+            && (self::hours($quote) === 0 || self::timeInvoiced($quote));
+    }
+
+    public static function partlyBilled(Quote $quote): bool
+    {
+        return self::billedItems($quote->items->pluck('id')->all())->isNotEmpty() || self::timeInvoiced($quote);
     }
 
     /**
@@ -215,17 +257,21 @@ final class QuoteLines
             ->with('quote.items')->get()->keyBy('public_id');
         $quotes = self::hourlyQuotes($positions->pluck('time_quote_id')->all(), $validated['case_id'] ?? null)
             ->get()->keyBy('public_id');
+        $rates = PaymentInstallment::query()->whereIn('public_id', $positions->pluck('installment_id')->filter()->all())
+            ->with('plan')->get()->keyBy('public_id');
 
         self::ensureOpen($positions->map(fn (array $position) => [
             'item' => $items->get($position['quote_item_id'] ?? ''),
             'quote' => $quotes->get($position['time_quote_id'] ?? ''),
+            'rate' => $rates->get($position['installment_id'] ?? ''),
         ])->all());
     }
 
-    /** @param  array<int, array{item: ?QuoteItem, quote: ?Quote}>  $positions  keyed by request index */
+    /** @param  array<int, array{item: ?QuoteItem, quote: ?Quote, rate: ?PaymentInstallment}>  $positions  keyed by request index */
     public static function ensureOpen(array $positions): void
     {
         $billed = self::billedItems(collect($positions)->pluck('item.id')->filter()->all());
+        $rates = collect($positions)->pluck('rate')->filter();
         $seenItems = $seenQuotes = $errors = [];
 
         foreach ($positions as $index => ['item' => $item, 'quote' => $quote]) {
@@ -240,7 +286,10 @@ final class QuoteLines
             }
 
             if ($quote !== null) {
-                if (isset($seenQuotes[$quote->id]) || self::timeBilled($quote)) {
+                $rateBeside = $rates->contains(fn (PaymentInstallment $rate) => $rate->quote_id === $quote->id
+                    || ($rate->quote_id === null && $rate->plan?->case_id === $quote->case_id));
+
+                if (isset($seenQuotes[$quote->id]) || $rateBeside || self::timeBilled($quote)) {
                     $errors["items.{$index}.time_quote_id"] = __('payments.quoteTimeBilled');
                 }
 
