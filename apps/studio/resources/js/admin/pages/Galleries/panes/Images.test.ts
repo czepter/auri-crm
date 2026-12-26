@@ -70,6 +70,7 @@ const photo = (id: string, setId: string, favorites = 0) => ({
   height: 2000,
   favorites,
   isCover: false,
+  published: false,
 })
 const assets = [photo('1', 'a'), photo('2', 'b', 2)]
 
@@ -361,6 +362,23 @@ describe('Images in the browser', () => {
     await click([...root.querySelectorAll('[role="toolbar"] button')].find((el) => el.textContent?.trim() === de.common.delete))
 
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Bild löschen?')
+  })
+
+  it.each([
+    [1, 0, null],
+    [0, 1, 'Kunden sehen dieses Bild, bis Du die Galerie neu veröffentlichst. Muss es sofort weg, zieh die Galerie zurück.'],
+    [1, 2, 'Kunden sehen diese Bilder, bis Du die Galerie neu veröffentlichst. Müssen sie sofort weg, zieh die Galerie zurück.'],
+    [0, 2, 'Kunden sehen diese Bilder, bis Du die Galerie neu veröffentlichst. Müssen sie sofort weg, zieh die Galerie zurück.'],
+  ])('warns before deleting %i unpublished and %i published pictures', async (drafts, live, hint) => {
+    const assets = Array.from({ length: drafts + live }, (_, i) => ({ ...photo(`p${i}`, 'a'), published: i >= drafts }))
+    const root = await mount({ ...base, assets, activeSetId: 'a' })
+
+    for (const asset of assets) await click(root.querySelector(`[data-check="${asset.id}"]`))
+    await click([...root.querySelectorAll('[role="toolbar"] button')].find((el) => el.textContent?.trim() === de.common.delete))
+
+    const text = document.querySelector('[role="alertdialog"]')?.textContent
+    if (hint === null) expect(text).not.toContain('Kunden sehen')
+    else expect(text).toContain(hint)
   })
 
   it('aborts the running upload and drops the queue when it leaves', async () => {

@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    Storage::fake('media');
     $this->staff = User::factory()->withMfa()->create();
     $this->actingAs($this->staff, 'staff');
     $this->gallery = Gallery::factory()->create();

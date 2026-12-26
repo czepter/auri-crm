@@ -3,7 +3,9 @@
 namespace App\Gallery\Http\Controllers;
 
 use App\Gallery\Actions\EnsureGalleryCover;
+use App\Gallery\Jobs\PurgeWithheldAssets;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
 use App\Media\Models\Asset;
 use App\Media\Support\ImageVariant;
@@ -40,9 +42,9 @@ class GalleryAssetController extends Controller
     }
 
     /**
-     * Nimmt das Bild aus dem Entwurf, nicht aus der Welt: Zeile und Objekt
-     * bleiben, weil BuildGalleryZip die Keys bereits veröffentlichter
-     * Versionen über genau diese Zeilen auflöst.
+     * Die Zeile bleibt, weil veröffentlichte Versionen auf ihren Key
+     * verweisen. Die Objekte fallen, sobald die aktuelle Fassung das Bild
+     * nicht mehr führt; bis dahin sehen Kunden es weiter.
      */
     public function remove(Request $request, Gallery $gallery, EnsureGalleryCover $ensureCover): RedirectResponse
     {
@@ -62,6 +64,8 @@ class GalleryAssetController extends Controller
             $gallery->update(['cover_asset_id' => null, 'cover_focal_x' => null, 'cover_focal_y' => null]);
             $ensureCover($gallery->refresh());
         }
+
+        PurgeWithheldAssets::dispatchFor($gallery, $removed);
 
         return back();
     }
@@ -101,6 +105,8 @@ class GalleryAssetController extends Controller
     {
         $this->authorize('manageMedia', $gallery);
 
+        abort_if(WithheldAssets::keys($gallery, [$asset->key]) !== [], 404);
+
         return redirect()->away(Storage::disk('media')->temporaryUrl($asset->key, now()->addMinutes(5)));
     }
 
@@ -126,6 +132,7 @@ class GalleryAssetController extends Controller
         $this->authorize('manageMedia', $gallery);
 
         abort_if($asset->key === null, 404);
+        abort_if(WithheldAssets::keys($gallery, [$asset->key]) !== [], 404);
 
         $width = (int) $request->query('w');
         $format = (string) $request->query('fmt');

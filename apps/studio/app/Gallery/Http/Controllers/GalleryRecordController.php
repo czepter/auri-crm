@@ -28,6 +28,7 @@ use App\Gallery\Support\GalleryDesign;
 use App\Gallery\Support\GalleryDownloadGate;
 use App\Gallery\Support\GalleryPermissions;
 use App\Gallery\Support\GallerySlug;
+use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
 use App\Media\Data\FailedAssetData;
 use App\Media\Enums\AssetStatus;
@@ -303,10 +304,12 @@ class GalleryRecordController extends Controller
             ])->all()),
             'assets' => $this->inArea(['bilder', 'gestaltung'], $bereich, function () use ($assets, $favoriteCounts, $private, $gallery) {
                 $favorites = $favoriteCounts();
+                $published = $gallery->isWithdrawn() ? [] : WithheldAssets::keysOf($gallery->currentVersion?->assets);
 
                 return $assets()->map(fn (Asset $asset) => [
                     'id' => $asset->public_id,
                     'private' => $private->contains($asset->key),
+                    'published' => in_array($asset->key, $published, true),
                     'favorites' => (int) ($favorites[$asset->key] ?? 0),
                     'key' => $asset->key,
                     'setId' => $asset->set->public_id,

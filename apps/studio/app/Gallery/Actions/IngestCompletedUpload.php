@@ -2,6 +2,7 @@
 
 namespace App\Gallery\Actions;
 
+use App\Gallery\Jobs\PurgeWithheldAssets;
 use App\Gallery\Models\Gallery;
 use App\Media\Enums\AssetStatus;
 use App\Media\Enums\MultipartUploadStatus;
@@ -209,6 +210,8 @@ class IngestCompletedUpload
                 $replaced->update(['removed_from_draft_at' => now()]);
 
                 Gallery::where('cover_asset_id', $replaced->id)->update(['cover_asset_id' => $asset->id]);
+
+                PurgeWithheldAssets::dispatchFor($upload->gallery, [$replaced]);
             }
         }
 

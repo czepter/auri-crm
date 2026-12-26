@@ -65,6 +65,7 @@ const assets = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'].map((id, index) => ({
   width: 1600,
   height: 1067,
   isCover: index === 0,
+  published: true,
   favorites: index % 3,
 }))
 

@@ -4,6 +4,7 @@ namespace App\Gallery\Http\Controllers;
 
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
+use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
 use App\Media\Support\ImageVariant;
 use App\Models\StudioSettings;
@@ -30,6 +31,7 @@ class GalleryHomeCoverController extends Controller
 
         $key = $gallery->homeCoverKey($galleryVersion);
         abort_if($key === null, 404);
+        abort_if(WithheldAssets::keys($gallery, [$key]) !== [], 404);
 
         return response(ImageVariant::deliver($key, $width, $format, null), 200, [
             'Content-Type' => ImageVariant::mimeType($format),

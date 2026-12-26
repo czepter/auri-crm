@@ -7,10 +7,12 @@ use App\Gallery\Models\GallerySet;
 use App\Media\Models\Asset;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    Storage::fake('media');
     $this->staff = User::factory()->withMfa()->create();
     $this->actingAs($this->staff, 'staff');
 
