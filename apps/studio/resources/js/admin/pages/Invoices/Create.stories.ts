@@ -54,6 +54,7 @@ const meta = {
     quoteLines: {},
     quoteNotices: {},
     quoteGap: {},
+    quoteOffers: {},
     billable: [fuhrmann],
     project: null,
     packages: catalogPackages,

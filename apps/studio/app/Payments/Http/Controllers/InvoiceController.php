@@ -188,13 +188,9 @@ class InvoiceController extends Controller
             ? null
             : ClientCase::query()->visibleTo($viewer)->where('public_id', $projectId)->first();
 
-        $acceptedQuotes = $this->acceptedQuotes($viewer);
-
         return Inertia::render('Invoices/Create', [
             'rates' => $rates,
-            'quoteLines' => $this->unbilledQuoteLines($acceptedQuotes),
-            'quoteNotices' => $this->byProject($acceptedQuotes->filter->hasSlider(), QuoteLines::notice(...)),
-            'quoteGap' => $this->byProject($acceptedQuotes, QuoteLines::gap(...)),
+            ...$this->quotePositions($this->acceptedQuotes($viewer)),
             'billable' => $billable,
             'project' => $project === null ? null : CaseSuggestionData::fromModel($project),
             'packages' => PackageData::collect(Package::active()->with('items')->orderBy('name')->get()),
@@ -286,38 +282,62 @@ class InvoiceController extends Controller
             ->where('status', QuoteStatus::Accepted)
             ->whereHas('case', fn ($project) => $project->visibleTo($viewer))
             ->with(['items', 'case'])
-            ->latest('accepted_at')
-            ->get()
-            ->unique('case_id');
+            ->orderBy('accepted_at')
+            ->orderBy('id')
+            ->get();
     }
 
     /**
-     * The booked lines of each visible project's accepted quote that no
-     * standing invoice carries yet, keyed by project. ponytail: every visible project,
-     * not just the ones with an open rate — add a lookup when that list grows
-     * past what a form should be sent.
+     * The booked lines of each visible project's accepted quotes that no
+     * standing invoice carries yet, keyed by project, with what the form says
+     * about them: per quote where more than one offers lines. ponytail: every
+     * visible project, not just the ones with an open rate — add a lookup when
+     * that list grows past what a form should be sent.
      *
      * @param  EloquentCollection<int, Quote>  $quotes
-     * @return Collection<string, Collection<int, array<string, mixed>>>
+     * @return array<string, Collection<string, mixed>>
      */
-    private function unbilledQuoteLines(EloquentCollection $quotes): Collection
+    private function quotePositions(EloquentCollection $quotes): array
     {
         $lines = QuoteLines::unbilled($quotes);
+        $positions = ['quoteLines' => collect(), 'quoteNotices' => collect(), 'quoteGap' => collect(), 'quoteOffers' => collect()];
+        $notice = fn (Quote $quote) => $quote->hasSlider() ? QuoteLines::notice($quote) : null;
 
-        return $quotes->toBase()
-            ->mapWithKeys(fn (Quote $quote, int $key) => [$quote->case->public_id => $lines[$key]])
-            ->filter(fn (Collection $lines) => $lines->isNotEmpty());
-    }
+        foreach ($quotes->toBase()->groupBy(fn (Quote $quote) => $quote->case->public_id, preserveKeys: true) as $project => $accepted) {
+            $offering = $accepted->filter(fn (Quote $quote, int $key) => $lines[$key]->isNotEmpty());
+            // Quotes of one project may differ in rate, so their lines name it.
+            $several = $accepted->count() > 1;
 
-    /**
-     * @param  EloquentCollection<int, Quote>  $quotes
-     * @return Collection<string, mixed> without the projects $value has nothing for
-     */
-    private function byProject(EloquentCollection $quotes, \Closure $value): Collection
-    {
-        return $quotes->toBase()
-            ->mapWithKeys(fn (Quote $quote) => [$quote->case->public_id => $value($quote)])
-            ->filter();
+            if ($offering->isNotEmpty()) {
+                $positions['quoteLines'][$project] = $offering->flatMap(fn (Quote $quote, int $key) => $lines[$key]->map(fn (array $line) => [
+                    ...$line,
+                    'quoteId' => $quote->public_id,
+                    'vatRate' => $several && $quote->vat_mode === 'standard' ? $line['vatRate'] ?? (int) $quote->vat_rate : $line['vatRate'],
+                ]))->values();
+            }
+
+            if ($offering->count() > 1) {
+                $positions['quoteOffers'][$project] = $offering->map(fn (Quote $quote) => [
+                    'id' => $quote->public_id,
+                    'number' => $quote->number,
+                    'gross' => $quote->gross(),
+                    'notice' => $notice($quote),
+                    'gap' => QuoteLines::gap($quote),
+                ])->values();
+
+                continue;
+            }
+
+            $only = $offering->first() ?? $accepted->last();
+
+            foreach (['quoteNotices' => $notice($only), 'quoteGap' => QuoteLines::gap($only)] as $key => $value) {
+                if ($value !== null) {
+                    $positions[$key][$project] = $value;
+                }
+            }
+        }
+
+        return $positions;
     }
 
     public function store(Request $request, IssueInvoice $issue, CreateContact $createContact): RedirectResponse

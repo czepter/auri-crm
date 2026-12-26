@@ -32,6 +32,7 @@ type DraftPayload = {
 type QuoteLine = {
   id: string | null
   timeQuoteId?: string | null
+  quoteId?: string
   title: string
   description: string | null
   quantity: number
@@ -41,11 +42,16 @@ type QuoteLine = {
   vatRate: number | null
 }
 
+type QuoteGap = { quote: number; invoice: number }
+type QuoteNotice = 'rateIssued' | 'rateUnknown'
+type QuoteOffer = { id: string; number: string | null; gross: number; notice: QuoteNotice | null; gap: QuoteGap | null }
+
 const props = defineProps<{
   rates: Record<string, Rate[]>
   quoteLines: Record<string, QuoteLine[]>
-  quoteNotices: Record<string, 'rateIssued' | 'rateUnknown'>
-  quoteGap: Record<string, { quote: number; invoice: number }>
+  quoteNotices: Record<string, QuoteNotice>
+  quoteGap: Record<string, QuoteGap>
+  quoteOffers: Record<string, QuoteOffer[]>
   billable: App.Crm.Data.CaseSuggestionData[]
   project: App.Crm.Data.CaseSuggestionData | null
   packages: App.Catalog.Data.PackageData[]
@@ -131,11 +137,10 @@ const openLines = computed(() => projectLines.value.filter((line) => !rowOf(line
 const quoteNotice = computed(() => (project.value ? props.quoteNotices[project.value.id] : undefined))
 
 // The totals differ only while the invoice is exactly the quote's lines.
-const quoteGap = computed(() => {
-  const gap = project.value ? props.quoteGap[project.value.id] : undefined
-  const asTaken = !draft.value.discount
-    && draft.value.rows.length === projectLines.value.length
-    && projectLines.value.every((line) => {
+function asTaken(lines: QuoteLine[]) {
+  return !draft.value.discount
+    && draft.value.rows.length === lines.length
+    && lines.every((line) => {
       const row = rowOf(line)
 
       return !!row
@@ -144,12 +149,22 @@ const quoteGap = computed(() => {
         && row.discount === formatDiscount(line.discountType ?? null, line.discountValue ?? null)
         && row.vatRate === line.vatRate
     })
+}
 
-  return asTaken ? gap : undefined
+const quoteGap = computed(() => {
+  const gap = project.value ? props.quoteGap[project.value.id] : undefined
+
+  return gap && asTaken(projectLines.value) ? gap : undefined
 })
 
-function takeLines() {
-  draft.value.rows = [...draft.value.rows, ...openLines.value.map((line) => ({
+const quoteOffers = computed(() => (project.value ? props.quoteOffers[project.value.id] ?? [] : []).map((offer) => {
+  const lines = projectLines.value.filter((line) => line.quoteId === offer.id)
+
+  return { ...offer, open: lines.filter((line) => !rowOf(line)), gap: offer.gap && asTaken(lines) ? offer.gap : null }
+}))
+
+function takeLines(lines: QuoteLine[]) {
+  draft.value.rows = [...draft.value.rows, ...lines.map((line) => ({
     title: line.title,
     description: line.description ?? '',
     quantity: line.quantity,
@@ -302,8 +317,19 @@ function saveDraft() {
           </Field>
           <p v-if="billsUnclearRate" class="m-0 text-small text-muted-foreground">{{ $t('payments.issueUnclearQuote') }}</p>
 
-          <div v-if="openLines.length || quoteNotice || quoteGap" class="grid justify-items-start gap-2">
-            <Button v-if="openLines.length" variant="outline" type="button" @click="takeLines">
+          <div v-if="quoteOffers.length" class="grid justify-items-start gap-4">
+            <div v-for="offer in quoteOffers" :key="offer.id" class="grid justify-items-start gap-2">
+              <Button v-if="offer.open.length" variant="outline" type="button" @click="takeLines(offer.open)">
+                {{ $t('invoicesCreate.fromOffer', { number: offer.number, amount: formatEuros(offer.gross) }) }}
+              </Button>
+              <p v-if="offer.notice" class="m-0 text-small text-muted-foreground">{{ $t(`invoicesCreate.${offer.notice}`) }}</p>
+              <p v-if="offer.gap" class="m-0 text-small text-muted-foreground">
+                {{ $t('invoicesCreate.quoteGap', { quote: formatEuros(offer.gap.quote), invoice: formatEuros(offer.gap.invoice) }) }}
+              </p>
+            </div>
+          </div>
+          <div v-else-if="openLines.length || quoteNotice || quoteGap" class="grid justify-items-start gap-2">
+            <Button v-if="openLines.length" variant="outline" type="button" @click="takeLines(openLines)">
               {{ $t('invoicesCreate.fromQuote', openLines.length) }}
             </Button>
             <p v-if="quoteNotice" class="m-0 text-small text-muted-foreground">{{ $t(`invoicesCreate.${quoteNotice}`) }}</p>

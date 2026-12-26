@@ -871,6 +871,7 @@
     "fromQuote": "1 Position aus dem Angebot | {count} Positionen aus dem Angebot",
     "rateIssued": "Zu diesem Angebot ist schon eine Rate gestellt. Stell den Rest über die Raten.",
     "rateUnknown": "In diesem Projekt ist schon eine Rate gestellt. Auri weiß nicht, zu welchem Angebot sie gehört. Prüf das und ergänze den Zeitpreis von Hand, falls er noch nicht berechnet ist.",
+    "fromOffer": "Positionen aus Angebot {number} · {amount}",
     "quoteGap": "Das Angebot nennt {quote} gesamt, diese Rechnung {invoice}. Grund: Im Angebot war die Steuer für die Stunden falsch berechnet. Klär das mit dem Kunden, bevor du die Rechnung stellst.",
     "title": "Neue Rechnung",
     "draftTitle": "Rechnungsentwurf",
