@@ -279,3 +279,22 @@ it('sends the hints to the project and the offer to the quote', function () {
     expect(array_column($props("/auftraege/{$project->public_id}")['header']['paymentPlan']['hints'], 'quoteId'))->toBe([$b->public_id])
         ->and($props("/angebote/{$b->public_id}")['rateOffer']['id'])->toBe($b->public_id);
 });
+
+it('lets the quote page ask which quote gets rates while unclear', function () {
+    [, $a, $b] = auric444hPlan(unclear: true);
+    $b->update(['payments_waived_at' => now()]);
+    $a->update(['payments_waived_at' => now()]);
+
+    $props = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/angebote/{$b->public_id}")->assertOk()->viewData('page')['props'];
+
+    expect(array_column($props['rateChoice']['offers'], 'id'))->toBe([$a->public_id, $b->public_id])
+        ->and($props['rateChoice']['installments'])->not->toBeEmpty();
+});
+
+it('adds straight from the quote page while the rates are clear', function () {
+    [, , $b] = auric444hPlan();
+
+    $props = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/angebote/{$b->public_id}")->assertOk()->viewData('page')['props'];
+
+    expect($props['rateChoice'])->toBeNull()->and($props['rateOffer']['id'])->toBe($b->public_id);
+});
