@@ -89,6 +89,8 @@ const desktop = useMediaQuery('(min-width: 768px)')
 const canvas = useTemplateRef<InstanceType<typeof WorkflowCanvas>>('canvas')
 const selectedId = ref<string | null>(null)
 const pendingDelete = ref<WorkflowNode | null>(null)
+// Its own flag: the dialog closes before the action's click runs, so closing must not forget the node.
+const deleteOpen = ref(false)
 const confirmClose = ref(false)
 
 const unlocked = ref(false)
@@ -217,7 +219,11 @@ provide(editorKey, {
     commit(replaceNode(graph.value, id, kind))
     if (lost) offerUndo(t('workflowEditor.replaced', { n: lost }))
   },
-  remove: (node: WorkflowNode) => (edgesOf(node).length === 2 ? (pendingDelete.value = node) : doRemove(node)),
+  remove: (node: WorkflowNode) => {
+    if (edgesOf(node).length !== 2) return doRemove(node)
+    pendingDelete.value = node
+    deleteOpen.value = true
+  },
   update: (id: string, params: WorkflowNode['params'], key?: string) => {
     const node = nodeById(graph.value, id)
     if (!node || JSON.stringify(node.params) === JSON.stringify(params)) return
@@ -230,12 +236,6 @@ provide(editorKey, {
   openMail,
 })
 
-const deleteOpen = computed({
-  get: () => pendingDelete.value !== null,
-  set: (open) => {
-    if (!open) pendingDelete.value = null
-  },
-})
 const removedCount = computed(() => (pendingDelete.value ? subtreeSize(graph.value, pendingDelete.value.id) - 1 : 0))
 
 const leave = () => router.visit('/workflows')

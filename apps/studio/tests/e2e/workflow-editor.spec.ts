@@ -422,3 +422,35 @@ test('one tab saves, switches and publishes without a conflict', async ({ page }
   expect(after.publishedVersion).toBe(1)
   expect(after.notes.sort()).toEqual(['Dritte', 'Erste', 'Vierte', 'Zweite'])
 })
+
+test('a branch goes with the steps of both its paths once confirmed, cancel keeps it', async ({ page }) => {
+  await newWorkflow(page, 'Zweig löschen')
+  await page.getByRole('button', { name: 'Schritt einfügen' }).first().click()
+  await page.getByRole('menuitem', { name: 'Wenn / Sonst' }).click()
+  const cards = page.getByRole('article')
+  const branch = page.getByRole('article', { name: /, Wenn \/ Sonst$/ })
+  await expect(branch).toHaveCount(1)
+  const before = await cards.count()
+
+  const ask = async () => {
+    await branch.getByRole('button', { name: 'Menü für Wenn / Sonst' }).click()
+    await page.getByRole('menuitem', { name: 'Löschen' }).click()
+  }
+  const dialog = page.getByRole('alertdialog')
+
+  await ask()
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(cards).toHaveCount(before)
+
+  await ask()
+  const removed = Number(/(\d+) Schritte in beiden Zweigen/.exec((await dialog.textContent()) ?? '')?.[1])
+  await dialog.getByRole('button', { name: 'Löschen' }).click()
+  await expect(branch).toHaveCount(0)
+  await expect(cards).toHaveCount(before - 1 - removed)
+
+  await saveDraft(page)
+  await page.reload()
+  await expect(cards).toHaveCount(before - 1 - removed)
+  await expect(branch).toHaveCount(0)
+})
