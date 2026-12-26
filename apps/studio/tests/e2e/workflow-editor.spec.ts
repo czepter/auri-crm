@@ -566,3 +566,61 @@ test('one tab edits a published workflow again and again without a conflict', as
   await expect(conflict(page)).toHaveCount(0)
   expect(await stored(page, path)).toEqual({ notes: ['Zweite', 'Erste'], publishedVersion: 2, draftVersion: 3, mode: 'draft' })
 })
+
+const otherTabDraft = 'Auch ein gespeicherter Entwurf aus einem anderen Tab geht dabei verloren.'
+
+async function openSeeded(page: Page, name: string): Promise<string> {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await signIn(page)
+  await page.goto('/workflows')
+  await page.getByRole('link', { name, exact: true }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+  return new URL(page.url()).pathname
+}
+
+test('discarding and resetting warn about a draft from another tab, cancel keeps it', async ({ page }) => {
+  const path = await openSeeded(page, 'Vorbereitung')
+  const other = await secondTab(page, path)
+  await other.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(other, 'Aus Tab 2')
+  await saveDraft(other)
+  const before = await stored(page, path)
+  const dialog = page.getByRole('alertdialog')
+
+  await page.getByRole('button', { name: 'Mehr' }).click()
+  await page.getByRole('menuitem', { name: 'Auf Standard zurücksetzen' }).click()
+  await expect(dialog).toContainText(`Legt die Standardvorlage als Entwurf Version 2 an. ${otherTabDraft}`)
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+
+  await other.getByRole('button', { name: 'Änderungen verwerfen' }).click()
+  await expect(other.getByRole('alertdialog')).toContainText(otherTabDraft)
+  await other.getByRole('alertdialog').getByRole('button', { name: 'Abbrechen' }).click()
+
+  await page.goto('/workflows')
+  await page.getByRole('button', { name: 'Aktionen für Vorbereitung' }).click()
+  await page.getByRole('menuitem', { name: 'Auf Standard zurücksetzen' }).click()
+  await expect(dialog).toContainText(`Ersetzt Entwurf Version 2 durch die Standardvorlage. ${otherTabDraft}`)
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+
+  expect(await stored(page, path)).toEqual(before)
+  expect(before).toMatchObject({ publishedVersion: 1, draftVersion: 2 })
+})
+
+test('a newer standard warns about a draft from another tab, not now keeps it', async ({ page }) => {
+  const path = await openSeeded(page, 'Zahlungen')
+  const before = await stored(page, path)
+  const dialog = page.getByRole('dialog', { name: 'Was ist neu in Zahlungen?' })
+
+  await page.getByRole('button', { name: 'Änderungen ansehen' }).click()
+  await expect(dialog).toContainText(otherTabDraft)
+  await dialog.getByRole('button', { name: 'Jetzt nicht' }).click()
+  await expect(dialog).toBeHidden()
+
+  await page.goto('/workflows')
+  await page.getByRole('button', { name: 'Änderungen ansehen' }).click()
+  await expect(dialog).toContainText(otherTabDraft)
+  await dialog.getByRole('button', { name: 'Jetzt nicht' }).click()
+
+  expect(await stored(page, path)).toEqual(before)
+  expect(before).toMatchObject({ publishedVersion: 1, draftVersion: null })
+})

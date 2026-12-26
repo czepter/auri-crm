@@ -3,6 +3,10 @@
 namespace Database\Seeders;
 
 use App\Automation\Actions\SeedWorkflowTemplates;
+use App\Automation\Enums\WorkflowMode;
+use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Support\WorkflowTemplates;
 use App\Catalog\Models\Package;
 use App\Catalog\Models\PackageItem;
 use App\Crm\Enums\BookedVia;
@@ -105,6 +109,7 @@ class E2eSeeder extends Seeder
             ],
         );
 
+        $this->seedOutdatedWorkflow();
         app(SeedWorkflowTemplates::class)();
         $this->seedInvitation();
         $this->seedProjectFields();
@@ -222,6 +227,19 @@ class E2eSeeder extends Seeder
      * Named "E2E …" so a developer looking at their own database can tell at
      * a glance where the row came from.
      */
+    /** Zahlungen as a copy of an older standard, so the editor and the list offer the newer one. */
+    private function seedOutdatedWorkflow(): void
+    {
+        $templates = app(WorkflowTemplates::class);
+        $template = $templates->find('zahlungen');
+        $graph = $templates->graph($template);
+        $mail = collect($graph['nodes'])->search(fn ($node) => data_get($node, 'params.channel') === 'mail');
+        $graph['nodes'][$mail]['params']['body'] .= ' Alt.';
+
+        $workflow = WorkflowDefinition::create(['key' => 'zahlungen', 'name' => $template['name'], 'mode' => WorkflowMode::Off, 'source_template_key' => 'zahlungen', 'source_template_version' => 0]);
+        $workflow->versions()->create(['version' => 1, 'status' => WorkflowVersionStatus::Published, 'graph' => $graph, 'source_template_version' => 0, 'validated_at' => now(), 'published_at' => now()]);
+    }
+
     private function seedEditableRecords(): void
     {
         $package = Package::firstOrCreate(['name' => 'E2E Paket']);
