@@ -1,6 +1,6 @@
-# Gelöschte Galeriebilder
+# ADR-0005: Gelöschte Galeriebilder
 
-Status: angenommen, 2026-12-26 (AURIC-440). Die Nummer kann sich ändern, wenn der ADR mit AURIC-409 gebündelt wird.
+Status: angenommen, 2026-12-26 (AURIC-440).
 
 ## Kontext
 
