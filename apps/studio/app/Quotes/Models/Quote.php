@@ -225,9 +225,24 @@ class Quote extends Model
         // A draft has no frozen VAT yet; the tenant's current setting stands in, as QuoteData does.
         $vat = $this->vat_mode !== null
             ? ['vat_mode' => $this->vat_mode, 'vat_amount' => $this->vat_amount]
-            : self::computeVat($this->net, $this->items);
+            : self::computeVat($this->net, $this->items, $this->vatTime());
 
         return $this->net + ($vat['vat_mode'] === 'standard' ? ($vat['vat_amount'] ?? 0) : 0);
+    }
+
+    public function timeAmount(?int $hours = null): int
+    {
+        return $this->hasSlider() ? (int) ($hours ?? $this->hours ?? $this->min_hours) * (int) $this->hourly_rate : 0;
+    }
+
+    /**
+     * The time amount that carries VAT. A quote sent before AURIC-409 has no
+     * vat_covers_time and keeps the split its client read; a draft is always
+     * computed anew.
+     */
+    public function vatTime(?int $hours = null): int
+    {
+        return $this->status !== QuoteStatus::Draft && ! $this->vat_covers_time ? 0 : $this->timeAmount($hours);
     }
 
     /** The quote this one revises, if any — App\Quotes\Actions\ReviseQuote's own new row. */
@@ -370,7 +385,7 @@ class Quote extends Model
      */
     public function snapshotVat(): void
     {
-        $this->update(self::computeVat($this->net, $this->items()->get()));
+        $this->update([...self::computeVat($this->net, $this->items()->get(), $this->vatTime()), 'vat_covers_time' => true]);
     }
 
     /**
@@ -391,7 +406,7 @@ class Quote extends Model
             return $this->tax_lines;
         }
 
-        return VatLines::fromItems($this->items, (int) $this->vat_rate, (int) $this->net);
+        return VatLines::fromItems($this->items, (int) $this->vat_rate, (int) $this->net, $this->vatTime());
     }
 
     /**
@@ -410,7 +425,7 @@ class Quote extends Model
      * @param  iterable<QuoteItem>  $items
      * @return array{vat_mode: string, vat_rate: int, vat_note: ?string, vat_amount: int}
      */
-    public static function computeVat(int $net, iterable $items = []): array
+    public static function computeVat(int $net, iterable $items = [], int $time = 0): array
     {
         $mode = StudioSettings::current()->vat_mode;
         $rate = StudioSettings::current()->effectiveVatRate();
@@ -426,7 +441,7 @@ class Quote extends Model
             // rather than broken out against a base that carries no tax.
             'vat_amount' => $mode === 'small_business'
                 ? 0
-                : collect(VatLines::fromItems($items, $rate, $net))->sum('vat'),
+                : collect(VatLines::fromItems($items, $rate, $net, $time))->sum('vat'),
         ];
     }
 
