@@ -19,6 +19,7 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteLines;
+use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
@@ -194,26 +195,38 @@ class IssueInvoice
                 }
             },
             $actor,
-            fn () => self::ensureQuotePartsOpen($positions),
+            fn () => self::ensureQuotePartsOpen($project, $positions),
         );
     }
 
     /**
      * Locks what the positions bill before looking, so two issues at once
-     * cannot both take it.
+     * cannot both take it. Always project, quotes, lines, or two issues
+     * deadlock. A rate without a quote may belong to any accepted one.
      *
      * @param  Collection<int, array<string, mixed>>  $positions
      */
-    private static function ensureQuotePartsOpen(Collection $positions): void
+    private static function ensureQuotePartsOpen(?ClientCase $project, Collection $positions): void
     {
+        if ($project !== null) {
+            ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
+        }
+
+        $rates = $positions->pluck('installment')->filter();
+        $quoteIds = $positions->pluck('time_quote_id')->merge($rates->pluck('quote_id'))->filter()->unique();
+
+        if ($rates->contains('quote_id', null)) {
+            $quoteIds = $quoteIds->merge(Quote::query()->own()->where('case_id', $project?->id)->where('status', QuoteStatus::Accepted)->pluck('id'));
+        }
+
+        $quotes = Quote::query()->whereKey($quoteIds->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $items = QuoteItem::query()->whereKey($positions->pluck('quote_item_id')->filter()->all())
-            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-        $quotes = Quote::query()->whereKey($positions->pluck('time_quote_id')->filter()->all())
             ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
         QuoteLines::ensureOpen($positions->map(fn (array $position) => [
             'item' => $items->get($position['quote_item_id'] ?? 0),
             'quote' => $quotes->get($position['time_quote_id'] ?? 0),
+            'rate' => $position['installment'] ?? null,
         ])->all());
     }
 

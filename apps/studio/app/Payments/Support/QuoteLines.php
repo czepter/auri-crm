@@ -215,17 +215,21 @@ final class QuoteLines
             ->with('quote.items')->get()->keyBy('public_id');
         $quotes = self::hourlyQuotes($positions->pluck('time_quote_id')->all(), $validated['case_id'] ?? null)
             ->get()->keyBy('public_id');
+        $rates = PaymentInstallment::query()->whereIn('public_id', $positions->pluck('installment_id')->filter()->all())
+            ->with('plan')->get()->keyBy('public_id');
 
         self::ensureOpen($positions->map(fn (array $position) => [
             'item' => $items->get($position['quote_item_id'] ?? ''),
             'quote' => $quotes->get($position['time_quote_id'] ?? ''),
+            'rate' => $rates->get($position['installment_id'] ?? ''),
         ])->all());
     }
 
-    /** @param  array<int, array{item: ?QuoteItem, quote: ?Quote}>  $positions  keyed by request index */
+    /** @param  array<int, array{item: ?QuoteItem, quote: ?Quote, rate: ?PaymentInstallment}>  $positions  keyed by request index */
     public static function ensureOpen(array $positions): void
     {
         $billed = self::billedItems(collect($positions)->pluck('item.id')->filter()->all());
+        $rates = collect($positions)->pluck('rate')->filter();
         $seenItems = $seenQuotes = $errors = [];
 
         foreach ($positions as $index => ['item' => $item, 'quote' => $quote]) {
@@ -240,7 +244,10 @@ final class QuoteLines
             }
 
             if ($quote !== null) {
-                if (isset($seenQuotes[$quote->id]) || self::timeBilled($quote)) {
+                $rateBeside = $rates->contains(fn (PaymentInstallment $rate) => $rate->quote_id === $quote->id
+                    || ($rate->quote_id === null && $rate->plan?->case_id === $quote->case_id));
+
+                if (isset($seenQuotes[$quote->id]) || $rateBeside || self::timeBilled($quote)) {
                     $errors["items.{$index}.time_quote_id"] = __('payments.quoteTimeBilled');
                 }
 
