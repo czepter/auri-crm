@@ -11,10 +11,18 @@ use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
+use App\Models\User;
+use App\Notifications\Models\InAppNotification;
 use App\Payments\Models\Invoice;
+use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Data\RetentionPolicyData;
+use App\Privacy\Notifications\Studio\RetentionFailed;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -41,6 +49,12 @@ function inquiry(?LeadOutcome $outcome = LeadOutcome::Lost, int $idleMonths = 13
 function erased(Contact $contact): bool
 {
     return $contact->fresh()->isDsgvoErased();
+}
+
+/** The erasure of $contact throws where it writes the contact row, after everything else of theirs is gone. */
+function failErasureOf(Contact $contact): void
+{
+    Contact::updating(fn (Contact $updated) => $updated->is($contact) ? throw new RuntimeException('erasure failed') : null);
 }
 
 it('erases nothing while the setting is off', function () {
@@ -218,4 +232,152 @@ it('takes the gallery title out of the files of deleted galleries the run keeps,
 
     expect(json_decode(Storage::disk('documents')->get($current), true))->toBe(['gallery' => 'neu', 'title' => null, 'favorites' => [], 'comments' => []])
         ->and(json_decode(Storage::disk('documents')->get($old), true))->toBe(['gallery' => 'alt', 'title' => null, 'favorites' => [], 'comments' => []]);
+});
+
+it('erases the other due contacts when one of them fails', function () {
+    Exceptions::fake();
+    retentionMonths(12);
+    [$first, $failing, $last] = [inquiry(), inquiry(), inquiry()];
+    failErasureOf($failing);
+    $before = DB::table('contacts')->where('id', $failing->id)->first();
+
+    $this->artisan('retention:erase')->expectsOutputToContain('2 bearbeitet.')->assertSuccessful();
+
+    expect(erased($first))->toBeTrue()
+        ->and(erased($last))->toBeTrue()
+        ->and(Lead::query()->whereNotNull('inquiry_text')->count())->toBe(1)
+        ->and(collect(DB::table('contacts')->where('id', $failing->id)->first())->except('retention_failed_at')->all())->toEqual(collect($before)->except('retention_failed_at')->all())
+        ->and($failing->fresh()->retention_failed_at)->not->toBeNull()
+        ->and($failing->fresh()->retention_applied_at)->toBeNull();
+    Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'erasure failed');
+});
+
+function retentionNotices(User $owner): MorphMany
+{
+    return $owner->inAppNotifications()->where('type', RetentionFailed::class);
+}
+
+function healErasures(): void
+{
+    Event::forget('eloquent.updating: '.Contact::class);
+}
+
+it('notifies each admin once however often the same contact fails', function () {
+    Exceptions::fake();
+    retentionMonths(12);
+    $owner = staffMember(StaffRole::Admin);
+    $manager = staffMember(StaffRole::Manager);
+    $failing = inquiry();
+    failErasureOf($failing);
+
+    $this->artisan('retention:erase')->assertSuccessful();
+    $this->artisan('retention:erase')->assertSuccessful();
+
+    // inquiry() creates an admin of its own as the lead's capturer.
+    expect(InAppNotification::query()->where('type', RetentionFailed::class)->pluck('notifiable_id')->sort()->values()->all())
+        ->toBe(User::query()->where('role', StaffRole::Admin)->orderBy('id')->pluck('id')->all())
+        ->and(retentionNotices($manager)->count())->toBe(0)
+        ->and(retentionNotices($owner)->sole()->data)->toMatchArray([
+            'title' => 'Löschung fehlgeschlagen',
+            'body' => "{$failing->name} wurde nicht gelöscht. Von Hand löschen oder den nächsten Lauf abwarten.",
+            'url' => "/kontakte/{$failing->public_id}",
+            'contact' => $failing->public_id,
+        ]);
+});
+
+it('brings a new unread notice when another contact fails after the first was read', function () {
+    Exceptions::fake();
+    retentionMonths(12);
+    $owner = staffMember(StaffRole::Admin);
+    failErasureOf(inquiry());
+    $this->artisan('retention:erase')->assertSuccessful();
+    $this->actingAs($owner, 'staff')->post('/benachrichtigungen/gelesen')->assertRedirect();
+    expect(retentionNotices($owner)->whereNull('read_at')->count())->toBe(0);
+
+    $second = inquiry();
+    failErasureOf($second);
+    $this->artisan('retention:erase')->assertSuccessful();
+
+    expect(retentionNotices($owner)->count())->toBe(2)
+        ->and(retentionNotices($owner)->whereNull('read_at')->sole()->data['contact'])->toBe($second->public_id);
+});
+
+it('removes the notice and the mark once a later run erases the contact', function () {
+    Exceptions::fake();
+    retentionMonths(12);
+    $owner = staffMember(StaffRole::Admin);
+    $contact = inquiry();
+    failErasureOf($contact);
+    $this->artisan('retention:erase')->assertSuccessful();
+    expect(retentionNotices($owner)->count())->toBe(1);
+
+    healErasures();
+    $this->artisan('retention:erase')->expectsOutput('1 bearbeitet.')->doesntExpectOutputToContain('nicht gelöscht')->assertSuccessful();
+
+    expect(retentionNotices($owner)->count())->toBe(0)
+        ->and($contact->fresh()->retention_failed_at)->toBeNull()
+        ->and($contact->fresh()->retention_applied_at)->not->toBeNull();
+});
+
+it('removes the notice once the contact is no longer due', function (Closure $settle) {
+    Exceptions::fake();
+    retentionMonths(12);
+    $owner = staffMember(StaffRole::Admin);
+    $contact = inquiry();
+    failErasureOf($contact);
+    $this->artisan('retention:erase')->assertSuccessful();
+    expect(retentionNotices($owner)->count())->toBe(1);
+
+    healErasures();
+    $settle($contact);
+    $this->artisan('retention:erase')->expectsOutput('0 bearbeitet.')->assertSuccessful();
+
+    expect(retentionNotices($owner)->count())->toBe(0)
+        ->and($contact->fresh()->retention_failed_at)->toBeNull();
+})->with([
+    'booked' => [fn (Contact $contact) => markBooked($contact->cases()->sole())],
+    'open project' => [fn (Contact $contact) => ClientCase::factory()->create()->attachContact($contact, CaseContactRole::Primary)],
+    'longer deadline' => [fn () => retentionMonths(24)],
+    'setting off' => [fn () => retentionMonths(null)],
+    'erased by hand' => [fn (Contact $contact) => app(EraseContactDsgvo::class)($contact)],
+]);
+
+it('tells the command and the owner how many contacts were not erased', function () {
+    Exceptions::fake();
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    [, $failing] = [inquiry(), inquiry()];
+    failErasureOf($failing);
+    $body = ['retention_months' => 12, 'policy' => ['name' => true, 'text' => true, 'messages' => true, 'offers' => true, 'galleries' => true, 'order' => false], 'current_password' => 'password'];
+
+    $this->post('/einstellungen/aufbewahrung/durchfuehren', $body)
+        ->assertRedirect()->assertSessionHasErrors(['run' => '1 von 2 Kontakten nicht gelöscht.']);
+    $this->artisan('retention:erase')->expectsOutput('0 bearbeitet.')->expectsOutput('1 nicht gelöscht.')->assertSuccessful();
+
+    healErasures();
+    session()->forget('errors');
+    $this->post('/einstellungen/aufbewahrung/durchfuehren', $body)->assertRedirect()->assertSessionHasNoErrors();
+});
+
+it('adds and drops the retention failure column', function () {
+    $migration = require database_path('migrations/2026_12_26_100000_add_retention_failed_at_to_contacts_table.php');
+
+    $migration->down();
+    expect(Schema::hasColumn('contacts', 'retention_failed_at'))->toBeFalse();
+
+    $migration->up();
+    expect(Schema::hasColumn('contacts', 'retention_failed_at'))->toBeTrue();
+});
+
+it('keeps names and error text out of the audit rows and the contact row', function () {
+    Exceptions::fake();
+    retentionMonths(12);
+    staffMember(StaffRole::Admin);
+    [, $failing] = [inquiry(), inquiry()];
+    failErasureOf($failing);
+
+    $this->artisan('retention:erase')->assertSuccessful();
+
+    expect(AuditLog::query()->where('event', 'retention.erased')->sole()->context)->toBe(['count' => 1, 'months' => 12])
+        ->and(AuditLog::query()->get()->toJson())->not->toContain($failing->name)->not->toContain('erasure failed')
+        ->and(json_encode(DB::table('contacts')->where('id', $failing->id)->first()))->not->toContain('erasure failed');
 });
