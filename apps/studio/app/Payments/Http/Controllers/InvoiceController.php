@@ -60,6 +60,7 @@ use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -187,9 +188,12 @@ class InvoiceController extends Controller
             ? null
             : ClientCase::query()->visibleTo($viewer)->where('public_id', $projectId)->first();
 
+        $acceptedQuotes = $this->acceptedQuotes($viewer);
+
         return Inertia::render('Invoices/Create', [
             'rates' => $rates,
-            'quoteLines' => $this->unbilledQuoteLines($viewer),
+            'quoteLines' => $this->unbilledQuoteLines($acceptedQuotes),
+            'timedQuotes' => $acceptedQuotes->filter->hasSlider()->map(fn (Quote $quote) => $quote->case->public_id)->values(),
             'billable' => $billable,
             'project' => $project === null ? null : CaseSuggestionData::fromModel($project),
             'packages' => PackageData::collect(Package::active()->with('items')->orderBy('name')->get()),
@@ -269,16 +273,13 @@ class InvoiceController extends Controller
     }
 
     /**
-     * The booked lines of each visible project's accepted quote that no
-     * standing invoice carries yet, keyed by project. ponytail: every visible project,
-     * not just the ones with an open rate — add a lookup when that list grows
-     * past what a form should be sent.
+     * The latest accepted quote of each visible project.
      *
-     * @return Collection<string, Collection<int, array<string, mixed>>>
+     * @return EloquentCollection<int, Quote>
      */
-    private function unbilledQuoteLines($viewer): Collection
+    private function acceptedQuotes($viewer): EloquentCollection
     {
-        $quotes = Quote::query()
+        return Quote::query()
             ->own()
             ->where('status', QuoteStatus::Accepted)
             ->whereHas('case', fn ($project) => $project->visibleTo($viewer))
@@ -286,7 +287,19 @@ class InvoiceController extends Controller
             ->latest('accepted_at')
             ->get()
             ->unique('case_id');
+    }
 
+    /**
+     * The booked lines of each visible project's accepted quote that no
+     * standing invoice carries yet, keyed by project. ponytail: every visible project,
+     * not just the ones with an open rate — add a lookup when that list grows
+     * past what a form should be sent.
+     *
+     * @param  EloquentCollection<int, Quote>  $quotes
+     * @return Collection<string, Collection<int, array<string, mixed>>>
+     */
+    private function unbilledQuoteLines(EloquentCollection $quotes): Collection
+    {
         $billed = InvoiceItem::query()
             ->whereIn('quote_item_id', $quotes->pluck('items')->flatten()->pluck('id'))
             ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at'))

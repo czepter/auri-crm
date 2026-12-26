@@ -34,6 +34,7 @@ type QuoteLine = { id: string; title: string; description: string | null; quanti
 const props = defineProps<{
   rates: Record<string, Rate[]>
   quoteLines: Record<string, QuoteLine[]>
+  timedQuotes: string[]
   billable: App.Crm.Data.CaseSuggestionData[]
   project: App.Crm.Data.CaseSuggestionData | null
   packages: App.Catalog.Data.PackageData[]
@@ -114,6 +115,8 @@ const openLines = computed(() =>
   (project.value ? props.quoteLines[project.value.id] ?? [] : [])
     .filter((line) => !draft.value.rows.some((row) => row.quoteItemId === line.id)),
 )
+
+const timedQuote = computed(() => !!project.value && props.timedQuotes.includes(project.value.id))
 
 function takeLines() {
   draft.value.rows = [...draft.value.rows, ...openLines.value.map((line) => ({
@@ -266,9 +269,12 @@ function saveDraft() {
             </div>
           </Field>
 
-          <Button v-if="openLines.length" class="justify-self-start" variant="outline" type="button" @click="takeLines">
-            {{ $t('invoicesCreate.fromQuote', openLines.length) }}
-          </Button>
+          <div v-if="openLines.length || timedQuote" class="grid justify-items-start gap-2">
+            <Button v-if="openLines.length" variant="outline" type="button" @click="takeLines">
+              {{ $t('invoicesCreate.fromQuote', openLines.length) }}
+            </Button>
+            <p v-if="timedQuote" class="m-0 text-small text-muted-foreground">{{ $t('invoicesCreate.timeNotIncluded') }}</p>
+          </div>
 
           <Field :label="$t('quotes.intro')">
             <LetterField v-model="texts.intro" bare />

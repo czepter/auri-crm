@@ -480,6 +480,16 @@ it('bills lines of the accepted quote and offers only those no invoice carries y
     ])->assertNotFound();
 });
 
+it('flags projects whose accepted quote bills time, which the taken lines leave out', function () {
+    $accepted = ['status' => QuoteStatus::Accepted, 'accepted_at' => now()];
+    $timed = Quote::factory()->slider()->create($accepted);
+    Quote::factory()->create($accepted);
+
+    $props = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get('/rechnungen/neu')->assertOk()->viewData('page')['props'];
+
+    expect($props['timedQuotes'] ?? [])->toBe([$timed->case->public_id]);
+});
+
 it('takes an invoice date no earlier than the latest invoice and not in the future', function () {
     Storage::fake('documents');
     Bus::fake();
