@@ -4,13 +4,18 @@ namespace App\Payments\Data;
 
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\QuotePayments;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
 #[TypeScript]
 class PaymentPlanData extends Data
 {
-    /** @param list<PaymentInstallmentData> $installments */
+    /**
+     * @param  list<PaymentInstallmentData>  $installments
+     * @param  list<QuotePaymentHintData>  $hints
+     * @param  list<QuoteOfferData>  $offers
+     */
     public function __construct(
         public string $id,
         public int $total,
@@ -27,9 +32,12 @@ class PaymentPlanData extends Data
         // action that would move money on the plan.
         public ?string $settledOn,
         public array $installments,
+        // AURIC-444: only filled for the screens that act on them.
+        public array $hints = [],
+        public array $offers = [],
     ) {}
 
-    public static function fromModel(PaymentPlan $plan): self
+    public static function fromModel(PaymentPlan $plan, bool $hints = false): self
     {
         $installments = $plan->installments;
         // Each quote's rates are named among themselves, so that rates added
@@ -64,6 +72,8 @@ class PaymentPlanData extends Data
             reference: $plan->reference,
             settledOn: $plan->settled_at?->format('Y-m-d'),
             installments: $items,
+            hints: $hints ? QuotePayments::hints($plan) : [],
+            offers: $hints ? QuotePayments::offers($plan) : [],
         );
     }
 

@@ -51,7 +51,7 @@ function auric444hPlan(bool $unclear = false, bool $paid = false, array $b = [])
     if ($paid) {
         foreach ($plan->installments()->orderBy('sort_order')->get() as $rate) {
             app(IssueInvoice::class)($rate);
-            app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::BankTransfer, '2026-08-20');
+            app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Transfer, '2026-08-20', null);
         }
     }
 
@@ -271,13 +271,11 @@ it('mentions the time only where a quote has an hourly rate', function () {
     expect(auric444hData($plan)['hints'][0]['timeByHand'])->toBeTrue();
 });
 
-it('sends the hints to the project and the quote screen', function () {
+it('sends the hints to the project and the offer to the quote', function () {
     [$project, , $b] = auric444hPlan();
     $admin = $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $props = fn (string $url) => $admin->get($url)->assertOk()->viewData('page')['props'];
 
-    foreach (["/auftraege/{$project->public_id}" => 'header.paymentPlan', "/auftraege/{$project->public_id}/angebote" => 'paymentPlan'] as $url => $key) {
-        $props = $admin->get($url)->assertOk()->viewData('page')['props'];
-
-        expect(array_column(data_get($props, $key)['hints'], 'quoteId'))->toBe([$b->public_id]);
-    }
+    expect(array_column($props("/auftraege/{$project->public_id}")['header']['paymentPlan']['hints'], 'quoteId'))->toBe([$b->public_id])
+        ->and($props("/angebote/{$b->public_id}")['rateOffer']['id'])->toBe($b->public_id);
 });

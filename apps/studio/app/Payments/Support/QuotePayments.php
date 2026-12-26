@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Payments\Support;
+
+use App\Payments\Data\QuoteOfferData;
+use App\Payments\Data\QuotePaymentHintData;
+use App\Payments\Models\PaymentPlan;
+use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
+use Illuminate\Database\Eloquent\Collection;
+
+/** AURIC-444: which accepted quotes the payment plan does not cover yet. */
+final class QuotePayments
+{
+    /** @return list<QuotePaymentHintData> */
+    public static function hints(PaymentPlan $plan): array
+    {
+        $accepted = self::accepted($plan);
+        $open = $accepted->reject(QuoteLines::settledQuote(...));
+
+        $unclear = $accepted->count() > 1
+            && $plan->installments()->whereNull('cancelled_at')->whereNull('quote_id')->exists();
+
+        if (! $unclear) {
+            return $open->whereNull('payments_waived_at')
+                ->map(fn (Quote $quote) => new QuotePaymentHintData($quote->public_id, $quote->number, $quote->gross(), false))
+                ->values()
+                ->all();
+        }
+
+        if ($open->count() < 2 || $accepted->whereNull('payments_waived_at')->isEmpty()) {
+            return [];
+        }
+
+        return [new QuotePaymentHintData(null, null, null, $accepted->contains(fn (Quote $quote) => $quote->hasSlider()))];
+    }
+
+    /** @return list<QuoteOfferData> */
+    public static function offers(PaymentPlan $plan): array
+    {
+        if ($plan->isSettled()) {
+            return [];
+        }
+
+        return self::accepted($plan)
+            ->reject(QuoteLines::hasRates(...))
+            ->map(fn (Quote $quote) => new QuoteOfferData($quote->public_id, $quote->number, $quote->gross(), QuoteLines::partlyBilled($quote)))
+            ->values()
+            ->all();
+    }
+
+    /** @return Collection<int, Quote> */
+    private static function accepted(PaymentPlan $plan): Collection
+    {
+        return Quote::query()->own()
+            ->where('case_id', $plan->case_id)
+            ->where('status', QuoteStatus::Accepted)
+            ->with('items')
+            ->orderBy('accepted_at')
+            ->orderBy('id')
+            ->get();
+    }
+}

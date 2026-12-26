@@ -1119,6 +1119,8 @@ openTotal: number,
 reference: string | null,
 settledOn: string | null,
 installments: App.Payments.Data.PaymentInstallmentData[],
+hints: App.Payments.Data.QuotePaymentHintData[],
+offers: App.Payments.Data.QuoteOfferData[],
 };
 export type PortalInstallmentData = {
 portalState: string,
@@ -1162,6 +1164,20 @@ openTotal: number,
 reference: string | null,
 settledOn: string | null,
 installments: App.Payments.Data.PaymentInstallmentData[],
+hints: App.Payments.Data.QuotePaymentHintData[],
+offers: App.Payments.Data.QuoteOfferData[],
+};
+export type QuoteOfferData = {
+id: string,
+number: string | null,
+gross: number,
+invoiced: boolean,
+};
+export type QuotePaymentHintData = {
+quoteId: string | null,
+number: string | null,
+amount: number | null,
+timeByHand: boolean,
 };
 }
 namespace Enums {

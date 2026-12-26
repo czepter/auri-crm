@@ -1580,6 +1580,19 @@
     "description": "Beschreibung",
     "empty": "Nichts offen."
   },
+  "quotePayments": {
+    "missing": "Für Angebot {number} über {amount} gibt es noch keine Raten.",
+    "unclear": "In diesem Projekt gibt es mehrere angenommene Angebote. Auri weiß nicht, zu welchem die vorhandenen Raten gehören.",
+    "settled": "Für Angebot {number} über {amount} gibt es keine Raten, der Zahlungsplan ist schon abgeschlossen. Stell dafür eine neue Rechnung mit den Positionen aus dem Angebot.",
+    "settledUnclear": "In diesem Projekt gibt es mehrere angenommene Angebote, der Zahlungsplan ist schon abgeschlossen. Auri weiß nicht, zu welchem Angebot er gehört. Prüf, ob noch etwas zu berechnen ist, und stell dafür eine neue Rechnung.",
+    "timeByHand": "Den Zeitpreis ergänzt du dort von Hand.",
+    "nothingOpen": "Ist nichts mehr offen, wähl „Nicht nötig“.",
+    "add": "Raten anlegen",
+    "waive": "Nicht nötig",
+    "billed": "Aus Angebot {number} sind schon Positionen über eine Rechnung berechnet. Die Raten decken den ganzen Betrag.",
+    "quote": "Angebot {number}",
+    "unclearRate": "Zuordnung unklar"
+  },
   "payments": {
     "title": "Zahlungen",
     "open": "{amount} offen",

@@ -184,6 +184,25 @@ final class QuoteLines
             ->exists();
     }
 
+    /** Nothing of the quote needs rates any more: it has its own, or free invoices carry all of it. */
+    public static function settledQuote(Quote $quote): bool
+    {
+        return self::hasRates($quote) || self::fullyBilled($quote);
+    }
+
+    private static function fullyBilled(Quote $quote): bool
+    {
+        $charged = $quote->items->filter(fn (QuoteItem $item) => $item->isCharged())->pluck('id')->all();
+
+        return self::billedItems($charged)->count() === count($charged)
+            && (self::hours($quote) === 0 || self::timeInvoiced($quote));
+    }
+
+    public static function partlyBilled(Quote $quote): bool
+    {
+        return self::billedItems($quote->items->pluck('id')->all())->isNotEmpty() || self::timeInvoiced($quote);
+    }
+
     /**
      * 'rateIssued' when an issued rate bills this quote, 'rateUnknown' when one
      * without a quote could belong to another accepted quote of the project.

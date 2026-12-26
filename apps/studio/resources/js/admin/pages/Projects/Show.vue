@@ -31,6 +31,7 @@ import type { ProjectFieldValues } from "@/admin/components/crm/ProjectFields.vu
 import ProjectShell from "@/admin/components/crm/ProjectShell.vue";
 import TaskCreateDialog from "@/admin/components/crm/TaskCreateDialog.vue";
 import InstallmentInvoiceDialog from "@/admin/components/payments/InstallmentInvoiceDialog.vue";
+import QuotePaymentHints from "@/admin/components/payments/QuotePaymentHints.vue";
 import Card from "@/ui/page/Card.vue";
 import { ROLE_SUGGESTIONS, roleLabel } from "@/admin/lib/roles";
 import Section from "@/ui/page/Section.vue";
@@ -508,6 +509,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                                 <Link :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t("project.invoiceAdd") }}</Link>
                             </Button>
                         </template>
+                        <QuotePaymentHints :plan="plan" :project-id="header.id" :can-manage="header.canManagePaymentPlan" />
                         <div
                             class="mb-4 h-2 overflow-hidden rounded-full bg-rule"
                             role="img"
@@ -523,7 +525,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             <div class="col-span-2 min-w-0 @[480px]:col-span-1">
                                 <b class="block break-words font-semibold">{{ row.label }}</b>
                                 <div class="text-small text-ink-2">
-                                    {{ [row.invoiceNumber, $t("project.dueOn", { date: day(row.payableOn) }), euro(row.amount), row.invoiceId && row.paidAmount > 0 && row.remaining > 0 ? $t("payments.open", { amount: euro(row.remaining) }) : null].filter(Boolean).join(" · ") }}
+                                    {{ [row.quoteNumber ? $t("quotePayments.quote", { number: row.quoteNumber }) : row.unclear ? $t("quotePayments.unclearRate") : null, row.invoiceNumber, $t("project.dueOn", { date: day(row.payableOn) }), euro(row.amount), row.invoiceId && row.paidAmount > 0 && row.remaining > 0 ? $t("payments.open", { amount: euro(row.remaining) }) : null].filter(Boolean).join(" · ") }}
                                 </div>
                             </div>
                             <Chip v-if="row.invoiceId" class="justify-self-start" :tone="INVOICE_CHIP[row.invoiceStatus!]">{{ row.invoiceStatusLabel }}</Chip>
