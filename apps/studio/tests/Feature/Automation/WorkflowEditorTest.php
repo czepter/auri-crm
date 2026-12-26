@@ -51,7 +51,7 @@ it('shows the owner the published graph until a draft exists', function () {
             ->where('workflow.name', 'Anfrage')
             ->where('workflow.publishedVersion', 1)
             ->where('workflow.draftVersion', null)
-            ->where('workflow.revision', null)
+            ->where('workflow.revision', $workflow->published->revision())
             ->where('workflow.graph.nodes.1.params.text', 'Live')
             ->where('studio.channels', ['mail'])
             ->where('studio.sampleCase', null));
@@ -71,7 +71,7 @@ it('saves a draft next to the published version, then updates it by revision', f
     $workflow = publishedWorkflow();
     $owner = staffMember(StaffRole::Admin);
 
-    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Entwurf'), 'expected_revision' => null])
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Entwurf'), 'expected_revision' => $workflow->published->revision()])
         ->assertRedirect()->assertSessionHasNoErrors();
 
     $draft = $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->firstOrFail();
@@ -93,7 +93,7 @@ it('saves a draft next to the published version, then updates it by revision', f
 it('refuses a save on a stale revision', function () {
     $workflow = publishedWorkflow();
     $owner = staffMember(StaffRole::Admin);
-    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Eins'), 'expected_revision' => null]);
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Eins'), 'expected_revision' => $workflow->published->revision()]);
 
     $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Zwei'), 'expected_revision' => 'veraltet'])
         ->assertSessionHasErrors('revision');
@@ -238,6 +238,40 @@ it('lets the owner publish a new version of an automatic workflow', function () 
         ->and($workflow->refresh()->mode)->toBe(WorkflowMode::Automatic);
 });
 
+it('refuses a tab based on a version that is no longer live, without a draft on either side', function (bool $restore) {
+    $workflow = publishedWorkflow();
+    $owner = staffMember(StaffRole::Admin);
+    $editor = fn () => $this->actingAs($owner, 'staff')->get("/workflows/{$workflow->public_id}")->inertiaProps('workflow');
+    $stale = $editor()['revision'];
+
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Aus Tab 1'), 'expected_revision' => $stale])
+        ->assertSessionHasNoErrors();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $editor()['revision']])
+        ->assertSessionHasNoErrors();
+    if ($restore) {
+        $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen")->assertRedirect();
+    }
+    $live = $workflow->refresh()->published;
+
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Aus Tab 2'), 'expected_revision' => $stale])
+        ->assertSessionHasErrors('revision');
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $stale])
+        ->assertSessionHasErrors('revision');
+
+    expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->exists())->toBeFalse()
+        ->and($workflow->refresh()->published->is($live))->toBeTrue()
+        ->and($workflow->mode)->toBe(WorkflowMode::Draft);
+})->with(['after a publish' => false, 'after a restore' => true]);
+
+it('still refuses to publish without a draft', function () {
+    $workflow = publishedWorkflow();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $workflow->published->revision()])
+        ->assertSessionHasErrors('version');
+
+    expect($workflow->refresh()->published->version)->toBe(1);
+});
+
 it('refuses to publish a draft the editor does not show and changes nothing', function () {
     $workflow = publishedWorkflow();
     $draft = editorDraft($workflow);
@@ -376,7 +410,7 @@ it('refuses a draft and a publish with an empty wait amount', function (?int $am
         ['id' => 'end', 'type' => 'end', 'params' => []],
     ]];
 
-    $response = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => $graph, 'expected_revision' => null]);
+    $response = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => $graph, 'expected_revision' => $workflow->published->revision()]);
 
     $refused
         ? $response->assertSessionHasErrors(['graph.nodes.1.params.amount' => 'Bitte eine Anzahl eingeben.'])

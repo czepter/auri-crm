@@ -62,7 +62,7 @@ class WorkflowEditorController extends Controller
                 'resettable' => $workflowDefinition->source_template_key !== null,
                 'publishedVersion' => $published?->version,
                 'draftVersion' => $draft?->version,
-                'revision' => $draft?->revision(),
+                'revision' => $this->base($workflowDefinition),
                 // The revision of this tab's own last save: the next request may already show a newer one from another tab.
                 'savedRevision' => session('workflow_revision'),
                 'graph' => ($draft ?? $published)?->graph,
@@ -294,12 +294,18 @@ class WorkflowEditorController extends Controller
         return ['mail', ...($whatsapp ? ['whatsapp'] : [])];
     }
 
-    /** Locks the definition for the rest of the transaction; true when the draft is still the one the editor's graph is based on. */
+    /** Locks the definition for the rest of the transaction; true when the editor's graph is still based on the current state. */
     private function current(WorkflowDefinition $definition, ?string $expectedRevision): bool
     {
         WorkflowDefinition::query()->whereKey($definition->getKey())->lockForUpdate()->first();
 
-        return $this->draft($definition)?->revision() === $expectedRevision;
+        return $this->base($definition) === $expectedRevision;
+    }
+
+    /** What the editor's graph is based on: the draft, else the live version, so a newer publish is a change too. */
+    private function base(WorkflowDefinition $definition): ?string
+    {
+        return ($this->draft($definition) ?? $definition->published()->first())?->revision();
     }
 
     private function draft(WorkflowDefinition $definition): ?WorkflowVersion

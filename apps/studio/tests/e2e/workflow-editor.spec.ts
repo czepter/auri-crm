@@ -319,6 +319,7 @@ async function stored(page: Page, path: string) {
   return {
     notes: (workflow.graph.nodes as { params: { kind?: string; text?: string } }[]).filter((n) => n.params.kind === 'note').map((n) => n.params.text),
     publishedVersion: workflow.publishedVersion as number | null,
+    draftVersion: workflow.draftVersion as number | null,
     mode: workflow.mode as string,
   }
 }
@@ -367,7 +368,7 @@ test('switching a stale tab on and off keeps its first save from overwriting', a
   await expect(conflict(stale).first()).toBeVisible()
 })
 
-const unpublished = { notes: ['Aus Tab 1'], publishedVersion: null, mode: 'off' }
+const unpublished = { notes: ['Aus Tab 1'], publishedVersion: null, draftVersion: 1, mode: 'off' }
 
 test('a stale tab without changes cannot publish the newer draft it does not show', async ({ page }) => {
   const path = await newWorkflow(page, 'Veraltet veröffentlichen')
@@ -511,4 +512,57 @@ test('restoring a version says what it replaces, cancel keeps everything', async
   const after = await stored(page, path)
   expect(after.publishedVersion).toBe(2)
   expect(after.notes.sort()).toEqual(['Aus Tab 2', 'Zweite'])
+})
+
+async function staleAfterPublish(page: Page, name: string): Promise<{ path: string; stale: Page }> {
+  const path = await newWorkflow(page, name)
+  await publishFrom(page)
+  const stale = await secondTab(page, path)
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await stale.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Aus Tab 1')
+  await publishFrom(page)
+  await expect(page.getByText('Version 2 ist veröffentlicht und schreibgeschützt.')).toBeVisible()
+  await addNote(stale, 'Aus Tab 2')
+  return { path, stale }
+}
+
+const liveTwo = { notes: ['Aus Tab 1'], publishedVersion: 2, draftVersion: null, mode: 'draft' }
+
+test('a tab based on an older live version cannot save once a newer one is live', async ({ page }) => {
+  const { path, stale } = await staleAfterPublish(page, 'Ohne Entwurf speichern')
+
+  await saveDraft(stale)
+
+  expect(await stored(page, path)).toEqual(liveTwo)
+  await expect(conflict(stale).first()).toBeVisible()
+  await expect(stale.getByRole('article').filter({ hasText: 'Aus Tab 2' })).toBeVisible()
+})
+
+test('a tab based on an older live version cannot publish once a newer one is live', async ({ page }) => {
+  const { path, stale } = await staleAfterPublish(page, 'Ohne Entwurf veröffentlichen')
+
+  await stale.getByRole('button', { name: 'Veröffentlichen', exact: true }).click()
+  const done = answered(stale, 'PUT')
+  await stale.getByRole('alertdialog').getByRole('button', { name: /veröffentlichen$/ }).click()
+  await done
+
+  expect(await stored(page, path)).toEqual(liveTwo)
+  await expect(conflict(stale).first()).toBeVisible()
+  await expect(stale.getByRole('article').filter({ hasText: 'Aus Tab 2' })).toBeVisible()
+})
+
+test('one tab edits a published workflow again and again without a conflict', async ({ page }) => {
+  const path = await newWorkflow(page, 'Wieder bearbeiten')
+  await publishFrom(page)
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Erste')
+  await saveDraft(page)
+  await publishFrom(page)
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Zweite')
+  await saveDraft(page)
+
+  await expect(conflict(page)).toHaveCount(0)
+  expect(await stored(page, path)).toEqual({ notes: ['Zweite', 'Erste'], publishedVersion: 2, draftVersion: 3, mode: 'draft' })
 })
