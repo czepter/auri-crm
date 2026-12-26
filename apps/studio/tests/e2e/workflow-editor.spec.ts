@@ -486,34 +486,6 @@ test('empty text steps stay on the canvas after a reload and keep their errors',
   expect(errors).toEqual([])
 })
 
-test('restoring a version says what it replaces, cancel keeps everything', async ({ page }) => {
-  const path = await newWorkflow(page, 'Wiederherstellen')
-  await publishFrom(page)
-  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
-  await addNote(page, 'Zweite')
-  await publishFrom(page)
-
-  const other = await secondTab(page, path)
-  await other.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
-  await addNote(other, 'Aus Tab 2')
-  await saveDraft(other)
-
-  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
-  await addNote(page, 'Ungespeichert')
-  await page.getByRole('button', { name: 'Versionen' }).click()
-  await page.getByRole('button', { name: 'Wiederherstellen' }).click()
-  const dialog = page.getByRole('alertdialog')
-  await expect(dialog).toContainText('Version 1 geht sofort live. Ein gespeicherter Entwurf geht dabei verloren, auch aus einem anderen Tab. Ungespeicherte Änderungen in diesem Tab gehen ebenfalls verloren.')
-  await dialog.getByRole('button', { name: 'Abbrechen' }).click()
-  await expect(dialog).toBeHidden()
-
-  await expect(page.getByRole('article').filter({ hasText: 'Ungespeichert' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Als Entwurf speichern' })).toBeEnabled()
-  const after = await stored(page, path)
-  expect(after.publishedVersion).toBe(2)
-  expect(after.notes.sort()).toEqual(['Aus Tab 2', 'Zweite'])
-})
-
 async function staleAfterPublish(page: Page, name: string): Promise<{ path: string; stale: Page }> {
   const path = await newWorkflow(page, name)
   await publishFrom(page)
@@ -567,8 +539,6 @@ test('one tab edits a published workflow again and again without a conflict', as
   expect(await stored(page, path)).toEqual({ notes: ['Zweite', 'Erste'], publishedVersion: 2, draftVersion: 3, mode: 'draft' })
 })
 
-const otherTabDraft = 'Auch ein gespeicherter Entwurf aus einem anderen Tab geht dabei verloren.'
-
 async function openSeeded(page: Page, name: string): Promise<string> {
   await page.setViewportSize({ width: 1600, height: 900 })
   await signIn(page)
@@ -578,49 +548,319 @@ async function openSeeded(page: Page, name: string): Promise<string> {
   return new URL(page.url()).pathname
 }
 
-test('discarding and resetting warn about a draft from another tab, cancel keeps it', async ({ page }) => {
-  const path = await openSeeded(page, 'Vorbereitung')
-  const other = await secondTab(page, path)
-  await other.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
-  await addNote(other, 'Aus Tab 2')
-  await saveDraft(other)
-  const before = await stored(page, path)
-  const dialog = page.getByRole('alertdialog')
+const toastButton = (page: Page, name: string) => page.locator('[data-sonner-toast]').getByRole('button', { name }).first()
 
-  await page.getByRole('button', { name: 'Mehr' }).click()
-  await page.getByRole('menuitem', { name: 'Auf Standard zurücksetzen' }).click()
-  await expect(dialog).toContainText(`Legt die Standardvorlage als Entwurf Version 2 an. ${otherTabDraft}`)
-  await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+/** Version 1 and 2 published, so version 1 is archived and can be restored. */
+async function twoVersions(page: Page, name: string): Promise<string> {
+  const path = await newWorkflow(page, name)
+  await publishFrom(page)
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Zweite')
+  await publishFrom(page)
+  await expect(page.getByText('Version 2 ist veröffentlicht und schreibgeschützt.')).toBeVisible()
+  return path
+}
 
-  await other.getByRole('button', { name: 'Änderungen verwerfen' }).click()
-  await expect(other.getByRole('alertdialog')).toContainText(otherTabDraft)
-  await other.getByRole('alertdialog').getByRole('button', { name: 'Abbrechen' }).click()
+async function restoreOne(page: Page) {
+  await page.getByRole('button', { name: 'Versionen' }).click()
+  await page.getByRole('button', { name: 'Wiederherstellen' }).click()
+  const done = answered(page, 'POST')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Wiederherstellen' }).click()
+  await done
+}
 
-  await page.goto('/workflows')
-  await page.getByRole('button', { name: 'Aktionen für Vorbereitung' }).click()
-  await page.getByRole('menuitem', { name: 'Auf Standard zurücksetzen' }).click()
-  await expect(dialog).toContainText(`Ersetzt Entwurf Version 2 durch die Standardvorlage. ${otherTabDraft}`)
-  await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+test('restoring loads the old version as a draft, after two saves without a reload', async ({ page }) => {
+  const path = await twoVersions(page, 'Wiederherstellen als Entwurf')
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Eins')
+  await saveDraft(page)
+  await addNote(page, 'Zwei')
+  await saveDraft(page)
 
-  expect(await stored(page, path)).toEqual(before)
-  expect(before).toMatchObject({ publishedVersion: 1, draftVersion: 2 })
+  await restoreOne(page)
+
+  await expect(conflict(page)).toHaveCount(0)
+  expect(await stored(page, path)).toEqual({ notes: [], publishedVersion: 2, draftVersion: 3, mode: 'draft' })
+  await page.reload()
+  await expect(page.getByText('Entwurf Version 3', { exact: true })).toBeVisible()
+  await publishFrom(page)
+  expect(await stored(page, path)).toEqual({ notes: [], publishedVersion: 3, draftVersion: null, mode: 'draft' })
 })
 
-test('a newer standard warns about a draft from another tab, not now keeps it', async ({ page }) => {
-  const path = await openSeeded(page, 'Zahlungen')
-  const before = await stored(page, path)
-  const dialog = page.getByRole('dialog', { name: 'Was ist neu in Zahlungen?' })
+test('a tab that does not know the newer draft cannot restore over it, however often it clicks', async ({ page }) => {
+  const path = await twoVersions(page, 'Wiederherstellen veraltet')
+  const stale = await secondTab(page, path)
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Aus Tab 1')
+  await saveDraft(page)
+  const newer = { notes: ['Aus Tab 1', 'Zweite'], publishedVersion: 2, draftVersion: 3, mode: 'draft' }
 
-  await page.getByRole('button', { name: 'Änderungen ansehen' }).click()
-  await expect(dialog).toContainText(otherTabDraft)
-  await dialog.getByRole('button', { name: 'Jetzt nicht' }).click()
-  await expect(dialog).toBeHidden()
+  for (let click = 0; click < 2; click++) {
+    await restoreOne(stale)
+    expect(await stored(page, path)).toEqual(newer)
+  }
+  await expect(conflict(stale).first()).toBeVisible()
+})
+
+test('the restore dialog says what loading the version replaces, cancel keeps everything', async ({ page }) => {
+  const path = await twoVersions(page, 'Wiederherstellen Texte')
+  const dialog = page.getByRole('alertdialog')
+  const ask = async (text: string) => {
+    await page.getByRole('button', { name: 'Versionen' }).click()
+    await page.getByRole('button', { name: 'Wiederherstellen' }).click()
+    await expect(dialog.getByText(text, { exact: true })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(dialog).toBeHidden()
+  }
+  const load = 'Lädt Version 1 als Entwurf Version 3. Live geht er erst mit „Veröffentlichen“.'
+
+  await ask(load)
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Ungespeichert')
+  await ask(`${load} Ungespeicherte Änderungen gehen verloren.`)
+  await saveDraft(page)
+  await ask(`${load} Ersetzt Entwurf Version 3.`)
+  await addNote(page, 'Noch ungespeichert')
+  await ask(`${load} Ersetzt Entwurf Version 3. Ungespeicherte Änderungen gehen verloren.`)
+
+  await expect(page.getByRole('article').filter({ hasText: 'Noch ungespeichert' })).toBeVisible()
+  expect(await stored(page, path)).toEqual({ notes: ['Ungespeichert', 'Zweite'], publishedVersion: 2, draftVersion: 3, mode: 'draft' })
+})
+
+async function discard(page: Page) {
+  await page.getByRole('button', { name: 'Änderungen verwerfen' }).click()
+  await expect(page.getByRole('alertdialog')).not.toContainText('anderen Tab')
+  const done = answered(page, 'DELETE')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Verwerfen' }).click()
+  await done
+}
+
+test('discarding checks the base: a stale tab is refused twice, a current one discards after two saves', async ({ page }) => {
+  const path = await newWorkflow(page, 'Verwerfen')
+  await publishFrom(page)
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Erste')
+  await saveDraft(page)
+  const stale = await secondTab(page, path)
+  await addNote(page, 'Zweite')
+  await saveDraft(page)
+  const newer = { notes: ['Zweite', 'Erste'], publishedVersion: 1, draftVersion: 2, mode: 'draft' }
+
+  for (let click = 0; click < 2; click++) {
+    await discard(stale)
+    expect(await stored(page, path)).toEqual(newer)
+  }
+  await expect(conflict(stale).first()).toBeVisible()
+
+  await discard(page)
+  await expect(conflict(page)).toHaveCount(0)
+  expect(await stored(page, path)).toEqual({ notes: [], publishedVersion: 1, draftVersion: null, mode: 'draft' })
+})
+
+async function resetInEditor(page: Page) {
+  await page.getByRole('button', { name: 'Mehr' }).click()
+  await page.getByRole('menuitem', { name: 'Auf Standard zurücksetzen' }).click()
+  await expect(page.getByRole('alertdialog')).not.toContainText('anderen Tab')
+  const done = answered(page, 'POST')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Zurücksetzen' }).click()
+  await done
+}
+
+async function resetInList(page: Page, name: string) {
+  await page.getByRole('button', { name: `Aktionen für ${name}` }).click()
+  await page.getByRole('menuitem', { name: 'Auf Standard zurücksetzen' }).click()
+  await expect(page.getByRole('alertdialog')).not.toContainText('anderen Tab')
+  const done = answered(page, 'POST')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Zurücksetzen' }).click()
+  await done
+}
+
+async function draftFromOtherTab(page: Page, path: string, text: string): Promise<Page> {
+  const other = await secondTab(page, path)
+  await other.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(other, text)
+  await saveDraft(other)
+  return other
+}
+
+test('resetting in the editor is refused twice over a newer draft', async ({ page }) => {
+  const path = await openSeeded(page, 'Vorbereitung')
+  await draftFromOtherTab(page, path, 'Aus Tab 2')
+  const newer = await stored(page, path)
+
+  for (let click = 0; click < 2; click++) {
+    await resetInEditor(page)
+    expect(await stored(page, path)).toEqual(newer)
+  }
+  await expect(conflict(page).first()).toBeVisible()
+  expect(newer.notes).toContain('Aus Tab 2')
+})
+
+test('resetting in the editor after two saves without a reload writes the standard', async ({ page }) => {
+  const path = await openSeeded(page, 'Hochzeitstag')
+  const standard = (await stored(page, path)).notes
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Eins')
+  await saveDraft(page)
+  await addNote(page, 'Zwei')
+  await saveDraft(page)
+
+  await resetInEditor(page)
+
+  await expect(conflict(page)).toHaveCount(0)
+  expect(await stored(page, path)).toMatchObject({ notes: standard, publishedVersion: 1, draftVersion: 2 })
+})
+
+test('resetting in the list is refused twice over a draft saved after the list loaded', async ({ page }) => {
+  const path = await openSeeded(page, 'Nach dem Shooting')
+  await page.goto('/workflows')
+  await draftFromOtherTab(page, path, 'Aus Tab 2')
+  const newer = await stored(page, path)
+
+  for (let click = 0; click < 2; click++) {
+    await resetInList(page, 'Nach dem Shooting')
+    expect(await stored(page, path)).toEqual(newer)
+  }
+  await expect(conflict(page).first()).toBeVisible()
+})
+
+test('resetting in the list writes the standard when the list is current', async ({ page }) => {
+  const path = await openSeeded(page, 'Gutscheine')
+  await page.goto('/workflows')
+
+  await resetInList(page, 'Gutscheine')
+
+  await expect(conflict(page)).toHaveCount(0)
+  expect(await stored(page, path)).toMatchObject({ publishedVersion: 1, draftVersion: 2 })
+})
+
+async function takeOver(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Was ist neu in Zahlungen?' })
+  if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'Änderungen ansehen' }).click()
+  await expect(dialog).not.toContainText('anderen Tab')
+  const done = answered(page, 'POST')
+  await dialog.getByRole('button', { name: 'Übernehmen' }).click()
+  await done
+}
+
+test('taking over a newer standard checks the base in editor and list, undo puts the version before live again', async ({ page }) => {
+  const path = await openSeeded(page, 'Zahlungen')
+  const other = await draftFromOtherTab(page, path, 'Aus Tab 2')
+  const withDraft = { publishedVersion: 1, draftVersion: 2 }
+
+  for (let click = 0; click < 2; click++) {
+    await takeOver(page)
+    expect(await stored(page, path)).toMatchObject(withDraft)
+  }
+  await expect(conflict(page).first()).toBeVisible()
+  await page.keyboard.press('Escape')
 
   await page.goto('/workflows')
-  await page.getByRole('button', { name: 'Änderungen ansehen' }).click()
-  await expect(dialog).toContainText(otherTabDraft)
-  await dialog.getByRole('button', { name: 'Jetzt nicht' }).click()
+  await addNote(other, 'Noch eins')
+  await saveDraft(other)
+  for (let click = 0; click < 2; click++) {
+    await takeOver(page)
+    expect(await stored(page, path)).toMatchObject(withDraft)
+  }
+  await expect(conflict(page).first()).toBeVisible()
+  expect((await stored(page, path)).notes).toEqual(expect.arrayContaining(['Aus Tab 2', 'Noch eins']))
 
-  expect(await stored(page, path)).toEqual(before)
-  expect(before).toMatchObject({ publishedVersion: 1, draftVersion: null })
+  await discard(other)
+  await expect(conflict(other)).toHaveCount(0)
+  expect(await stored(page, path)).toMatchObject({ publishedVersion: 1, draftVersion: null })
+
+  await page.goto('/workflows')
+  await takeOver(page)
+  expect(await stored(page, path)).toMatchObject({ publishedVersion: 2, draftVersion: null })
+  const undone = answered(page, 'POST')
+  await toastButton(page, 'Rückgängig').click()
+  await undone
+  expect(await stored(page, path)).toMatchObject({ publishedVersion: 3, draftVersion: null })
+
+  await page.goto(path)
+  await takeOver(page)
+  expect(await stored(page, path)).toMatchObject({ publishedVersion: 4, draftVersion: null })
+  const again = answered(page, 'POST')
+  await toastButton(page, 'Rückgängig').click()
+  await again
+  expect(await stored(page, path)).toMatchObject({ publishedVersion: 5, draftVersion: null })
+  await expect(conflict(page)).toHaveCount(0)
+})
+
+/** Lets a tab's save reach the server but holds its answer until released, so another save lands in between. */
+async function holdSave(page: Page) {
+  let release!: () => void
+  const released = new Promise<void>((resolve) => (release = resolve))
+  let processed!: () => void
+  const reached = new Promise<void>((resolve) => (processed = resolve))
+  await page.route('**/entwurf', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    const response = await route.fetch({ maxRedirects: 0 })
+    processed()
+    await released
+    await route.fulfill({ response })
+  }, { times: 1 })
+  return { reached, release }
+}
+
+test('a tab takes only its own save as its base when another tab of the session saves the same workflow in between', async ({ page }) => {
+  const path = await newWorkflow(page, 'Gleiche Sitzung')
+  await addNote(page, 'A')
+  const held = await holdSave(page)
+  const saved = answered(page, 'PUT')
+  await page.getByRole('button', { name: 'Als Entwurf speichern' }).click()
+  await held.reached
+
+  const other = await secondTab(page, path)
+  await addNote(other, 'B')
+  const otherHeld = await holdSave(other)
+  const otherSaved = answered(other, 'PUT')
+  await other.getByRole('button', { name: 'Als Entwurf speichern' }).click()
+  await otherHeld.reached
+  held.release()
+  await saved
+  otherHeld.release()
+  await otherSaved
+
+  await addNote(page, 'A2')
+  await saveDraft(page)
+  expect((await stored(page, path)).notes).toEqual(['B', 'A'])
+  await expect(conflict(page).first()).toBeVisible()
+})
+
+test('a save of another workflow in between leaves each tab its own base', async ({ page }) => {
+  const y = await newWorkflow(page, 'Workflow Y')
+  const tabX = await page.context().newPage()
+  await tabX.setViewportSize({ width: 1600, height: 900 })
+  await tabX.goto('/workflows')
+  await tabX.getByRole('button', { name: 'Neuer Workflow' }).click()
+  await tabX.getByLabel('Name').fill('Workflow X')
+  await tabX.getByRole('button', { name: 'Anlegen' }).click()
+  await expect(tabX.getByRole('heading', { level: 1, name: 'Workflow X' })).toBeVisible()
+  const x = new URL(tabX.url()).pathname
+  await addNote(tabX, 'X1')
+  await addNote(page, 'Y1')
+
+  const heldX = await holdSave(tabX)
+  const savedX = answered(tabX, 'PUT')
+  await tabX.getByRole('button', { name: 'Als Entwurf speichern' }).click()
+  await heldX.reached
+  const heldY = await holdSave(page)
+  const savedY = answered(page, 'PUT')
+  await page.getByRole('button', { name: 'Als Entwurf speichern' }).click()
+  await heldY.reached
+  heldX.release()
+  await savedX
+  heldY.release()
+  await savedY
+
+  await addNote(tabX, 'X2')
+  await saveDraft(tabX)
+  await addNote(page, 'Y2')
+  await saveDraft(page)
+
+  await expect(conflict(tabX)).toHaveCount(0)
+  await expect(conflict(page)).toHaveCount(0)
+  expect((await stored(page, x)).notes).toEqual(['X2', 'X1'])
+  expect((await stored(page, y)).notes).toEqual(['Y2', 'Y1'])
 })

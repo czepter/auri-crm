@@ -100,7 +100,7 @@ it('writes the newer standard and publishes it in one request', function () {
     $workflow->update(['source_template_version' => 0]);
     $templates = app(WorkflowTemplates::class);
 
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen", ['expected_revision' => $workflow->baseRevision()])
         ->assertRedirect();
 
     expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->count())->toBe(0)

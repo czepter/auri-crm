@@ -613,6 +613,9 @@ Route::middleware('audience:staff')->group(function () {
         Route::post('/workflows/{workflowDefinition}/versionen/{version}/wiederherstellen', [WorkflowTemplateController::class, 'restore'])
             ->whereNumber('version')
             ->name('workflows.restore');
+        Route::post('/workflows/{workflowDefinition}/standard-zuruecknehmen/{version}', [WorkflowTemplateController::class, 'undoStandard'])
+            ->whereNumber('version')
+            ->name('workflows.apply-standard.undo');
         Route::delete('/workflows/{workflowDefinition}', [WorkflowTemplateController::class, 'destroy'])
             ->name('workflows.destroy');
 

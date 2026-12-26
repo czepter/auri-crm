@@ -236,8 +236,12 @@ class E2eSeeder extends Seeder
         $mail = collect($graph['nodes'])->search(fn ($node) => data_get($node, 'params.channel') === 'mail');
         $graph['nodes'][$mail]['params']['body'] .= ' Alt.';
 
-        $workflow = WorkflowDefinition::create(['key' => 'zahlungen', 'name' => $template['name'], 'mode' => WorkflowMode::Off, 'source_template_key' => 'zahlungen', 'source_template_version' => 0]);
-        $workflow->versions()->create(['version' => 1, 'status' => WorkflowVersionStatus::Published, 'graph' => $graph, 'source_template_version' => 0, 'validated_at' => now(), 'published_at' => now()]);
+        $workflow = WorkflowDefinition::query()->firstOrCreate(['key' => 'zahlungen'], ['name' => $template['name'], 'mode' => WorkflowMode::Off, 'source_template_key' => 'zahlungen']);
+        $workflow->update(['source_template_version' => 0]);
+        $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->delete();
+        $workflow->published()->firstOrNew([], ['version' => (int) $workflow->versions()->max('version') + 1, 'status' => WorkflowVersionStatus::Published, 'validated_at' => now(), 'published_at' => now()])
+            ->fill(['graph' => $graph, 'source_template_version' => 0])
+            ->save();
     }
 
     private function seedEditableRecords(): void

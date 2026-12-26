@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
@@ -22,7 +23,7 @@ import { isActive, relativeAgo, sortWorkflows, type LastRun, type Stopped, type 
 const props = defineProps<{
   notSent: { id: string; case: { id: string; name: string } | null; rule: string | null; date: string }[]
   timezone: string
-  workflows: { id: string; name: string; mode: WorkflowMode; stopped: Stopped | null; resettable: boolean; update: TemplateUpdateData | null; draftVersion: number | null; nextVersion: number; lastRun: LastRun | null }[]
+  workflows: { id: string; name: string; mode: WorkflowMode; stopped: Stopped | null; resettable: boolean; update: TemplateUpdateData | null; revision: string | null; draftVersion: number | null; nextVersion: number; lastRun: LastRun | null }[]
   workflowsPaused: boolean
   careMails: { basis: 'opt_out' | 'opt_in'; notice: string | null; defaultNotice: string }
   canManageWorkflows: boolean
@@ -38,13 +39,23 @@ const pause = (paused: boolean) => router.patch('/workflows/pause', { paused }, 
 const careMails = useForm({ basis: props.careMails.basis, notice: props.careMails.notice ?? props.careMails.defaultNotice })
 const saveCareMails = () => careMails.patch('/workflows/pflege-mails', { preserveScroll: true })
 const duplicate = (id: string) => router.post(`/workflows/${id}/duplizieren`, {}, { preserveScroll: true })
-const resetting = ref<{ id: string; draftVersion: number | null; nextVersion: number } | null>(null)
+// Each workflow's base moves only with a successful action (a full reload), so a conflict cannot be clicked past.
+const bases = ref<Record<string, string | null>>(Object.fromEntries(props.workflows.map((w) => [w.id, w.revision])))
+const baseOf = (workflow: { id: string; revision: string | null }) => (workflow.id in bases.value ? bases.value[workflow.id]! : workflow.revision)
+const conflict = () => toast.error(i18n.t('workflowEditor.conflict'))
+const resetting = ref<{ id: string; revision: string | null; draftVersion: number | null; nextVersion: number } | null>(null)
 const resetOpen = ref(false)
-const askReset = (workflow: { id: string; draftVersion: number | null; nextVersion: number }) => {
+const askReset = (workflow: { id: string; revision: string | null; draftVersion: number | null; nextVersion: number }) => {
   resetting.value = workflow
   resetOpen.value = true
 }
-const reset = () => router.post(`/workflows/${resetting.value?.id}/zuruecksetzen`, {}, { preserveScroll: true })
+const reset = () =>
+  resetting.value &&
+  router.post(`/workflows/${resetting.value.id}/zuruecksetzen`, { expected_revision: baseOf(resetting.value) }, {
+    preserveScroll: true,
+    preserveState: 'errors',
+    onError: (errors) => (errors.revision ? conflict() : toast.error(Object.values(errors)[0] ?? '')),
+  })
 const deleting = ref<{ id: string; name: string } | null>(null)
 const deleteOpen = ref(false)
 const destroy = () => deleting.value && router.delete(`/workflows/${deleting.value.id}`, { preserveScroll: true })
@@ -97,7 +108,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
               <div class="flex min-w-0 flex-col items-start">
                 <Link :href="`/workflows/${workflow.id}`" class="min-h-11 max-w-full content-center truncate text-body text-foreground no-underline hover:underline">{{ workflow.name }}</Link>
                 <Chip v-if="workflow.draftVersion !== null" tone="info">{{ $t('workflowEditor.draftChip', { n: workflow.draftVersion }) }}</Chip>
-                <TemplateUpdate v-if="workflow.update" :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" />
+                <TemplateUpdate v-if="workflow.update" :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" :base="baseOf(workflow)" @conflict="conflict" />
               </div>
               <div class="flex flex-wrap items-center gap-x-2 text-small text-ink-2 max-sm:col-span-2 max-sm:col-start-2 sm:contents">
                 <span class="flex flex-col items-start">
@@ -134,7 +145,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>{{ $t('workflowEditor.resetTitle') }}</AlertDialogTitle>
-                <AlertDialogDescription v-if="resetting">{{ resetting.draftVersion === null ? $t('workflowEditor.resetBodyNew', { n: resetting.nextVersion }) : $t('workflowEditor.resetBody', { n: resetting.draftVersion }) }} {{ $t('workflowEditor.otherTabDraft') }}</AlertDialogDescription>
+                <AlertDialogDescription v-if="resetting">{{ resetting.draftVersion === null ? $t('workflowEditor.resetBodyNew', { n: resetting.nextVersion }) : $t('workflowEditor.resetBody', { n: resetting.draftVersion }) }}</AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="reset">{{ $t('workflowEditor.resetConfirm') }}</AlertDialogAction>

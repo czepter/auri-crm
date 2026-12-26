@@ -82,12 +82,32 @@ it('saves a draft next to the published version, then updates it by revision', f
     $this->actingAs($owner, 'staff')->get("/workflows/{$workflow->public_id}")
         ->assertInertia(fn ($page) => $page->where('workflow.revision', $draft->revision())->where('workflow.graph.nodes.1.params.text', 'Entwurf'));
 
-    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Neu'), 'expected_revision' => $draft->revision()])
+    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Neu'), 'expected_revision' => $draft->revision(), 'save_id' => 'eigener'])
         ->assertSessionHasNoErrors()
-        ->assertSessionHas('workflow_revision', fn (string $revision) => $revision === $draft->refresh()->revision());
+        ->assertSessionHas('workflow_saves.eigener', fn (string $revision) => $revision === $draft->refresh()->revision());
 
     expect($draft->refresh()->graph['nodes'][1]['params']['text'])->toBe('Neu')
         ->and($workflow->versions()->count())->toBe(2);
+});
+
+it('hands each save its own revision when other saves of the session land before its reload', function () {
+    $x = publishedWorkflow();
+    $y = WorkflowDefinition::create(['key' => 'angebot', 'name' => 'Angebot']);
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $save = fn (WorkflowDefinition $workflow, string $text, ?string $expected, string $id) => $this->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph($text), 'expected_revision' => $expected, 'save_id' => $id])->assertSessionHasNoErrors();
+    $draft = fn (WorkflowDefinition $workflow) => $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->sole()->revision();
+
+    $save($x, 'A', $x->published->revision(), 'a');
+    $a = $draft($x);
+    $save($x, 'B', $a, 'b');
+    $save($y, 'Y', null, 'y');
+
+    $this->get("/workflows/{$x->public_id}")->assertInertia(fn ($page) => $page
+        ->where('workflow.savedRevisions.a', $a)
+        ->where('workflow.savedRevisions.b', $draft($x))
+        ->where('workflow.savedRevisions.y', $draft($y)));
+    $this->put("/workflows/{$x->public_id}/entwurf", ['graph' => editorGraph('A2'), 'expected_revision' => $a])->assertSessionHasErrors('revision');
+    $save($y, 'Y2', $draft($y), 'y2');
 });
 
 it('refuses a save on a stale revision', function () {
@@ -249,7 +269,8 @@ it('refuses a tab based on a version that is no longer live, without a draft on 
     $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $editor()['revision']])
         ->assertSessionHasNoErrors();
     if ($restore) {
-        $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen")->assertRedirect();
+        $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen", ['expected_revision' => $editor()['revision']])->assertSessionHasNoErrors();
+        $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $editor()['revision']])->assertSessionHasNoErrors();
     }
     $live = $workflow->refresh()->published;
 
@@ -294,13 +315,13 @@ it('discards the draft and nothing else', function () {
     $draft = editorDraft($workflow);
     $owner = staffMember(StaffRole::Admin);
 
-    $this->actingAs($owner, 'staff')->delete("/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
+    $this->actingAs($owner, 'staff')->delete("/workflows/{$workflow->public_id}/entwurf", ['expected_revision' => $workflow->baseRevision()])->assertRedirect()->assertSessionHasNoErrors();
 
     expect($draft->fresh())->toBeNull()
         ->and($workflow->versions()->count())->toBe(1)
         ->and($workflow->published)->not->toBeNull();
 
-    $this->actingAs($owner, 'staff')->delete("/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
+    $this->actingAs($owner, 'staff')->delete("/workflows/{$workflow->public_id}/entwurf", ['expected_revision' => $workflow->baseRevision()])->assertRedirect()->assertSessionHasNoErrors();
 
     expect($workflow->versions()->count())->toBe(1);
 });

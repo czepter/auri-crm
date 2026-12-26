@@ -151,7 +151,7 @@ it('offers a newer standard and resets the draft to it', function () {
         ->and($update['draftVersion'])->toBeNull()
         ->and($update['nextVersion'])->toBe(2);
 
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/zuruecksetzen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/zuruecksetzen", ['expected_revision' => $workflow->baseRevision()])->assertRedirect();
 
     $draft = $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->sole();
 
@@ -164,12 +164,12 @@ it('offers a newer standard and resets the draft to it', function () {
 
     expect($offered())->toBe(1);
 
-    $this->actingAs($owner, 'staff')->delete("/workflows/{$workflow->public_id}/entwurf")->assertRedirect();
+    $this->actingAs($owner, 'staff')->delete("/workflows/{$workflow->public_id}/entwurf", ['expected_revision' => $workflow->baseRevision()])->assertRedirect();
 
     expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->exists())->toBeFalse()
         ->and($offered())->toBe(1);
 
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/zuruecksetzen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/zuruecksetzen", ['expected_revision' => $workflow->baseRevision()])->assertRedirect();
     $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->sole()->revision()])->assertRedirect();
 
     expect($workflow->refresh()->source_template_version)->toBe($templates->find('zahlungen')['version'])
@@ -225,7 +225,7 @@ it('keeps the version that was live before applying the standard', function () {
     $workflow->update(['source_template_version' => 0]);
     $old = $workflow->published;
 
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen", ['expected_revision' => $workflow->baseRevision()])->assertRedirect();
 
     $templates = app(WorkflowTemplates::class);
 
@@ -234,29 +234,37 @@ it('keeps the version that was live before applying the standard', function () {
         ->and($workflow->published->source_template_version)->toBe($templates->find('zahlungen')['version']);
 });
 
-it('restores an archived version as a new live one and offers the standard again', function () {
+it('restores an archived version as the draft, live only once published, and offers the standard again', function () {
     $workflow = zahlungenWithMailBody(fn (string $body) => $body.' Alt.');
     $old = $workflow->published;
     $owner = staffMember(StaffRole::Admin);
 
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen", ['expected_revision' => $workflow->baseRevision()])->assertRedirect();
     $old->refresh()->update(['source_template_version' => 0]);
+    $standard = $workflow->refresh()->published;
 
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen", ['expected_revision' => $workflow->baseRevision()])->assertSessionHasNoErrors();
+
+    $draft = $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->sole();
+
+    expect($workflow->refresh()->published->is($standard))->toBeTrue()
+        ->and($draft->version)->toBe(3)
+        ->and($draft->graph)->toEqual($old->graph)
+        ->and($draft->restored_from)->toBe(1)
+        ->and($workflow->versions()->whereIn('status', [WorkflowVersionStatus::Published, WorkflowVersionStatus::Archived])->pluck('version')->sort()->values()->all())->toBe([1, 2])
+        ->and(AuditLog::where('event', 'workflow.restored')->where('subject', $workflow->public_id)->count())->toBe(1);
+
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $workflow->baseRevision()])->assertSessionHasNoErrors();
 
     $live = $workflow->refresh()->published;
 
     expect($live->version)->toBe(3)
-        ->and($live->graph)->toEqual($old->graph)
-        ->and($live->source_template_version)->toBe(0)
+        ->and($live->restored_from)->toBe(1)
         ->and($workflow->source_template_version)->toBe(0)
-        ->and($workflow->versions()->where('status', WorkflowVersionStatus::Archived)->pluck('version')->sort()->values()->all())->toBe([1, 2])
-        ->and($workflow->versions()->where('version', 3)->value('restored_from'))->toBe(1)
-        ->and(AuditLog::where('event', 'workflow.restored')->where('subject', $workflow->public_id)->count())->toBe(1)
         ->and(collect($this->actingAs($owner, 'staff')->get('/workflows')->inertiaProps('workflows'))->firstWhere('id', $workflow->public_id)['update']['liveVersion'])->toBe(3);
 
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/3/wiederherstellen")->assertNotFound();
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/9/wiederherstellen")->assertNotFound();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/3/wiederherstellen", ['expected_revision' => $workflow->baseRevision()])->assertNotFound();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/9/wiederherstellen", ['expected_revision' => $workflow->baseRevision()])->assertNotFound();
 });
 
 it('keeps the whole history after applying the standard and restoring', function () {
@@ -264,10 +272,13 @@ it('keeps the whole history after applying the standard and restoring', function
     $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
     $workflow->update(['source_template_version' => 0]);
     $owner = staffMember(StaffRole::Admin);
+    $publish = fn () => $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $workflow->baseRevision()])->assertSessionHasNoErrors();
 
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen")->assertRedirect();
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/2/wiederherstellen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen", ['expected_revision' => $workflow->baseRevision()])->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen", ['expected_revision' => $workflow->baseRevision()])->assertSessionHasNoErrors();
+    $publish();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/2/wiederherstellen", ['expected_revision' => $workflow->baseRevision()])->assertSessionHasNoErrors();
+    $publish();
 
     expect($workflow->versions()->orderBy('version')->pluck('version')->all())->toBe([1, 2, 3, 4])
         ->and($workflow->versions()->where('version', 4)->value('restored_from'))->toBe(2);
@@ -282,11 +293,12 @@ it('keeps the whole history after applying the standard and restoring', function
 it('offers the standard again after restoring a version from before the template column', function () {
     $workflow = zahlungenWithMailBody(fn (string $body) => $body.' Alt.');
     $owner = staffMember(StaffRole::Admin);
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen", ['expected_revision' => $workflow->baseRevision()])->assertRedirect();
     DB::table('workflow_versions')->where('workflow_definition_id', $workflow->id)->where('version', 1)->update(['source_template_version' => null]);
     expect($workflow->refresh()->source_template_version)->toBeGreaterThan(0);
 
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen", ['expected_revision' => $workflow->baseRevision()])->assertSessionHasNoErrors();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $workflow->baseRevision()])->assertSessionHasNoErrors();
 
     expect($workflow->refresh()->source_template_version)->toBe(0)
         ->and(collect($this->actingAs($owner, 'staff')->get('/workflows')->inertiaProps('workflows'))->firstWhere('id', $workflow->public_id)['update'])->not->toBeNull();
@@ -296,7 +308,7 @@ it('lets only the owner restore a version', function (StaffRole $role) {
     app(SeedWorkflowTemplates::class)();
     $workflow = WorkflowDefinition::where('key', 'zahlungen')->sole();
     $owner = staffMember(StaffRole::Admin);
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen")->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen", ['expected_revision' => $workflow->baseRevision()])->assertRedirect();
 
     $this->actingAs(staffMember($role), 'staff')->post("/workflows/{$workflow->public_id}/versionen/1/wiederherstellen")->assertNotFound();
 
@@ -481,3 +493,110 @@ it('opens the copy in the editor when duplicated from there', function () {
 
     $response->assertRedirect("/workflows/{$copy->public_id}");
 });
+
+/** Version 1 archived with a custom text, the standard live as version 2. */
+function zahlungenAfterStandard(): WorkflowDefinition
+{
+    $workflow = zahlungenWithMailBody(fn (string $body) => $body.' Alt.');
+    test()->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/standard-uebernehmen", ['expected_revision' => $workflow->baseRevision()])->assertSessionHasNoErrors();
+
+    return $workflow->refresh();
+}
+
+function zahlungenState(WorkflowDefinition $workflow): array
+{
+    return [
+        $workflow->versions()->orderBy('version')->get(['version', 'status', 'graph', 'source_template_version', 'restored_from'])->toArray(),
+        $workflow->fresh()->only(['mode', 'source_template_version']),
+    ];
+}
+
+/** Saves a draft the way the editor does and returns the revision handed back to that tab. */
+function zahlungenSave(WorkflowDefinition $workflow, string $text, ?string $expected): string
+{
+    $graph = $workflow->fresh()->published->graph;
+    $mail = collect($graph['nodes'])->search(fn ($node) => data_get($node, 'params.channel') === 'mail');
+    $graph['nodes'][$mail]['params']['body'] .= ' '.$text;
+    $id = 'tab-'.$text;
+    test()->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => $graph, 'expected_revision' => $expected, 'save_id' => $id])->assertSessionHasNoErrors();
+
+    return session('workflow_saves')[$id];
+}
+
+$actions = [
+    'restore' => ['post', 'versionen/1/wiederherstellen'],
+    'discard' => ['delete', 'entwurf'],
+    'reset' => ['post', 'zuruecksetzen'],
+    'apply' => ['post', 'standard-uebernehmen'],
+];
+
+it('refuses an action over a draft the tab does not know, however often it is sent', function (string $method, string $path) {
+    $workflow = zahlungenAfterStandard();
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $stale = $workflow->baseRevision();
+    zahlungenSave($workflow, 'Anderer Tab', $stale);
+    $before = zahlungenState($workflow);
+
+    foreach ([1, 2] as $click) {
+        $this->{$method}("/workflows/{$workflow->public_id}/{$path}", ['expected_revision' => $stale])->assertSessionHasErrors('revision');
+        expect(zahlungenState($workflow))->toEqual($before);
+    }
+    $this->{$method}("/workflows/{$workflow->public_id}/{$path}", [])->assertSessionHasErrors('expected_revision');
+    expect(zahlungenState($workflow))->toEqual($before);
+})->with($actions);
+
+it('runs an action on the revision of the tab’s own second save without a reload', function (string $method, string $path) {
+    $workflow = zahlungenAfterStandard();
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $base = zahlungenSave($workflow, 'Zweite', zahlungenSave($workflow, 'Erste', $workflow->baseRevision()));
+
+    $this->{$method}("/workflows/{$workflow->public_id}/{$path}", ['expected_revision' => $base])->assertSessionHasNoErrors();
+
+    $draft = $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->first();
+    match ($path) {
+        'entwurf' => expect($draft)->toBeNull(),
+        'standard-uebernehmen' => expect($draft)->toBeNull()->and($workflow->fresh()->published->version)->toBe(3),
+        default => expect($draft->version)->toBe(3)->and($workflow->fresh()->published->version)->toBe(2),
+    };
+})->with($actions);
+
+it('takes back a standard just applied: the version before goes live at once, nothing else', function () {
+    $workflow = zahlungenAfterStandard();
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $old = $workflow->versions()->where('version', 1)->sole();
+
+    $this->post("/workflows/{$workflow->public_id}/standard-zuruecknehmen/1", ['expected_revision' => $workflow->baseRevision()])->assertSessionHasNoErrors();
+
+    $live = $workflow->refresh()->published;
+    expect($live->version)->toBe(3)
+        ->and($live->graph)->toEqual($old->graph)
+        ->and($live->restored_from)->toBe(1)
+        ->and($workflow->source_template_version)->toBe(0)
+        ->and($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->exists())->toBeFalse();
+});
+
+it('refuses to take back anything but the version right before the live one', function () {
+    $workflow = zahlungenAfterStandard();
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $this->post("/workflows/{$workflow->public_id}/standard-uebernehmen", ['expected_revision' => $workflow->baseRevision()])->assertSessionHasNoErrors();
+    $before = zahlungenState($workflow);
+
+    $this->post("/workflows/{$workflow->public_id}/standard-zuruecknehmen/1", ['expected_revision' => $workflow->baseRevision()])->assertNotFound();
+    $this->post("/workflows/{$workflow->public_id}/standard-zuruecknehmen/3", ['expected_revision' => $workflow->baseRevision()])->assertNotFound();
+
+    expect(zahlungenState($workflow))->toEqual($before);
+});
+
+it('refuses to take back a standard over a draft, however often it is sent', function (bool $known) {
+    $workflow = zahlungenAfterStandard();
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $stale = $workflow->baseRevision();
+    $saved = zahlungenSave($workflow, 'Entwurf', $stale);
+    $before = zahlungenState($workflow);
+
+    foreach ([1, 2] as $click) {
+        $this->post("/workflows/{$workflow->public_id}/standard-zuruecknehmen/1", ['expected_revision' => $known ? $saved : $stale])->assertSessionHasErrors('revision');
+        expect(zahlungenState($workflow))->toEqual($before);
+    }
+    $this->post("/workflows/{$workflow->public_id}/standard-zuruecknehmen/1", [])->assertSessionHasErrors('expected_revision');
+})->with(['draft from another tab' => false, 'draft started in this tab' => true]);

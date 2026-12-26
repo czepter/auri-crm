@@ -58,6 +58,7 @@ class WorkflowTemplateController extends Controller
                     'stopped' => $workflow->stopped_at === null ? null : ['reason' => $workflow->stopped_reason, 'failures' => $workflow->consecutive_failures],
                     'resettable' => $workflow->source_template_key !== null,
                     'update' => $workflowTemplates->update($workflow),
+                    'revision' => $workflow->baseRevision(),
                     'draftVersion' => $draft = $workflow->versions->firstWhere('status', WorkflowVersionStatus::Draft)?->version,
                     'nextVersion' => $draft ?? (int) $workflow->versions->max('version') + 1,
                     'lastRun' => ($run = $lastRuns->get($workflow->id)) === null ? null : [
@@ -120,46 +121,112 @@ class WorkflowTemplateController extends Controller
         return $request->boolean('to_editor') ? to_route('workflows.edit', $copy) : back();
     }
 
-    public function reset(WorkflowDefinition $workflowDefinition, ResetWorkflowToTemplate $reset): RedirectResponse
+    public function reset(Request $request, WorkflowDefinition $workflowDefinition, ResetWorkflowToTemplate $reset): RedirectResponse
     {
         $this->authorizeOwner();
-        $reset($workflowDefinition);
+        $expected = $this->expectedRevision($request);
 
-        return back();
+        $done = DB::transaction(function () use ($workflowDefinition, $reset, $expected) {
+            if (! $workflowDefinition->lockAtRevision($expected)) {
+                return false;
+            }
+            $reset($workflowDefinition);
+
+            return true;
+        });
+
+        return $done ? back() : $this->stale();
     }
 
-    public function applyStandard(WorkflowDefinition $workflowDefinition, ResetWorkflowToTemplate $reset, PublishWorkflowVersion $publish): RedirectResponse
+    public function applyStandard(Request $request, WorkflowDefinition $workflowDefinition, ResetWorkflowToTemplate $reset, PublishWorkflowVersion $publish): RedirectResponse
     {
         $this->authorizeOwner();
+        $expected = $this->expectedRevision($request);
 
-        $version = DB::transaction(function () use ($workflowDefinition, $reset, $publish) {
+        $version = DB::transaction(function () use ($workflowDefinition, $reset, $publish, $expected) {
+            if (! $workflowDefinition->lockAtRevision($expected)) {
+                return null;
+            }
             $reset($workflowDefinition);
 
             return $publish($workflowDefinition);
         });
+
+        if ($version === null) {
+            return $this->stale();
+        }
 
         AuditLogger::record(event: 'workflow.published', actor: auth('staff')->user(), context: ['version' => $version->version, 'standard' => true], subject: $workflowDefinition->public_id);
 
         return back();
     }
 
-    public function restore(WorkflowDefinition $workflowDefinition, int $version, SaveWorkflowDraft $save, PublishWorkflowVersion $publish): RedirectResponse
+    /** Loads an archived version as the draft; it goes live only when the draft is published. */
+    public function restore(Request $request, WorkflowDefinition $workflowDefinition, int $version, SaveWorkflowDraft $save): RedirectResponse
     {
         $this->authorizeOwner();
+        $expected = $this->expectedRevision($request);
 
         $old = $workflowDefinition->versions()->where('version', $version)->where('status', WorkflowVersionStatus::Archived)->firstOrFail();
 
-        $published = DB::transaction(function () use ($workflowDefinition, $old, $save, $publish) {
-            $save($workflowDefinition, $old->graph)->update(['source_template_version' => $old->source_template_version, 'restored_from' => $old->version]);
+        $draft = DB::transaction(function () use ($workflowDefinition, $old, $save, $expected) {
+            if (! $workflowDefinition->lockAtRevision($expected)) {
+                return null;
+            }
+            $draft = $save($workflowDefinition, $old->graph);
+            // ?? 0 keeps what restoring did when it published at once: a copy of a custom version is behind every standard.
+            $draft->update(['source_template_version' => $old->source_template_version ?? 0, 'restored_from' => $old->version]);
 
-            $workflowDefinition->update(['source_template_version' => $old->source_template_version ?? 0]);
-
-            return $publish($workflowDefinition);
+            return $draft;
         });
 
-        AuditLogger::record(event: 'workflow.restored', actor: auth('staff')->user(), context: ['version' => $published->version, 'from' => $old->version], subject: $workflowDefinition->public_id);
+        if ($draft === null) {
+            return $this->stale();
+        }
+
+        AuditLogger::record(event: 'workflow.restored', actor: auth('staff')->user(), context: ['version' => $draft->version, 'from' => $old->version, 'draft' => true], subject: $workflowDefinition->public_id);
 
         return back();
+    }
+
+    /** Takes back a standard just taken over: the version right before the live one goes live again, and only while no draft has been started since. */
+    public function undoStandard(Request $request, WorkflowDefinition $workflowDefinition, int $version, SaveWorkflowDraft $save, PublishWorkflowVersion $publish): RedirectResponse
+    {
+        $this->authorizeOwner();
+        $expected = $this->expectedRevision($request);
+
+        $published = DB::transaction(function () use ($workflowDefinition, $version, $save, $publish, $expected) {
+            if (! $workflowDefinition->lockAtRevision($expected) || $workflowDefinition->versions()->where('status', WorkflowVersionStatus::Draft)->exists()) {
+                return null;
+            }
+
+            $live = $workflowDefinition->published()->firstOrFail();
+            $old = $workflowDefinition->versions()->where('version', '<', $live->version)->orderByDesc('version')->firstOrFail();
+            abort_unless($old->version === $version && $old->status === WorkflowVersionStatus::Archived, 404);
+
+            $save($workflowDefinition, $old->graph)->update(['source_template_version' => $old->source_template_version, 'restored_from' => $old->version]);
+            $workflowDefinition->update(['source_template_version' => $old->source_template_version ?? 0]);
+
+            return [$publish($workflowDefinition), $old];
+        });
+
+        if ($published === null) {
+            return $this->stale();
+        }
+
+        AuditLogger::record(event: 'workflow.restored', actor: auth('staff')->user(), context: ['version' => $published[0]->version, 'from' => $published[1]->version], subject: $workflowDefinition->public_id);
+
+        return back();
+    }
+
+    private function expectedRevision(Request $request): ?string
+    {
+        return $request->validate(['expected_revision' => ['present', 'nullable', 'string']])['expected_revision'];
+    }
+
+    private function stale(): RedirectResponse
+    {
+        return back()->withErrors(['revision' => __('settings.workflow_stale')]);
     }
 
     public function destroy(WorkflowDefinition $workflowDefinition): RedirectResponse
