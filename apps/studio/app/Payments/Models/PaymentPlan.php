@@ -46,7 +46,8 @@ class PaymentPlan extends Model
 
     public function installments(): HasMany
     {
-        return $this->hasMany(PaymentInstallment::class)->orderBy('sort_order');
+        // A Korrektur's replacement shares its rate's sort_order and follows it.
+        return $this->hasMany(PaymentInstallment::class)->orderBy('sort_order')->orderBy('id');
     }
 
     /** AURIC-326: the issued rate the client owes first; what payment workflows wait for and name. */

@@ -48,12 +48,15 @@ class PaymentPlanData extends Data
             // #408: a cancelled row is paperwork, not a stage of the plan, so it
             // is not counted — a Storno must not rename the rows around it.
             $count = $group->reject->isCancelled()->count();
+            // A cancelled row holds no place, so its replacement is named like it.
+            $place = 0;
 
-            foreach ($group->values() as $index => $row) {
+            foreach ($group as $row) {
                 // Q-11: the stage's own wording where the quote carried one.
                 // The derivation below only ever produced three words, and a
                 // sentence somebody wrote is not one of them.
-                $labels[$row->id] = $row->title ?? self::labelFor($index, $count);
+                $labels[$row->id] = $row->title ?? self::labelFor($place, $count);
+                $place += $row->isCancelled() ? 0 : 1;
             }
         }
 
