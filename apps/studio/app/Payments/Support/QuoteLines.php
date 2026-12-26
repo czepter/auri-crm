@@ -86,7 +86,7 @@ final class QuoteLines
             'base' => $item->discountedLineTotal(),
         ])->all();
 
-        $hours = $quote->hasSlider() ? (int) ($quote->hours ?? $quote->min_hours) : 0;
+        $hours = self::hours($quote);
 
         if ($hours > 0) {
             $position = $quote->items->take((int) $quote->time_sort_order)->filter(fn (QuoteItem $item) => $item->isCharged())->count();
@@ -153,11 +153,34 @@ final class QuoteLines
         ];
     }
 
+    private static function hours(Quote $quote): int
+    {
+        return $quote->hasSlider() ? (int) ($quote->hours ?? $quote->min_hours) : 0;
+    }
+
     public static function timeBilled(Quote $quote): bool
     {
-        return self::notice($quote) !== null || InvoiceItem::query()
+        return self::notice($quote) !== null || self::timeInvoiced($quote);
+    }
+
+    private static function timeInvoiced(Quote $quote): bool
+    {
+        return InvoiceItem::query()
             ->where('time_quote_id', $quote->id)
             ->whereHas('invoice', fn (Builder $invoice) => $invoice->whereNull('cancelled_at'))
+            ->exists();
+    }
+
+    /** Live rates of the quote; one without a quote_id is the only accepted quote's. */
+    public static function hasRates(Quote $quote): bool
+    {
+        $sole = Quote::query()->own()->where('case_id', $quote->case_id)->where('status', QuoteStatus::Accepted)->count() === 1;
+
+        return PaymentInstallment::query()
+            ->whereNull('cancelled_at')
+            ->whereHas('plan', fn (Builder $plan) => $plan->where('case_id', $quote->case_id))
+            ->where(fn (Builder $rate) => $rate->where('quote_id', $quote->id)
+                ->when($sole, fn (Builder $rate) => $rate->orWhereNull('quote_id')))
             ->exists();
     }
 

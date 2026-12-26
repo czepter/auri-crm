@@ -147,7 +147,7 @@ class Quote extends Model
                 : [];
             $allowed = match (true) {
                 $original === QuoteStatus::Sent->value => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hours', 'total', ...$sliderAcceptance],
-                $original === QuoteStatus::Accepted->value && $quote->revokingAcceptance && $quote->status === QuoteStatus::Sent => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', ...AcceptQuote::CONFIGURED],
+                $original === QuoteStatus::Accepted->value && $quote->revokingAcceptance && $quote->status === QuoteStatus::Sent => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'payments_waived_at', ...AcceptQuote::CONFIGURED],
                 $original === QuoteStatus::Accepted->value => ['payments_waived_at', 'updated_at'],
                 default => [],
             };

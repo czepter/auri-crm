@@ -20,6 +20,8 @@ return [
     'quoteItemNotChosen' => 'Diese Position wurde im Angebot nicht gewählt.',
     'quoteItemBilled' => 'Diese Position ist schon berechnet.',
     'quoteTimeBilled' => 'Der Zeitpreis ist schon berechnet.',
+    'quoteHasRates' => 'Für dieses Angebot gibt es schon Raten.',
+    'planSettled' => 'Der Zahlungsplan ist abgeschlossen.',
     'invoiceOnePlan' => 'Raten eines Zahlungsplans wählen',
     'finalTakesNoPositions' => 'Endrechnung ohne weitere Positionen',
     'mixedQuotes' => 'Raten verschiedener Angebote gehen nur auf getrennte Rechnungen.',

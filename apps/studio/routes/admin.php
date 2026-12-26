@@ -1109,6 +1109,12 @@ Route::middleware('audience:staff')->group(function () {
             ->name('payment-plans.store');
         Route::post('/auftraege/{case}/zahlungsplan/aus-angebot', [PaymentPlanController::class, 'fromQuote'])
             ->name('payment-plans.from-quote');
+        Route::post('/auftraege/{case}/angebote/{quote}/raten', [PaymentPlanController::class, 'addRates'])
+            ->name('payment-plans.add-rates');
+        Route::post('/auftraege/{case}/angebote/{quote}/nicht-noetig', [PaymentPlanController::class, 'waive'])
+            ->name('payment-plans.waive');
+        Route::post('/auftraege/{case}/zahlungen/nicht-noetig', [PaymentPlanController::class, 'waive'])
+            ->name('payment-plans.waive-all');
         Route::patch('/zahlungsplaene/{paymentPlan}', [PaymentPlanController::class, 'update'])
             ->name('payment-plans.update');
 

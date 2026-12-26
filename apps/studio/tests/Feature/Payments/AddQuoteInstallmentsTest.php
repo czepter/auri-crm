@@ -184,7 +184,7 @@ it('forgets a waiver when the only quote is revoked', function () {
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/angebote/{$quote->public_id}/angenommen");
     $quote->fresh()->update(['payments_waived_at' => now()]);
 
-    auric444aRevoke($quote)->assertSessionHasNoErrors();
+    auric444aRevoke($quote)->assertSessionHasNoErrors()->assertRedirect('/');
 
     expect($quote->fresh()->payments_waived_at)->toBeNull();
 });

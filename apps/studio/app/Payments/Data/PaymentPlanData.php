@@ -32,18 +32,25 @@ class PaymentPlanData extends Data
     public static function fromModel(PaymentPlan $plan): self
     {
         $installments = $plan->installments;
-        // #408: a cancelled row is paperwork, not a stage of the plan, so it
-        // is not counted — a Storno must not rename the rows around it.
-        $count = $installments->reject->isCancelled()->count();
+        // Each quote's rates are named among themselves, so that rates added
+        // for a second quote rename none of the first's.
+        $labels = [];
 
-        $items = $installments->values()
-            ->map(fn ($installment, int $index) => PaymentInstallmentData::fromModel(
-                $installment,
+        foreach ($installments->groupBy(fn (PaymentInstallment $row) => $row->quoteGroupKey()) as $group) {
+            // #408: a cancelled row is paperwork, not a stage of the plan, so it
+            // is not counted — a Storno must not rename the rows around it.
+            $count = $group->reject->isCancelled()->count();
+
+            foreach ($group->values() as $index => $row) {
                 // Q-11: the stage's own wording where the quote carried one.
                 // The derivation below only ever produced three words, and a
                 // sentence somebody wrote is not one of them.
-                $installment->title ?? self::labelFor($index, $count),
-            ))
+                $labels[$row->id] = $row->title ?? self::labelFor($index, $count);
+            }
+        }
+
+        $items = $installments->values()
+            ->map(fn (PaymentInstallment $row) => PaymentInstallmentData::fromModel($row, $labels[$row->id]))
             ->all();
 
         // #414: what has arrived, not which rows are done — a part payment
@@ -75,10 +82,13 @@ class PaymentPlanData extends Data
             return $installment->invoice?->items->first()?->title ?? (string) $installment->invoice?->number;
         }
 
+        $key = $installment->quoteGroupKey();
         $siblings = $installment->plan->installments()
             ->whereNull('cancelled_at')
-            ->orderBy('sort_order')
+            ->get()
+            ->filter(fn (PaymentInstallment $row) => $row->setRelation('plan', $installment->plan)->quoteGroupKey() === $key)
             ->pluck('id')
+            ->values()
             ->all();
         $index = array_search($installment->id, $siblings, true);
 
