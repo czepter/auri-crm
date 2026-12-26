@@ -38,6 +38,7 @@ import Chip from '@/ui/page/Chip.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Toaster } from '@/ui/sonner'
 import { isActive } from '@/admin/lib/workflowList'
+import { xsrfHeader } from '@/admin/lib/multipartUpload'
 import TemplateUpdate, { type TemplateUpdateData } from '@/admin/components/workflow/TemplateUpdate.vue'
 import WorkflowSwitch from '@/admin/components/workflow/WorkflowSwitch.vue'
 import { editorKey } from '@/admin/components/workflow/context'
@@ -58,7 +59,6 @@ const props = defineProps<{
     publishedVersion: number | null
     draftVersion: number | null
     revision: string | null
-    savedRevisions: Record<string, string>
     graph: WorkflowGraph | null
     update: TemplateUpdateData | null
   }
@@ -311,27 +311,32 @@ function openVersions() {
 
 watch(graph, () => (testResult.value = null))
 
-function save(done?: () => void) {
+// The answer to this tab's own request is the only outcome it trusts: a flashed error reaches whichever tab of the session reloads first.
+// Anything but a clear answer leaves base and changes as they are, so the next save conflicts rather than overwrites.
+async function save(done?: () => void) {
   if (hasEmptyNumber(graph.value, errors.value)) return refuse()
   const sent = JSON.stringify(graph.value)
-  const saveId = crypto.getRandomValues(new Uint32Array(4)).join('-')
   saving.value = true
-  router.put(
-    `/workflows/${props.workflow.id}/entwurf`,
-    { graph: graph.value as unknown as Record<string, never>, expected_revision: baseRevision.value, save_id: saveId },
-    {
-      preserveScroll: true,
-      preserveState: true,
-      onSuccess: () => {
-        savedJson.value = sent
-        // Without this tab's own entry the base stays: the next save conflicts rather than overwrites.
-        baseRevision.value = props.workflow.savedRevisions[saveId] ?? baseRevision.value
-        done?.()
-      },
-      onError: failed,
-      onFinish: () => (saving.value = false),
-    },
-  )
+  try {
+    const response = await fetch(`/workflows/${props.workflow.id}/entwurf`, {
+      method: 'PUT',
+      headers: { ...xsrfHeader(), 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ graph: graph.value, expected_revision: baseRevision.value }),
+    })
+    if (response.status === 409) return conflict()
+    const body = await response.json()
+    if (response.status === 422) return toast.error(Object.values<string[]>(body.errors ?? {}).flat()[0] ?? body.message)
+    if (!response.ok || typeof body.revision !== 'string') throw new Error(String(response.status))
+    savedJson.value = sent
+    baseRevision.value = body.revision
+    // The reload brings what the header and lists show; graph and base of this tab are set once and stay.
+    if (done) done()
+    else router.reload({ only: ['workflow', 'versions'] })
+  } catch {
+    toast.error(t('workflowEditor.notSaved'))
+  } finally {
+    saving.value = false
+  }
 }
 
 function onKey(event: KeyboardEvent) {

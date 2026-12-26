@@ -3196,6 +3196,7 @@
     "typedGreeting": "Getippte Anrede wird beim Senden ersetzt",
     "saveDraft": "Als Entwurf speichern",
     "conflict": "Entwurf wurde inzwischen geändert",
+    "notSaved": "Entwurf nicht gespeichert",
     "loadNewer": "Neueren Stand laden",
     "loadNewerTitle": "Neueren Stand laden?",
     "loadNewerBody": "Deine ungespeicherten Änderungen gehen dabei verloren.",

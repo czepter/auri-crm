@@ -85,7 +85,7 @@ const portalServer = {
 const localPortalServer = {
   cwd: '../..',
   command:
-    'docker compose run --rm --service-ports -e DB_DATABASE=studio_e2e -e E2E_NOW -e SESSION_LIFETIME portal' +
+    'docker compose run --rm --service-ports -e DB_DATABASE=studio_e2e -e E2E_NOW -e SESSION_LIFETIME -e PHP_CLI_SERVER_WORKERS portal' +
     ' php artisan serve --no-reload --host=0.0.0.0 --port=8000',
   url: `http://127.0.0.1:${process.env.PORTAL_PORT ?? '8001'}/up`,
   reuseExistingServer: true,
@@ -115,7 +115,7 @@ export default defineConfig({
       cwd: process.env.CI ? '.' : '../..',
       command: process.env.CI
         ? serve
-        : `docker compose run --rm --service-ports -e APP_SURFACE=admin -e DB_DATABASE=studio_e2e -e E2E_NOW -e SESSION_LIFETIME php ${serve}`,
+        : `docker compose run --rm --service-ports -e APP_SURFACE=admin -e DB_DATABASE=studio_e2e -e E2E_NOW -e SESSION_LIFETIME -e PHP_CLI_SERVER_WORKERS php ${serve}`,
       url: `${baseURL}/up`,
       reuseExistingServer: !process.env.CI,
       // One PHP worker serves one request at a time, so a fetch a page fires

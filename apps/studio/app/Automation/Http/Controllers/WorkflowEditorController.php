@@ -63,8 +63,6 @@ class WorkflowEditorController extends Controller
                 'publishedVersion' => $published?->version,
                 'draftVersion' => $draft?->version,
                 'revision' => $workflowDefinition->baseRevision(),
-                // Each save's revision under the id its tab sent: another tab's save may land between a save and its redirect.
-                'savedRevisions' => (object) session('workflow_saves', []),
                 'graph' => ($draft ?? $published)?->graph,
                 'update' => $templates->update($workflowDefinition),
             ],
@@ -100,14 +98,14 @@ class WorkflowEditorController extends Controller
         ]);
     }
 
-    public function saveDraft(Request $request, WorkflowDefinition $workflowDefinition, SaveWorkflowDraft $save): RedirectResponse
+    /** The editor sends JSON: the outcome goes back to the tab that saved, a flashed error to whichever tab of the session reloads first. */
+    public function saveDraft(Request $request, WorkflowDefinition $workflowDefinition, SaveWorkflowDraft $save): RedirectResponse|JsonResponse
     {
         $this->authorizeOwner();
 
         $input = $request->validate([
             'graph' => ['required', 'array'],
             'expected_revision' => ['present', 'nullable', 'string'],
-            'save_id' => ['nullable', 'string', 'max:64'],
         ]);
         $request->validate(WorkflowGraphCheck::AMOUNT_RULES, WorkflowGraphCheck::AMOUNT_MESSAGES);
 
@@ -124,16 +122,14 @@ class WorkflowEditorController extends Controller
         });
 
         if ($revision === null) {
-            return back()->withErrors(['revision' => __('settings.workflow_stale')]);
+            return $request->expectsJson()
+                ? response()->json(['message' => __('settings.workflow_stale')], 409)
+                : back()->withErrors(['revision' => __('settings.workflow_stale')]);
         }
 
         AuditLogger::record(event: 'workflow.draft_saved', actor: auth('staff')->user(), context: WorkflowStepChanges::context($before, $input['graph']), subject: $workflowDefinition->public_id);
 
-        if (isset($input['save_id'])) {
-            session(['workflow_saves' => array_slice([...session('workflow_saves', []), $input['save_id'] => $revision], -20, preserve_keys: true)]);
-        }
-
-        return back();
+        return $request->expectsJson() ? response()->json(['revision' => $revision]) : back();
     }
 
     public function publish(Request $request, WorkflowDefinition $workflowDefinition, PublishWorkflowVersion $publish, ChangeWorkflowMode $change): RedirectResponse

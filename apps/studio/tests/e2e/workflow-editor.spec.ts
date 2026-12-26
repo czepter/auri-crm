@@ -288,8 +288,17 @@ async function addNote(page: Page, text: string) {
 const answered = (page: Page, method: string) =>
   page.waitForResponse((r) => r.request().method() === 'GET' && r.request().redirectedFrom()?.method() === method)
 
+/** Resolves once the tab's save is answered and, when it went through, the reload after it has brought the new props. */
+function saveAnswered(page: Page) {
+  const reload = page.waitForResponse((r) => r.request().method() === 'GET' && r.request().headers()['x-inertia-partial-data'] !== undefined)
+  reload.catch(() => {})
+  return page.waitForResponse((r) => r.request().method() === 'PUT').then(async (r) => {
+    if (r.ok()) await reload
+  })
+}
+
 async function saveDraft(page: Page) {
-  const done = answered(page, 'PUT')
+  const done = saveAnswered(page)
   await page.getByRole('button', { name: 'Als Entwurf speichern' }).click()
   await done
 }
@@ -358,7 +367,7 @@ test('two tabs on the same base save at once: one wins, the other gets the confl
   await addNote(page, 'Aus Tab 1')
   await addNote(other, 'Aus Tab 2')
 
-  const done = [answered(page, 'PUT'), answered(other, 'PUT')]
+  const done = [saveAnswered(page), saveAnswered(other)]
   await Promise.all([
     page.getByRole('button', { name: 'Als Entwurf speichern' }).click(),
     other.getByRole('button', { name: 'Als Entwurf speichern' }).click(),
@@ -368,8 +377,47 @@ test('two tabs on the same base save at once: one wins, the other gets the confl
   const notes = (await stored(page, path)).notes
   expect([['Aus Tab 1'], ['Aus Tab 2']]).toContainEqual(notes)
   const [winner, loser] = notes[0] === 'Aus Tab 1' ? [page, other] : [other, page]
+  const saveButton = (tab: Page) => tab.getByRole('button', { name: 'Als Entwurf speichern' })
   await expect(conflict(loser).first()).toBeVisible()
+  await expect(saveButton(loser)).toBeEnabled()
   await expect(conflict(winner)).toHaveCount(0)
+  await expect(saveButton(winner)).toBeDisabled()
+
+  await addNote(winner, 'Weiter')
+  await saveDraft(winner)
+  await expect(conflict(winner)).toHaveCount(0)
+  expect((await stored(page, path)).notes.sort()).toEqual([...notes, 'Weiter'].sort())
+})
+
+test('a save without a readable answer keeps the changes and the base, without an error window', async ({ page }) => {
+  const path = await newWorkflow(page, 'Speichern ohne Antwort')
+  await addNote(page, 'Eins')
+  const notSaved = page.getByText('Entwurf nicht gespeichert')
+  const saveButton = page.getByRole('button', { name: 'Als Entwurf speichern' })
+
+  await page.route('**/entwurf', (route) => route.fulfill({ status: 500, body: 'Server Error' }), { times: 1 })
+  await saveButton.click()
+  await expect(notSaved).toBeVisible()
+  await expect(saveButton).toBeEnabled()
+  await expect(page.locator('iframe')).toHaveCount(0)
+  expect((await stored(page, path)).notes).toEqual([])
+  await expect(notSaved).toHaveCount(0, { timeout: 10_000 })
+
+  // The save lands, its answer does not: the tab keeps its old base, so the next save is refused instead of taken as current.
+  await page.route('**/entwurf', async (route) => {
+    await route.fetch({ maxRedirects: 0 })
+    await route.abort()
+  }, { times: 1 })
+  await saveButton.click()
+  await expect(notSaved).toBeVisible()
+  await expect(saveButton).toBeEnabled()
+  await expect(page.locator('iframe')).toHaveCount(0)
+  expect((await stored(page, path)).notes).toEqual(['Eins'])
+
+  await addNote(page, 'Zwei')
+  await saveDraft(page)
+  await expect(conflict(page).first()).toBeVisible()
+  expect((await stored(page, path)).notes).toEqual(['Eins'])
 })
 
 test('switching a stale tab on and off keeps its first save from overwriting', async ({ page }) => {
@@ -416,7 +464,7 @@ test('a stale tab cannot publish its own changes after a conflict', async ({ pag
   await expect(conflict(stale).first()).toBeVisible()
   for (let click = 0; click < 2; click++) {
     await stale.getByRole('button', { name: 'Veröffentlichen', exact: true }).click()
-    const done = answered(stale, 'PUT')
+    const done = saveAnswered(stale)
     await stale.getByRole('alertdialog').getByRole('button', { name: /veröffentlichen$/ }).click()
     await done
     expect(await stored(page, path)).toEqual(unpublished)
@@ -535,7 +583,7 @@ test('a tab based on an older live version cannot publish once a newer one is li
   const { path, stale } = await staleAfterPublish(page, 'Ohne Entwurf veröffentlichen')
 
   await stale.getByRole('button', { name: 'Veröffentlichen', exact: true }).click()
-  const done = answered(stale, 'PUT')
+  const done = saveAnswered(stale)
   await stale.getByRole('alertdialog').getByRole('button', { name: /veröffentlichen$/ }).click()
   await done
 
@@ -827,14 +875,14 @@ test('a tab takes only its own save as its base when another tab of the session 
   const path = await newWorkflow(page, 'Gleiche Sitzung')
   await addNote(page, 'A')
   const held = await holdSave(page)
-  const saved = answered(page, 'PUT')
+  const saved = saveAnswered(page)
   await page.getByRole('button', { name: 'Als Entwurf speichern' }).click()
   await held.reached
 
   const other = await secondTab(page, path)
   await addNote(other, 'B')
   const otherHeld = await holdSave(other)
-  const otherSaved = answered(other, 'PUT')
+  const otherSaved = saveAnswered(other)
   await other.getByRole('button', { name: 'Als Entwurf speichern' }).click()
   await otherHeld.reached
   held.release()
@@ -862,11 +910,11 @@ test('a save of another workflow in between leaves each tab its own base', async
   await addNote(page, 'Y1')
 
   const heldX = await holdSave(tabX)
-  const savedX = answered(tabX, 'PUT')
+  const savedX = saveAnswered(tabX)
   await tabX.getByRole('button', { name: 'Als Entwurf speichern' }).click()
   await heldX.reached
   const heldY = await holdSave(page)
-  const savedY = answered(page, 'PUT')
+  const savedY = saveAnswered(page)
   await page.getByRole('button', { name: 'Als Entwurf speichern' }).click()
   await heldY.reached
   heldX.release()

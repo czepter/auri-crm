@@ -82,32 +82,41 @@ it('saves a draft next to the published version, then updates it by revision', f
     $this->actingAs($owner, 'staff')->get("/workflows/{$workflow->public_id}")
         ->assertInertia(fn ($page) => $page->where('workflow.revision', $draft->revision())->where('workflow.graph.nodes.1.params.text', 'Entwurf'));
 
-    $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Neu'), 'expected_revision' => $draft->revision(), 'save_id' => 'eigener'])
-        ->assertSessionHasNoErrors()
-        ->assertSessionHas('workflow_saves.eigener', fn (string $revision) => $revision === $draft->refresh()->revision());
+    $this->actingAs($owner, 'staff')->putJson("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Neu'), 'expected_revision' => $draft->revision()])
+        ->assertOk()
+        ->assertExactJson(['revision' => $draft->refresh()->revision()]);
 
     expect($draft->refresh()->graph['nodes'][1]['params']['text'])->toBe('Neu')
         ->and($workflow->versions()->count())->toBe(2);
 });
 
-it('hands each save its own revision when other saves of the session land before its reload', function () {
-    $x = publishedWorkflow();
-    $y = WorkflowDefinition::create(['key' => 'angebot', 'name' => 'Angebot']);
+it('answers a JSON save on a stale revision with 409 and flashes nothing another tab could read', function () {
+    $workflow = publishedWorkflow();
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
-    $save = fn (WorkflowDefinition $workflow, string $text, ?string $expected, string $id) => $this->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph($text), 'expected_revision' => $expected, 'save_id' => $id])->assertSessionHasNoErrors();
-    $draft = fn (WorkflowDefinition $workflow) => $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->sole()->revision();
+    $live = $workflow->published->revision();
+    $this->putJson("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Gewinner'), 'expected_revision' => $live])->assertOk();
+    $session = session()->all();
 
-    $save($x, 'A', $x->published->revision(), 'a');
-    $a = $draft($x);
-    $save($x, 'B', $a, 'b');
-    $save($y, 'Y', null, 'y');
+    $this->putJson("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Verlierer'), 'expected_revision' => $live])
+        ->assertStatus(409)
+        ->assertExactJson(['message' => __('settings.workflow_stale')]);
 
-    $this->get("/workflows/{$x->public_id}")->assertInertia(fn ($page) => $page
-        ->where('workflow.savedRevisions.a', $a)
-        ->where('workflow.savedRevisions.b', $draft($x))
-        ->where('workflow.savedRevisions.y', $draft($y)));
-    $this->put("/workflows/{$x->public_id}/entwurf", ['graph' => editorGraph('A2'), 'expected_revision' => $a])->assertSessionHasErrors('revision');
-    $save($y, 'Y2', $draft($y), 'y2');
+    expect(session()->all())->toBe($session)
+        ->and($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->sole()->graph['nodes'][1]['params']['text'])->toBe('Gewinner');
+    $this->get("/workflows/{$workflow->public_id}")->assertInertia(fn ($page) => $page->where('errors', []));
+});
+
+it('answers a JSON save with an empty amount with 422 and its message', function () {
+    $workflow = publishedWorkflow();
+    $graph = editorGraph('x');
+    $graph['nodes'][1] = ['id' => 'note', 'type' => 'wait', 'params' => ['kind' => 'duration', 'amount' => null, 'unit' => 'days'], 'next' => 'end'];
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->putJson("/workflows/{$workflow->public_id}/entwurf", ['graph' => $graph, 'expected_revision' => $workflow->published->revision()])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['graph.nodes.1.params.amount' => 'Bitte eine Anzahl eingeben.']);
+
+    expect($workflow->versions()->count())->toBe(1);
 });
 
 it('refuses a save on a stale revision', function () {

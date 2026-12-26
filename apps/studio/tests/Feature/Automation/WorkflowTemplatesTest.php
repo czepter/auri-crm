@@ -517,10 +517,8 @@ function zahlungenSave(WorkflowDefinition $workflow, string $text, ?string $expe
     $graph = $workflow->fresh()->published->graph;
     $mail = collect($graph['nodes'])->search(fn ($node) => data_get($node, 'params.channel') === 'mail');
     $graph['nodes'][$mail]['params']['body'] .= ' '.$text;
-    $id = 'tab-'.$text;
-    test()->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => $graph, 'expected_revision' => $expected, 'save_id' => $id])->assertSessionHasNoErrors();
 
-    return session('workflow_saves')[$id];
+    return test()->putJson("/workflows/{$workflow->public_id}/entwurf", ['graph' => $graph, 'expected_revision' => $expected])->assertOk()->json('revision');
 }
 
 $actions = [
