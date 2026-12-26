@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { usePage } from '@inertiajs/vue3'
 import { X } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
 import { restoreWorkflowVersion } from '@/admin/lib/workflowRestore'
 import { shortDate } from '@/admin/lib/dates'
 
@@ -50,6 +50,7 @@ const line = (row: VersionRow) =>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{{ $t('workflowEditor.versions.restoreTitle', { n: row.version }) }}</AlertDialogTitle>
+              <AlertDialogDescription>{{ $t('workflowEditor.versions.restoreBody', { n: row.version }) }}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogAction class="max-sm:h-11" @click="restoreWorkflowVersion(props.workflowId, row.version, t('workflowEditor.versions.restored', { n: row.version }))">{{ $t('workflowEditor.versions.restore') }}</AlertDialogAction>

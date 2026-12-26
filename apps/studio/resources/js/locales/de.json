@@ -3221,6 +3221,7 @@
       "archived": "Archiviert",
       "restore": "Wiederherstellen",
       "restoreTitle": "Version {n} wiederherstellen?",
+      "restoreBody": "Version {n} geht sofort live. Ein gespeicherter Entwurf geht dabei verloren, auch aus einem anderen Tab. Ungespeicherte Änderungen in diesem Tab gehen ebenfalls verloren.",
       "restored": "Version {n} ist wieder live.",
       "restoredFrom": "aus Version {n} wiederhergestellt",
       "running": "{n} laufender Fall | {n} laufende Fälle"

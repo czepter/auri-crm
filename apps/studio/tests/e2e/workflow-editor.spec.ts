@@ -484,3 +484,31 @@ test('empty text steps stay on the canvas after a reload and keep their errors',
   await saveDraft(page)
   expect(errors).toEqual([])
 })
+
+test('restoring a version says what it replaces, cancel keeps everything', async ({ page }) => {
+  const path = await newWorkflow(page, 'Wiederherstellen')
+  await publishFrom(page)
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Zweite')
+  await publishFrom(page)
+
+  const other = await secondTab(page, path)
+  await other.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(other, 'Aus Tab 2')
+  await saveDraft(other)
+
+  await page.getByRole('button', { name: 'Neue Version bearbeiten' }).click()
+  await addNote(page, 'Ungespeichert')
+  await page.getByRole('button', { name: 'Versionen' }).click()
+  await page.getByRole('button', { name: 'Wiederherstellen' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText('Version 1 geht sofort live. Ein gespeicherter Entwurf geht dabei verloren, auch aus einem anderen Tab. Ungespeicherte Änderungen in diesem Tab gehen ebenfalls verloren.')
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+  await expect(dialog).toBeHidden()
+
+  await expect(page.getByRole('article').filter({ hasText: 'Ungespeichert' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Als Entwurf speichern' })).toBeEnabled()
+  const after = await stored(page, path)
+  expect(after.publishedVersion).toBe(2)
+  expect(after.notes.sort()).toEqual(['Aus Tab 2', 'Zweite'])
+})
