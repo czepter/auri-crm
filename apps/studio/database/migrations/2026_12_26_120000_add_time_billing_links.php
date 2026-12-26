@@ -11,7 +11,7 @@ return new class extends Migration
         Schema::table('invoice_items', function (Blueprint $table) {
             $table->foreignId('time_quote_id')->nullable()->constrained('quotes')->nullOnDelete();
         });
-        Schema::table('payment_plans', function (Blueprint $table) {
+        Schema::table('payment_installments', function (Blueprint $table) {
             $table->foreignId('quote_id')->nullable()->constrained('quotes')->nullOnDelete();
         });
         // False on every existing row: a quote already sent keeps the VAT the client read.
@@ -25,7 +25,7 @@ return new class extends Migration
         Schema::table('invoice_items', function (Blueprint $table) {
             $table->dropConstrainedForeignId('time_quote_id');
         });
-        Schema::table('payment_plans', function (Blueprint $table) {
+        Schema::table('payment_installments', function (Blueprint $table) {
             $table->dropConstrainedForeignId('quote_id');
         });
         Schema::table('quotes', function (Blueprint $table) {
