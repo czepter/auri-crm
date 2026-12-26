@@ -57,6 +57,7 @@ const props = defineProps<{
     publishedVersion: number | null
     draftVersion: number | null
     revision: string | null
+    savedRevision: string | null
     graph: WorkflowGraph | null
     update: TemplateUpdateData | null
   }
@@ -78,6 +79,10 @@ const history = shallowRef(createHistory(props.workflow.graph ? toRaw(props.work
 const graph = computed(() => history.value.present)
 const savedJson = ref(JSON.stringify(graph.value))
 const dirty = computed(() => JSON.stringify(graph.value) !== savedJson.value)
+// The draft revision this tab's graph is based on. A props reload (the header switch) may bring a newer
+// revision without its graph, so it moves only together with the graph: on load and on this tab's own save.
+const baseRevision = ref(props.workflow.revision)
+const loadNewerOpen = ref(false)
 const saving = ref(false)
 
 const desktop = useMediaQuery('(min-width: 768px)')
@@ -253,12 +258,17 @@ function activate() {
   publishOpen.value = true
 }
 
+const conflict = () =>
+  toast.error(t('workflowEditor.conflict'), { action: { label: t('workflowEditor.loadNewer'), onClick: () => (loadNewerOpen.value = true) } })
+
+const loadNewer = () => router.get(`/workflows/${props.workflow.id}`, {}, { preserveScroll: true, preserveState: false })
+
 function publish() {
   const post = () =>
     router.post(
       `/workflows/${props.workflow.id}/veroeffentlichen`,
-      { mode: publishMode.value },
-      { preserveScroll: true, preserveState: 'errors', onError: (bag) => toast.error(Object.values(bag)[0] ?? t('workflowEditor.run.failed')) },
+      { mode: publishMode.value, expected_revision: baseRevision.value },
+      { preserveScroll: true, preserveState: 'errors', onError: (bag) => (bag.revision ? conflict() : toast.error(Object.values(bag)[0] ?? t('workflowEditor.run.failed'))) },
     )
   if (dirty.value) save(post)
   else post()
@@ -304,15 +314,16 @@ function save(done?: () => void) {
   saving.value = true
   router.put(
     `/workflows/${props.workflow.id}/entwurf`,
-    { graph: graph.value as unknown as Record<string, never>, expected_revision: props.workflow.revision },
+    { graph: graph.value as unknown as Record<string, never>, expected_revision: baseRevision.value },
     {
       preserveScroll: true,
       preserveState: true,
       onSuccess: () => {
         savedJson.value = sent
+        baseRevision.value = props.workflow.savedRevision
         done?.()
       },
-      onError: () => toast.error(t('workflowEditor.conflict')),
+      onError: (bag) => (bag.revision ? conflict() : toast.error(Object.values(bag)[0] ?? t('workflowEditor.run.failed'))),
       onFinish: () => (saving.value = false),
     },
   )
@@ -463,6 +474,19 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
         </AlertDialogBody>
         <AlertDialogFooter>
           <AlertDialogAction class="max-sm:h-11" @click="publish">{{ $t('workflowEditor.publish', { n: nextVersion }) }}</AlertDialogAction>
+          <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
+    <AlertDialog v-model:open="loadNewerOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ $t('workflowEditor.loadNewerTitle') }}</AlertDialogTitle>
+          <AlertDialogDescription>{{ $t('workflowEditor.loadNewerBody') }}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="loadNewer">{{ $t('workflowEditor.loadNewer') }}</AlertDialogAction>
           <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>

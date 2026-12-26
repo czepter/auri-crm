@@ -83,7 +83,8 @@ it('saves a draft next to the published version, then updates it by revision', f
         ->assertInertia(fn ($page) => $page->where('workflow.revision', $draft->revision())->where('workflow.graph.nodes.1.params.text', 'Entwurf'));
 
     $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Neu'), 'expected_revision' => $draft->revision()])
-        ->assertSessionHasNoErrors();
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('workflow_revision', fn (string $revision) => $revision === $draft->refresh()->revision());
 
     expect($draft->refresh()->graph['nodes'][1]['params']['text'])->toBe('Neu')
         ->and($workflow->versions()->count())->toBe(2);
@@ -95,9 +96,9 @@ it('refuses a save on a stale revision', function () {
     $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Eins'), 'expected_revision' => null]);
 
     $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Zwei'), 'expected_revision' => 'veraltet'])
-        ->assertSessionHasErrors('graph');
+        ->assertSessionHasErrors('revision');
     $this->actingAs($owner, 'staff')->put("/workflows/{$workflow->public_id}/entwurf", ['graph' => editorGraph('Zwei'), 'expected_revision' => null])
-        ->assertSessionHasErrors('graph');
+        ->assertSessionHasErrors('revision');
 
     expect($workflow->versions()->where('status', WorkflowVersionStatus::Draft)->firstOrFail()->graph['nodes'][1]['params']['text'])->toBe('Eins');
 });
@@ -181,7 +182,7 @@ it('publishes the draft, archives the previous version and sets the mode', funct
     $draft = editorDraft($workflow);
     $owner = staffMember(StaffRole::Admin);
 
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $draft->fresh()->revision()])
         ->assertRedirect()->assertSessionHasNoErrors();
 
     expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Published)
@@ -196,7 +197,7 @@ it('refuses to publish an invalid graph and changes nothing', function () {
     $graph['nodes'][1]['next'] = 'start';
     $draft = editorDraft($workflow, $graph);
 
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $draft->fresh()->revision()])
         ->assertSessionHasErrors('graph');
 
     expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Draft)
@@ -210,7 +211,7 @@ it('publishes as automatic only while automatic sending is allowed', function ()
     $owner = staffMember(StaffRole::Admin);
     config(['automation.workflow_auto_send' => false]);
 
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic'])
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic', 'expected_revision' => $draft->fresh()->revision()])
         ->assertSessionHasErrors('mode');
 
     expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Draft)
@@ -218,7 +219,7 @@ it('publishes as automatic only while automatic sending is allowed', function ()
 
     config(['automation.workflow_auto_send' => true]);
 
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic'])
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic', 'expected_revision' => $draft->fresh()->revision()])
         ->assertSessionHasNoErrors();
 
     expect($workflow->refresh()->mode)->toBe(WorkflowMode::Automatic);
@@ -230,11 +231,28 @@ it('lets the owner publish a new version of an automatic workflow', function () 
     $draft = editorDraft($workflow);
     config(['automation.workflow_auto_send' => true]);
 
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic'])
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'automatic', 'expected_revision' => $draft->fresh()->revision()])
         ->assertSessionHasNoErrors();
 
     expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Published)
         ->and($workflow->refresh()->mode)->toBe(WorkflowMode::Automatic);
+});
+
+it('refuses to publish a draft the editor does not show and changes nothing', function () {
+    $workflow = publishedWorkflow();
+    $draft = editorDraft($workflow);
+    $shown = $draft->fresh()->revision();
+    $draft->update(['graph' => editorGraph('Aus dem anderen Tab')]);
+
+    foreach ([$shown, null] as $revision) {
+        $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $revision])
+            ->assertSessionHasErrors('revision');
+    }
+
+    expect($draft->refresh()->status)->toBe(WorkflowVersionStatus::Draft)
+        ->and($draft->graph['nodes'][1]['params']['text'])->toBe('Aus dem anderen Tab')
+        ->and($workflow->published->version)->toBe(1)
+        ->and($workflow->refresh()->mode)->toBe(WorkflowMode::Off);
 });
 
 it('discards the draft and nothing else', function () {
