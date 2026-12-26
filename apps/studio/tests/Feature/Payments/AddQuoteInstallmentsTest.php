@@ -1,6 +1,10 @@
 <?php
 
+use App\Crm\Enums\CaseContactRole;
+use App\Crm\Enums\LeadStage;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
+use App\Crm\Models\Lead;
 use App\Enums\StaffRole;
 use App\Payments\Actions\AddQuoteInstallments;
 use App\Payments\Actions\CreatePaymentPlan;
@@ -10,9 +14,11 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuotePaymentStage;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -187,4 +193,67 @@ it('forgets a waiver when the only quote is revoked', function () {
     auric444aRevoke($quote)->assertSessionHasNoErrors()->assertRedirect('/');
 
     expect($quote->fresh()->payments_waived_at)->toBeNull();
+});
+
+/** Plan aus der Buchung von A, seine Raten ohne quote_id, B ebenfalls angenommen. */
+function auric444aUnclear(): array
+{
+    $project = ClientCase::factory()->create();
+    $project->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+    Lead::factory()->for($project, 'case')->atStage(LeadStage::QuoteSent)->create();
+    $a = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Sent, 'number' => 'AN-8', 'net' => 100_000, 'total' => 100_000]);
+    QuotePaymentStage::factory()->for($a)->create(['percent' => 100, 'minimum' => 0, 'sort_order' => 0]);
+    test()->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/auftraege/{$project->public_id}/buchung", ['quote' => $a->public_id])->assertSessionHasNoErrors();
+    $b = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Sent, 'number' => 'AN-9', 'net' => 50_000, 'total' => 50_000]);
+    test()->post("/angebote/{$b->public_id}/angenommen")->assertSessionHasNoErrors();
+    DB::table('payment_installments')->update(['quote_id' => null]);
+
+    return [$project, $a->fresh(), $b->fresh(), $project->paymentPlan()->firstOrFail()];
+}
+
+function auric444aSnapshot(): array
+{
+    return [PaymentInstallment::query()->orderBy('id')->get()->toArray(), PaymentPlan::query()->get()->toArray()];
+}
+
+function auric444aRefused(Quote $quote, string $reason): void
+{
+    $before = auric444aSnapshot();
+
+    auric444aRevoke($quote)->assertSessionHasErrors(['quote' => __("quotes.revoke.{$reason}")]);
+
+    expect($quote->fresh()->status)->toBe(QuoteStatus::Accepted)->and(auric444aSnapshot())->toBe($before);
+}
+
+it('keeps the acceptance once a rate without a quote is billed', function () {
+    [, $a, , $plan] = auric444aUnclear();
+    app(IssueInvoice::class)($plan->installments()->first());
+
+    auric444aRefused($a, 'invoiced');
+});
+
+it('removes the untouched booking plan of rates without a quote', function () {
+    [, $a, $b] = auric444aUnclear();
+
+    auric444aRevoke($a)->assertSessionHasNoErrors();
+
+    expect(PaymentPlan::query()->count())->toBe(0)
+        ->and(PaymentInstallment::query()->count())->toBe(0)
+        ->and($b->fresh()->status)->toBe(QuoteStatus::Accepted);
+});
+
+it('leaves rates without a quote that the revoked quote did not create', function () {
+    [, $a, $b] = auric444aUnclear();
+    auric444aRefused($b, 'planForeign');
+});
+
+it('removes only the rates without a quote beside another quote\'s own', function () {
+    [$project, $a, $b, $plan] = auric444aUnclear();
+    app(AddQuoteInstallments::class)($project, $b, null);
+    $total = (int) $b->gross();
+
+    auric444aRevoke($a)->assertSessionHasNoErrors();
+
+    expect($plan->installments()->pluck('quote_id')->unique()->all())->toBe([$b->id])
+        ->and($plan->fresh()->total)->toBe($total);
 });
