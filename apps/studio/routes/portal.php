@@ -149,6 +149,29 @@ Route::middleware('portal.maintenance')->group(function () {
         Route::patch('/projekte/{case}/fragebogen/{questionnaire}', [QuestionnaireController::class, 'update'])
             ->name('portal.questionnaires.update');
 
+        // A mail link's quote or questionnaire on a project the portal does not
+        // show, see App\Portal\Support\LinkedCase. Not named portal.deep-link*:
+        // that pattern stays open to gallery and invoice sessions.
+        Route::get('/link/{link}/angebot', [QuoteController::class, 'showLinked'])
+            ->name('portal.linked.quote.show');
+        Route::get('/link/{link}/angebot/bild/{item}', [QuoteController::class, 'imageLinked'])
+            ->name('portal.linked.quote.image');
+        Route::get('/link/{link}/angebot/schaufenster/{index}', [QuoteController::class, 'showcaseLinked'])
+            ->whereNumber('index')->name('portal.linked.quote.showcase');
+        Route::post('/link/{link}/angebot/annehmen', [QuoteController::class, 'acceptLinked'])
+            ->middleware('portal.capability:accept_quotes')
+            ->name('portal.linked.quote.accept');
+        Route::get('/link/{link}/fragebogen', [QuestionnaireController::class, 'showLinked'])
+            ->name('portal.linked.questionnaire.show');
+        Route::patch('/link/{link}/fragebogen', [QuestionnaireController::class, 'updateLinked'])
+            ->name('portal.linked.questionnaire.update');
+        Route::post('/link/{link}/fragebogen/datei', [QuestionnaireController::class, 'uploadLinked'])
+            ->name('portal.linked.questionnaire.upload');
+        Route::get('/link/{link}/fragebogen/datei/{file}', [QuestionnaireController::class, 'downloadLinked'])
+            ->name('portal.linked.questionnaire.file.download');
+        Route::delete('/link/{link}/fragebogen/datei/{file}', [QuestionnaireController::class, 'destroyLinkedFile'])
+            ->name('portal.linked.questionnaire.file.destroy');
+
         // Mockup 07. Reads only the artifact M-01's queued job already
         // stored — see App\Portal\Http\Controllers\ContractController.
         Route::get('/projekte/{case}/vertrag', [ContractController::class, 'show'])

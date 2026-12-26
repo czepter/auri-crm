@@ -3,6 +3,7 @@
 namespace App\Crm\Http\Controllers;
 
 use App\Crm\Actions\AttachCaseContact;
+use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Actions\SetPrimaryContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
@@ -61,7 +62,7 @@ class LeadContactController extends Controller
         return back();
     }
 
-    public function destroy(ClientCase $case, Contact $contact): RedirectResponse
+    public function destroy(ClientCase $case, Contact $contact, RemoveCaseContact $remove): RedirectResponse
     {
         $this->authorize('manageShoots', $case);
 
@@ -69,7 +70,7 @@ class LeadContactController extends Controller
 
         abort_if($role === null || $role === CaseContactRole::Primary->value, 422);
 
-        $case->contacts()->detach($contact->id);
+        $remove($case, $contact);
 
         return back();
     }

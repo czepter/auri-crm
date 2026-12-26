@@ -39,7 +39,7 @@ it('confirming writes a wildcard mail preference, audits it, and the screen refl
     expect($props['unsubscribed'])->toBeTrue();
 });
 
-it('an unsubscribed contact gets no more QuoteSent mail, and the send is audited as suppressed', function () {
+it('an unsubscribed contact still gets the quote', function () {
     Notification::fake();
     $contact = Contact::factory()->create();
 
@@ -47,8 +47,8 @@ it('an unsubscribed contact gets no more QuoteSent mail, and the send is audited
 
     app(NotificationService::class)->send($contact, new QuoteSent(Quote::factory()->create()));
 
-    Notification::assertNothingSent();
-    expect(AuditLog::where('event', 'notification.suppressed')->count())->toBe(1);
+    Notification::assertSentTo($contact, QuoteSent::class);
+    expect(AuditLog::where('event', 'notification.suppressed')->count())->toBe(0);
 });
 
 it('an unsubscribed contact still gets a Transactional ClientAccessLink mail', function () {

@@ -57,7 +57,7 @@ class WorkflowDraftController extends Controller
 
     public function send(Request $request, WorkflowDraft $workflowDraft, NotificationService $notifications, NotificationPreferences $preferences, WorkflowConditions $conditions): RedirectResponse
     {
-        $this->authorizeDraft($workflowDraft);
+        $this->authorizeOpenDraft($workflowDraft);
 
         $validated = $request->validate([
             'subject' => ['required', 'string', 'max:255'],
@@ -97,7 +97,9 @@ class WorkflowDraftController extends Controller
                 'decided_at' => now(),
             ]);
 
-        abort_if($claimed === 0, 404);
+        if ($claimed === 0) {
+            self::gone();
+        }
 
         try {
             foreach ($recipients as $contact) {
@@ -110,13 +112,14 @@ class WorkflowDraftController extends Controller
         }
 
         $workflowDraft->run->log($workflowDraft->node_id, WorkflowStepResult::Sent, channel: $workflowDraft->channel, text: __('automation.draft_approved_by', ['name' => $user->name]));
+        LiveUpdate::publish();
 
         return redirect('/posteingang/entwuerfe')->with('status', __('automation.draft_sent'));
     }
 
     public function discard(WorkflowDraft $workflowDraft): RedirectResponse
     {
-        $this->authorizeDraft($workflowDraft);
+        $this->authorizeOpenDraft($workflowDraft);
 
         $user = auth('staff')->user();
 
@@ -125,7 +128,9 @@ class WorkflowDraftController extends Controller
             ->where('status', 'open')
             ->update(['status' => 'discarded', 'decided_by' => $user->id, 'decided_at' => now()]);
 
-        abort_if($claimed === 0, 404);
+        if ($claimed === 0) {
+            self::gone();
+        }
 
         $workflowDraft->run->log(
             $workflowDraft->node_id,
@@ -134,6 +139,7 @@ class WorkflowDraftController extends Controller
             $workflowDraft->channel,
             text: __('automation.draft_discarded_by', ['name' => $user->name]),
         );
+        LiveUpdate::publish();
 
         return redirect('/posteingang/entwuerfe')->with('status', __('automation.draft_discarded'));
     }
@@ -152,7 +158,7 @@ class WorkflowDraftController extends Controller
 
     private function rewrite(WorkflowDraft $workflowDraft, MessageAction $message, ?DraftImprover $improve): RedirectResponse
     {
-        $this->authorizeDraft($workflowDraft);
+        $this->authorizeOpenDraft($workflowDraft);
 
         $node = collect($workflowDraft->run->version->graph['nodes'])->firstWhere('id', $workflowDraft->node_id);
         abort_if($node === null, 404);
@@ -163,7 +169,7 @@ class WorkflowDraftController extends Controller
 
         $mail = $message->write($params, $workflowDraft->case);
 
-        $workflowDraft->update([
+        $workflowDraft->fill([
             'subject' => $mail['subject'],
             'body' => $mail['body'],
             'contact_ids' => $mail['recipients']->pluck('id')->all(),
@@ -173,6 +179,15 @@ class WorkflowDraftController extends Controller
             'ai_used' => $improvement?->aiUsed ?? false,
             'ai_notice' => $improvement?->notice,
         ]);
+
+        // Only while still open: the template and the improvement take time, and another tab may decide meanwhile.
+        $rewritten = WorkflowDraft::query()->whereKey($workflowDraft->getKey())->where('status', 'open')->update($workflowDraft->getDirty());
+
+        if ($rewritten === 0) {
+            self::gone();
+        }
+
+        LiveUpdate::publish();
 
         return redirect('/posteingang/entwuerfe?entwurf='.$workflowDraft->public_id);
     }
@@ -260,10 +275,23 @@ class WorkflowDraftController extends Controller
         ];
     }
 
-    private function authorizeDraft(WorkflowDraft $draft): void
+    private function authorizeOpenDraft(WorkflowDraft $draft): void
     {
         $this->authorizeInbox();
         $this->authorize('manageMessages', $draft->case);
+
+        if ($draft->status !== 'open') {
+            self::gone();
+        }
+    }
+
+    /**
+     * AURIC-385: a draft sent, discarded or deleted from another tab. Back to
+     * the list, which then shows the draft as gone, rather than an error page.
+     */
+    public static function gone(): never
+    {
+        throw ValidationException::withMessages(['draft' => __('automation.draft_gone')]);
     }
 
     private function authorizeInbox(): void

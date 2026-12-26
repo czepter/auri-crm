@@ -5,6 +5,7 @@ namespace App\Crm\Support;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
+use App\Notifications\Contracts\Transactional;
 use App\Notifications\Support\NotificationPreferences;
 use Illuminate\Validation\ValidationException;
 
@@ -47,7 +48,7 @@ class MailRecipient
             ! StudioSettings::current()->mail_clients_enabled => __('quotes.clientMailOff'),
             $contact === null => $missing,
             blank($contact->email) => __('crm.noEmail', ['name' => $contact->name]),
-            ! app(NotificationPreferences::class)->enabled($contact, $notificationClass, 'mail') => __('crm.unsubscribed', ['name' => $contact->name]),
+            ! is_subclass_of($notificationClass, Transactional::class) && ! app(NotificationPreferences::class)->enabled($contact, $notificationClass, 'mail') => __('crm.unsubscribed', ['name' => $contact->name]),
             default => null,
         };
 

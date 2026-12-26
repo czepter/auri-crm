@@ -788,7 +788,7 @@ describe('Q-06: sending a quote', function () {
             ->and($withoutButton->actionUrl)->toBeNull();
     });
 
-    it('composes both portal links against the portal host, not the admin surface it is sent from', function () {
+    it('composes the portal link against the portal host, not the admin surface it is sent from', function () {
         // PORTAL_URL only diverges from APP_URL once the surfaces get their
         // own hosts, which is the single setup where url() would be wrong —
         // and the one config/portal.php's fallback hides everywhere else.
@@ -803,9 +803,7 @@ describe('Q-06: sending a quote', function () {
         $body = (string) $mail->render();
 
         expect($mail->actionUrl)->toBe("https://kunden.example.test/projekte/{$project->public_id}/angebot")
-            ->and($body)->toContain("https://kunden.example.test/abmelden/{$contact->public_id}")
-            ->and($body)->not->toContain('studio.example.test/projekte')
-            ->and($body)->not->toContain('studio.example.test/abmelden');
+            ->and($body)->not->toContain('studio.example.test/projekte');
     });
 
     it('names an attached text in the mail, as an absolute address', function () {

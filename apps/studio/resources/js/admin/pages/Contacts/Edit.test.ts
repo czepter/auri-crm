@@ -2,7 +2,7 @@
 import { createApp, nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { expect, it, vi } from 'vitest'
-import { setPage, usePage } from '../../../../../.storybook/inertia'
+import { router, setPage, usePage } from '../../../../../.storybook/inertia'
 import de from '@/locales/de.json'
 import Edit from './Edit.vue'
 import meta from './Edit.stories'
@@ -33,4 +33,42 @@ it('writes a free role as typed, on connected people and projects', async () => 
     expect(root.textContent).toContain('Trauredner')
     expect(root.textContent).not.toContain('contacts.role')
     app.unmount()
+})
+
+it.each([
+    { shares: true, connected: meta.args!.connected! },
+    { shares: false, connected: [] },
+])('names the shared addresses in the erasure dialog only when a project stays (shares: $shares)', async ({ shares, connected }) => {
+    setPage({})
+    const erase = vi.spyOn(router, 'post')
+    const app = createApp(Edit, { ...meta.args!, connected, keptTitles: [] } as never)
+    app.config.globalProperties.$page = usePage() as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    const root = document.body.appendChild(document.createElement('div'))
+    app.mount(root)
+    const settle = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        await nextTick()
+    }
+    const dialog = () => document.querySelector('[role="alertdialog"]')
+    const inDialog = (label: string) => [...dialog()!.querySelectorAll('button')].find((node) => node.textContent?.trim() === label)!
+    const open = async () => {
+        ;[...root.querySelectorAll('button')].find((node) => node.textContent?.trim() === de.contacts.dsgvoErase)!.click()
+        await settle()
+    }
+
+    await open()
+    expect(dialog()!.textContent?.includes(de.contacts.shareAddressesEnd)).toBe(shares)
+    inDialog(de.common.cancel).click()
+    await settle()
+    expect(erase).not.toHaveBeenCalled()
+
+    await open()
+    inDialog(de.contacts.dsgvoErase).click()
+    expect(erase).toHaveBeenCalledOnce()
+    expect(erase).toHaveBeenCalledWith(`/kontakte/${meta.args!.contact!.id}/dsgvo/loeschen`)
+
+    erase.mockRestore()
+    app.unmount()
+    root.remove()
 })

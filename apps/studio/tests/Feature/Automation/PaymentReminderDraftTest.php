@@ -1,7 +1,11 @@
 <?php
 
+use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Notifications\AutomationReminder;
+use App\Automation\Notifications\PaymentReminderMail;
+use App\Contracts\Models\Contract;
+use App\Contracts\Notifications\ContractSent;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
@@ -11,12 +15,20 @@ use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
 use App\Models\StudioSettings;
+use App\Notifications\NotificationService;
+use App\Notifications\Support\NotificationPreferences;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Notifications\InvoiceSent;
+use App\Quotes\Models\Quote;
+use App\Quotes\Notifications\QuoteSent;
+use App\Support\LiveUpdate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
@@ -109,7 +121,7 @@ it('attaches the invoice PDF when the reminder draft is sent', function () {
     $this->actingAs(staffMember(StaffRole::Manager), 'staff')
         ->post('/posteingang/entwuerfe/'.AutomationRun::sole()->public_id.'/versenden', ['subject' => 'Erinnerung', 'message' => 'Text']);
 
-    Notification::assertSentTo($contacts[0], AutomationReminder::class, fn (AutomationReminder $mail) => count($mail->toMail($contacts[0])->rawAttachments) === 1);
+    Notification::assertSentTo($contacts[0], PaymentReminderMail::class, fn (PaymentReminderMail $mail) => count($mail->toMail($contacts[0])->rawAttachments) === 1);
 });
 
 it('swaps the payments address for the invoice link in the mail only', function () {
@@ -124,7 +136,7 @@ it('swaps the payments address for the invoice link in the mail only', function 
     $this->actingAs(staffMember(StaffRole::Manager), 'staff')
         ->post('/posteingang/entwuerfe/'.AutomationRun::sole()->public_id.'/versenden', ['subject' => 'Erinnerung', 'message' => $message]);
 
-    Notification::assertSentTo($contacts[0], AutomationReminder::class, function (AutomationReminder $mail) use ($contacts, $message) {
+    Notification::assertSentTo($contacts[0], PaymentReminderMail::class, function (PaymentReminderMail $mail) use ($contacts, $message) {
         $html = implode(' ', array_map('strval', $mail->toMail($contacts[0])->introLines));
 
         return preg_match('#/link\#[0-9a-f]{64}#', $html) === 1
@@ -148,6 +160,43 @@ it('leaves the payments address while the client may not see payments', function
     expect(ClientDeepLink::count())->toBe(0);
 });
 
+it('delivers quote, contract, invoice and payment reminder after an unsubscribe', function (Closure $unsubscribe) {
+    Notification::fake();
+    [$project, , $contacts] = draftedReminder();
+    $contact = $contacts[0];
+    $unsubscribe($contact);
+    $invoice = Invoice::create(['number' => 'RE-2026-0004', 'issued_at' => now(), 'contact_id' => $contact->id, 'case_id' => $project->id]);
+    $mails = [
+        new QuoteSent(Quote::factory()->for($project, 'case')->create()),
+        new ContractSent(Contract::factory()->for($project, 'case')->create(), 'Vertrag', 'Text'),
+        new InvoiceSent($invoice, 'Rechnung', 'Text'),
+    ];
+
+    useSurface('admin');
+    foreach ([...$mails, new AutomationReminder('Alles Liebe', 'Text')] as $mail) {
+        app(NotificationService::class)->send($contact, $mail);
+    }
+    $this->actingAs(staffMember(StaffRole::Manager), 'staff')
+        ->post('/posteingang/entwuerfe/'.AutomationRun::sole()->public_id.'/versenden', ['subject' => 'Erinnerung', 'message' => "Bitte zahlen.\n\n{Abmelde-Link}\n\nOder hier: {Abmelde-Link}"]);
+
+    foreach ($mails as $mail) {
+        Notification::assertSentTo($contact, $mail::class);
+        expect((string) $mail->toMail($contact)->render())->not->toContain('/abmelden/');
+    }
+    Notification::assertSentTo($contact, PaymentReminderMail::class, function (PaymentReminderMail $mail) use ($contact) {
+        $html = (string) $mail->toMail($contact)->render();
+
+        return ! str_contains($html, '/abmelden/') && ! str_contains($html, '{Abmelde-Link}');
+    });
+    Notification::assertNotSentTo($contact, AutomationReminder::class);
+})->with([
+    'the link in a mail' => [function (Contact $contact) {
+        useSurface('portal');
+        test()->post("/abmelden/{$contact->public_id}")->assertRedirect();
+    }],
+    'a row from before' => [fn (Contact $contact) => app(NotificationPreferences::class)->set($contact, '*', 'mail', false)],
+]);
+
 it('rolls the rule column back with drafts that belong to no rule present', function () {
     draftedReminder();
     $migration = '2026_11_25_100000_make_automation_run_rule_nullable';
@@ -158,3 +207,38 @@ it('rolls the rule column back with drafts that belong to no rule present', func
 
     Artisan::call('migrate', ['--path' => "database/migrations/{$migration}.php", '--force' => true]);
 });
+
+it('tells the open tabs when a reminder draft is sent or discarded', function (string $action) {
+    Notification::fake();
+    draftedReminder();
+    config(['services.mercure.url' => 'http://hub/.well-known/mercure', 'services.mercure.publisher_key' => 'publisher-key']);
+    Http::fake();
+
+    $this->actingAs(staffMember(StaffRole::Manager), 'staff')
+        ->post('/posteingang/entwuerfe/'.AutomationRun::sole()->public_id."/{$action}", ['subject' => 'Erinnerung', 'message' => 'Text'])
+        ->assertSessionHasNoErrors();
+
+    Http::assertSent(fn (Request $request) => $request['topic'] === LiveUpdate::topic());
+})->with(['versenden', 'verwerfen']);
+
+it('answers an action on a reminder decided in another tab with the list', function (string $decided, string $action) {
+    Notification::fake();
+    [, , $contacts] = draftedReminder([CaseContactRole::Partner, CaseContactRole::Payer]);
+    [$draft, $other] = AutomationRun::query()->orderBy('id')->get()->all();
+    match ($decided) {
+        'sent' => $draft->update(['status' => AutomationRunStatus::Sent]),
+        'discarded' => $draft->update(['status' => AutomationRunStatus::Skipped]),
+        'deleted' => $draft->delete(),
+    };
+
+    $this->actingAs(staffMember(StaffRole::Manager), 'staff')
+        ->from('/posteingang/entwuerfe')
+        ->post("/posteingang/entwuerfe/{$draft->public_id}/{$action}", ['subject' => 'Erinnerung', 'message' => 'Aus dem alten Tab.'])
+        ->assertRedirect('/posteingang/entwuerfe')
+        ->assertSessionHasErrors(['draft' => 'Diesen Entwurf gibt es nicht mehr']);
+
+    Notification::assertNotSentTo($contacts, PaymentReminderMail::class);
+    Notification::assertNotSentTo($contacts, AutomationReminder::class);
+    expect($draft->fresh()?->only(['status', 'body']))->toBe($decided === 'deleted' ? null : $draft->only(['status', 'body']))
+        ->and($other->fresh()->only(['status', 'subject', 'body']))->toBe($other->only(['status', 'subject', 'body']));
+})->with(['sent', 'discarded', 'deleted'])->with(['versenden', 'verwerfen']);

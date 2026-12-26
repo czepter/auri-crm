@@ -564,11 +564,15 @@ function eraseDsgvoData() {
                   <AlertDialogContent>
                     <AlertDialogHeader>
                       <AlertDialogTitle>{{ $t('contacts.dsgvoEraseConfirm', { name: contact.name }) }}</AlertDialogTitle>
-                      <AlertDialogDescription v-if="keptTitles.length" as="div">
-                        {{ $t('contacts.dsgvoKeptTitles', { name: contact.name }) }}
-                        <ul class="mt-2">
-                          <li v-for="project in keptTitles" :key="project.id">{{ project.name }}</li>
-                        </ul>
+                      <!-- connected: somebody else shares a project, so that project stays -->
+                      <AlertDialogDescription v-if="connected.length" as="div">
+                        {{ $t('contacts.shareAddressesEnd') }}
+                        <div v-if="keptTitles.length" class="mt-4">
+                          {{ $t('contacts.dsgvoKeptTitles', { name: contact.name }) }}
+                          <ul class="mt-2">
+                            <li v-for="project in keptTitles" :key="project.id">{{ project.name }}</li>
+                          </ul>
+                        </div>
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

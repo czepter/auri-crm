@@ -165,5 +165,5 @@ it('fasst bei ausgeschaltetem Portal mit einem Link nach, der das Angebot öffne
 
     $this->withHeader('X-Inertia', 'true')->post('/link', ['token' => substr(strstr($url, '#'), 1)])
         ->assertStatus(409)
-        ->assertHeader('X-Inertia-Location', "/angebot/{$quote->fresh()->share_token}/teilen");
+        ->assertHeader('X-Inertia-Location', '/link/'.ClientDeepLink::query()->sole()->public_id.'/angebot');
 });

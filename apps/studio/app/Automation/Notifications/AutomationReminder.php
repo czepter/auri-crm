@@ -27,14 +27,15 @@ class AutomationReminder extends Notification implements ReachesTelegram
 
     private const UNSUBSCRIBE = '{Abmelde-Link}';
 
+    // Protected: Notification's SerializesModels drops a parent's private properties from a queued subclass.
     public function __construct(
-        private readonly string $subject,
-        private readonly string $body,
-        private readonly ?Invoice $invoice = null,
+        protected readonly string $subject,
+        protected readonly string $body,
+        protected readonly ?Invoice $invoice = null,
         // Only the mail carries an invoice link token; the in-app copy keeps the plain body.
-        private readonly ?string $mailBody = null,
+        protected readonly ?string $mailBody = null,
         // Set only by the team notice; TelegramTransport delivers to staff alone, so a client's copy never reaches it.
-        private readonly ?TelegramMessage $telegram = null,
+        protected readonly ?TelegramMessage $telegram = null,
     ) {}
 
     /** @return list<string> */
@@ -53,7 +54,7 @@ class AutomationReminder extends Notification implements ReachesTelegram
         $message = (new MailMessage)->subject($this->subject);
         $body = $this->mailBody ?? $this->body;
         // AURIC-149: every mail to a contact carries their own unsubscribe link, where the text puts it or at the end.
-        $unsubscribe = $notifiable instanceof Contact ? config('portal.url')."/abmelden/{$notifiable->public_id}" : null;
+        $unsubscribe = $this->unsubscribeUrl($notifiable);
         $link = $unsubscribe === null ? '' : '<a href="'.e($unsubscribe).'">Abmelden</a>';
 
         foreach (preg_split('/\n{2,}/', trim($body)) as $paragraph) {
@@ -73,6 +74,11 @@ class AutomationReminder extends Notification implements ReachesTelegram
         $this->attachInvoicePdf($message, $this->invoice);
 
         return $this->appendStudioMailIdentity($message);
+    }
+
+    protected function unsubscribeUrl(object $notifiable): ?string
+    {
+        return $notifiable instanceof Contact ? config('portal.url')."/abmelden/{$notifiable->public_id}" : null;
     }
 
     protected function studioReplyTo(StudioSettings $settings): ?string

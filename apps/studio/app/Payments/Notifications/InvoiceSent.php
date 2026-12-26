@@ -8,6 +8,7 @@ use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Support\CaseMergeData;
 use App\Documents\Support\MailDefaults;
+use App\Notifications\Contracts\Transactional;
 use App\Payments\Concerns\AttachesInvoicePdf;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceMergeData;
@@ -24,7 +25,7 @@ use Illuminate\Support\Number;
  * it. The button is the portal page all the same, and only where the project
  * is portal_visible — the route is a 404 for every other one.
  */
-class InvoiceSent extends Notification
+class InvoiceSent extends Notification implements Transactional
 {
     use AppliesStudioMailIdentity;
     use AttachesInvoicePdf;

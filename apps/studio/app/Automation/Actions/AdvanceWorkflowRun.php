@@ -18,6 +18,7 @@ use App\Automation\Support\WorkflowConditions;
 use App\Automation\Support\WorkflowStep;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\Voucher;
 use App\Crm\Support\StudioAudience;
 use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
@@ -535,7 +536,7 @@ class AdvanceWorkflowRun
             return WorkflowReason::NoConsent;
         }
 
-        $recipients = $case->contacts()->whereNotNull('email')->get();
+        $recipients = $case->mailContacts();
 
         if ($recipients->isEmpty()) {
             return WorkflowReason::NoRecipient;
@@ -567,14 +568,15 @@ class AdvanceWorkflowRun
      */
     private function careMailThisQuarter(ClientCase $case): bool
     {
-        $contacts = $case->contacts()->select('contacts.id');
+        $contacts = $case->clientContacts()->select('contacts.id');
 
         return WorkflowRunLog::query()
             ->where('channel', 'mail')
             ->whereIn('result', [WorkflowStepResult::Sent, WorkflowStepResult::Draft])
             ->where('occurred_at', '>=', now(StudioSettings::current()->localTimezone())->startOfQuarter())
             ->whereHas('run', fn ($query) => $query->whereNotNull('occurs_on')
-                ->whereHas('case.contacts', fn ($query) => $query->whereIn('contacts.id', $contacts)))
+                ->whereHas('case.contacts', fn ($query) => $query->whereIn('contacts.id', $contacts)
+                    ->where('case_contacts.role', '!=', Voucher::RECIPIENT_ROLE)))
             ->exists();
     }
 }

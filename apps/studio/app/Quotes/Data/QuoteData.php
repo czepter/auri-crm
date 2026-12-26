@@ -99,6 +99,8 @@ class QuoteData extends Data
     public static function forPortal(Quote $quote): self
     {
         $data = self::fromModel($quote->asSeenByClient());
+        // The share link outlives a contact's place on the project; the client never needs it handed back.
+        $data->portalUrl = null;
 
         if (! $quote->discount_hidden || $quote->discount_amount <= 0 || ! $quote->isConfigurable() || $quote->status !== QuoteStatus::Accepted) {
             return $data;
