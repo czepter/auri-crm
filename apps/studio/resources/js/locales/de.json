@@ -180,6 +180,8 @@
     "shootCount": "1 Shooting | {count} Shootings"
   },
   "contacts": {
+    "removeConfirm": "{name} entfernen?",
+    "shareAddressesEnd": "Bisher geteilte Adressen von Angeboten und Fragebögen gelten danach nicht mehr. Teile sie bei Bedarf neu. Links aus Mails an die übrigen Personen funktionieren weiter.",
     "title": "Kontakte",
     "create": "Neuer Kontakt",
     "import": "Import",
@@ -2555,6 +2557,8 @@
     "notFoundBooking": "Buchung nicht gefunden",
     "notFoundQuestionnaire": "Fragebogen nicht gefunden",
     "notFoundService": "Leistung nicht gefunden",
+    "shareLinkInvalid": "Dieser Link ist nicht gültig oder gilt nicht mehr.",
+    "shareLinkNew": "Einen neuen Link gibt es direkt beim Studio.",
     "nextStep": "Nächster Schritt",
     "openTitle": "Offen",
     "unreadCount": "{count} ungelesen",

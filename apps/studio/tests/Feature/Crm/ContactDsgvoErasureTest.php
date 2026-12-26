@@ -3,6 +3,7 @@
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
@@ -182,6 +183,8 @@ it("leaves a project shared with another contact alone, beyond this contact's ow
     $thread = Thread::factory()->for($project, 'case')->create();
     $ownMessage = Message::factory()->for($thread)->create(['contact_id' => $subject->id, 'author_id' => null]);
     $partnerMessage = Message::factory()->for($thread)->create(['contact_id' => $partner->id, 'author_id' => null]);
+    $quote = Quote::factory()->for($project, 'case')->create();
+    $form = FormInstance::factory()->for($project, 'case')->create();
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$subject->public_id}/dsgvo/loeschen");
 
@@ -191,7 +194,9 @@ it("leaves a project shared with another contact alone, beyond this contact's ow
         ->and(Message::query()->whereKey($partnerMessage->id)->exists())->toBeTrue()
         ->and($project->fresh()->contacts()->whereKey($subject->id)->exists())->toBeFalse()
         ->and($project->fresh()->contacts()->whereKey($partner->id)->exists())->toBeTrue()
-        ->and($partner->fresh()->name)->toBe('Tom Kowalski');
+        ->and($partner->fresh()->name)->toBe('Tom Kowalski')
+        ->and($quote->fresh()->share_token)->not->toBe($quote->share_token)
+        ->and($form->fresh()->share_token)->not->toBe($form->share_token);
 });
 
 it('deletes client accesses and api tokens, and cannot be run twice', function () {

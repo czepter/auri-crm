@@ -7,6 +7,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\Voucher;
+use Inertia\Inertia;
 
 /**
  * What a mail link opens on a project the portal does not show: the one quote
@@ -27,6 +28,11 @@ final class LinkedCase
             && ($scope === null || $scope === $case->public_id),
             404,
         );
+
+        if ($link->expires_at->isPast()) {
+            session()->put('portal_renew_link', $link->id);
+            abort(Inertia::location('/link/abgelaufen'));
+        }
 
         return $case;
     }

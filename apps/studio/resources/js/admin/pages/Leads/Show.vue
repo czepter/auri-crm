@@ -30,7 +30,7 @@ import { Field } from "@/ui/field";
 import { Input } from "@/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
 import { Textarea } from "@/ui/textarea";
-import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/ui/alert-dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/ui/alert-dialog";
 import { formatEurosRounded } from "@/lib/money";
 import { DropdownMenuItem } from "@/ui/dropdown-menu";
 import { groupEntries } from "@/admin/lib/groupEntries";
@@ -281,6 +281,14 @@ function addContact() {
     });
 }
 
+const removing = ref<{ id: string; name: string } | null>(null);
+const removeOpen = ref(false);
+
+function askRemoveContact(person: { id: string; name: string }) {
+    removing.value = person;
+    removeOpen.value = true;
+}
+
 function removeContact(id: string) {
     router.delete(`/anfragen/${props.lead.id}/kontakte/${id}`, { preserveScroll: true });
 }
@@ -441,6 +449,19 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                 :data="{ stage: 'booked' }"
                 :opener="() => shell?.menuButton()"
             />
+
+            <AlertDialog v-model:open="removeOpen">
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{{ $t("contacts.removeConfirm", { name: removing?.name }) }}</AlertDialogTitle>
+                        <AlertDialogDescription>{{ $t("contacts.shareAddressesEnd") }}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogAction tone="destructive" @click="removeContact(removing!.id)">{{ $t("common.remove") }}</AlertDialogAction>
+                        <AlertDialogCancel>{{ $t("common.cancel") }}</AlertDialogCancel>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             <AlertDialog v-model:open="booking">
                 <AlertDialogContent>
@@ -692,7 +713,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                     <Field v-slot="{ id }" dense :label="$t('leads.phone')" :error="kontakte.errors[`people.${index}.phone`]">
                                         <Input :id="id" v-model="person.phone" type="tel" inputmode="tel" />
                                     </Field>
-                                    <Button v-if="index > 0" variant="ghost" class="self-end justify-self-start text-small" type="button" @click="removeContact(person.id)">
+                                    <Button v-if="index > 0" variant="ghost" class="self-end justify-self-start text-small" type="button" @click="askRemoveContact(person)">
                                         {{ $t("common.remove") }}
                                     </Button>
                                 </div>

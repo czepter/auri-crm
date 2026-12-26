@@ -7,6 +7,7 @@ use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDraft;
 use App\Catalog\Models\ServiceSuggestion;
+use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
@@ -103,7 +104,7 @@ class EraseContactDsgvo
                         $project->handPrimaryOverFrom($contact);
                     }
 
-                    $policy->order && $project->contacts()->detach($contact->id);
+                    $policy->order && app(RemoveCaseContact::class)($project, $contact);
 
                     continue;
                 }

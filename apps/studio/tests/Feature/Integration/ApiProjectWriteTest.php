@@ -6,6 +6,8 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Enums\Capability;
 use App\Integration\Models\ApiToken;
+use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -66,6 +68,7 @@ it('removes a secondary project contact but refuses to remove the primary one', 
     $partner = Contact::factory()->create();
     $project->attachContact($primary, CaseContactRole::Primary);
     $project->attachContact($partner, CaseContactRole::Partner);
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Accepted]);
 
     $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
         ->withHeader('Idempotency-Key', 'remove-primary')
@@ -77,5 +80,6 @@ it('removes a secondary project contact but refuses to remove the primary one', 
         ->deleteJson("/api/cases/{$project->public_id}/contacts/{$partner->public_id}")
         ->assertNoContent();
 
-    expect($project->contacts()->pluck('contacts.id')->all())->toBe([$primary->id]);
+    expect($project->contacts()->pluck('contacts.id')->all())->toBe([$primary->id])
+        ->and($quote->fresh()->share_token)->not->toBe($quote->share_token);
 });
