@@ -41,7 +41,7 @@ class PaymentInstallment extends Model
         'overdue_reason', 'overdue_reminders_sent', 'client_reminders_sent',
         'before_due_reminder_sent_at',
         'stripe_checkout_session_id',
-        'invoice_id', 'cancelled_at', 'awaits_invoice',
+        'invoice_id', 'cancelled_at', 'awaits_invoice', 'quote_id',
     ];
 
     /** payableOn() as an SQL expression. */
@@ -104,6 +104,11 @@ class PaymentInstallment extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(PaymentPlan::class, 'payment_plan_id');
+    }
+
+    public function quote(): BelongsTo
+    {
+        return $this->belongsTo(Quote::class);
     }
 
     /** #480: the document this rate is billed on, if it has been. */

@@ -184,6 +184,7 @@ const vatRows = computed(() =>
     chargedRows.value.map((row) => ({ netTotal: lineAmount(quoteRowToLine(row)), vatRate: row.vatRate })),
     props.vatSettings.rate,
     total.value,
+    props.mode === 'choice' ? timeTotal.value : 0,
   ),
 )
 const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0))

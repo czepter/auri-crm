@@ -12,7 +12,7 @@ import { computed, ref } from 'vue'
 import { useForm, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { formatEuros, formatPercent } from '@/lib/money'
-import { applyDiscount, payable, quoteDiscount } from '@/lib/quoteTotals'
+import { applyDiscount, payable, quoteDiscount, vatTime } from '@/lib/quoteTotals'
 import PortalChip from '@/portal/components/PortalChip.vue'
 import PortalField from '@/portal/components/PortalField.vue'
 import ValueFlash from '@/portal/components/ValueFlash.vue'
@@ -92,7 +92,7 @@ const total = computed(() => applyDiscount(subtotal.value, quoteDiscount(props.q
 const vat = computed(() =>
   folded.value
     ? { lines: props.quote.vatLines, gross: total.value + props.quote.vatLines.reduce((sum, line) => sum + line.vat, 0) }
-    : payable(charged.value, total.value, props.quote)
+    : payable(charged.value, total.value, props.quote, vatTime(props.quote, hours.value))
 )
 const gross = computed(() => vat.value.gross)
 const vatIncluded = computed(() =>

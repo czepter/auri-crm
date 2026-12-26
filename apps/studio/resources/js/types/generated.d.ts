@@ -1266,6 +1266,7 @@ imported: boolean,
 fileName: string | null,
 timeAmount: number | null,
 acceptedVia: string | null,
+vatCoversTime: boolean,
 };
 export type QuoteItemData = {
 id: string,

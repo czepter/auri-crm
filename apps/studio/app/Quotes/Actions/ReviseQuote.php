@@ -88,6 +88,7 @@ class ReviseQuote
                     'sort_order' => $item->sort_order,
                     'discount_type' => $item->discount_type,
                     'discount_value' => $item->discount_value,
+                    'vat_rate' => $item->vat_rate,
                     'selectable' => $item->selectable,
                     'selected' => $item->selected,
                     'outcome' => $item->outcome,

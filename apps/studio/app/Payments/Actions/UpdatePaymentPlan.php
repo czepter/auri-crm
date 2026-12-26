@@ -45,6 +45,8 @@ class UpdatePaymentPlan
             // Pulled, not read: what stays behind once the payload is walked
             // is exactly the set of rows it no longer names.
             $existing = $plan->installments()->get()->keyBy('public_id');
+            $quoteIds = $existing->pluck('quote_id')->unique();
+            $sharedQuoteId = $quoteIds->count() === 1 ? $quoteIds->first() : null;
 
             foreach (array_values($installments) as $index => $payload) {
                 $row = $existing->pull($payload['public_id'] ?? '');
@@ -55,6 +57,7 @@ class UpdatePaymentPlan
                         'due_on' => $payload['due_on'],
                         'status' => $payload['status'] ?? PaymentInstallmentStatus::Scheduled->value,
                         'sort_order' => $index,
+                        'quote_id' => $sharedQuoteId,
                     ]);
 
                     WorkflowEvent::record(WorkflowEventType::InstallmentCreated, $plan->case_id, ['installment' => $installment->public_id]);

@@ -18,6 +18,9 @@ use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
+use App\Payments\Support\QuoteLines;
+use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
@@ -100,7 +103,7 @@ class IssueInvoice
      * $dueOn. An Endrechnung prints the quote's whole Leistung instead of its
      * positions (#411), so it takes no free positions beside it.
      *
-     * @param  list<array{title: string, description?: ?string, quantity?: int, unit_price?: ?int, discount_type?: ?string, discount_value?: ?int, vat_rate?: ?int, installment?: ?PaymentInstallment}>  $positions
+     * @param  list<array{title: string, description?: ?string, quantity?: int, unit_price?: ?int, discount_type?: ?string, discount_value?: ?int, vat_rate?: ?int, installment?: ?PaymentInstallment, quote_item_id?: ?int, time_quote_id?: ?int}>  $positions
      * @param  array{issued_on?: ?string, intro?: ?string, outro?: ?string, discount_type?: ?string, discount_value?: ?int}  $attributes
      */
     public function positions(?Contact $contact, ?ClientCase $project, array $positions, ?string $dueOn, array $attributes = [], ?User $actor = null): Invoice
@@ -161,6 +164,7 @@ class IssueInvoice
                         'vat_rate' => $position['vat_rate'] ?? null,
                         'payment_installment_id' => $row?->id,
                         'quote_item_id' => $position['quote_item_id'] ?? null,
+                        'time_quote_id' => $position['time_quote_id'] ?? null,
                         'sort_order' => $index,
                     ]);
 
@@ -190,7 +194,27 @@ class IssueInvoice
                 }
             },
             $actor,
+            fn () => self::ensureQuotePartsOpen($positions),
         );
+    }
+
+    /**
+     * Locks what the positions bill before looking, so two issues at once
+     * cannot both take it.
+     *
+     * @param  Collection<int, array<string, mixed>>  $positions
+     */
+    private static function ensureQuotePartsOpen(Collection $positions): void
+    {
+        $items = QuoteItem::query()->whereKey($positions->pluck('quote_item_id')->filter()->all())
+            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $quotes = Quote::query()->whereKey($positions->pluck('time_quote_id')->filter()->all())
+            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+        QuoteLines::ensureOpen($positions->map(fn (array $position) => [
+            'item' => $items->get($position['quote_item_id'] ?? 0),
+            'quote' => $quotes->get($position['time_quote_id'] ?? 0),
+        ])->all());
     }
 
     private static function ensureRecipient(?Contact $contact, ?ClientCase $project): void
@@ -236,7 +260,7 @@ class IssueInvoice
     }
 
     /** @param  array<string, mixed>  $attributes */
-    private function issue(array $attributes, \Closure $attach, ?User $actor): Invoice
+    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard): Invoice
     {
         // Ahead of the transaction: a number drawn for a document that cannot
         // be issued would leave a gap in the tenant's invoice sequence.
@@ -252,7 +276,9 @@ class IssueInvoice
             ->orderBy('id')
             ->first();
 
-        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor) {
+        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard) {
+            $guard();
+
             $invoice = Invoice::create([
                 ...$attributes,
                 'number' => ($this->allocate)(documentType: DocumentType::Invoice)['number'],

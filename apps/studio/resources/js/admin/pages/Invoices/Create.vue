@@ -15,7 +15,7 @@ import { DatePicker } from '@/ui/date-picker'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
-import { centsToEuros, formatDiscount, formatEuros } from '@/lib/money'
+import { centsToEuros, eurosToCents, formatDiscount, formatEuros } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
 
 type Rate = { id: string; label: string; amount: number; dueOn: string }
@@ -29,12 +29,23 @@ type DraftPayload = {
   intro?: string | null
   outro?: string | null
 }
-type QuoteLine = { id: string; title: string; description: string | null; quantity: number; unitPrice: number; vatRate: number | null }
+type QuoteLine = {
+  id: string | null
+  timeQuoteId?: string | null
+  title: string
+  description: string | null
+  quantity: number
+  unitPrice: number
+  discountType?: string | null
+  discountValue?: number | null
+  vatRate: number | null
+}
 
 const props = defineProps<{
   rates: Record<string, Rate[]>
   quoteLines: Record<string, QuoteLine[]>
-  timedQuotes: string[]
+  quoteNotices: Record<string, 'rateIssued' | 'rateUnknown'>
+  quoteGap: Record<string, { quote: number; invoice: number }>
   billable: App.Crm.Data.CaseSuggestionData[]
   project: App.Crm.Data.CaseSuggestionData | null
   packages: App.Catalog.Data.PackageData[]
@@ -111,12 +122,30 @@ const openRates = computed(() => projectRates.value.filter((rate) => !draft.valu
 // A rate billed after its date is payable by "Fällig am" instead (AURIC-341).
 const billsLateRate = computed(() => projectRates.value.some((rate) => rate.dueOn < issuedOn.value && !openRates.value.includes(rate)))
 
-const openLines = computed(() =>
-  (project.value ? props.quoteLines[project.value.id] ?? [] : [])
-    .filter((line) => !draft.value.rows.some((row) => row.quoteItemId === line.id)),
-)
+const projectLines = computed(() => (project.value ? props.quoteLines[project.value.id] ?? [] : []))
+const rowOf = (line: QuoteLine) =>
+  draft.value.rows.find((row) => (line.id ? row.quoteItemId === line.id : row.timeQuoteId === line.timeQuoteId))
+const openLines = computed(() => projectLines.value.filter((line) => !rowOf(line)))
 
-const timedQuote = computed(() => !!project.value && props.timedQuotes.includes(project.value.id))
+const quoteNotice = computed(() => (project.value ? props.quoteNotices[project.value.id] : undefined))
+
+// The totals differ only while the invoice is exactly the quote's lines.
+const quoteGap = computed(() => {
+  const gap = project.value ? props.quoteGap[project.value.id] : undefined
+  const asTaken = !draft.value.discount
+    && draft.value.rows.length === projectLines.value.length
+    && projectLines.value.every((line) => {
+      const row = rowOf(line)
+
+      return !!row
+        && row.quantity === line.quantity
+        && eurosToCents(row.unitPrice) === line.unitPrice
+        && row.discount === formatDiscount(line.discountType ?? null, line.discountValue ?? null)
+        && row.vatRate === line.vatRate
+    })
+
+  return asTaken ? gap : undefined
+})
 
 function takeLines() {
   draft.value.rows = [...draft.value.rows, ...openLines.value.map((line) => ({
@@ -124,13 +153,14 @@ function takeLines() {
     description: line.description ?? '',
     quantity: line.quantity,
     unitPrice: centsToEuros(line.unitPrice),
-    discount: '',
+    discount: formatDiscount(line.discountType ?? null, line.discountValue ?? null),
     vatRate: line.vatRate,
     selectable: false,
     selected: false,
     outcome: '',
     hasImage: false,
-    quoteItemId: line.id,
+    quoteItemId: line.id ?? undefined,
+    timeQuoteId: line.timeQuoteId ?? undefined,
   }))]
 }
 
@@ -166,13 +196,14 @@ const payload = computed(() => {
     due_on: dueOn.value || null,
     discount_type: quote.discount_type,
     discount_value: quote.discount_value,
-    items: quote.items.map((item, index) => ({ ...item, installment_id: draft.value.rows[index].installmentId, quote_item_id: draft.value.rows[index].quoteItemId })),
+    items: quote.items.map((item, index) => ({ ...item, installment_id: draft.value.rows[index].installmentId, quote_item_id: draft.value.rows[index].quoteItemId, time_quote_id: draft.value.rows[index].timeQuoteId })),
     ...texts.value,
   }
 })
 
 const form = useForm({})
 const errors = computed(() => form.errors as Record<string, string | undefined>)
+const lineError = computed(() => Object.entries(errors.value).find(([key]) => /^items\.\d+\.(time_)?quote/.test(key))?.[1])
 const hasFreeRows = computed(() => draft.value.rows.some((row) => !row.installmentId))
 
 // Issuing deletes this draft, and its audit event makes this tab reload its
@@ -269,18 +300,21 @@ function saveDraft() {
             </div>
           </Field>
 
-          <div v-if="openLines.length || timedQuote" class="grid justify-items-start gap-2">
+          <div v-if="openLines.length || quoteNotice || quoteGap" class="grid justify-items-start gap-2">
             <Button v-if="openLines.length" variant="outline" type="button" @click="takeLines">
               {{ $t('invoicesCreate.fromQuote', openLines.length) }}
             </Button>
-            <p v-if="timedQuote" class="m-0 text-small text-muted-foreground">{{ $t('invoicesCreate.timeNotIncluded') }}</p>
+            <p v-if="quoteNotice" class="m-0 text-small text-muted-foreground">{{ $t(`invoicesCreate.${quoteNotice}`) }}</p>
+            <p v-if="quoteGap" class="m-0 text-small text-muted-foreground">
+              {{ $t('invoicesCreate.quoteGap', { quote: formatEuros(quoteGap.quote), invoice: formatEuros(quoteGap.invoice) }) }}
+            </p>
           </div>
 
           <Field :label="$t('quotes.intro')">
             <LetterField v-model="texts.intro" bare />
           </Field>
 
-          <Field :label="$t('quotes.items')" :error="errors.items">
+          <Field :label="$t('quotes.items')" :error="errors.items ?? lineError">
             <QuotePositionsCard
               v-model="draft"
               mode="classic"

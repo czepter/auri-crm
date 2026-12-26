@@ -14,6 +14,7 @@ use App\Payments\Data\InvoiceRowData;
 use App\Payments\Http\Controllers\InvoiceController as AdminInvoiceController;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceDraft;
+use App\Payments\Support\QuoteLines;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -92,6 +93,7 @@ class InvoiceController extends Controller
     private function issue(Request $request, array $validated, IssueInvoice $issue, CreateContact $createContact): JsonResponse
     {
         $project = self::project($request, $validated);
+        QuoteLines::refuse($validated);
         $contact = match (true) {
             isset($validated['contact_id']) => Contact::query()->where('public_id', $validated['contact_id'])->firstOrFail(),
             isset($validated['contact']['name']) => $createContact(array_filter($validated['contact'], fn ($value) => $value !== null)),

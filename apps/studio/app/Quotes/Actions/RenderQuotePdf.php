@@ -58,7 +58,7 @@ class RenderQuotePdf
 
         if ($quote->vat_mode === null) {
             $quote = clone $quote;
-            $quote->forceFill(Quote::computeVat($quote->net, $quote->items));
+            $quote->forceFill(Quote::computeVat($quote->net, $quote->items, $quote->vatTime()));
         }
 
         if ($quote->recipient_street === null && $quote->recipient_postcode === null && $quote->recipient_city === null) {
@@ -299,7 +299,7 @@ class RenderQuotePdf
 
             return $item;
         });
-        $lines = VatLines::fromItems($items, (int) $quote->vat_rate, $net);
+        $lines = VatLines::fromItems($items, (int) $quote->vat_rate, $net, $quote->vatTime($hours));
 
         return ['gross' => $net + array_sum(array_column($lines, 'vat')), 'lines' => $lines];
     }
