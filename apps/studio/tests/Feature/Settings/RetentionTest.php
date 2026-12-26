@@ -18,6 +18,7 @@ use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Privacy\Notifications\Studio\RetentionFailed;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -380,4 +381,91 @@ it('keeps names and error text out of the audit rows and the contact row', funct
     expect(AuditLog::query()->where('event', 'retention.erased')->sole()->context)->toBe(['count' => 1, 'months' => 12])
         ->and(AuditLog::query()->get()->toJson())->not->toContain($failing->name)->not->toContain('erasure failed')
         ->and(json_encode(DB::table('contacts')->where('id', $failing->id)->first()))->not->toContain('erasure failed');
+});
+
+/** A failure whose message carries a value of the statement, as Postgres puts it. */
+function queryFailure(string $value): QueryException
+{
+    $pdo = new class("SQLSTATE[23505]: Unique violation: Key (name)=({$value}) already exists.") extends PDOException
+    {
+        protected $code = '23505';
+    };
+
+    return new QueryException('pgsql', 'update "contacts" set "name" = ?', [$value], $pdo);
+}
+
+it('takes back the mark when the notice fails, erases the rest, and brings the notice on the next run', function () {
+    Exceptions::fake();
+    retentionMonths(12);
+    $owner = staffMember(StaffRole::Admin);
+    [$failing, $other] = [inquiry(), inquiry()];
+    failErasureOf($failing);
+    $broken = true;
+    InAppNotification::creating(function () use (&$broken) {
+        $broken && throw new RuntimeException('notice failed');
+    });
+
+    $this->artisan('retention:erase')->expectsOutputToContain('1 bearbeitet.')->assertSuccessful();
+
+    expect(erased($other))->toBeTrue()
+        ->and($failing->fresh()->retention_failed_at)->toBeNull()
+        ->and(retentionNotices($owner)->count())->toBe(0);
+    Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'notice failed');
+
+    $broken = false;
+    $this->artisan('retention:erase')->assertSuccessful();
+
+    expect($failing->fresh()->retention_failed_at)->not->toBeNull()
+        ->and(retentionNotices($owner)->count())->toBe(1);
+});
+
+it('reports a query failure of the run with class, SQLSTATE and contact only', function () {
+    Exceptions::fake();
+    retentionMonths(12);
+    staffMember(StaffRole::Admin);
+    $failing = inquiry();
+    Contact::updating(fn (Contact $updated) => $updated->is($failing) ? throw queryFailure($failing->name) : null);
+    InAppNotification::creating(fn () => throw queryFailure('owner@studio.test'));
+
+    $this->artisan('retention:erase')->assertSuccessful();
+
+    $reported = Exceptions::reported();
+    expect($reported)->toHaveCount(2);
+    foreach ($reported as $e) {
+        expect($e)->not->toBeInstanceOf(QueryException::class)
+            ->and($e->getPrevious())->toBeNull()
+            ->and($e->getMessage())->toBe("Illuminate\\Database\\QueryException SQLSTATE 23505, contact {$failing->public_id}");
+    }
+});
+
+it('removes the notice and the mark as soon as the contact is erased by hand', function () {
+    Exceptions::fake();
+    retentionMonths(12);
+    $owner = staffMember(StaffRole::Admin);
+    $contact = inquiry();
+    failErasureOf($contact);
+    $this->artisan('retention:erase')->assertSuccessful();
+    expect(retentionNotices($owner)->count())->toBe(1);
+
+    healErasures();
+    $this->actingAs($owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect(retentionNotices($owner)->count())->toBe(0)
+        ->and($contact->fresh()->retention_failed_at)->toBeNull()
+        ->and(erased($contact))->toBeTrue();
+});
+
+it('counts a contact as erased when only the cleanup after its erasure fails', function () {
+    Exceptions::fake();
+    retentionMonths(12);
+    $owner = staffMember(StaffRole::Admin);
+    $contact = inquiry();
+    Contact::updating(fn (Contact $updated) => $updated->isDirty('retention_applied_at') ? throw new RuntimeException('stamp failed') : null);
+
+    $this->artisan('retention:erase')->expectsOutput('1 bearbeitet.')->doesntExpectOutputToContain('nicht gelöscht')->assertSuccessful();
+
+    expect(erased($contact))->toBeTrue()
+        ->and($contact->fresh()->retention_failed_at)->toBeNull()
+        ->and(retentionNotices($owner)->count())->toBe(0);
+    Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'stamp failed');
 });

@@ -5,6 +5,7 @@ namespace App\Privacy\Http\Controllers;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Task;
 use App\Http\Controllers\Controller;
+use App\Privacy\Actions\ApplyRetention;
 use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Actions\ExportContactDsgvoData;
 use App\Privacy\Models\DsgvoRequest;
@@ -34,7 +35,7 @@ class ContactDsgvoController extends Controller
         ]);
     }
 
-    public function erase(Contact $contact, EraseContactDsgvo $erase): RedirectResponse
+    public function erase(Contact $contact, EraseContactDsgvo $erase, ApplyRetention $retention): RedirectResponse
     {
         $this->authorize('eraseDsgvoData', $contact);
 
@@ -51,6 +52,7 @@ class ContactDsgvoController extends Controller
             }
         }
 
+        $retention->clearFailure($contact->fresh());
         $this->close($contact, DsgvoRequest::ERASURE);
 
         return redirect('/kontakte');

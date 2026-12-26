@@ -10,7 +10,10 @@ use App\Notifications\NotificationService;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Privacy\Notifications\Studio\RetentionFailed;
 use App\Privacy\Support\RetentionCandidates;
+use App\Privacy\Support\RetentionQueryFailed;
 use App\Support\AuditLogger;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /** Wendet die Wahl des Studios auf jede Anfrage an, die seit `$months` Monaten ruht; gibt die Zahl der Kontakte zurück. */
@@ -37,12 +40,21 @@ class ApplyRetention
         $due->eachById(function (Contact $contact) use ($policy, $actor, &$count) {
             try {
                 ($this->erase)($contact, $actor, $policy);
+            } catch (Throwable $e) {
+                $this->report($e, $contact);
+                $this->recordFailure($contact);
+
+                return;
+            }
+
+            $count++;
+
+            try {
                 $contact->retention_failed_at === null || $this->clearFailure($contact);
                 $contact->forceFill(['retention_applied_at' => now()])->save();
-                $count++;
             } catch (Throwable $e) {
-                report($e);
-                $this->recordFailure($contact);
+                // Erased all the same; without the stamp the next run takes the contact up again.
+                $this->report($e, $contact);
             }
         });
 
@@ -59,17 +71,30 @@ class ApplyRetention
             return;
         }
 
-        // Past the model: what failed may be the save of this very row.
-        Contact::query()->whereKey($contact->id)->toBase()->update(['retention_failed_at' => now()]);
+        // Mark and notices together: a mark whose notice failed would keep the next run from sending one.
+        try {
+            DB::transaction(function () use ($contact) {
+                // Past the model: what failed may be the save of this very row.
+                Contact::query()->whereKey($contact->id)->toBase()->update(['retention_failed_at' => now()]);
 
-        User::query()->get()
-            ->filter(fn (User $user) => $user->can(Capability::ManageSettings->value))
-            ->each(fn (User $user) => $this->notifications->send($user, new RetentionFailed($contact)));
+                User::query()->get()
+                    ->filter(fn (User $user) => $user->can(Capability::ManageSettings->value))
+                    ->each(fn (User $user) => $this->notifications->send($user, new RetentionFailed($contact)));
+            });
+        } catch (Throwable $e) {
+            $this->report($e, $contact);
+        }
     }
 
-    private function clearFailure(Contact $contact): void
+    /** Also once the contact is erased by hand. */
+    public function clearFailure(Contact $contact): void
     {
         InAppNotification::query()->where('type', RetentionFailed::class)->where('data->contact', $contact->public_id)->delete();
         $contact->forceFill(['retention_failed_at' => null])->save();
+    }
+
+    private function report(Throwable $e, Contact $contact): void
+    {
+        report($e instanceof QueryException ? RetentionQueryFailed::from($e, $contact) : $e);
     }
 }
