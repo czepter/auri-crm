@@ -22,7 +22,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Takes a studio acceptance back while nothing has been built on it: the quote
  * is sent again and the plan the booking made goes. The booking stays. A plan
- * that also carries another quote's rates only loses this one's.
+ * that also carries another quote's rates only loses this one's. Rates without
+ * a quote go with a quote that has none of its own, under the same checks.
  */
 class RevokeStudioAcceptance
 {
@@ -49,9 +50,8 @@ class RevokeStudioAcceptance
             $installments = $plan?->installments()->lockForUpdate()->get() ?? collect();
 
             $several = $case->quotes()->own()->where('status', QuoteStatus::Accepted)->count() > 1;
-            [$others, $own] = $installments->partition(fn (PaymentInstallment $rate) => $rate->quote_id === null ? $several : $rate->quote_id !== $quote->id);
-            $shared = $others->isNotEmpty();
-            $checked = $shared ? $own : $installments;
+            $hasOwn = $installments->contains('quote_id', $quote->id);
+            [$others, $checked] = $installments->partition(fn (PaymentInstallment $rate) => $rate->quote_id === null ? $several && $hasOwn : $rate->quote_id !== $quote->id);
 
             $this->refuseIf(InvoiceDraft::query()->where('case_id', $case->id)->exists(), 'draft');
             $this->refuseIf(
@@ -63,7 +63,7 @@ class RevokeStudioAcceptance
             );
 
             if ($plan !== null) {
-                $shared ? $this->removeRates($plan, $own) : $this->removePlan($quote, $plan, $installments);
+                $others->isEmpty() ? $this->removePlan($quote, $plan, $installments) : $this->removeRates($quote, $plan, $checked);
             }
 
             $quote->revokingAcceptance = true;
@@ -91,23 +91,29 @@ class RevokeStudioAcceptance
         });
     }
 
-    /** @param  Collection<int, PaymentInstallment>  $own */
-    private function removeRates(PaymentPlan $plan, Collection $own): void
+    /** @param  Collection<int, PaymentInstallment>  $rates */
+    private function removeRates(Quote $quote, PaymentPlan $plan, Collection $rates): void
     {
-        if ($own->isEmpty()) {
+        if ($rates->isEmpty()) {
             return;
         }
 
-        $this->refuseIf($plan->settled_at !== null || $own->contains($this->hasPayment(...)), 'paid');
-        $this->refuseIf($own->contains->isCancelled(), 'planChanged');
+        $this->refuseIf($plan->settled_at !== null || $rates->contains($this->hasPayment(...)), 'paid');
 
-        $plan->installments()->whereKey($own->pluck('id'))->delete();
-        $plan->update(['total' => $plan->total - $own->sum('amount')]);
+        // The plan's own row changed when the other quote's rates joined it.
+        if ($rates->contains('quote_id', null)) {
+            $this->refuseUnlessBookedUntouched($quote, $plan, $rates);
+        }
+
+        $this->refuseIf($rates->contains->isCancelled(), 'planChanged');
+
+        $plan->installments()->whereKey($rates->pluck('id'))->delete();
+        $plan->update(['total' => $plan->total - $rates->sum('amount')]);
 
         AuditLogger::record(
             event: 'payment_plan.reduced',
             actor: auth('staff')->user(),
-            context: ['total' => $plan->total, 'installments' => $own->count()],
+            context: ['total' => $plan->total, 'installments' => $rates->count()],
             subject: $plan->public_id,
             projectId: $plan->case_id,
         );
@@ -124,17 +130,7 @@ class RevokeStudioAcceptance
     {
         $this->refuseIf($plan->settled_at !== null || $installments->contains($this->hasPayment(...)), 'paid');
 
-        $trail = AuditLog::query()->where('subject', $plan->public_id)->get();
-
-        $this->refuseIf(
-            ! $trail->contains(fn (AuditLog $log) => $log->event === 'payment_plan.created' && ($log->context['booking_quote'] ?? null) === $quote->public_id),
-            'planForeign',
-        );
-        $this->refuseIf(
-            $trail->contains('event', 'payment_plan.updated')
-                || $installments->push($plan)->contains(fn ($row) => $row->updated_at->ne($row->created_at) || $row->cancelled_at !== null),
-            'planChanged',
-        );
+        $this->refuseUnlessBookedUntouched($quote, $plan, $installments->concat([$plan]));
 
         $plan->installments()->delete();
         $plan->delete();
@@ -145,6 +141,22 @@ class RevokeStudioAcceptance
             context: ['total' => $plan->total],
             subject: $plan->public_id,
             projectId: $plan->case_id,
+        );
+    }
+
+    /** @param  Collection<int, PaymentInstallment|PaymentPlan>  $rows */
+    private function refuseUnlessBookedUntouched(Quote $quote, PaymentPlan $plan, Collection $rows): void
+    {
+        $trail = AuditLog::query()->where('subject', $plan->public_id)->get();
+
+        $this->refuseIf(
+            ! $trail->contains(fn (AuditLog $log) => $log->event === 'payment_plan.created' && ($log->context['booking_quote'] ?? null) === $quote->public_id),
+            'planForeign',
+        );
+        $this->refuseIf(
+            $trail->contains('event', 'payment_plan.updated')
+                || $rows->contains(fn ($row) => $row->updated_at->ne($row->created_at) || $row->cancelled_at !== null),
+            'planChanged',
         );
     }
 
