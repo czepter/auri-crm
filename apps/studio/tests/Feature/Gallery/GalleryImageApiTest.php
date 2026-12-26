@@ -93,7 +93,7 @@ it('keeps serving an old version\'s image after a republish, unchanged', functio
     $asset = Asset::factory()->create(['gallery_id' => $gallery->id, 'gallery_set_id' => $set->id, 'key' => 'galleries/g1/a.jpg', 'filename' => 'a.jpg', 'width' => 200, 'height' => 100]);
     $v1 = $gallery->fresh()->publish();
 
-    $asset->update(['removed_from_draft_at' => now()]);
+    $asset->set->assets()->save(Asset::factory()->make(['gallery_id' => $gallery->id]));
     $gallery->fresh()->publish();
 
     $this->get("/api/gallery-versions/{$v1->public_id}/images/galleries/g1/a.jpg?w=400&fmt=webp")

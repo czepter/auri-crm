@@ -10,6 +10,7 @@ use App\Automation\Jobs\DispatchWorkflowEvents;
 use App\Crm\Console\Commands\SyncExternalCalendarsCommand;
 use App\Engagement\Console\Commands\PollInboundMailbox;
 use App\Gallery\Console\Commands\ImportLegacyGalleriesCommand;
+use App\Gallery\Console\Commands\PurgeRemovedImagesCommand;
 use App\Gallery\Console\Commands\RemindGalleryExpiryCommand;
 use App\Http\Middleware\AssignRequestId;
 use App\Http\Middleware\EnsureApiTokenScope;
@@ -76,6 +77,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ListOrphanedFiles::class,
         ImportLegacyGalleriesCommand::class,
         RemindGalleryExpiryCommand::class,
+        PurgeRemovedImagesCommand::class,
         CutoverSnapshotCommand::class,
         CutoverRestoreCommand::class,
         PollInboundMailbox::class,

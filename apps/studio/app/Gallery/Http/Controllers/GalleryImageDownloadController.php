@@ -10,6 +10,7 @@ use App\Gallery\Support\GalleryDownloadGate;
 use App\Gallery\Support\GallerySecretGate;
 use App\Gallery\Support\GalleryVisitor;
 use App\Gallery\Support\IdentifiesGalleryGuest;
+use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
 use App\Media\Actions\RecordDownloadEvent;
 use App\Media\Enums\AssetStatus;
@@ -44,6 +45,7 @@ class GalleryImageDownloadController extends Controller
         $key = (string) $request->input('key');
 
         abort_unless($version->sees($key, ! $api && app(GalleryVisitor::class)->isClient($gallery)), 404);
+        abort_if(WithheldAssets::keys($gallery, [$key]) !== [], 404);
 
         if ($api) {
             abort_if($gallery->requiresVerifiedEmail() && $this->guest($request, $version) === null, 403);

@@ -4,6 +4,7 @@ namespace App\Gallery\Http\Controllers;
 
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryDownloadGate;
+use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
 use App\Media\Actions\RecordDownloadEvent;
 use App\Media\Enums\ZipBuildSize;
@@ -55,6 +56,14 @@ class DownloadZipPartController extends Controller
         abort_unless($zipBuild->galleryVersion->gallery_id === $gallery->id, 404);
         abort_unless($zipBuild->status === ZipBuildStatus::Ready, 404);
         abort_unless(GalleryDownloadGate::allowsSize($gallery, $zipBuild->size), 404);
+
+        $keys = WithheldAssets::keysOf($zipBuild->galleryVersion->assetsFor(! $zipBuild->guests));
+
+        if ($zipBuild->gallery_list_id !== null) {
+            $keys = array_values(array_intersect($keys, $zipBuild->galleryList->items->pluck('asset_key')->all()));
+        }
+
+        abort_if(WithheldAssets::keys($gallery, $keys) !== [], 404);
 
         try {
             $range = ByteRange::parse($request->header('Range'), $zipBuildPart->byte_size);

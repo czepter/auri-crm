@@ -65,7 +65,7 @@ async function asJson<T>(response: Response): Promise<T> {
 export async function checkDuplicates(
   galleryId: string,
   files: { filename: string; size: number }[],
-): Promise<{ filename: string; size: number; assetId: string }[]> {
+): Promise<{ filename: string; size: number; assetId: string; published: boolean }[]> {
   const response = await fetch(`/galerien/${galleryId}/uploads/pruefen`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...xsrfHeader() },
@@ -73,7 +73,7 @@ export async function checkDuplicates(
     body: JSON.stringify({ files }),
   })
 
-  const data = await asJson<{ duplicates: { filename: string; size: number; assetId: string }[] }>(response)
+  const data = await asJson<{ duplicates: { filename: string; size: number; assetId: string; published: boolean }[] }>(response)
 
   return data.duplicates
 }

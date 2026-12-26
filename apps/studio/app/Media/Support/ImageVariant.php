@@ -173,25 +173,66 @@ class ImageVariant
 
     /**
      * Every cached variant of the keys under $prefix, with and without
-     * watermark. Watermark keys change with the studio name and logo, so the
-     * old ones are found by listing, never derived. False if a delete failed.
+     * watermark. False if a delete failed.
      */
     public static function purge(FilesystemAdapter $disk, string $prefix): bool
     {
         $prefix = rtrim($prefix, '/');
         $done = true;
 
+        foreach (self::cacheDirectories($disk) as $dir => $format) {
+            $done = $disk->deleteDirectory("{$dir}/{$prefix}") && $done;
+        }
+
+        return $done;
+    }
+
+    /**
+     * Die Fassungen einzelner Originale, Datei für Datei: alte Schlüssel
+     * liegen flach, ein Verzeichnis träfe die ganze Galerie.
+     *
+     * @param  list<string>  $keys
+     */
+    public static function purgeKeys(FilesystemAdapter $disk, array $keys): bool
+    {
+        if ($keys === []) {
+            return true;
+        }
+
+        $files = [];
+
+        foreach (self::cacheDirectories($disk) as $dir => $format) {
+            foreach ($keys as $key) {
+                $files[] = "{$dir}/{$key}.{$format}";
+            }
+        }
+
+        $done = true;
+
+        foreach (array_chunk($files, 500) as $chunk) {
+            $done = $disk->delete($chunk) && $done;
+        }
+
+        return $done;
+    }
+
+    /**
+     * Watermark keys change with the studio name and logo, so the old ones are
+     * found by listing, never derived.
+     *
+     * @return iterable<string, string> cache directory => format
+     */
+    private static function cacheDirectories(FilesystemAdapter $disk): iterable
+    {
         foreach (self::WIDTHS as $width) {
             foreach (self::FORMATS as $format) {
                 $root = "variants/{$width}/{$format}";
                 $watermarked = array_filter($disk->directories($root), fn (string $dir) => preg_match('#/[0-9a-f]{16}$#', $dir) === 1);
 
                 foreach ([$root, ...$watermarked] as $dir) {
-                    $done = $disk->deleteDirectory("{$dir}/{$prefix}") && $done;
+                    yield $dir => $format;
                 }
             }
         }
-
-        return $done;
     }
 }
