@@ -19,7 +19,11 @@ use App\Enums\WorkflowEventType;
 use App\Models\StudioSettings;
 use App\Models\WorkflowEvent;
 use App\Notifications\Models\TelegramPending;
+use App\Notifications\Support\NotificationPreferences;
+use App\Support\LiveUpdate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
@@ -88,6 +92,16 @@ it('lists the draft under Entwürfe and counts it on the Posteingang', function 
         ->assertInertia(fn ($page) => $page->where('workflowDrafts', 1));
 });
 
+it('keeps a workflow mail from a contact who unsubscribed', function () {
+    app(NotificationPreferences::class)->set($this->contact, '*', 'mail', false);
+
+    $this->actingAs($this->owner, 'staff')
+        ->post("/posteingang/workflow-entwuerfe/{$this->draft->public_id}/senden", ['subject' => 'Dein Termin', 'body' => 'Neu.'])
+        ->assertSessionHasErrors(['body' => WorkflowReason::NoRecipient->label()]);
+
+    Notification::assertNotSentTo($this->contact, AutomationReminder::class);
+});
+
 it('sends the draft once, records who approved it and whether the text changed', function () {
     $this->actingAs($this->owner, 'staff')
         ->post("/posteingang/workflow-entwuerfe/{$this->draft->public_id}/senden", ['subject' => 'Dein Termin', 'body' => 'Neu geschrieben.'])
@@ -104,7 +118,7 @@ it('sends the draft once, records who approved it and whether the text changed',
 
     $this->actingAs($this->owner, 'staff')
         ->post("/posteingang/workflow-entwuerfe/{$this->draft->public_id}/senden", ['subject' => 'Dein Termin', 'body' => 'Neu geschrieben.'])
-        ->assertNotFound();
+        ->assertSessionHasErrors('draft');
 
     Notification::assertSentToTimes($this->contact, AutomationReminder::class, 1);
 });
@@ -168,3 +182,33 @@ it('keeps drafts of a case from staff who cannot see it', function () {
         ->post("/posteingang/workflow-entwuerfe/{$this->draft->public_id}/senden", ['subject' => 'x', 'body' => 'y'])
         ->assertForbidden();
 });
+
+it('tells the open tabs when a draft is sent, discarded or written anew', function (string $action) {
+    config(['services.mercure.url' => 'http://hub/.well-known/mercure', 'services.mercure.publisher_key' => 'publisher-key']);
+    Http::fake();
+
+    $this->actingAs($this->owner, 'staff')
+        ->post("/posteingang/workflow-entwuerfe/{$this->draft->public_id}/{$action}", ['subject' => 'Dein Termin', 'body' => 'Neu geschrieben.'])
+        ->assertSessionHasNoErrors();
+
+    Http::assertSent(fn (Request $request) => $request['topic'] === LiveUpdate::topic());
+})->with(['senden', 'verwerfen', 'erneuern']);
+
+it('answers an action on a draft decided in another tab with the list', function (string $decided, string $action) {
+    $other = $this->draft->replicate(['public_id'])->fill(['effect_key' => 'zweiter']);
+    $other->save();
+    match ($decided) {
+        'sent', 'discarded' => $this->draft->update(['status' => $decided, 'body' => 'Wie entschieden.']),
+        'deleted' => $this->draft->delete(),
+    };
+
+    $this->actingAs($this->owner, 'staff')
+        ->from('/posteingang/entwuerfe')
+        ->post("/posteingang/workflow-entwuerfe/{$this->draft->public_id}/{$action}", ['subject' => 'Dein Termin', 'body' => 'Aus dem alten Tab.', 'reviewed' => true])
+        ->assertRedirect('/posteingang/entwuerfe')
+        ->assertSessionHasErrors(['draft' => 'Diesen Entwurf gibt es nicht mehr']);
+
+    Notification::assertNothingSent();
+    expect($this->draft->fresh()?->only(['status', 'body']))->toBe($decided === 'deleted' ? null : ['status' => $decided, 'body' => 'Wie entschieden.'])
+        ->and($other->fresh()->only(['status', 'subject', 'body']))->toBe($other->only(['status', 'subject', 'body']));
+})->with(['sent', 'discarded', 'deleted'])->with(['senden', 'verwerfen', 'erneuern', 'ki']);

@@ -2,9 +2,11 @@
 
 use App\Contracts\Enums\ContractState;
 use App\Contracts\Models\Contract;
+use App\Contracts\Notifications\ContractSent;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Support\MailRecipient;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
@@ -134,8 +136,22 @@ it('names the person who cannot be mailed and writes nothing', function (Closure
     expectUnsent($quote);
 })->with([
     'no address' => [fn (Contact $contact) => $contact->update(['email' => null]), 'crm.noEmail'],
-    'unsubscribed' => [fn (Contact $contact) => app(NotificationPreferences::class)->set($contact, '*', 'mail', false), 'crm.unsubscribed'],
 ]);
+
+it('mails quote, contract and invoice to someone who unsubscribed', function () {
+    [$case, $clara] = couple();
+    app(NotificationPreferences::class)->set($clara, '*', 'mail', false);
+
+    foreach ([QuoteSent::class, ContractSent::class, InvoiceSent::class] as $mail) {
+        expect(MailRecipient::of($clara, $mail)->blocker)->toBeNull();
+    }
+    expect(MailRecipient::of($clara, GalleryPublished::class)->blocker)->toBe(__('crm.unsubscribed', ['name' => 'Clara']));
+
+    $quote = Quote::factory()->for($case, 'case')->create();
+    $this->actingAs($this->owner, 'staff')->post("/angebote/{$quote->public_id}/versenden")->assertSessionHasNoErrors();
+
+    Notification::assertSentTo($clara, QuoteSent::class);
+});
 
 it('answers the API with the reason and keeps the draft', function () {
     [$case, $clara] = couple();

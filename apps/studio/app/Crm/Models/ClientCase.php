@@ -184,6 +184,18 @@ class ClientCase extends Model
             ->withTimestamps();
     }
 
+    /** A voucher recipient is on the case for the voucher and hears nothing about the buyer's order. */
+    public function clientContacts(): BelongsToMany
+    {
+        return $this->contacts()->wherePivot('role', '!=', Voucher::RECIPIENT_ROLE);
+    }
+
+    /** @return Collection<int, Contact> who the case's workflow mails go to, each once */
+    public function mailContacts(): Collection
+    {
+        return $this->clientContacts()->whereNotNull('email')->get()->unique('id')->values();
+    }
+
     /**
      * attach() writes through the query builder, which bypasses the model
      * events BelongsToTenant and HasPublicId hook into. This is the one place

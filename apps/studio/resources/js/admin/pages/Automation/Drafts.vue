@@ -61,7 +61,23 @@ const shown = computed(() =>
 )
 
 const selected = ref(props.openId)
-const open = computed(() => shown.value.find((draft) => draft.id === selected.value) ?? shown.value[0] ?? null)
+// The draft on screen, kept so that a live update can never swap another one under "Senden".
+const opened = ref(props.openId)
+const gone = computed(() => !!opened.value && !props.drafts.some((draft) => draft.id === opened.value))
+const find = (id: string | null) => shown.value.find((draft) => draft.id === id)
+const open = computed(() => (gone.value ? null : (find(selected.value) ?? find(opened.value) ?? shown.value[0] ?? null)))
+
+watch(
+  () => open.value?.id,
+  (id) => {
+    if (id) opened.value = id
+  },
+  { immediate: true },
+)
+
+function advance(id: string) {
+  if (opened.value === id) selected.value = opened.value = null
+}
 
 const form = useForm({ subject: '', body: '', reviewed: false })
 const unlocked = ref(false)
@@ -86,34 +102,44 @@ function review() {
 function send() {
   if (!open.value || locked.value) return
 
+  const { id, source } = open.value
+  const options = {
+    preserveScroll: true,
+    onSuccess: () => advance(id),
+    // The form is shared: a late error must not show on the draft opened meanwhile.
+    onError: () => opened.value !== id && form.clearErrors(),
+  }
+
   // A payment reminder (AutomationRun) has its own endpoint and field name.
-  if (open.value.source === 'reminder') {
-    form.transform(({ subject, body }) => ({ subject, message: body })).post(`/posteingang/entwuerfe/${open.value.id}/versenden`, { preserveScroll: true })
+  if (source === 'reminder') {
+    form.transform(({ subject, body }) => ({ subject, message: body })).post(`/posteingang/entwuerfe/${id}/versenden`, options)
   } else {
-    form.transform((data) => data).post(`/posteingang/workflow-entwuerfe/${open.value.id}/senden`, { preserveScroll: true })
+    form.transform((data) => data).post(`/posteingang/workflow-entwuerfe/${id}/senden`, options)
   }
 }
 
 function discard() {
   if (!open.value) return
 
-  const base = open.value.source === 'reminder' ? '/posteingang/entwuerfe' : '/posteingang/workflow-entwuerfe'
-  router.post(`${base}/${open.value.id}/verwerfen`, {}, { preserveScroll: true })
+  const { id, source } = open.value
+  const base = source === 'reminder' ? '/posteingang/entwuerfe' : '/posteingang/workflow-entwuerfe'
+  router.post(`${base}/${id}/verwerfen`, {}, { preserveScroll: true, onSuccess: () => advance(id) })
 }
 
 function renew() {
   if (open.value) router.post(`/posteingang/workflow-entwuerfe/${open.value.id}/erneuern`, {}, { preserveScroll: true })
 }
 
-const improving = ref(false)
+const improving = ref<string | null>(null)
 
 function improve() {
   if (!open.value) return
 
-  router.post(`/posteingang/workflow-entwuerfe/${open.value.id}/ki`, {}, {
+  const { id } = open.value
+  router.post(`/posteingang/workflow-entwuerfe/${id}/ki`, {}, {
     preserveScroll: true,
-    onStart: () => (improving.value = true),
-    onFinish: () => (improving.value = false),
+    onStart: () => (improving.value = id),
+    onFinish: () => (improving.value = null),
   })
 }
 
@@ -140,13 +166,17 @@ const at = (iso: string) => studioTime(iso, page.props.studioTimezone, false)
             :step="`${$t(`drafts.channel.${draft.channel}`)} · ${draft.workflow}`"
             :title="draft.caseName"
             :active="open?.id === draft.id"
-            @select="selected = draft.id"
+            @select="selected = opened = draft.id"
           />
         </Queue>
       </template>
 
       <main data-tokens class="min-w-0 flex-1 overflow-y-auto px-6 pt-4 pb-4">
         <InboxTabs active="drafts" :drafts="drafts.length" />
+
+        <div role="status">
+          <Empty v-if="gone" :text="$t('drafts.gone')" />
+        </div>
 
         <form v-if="open" class="max-w-[68ch]" @submit.prevent="send" @keydown.meta.enter="send" @keydown.ctrl.enter="send">
           <h1 class="m-0 text-title font-semibold">{{ $t('drafts.heading', { workflow: open.workflow, to: open.to }) }}</h1>
@@ -183,10 +213,12 @@ const at = (iso: string) => studioTime(iso, page.props.studioTimezone, false)
 
           <div class="mt-6 flex items-center gap-2">
             <Button type="submit" :disabled="locked || form.processing" :state="form.processing ? 'loading' : 'idle'">{{ $t('inbox.send') }}</Button>
-            <Button v-if="aiActive && !locked" variant="outline" type="button" :state="improving ? 'loading' : 'idle'" @click="improve">{{ $t('drafts.improve') }}</Button>
+            <Button v-if="aiActive && !locked" variant="outline" type="button" :state="improving === open.id ? 'loading' : 'idle'" @click="improve">{{ $t('drafts.improve') }}</Button>
             <Button class="ml-auto" variant="ghost" type="button" @click="discard">{{ $t('inbox.discard') }}</Button>
           </div>
         </form>
+
+        <template v-else-if="gone" />
 
         <Empty v-else-if="workflowsOn" :text="$t('drafts.emptyTitle')">
           <p v-if="nextStep" class="m-0 w-full text-body text-ink-2">

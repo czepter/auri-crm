@@ -3,23 +3,30 @@
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\DeepLinkTarget;
+use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
+use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\Voucher;
 use App\Crm\Notifications\QuestionnaireShared;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Portal\Notifications\DeepLinkRenewed;
 use App\Quotes\Actions\SendQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteItem;
 use App\Quotes\Notifications\QuoteSent;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 uses(RefreshDatabase::class);
 
@@ -375,3 +382,213 @@ it('accepts the link of a voucher recipient on the case', function () {
 
     expect($link->fresh()->isUsable())->toBeFalse();
 });
+
+/** A hidden project with a quote and a shared questionnaire, and the contact's two mail links. */
+function hiddenLinks(): array
+{
+    Storage::fake('documents');
+    Notification::fake();
+    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
+
+    [$contact, $case] = linkedCase(['portal_visible' => false]);
+    $quote = linkedQuote($case, ['showcase_paths' => ['catalog/s.jpg']]);
+    $item = QuoteItem::factory()->for($quote)->create(['image_path' => 'catalog/i.jpg']);
+    Storage::disk('documents')->put('catalog/s.jpg', 'jpg');
+    Storage::disk('documents')->put('catalog/i.jpg', 'jpg');
+
+    $form = FormInstance::factory()->for($case, 'case')->create(['shared_at' => now()]);
+    $field = FormInstanceField::factory()->for($form)->create(['type' => FormFieldType::File, 'options' => ['formats' => ['pdf'], 'maxSize' => 5]]);
+    $file = $field->attachFile(UploadedFile::fake()->create('plan.pdf', 5, 'application/pdf'));
+
+    $issue = app(IssueClientDeepLink::class);
+    $urls = [
+        'quote' => $issue($contact, $case, DeepLinkTarget::Quote)->url,
+        'form' => $issue($contact, $case, DeepLinkTarget::Questionnaire, $form->public_id)->url,
+    ];
+    $path = fn (DeepLinkTarget $target) => '/link/'.ClientDeepLink::query()->where('target', $target)->sole()->public_id;
+
+    return [
+        'contact' => $contact, 'case' => $case, 'quote' => $quote, 'form' => $form, 'field' => $field, 'urls' => $urls,
+        'angebot' => $path(DeepLinkTarget::Quote).'/angebot',
+        'fragebogen' => $path(DeepLinkTarget::Questionnaire).'/fragebogen',
+        'item' => $item->public_id,
+        'file' => $file->public_id,
+    ];
+}
+
+/** Every route a mail link has on a hidden project, as [method, path, payload]. */
+function linkedRoutes(array $links): array
+{
+    ['angebot' => $quote, 'fragebogen' => $form, 'item' => $item, 'file' => $file, 'field' => $field] = $links;
+
+    return [
+        ['get', $quote, []],
+        ['get', "{$quote}/bild/{$item}", []],
+        ['get', "{$quote}/schaufenster/0", []],
+        ['post', "{$quote}/annehmen", ['signature' => 'Anna Beispiel']],
+        ['get', $form, []],
+        ['patch', $form, ['answers' => []]],
+        ['post', "{$form}/datei", ['field' => $field->public_id, 'file' => UploadedFile::fake()->create('neu.pdf', 5, 'application/pdf')]],
+        ['get', "{$form}/datei/{$file}", []],
+        ['delete', "{$form}/datei/{$file}", []],
+    ];
+}
+
+it('opens and accepts a quote through its link while the portal hides the project', function () {
+    $links = hiddenLinks();
+
+    openLink($links['urls']['quote'])->assertHeader('X-Inertia-Location', $links['angebot']);
+
+    $this->flushHeaders();
+    $this->get($links['angebot'])->assertOk()->assertViewHas('page', fn (array $page) => $page['component'] === 'Quotes/Show'
+        && $page['props']['canAccept'] === true
+        && $page['props']['acceptUrl'] === "{$links['angebot']}/annehmen"
+        && $page['props']['imageUrlBase'] === $links['angebot']);
+    $this->get("{$links['angebot']}/bild/{$links['item']}")->assertOk();
+    $this->get("{$links['angebot']}/schaufenster/0")->assertOk();
+    $this->from($links['angebot'])->post("{$links['angebot']}/annehmen", ['signature' => 'Anna Beispiel'])
+        ->assertRedirect($links['angebot'])->assertSessionHasNoErrors();
+
+    expect($links['quote']->fresh()->status)->toBe(QuoteStatus::Accepted)
+        ->and($links['quote']->acceptances()->sole()->via)->toBe('deep_link');
+});
+
+it('opens and submits a questionnaire through its link while the portal hides the project', function () {
+    $links = hiddenLinks();
+
+    openLink($links['urls']['form'])->assertHeader('X-Inertia-Location', $links['fragebogen']);
+
+    $this->flushHeaders();
+    $this->get($links['fragebogen'])->assertOk()->assertViewHas('page', fn (array $page) => $page['component'] === 'Questionnaire'
+        && $page['props']['baseUrl'] === $links['fragebogen']);
+    $this->get("{$links['fragebogen']}/datei/{$links['file']}")->assertOk();
+    $this->patch($links['fragebogen'], ['answers' => []])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect($links['form']->fresh()->submitted_at)->not->toBeNull();
+});
+
+it('refuses every link route once the contact may not have it, with the session still open', function (string $reason) {
+    $links = hiddenLinks();
+    ['contact' => $contact, 'case' => $case] = $links;
+    $this->actingAs($contact, 'portal')->withSession(['portal_session_started_at' => now()->timestamp]);
+
+    match ($reason) {
+        'removed' => $case->contacts()->detach($contact->id),
+        'recipient only' => $case->contacts()->updateExistingPivot($contact->id, ['role' => Voucher::RECIPIENT_ROLE]),
+        'links revoked' => ClientDeepLink::query()->update(['revoked_at' => now()]),
+    };
+
+    foreach (linkedRoutes($links) as [$method, $path, $payload]) {
+        $this->{$method}($path, ...($method === 'get' ? [] : [$payload]))->assertNotFound();
+    }
+
+    expect(auth('portal')->check())->toBeTrue()
+        ->and($links['quote']->fresh()->status)->toBe(QuoteStatus::Sent);
+})->with(['removed', 'recipient only', 'links revoked']);
+
+it('shows nothing through a link after portal access is revoked', function () {
+    $links = hiddenLinks();
+    openLink($links['urls']['quote']);
+    $links['contact']->forceFill(['portal_access_revoked_at' => now()])->save();
+
+    foreach (linkedRoutes($links) as [$method, $path, $payload]) {
+        $response = $this->{$method}($path, ...($method === 'get' ? [] : [$payload]));
+
+        expect($response->status())->toBeIn([302, 303, 404]);
+        $this->assertGuest('portal');
+    }
+
+    expect($links['quote']->fresh()->status)->toBe(QuoteStatus::Sent);
+});
+
+it('lets a recipient with a second role through their link', function () {
+    $links = hiddenLinks();
+    $links['case']->attachContact($links['contact'], Voucher::RECIPIENT_ROLE);
+    openLink($links['urls']['quote']);
+
+    $this->get($links['angebot'])->assertOk();
+});
+
+it('never puts a share token on a link page', function () {
+    $links = hiddenLinks();
+    $tokens = [$links['quote']->share_token, $links['form']->share_token];
+    $seen = '';
+
+    foreach (['quote', 'form'] as $kind) {
+        $seen .= openLink($links['urls'][$kind])->headers->get('X-Inertia-Location');
+    }
+
+    foreach (linkedRoutes($links) as [$method, $path, $payload]) {
+        $response = $this->from($path)->{$method}($path, ...($method === 'get' ? [] : [$payload]));
+        $seen .= $response->headers->get('Location').($response->baseResponse instanceof StreamedResponse ? '' : $response->getContent());
+    }
+
+    foreach ([$links['angebot'], $links['fragebogen']] as $path) {
+        $seen .= $this->get($path)->assertOk()->getContent();
+        $seen .= $this->withHeader('X-Inertia', 'true')->get($path)->assertOk()->getContent();
+    }
+
+    expect($tokens[0])->not->toBeEmpty()
+        ->and($tokens[1])->not->toBeEmpty()
+        ->and($seen)->not->toContain($tokens[0])
+        ->and($seen)->not->toContain($tokens[1]);
+});
+
+it('keeps a quote link session to that quote', function () {
+    $links = hiddenLinks();
+    openLink($links['urls']['quote']);
+    [$other, $otherCase] = linkedCase(['portal_visible' => false], ['email' => 'ben@beispiel.de']);
+    linkedQuote($otherCase);
+    app(IssueClientDeepLink::class)($other, $otherCase, DeepLinkTarget::Quote);
+    $foreign = '/link/'.ClientDeepLink::query()->where('contact_id', $other->id)->sole()->public_id;
+
+    $this->get(str_replace('/angebot', '/fragebogen', $links['angebot']))->assertNotFound();
+    $this->get(str_replace('/fragebogen', '/angebot', $links['fragebogen']))->assertNotFound();
+    $this->get("{$foreign}/angebot")->assertNotFound();
+    $this->get("/projekte/{$links['case']->public_id}")->assertNotFound();
+    $this->get("/projekte/{$links['case']->public_id}/angebot")->assertNotFound();
+});
+
+it('keeps a gallery or invoice session away from the link pages', function (string $scope) {
+    $links = hiddenLinks();
+    openLink($links['urls']['quote']);
+
+    $this->withSession([$scope => 'x'])->get($links['angebot'])->assertRedirect();
+    $this->assertGuest('portal');
+})->with(['portal_scope_gallery', 'portal_scope_invoice']);
+
+it('keeps a link mailed before the update working without the share token', function (DeepLinkTarget $target) {
+    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
+    Notification::fake();
+    [$contact, $case] = linkedCase(['portal_visible' => false]);
+    $quote = linkedQuote($case);
+    $form = FormInstance::factory()->for($case, 'case')->create(['shared_at' => now()]);
+    $token = str_repeat('a', 64);
+
+    // The row exactly as the mails already sent have it.
+    $link = ClientDeepLink::query()->create([
+        'contact_id' => $contact->id, 'case_id' => $case->id, 'target' => $target,
+        'target_id' => $target === DeepLinkTarget::Questionnaire ? $form->public_id : null,
+        'token_hash' => ClientDeepLink::hash($token), 'email_hash' => ClientDeepLink::emailHash($contact->email),
+        'expires_at' => now()->addDays(10),
+    ]);
+    [$path, $shareToken] = $target === DeepLinkTarget::Quote
+        ? ["/link/{$link->public_id}/angebot", $quote->share_token]
+        : ["/link/{$link->public_id}/fragebogen", $form->share_token];
+
+    $location = openLink("/link#{$token}")->assertStatus(409)->headers->get('X-Inertia-Location');
+    $this->flushHeaders();
+    $html = $this->get($path)->assertOk()->getContent();
+
+    expect($location)->toBe($path)
+        ->and($shareToken)->not->toBeEmpty()
+        ->and($html)->toContain('data-page')
+        ->and($html)->not->toContain($shareToken);
+
+    $response = $target === DeepLinkTarget::Quote
+        ? $this->from($path)->post("{$path}/annehmen", ['signature' => 'Anna Beispiel'])
+        : $this->from($path)->patch($path, ['answers' => []]);
+    $response->assertRedirect($path)->assertSessionHasNoErrors();
+
+    expect($target === DeepLinkTarget::Quote ? $quote->fresh()->status === QuoteStatus::Accepted : $form->fresh()->submitted_at !== null)->toBeTrue();
+})->with(['quote' => DeepLinkTarget::Quote, 'questionnaire' => DeepLinkTarget::Questionnaire]);

@@ -10,6 +10,7 @@ use App\Crm\Support\MailRecipient;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MailDefaults;
 use App\Models\StudioSettings;
+use App\Notifications\Contracts\Transactional;
 use App\Portal\Support\LegalTexts;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Models\Quote;
@@ -33,12 +34,10 @@ use Illuminate\Support\Number;
  * own problem from there — the link lands on the magic-link screen when the
  * contact has no session, same as any other portal URL.
  *
- * T-11: NOT Transactional — a quote is business content about something that
- * already happened elsewhere (SendQuote's own DB write), not a credential
- * the client is waiting on this instant, so both a preference and the
- * one-click unsubscribe this mail's footer links to can hold it.
+ * Transactional: a client who unsubscribed still gets the quote, so the mail
+ * carries no unsubscribe link.
  */
-class QuoteSent extends Notification
+class QuoteSent extends Notification implements Transactional
 {
     use AppliesStudioMailIdentity;
 
@@ -165,7 +164,7 @@ class QuoteSent extends Notification
             $message->line("[{$label}](".(str_starts_with($url, '/') ? config('portal.url').$url : $url).')');
         }
 
-        // Both links below are portal paths, so they compose against
+        // The link below is a portal path, so it composes against
         // config('portal.url') and never url(): SendQuote runs on the admin
         // surface, and the mail queue re-renders this on the worker, which is
         // admin too. url() would put the studio's host in front of a route
@@ -178,17 +177,6 @@ class QuoteSent extends Notification
             $message->action(
                 'Angebot ansehen',
                 config('portal.url')."/projekte/{$this->quote->case->public_id}/angebot"
-            );
-        }
-
-        // T-11: the unsubscribe every non-transactional mail must carry.
-        // A literal path rather than route('portal.unsubscribe.show', ...):
-        // the admin process never registers the portal's route table at all
-        // (Surface::registerRoutes()).
-        if ($notifiable instanceof Contact) {
-            $message->line(
-                '[Benachrichtigungen abbestellen]('
-                .config('portal.url')."/abmelden/{$notifiable->public_id}".')'
             );
         }
 

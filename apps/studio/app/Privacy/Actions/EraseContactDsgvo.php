@@ -2,6 +2,8 @@
 
 namespace App\Privacy\Actions;
 
+use App\Automation\Enums\WorkflowReason;
+use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDraft;
 use App\Catalog\Models\ServiceSuggestion;
@@ -32,6 +34,7 @@ use App\Gallery\Models\GalleryPrereleaseSignup;
 use App\Gallery\Models\GalleryView;
 use App\Gallery\Support\GallerySlug;
 use App\Models\AuditLog;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
@@ -67,6 +70,12 @@ use Illuminate\Support\Facades\DB;
  */
 class EraseContactDsgvo
 {
+    // Ordinary German words too: alone they would match almost any draft.
+    private const NAME_PARTICLES = ['von', 'van', 'de', 'der', 'den', 'zu', 'vom', 'zum', 'zur', 'di', 'da', 'du', 'del', 'la', 'le', 'ten', 'ter'];
+
+    // "Anna und Tom Berg" names two people; the word between them names neither.
+    private const NAME_CONJUNCTIONS = ['und', 'oder', 'sowie', 'and'];
+
     /** @var list<string> Favorite and comment files of deleted galleries that go whole. */
     private array $purgedExports = [];
 
@@ -82,7 +91,7 @@ class EraseContactDsgvo
             $this->purgedExports = [];
             $this->untitledExports = [];
 
-            $policy->name && $this->deleteOpenDrafts($contact);
+            $policy->name && $this->deleteOpenDrafts($contact, $policy);
 
             foreach ($contact->cases()->get() as $project) {
                 $sharedWithSomeoneElse = $project->contacts()->whereKeyNot($contact->id)->exists();
@@ -244,26 +253,45 @@ class EraseContactDsgvo
     }
 
     /**
-     * Open drafts to this person or naming them, as the placeholders and the
-     * greeting write a name. The run logged the step, so it is not written again.
+     * Open drafts to this person or naming them. A name part that someone else
+     * on the case carries too cannot be told apart, so it does not count.
      */
-    private function deleteOpenDrafts(Contact $contact): void
+    private function deleteOpenDrafts(Contact $contact, RetentionPolicyData $policy): void
     {
-        [$first, $last] = array_pad(explode(' ', trim($contact->name), 2), 2, null);
-        $pattern = collect([$contact->name, $first, $last, $contact->email])
-            ->filter(fn (?string $name) => mb_strlen(trim((string) $name)) > 1)
-            ->map(fn (string $name) => '(?<![\pL\pN])'.preg_quote(trim($name), '/').'(?![\pL\pN])')
-            ->join('|');
+        $words = str($contact->name)->squish()->explode(' ');
+        // As the greeting, {Vorname} and {Nachname} write a name.
+        $names = collect([trim($contact->name), $words->first().' '.$words->last(), $words->slice(1)->join(' '), ...$words])
+            ->filter(fn (string $name) => mb_strlen($name) > 1 && ! in_array(mb_strtolower($name), [...self::NAME_PARTICLES, ...self::NAME_CONJUNCTIONS], true))
+            ->unique();
+        $occurs = fn (string $term, string $text) => preg_match('/(?<![\pL\pN])'.preg_quote($term, '/').'(?![\pL\pN])/iu', $text) === 1;
 
-        WorkflowDraft::query()
+        $drafts = WorkflowDraft::query()
             ->where('status', 'open')
             ->where(fn ($q) => $q->whereIn('case_id', $contact->cases()->select('cases.id'))
                 ->orWhereJsonContains('contact_ids', $contact->id))
             ->lockForUpdate()
-            ->get()
-            ->filter(fn (WorkflowDraft $draft) => in_array($contact->id, $draft->contact_ids, true)
-                || ($pattern !== '' && preg_match("/{$pattern}/iu", $draft->subject."\n".$draft->body) === 1))
-            ->each->delete();
+            ->get();
+
+        foreach ($drafts as $draft) {
+            $others = $draft->case->contacts()->whereKeyNot($contact->id)->whereNull('dsgvo_erased_at')->pluck('name');
+            $own = $names->reject(fn (string $name) => $others->contains(fn (string $other) => $occurs($name, $other)));
+            $mentions = fn (string $text) => $own->contains(fn (string $name) => $occurs($name, $text))
+                || (filled($contact->email) && $occurs(trim($contact->email), $text));
+
+            if (! in_array($contact->id, $draft->contact_ids, true) && ! $mentions($draft->subject."\n".$draft->body)) {
+                continue;
+            }
+
+            // A project that goes with the person takes its log with it.
+            if (! $policy->order || $draft->case->contacts()->whereKeyNot($contact->id)->exists()) {
+                $reason = $mentions($draft->run->definition->name) ? WorkflowReason::ContactErasedUnnamed : WorkflowReason::ContactErased;
+                // The draft's own time: which mail the others still wait for.
+                $written = $draft->created_at->timezone(StudioSettings::current()->localTimezone())->format('d.m.Y, H:i');
+                $draft->run->log($draft->node_id, WorkflowStepResult::Skipped, $reason, text: "{$reason->label()} · Entwurf vom {$written}");
+            }
+
+            $draft->delete();
+        }
     }
 
     /** An automatic title loses the name with the person, and the galleries follow. */

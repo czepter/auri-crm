@@ -147,7 +147,7 @@ class WorkflowConditions
     /** @param  callable(?ContactConsent): bool  $allows */
     private function everyContact(ClientCase $case, callable $allows, ConsentPurpose $purpose): bool
     {
-        $contacts = $case->contacts()->whereNotNull('email')->get();
+        $contacts = $case->mailContacts();
 
         return $contacts->isNotEmpty() && $contacts->every(
             fn (Contact $contact) => ! $this->preferences->unsubscribed($contact) && $allows($contact->consent($purpose)),

@@ -41,9 +41,7 @@ final class DeepLinkDestination
             return "/projekte/{$link->case->public_id}/angebot";
         }
 
-        $quote = $link->case->latestQuote()->first();
-
-        return $quote === null ? $fallback : "/angebot/{$quote->share_token}/teilen";
+        return $link->case->latestQuote()->exists() ? "/link/{$link->public_id}/angebot" : $fallback;
     }
 
     private static function questionnaire(ClientDeepLink $link, bool $visible): ?string
@@ -59,6 +57,6 @@ final class DeepLinkDestination
 
         return $visible
             ? "/projekte/{$link->case->public_id}/fragebogen/{$form->public_id}"
-            : "/fragebogen/{$form->share_token}";
+            : "/link/{$link->public_id}/fragebogen";
     }
 }

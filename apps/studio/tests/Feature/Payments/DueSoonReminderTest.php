@@ -1,6 +1,10 @@
 <?php
 
 use App\Crm\Models\Contact;
+use App\Documents\Enums\DocumentTemplateType;
+use App\Documents\Models\DocumentTemplate;
+use App\Documents\Support\StarterBlockSerializer;
+use App\Documents\Support\StarterTemplateCatalog;
 use App\Payments\Actions\DetectOverdueInstallments;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueInvoice;
@@ -12,6 +16,7 @@ use App\Payments\Notifications\Studio\InstallmentDueSoon;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Number;
 
 uses(RefreshDatabase::class);
 
@@ -102,3 +107,37 @@ it('leaves the rate of an imported invoice alone', function () {
 
     Notification::assertNotSentTo($staff, InstallmentDueSoon::class);
 });
+
+it('fills the invoice fields of a saved reminder template from the rate it reminds of', function (string $rate, int $paid) {
+    $this->travelTo('2026-08-20 10:00:00');
+    app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
+    $starter = StarterTemplateCatalog::find('mail-payment-reminder');
+    $template = DocumentTemplate::createFirstVersion([
+        'type' => DocumentTemplateType::Mail->value,
+        'name' => $starter['name'],
+        'subject' => 'Rechnung {{ invoice.number }}: {{ invoice.gross }} seit {{ invoice.dueOn }}',
+        'body' => StarterBlockSerializer::toHtml($starter['blocks']),
+        'blocks' => $starter['blocks'],
+    ]);
+    app(UpdateStudioSetting::class)('mail_defaults', ['payment_reminder' => $template->family_id], null);
+
+    $first = invoiceablePlan();
+    $rates = $first->plan->installments()->orderBy('sort_order')->get();
+    $installment = $rate === 'first' ? $rates->first() : $rates->last();
+    foreach ($rates as $each) {
+        app(IssueInvoice::class)($each->refresh());
+    }
+    $installment->refresh()->update(['paid_amount' => $paid]);
+    $number = $installment->invoice->number;
+    $amount = Number::currency(($installment->amount - $paid) / 100, in: 'EUR', locale: 'de');
+    $dueOn = $installment->payableOn()->format('d.m.Y');
+
+    $draft = (new PaymentReminder($installment))->draft($installment->plan->case->primaryContact());
+
+    expect($rates->first()->refresh()->invoice->number)->not->toBe($rates->last()->refresh()->invoice->number)
+        ->and($draft['subject'])->toBe("Rechnung {$number}: {$amount} seit {$dueOn}")
+        ->and($draft['body'])->toContain("die Rechnung {$number} über {$amount} war am {$dueOn} fällig");
+})->with([
+    'partly paid rate' => ['first', 20_000],
+    'second rate of the plan' => ['last', 0],
+]);

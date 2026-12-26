@@ -7,6 +7,7 @@ return [
     'draft_discarded_by' => 'Verworfen von :name',
     'draft_sent' => 'Gesendet',
     'draft_discarded' => 'Entwurf verworfen',
+    'draft_gone' => 'Diesen Entwurf gibt es nicht mehr',
     'reminder' => 'Zahlungserinnerung',
     'rule' => 'Regel',
     'scheduled_at' => 'Terminiert auf :to',
