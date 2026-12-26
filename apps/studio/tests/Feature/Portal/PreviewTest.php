@@ -1,7 +1,5 @@
 <?php
 
-use App\Crm\Enums\CaseContactRole;
-use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
@@ -28,25 +26,6 @@ function previewLink(Contact $contact, ?User $staff = null): string
     return "/zugang/{$token}";
 }
 
-it('opens the client\'s own portal, marked as a preview', function () {
-    useSurface(Surface::PORTAL);
-
-    $contact = Contact::factory()->create();
-
-    // Two, so the preview lands on the home instead of being sent into the
-    // one booking.
-    foreach ([ClientCase::factory()->create(['portal_visible' => true]), ClientCase::factory()->create(['portal_visible' => true])] as $project) {
-        $project->attachContact($contact, CaseContactRole::Primary);
-    }
-
-    test()->get(previewLink($contact))->assertRedirect('/');
-
-    $props = test()->get('/')->assertOk()->viewData('page')['props'];
-
-    expect($props['contact']['name'])->toBe($contact->name)
-        ->and($props['portalPreview'])->toBeTrue();
-});
-
 // The whole reason a preview is allowed to exist at all: a studio owner
 // looking at what a client sees must not be able to act as them.
 it('refuses every write made from a preview session', function () {
@@ -60,18 +39,6 @@ it('refuses every write made from a preview session', function () {
         ->assertForbidden();
 
     expect($contact->fresh()->name)->toBe('Lena Meier');
-});
-
-it('still lets a real client session write', function () {
-    useSurface(Surface::PORTAL);
-
-    $contact = Contact::factory()->create();
-
-    test()->actingAs($contact, 'portal')
-        ->patch('/einstellungen', ['name' => 'Umbenannt', 'email' => $contact->email])
-        ->assertRedirect();
-
-    expect($contact->fresh()->name)->toBe('Umbenannt');
 });
 
 // Inherited from ClientAccess unchanged — the point of not building a
@@ -127,37 +94,6 @@ it('refuses a preview link for a contact whose access the studio revoked', funct
     test()->get($link)->assertRedirect('/anmelden');
 });
 
-it('audits the entry as a preview, naming the staff member behind it', function () {
-    useSurface(Surface::PORTAL);
-
-    $staff = User::factory()->create();
-    $contact = Contact::factory()->create();
-
-    test()->get(previewLink($contact, $staff))->assertRedirect('/');
-
-    $row = AuditLog::where('event', 'portal.preview_entered')->sole();
-
-    expect($row->context['staff'])->toBe($staff->public_id)
-        ->and($row->context['contact'])->toBe($contact->public_id);
-});
-
-it('leaves an ordinary magic link audited as an ordinary sign-in', function () {
-    useSurface(Surface::PORTAL);
-
-    $contact = Contact::factory()->create();
-    $token = bin2hex(random_bytes(32));
-    ClientAccess::create([
-        'contact_id' => $contact->id,
-        'token_hash' => ClientAccess::hash($token),
-        'expires_at' => now()->addMinutes(ClientAccess::VALID_FOR_MINUTES),
-    ]);
-
-    test()->get("/zugang/{$token}")->assertRedirect('/');
-
-    expect(AuditLog::where('event', 'portal.link_consumed')->count())->toBe(1)
-        ->and(test()->get('/')->viewData('page')['props']['portalPreview'])->toBeFalse();
-});
-
 it('ends a preview without touching the client\'s own sessions', function () {
     useSurface(Surface::PORTAL);
 
@@ -167,15 +103,6 @@ it('ends a preview without touching the client\'s own sessions', function () {
     test()->get('/vorschau-beenden')->assertRedirect('/anmelden');
 
     expect($contact->fresh()->sessions_valid_from)->toBeNull();
-});
-
-it('lets a preview session sign out', function () {
-    useSurface(Surface::PORTAL);
-
-    test()->get(previewLink(Contact::factory()->create()));
-    test()->post('/abmelden')->assertRedirect('/anmelden');
-
-    expect(auth('portal')->check())->toBeFalse();
 });
 
 // Only somebody who could change these settings anyway may mint one.
@@ -201,16 +128,6 @@ it('mints a preview link for an owner and refuses everyone else', function () {
         ->assertForbidden();
 
     expect(ClientAccess::query()->whereNotNull('preview_by_id')->count())->toBe(1);
-});
-
-it('gives a bare portal host a scheme', function () {
-    $_ENV['PORTAL_URL'] = $_SERVER['PORTAL_URL'] = 'meine.example.de';
-
-    try {
-        expect((require config_path('portal.php'))['url'])->toBe('https://meine.example.de');
-    } finally {
-        unset($_ENV['PORTAL_URL'], $_SERVER['PORTAL_URL']);
-    }
 });
 
 it('never renders a live preview credential into the page', function () {

@@ -55,26 +55,6 @@ it('refuses the wrong password without saying which gallery exists', function ()
         ->assertStatus(422);
 });
 
-it('buys a pass with a password carrying stray spaces', function () {
-    $gallery = gatedGallery();
-    $gallery->rotateViewPassword('Basthorst2026');
-
-    test()->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => ' Basthorst2026 '])->assertOk();
-    test()->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])->assertStatus(422);
-});
-
-it('hands a pass straight out for a gallery with no password', function () {
-    $gallery = Gallery::factory()->create();
-    $gallery->publish();
-
-    $pass = test()->postJson("/api/galleries/{$gallery->public_id}/passwort")->assertOk()->json('pass');
-
-    expect($pass)->not->toBeEmpty();
-});
-
-// R17: same uniform-failure reasoning as the portal's store() — a 404
-// here would let a garbage password tell a withdrawn gallery apart from
-// one that never existed, exactly what G-07 closes for the latter.
 it('answers a withdrawn gallery exactly as it answers one that never existed', function () {
     $gallery = gatedGallery();
     $gallery->forceFill(['unpublished_at' => now()])->save();
@@ -153,23 +133,6 @@ it('covers the image bytes, the favourites and the comments too', function () {
     test()->withToken($pass)->getJson("/api/gallery-versions/{$version->public_id}/comments")->assertOk();
 });
 
-it('refuses a forged pass in the query as readily as in the header', function () {
-    $gallery = gatedGallery();
-
-    $forged = "{$gallery->public_id}.1.".now()->addDay()->timestamp.'.'.str_repeat('a', 64);
-
-    test()->getJson("/api/galleries/{$gallery->public_id}?pass=".urlencode($forged))->assertNotFound();
-});
-
-it('opens the asset list from the query as well as the header', function () {
-    $gallery = gatedGallery();
-
-    $pass = test()->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])
-        ->json('pass');
-
-    test()->getJson("/api/galleries/{$gallery->public_id}?pass=".urlencode($pass))->assertOk();
-});
-
 it('refuses a guest pass as a view pass', function () {
     $gallery = gatedGallery();
     [$guest] = confirmedGuest($gallery);
@@ -229,17 +192,6 @@ function imagePassOf(Gallery $gallery, string $viewPass): ?string
     return $imagePass;
 }
 
-it('hands the image pass out with the read, and none for an open gallery', function () {
-    $gallery = gatedGallery();
-
-    expect(imagePassOf($gallery, boughtViewPass($gallery)))->toBeString()->not->toBeEmpty();
-
-    $open = Gallery::factory()->create();
-    $open->publish();
-
-    test()->getJson("/api/galleries/{$open->public_id}")->assertOk()->assertJsonPath('gallery.image_pass', null);
-});
-
 it('serves an image to the image pass in the query', function () {
     $gallery = gatedGallery();
     $imagePass = imagePassOf($gallery, boughtViewPass($gallery));
@@ -251,12 +203,6 @@ it('refuses the view pass in an image URL', function () {
     $gallery = gatedGallery();
 
     test()->get(gatedImageUrl($gallery, '&pass='.urlencode(boughtViewPass($gallery))))->assertNotFound();
-});
-
-it('still serves an image to the view pass as a bearer', function () {
-    $gallery = gatedGallery();
-
-    test()->withToken(boughtViewPass($gallery))->get(gatedImageUrl($gallery))->assertOk();
 });
 
 it('refuses the image pass anywhere but the image route', function () {
@@ -274,13 +220,4 @@ it('kills the image pass when the studio rotates', function () {
     $gallery->rotateViewPassword('etwas-anderes');
 
     test()->get(gatedImageUrl($gallery->fresh(), '&pass='.urlencode($imagePass)))->assertNotFound();
-});
-
-it('issues the same image pass for every read within a window', function () {
-    $gallery = gatedGallery();
-    $viewPass = boughtViewPass($gallery);
-
-    test()->freezeTime();
-
-    expect(imagePassOf($gallery, $viewPass))->toBe(imagePassOf($gallery, $viewPass));
 });

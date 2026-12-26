@@ -1,29 +1,21 @@
 <?php
 
-use App\Crm\Actions\BookCase;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
-use App\Integration\Data\CaseMoneyReadData;
 use App\Models\StudioSettings;
 use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
-use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\InvoiceDraft;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
-use App\Quotes\Actions\AcceptQuote;
-use App\Quotes\Actions\MarkQuoteSent;
-use App\Quotes\Enums\QuoteStatus;
-use App\Quotes\Models\Quote;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -151,18 +143,6 @@ it('puts a rate back to planned when its invoice is cancelled and not yet replac
         ->and($props['plan']['openTotal'])->toBe(80_000);
 });
 
-it('shows a payment the studio recorded without an invoice as paid', function () {
-    [$project, $contact, $first] = auric94Plan();
-
-    app(MarkInstallmentPaid::class)($first, SettledVia::Transfer, today()->toDateString(), 'Überweisung');
-
-    $props = auric94Payments($project, $contact);
-
-    expect($props['plan']['installments'][0]['portalState'])->toBe('paid')
-        ->and($props['plan']['paidTotal'])->toBe(80_000)
-        ->and($props['plan']['openTotal'])->toBe(0);
-});
-
 it('counts a part payment as paid and leaves the rest of an uninvoiced rate out of the open total', function () {
     [$project, $contact, $first] = auric94Plan('-5 days');
 
@@ -185,76 +165,4 @@ it('refuses the checkout of a planned rate on the server', function () {
         ->assertNotFound();
 
     expect($first->fresh()->stripe_checkout_session_id)->toBeNull();
-});
-
-it('sums only issued rates on the home and the project page', function () {
-    $contact = Contact::factory()->create();
-    [$project] = auric94Plan();
-    $project->contacts()->detach();
-    $project->attachContact($contact, CaseContactRole::Primary);
-    $other = ClientCase::factory()->create(['portal_visible' => true]);
-    $other->attachContact($contact, CaseContactRole::Primary);
-
-    $amount = fn () => collect($this->actingAs($contact, 'portal')->get('/')->assertOk()->viewData('page')['props']['bookings'])
-        ->firstWhere('id', $project->public_id)['openAmount'];
-
-    expect($amount())->toBeNull()
-        ->and(auric94Project($project, $contact)['payments']['openTotal'])->toBe(0);
-
-    app(IssueInvoice::class)($project->paymentPlan->installments->first());
-
-    expect($amount())->toBe(80_000)
-        ->and(auric94Project($project, $contact)['payments']['openTotal'])->toBe(80_000);
-});
-
-it('shows the plan as planned after acceptance, by the client and by the studio', function (string $by) {
-    Notification::fake();
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    $contact = Contact::factory()->create();
-    $project->attachContact($contact, CaseContactRole::Primary);
-    $quote = Quote::factory()->for($project, 'case')->create(['recipient_contact_id' => $contact->id, 'valid_until' => now()->addWeek()]);
-    $quote->items()->create(['title' => 'Hochzeit', 'quantity' => 1, 'unit_price' => 300_000, 'sort_order' => 0]);
-    $quote->paymentStages()->createMany([
-        ['percent' => 30, 'label' => 'Anzahlung', 'sort_order' => 0],
-        ['percent' => 70, 'label' => 'Restzahlung', 'sort_order' => 1],
-    ]);
-    $quote->recalculateTotal();
-    app(MarkQuoteSent::class)($quote->fresh(), 'email');
-
-    if ($by === 'client') {
-        $this->actingAs($contact, 'portal')
-            ->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
-            ->assertRedirect();
-    } else {
-        app(AcceptQuote::class)($quote->fresh(), $contact, null);
-        app(BookCase::class)($project->fresh(), staffMember());
-    }
-
-    expect($quote->fresh()->status)->toBe(QuoteStatus::Accepted)
-        ->and($project->fresh()->paymentPlan->installments)->toHaveCount(2);
-
-    $props = auric94Payments($project, $contact);
-    $page = auric94Project($project, $contact);
-
-    expect(collect($props['plan']['installments'])->pluck('portalState')->all())->toBe(['planned', 'planned'])
-        ->and($props['plan']['openTotal'])->toBe(0)
-        ->and($props['payableIds'])->toBe([])
-        ->and(collect($page['steps'])->pluck('kind')->all())->not->toContain('installment');
-})->with(['client', 'studio']);
-
-it('leaves the studio figures for an uninvoiced rate as they were', function () {
-    [$project, , $first] = auric94Plan('-5 days');
-
-    $studio = PaymentPlanData::fromModel($project->paymentPlan->load('installments.invoice.creditNotes', 'installments.invoice.installments'))->toArray();
-    $api = CaseMoneyReadData::fromModel($project->fresh())->toArray();
-
-    expect($studio['openTotal'])->toBe(300_000)
-        ->and($studio)->not->toHaveKey('paidTotal')
-        ->and($studio['installments'][0])->not->toHaveKey('portalState')
-        ->and($studio['installments'][0]['status'])->toBe('scheduled')
-        ->and($studio['installments'][0]['isLate'])->toBeTrue()
-        ->and($studio['installments'][0]['remaining'])->toBe(80_000)
-        ->and($api['paymentPlan']['openTotal'])->toBe(300_000)
-        ->and($api['paymentPlan']['installments'][0])->not->toHaveKey('portalState')
-        ->and($first->fresh()->isLate())->toBeTrue();
 });

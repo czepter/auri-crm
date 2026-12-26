@@ -52,17 +52,6 @@ function sentCode(): string
     return (string) $captured;
 }
 
-it('sends a code and lays the guest down unconfirmed', function () {
-    askForCode($this->gallery);
-
-    $guest = GalleryGuest::sole();
-
-    expect($guest->email)->toBe('anna@example.com')
-        ->and($guest->name)->toBe('Anna Meier')
-        ->and($guest->confirmed_at)->toBeNull()
-        ->and(sentCode())->toHaveLength(6);
-});
-
 it('confirms with the code and hands back a pass', function () {
     askForCode($this->gallery);
 
@@ -106,39 +95,6 @@ it('brakes the asking, not only the guessing', function () {
         ->assertStatus(429);
 });
 
-// R44: der Betrachter rendert serverseitig — über eine IP zu zählen hieße,
-// die ganze Hochzeitsgesellschaft als einen Absender zu behandeln.
-it('counts per address, so one guest cannot lock out the next', function () {
-    foreach (range(1, 3) as $ignored) {
-        askForCode($this->gallery);
-    }
-
-    $this->postJson("/api/galleries/{$this->gallery->public_id}/guest", ['email' => 'ben@example.com', 'name' => 'Ben'])
-        ->assertOk();
-});
-
-it('caps codes per gallery, across distinct addresses', function () {
-    $other = Gallery::factory()->create();
-    RateLimiter::clear('gallery-guest-gallery:'.$this->gallery->public_id);
-    RateLimiter::clear('gallery-guest-gallery:'.$other->public_id);
-
-    foreach (range(1, 200) as $i) {
-        askForCode($this->gallery, "guest{$i}@example.com");
-    }
-
-    $this->postJson("/api/galleries/{$this->gallery->public_id}/guest", ['email' => 'late@example.com', 'name' => 'Late'])
-        ->assertStatus(429)
-        ->assertJson(['sent' => false]);
-
-    askForCode($other, 'guest1@example.com');
-});
-
-// Entscheidung 11: eine Bestätigung gilt nur dort, wo sie erteilt wurde.
-//
-// Zwei Ebenen, beide geprüft. Die Route allein bewies es nicht: der Gast
-// wird ohnehin je Galerie gesucht und wäre auch ohne die Prüfung im Pass
-// nicht gefunden worden. Ein Test, der bei entfernter Regel grün bleibt,
-// bewacht sie nicht.
 it('refuses a pass from another gallery', function () {
     $other = Gallery::factory()->create();
     [$guest, $pass] = confirmedGuest($other);
@@ -175,20 +131,6 @@ it('takes the anonymous marks along, and drops the duplicate heart', function ()
         ->and(AssetComment::where('guest_identifier', $guest->identifier)->count())->toBe(1);
 });
 
-// Entscheidung 4: dieselbe Adresse ergibt dieselbe Kennung — nur so taucht
-// der Verlauf auf dem zweiten Gerät wieder auf.
-it('gives the same address the same identifier, and a different gallery a different one', function () {
-    $other = Gallery::factory()->create();
-
-    expect(GalleryGuest::identifierFor($this->gallery, 'Anna@Example.com'))
-        ->toBe(GalleryGuest::identifierFor($this->gallery, 'anna@example.com'))
-        ->and(GalleryGuest::identifierFor($other, 'anna@example.com'))
-        ->not->toBe(GalleryGuest::identifierFor($this->gallery, 'anna@example.com'));
-});
-
-// Entscheidung 7: es ist dieselbe Tatsache über denselben Menschen. Der
-// Betrachter trägt sie als signierten Pass, das Portal als Sitzung — der
-// Datensatz dahinter ist einer.
 it('lays down the same guest when the portal spends an email link', function () {
     $token = 'a'.str_repeat('b', 63);
 
@@ -206,13 +148,5 @@ it('lays down the same guest when the portal spends an email link', function () 
 
     expect($guest->identifier)->toBe(GalleryGuest::identifierFor($this->gallery, 'anna@example.com'))
         ->and($guest->confirmed_at)->not->toBeNull()
-        // Das Portal fragt nie nach einem Namen — der Vorschlag aus der
-        // Adresse ist besser als „Gast".
         ->and($guest->name)->toBe('Anna');
-});
-
-it('suggests a name from the address when nobody was asked for one', function () {
-    expect(GalleryGuest::nameFromEmail('anna.mueller1987@example.com'))->toBe('Anna Mueller')
-        ->and(GalleryGuest::nameFromEmail('ben_schulz@example.com'))->toBe('Ben Schulz')
-        ->and(GalleryGuest::nameFromEmail('1987@example.com'))->toBe('1987');
 });

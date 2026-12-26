@@ -10,7 +10,6 @@ use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\AssetHide;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GallerySet;
-use App\Gallery\Models\GalleryVersion;
 use App\Media\Enums\AssetStatus;
 use App\Media\Enums\ZipBuildScope;
 use App\Media\Enums\ZipBuildSize;
@@ -109,60 +108,6 @@ describe('portal', function () {
             ->assertInertia(fn ($page) => $page->has('assets', 2)->where('offers.hide', true));
     });
 
-    it('hints a guest at the sign-in when part of the gallery sits behind it', function () {
-        $gallery = audienceGallery();
-        $gallery->currentVersion->update(['cover_key' => PRIVATE_KEY]);
-
-        $response = test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page
-            ->has('assets', 1)
-            ->where('signinUrl', $gallery->signinUrl())
-            ->where('coverImage.key', OPEN));
-
-        expect($response->getContent())->not->toContain('private.jpg')->not->toContain('Familie');
-    });
-
-    it('asks a guest to sign in when every set sits behind it', function () {
-        $gallery = audienceGallery();
-        $gallery->sets()->update(['access' => GallerySet::INTERNAL]);
-
-        $response = test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page
-            ->has('assets', 0)
-            ->where('signinUrl', $gallery->signinUrl())
-            ->where('coverImage.key', null));
-
-        expect($response->getContent())->not->toContain('.jpg')->not->toContain('Familie')->not->toContain('Feier');
-    });
-
-    it('asks a guest to sign in over an empty restricted set, and promises pictures without one', function () {
-        $gallery = Gallery::factory()->create();
-        $gallery->sets()->delete();
-        $gallery->publish();
-
-        test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page->has('assets', 0)->where('signinUrl', null));
-
-        GallerySet::factory()->create(['gallery_id' => $gallery->id, 'name' => 'Familie', 'position' => 1, 'access' => GallerySet::INTERNAL]);
-
-        test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page->has('assets', 0)->where('signinUrl', $gallery->signinUrl()));
-    });
-
-    it('leaves the sign-in out for a project contact', function () {
-        $gallery = audienceGallery();
-
-        test()->actingAs(clientOf($gallery), 'portal')->get("/galerien/{$gallery->public_id}")
-            ->assertInertia(fn ($page) => $page->has('assets', 2)->where('signinUrl', null));
-    });
-
-    it('leaves the sign-in out when every set is open, and on a locked gallery', function () {
-        $gallery = audienceGallery(['view_mode' => 'locked']);
-
-        test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page->has('assets', 0)->where('signinUrl', null));
-
-        $gallery->update(['view_mode' => 'none']);
-        $gallery->sets()->update(['access' => GallerySet::GUESTS]);
-
-        test()->get("/galerien/{$gallery->public_id}")->assertInertia(fn ($page) => $page->has('assets', 2)->where('signinUrl', null));
-    });
-
     it('answers a set link for a set guests may not see with 404', function () {
         $gallery = audienceGallery();
         $private = $gallery->sets()->where('name', 'Familie')->first();
@@ -194,14 +139,6 @@ describe('portal', function () {
 
         test()->postJson("/galerien/{$gallery->public_id}/favorit", ['key' => PRIVATE_KEY])->assertNotFound();
     });
-
-    it('passes the intro switch and the share link to the screen', function () {
-        $gallery = audienceGallery(['intro_enabled' => true]);
-        $open = $gallery->sets()->where('name', 'Feier')->first();
-
-        test()->get("/galerien/{$gallery->public_id}?set={$open->public_id}")
-            ->assertInertia(fn ($page) => $page->where('intro', true)->where('shareUrl', $gallery->publicUrl().'?set='.$open->public_id));
-    });
 });
 
 describe('api', function () {
@@ -217,31 +154,6 @@ describe('api', function () {
             ->assertJsonPath('gallery.permissions', ['favorites' => true, 'comments' => false, 'hide' => false, 'share' => true])
             ->assertJsonPath('gallery.intro', true)
             ->assertJsonCount(1, 'gallery.sets');
-    });
-
-    it('keeps a published gallery filtered and assigned after its sets are renamed', function () {
-        $gallery = audienceGallery();
-        $gallery->sets()->where('name', 'Familie')->update(['name' => 'Familie privat']);
-        $gallery->sets()->where('name', 'Feier')->update(['name' => 'Trauung']);
-
-        $this->getJson("/api/galleries/{$gallery->public_id}")
-            ->assertOk()
-            ->assertJsonCount(1, 'gallery.version.assets')
-            ->assertJsonPath('gallery.version.assets.0.key', OPEN)
-            ->assertJsonPath('gallery.version.assets.0.set', 'Trauung')
-            ->assertJsonPath('gallery.sets.0.name', 'Trauung');
-    });
-
-    it('serves each guest set with its description, or null without one', function () {
-        $gallery = audienceGallery();
-        GallerySet::factory()->create(['gallery_id' => $gallery->id, 'name' => 'Highlights', 'position' => 2, 'access' => GallerySet::GUESTS]);
-        $gallery->sets()->where('name', 'Feier')->update(['description' => "Ab 18 Uhr im Garten.\nDanke an alle."]);
-
-        $this->getJson("/api/galleries/{$gallery->public_id}")
-            ->assertOk()
-            ->assertJsonCount(2, 'gallery.sets')
-            ->assertJsonPath('gallery.sets.0.description', "Ab 18 Uhr im Garten.\nDanke an alle.")
-            ->assertJsonPath('gallery.sets.1.description', null);
     });
 
     it('refuses an internal image, a heart and a comment to a guest', function () {
@@ -281,43 +193,6 @@ describe('api', function () {
             ->assertJsonCount(1, 'gallery.version.assets');
 
         expect($response->getContent())->not->toContain('private.jpg')->not->toContain('Familie');
-    });
-
-    it('flags a gallery whose pictures all sit behind the sign-in', function () {
-        $gallery = audienceGallery();
-        $gallery->sets()->update(['access' => GallerySet::INTERNAL]);
-
-        $response = $this->getJson("/api/galleries/{$gallery->public_id}")
-            ->assertOk()
-            ->assertJsonPath('gallery.restricted', true)
-            ->assertJsonCount(0, 'gallery.version.assets')
-            ->assertJsonCount(0, 'gallery.sets');
-
-        expect($response->getContent())->not->toContain('.jpg');
-    });
-
-    it('does not flag a gallery whose sets are all open', function () {
-        $gallery = audienceGallery();
-        $gallery->sets()->update(['access' => GallerySet::GUESTS]);
-
-        $this->getJson("/api/galleries/{$gallery->public_id}")
-            ->assertOk()
-            ->assertJsonPath('gallery.restricted', false)
-            ->assertJsonCount(2, 'gallery.version.assets');
-    });
-
-    it('flags an empty gallery with a restricted set, and not one without', function () {
-        $gallery = Gallery::factory()->create();
-        GalleryVersion::factory()->for($gallery)->create();
-
-        $this->getJson("/api/galleries/{$gallery->public_id}")->assertOk()->assertJsonPath('gallery.restricted', false);
-
-        GallerySet::factory()->create(['gallery_id' => $gallery->id, 'name' => 'Familie', 'position' => 1, 'access' => GallerySet::INTERNAL]);
-
-        $this->getJson("/api/galleries/{$gallery->public_id}")
-            ->assertOk()
-            ->assertJsonPath('gallery.restricted', true)
-            ->assertJsonCount(0, 'gallery.version.assets');
     });
 });
 

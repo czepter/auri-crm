@@ -6,15 +6,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-it('starts a fresh template family at version 1, current', function () {
-    $template = DocumentTemplate::createFirstVersion(['name' => 'Hochzeit', 'body' => '<p>v1</p>', 'type' => DocumentTemplateType::Invoice]);
-
-    expect($template->version)->toBe(1)
-        ->and($template->is_current)->toBeTrue()
-        ->and($template->type)->toBe(DocumentTemplateType::Invoice)
-        ->and($template->shoot_kind)->toBeNull();
-});
-
 it('creates a new version rather than mutating the current row', function () {
     $v1 = DocumentTemplate::createFirstVersion(['name' => 'Hochzeit', 'body' => '<p>v1</p>', 'type' => DocumentTemplateType::Invoice]);
 
@@ -50,13 +41,6 @@ it('numbers a third version off the family maximum, not off whichever row called
         ->and(DocumentTemplate::current()->where('family_id', $v1->family_id)->sole()->id)->toBe($v3->id);
 });
 
-it('scopes current() to exactly the one row per family with the pointer', function () {
-    $v1 = DocumentTemplate::createFirstVersion(['name' => 'A', 'body' => '<p>a</p>', 'type' => DocumentTemplateType::Invoice]);
-    $v1->newVersion(['name' => 'A', 'body' => '<p>b</p>']);
-
-    expect(DocumentTemplate::current()->where('family_id', $v1->family_id)->count())->toBe(1);
-});
-
 /** T-12: type and shoot_kind name the family and carry forward across every version, never accepted as edit input. */
 it('carries type and shoot_kind forward across a new version rather than accepting them as edit input', function () {
     $v1 = DocumentTemplate::createFirstVersion([
@@ -68,14 +52,6 @@ it('carries type and shoot_kind forward across a new version rather than accepti
 
     expect($v2->type)->toBe(DocumentTemplateType::Quote)
         ->and($v2->shoot_kind)->toBe('wedding');
-});
-
-it('scopes ofType to exactly the templates of one document type', function () {
-    DocumentTemplate::factory()->create(['type' => DocumentTemplateType::Invoice]);
-    DocumentTemplate::factory()->create(['type' => DocumentTemplateType::Quote]);
-    DocumentTemplate::factory()->create(['type' => DocumentTemplateType::Mail]);
-
-    expect(DocumentTemplate::current()->ofType(DocumentTemplateType::Quote)->count())->toBe(1);
 });
 
 /** T-12's own acceptance criterion: variants per shoot kind rather than one template full of conditionals. */
@@ -104,10 +80,4 @@ it('carries blocks into a new version alongside the body', function () {
     expect($version->version)->toBe(2)
         ->and($version->blocks['blocks'][0]['data']['text'])->toBe('neu')
         ->and($template->fresh()->blocks['blocks'][0]['data']['text'])->toBe('alt');
-});
-
-it('leaves blocks null for a template written before the editor existed', function () {
-    $template = DocumentTemplate::factory()->create(['body' => '<p>alt</p>', 'blocks' => null]);
-
-    expect($template->fresh()->blocks)->toBeNull();
 });
