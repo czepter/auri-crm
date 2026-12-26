@@ -7,6 +7,7 @@ use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\SettledVia;
@@ -250,6 +251,30 @@ it('only offers Nicht nötig on a settled plan', function () {
     app(CancelInvoice::class)($invoice, CancellationKind::Void, 'Leistung entfallen');
     auric444hPost("/auftraege/{$project->public_id}/angebote/{$b->public_id}/nicht-noetig");
     expect(auric444hHints($plan))->toBe([]);
+});
+
+it('names only the later quote once settling dropped the rates of the first', function (bool $invoiced) {
+    $project = bookedContactProject();
+    auric444cQuote($project, 100_000);
+    $plan = app(CreatePaymentPlan::class)($project, 119_000, ['2026-09-01', '2026-10-01']);
+
+    if ($invoiced) {
+        $plan->installments()->get()->each(fn (PaymentInstallment $rate) => app(IssueInvoice::class)($rate));
+    }
+
+    app(SettlePaymentPlan::class)($plan->fresh());
+    $b = auric444cQuote($project, 50_000);
+
+    expect(auric444hHints($plan))->toBe([$b->public_id]);
+})->with(['rates deleted' => false, 'rates voided' => true]);
+
+it('keeps asking for a quote that had no rates of its own when the plan was settled', function () {
+    [$project, , $b, $plan] = auric444hPlan();
+
+    app(SettlePaymentPlan::class)($plan);
+    $c = auric444cQuote($project, 10_000);
+
+    expect(auric444hHints($plan))->toBe([$b->public_id, $c->public_id]);
 });
 
 it('asks on a settled unclear plan until at most one quote is open', function () {
