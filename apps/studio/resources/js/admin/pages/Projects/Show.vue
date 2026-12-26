@@ -504,7 +504,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
 
                     <ProjectChain v-if="chain.length > 1" :title="$t('project.chain')" :rows="chain" />
 
-                    <Panel v-if="installments.length && plan" class="@container" :title="$t('dashboard.payments')">
+                    <Panel v-if="plan && (installments.length || plan.hints.length)" class="@container" :title="$t('dashboard.payments')">
                         <template v-if="header.canManagePaymentPlan && installments.some((row) => !row.invoiceNumber)" #action>
                             <Button variant="secondary" class="ml-auto" as-child>
                                 <Link :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t("project.invoiceAdd") }}</Link>
@@ -512,6 +512,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         </template>
                         <QuotePaymentHints :plan="plan" :project-id="header.id" :can-manage="header.canManagePaymentPlan" />
                         <div
+                            v-if="installments.length"
                             class="mb-4 h-2 overflow-hidden rounded-full bg-rule"
                             role="img"
                             :aria-label="`${paidShare} %`"
