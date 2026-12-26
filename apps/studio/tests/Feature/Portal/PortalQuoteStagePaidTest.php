@@ -7,6 +7,7 @@ use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
+use App\Portal\Screens\ReadQuoteAcceptance;
 use App\Quotes\Models\Quote;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
@@ -101,4 +102,57 @@ it('keeps the state for one accepted quote and rates without quote_id', function
     PaymentInstallment::query()->update(['quote_id' => null]);
 
     expect(auric444pStagePaid($project, $a))->toBe([true, true]);
+});
+
+// AURIC-444, Kriterium 16: der Bestätigungsblock.
+
+function auric444pBlock(ClientCase $project, Quote $quote): array
+{
+    return array_intersect_key(
+        app(ReadQuoteAcceptance::class)($quote->fresh(), $project->primaryContact()),
+        ['openInvoices' => true, 'installments' => true],
+    );
+}
+
+/** A 1.190,00 € in zwei Raten, die erste berechnet und offen. */
+function auric444pOpenPlan(): array
+{
+    $project = bookedContactProject();
+    $a = auric444cQuote($project, 100_000);
+    app(CreatePaymentPlan::class)($project, 119_000, ['2026-09-01', '2026-10-01']);
+    app(IssueInvoice::class)(PaymentInstallment::query()->orderBy('sort_order')->first());
+
+    return [$project, $a];
+}
+
+it('keeps another quote\'s open invoice off the confirmation block', function () {
+    [$project] = auric444pOpenPlan();
+    $b = auric444pSecond($project);
+
+    expect(auric444pBlock($project, $b))->toBe(['installments' => false, 'openInvoices' => 0]);
+});
+
+it('counts the open invoice of the quote itself', function () {
+    [$project, $a] = auric444pOpenPlan();
+    $b = auric444pSecond($project);
+    app(AddQuoteInstallments::class)($project, $b, null);
+
+    expect(auric444pBlock($project, $a))->toBe(['installments' => true, 'openInvoices' => 1])
+        ->and(auric444pBlock($project, $b))->toBe(['installments' => false, 'openInvoices' => 0]);
+});
+
+it('counts no invoice while the rates could mean several quotes', function () {
+    [$project, $a] = auric444pOpenPlan();
+    PaymentInstallment::query()->update(['quote_id' => null]);
+    $b = auric444pSecond($project);
+
+    expect(auric444pBlock($project, $a))->toBe(['installments' => false, 'openInvoices' => null])
+        ->and(auric444pBlock($project, $b))->toBe(['installments' => false, 'openInvoices' => null]);
+});
+
+it('counts every rate while only one quote is accepted', function () {
+    [$project, $a] = auric444pOpenPlan();
+    PaymentInstallment::query()->update(['quote_id' => null]);
+
+    expect(auric444pBlock($project, $a))->toBe(['installments' => true, 'openInvoices' => 1]);
 });
