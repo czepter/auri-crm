@@ -92,11 +92,11 @@ it('prints the hours at the studio rate in the PDF', function () {
     $accepted = app(RenderQuotePdf::class)->html(auric409AcceptHourly($quote));
 
     // 4 h: 800 € + 152 € USt. + 500 € + 35 €; 10 h: 2.000 € + 380 € + 500 € + 35 €.
-    expect($sent)->toContain('1.487,00 € – 2.915,00 €')
-        ->and($accepted)->toContain('228,00 €')
-        ->and($accepted)->toContain('35,00 €')
-        ->and($accepted)->toContain('1.963,00 €')
-        ->and($accepted)->not->toContain('119,00 €');
+    expect($sent)->toContain("1.487,00\u{00a0}€ – 2.915,00\u{00a0}€")
+        ->and($accepted)->toContain("228,00\u{00a0}€")
+        ->and($accepted)->toContain("35,00\u{00a0}€")
+        ->and($accepted)->toContain("1.963,00\u{00a0}€")
+        ->and($accepted)->not->toContain("119,00\u{00a0}€");
 });
 
 it('splits the Anzahlung and the Endrechnung over both rates', function () {
@@ -116,7 +116,7 @@ it('splits the Anzahlung and the Endrechnung over both rates', function () {
 
     expect(InvoiceFigures::forInvoice($first->fresh())->rates)->toBe($half)
         ->and(InvoiceFigures::forInvoice($final->fresh())->rates)->toBe($half)
-        ->and(app(InvoiceMergeData::class)->forInvoice($final->fresh())['invoice']['totalVat'])->toBe('263,00 €');
+        ->and(app(InvoiceMergeData::class)->forInvoice($final->fresh())['invoice']['totalVat'])->toBe("263,00\u{00a0}€");
 });
 
 it('taxes hours and a line without its own rate at the studio rate', function () {
