@@ -352,6 +352,26 @@ test('a stale tab never overwrites the newer draft, however often it saves', asy
   expect((await stored(page, path)).notes.sort()).toEqual(['Aus Tab 1', 'Nach dem Laden'])
 })
 
+test('two tabs on the same base save at once: one wins, the other gets the conflict and overwrites nothing', async ({ page }) => {
+  const path = await newWorkflow(page, 'Gleichzeitig speichern')
+  const other = await secondTab(page, path)
+  await addNote(page, 'Aus Tab 1')
+  await addNote(other, 'Aus Tab 2')
+
+  const done = [answered(page, 'PUT'), answered(other, 'PUT')]
+  await Promise.all([
+    page.getByRole('button', { name: 'Als Entwurf speichern' }).click(),
+    other.getByRole('button', { name: 'Als Entwurf speichern' }).click(),
+  ])
+  await Promise.all(done)
+
+  const notes = (await stored(page, path)).notes
+  expect([['Aus Tab 1'], ['Aus Tab 2']]).toContainEqual(notes)
+  const [winner, loser] = notes[0] === 'Aus Tab 1' ? [page, other] : [other, page]
+  await expect(conflict(loser).first()).toBeVisible()
+  await expect(conflict(winner)).toHaveCount(0)
+})
+
 test('switching a stale tab on and off keeps its first save from overwriting', async ({ page }) => {
   const path = await newWorkflow(page, 'Zwei Tabs schalten')
   const stale = await secondTab(page, path)

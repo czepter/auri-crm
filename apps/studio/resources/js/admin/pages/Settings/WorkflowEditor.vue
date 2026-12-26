@@ -80,7 +80,7 @@ const history = shallowRef(createHistory(props.workflow.graph ? withEmptyTexts(t
 const graph = computed(() => history.value.present)
 const savedJson = ref(JSON.stringify(graph.value))
 const dirty = computed(() => JSON.stringify(graph.value) !== savedJson.value)
-// The draft revision this tab's graph is based on. A props reload (the header switch) may bring a newer
+// What this tab's graph is based on: the draft revision, else the live one. A props reload (the header switch) may bring a newer
 // revision without its graph, so it moves only together with the graph: on load and on this tab's own save.
 const baseRevision = ref(props.workflow.revision)
 const loadNewerOpen = ref(false)
