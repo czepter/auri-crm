@@ -18,10 +18,7 @@ final class QuotePayments
         $accepted = self::accepted($plan);
         $open = $accepted->reject(QuoteLines::settledQuote(...));
 
-        $unclear = $accepted->count() > 1
-            && $plan->installments()->whereNull('cancelled_at')->whereNull('quote_id')->exists();
-
-        if (! $unclear) {
+        if (! self::unclear($plan, $accepted)) {
             return $open->whereNull('payments_waived_at')
                 ->map(fn (Quote $quote) => new QuotePaymentHintData($quote->public_id, $quote->number, $quote->gross(), false))
                 ->values()
@@ -33,6 +30,13 @@ final class QuotePayments
         }
 
         return [new QuotePaymentHintData(null, null, null, $accepted->contains(fn (Quote $quote) => $quote->hasSlider()))];
+    }
+
+    /** @param  ?Collection<int, Quote>  $accepted */
+    public static function unclear(PaymentPlan $plan, ?Collection $accepted = null): bool
+    {
+        return ($accepted ?? self::accepted($plan))->count() > 1
+            && $plan->installments()->whereNull('cancelled_at')->whereNull('quote_id')->exists();
     }
 
     /** @return list<QuoteOfferData> */
