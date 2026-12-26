@@ -35,6 +35,7 @@ class PaymentPlanData extends Data
         // AURIC-444: only filled for the screens that act on them.
         public array $hints = [],
         public array $offers = [],
+        public bool $takesNewRates = true,
     ) {}
 
     public static function fromModel(PaymentPlan $plan, bool $hints = false): self
@@ -77,6 +78,7 @@ class PaymentPlanData extends Data
             installments: $items,
             hints: $hints ? QuotePayments::hints($plan) : [],
             offers: $hints ? QuotePayments::offers($plan) : [],
+            takesNewRates: $plan->takesNewRates(),
         );
     }
 

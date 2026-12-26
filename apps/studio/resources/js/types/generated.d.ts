@@ -1128,6 +1128,7 @@ settledOn: string | null,
 installments: App.Payments.Data.PaymentInstallmentData[],
 hints: App.Payments.Data.QuotePaymentHintData[],
 offers: App.Payments.Data.QuoteOfferData[],
+takesNewRates: boolean,
 };
 export type PortalInstallmentData = {
 portalState: string,
@@ -1180,6 +1181,7 @@ settledOn: string | null,
 installments: App.Payments.Data.PaymentInstallmentData[],
 hints: App.Payments.Data.QuotePaymentHintData[],
 offers: App.Payments.Data.QuoteOfferData[],
+takesNewRates: boolean,
 };
 export type QuoteOfferData = {
 id: string,

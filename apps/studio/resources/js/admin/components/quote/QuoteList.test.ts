@@ -36,7 +36,7 @@ async function mount(canManagePaymentPlan: boolean, settledOn: string | null = n
   return root
 }
 
-const edit = (root: HTMLElement) => [...root.querySelectorAll('button')].find((el) => el.textContent?.trim() === 'Bearbeiten')
+const edit = (root: HTMLElement) => [...root.querySelectorAll('button')].find((el) => el.textContent?.trim() === 'Ändern')
 
 it('offers to edit the open plan and names each rate its quote', async () => {
   const root = await mount(true)

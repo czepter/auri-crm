@@ -116,7 +116,7 @@ class RevokeStudioAcceptance
     private function hasPayment(PaymentInstallment $rate): bool
     {
         return $rate->status === PaymentInstallmentStatus::Paid
-            || $rate->paid_amount > 0 || $rate->settled_via !== null || $rate->paid_on !== null;
+            || $rate->hasRecordedPayment();
     }
 
     /** @param  Collection<int, PaymentInstallment>  $installments */

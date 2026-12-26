@@ -57,7 +57,7 @@ describe('ProjectUpcoming', () => {
 const rate = { id: 'i-9', label: 'Anzahlung', amount: 141_000 } as App.Payments.Data.PaymentInstallmentData
 const rateHeader: App.Crm.Screens.CaseHeaderData = {
     ...header,
-    paymentPlan: { id: 'pp-1', total: 141_000, openTotal: 141_000, reference: null, settledOn: null, installments: [rate], hints: [], offers: [] },
+    paymentPlan: { id: 'pp-1', total: 141_000, openTotal: 141_000, reference: null, settledOn: null, installments: [rate], hints: [], offers: [], takesNewRates: true },
 }
 const missing = (installment: string | null) => item('invoiceMissing', { title: null, date: '2027-03-01', amount: 141_000, href: null, installment })
 

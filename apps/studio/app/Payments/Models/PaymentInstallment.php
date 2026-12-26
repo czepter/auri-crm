@@ -289,6 +289,11 @@ class PaymentInstallment extends Model
         return in_array($this->portalState(), ['open', 'overdue'], true);
     }
 
+    public function hasRecordedPayment(): bool
+    {
+        return $this->paid_amount > 0 || $this->settled_via !== null || $this->paid_on !== null;
+    }
+
     public function isCancelled(): bool
     {
         return $this->cancelled_at !== null;

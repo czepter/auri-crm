@@ -38,7 +38,7 @@ const paymentPlan: App.Payments.Data.PaymentPlanData = {
     reference: null,
     settledOn: null,
     hints: [],
-    offers: [],
+    offers: [], takesNewRates: true,
     installments: [
         installment('i-1', 'Anzahlung', '2026-03-02', 141000, 'paid', 141000),
         installment('i-2', 'Restbetrag', '2026-09-06', 329100, 'scheduled', 0),

@@ -8,13 +8,19 @@ import { formatEuros } from '@/lib/money'
 import { dayWithWeekday as day } from '@/admin/lib/dates'
 import { quoteTone } from '@/admin/lib/quoteDisplay'
 import Chip from '@/ui/page/Chip.vue'
+import PaymentPlanDialog from '@/admin/components/payments/PaymentPlanDialog.vue'
 
 const props = defineProps<{
   projectId: string
   canManageQuotes: boolean
   canUpload?: boolean
+  canManagePaymentPlan?: boolean
   quotes: App.Quotes.Data.QuoteData[]
-  payments: { number: string | null; rows: { label: string; amount: number }[] } | null
+  payments: {
+    number: string | null
+    rows: { label: string; amount: number; quoteNumber?: string | null; unclear?: boolean }[]
+    plan?: App.Payments.Data.PaymentPlanData
+  } | null
 }>()
 
 const gross = (quote: App.Quotes.Data.QuoteData) => quote.net + (quote.vatMode === 'standard' ? quote.vatAmount : 0)
@@ -60,12 +66,20 @@ const total = computed(() => props.payments?.rows.reduce((sum, row) => sum + row
     </section>
 
     <Card v-if="payments?.rows.length" :title="$t('payments.title')" :summary="payments.number">
+      <template v-if="canManagePaymentPlan && payments.plan && !payments.plan.settledOn" #action>
+        <PaymentPlanDialog :plan="payments.plan" />
+      </template>
       <div
         v-for="(row, index) in payments.rows"
         :key="index"
         class="flex gap-2 py-2 text-small border-t border-rule first:border-t-0"
       >
-        <span class="flex-1">{{ row.label }}</span>
+        <span class="min-w-0 flex-1">
+          {{ row.label }}
+          <span v-if="row.quoteNumber || row.unclear" class="block text-ink-2">
+            {{ row.quoteNumber ? $t('quotePayments.quote', { number: row.quoteNumber }) : $t('quotePayments.unclearRate') }}
+          </span>
+        </span>
         <span class="w-28 flex-none text-right font-semibold tabular-nums">{{ formatEuros(row.amount) }}</span>
       </div>
       <div class="flex items-baseline gap-2 border-t border-line-hover pt-2">
