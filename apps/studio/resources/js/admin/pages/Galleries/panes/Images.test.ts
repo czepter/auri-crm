@@ -366,9 +366,9 @@ describe('Images in the browser', () => {
 
   it.each([
     [1, 0, null],
-    [0, 1, 'Kunden sehen dieses Bild, bis Du die Galerie neu veröffentlichst. Muss es sofort weg, zieh die Galerie zurück.'],
-    [1, 2, 'Kunden sehen diese Bilder, bis Du die Galerie neu veröffentlichst. Müssen sie sofort weg, zieh die Galerie zurück.'],
-    [0, 2, 'Kunden sehen diese Bilder, bis Du die Galerie neu veröffentlichst. Müssen sie sofort weg, zieh die Galerie zurück.'],
+    [0, 1, 'Kunden sehen dieses Bild, bis du die Galerie neu veröffentlichst. Muss es sofort weg, zieh die Galerie zurück.'],
+    [1, 2, 'Kunden sehen diese Bilder, bis du die Galerie neu veröffentlichst. Müssen sie sofort weg, zieh die Galerie zurück.'],
+    [0, 2, 'Kunden sehen diese Bilder, bis du die Galerie neu veröffentlichst. Müssen sie sofort weg, zieh die Galerie zurück.'],
   ])('warns before deleting %i unpublished and %i published pictures', async (drafts, live, hint) => {
     const assets = Array.from({ length: drafts + live }, (_, i) => ({ ...photo(`p${i}`, 'a'), published: i >= drafts }))
     const root = await mount({ ...base, assets, activeSetId: 'a' })

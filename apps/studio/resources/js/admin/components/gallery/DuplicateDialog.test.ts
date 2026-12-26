@@ -34,13 +34,13 @@ describe('DuplicateDialog', () => {
 
   it('warns about one published duplicate', async () => {
     expect(await text([true, false])).toContain(
-      'Kunden sehen das alte Bild, bis Du die Galerie neu veröffentlichst. Muss es sofort weg, zieh die Galerie zurück.',
+      'Kunden sehen das alte Bild, bis du die Galerie neu veröffentlichst. Muss es sofort weg, zieh die Galerie zurück.',
     )
   })
 
   it('warns about several published duplicates', async () => {
     expect(await text([true, true])).toContain(
-      'Kunden sehen die alten Bilder, bis Du die Galerie neu veröffentlichst. Müssen sie sofort weg, zieh die Galerie zurück.',
+      'Kunden sehen die alten Bilder, bis du die Galerie neu veröffentlichst. Müssen sie sofort weg, zieh die Galerie zurück.',
     )
   })
 })
