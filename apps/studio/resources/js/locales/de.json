@@ -2380,7 +2380,7 @@
     "dataCopy": "Datenkopie",
     "dataCopyHint": "Alles, was zu euch gespeichert ist, als Datei.",
     "erasure": "Löschung",
-    "erasureHint": "Unterschriebene Verträge und Rechnungen bleiben zehn Jahre aufbewahrungspflichtig. Deine übrigen Daten werden weitgehend gelöscht. Einzelne Angaben wie Name, Kontaktdaten oder Kommentare können stehen bleiben, etwa in Nachrichten, Aufgaben, Rechnungsentwürfen, Protokollen und Bestätigungen, in gemeinsamen Projekten auch in Titeln.",
+    "erasureHint": "Unterschriebene Verträge und Rechnungen bleiben zehn Jahre aufbewahrungspflichtig. Die übrigen Daten werden weitgehend gelöscht. Einzelne Angaben wie Name, Kontaktdaten oder Kommentare können stehen bleiben, etwa in Nachrichten, Aufgaben, Rechnungsentwürfen, Protokollen und Bestätigungen, in gemeinsamen Projekten auch in Titeln.",
     "request": "Anfragen",
     "requested": "Angefragt",
     "inquiryReceived": "Wir schauen uns den Termin an und melden uns mit einem Angebot.",
