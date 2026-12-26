@@ -52,13 +52,22 @@ function studioContact(string $name, string $type, bool $optIn): Contact
 it('gives the studio its gallery check once a quarter and its price check once a year, never on a case', function () {
     WorkflowDefinition::whereIn('key', ['studio-intern-galerien', 'studio-intern-preise'])->update(['mode' => WorkflowMode::Draft]);
 
+    // Both workflows are at version 1, so the order within one run is open.
+    $titles = fn () => Task::orderBy('title')->pluck('title')->all();
+
     studioRun('2027-01-02 06:00');
+    expect($titles())->toBe(['Alte Galerien prüfen', 'Preise und Angebotsvorlagen prüfen']);
+
     studioRun('2027-03-30 06:00');
+    expect($titles())->toBe(['Alte Galerien prüfen', 'Preise und Angebotsvorlagen prüfen']);
+
+    $before = Task::max('id');
     studioRun('2027-04-01 06:00');
+    expect(Task::where('id', '>', $before)->pluck('title')->all())->toBe(['Alte Galerien prüfen']);
 
-    $tasks = Task::orderBy('id')->get();
+    $tasks = Task::all();
 
-    expect($tasks->pluck('title')->all())->toBe(['Alte Galerien prüfen', 'Preise und Angebotsvorlagen prüfen', 'Alte Galerien prüfen'])
+    expect($tasks)->toHaveCount(3)
         ->and($tasks->pluck('case_id')->filter()->all())->toBe([])
         ->and($tasks->pluck('audience')->unique()->all())->toBe([TaskAudience::Internal]);
 });
