@@ -180,6 +180,8 @@
     "shootCount": "1 Shooting | {count} Shootings"
   },
   "contacts": {
+    "removeConfirm": "{name} entfernen?",
+    "shareAddressesEnd": "Bisher geteilte Adressen von Angeboten und Fragebögen gelten danach nicht mehr. Teile sie bei Bedarf neu. Links aus Mails an die übrigen Personen funktionieren weiter.",
     "title": "Kontakte",
     "create": "Neuer Kontakt",
     "import": "Import",
@@ -2400,7 +2402,7 @@
     "dataCopy": "Datenkopie",
     "dataCopyHint": "Alles, was zu euch gespeichert ist, als Datei.",
     "erasure": "Löschung",
-    "erasureHint": "Unterschriebene und vom Studio hochgeladene Verträge sowie Rechnungen bleiben erhalten. Deine übrigen Daten werden weitgehend gelöscht. Einzelne Angaben wie Name, Kontaktdaten oder Kommentare können stehen bleiben, etwa in Nachrichten, Aufgaben, Rechnungsentwürfen, Protokollen und Bestätigungen, in gemeinsamen Projekten auch in Titeln.",
+    "erasureHint": "Unterschriebene und vom Studio hochgeladene Verträge sowie Rechnungen bleiben erhalten. Die übrigen Daten werden weitgehend gelöscht. Einzelne Angaben wie Name, Kontaktdaten oder Kommentare können stehen bleiben, etwa in Nachrichten, Aufgaben, Rechnungsentwürfen, Protokollen und Bestätigungen, in gemeinsamen Projekten auch in Titeln.",
     "request": "Anfragen",
     "requested": "Angefragt",
     "inquiryReceived": "Wir schauen uns den Termin an und melden uns mit einem Angebot.",
@@ -2576,6 +2578,8 @@
     "notFoundBooking": "Buchung nicht gefunden",
     "notFoundQuestionnaire": "Fragebogen nicht gefunden",
     "notFoundService": "Leistung nicht gefunden",
+    "shareLinkInvalid": "Dieser Link ist nicht gültig oder gilt nicht mehr.",
+    "shareLinkNew": "Einen neuen Link gibt es direkt beim Studio.",
     "nextStep": "Nächster Schritt",
     "openTitle": "Offen",
     "unreadCount": "{count} ungelesen",

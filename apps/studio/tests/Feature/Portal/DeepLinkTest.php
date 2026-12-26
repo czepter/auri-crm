@@ -1,6 +1,7 @@
 <?php
 
 use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Enums\FormFieldType;
@@ -592,3 +593,44 @@ it('keeps a link mailed before the update working without the share token', func
 
     expect($target === DeepLinkTarget::Quote ? $quote->fresh()->status === QuoteStatus::Accepted : $form->fresh()->submitted_at !== null)->toBeTrue();
 })->with(['quote' => DeepLinkTarget::Quote, 'questionnaire' => DeepLinkTarget::Questionnaire]);
+
+it('keeps the remaining contact\'s mail links working after somebody else was removed', function () {
+    $links = hiddenLinks();
+    $second = Contact::factory()->create(['email' => 'ben@beispiel.de']);
+    $links['case']->attachContact($second, 'Trauzeuge');
+
+    app(RemoveCaseContact::class)($links['case'], $second);
+
+    foreach (['quote' => 'angebot', 'form' => 'fragebogen'] as $kind => $page) {
+        openLink($links['urls'][$kind])->assertHeader('X-Inertia-Location', $links[$page]);
+        $this->flushHeaders();
+        $this->get($links[$page])->assertOk();
+    }
+});
+
+it('sends an expired link to the renewal page on every route', function () {
+    $links = hiddenLinks();
+    openLink($links['urls']['quote']);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+    $this->withSession(['portal_session_started_at' => now()->timestamp]);
+
+    foreach (linkedRoutes($links) as [$method, $path, $payload]) {
+        $this->{$method}($path, ...($method === 'get' ? [] : [$payload]))->assertRedirect('/link/abgelaufen');
+
+        $link = ClientDeepLink::query()->where('public_id', explode('/', $path)[2])->sole();
+        expect(session('portal_renew_link'))->toBe($link->id);
+    }
+
+    $this->withHeader('X-Inertia', 'true')->post("{$links['angebot']}/annehmen", ['signature' => 'Anna Beispiel'])
+        ->assertStatus(409)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+
+    expect($links['quote']->fresh()->status)->toBe(QuoteStatus::Sent)
+        ->and($links['form']->fresh()->submitted_at)->toBeNull();
+
+    $links['case']->contacts()->detach($links['contact']->id);
+    $this->flushHeaders();
+    $this->flushSession();
+    $this->actingAs($links['contact'], 'portal')->withSession(['portal_session_started_at' => now()->timestamp])
+        ->get($links['angebot'])->assertNotFound();
+});

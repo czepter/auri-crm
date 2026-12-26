@@ -167,6 +167,26 @@ describe('Kontaktkarte der Anfrage', () => {
         expect(calls[1].data).not.toHaveProperty('contact')
     })
 
+    it('asks before removing a contact: nothing on cancel, DELETE on confirm', async () => {
+        const remove = vi.spyOn(router, 'delete').mockImplementation((() => {}) as never)
+        app = await openEditor()
+        const dialog = () => document.querySelector('[role="alertdialog"]')
+        const inDialog = (label: string) => [...dialog()!.querySelectorAll('button')].find((node) => node.textContent?.trim() === label)!
+
+        buttons(de.common.remove)[0].click()
+        await settle()
+        expect(dialog()!.textContent).toContain(de.contacts.shareAddressesEnd)
+        inDialog(de.common.cancel).click()
+        await settle()
+        expect(remove).not.toHaveBeenCalled()
+
+        buttons(de.common.remove)[0].click()
+        await settle()
+        inDialog(de.common.remove).click()
+        expect(remove).toHaveBeenCalledOnce()
+        expect(remove.mock.calls[0][0]).toMatch(/^\/anfragen\/p-brandt\/kontakte\/.+/)
+    })
+
     it('shows role labels and sends the stored value back unchanged', async () => {
         app = await openEditor()
         const roles = field(de.leads.role).map((node) => (node.querySelector('input') as HTMLInputElement).value)

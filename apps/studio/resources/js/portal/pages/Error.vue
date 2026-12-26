@@ -15,9 +15,13 @@ import { Button } from '@/ui/button'
  * portal, a booking that is not theirs and one that does not exist are the
  * same answer, because the difference is not this surface's to give away.
  */
-defineProps<{ status: number }>()
+const props = defineProps<{ status: number }>()
+
+const shareAddress = computed(() => props.status === 404 && /^\/(angebot|fragebogen)\//.test(usePage().url))
 
 const title = computed(() => {
+  if (shareAddress.value) return 'portal.shareLinkInvalid'
+
   const path = usePage().url.split('?')[0]
   const key = /\/zahlungen\/[^/]+/.test(path) ? 'Invoice'
     : path.includes('/zahlungen') ? 'Payments'
@@ -44,7 +48,8 @@ const title = computed(() => {
           {{ $t(title) }}
         </h1>
 
-        <Button class="mt-8" as="a" variant="portal" href="/">
+        <p v-if="shareAddress" class="mt-4 text-body">{{ $t('portal.shareLinkNew') }}</p>
+        <Button v-else class="mt-8" as="a" variant="portal" href="/">
           {{ $t(bookingKey('toBooking')) }}
           <svg class="fill-none stroke-current" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
         </Button>

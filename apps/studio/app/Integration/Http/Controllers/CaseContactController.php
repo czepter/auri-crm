@@ -3,6 +3,7 @@
 namespace App\Integration\Http\Controllers;
 
 use App\Crm\Actions\CreateContact;
+use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -59,13 +60,13 @@ class CaseContactController extends Controller
      * — the primary is decided at capture, the pivot's partial unique index
      * depends on it staying that way.
      */
-    public function destroy(ClientCase $case, Contact $contact): Response
+    public function destroy(ClientCase $case, Contact $contact, RemoveCaseContact $remove): Response
     {
         $role = $case->contacts()->whereKey($contact->id)->first()?->pivot->role;
 
         abort_if($role === null || $role === CaseContactRole::Primary->value, 422);
 
-        $case->contacts()->detach($contact->id);
+        $remove($case, $contact);
 
         return response()->noContent();
     }
