@@ -24,6 +24,7 @@ import {
   subtreeSize,
   undo as undoHistory,
   walk,
+  withEmptyTexts,
   type BlockKind,
 } from '@/lib/workflow/edit'
 import type { EdgeName, WorkflowGraph, WorkflowNode } from '@/lib/workflow/graph'
@@ -57,6 +58,7 @@ const props = defineProps<{
     publishedVersion: number | null
     draftVersion: number | null
     revision: string | null
+    savedRevision: string | null
     graph: WorkflowGraph | null
     update: TemplateUpdateData | null
   }
@@ -74,16 +76,22 @@ const EMPTY: WorkflowGraph = {
   nodes: [{ id: 'start', type: 'trigger', params: { kind: 'event', event: 'inquiry_received', filters: [] } }],
 }
 
-const history = shallowRef(createHistory(props.workflow.graph ? toRaw(props.workflow.graph) : EMPTY))
+const history = shallowRef(createHistory(props.workflow.graph ? withEmptyTexts(toRaw(props.workflow.graph)) : EMPTY))
 const graph = computed(() => history.value.present)
 const savedJson = ref(JSON.stringify(graph.value))
 const dirty = computed(() => JSON.stringify(graph.value) !== savedJson.value)
+// The draft revision this tab's graph is based on. A props reload (the header switch) may bring a newer
+// revision without its graph, so it moves only together with the graph: on load and on this tab's own save.
+const baseRevision = ref(props.workflow.revision)
+const loadNewerOpen = ref(false)
 const saving = ref(false)
 
 const desktop = useMediaQuery('(min-width: 768px)')
 const canvas = useTemplateRef<InstanceType<typeof WorkflowCanvas>>('canvas')
 const selectedId = ref<string | null>(null)
 const pendingDelete = ref<WorkflowNode | null>(null)
+// Its own flag: the dialog closes before the action's click runs, so closing must not forget the node.
+const deleteOpen = ref(false)
 const confirmClose = ref(false)
 
 const unlocked = ref(false)
@@ -212,7 +220,11 @@ provide(editorKey, {
     commit(replaceNode(graph.value, id, kind))
     if (lost) offerUndo(t('workflowEditor.replaced', { n: lost }))
   },
-  remove: (node: WorkflowNode) => (edgesOf(node).length === 2 ? (pendingDelete.value = node) : doRemove(node)),
+  remove: (node: WorkflowNode) => {
+    if (edgesOf(node).length !== 2) return doRemove(node)
+    pendingDelete.value = node
+    deleteOpen.value = true
+  },
   update: (id: string, params: WorkflowNode['params'], key?: string) => {
     const node = nodeById(graph.value, id)
     if (!node || JSON.stringify(node.params) === JSON.stringify(params)) return
@@ -225,12 +237,6 @@ provide(editorKey, {
   openMail,
 })
 
-const deleteOpen = computed({
-  get: () => pendingDelete.value !== null,
-  set: (open) => {
-    if (!open) pendingDelete.value = null
-  },
-})
 const removedCount = computed(() => (pendingDelete.value ? subtreeSize(graph.value, pendingDelete.value.id) - 1 : 0))
 
 const leave = () => router.visit('/workflows')
@@ -253,12 +259,17 @@ function activate() {
   publishOpen.value = true
 }
 
+const conflict = () =>
+  toast.error(t('workflowEditor.conflict'), { action: { label: t('workflowEditor.loadNewer'), onClick: () => (loadNewerOpen.value = true) } })
+
+const loadNewer = () => router.get(`/workflows/${props.workflow.id}`, {}, { preserveScroll: true, preserveState: false })
+
 function publish() {
   const post = () =>
     router.post(
       `/workflows/${props.workflow.id}/veroeffentlichen`,
-      { mode: publishMode.value },
-      { preserveScroll: true, preserveState: 'errors', onError: (bag) => toast.error(Object.values(bag)[0] ?? t('workflowEditor.run.failed')) },
+      { mode: publishMode.value, expected_revision: baseRevision.value },
+      { preserveScroll: true, preserveState: 'errors', onError: (bag) => (bag.revision ? conflict() : toast.error(Object.values(bag)[0] ?? t('workflowEditor.run.failed'))) },
     )
   if (dirty.value) save(post)
   else post()
@@ -304,15 +315,16 @@ function save(done?: () => void) {
   saving.value = true
   router.put(
     `/workflows/${props.workflow.id}/entwurf`,
-    { graph: graph.value as unknown as Record<string, never>, expected_revision: props.workflow.revision },
+    { graph: graph.value as unknown as Record<string, never>, expected_revision: baseRevision.value },
     {
       preserveScroll: true,
       preserveState: true,
       onSuccess: () => {
         savedJson.value = sent
+        baseRevision.value = props.workflow.savedRevision
         done?.()
       },
-      onError: () => toast.error(t('workflowEditor.conflict')),
+      onError: (bag) => (bag.revision ? conflict() : toast.error(Object.values(bag)[0] ?? t('workflowEditor.run.failed'))),
       onFinish: () => (saving.value = false),
     },
   )
@@ -468,10 +480,24 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
       </AlertDialogContent>
     </AlertDialog>
 
+    <AlertDialog v-model:open="loadNewerOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ $t('workflowEditor.loadNewerTitle') }}</AlertDialogTitle>
+          <AlertDialogDescription>{{ $t('workflowEditor.loadNewerBody') }}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="loadNewer">{{ $t('workflowEditor.loadNewer') }}</AlertDialogAction>
+          <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
     <AlertDialog v-model:open="discardOpen">
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{{ $t('workflowEditor.discardTitle', { n: workflow.draftVersion }) }}</AlertDialogTitle>
+          <AlertDialogDescription>{{ $t('workflowEditor.otherTabDraft') }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="discardDraft">{{ $t('workflowEditor.discard') }}</AlertDialogAction>
@@ -484,7 +510,7 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{{ $t('workflowEditor.resetTitle') }}</AlertDialogTitle>
-          <AlertDialogDescription>{{ workflow.draftVersion === null ? $t('workflowEditor.resetBodyNew', { n: nextVersion }) : $t('workflowEditor.resetBody', { n: workflow.draftVersion }) }}</AlertDialogDescription>
+          <AlertDialogDescription>{{ workflow.draftVersion === null ? $t('workflowEditor.resetBodyNew', { n: nextVersion }) : $t('workflowEditor.resetBody', { n: workflow.draftVersion }) }} {{ $t('workflowEditor.otherTabDraft') }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="resetToStandard">{{ $t('workflowEditor.resetConfirm') }}</AlertDialogAction>

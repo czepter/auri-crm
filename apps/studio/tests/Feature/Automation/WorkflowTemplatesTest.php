@@ -170,7 +170,7 @@ it('offers a newer standard and resets the draft to it', function () {
         ->and($offered())->toBe(1);
 
     $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/zuruecksetzen")->assertRedirect();
-    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft'])->assertRedirect();
+    $this->actingAs($owner, 'staff')->post("/workflows/{$workflow->public_id}/veroeffentlichen", ['mode' => 'draft', 'expected_revision' => $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->sole()->revision()])->assertRedirect();
 
     expect($workflow->refresh()->source_template_version)->toBe($templates->find('zahlungen')['version'])
         ->and($offered())->toBe(0);

@@ -112,7 +112,10 @@ const apply = () =>
         </div>
       </DialogBody>
       <DialogFooter class="flex-wrap">
-        <p v-if="update.draftVersion !== null" class="m-0 basis-full text-small text-foreground">{{ $t('automations.replacesDraft', { n: update.draftVersion }) }}</p>
+        <p class="m-0 basis-full text-small text-foreground">
+          <template v-if="update.draftVersion !== null">{{ $t('automations.replacesDraft', { n: update.draftVersion }) }}</template>
+          {{ $t('workflowEditor.otherTabDraft') }}
+        </p>
         <Button class="max-sm:h-11" type="button" :disabled="applying" @click="apply">{{ $t('automations.apply') }}</Button>
         <DialogClose as-child>
           <Button class="max-sm:h-11" variant="secondary" type="button">{{ $t('automations.notNow') }}</Button>

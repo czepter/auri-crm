@@ -134,7 +134,7 @@ const agoText = (at: string) => relativeAgo(at) ?? i18n.t('automations.lastRun.j
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>{{ $t('workflowEditor.resetTitle') }}</AlertDialogTitle>
-                <AlertDialogDescription v-if="resetting">{{ resetting.draftVersion === null ? $t('workflowEditor.resetBodyNew', { n: resetting.nextVersion }) : $t('workflowEditor.resetBody', { n: resetting.draftVersion }) }}</AlertDialogDescription>
+                <AlertDialogDescription v-if="resetting">{{ resetting.draftVersion === null ? $t('workflowEditor.resetBodyNew', { n: resetting.nextVersion }) : $t('workflowEditor.resetBody', { n: resetting.draftVersion }) }} {{ $t('workflowEditor.otherTabDraft') }}</AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="reset">{{ $t('workflowEditor.resetConfirm') }}</AlertDialogAction>
