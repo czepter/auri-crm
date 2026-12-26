@@ -1037,7 +1037,12 @@ const COVER_INPUT = [
         <button class="min-h-11 min-w-11 cursor-pointer border-0 bg-transparent p-0 text-body font-semibold text-action" type="button" @click="selectAll">{{ $t('gallery.all') }}</button>
       </header>
 
-      <div v-if="selecting" data-tokens class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-[var(--bg)] pb-[env(safe-area-inset-bottom)]">
+      <div
+        v-if="selecting"
+        data-tokens
+        class="fixed inset-x-0 z-30 border-t border-border bg-[var(--bg)]"
+        :class="project ? 'bottom-[calc(57px+env(safe-area-inset-bottom))] min-[761px]:bottom-0 min-[761px]:pb-[env(safe-area-inset-bottom)]' : 'bottom-0 pb-[env(safe-area-inset-bottom)]'"
+      >
         <div v-if="listPicker" class="flex flex-col border-b border-border px-4 py-2">
           <button
             v-for="list in lists?.filter((l) => l.name !== null)"

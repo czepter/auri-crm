@@ -71,13 +71,25 @@ const mcpServers = [
   },
 ]
 
-// visual.spec.ts dials the portal surface, which only CI and
-// docker/e2e/run.sh start.
+// visual.spec.ts and gallery-selection.spec.ts dial the portal surface.
 const portalServer = {
   cwd: '.',
   command: 'php artisan serve --no-reload --host=0.0.0.0 --port=8001',
   url: 'http://127.0.0.1:8001/up',
   env: { APP_SURFACE: 'portal', PHP_CLI_SERVER_WORKERS: '4', ...clock },
+  timeout: 120_000,
+  gracefulShutdown,
+}
+
+// The compose `portal` service publishes its port 8000 on PORTAL_PORT.
+const localPortalServer = {
+  cwd: '../..',
+  command:
+    'docker compose run --rm --service-ports -e DB_DATABASE=studio_e2e -e E2E_NOW -e SESSION_LIFETIME portal' +
+    ' php artisan serve --no-reload --host=0.0.0.0 --port=8000',
+  url: `http://127.0.0.1:${process.env.PORTAL_PORT ?? '8001'}/up`,
+  reuseExistingServer: true,
+  env: { PHP_CLI_SERVER_WORKERS: '4', ...clock },
   timeout: 120_000,
   gracefulShutdown,
 }
@@ -118,6 +130,6 @@ export default defineConfig({
       timeout: 120_000,
       gracefulShutdown,
     },
-    ...(process.env.CI ? [portalServer, ...mcpServers] : []),
+    ...(process.env.CI ? [portalServer, ...mcpServers] : [localPortalServer]),
   ],
 })

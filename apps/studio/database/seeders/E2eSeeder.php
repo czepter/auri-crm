@@ -29,6 +29,7 @@ use App\Engagement\Actions\StartThread;
 use App\Enums\StaffRole;
 use App\Gallery\Actions\EnsureGalleryCover;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryList;
 use App\Media\Enums\AssetStatus;
 use App\Media\Models\Asset;
 use App\Models\StaffInvitation;
@@ -36,6 +37,7 @@ use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Portal\Models\ClientAccess;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
@@ -57,6 +59,9 @@ class E2eSeeder extends Seeder
 
     /** The invitation link's token, spelled the same way in visual.spec.ts. */
     public const INVITATION_TOKEN = 'e2e-einladung';
+
+    /** The client's magic link, spelled the same way in gallery-selection.spec.ts. */
+    public const ACCESS_TOKEN = 'e2e-zugang';
 
     public function run(): void
     {
@@ -116,6 +121,25 @@ class E2eSeeder extends Seeder
         $this->seedOccupiedDate();
         $this->seedEditableRecords();
         $this->seedBooking();
+        $this->seedClientAccess();
+    }
+
+    /** Re-armed on every seed: a magic link is spent once. A preview link would not do, its session cannot write. */
+    private function seedClientAccess(): void
+    {
+        $contact = Contact::query()->where('email', 'e2e-kundin@example.test')->firstOrFail();
+
+        ClientAccess::updateOrCreate(
+            ['token_hash' => ClientAccess::hash(self::ACCESS_TOKEN)],
+            ['contact_id' => $contact->id, 'expires_at' => now()->addDays(ClientAccess::INVITATION_VALID_FOR_DAYS)],
+        )->forceFill(['consumed_at' => null])->save();
+
+        // "Zur Liste" only stands in the selection bar once a named list exists.
+        GalleryList::firstOrCreate([
+            'gallery_id' => Gallery::query()->where('title', 'E2E Galerie')->firstOrFail()->id,
+            'contact_id' => $contact->id,
+            'name' => 'E2E Liste',
+        ]);
     }
 
     /**
