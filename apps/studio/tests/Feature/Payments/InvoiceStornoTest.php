@@ -45,7 +45,7 @@ it('hands a corrected amount back to the plan as a fresh scheduled rate, total u
     expect($plan->total)->toBe(150_000)
         ->and($plan->installments)->toHaveCount(3);
 
-    $replacement = $plan->installments->last();
+    $replacement = $plan->installments->firstWhere('awaits_invoice', true);
 
     expect($replacement->amount)->toBe($amount)
         ->and($replacement->status)->toBe(PaymentInstallmentStatus::Scheduled)
@@ -186,8 +186,8 @@ it('keeps the surviving rates named as they were before the Storno', function ()
     $after = PaymentPlanData::fromModel($installment->plan->fresh()->load('installments'))
         ->installments;
 
-    expect($after[1]->label)->toBe($labelsBefore[1]->label)
-        ->and($after[2]->label)->toBe($labelsBefore[0]->label);
+    expect($after[1]->label)->toBe($labelsBefore[0]->label)
+        ->and($after[2]->label)->toBe($labelsBefore[1]->label);
 });
 
 it('still edits a plan that carries a cancelled rate', function () {
@@ -228,8 +228,6 @@ it('does not flag a replacement rate as late until it has an invoice again', fun
         ->and($replacement->fresh()->overdue_notified_at)->not->toBeNull();
 
     // AURIC-341: issued after its date, it is payable within the studio's term.
-    // The replacement is the last rate, so the other one is billed first.
-    app(IssueInvoice::class)($installment->plan->installments()->whereNull('cancelled_at')->whereNull('invoice_id')->whereKeyNot($replacement->id)->sole());
     app(IssueInvoice::class)($replacement->fresh());
     expect($replacement->fresh()->isLate())->toBeFalse();
 

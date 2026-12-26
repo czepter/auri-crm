@@ -132,7 +132,7 @@ it('keeps an invoice draft out of the portal', function () {
 });
 
 it('puts a rate back to planned when its invoice is cancelled and not yet replaced', function () {
-    [$project, $contact, $first, $last] = auric94Plan();
+    [$project, $contact, $first] = auric94Plan();
     $invoice = app(IssueInvoice::class)($first);
 
     app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Correction, 'Falscher Betrag');
@@ -144,13 +144,11 @@ it('puts a rate back to planned when its invoice is cancelled and not yet replac
         ->and($rows->firstWhere('id', $replacement->public_id)['portalState'])->toBe('planned')
         ->and(auric94Payments($project, $contact)['plan']['openTotal'])->toBe(0);
 
-    // The replacement is the last rate, so the other one is billed first.
-    app(IssueInvoice::class)($last);
     app(IssueInvoice::class)($replacement);
 
     $props = auric94Payments($project, $contact);
     expect(collect($props['plan']['installments'])->firstWhere('id', $replacement->public_id)['portalState'])->toBe('open')
-        ->and($props['plan']['openTotal'])->toBe(300_000);
+        ->and($props['plan']['openTotal'])->toBe(80_000);
 });
 
 it('shows a payment the studio recorded without an invoice as paid', function () {

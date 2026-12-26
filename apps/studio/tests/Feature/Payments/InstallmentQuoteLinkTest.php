@@ -51,10 +51,9 @@ it('keeps the quote on the rate that replaces a corrected one', function () {
 
     app(CancelInvoice::class)($invoice, CancellationKind::Correction, 'Tippfehler');
 
-    $replacement = $this->plan->installments()->get()->last();
+    $replacement = $this->plan->installments()->where('awaits_invoice', true)->sole();
 
-    expect($replacement->awaits_invoice)->toBeTrue()
-        ->and($replacement->quote_id)->toBe($this->quote->id);
+    expect($replacement->quote_id)->toBe($this->quote->id);
 });
 
 it('hands an added rate the quote all rates share', function () {
