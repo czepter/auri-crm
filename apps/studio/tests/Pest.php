@@ -632,8 +632,12 @@ function cachedVariants(string $key): array
     return $paths;
 }
 
-/** AURIC-444: an accepted quote with one position, sent at its own VAT rate. */
-function auric444cQuote(ClientCase $project, int $net, int $rate = 1900, string $title = 'Position', array $attributes = [], array $stages = []): Quote
+/**
+ * AURIC-444: an accepted quote sent at its own VAT rate, one position per net amount.
+ *
+ * @param  int|list<int>  $net
+ */
+function auric444cQuote(ClientCase $project, int|array $net, int $rate = 1900, string $title = 'Position', array $attributes = [], array $stages = []): Quote
 {
     app(UpdateStudioSetting::class)('vat_mode', 'standard', null);
     app(UpdateStudioSetting::class)('vat_rate', $rate, null);
@@ -644,7 +648,9 @@ function auric444cQuote(ClientCase $project, int $net, int $rate = 1900, string 
         'number' => 'AN-'.(Quote::query()->count() + 1),
         ...$attributes,
     ]);
-    $quote->items()->create(['title' => $title, 'quantity' => 1, 'unit_price' => $net, 'sort_order' => 0]);
+    foreach (array_values((array) $net) as $index => $price) {
+        $quote->items()->create(['title' => trim($title.' '.($index ?: '')), 'quantity' => 1, 'unit_price' => $price, 'sort_order' => $index]);
+    }
 
     foreach ($stages as $index => $percent) {
         QuotePaymentStage::factory()->for($quote)->create(['percent' => $percent, 'minimum' => 0, 'sort_order' => $index]);
