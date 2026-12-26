@@ -1111,6 +1111,13 @@ invoiceStatus: string | null,
 invoiceStatusLabel: string | null,
 quoteNumber: string | null,
 unclear: boolean,
+deviation: {
+quote: string,
+billed: number,
+gross: number,
+difference: number,
+invoiceId: string | null,
+} | null,
 };
 export type PaymentPlanData = {
 id: string,
@@ -1155,6 +1162,13 @@ invoiceStatus: string | null,
 invoiceStatusLabel: string | null,
 quoteNumber: string | null,
 unclear: boolean,
+deviation: {
+quote: string,
+billed: number,
+gross: number,
+difference: number,
+invoiceId: string | null,
+} | null,
 };
 export type PortalPaymentPlanData = {
 paidTotal: number,

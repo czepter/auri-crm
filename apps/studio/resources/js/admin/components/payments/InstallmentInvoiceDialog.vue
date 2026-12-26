@@ -10,6 +10,7 @@ import { Link, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
 import { formatEuros } from '@/lib/money'
+import { deviationText } from './deviation'
 import {
   Dialog,
   DialogBody,
@@ -23,7 +24,7 @@ import {
 } from '@/ui/dialog'
 
 const props = defineProps<{
-  installment: { id: string; label: string; amount: number | string; unclear?: boolean }
+  installment: { id: string; label: string; amount: number | string; unclear?: boolean; deviation?: App.Payments.Data.PaymentInstallmentData['deviation'] }
   projectId: string
   people: Pick<App.Crm.Data.CasePersonData, 'name' | 'role' | 'erased'>[]
   bare?: boolean
@@ -67,6 +68,7 @@ function submit() {
           <span class="block">{{ recipient }} · {{ formatEuros(Number(installment.amount)) }}</span>
           <span v-if="!blocked" class="mt-2 block">{{ $t('payments.issueConsequence') }}</span>
           <span v-if="!blocked && installment.unclear" class="mt-2 block">{{ $t('payments.issueUnclearQuote') }}</span>
+          <span v-if="!blocked && installment.deviation" class="mt-2 block">{{ deviationText($t, installment.deviation) }}</span>
         </DialogDescription>
       </DialogHeader>
 

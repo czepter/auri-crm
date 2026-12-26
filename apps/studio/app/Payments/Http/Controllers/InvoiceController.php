@@ -51,6 +51,7 @@ use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PdfFilename;
+use App\Payments\Support\QuoteDeviation;
 use App\Payments\Support\QuoteLines;
 use App\Payments\Support\StoredPdf;
 use App\Quotes\Enums\QuoteStatus;
@@ -683,6 +684,18 @@ class InvoiceController extends Controller
         ]);
 
         $cancel($invoice, CancellationKind::from($validated['kind']), $validated['reason'], auth('staff')->user());
+
+        return back();
+    }
+
+    public function confirmDeviation(Invoice $invoice): RedirectResponse
+    {
+        self::authorizeProject($invoice->case);
+
+        $rate = $invoice->installments->last();
+        abort_unless($invoice->was_final === true && ! $invoice->isCancelled() && $rate !== null, 404);
+
+        $invoice->update(['confirmed_deviation' => QuoteDeviation::difference($rate)]);
 
         return back();
     }

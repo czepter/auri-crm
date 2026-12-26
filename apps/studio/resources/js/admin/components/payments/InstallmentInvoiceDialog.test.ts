@@ -40,7 +40,7 @@ const settle = async () => {
 
 const primary = { name: 'Marie Fuhrmann', role: 'primary', erased: false }
 
-async function open(people = [primary], rate: { unclear?: boolean; deviation?: object } = {}) {
+async function open(people = [primary], rate: { unclear?: boolean; deviation?: App.Payments.Data.PaymentInstallmentData['deviation'] } = {}) {
   const root = document.createElement('div')
   document.body.append(root)
   createApp({

@@ -141,6 +141,7 @@ it('builds the same blocks and fields a stored invoice snapshot carries', functi
     $data = app(InvoiceMergeData::class)->forInvoice($invoice);
 
     $expected = legacyMergeShape();
+    $expected['invoice'][] = 'deviation';
     ksort($expected);
     $actual = array_map(fn (array $block) => array_keys($block), $data);
     ksort($actual);

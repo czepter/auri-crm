@@ -32,6 +32,7 @@ import ProjectShell from "@/admin/components/crm/ProjectShell.vue";
 import TaskCreateDialog from "@/admin/components/crm/TaskCreateDialog.vue";
 import InstallmentInvoiceDialog from "@/admin/components/payments/InstallmentInvoiceDialog.vue";
 import QuotePaymentHints from "@/admin/components/payments/QuotePaymentHints.vue";
+import DeviationNotice from "@/admin/components/payments/DeviationNotice.vue";
 import Card from "@/ui/page/Card.vue";
 import { ROLE_SUGGESTIONS, roleLabel } from "@/admin/lib/roles";
 import Section from "@/ui/page/Section.vue";
@@ -540,6 +541,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             </InstallmentInvoiceDialog>
                             <span v-else />
                         </div>
+                        <DeviationNotice v-if="header.canManagePaymentPlan" :rows="installments" />
                     </Panel>
 
                     <Panel v-else-if="header.canCreatePaymentPlan" :title="$t('dashboard.payments')">

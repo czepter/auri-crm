@@ -76,6 +76,7 @@ final class InvoiceDocument
         public readonly string $intro = '',
         public readonly string $outro = '',
         public readonly string $reason = '',
+        public readonly string $deviation = '',
     ) {}
 
     /** @param array<string, mixed> $mergeData */
@@ -119,6 +120,7 @@ final class InvoiceDocument
             totalNet: $invoice['totalNet'] ?? '',
             totalVat: $invoice['totalVat'] ?? '',
             totalGross: $invoice['totalGross'] ?? '',
+            deviation: $invoice['deviation'] ?? '',
             intro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($record->intro) ?? '', $mergeData, escape: true),
             outro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($record->outro) ?? '', $mergeData, escape: true),
         );
@@ -175,6 +177,7 @@ final class InvoiceDocument
             'lines' => $this->lines,
             'deposits' => $this->deposits,
             'totalGross' => $this->totalGross,
+            'deviation' => $this->deviation,
             'summaryRows' => $this->summaryRows(),
             'vatNote' => $this->vatNote,
             'paymentLines' => $this->paymentLines,
