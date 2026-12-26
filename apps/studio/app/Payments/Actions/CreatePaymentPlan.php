@@ -62,8 +62,8 @@ class CreatePaymentPlan
                 ->map(fn (array $row) => ['amount' => $row['amount'], 'title' => $row['label'], 'note' => $row['note'], 'due_on' => $row['due_on']])
                 ->all();
 
-        return DB::transaction(function () use ($project, $total, $dueDates, $rows, $bookingQuote) {
-            $plan = PaymentPlan::create(['case_id' => $project->id, 'total' => $total]);
+        return DB::transaction(function () use ($project, $quote, $total, $dueDates, $rows, $bookingQuote) {
+            $plan = PaymentPlan::create(['case_id' => $project->id, 'quote_id' => $quote->id, 'total' => $total]);
 
             foreach (array_values($rows) as $index => $row) {
                 $installment = $plan->installments()->create([

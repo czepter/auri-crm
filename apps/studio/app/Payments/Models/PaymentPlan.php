@@ -6,6 +6,7 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Quotes\Models\Quote;
 use Database\Factories\Payments\PaymentPlanFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -32,7 +33,7 @@ class PaymentPlan extends Model
     use HasFactory;
     use HasPublicId;
 
-    protected $fillable = ['case_id', 'total', 'reference', 'settled_at'];
+    protected $fillable = ['case_id', 'quote_id', 'total', 'reference', 'settled_at'];
 
     protected function casts(): array
     {
@@ -42,6 +43,11 @@ class PaymentPlan extends Model
     public function case(): BelongsTo
     {
         return $this->belongsTo(ClientCase::class);
+    }
+
+    public function quote(): BelongsTo
+    {
+        return $this->belongsTo(Quote::class);
     }
 
     public function installments(): HasMany
