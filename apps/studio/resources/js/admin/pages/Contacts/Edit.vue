@@ -25,6 +25,7 @@ import { useI18n } from 'vue-i18n'
 import { MAX_DOTS, type Tone } from '@/admin/lib/metricDots'
 import { filledProfiles, withOpenRow } from '@/admin/lib/socialProfile'
 import { Mail, Phone } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
 import { shortDate } from '@/admin/lib/dates'
 import { roleLabel } from '@/admin/lib/roles'
 import LegacyDocumentSection from '@/admin/components/document/LegacyDocumentSection.vue'
@@ -335,7 +336,7 @@ function focusOut(event: FocusEvent) {
 }
 
 function eraseDsgvoData() {
-  router.post(`/kontakte/${props.contact.id}/dsgvo/loeschen`)
+  router.post(`/kontakte/${props.contact.id}/dsgvo/loeschen`, {}, { onError: (errors) => void toast.error(errors.erase) })
 }
 </script>
 
