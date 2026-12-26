@@ -3,33 +3,73 @@
 namespace App\Privacy\Actions;
 
 use App\Crm\Models\Contact;
+use App\Enums\Capability;
 use App\Models\User;
+use App\Notifications\Models\InAppNotification;
+use App\Notifications\NotificationService;
 use App\Privacy\Data\RetentionPolicyData;
+use App\Privacy\Notifications\Studio\RetentionFailed;
 use App\Privacy\Support\RetentionCandidates;
 use App\Support\AuditLogger;
+use Throwable;
 
 /** Wendet die Wahl des Studios auf jede Anfrage an, die seit `$months` Monaten ruht; gibt die Zahl der Kontakte zurück. */
 class ApplyRetention
 {
-    public function __construct(private EraseContactDsgvo $erase) {}
+    public function __construct(private EraseContactDsgvo $erase, private NotificationService $notifications) {}
 
-    public function __invoke(int $months, ?User $actor = null): int
+    public function __invoke(?int $months, ?User $actor = null): int
     {
         $policy = RetentionPolicyData::current();
         $count = 0;
 
-        RetentionCandidates::query(now()->subMonths($months))
-            ->whereNotIn('id', RetentionCandidates::invoicedContactIds())
-            ->each(function (Contact $contact) use ($policy, $actor, &$count) {
+        // No deadline, nobody due: the loop finds no one and every earlier failure is settled.
+        $due = $months === null
+            ? Contact::query()->whereRaw('false')
+            : RetentionCandidates::query(now()->subMonths($months))->whereNotIn('id', RetentionCandidates::invoicedContactIds());
+
+        Contact::query()
+            ->whereNotNull('retention_failed_at')
+            ->whereNotIn('id', $due->clone()->select('id'))
+            ->eachById($this->clearFailure(...));
+
+        // By id: the loop changes columns the query filters on, so offset paging would skip rows.
+        $due->eachById(function (Contact $contact) use ($policy, $actor, &$count) {
+            try {
                 ($this->erase)($contact, $actor, $policy);
+                $contact->retention_failed_at === null || $this->clearFailure($contact);
                 $contact->forceFill(['retention_applied_at' => now()])->save();
                 $count++;
-            });
+            } catch (Throwable $e) {
+                report($e);
+                $this->recordFailure($contact);
+            }
+        });
 
         if ($count > 0) {
             AuditLogger::record('retention.erased', actor: $actor, context: ['count' => $count, 'months' => $months]);
         }
 
         return $count;
+    }
+
+    private function recordFailure(Contact $contact): void
+    {
+        if ($contact->retention_failed_at !== null) {
+            return;
+        }
+
+        // Past the model: what failed may be the save of this very row.
+        Contact::query()->whereKey($contact->id)->toBase()->update(['retention_failed_at' => now()]);
+
+        User::query()->get()
+            ->filter(fn (User $user) => $user->can(Capability::ManageSettings->value))
+            ->each(fn (User $user) => $this->notifications->send($user, new RetentionFailed($contact)));
+    }
+
+    private function clearFailure(Contact $contact): void
+    {
+        InAppNotification::query()->where('type', RetentionFailed::class)->where('data->contact', $contact->public_id)->delete();
+        $contact->forceFill(['retention_failed_at' => null])->save();
     }
 }

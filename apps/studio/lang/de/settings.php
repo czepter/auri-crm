@@ -8,4 +8,5 @@ return [
     'workflow_auto_locked' => 'Automatisch ist nicht freigeschaltet.',
     'workflow_invalid' => 'Der Workflow hat Fehler.',
     'calendarUnreadable' => 'Kalender nicht lesbar.',
+    'retention_failed' => ':failed von :total Kontakten nicht gelöscht.',
 ];
