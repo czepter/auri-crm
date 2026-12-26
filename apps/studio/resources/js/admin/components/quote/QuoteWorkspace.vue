@@ -12,6 +12,7 @@ import { centsToEuros, eurosToCents, formatDiscount, formatEuros, formatPercent 
 import { dayWithWeekday } from '@/admin/lib/dates'
 import { INVOICE_CHIP } from '@/admin/lib/invoiceStatus'
 import { quoteTone, quoteTitle } from '@/admin/lib/quoteDisplay'
+import { summaryRows } from '@/admin/lib/quoteSummary'
 import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
@@ -208,33 +209,6 @@ function createPlan() {
   planForm
     .transform((data) => ({ ...data, total: eurosToCents(data.total) ?? 0 }))
     .post(`/auftraege/${props.projectId}/zahlungsplan`, { preserveScroll: true })
-}
-
-/*
- * Die Summenzeilen als Liste statt als Zweig je Fall: nur so weiss die
- * letzte Zeile, dass sie die letzte ist — im Mockup trägt allein sie die
- * Linie und das Gewicht. Q-04 setzt vatMode erst beim Versenden, ein
- * Entwurf endet deshalb bei Gesamt oder Netto.
- */
-function summaryRows(quote: App.Quotes.Data.QuoteData) {
-  const rows: { label: string; value: string; rate?: number }[] = quote.discountAmount
-    ? [
-        { label: 'quotes.subtotal', value: formatEuros(quote.total) },
-        { label: 'quotes.discount', value: `−${formatEuros(quote.discountAmount)}` },
-        { label: 'quotes.net', value: formatEuros(quote.net) },
-      ]
-    : [{ label: quote.vatMode === 'standard' ? 'quotes.net' : 'quotes.total', value: formatEuros(quote.total) }]
-
-  if (quote.vatMode === 'standard') {
-    // #412: eine Zeile je Steuersatz, bei einem Satz genau die eine.
-    for (const line of quote.vatLines) {
-      rows.push({ label: 'quotes.vat', value: formatEuros(line.vat), rate: line.rate })
-    }
-
-    rows.push({ label: 'quotes.total', value: formatEuros(quote.net + (quote.vatAmount ?? 0)) })
-  }
-
-  return rows.map((row, index) => ({ ...row, last: index === rows.length - 1 }))
 }
 
 /** Zugeklappt trägt die Karte, was am Ende unter dem Strich steht. */
