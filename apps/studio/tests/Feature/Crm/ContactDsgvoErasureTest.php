@@ -30,13 +30,17 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Portal\Models\ClientAccess;
+use App\Privacy\Models\DsgvoRequest;
 use App\Quotes\Actions\ImportQuote;
 use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteAcceptance;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\Connectors\ConnectorInterface;
+use Illuminate\Queue\SyncQueue;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -518,12 +522,14 @@ it('keeps a signed contract of a project without a payment plan', function () {
     $contact = Contact::factory()->create(['name' => 'Lena Meier']);
     $project = dsgvoErasableProject($contact);
     $signature = dsgvoSignedContract($project, $contact);
+    $evidence = ['typed_name', 'ip_address', 'user_agent'];
 
     $this->actingAs($this->owner, 'staff')
         ->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")
         ->assertRedirect('/kontakte');
 
     expect($signature->fresh()?->contract?->case?->name)->toBe('[gelöscht]')
+        ->and($signature->fresh()->only($evidence))->toBe($signature->only($evidence))
         ->and(Quote::query()->exists())->toBeFalse()
         ->and($contact->fresh()->dsgvo_erased_at)->not->toBeNull();
     Storage::disk('documents')->assertExists($signature->contract->artifact_path);
@@ -576,4 +582,35 @@ it('deletes nothing and says so when the erasure fails late', function () {
     expect($snapshot())->toBe($rows)
         ->and([Storage::disk('documents')->allFiles(), Storage::disk('media')->allFiles()])->toBe($files);
     Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'late failure');
+});
+
+it('finishes an erasure that fails only after its commit', function () {
+    Exceptions::fake();
+    $contact = Contact::factory()->create(['name' => 'Lena Meier']);
+    LegacyDocument::factory()->create(['type' => LegacyDocumentType::Other, 'contact_id' => $contact->id, 'file_path' => 'legacy-documents/t/mine.pdf']);
+    $request = DsgvoRequest::create(['contact_id' => $contact->id, 'kind' => DsgvoRequest::ERASURE]);
+    // The purge of the document is queued after the commit.
+    Queue::extend('kaputt', fn () => new class implements ConnectorInterface
+    {
+        public function connect(array $config)
+        {
+            return new class extends SyncQueue
+            {
+                protected function executeJob($job, $data = '', $queue = null)
+                {
+                    throw new RuntimeException('queue down');
+                }
+            };
+        }
+    });
+    config(['queue.connections.kaputt' => ['driver' => 'kaputt'], 'queue.default' => 'kaputt']);
+
+    $this->actingAs($this->owner, 'staff')
+        ->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")
+        ->assertRedirect('/kontakte')
+        ->assertSessionHasNoErrors();
+
+    expect($contact->fresh()->isDsgvoErased())->toBeTrue()
+        ->and($request->fresh()->handled_at)->not->toBeNull();
+    Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'queue down');
 });

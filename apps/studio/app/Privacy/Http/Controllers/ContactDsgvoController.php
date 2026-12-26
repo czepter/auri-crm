@@ -45,7 +45,10 @@ class ContactDsgvoController extends Controller
         } catch (Throwable $e) {
             report($e);
 
-            return back()->withErrors(['erase' => __('crm.eraseFailed')]);
+            // A job queued after the commit can fail once the contact is already erased.
+            if (! $contact->fresh()->isDsgvoErased()) {
+                return back()->withErrors(['erase' => __('crm.eraseFailed')]);
+            }
         }
 
         $this->close($contact, DsgvoRequest::ERASURE);
