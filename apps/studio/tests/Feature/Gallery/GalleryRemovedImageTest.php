@@ -14,6 +14,7 @@ use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryVersion;
+use App\Gallery\Support\WithheldAssets;
 use App\Integration\Models\ApiToken;
 use App\Media\Enums\ZipBuildScope;
 use App\Media\Enums\ZipBuildSize;
@@ -229,6 +230,22 @@ it('keeps a replaced published image until the republish', function () {
     apiImage($old, $assets[0])->assertNotFound();
     portalImage($old, $assets[0])->assertNotFound();
     expectPurged($assets[0]);
+});
+
+it('keeps an image replaced by the very same file, in the draft and in storage after the republish', function () {
+    [$gallery, $assets] = publishedImages(2);
+    $bytes = syntheticJpeg(20, 10);
+    $assets[0]->forceFill(['checksum' => hash('sha256', $bytes)])->save();
+    $upload = completedUpload($gallery, $bytes, $assets[0]->filename);
+    $upload->forceFill(['gallery_set_id' => $assets[0]->gallery_set_id, 'replaces_asset_id' => $assets[0]->id])->save();
+
+    app(IngestCompletedUpload::class)($upload);
+    republish($gallery);
+
+    expect($assets[0]->fresh()->removed_from_draft_at)->toBeNull()
+        ->and($upload->fresh()->asset_id)->toBe($assets[0]->id)
+        ->and(WithheldAssets::keysOf($gallery->fresh()->currentVersion->assets))->toContain($assets[0]->key);
+    Storage::disk('media')->assertExists($assets[0]->key);
 });
 
 it('purges a replaced never published image right away', function () {
