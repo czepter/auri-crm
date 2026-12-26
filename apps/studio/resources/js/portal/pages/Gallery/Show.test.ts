@@ -176,7 +176,7 @@ describe('Gallery/Show', () => {
     await nextTick()
 
     expect(router.post).toHaveBeenCalledWith('/galerien/g1/eure-auswahl/listen/herz/bild', { key: 'b' }, expect.anything())
-    expect(root.querySelector('p[role="status"]')?.textContent?.trim()).toBe(note)
+    expect(root.querySelector('[role="status"] p')?.textContent?.trim()).toBe(note)
     expect(root.querySelector('button[aria-label="Bild 2 von 3 als Favorit markieren"]')!.getAttribute('aria-pressed')).toBe(pressed)
   })
 
@@ -185,8 +185,109 @@ describe('Gallery/Show', () => {
     const root = mountShow(null)
     root.querySelector<HTMLButtonElement>('button[aria-label="Bild 2 von 3 als Favorit markieren"]')!.click()
 
-    await vi.waitFor(() => expect(root.querySelector('p[role="status"]')?.textContent?.trim()).toBe('Favorit nicht entfernt'))
+    await vi.waitFor(() => expect(root.querySelector('[role="status"] p')?.textContent?.trim()).toBe('Favorit nicht entfernt'))
     expect(root.querySelector('button[aria-label="Bild 2 von 3 als Favorit markieren"]')!.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  describe('several pictures at once', () => {
+    const heartList = (keys: string[]) => ({ id: 'herz', listId: 'l1', name: null, keys, covers: [], changedAt: '2026-12-01T10:00:00Z' })
+    const named = { id: 'l2', listId: 'l2', name: 'Eltern', keys: [], covers: [], changedAt: '2026-12-01T10:00:00Z' }
+    const button = (root: HTMLElement, text: string) => [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text)!
+    const message = (root: HTMLElement) => root.querySelector('[role="status"] p')?.textContent?.trim()
+    const sent = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body))
+
+    /** The list route answering per key: a status, or a connection that drops. */
+    function answers(failing: Record<string, number | 'network'>) {
+      const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+        const { key, on } = JSON.parse(init.body as string)
+        if (failing[key] === 'network') throw new TypeError('Failed to fetch')
+        return new Response(JSON.stringify({ on }), { status: (failing[key] as number | undefined) ?? 200 })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      return fetchMock
+    }
+
+    async function choose(root: HTMLElement, at: number[]) {
+      button(root, 'Auswählen').click()
+      await nextTick()
+      for (const n of at) root.querySelector<HTMLElement>(`[aria-label="Bild ${n} von 3 auswählen"]`)!.click()
+      await nextTick()
+    }
+
+    beforeEach(() => {
+      vi.restoreAllMocks()
+      vi.spyOn(router, 'reload').mockImplementation(() => {})
+      vi.spyOn(router, 'post').mockImplementation(() => {})
+    })
+
+    it.each([
+      ['setting', [], { a: 500 }, 'Nicht alle Favoriten gespeichert. Versuch es noch einmal.'],
+      ['setting', [], { a: 409, b: 'network' }, 'Favoriten nicht gespeichert. Versuch es noch einmal.'],
+      ['removing', ['a', 'b'], { b: 422 }, 'Nicht alle Favoriten entfernt. Versuch es noch einmal.'],
+      ['removing', ['a', 'b'], { a: 500, b: 500 }, 'Favoriten nicht entfernt. Versuch es noch einmal.'],
+    ] as const)('says when %s favourites fails and keeps the selection', async (_, hearts, failing, text) => {
+      answers(failing)
+      const root = mountShow([heartList([...hearts])])
+      await choose(root, [1, 2])
+
+      button(root, 'Favorit').click()
+
+      await vi.waitFor(() => expect(message(root)).toBe(text))
+      expect(root.textContent).toContain('2 ausgewählt')
+      expect(router.reload).toHaveBeenCalledWith(expect.objectContaining({ only: ['lists', 'album'] }))
+    })
+
+    it('finishes removing on a second attempt instead of setting the removed hearts again', async () => {
+      const fetchMock = answers({ b: 500 })
+      const root = mountShow([heartList(['a', 'b'])])
+      await choose(root, [1, 2])
+
+      button(root, 'Favorit').click()
+      await vi.waitFor(() => expect(message(root)).toBe('Nicht alle Favoriten entfernt. Versuch es noch einmal.'))
+      answers({})
+      button(root, 'Favorit').click()
+
+      await vi.waitFor(() => expect(message(root)).toBe('Favorit entfernt'))
+      expect(sent(fetchMock)).toEqual([{ key: 'a', on: false }, { key: 'b', on: false }])
+      expect(root.textContent).not.toContain('2 ausgewählt')
+    })
+
+    it('starts nothing on a second tap while the first runs', async () => {
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      const fetchMock = vi.fn(async () => (await held, new Response('{}', { status: 200 })))
+      vi.stubGlobal('fetch', fetchMock)
+      const root = mountShow([heartList([]), named])
+      await choose(root, [1])
+
+      button(root, 'Favorit').click()
+      button(root, 'Favorit').click()
+      button(root, 'Zur Liste').click()
+      await nextTick()
+      button(root, 'Eltern').click()
+      button(root, 'Privat').click()
+      release()
+
+      await vi.waitFor(() => expect(message(root)).toBe('Favorit gespeichert'))
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      [{ a: 500 }, 'Nicht alle Bilder zur Liste hinzugefügt. Versuch es noch einmal.'],
+      [{ a: 500, b: 'network' }, 'Bilder nicht zur Liste hinzugefügt. Versuch es noch einmal.'],
+    ] as const)('says when adding to a list fails and keeps the selection', async (failing, text) => {
+      const fetchMock = answers(failing)
+      const root = mountShow([heartList([]), named])
+      await choose(root, [1, 2])
+
+      button(root, 'Zur Liste').click()
+      await nextTick()
+      button(root, 'Eltern').click()
+
+      await vi.waitFor(() => expect(message(root)).toBe(text))
+      expect(root.textContent).toContain('2 ausgewählt')
+      expect(sent(fetchMock)).toEqual([{ key: 'a', on: true }, { key: 'b', on: true }])
+    })
   })
 
   it('draws no banner without an open invoice', () => {
