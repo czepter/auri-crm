@@ -24,6 +24,7 @@ import {
   subtreeSize,
   undo as undoHistory,
   walk,
+  withEmptyTexts,
   type BlockKind,
 } from '@/lib/workflow/edit'
 import type { EdgeName, WorkflowGraph, WorkflowNode } from '@/lib/workflow/graph'
@@ -75,7 +76,7 @@ const EMPTY: WorkflowGraph = {
   nodes: [{ id: 'start', type: 'trigger', params: { kind: 'event', event: 'inquiry_received', filters: [] } }],
 }
 
-const history = shallowRef(createHistory(props.workflow.graph ? toRaw(props.workflow.graph) : EMPTY))
+const history = shallowRef(createHistory(props.workflow.graph ? withEmptyTexts(toRaw(props.workflow.graph)) : EMPTY))
 const graph = computed(() => history.value.present)
 const savedJson = ref(JSON.stringify(graph.value))
 const dirty = computed(() => JSON.stringify(graph.value) !== savedJson.value)

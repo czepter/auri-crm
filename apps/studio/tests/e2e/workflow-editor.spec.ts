@@ -454,3 +454,33 @@ test('a branch goes with the steps of both its paths once confirmed, cancel keep
   await expect(cards).toHaveCount(before - 1 - removed)
   await expect(branch).toHaveCount(0)
 })
+
+test('empty text steps stay on the canvas after a reload and keep their errors', async ({ page }) => {
+  await newWorkflow(page, 'Leere Notiz')
+  for (const block of ['Notiz', 'Aufgabe']) {
+    await page.getByRole('button', { name: 'Schritt einfügen' }).first().click()
+    await page.getByRole('menuitem', { name: block }).click()
+  }
+  await saveDraft(page)
+
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.reload()
+
+  const note = page.getByRole('article', { name: /, Notiz$/ })
+  await expect(note).toBeVisible()
+  await expect(page.getByRole('article', { name: /, Aufgabe$/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: '2 Fehler' })).toBeVisible()
+
+  await note.click()
+  await page.getByRole('complementary', { name: 'Schritt bearbeiten' }).getByLabel('Text').fill('Jetzt mit Text')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '1 Fehler' })).toBeVisible()
+  await page.getByRole('button', { name: 'Rückgängig' }).click()
+  await expect(page.getByRole('button', { name: '2 Fehler' })).toBeVisible()
+  await note.getByRole('button', { name: 'Menü für Notiz' }).click()
+  await page.getByRole('menuitem', { name: 'Löschen' }).click()
+  await expect(note).toHaveCount(0)
+  await saveDraft(page)
+  expect(errors).toEqual([])
+})
