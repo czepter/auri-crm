@@ -3,8 +3,9 @@
 A CRM, a client portal and a guest photo gallery for a wedding and portrait
 photography studio, replacing a paid all-in-one (Pixieset / Studio Ninja
 class) plus the spreadsheets, mail threads and WeTransfer links around it.
-Single-tenant for one studio, with tenant-shaped seams throughout so SaaS
-would be an activation rather than a rewrite. EU hosting and EU processors
+Single-tenant per stack: `tenant_id` columns and `BelongsToTenant` hold the
+schema seam, while multi-tenant runtime isolation (queues, permissions,
+validation, caches) is deliberately inactive. EU hosting and EU processors
 throughout, because DSGVO is a constraint on the architecture and not a page
 in the footer.
 

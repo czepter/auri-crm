@@ -31,8 +31,8 @@ use Spatie\LaravelData\Data;
  * Every route cursor-paginates rather than offset-paginates: a caller that
  * pages the full board and then polls `since=` must never see a row twice
  * just because an earlier page's row moved between requests, which is
- * exactly what an offset skips. Cursors on `id` — already the indexed,
- * monotonic primary key, so paging never needs a second index for it.
+ * exactly what an offset skips. Cursors on `public_id` (`cases.public_id`
+ * for `Lead`) — already unique-indexed, and never leaks internal keys.
  *
  * One controller for all five reads rather than five near-identical files:
  * every action is the same shape (optional `since` filter, cursor page,
@@ -95,16 +95,18 @@ class CrmReadController extends Controller
         ]);
 
         $query = Lead::query()
+            ->join('cases', 'cases.id', '=', 'leads.case_id')
+            ->select('leads.*', 'cases.public_id')
             ->when($request->user('api') instanceof User, fn (Builder $q) => $q->whereHas('case', fn (Builder $case) => $case->visibleTo($request->user('api'))))
             ->with('case:id,public_id,name,closed_at')
-            ->when($filters['stage'] ?? null, fn (Builder $q, string $stage) => $q->where('stage', $stage))
+            ->when($filters['stage'] ?? null, fn (Builder $q, string $stage) => $q->where('leads.stage', $stage))
             ->when($request->has('closed'), fn (Builder $q) => $request->boolean('closed')
-                ? $q->whereHas('case', fn (Builder $case) => $case->whereNotNull('cases.closed_at'))
+                ? $q->whereNotNull('cases.closed_at')
                 : $q->open())
-            ->when($filters['captured_from'] ?? null, fn (Builder $q, string $from) => $q->whereDate('captured_at', '>=', $from))
-            ->when($filters['captured_to'] ?? null, fn (Builder $q, string $to) => $q->whereDate('captured_at', '<=', $to));
+            ->when($filters['captured_from'] ?? null, fn (Builder $q, string $from) => $q->whereDate('leads.captured_at', '>=', $from))
+            ->when($filters['captured_to'] ?? null, fn (Builder $q, string $to) => $q->whereDate('leads.captured_at', '<=', $to));
 
-        return $this->page($query, $request, LeadReadData::class);
+        return $this->page($query, $request, LeadReadData::class, 'cases.public_id');
     }
 
     /**
@@ -171,7 +173,7 @@ class CrmReadController extends Controller
     /**
      * @param  class-string<Data>  $dataClass  Must expose a static fromModel().
      */
-    public static function page(Builder $query, Request $request, string $dataClass): JsonResponse
+    public static function page(Builder $query, Request $request, string $dataClass, string $cursorColumn = 'public_id'): JsonResponse
     {
         $filters = $request->validate([
             'since' => ['sometimes', 'date'],
@@ -180,15 +182,11 @@ class CrmReadController extends Controller
 
         /** @var CursorPaginator $paginator */
         $paginator = $query
-            ->when($filters['since'] ?? null, fn (Builder $q, string $since) => $q->where('updated_at', '>=', $since))
-            ->orderBy('id')
+            ->when($filters['since'] ?? null, fn (Builder $q, string $since) => $q->where($q->qualifyColumn('updated_at'), '>=', $since))
+            ->orderBy($cursorColumn)
             ->cursorPaginate($filters['per_page'] ?? 25);
 
-        // Captured before through() below replaces every item with its
-        // *ReadData: a cursor is built from whatever `id` property the
-        // paginator's *current* items expose at the moment it's asked for,
-        // and every *ReadData's own `id` is a public_id — a different value
-        // than the `id` column this query actually orders and cursors by.
+        // Captured before through() swaps models for *ReadData DTOs, whose `id` property replaces `public_id`.
         $next = $paginator->nextCursor();
         $prev = $paginator->previousCursor();
 

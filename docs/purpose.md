@@ -27,11 +27,10 @@ Wo beide sich widersprechen, gilt dieses.
    Login-Link, Galerie-Download, Bestätigungscodes. Jeder Versand an einen
    Kunden hat eine Vorschau und einen Senden-Button.
 
-4. **Schriftstücke einfach erstellen und anpassen.** Angebot, Rechnung
-   und Mail kommen aus Vorlagen, die ein Studio in Minuten auf sich
-   umschreibt. Der Editor bleibt ein Texteditor, kein Baukasten. Verträge
-   führt Auri nicht; das angenommene Angebot mit AGB und Widerruf ist die
-   Vereinbarung.
+4. **Schriftstücke einfach erstellen und anpassen.** Angebot, Rechnung,
+   Mail und optionale Verträge kommen aus Vorlagen, die ein Studio in
+   Minuten auf sich umschreibt. Der Editor bleibt ein Texteditor, kein
+   Baukasten. Ein Vertrag bleibt pro Auftrag freiwillig.
 
 5. **Offen nach außen.** API und MCP gehören zum Produkt. Was keinen
    Konsumenten hat, fliegt raus.

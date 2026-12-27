@@ -109,3 +109,47 @@ it('never registers horizon outside the admin surface, at a real application boo
     expect($result->successful())->toBeTrue()
         ->and($result->output())->not->toContain('horizon');
 });
+
+/**
+ * routesForSurface() wipes provider-registered routes with Route::setRoutes()
+ * before re-running Surface::registerRoutes(), so an auto-discovered package
+ * provider would never reach AudienceMatrixTest. Booting each surface from
+ * cold with production env flags catches any route registered outside
+ * routes/{surface}.php.
+ */
+it('registers no unexpected provider routes on a cold application boot', function (string $surface) {
+    $script = <<<'PHP'
+        require 'vendor/autoload.php';
+        $app = require 'bootstrap/app.php';
+        $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+        echo json_encode(
+            collect(Illuminate\Support\Facades\Route::getRoutes()->getRoutes())
+                ->map(fn ($route) => $route->uri())
+                ->unique()
+                ->values()
+                ->all()
+        );
+    PHP;
+
+    $result = Process::env([
+        'APP_ENV' => 'production',
+        'APP_DEBUG' => 'false',
+        'APP_SURFACE' => $surface,
+    ])->path(base_path())->run([PHP_BINARY, '-r', $script]);
+
+    expect($result->successful())->toBeTrue();
+
+    $bootedUris = collect(json_decode($result->output(), true, flags: JSON_THROW_ON_ERROR));
+    $localServe = (bool) config('filesystems.disks.local.serve');
+
+    $unexpected = $bootedUris
+        ->diff(urisForSurface($surface))
+        ->reject(fn (string $uri): bool => $uri === 'up')
+        ->reject(fn (string $uri): bool => $surface === Surface::ADMIN && ($uri === 'horizon/{view?}' || str_starts_with($uri, 'horizon/api/')))
+        // storage/{path} (storage.local) is registered by FilesystemServiceProvider only while disks.local.serve is true.
+        ->reject(fn (string $uri): bool => $localServe && $uri === 'storage/{path}')
+        ->values()
+        ->all();
+
+    expect($unexpected)->toBe([]);
+})->with(Surface::ALL);
