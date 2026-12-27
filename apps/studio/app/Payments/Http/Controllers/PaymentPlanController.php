@@ -11,7 +11,6 @@ use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\CreatePaymentPlanFromQuote;
 use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Actions\UpdatePaymentPlan;
-use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -119,15 +118,6 @@ class PaymentPlanController extends Controller
                     'sum' => DocumentMergeData::money($sum),
                     'total' => DocumentMergeData::money($total),
                 ]));
-            }
-
-            // A new tick names the day the money arrived.
-            $ticked = $paymentPlan->installments()->where('status', PaymentInstallmentStatus::Paid)->pluck('public_id');
-
-            foreach ($request->input('installments', []) as $index => $item) {
-                if (($item['status'] ?? null) === 'paid' && blank($item['paid_on'] ?? null) && ! $ticked->contains($item['public_id'] ?? null)) {
-                    $validator->errors()->add("installments.{$index}.paid_on", __('validation.required', ['attribute' => __('payments.paidOn')]));
-                }
             }
         });
 

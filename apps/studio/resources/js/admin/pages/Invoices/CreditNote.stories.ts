@@ -46,6 +46,7 @@ const meta = {
         fileName: null,
         openInstallments: [],
         creditNotes: [],
+        hasUndatedTick: false,
       },
       recipient: 'Marie Fuhrmann',
       quoteId: 'q-3',

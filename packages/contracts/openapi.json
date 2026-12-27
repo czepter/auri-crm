@@ -10278,6 +10278,13 @@
                                         "items": {
                                             "type": "object",
                                             "properties": {
+                                                "public_id": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "description": "Existing installment public id to keep in place; omit to create a new installment."
+                                                },
                                                 "due_on": {
                                                     "type": "string",
                                                     "format": "date-time"
@@ -10298,7 +10305,8 @@
                                                         "string",
                                                         "null"
                                                     ],
-                                                    "format": "date"
+                                                    "format": "date",
+                                                    "description": "Required when marking an installment paid (YYYY-MM-DD, never in the future)."
                                                 }
                                             },
                                             "required": [

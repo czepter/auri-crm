@@ -56,7 +56,7 @@ const bind = (kind: string, id: string) => ({ open: dialog.value === `${kind}:${
 const unpaid = (invoice: App.Payments.Data.InvoiceRowData) => invoice.status !== 'cancelled' && invoice.openInstallments.length > 0
 const creditable = (invoice: App.Payments.Data.InvoiceRowData) => invoice.status !== 'cancelled' && invoice.paidAmount > invoice.credited
 type Invoice = App.Payments.Data.InvoiceRowData
-const cancellable = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.paidAmount === 0
+const cancellable = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.paidAmount === 0 && !invoice.hasUndatedTick
 type CreditNote = Invoice['creditNotes'][number]
 
 const importable = (invoice: Invoice) => invoice.imported && invoice.status !== 'cancelled' && invoice.amount > invoice.credited

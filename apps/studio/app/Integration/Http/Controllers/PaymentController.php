@@ -49,18 +49,24 @@ class PaymentController extends Controller
         $validator = Validator::make($request->all(), [
             'total' => ['required', 'integer', 'min:0'],
             'installments' => ['required', 'array', 'min:1'],
+            /** Existing installment public id to keep in place; omit to create a new installment. */
+            'installments.*.public_id' => ['nullable', 'string'],
             'installments.*.due_on' => ['required', 'date'],
             'installments.*.amount' => ['required', 'integer', 'min:0'],
             'installments.*.status' => ['required', 'in:scheduled,paid'],
+            /** Required when marking an installment paid (YYYY-MM-DD, never in the future). */
             'installments.*.paid_on' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
         ]);
 
         // Same friendly 422 as PaymentPlanController::update() — the
         // constraint trigger (2026_08_09_002500) is the backstop, not the
         // only check.
-        $validator->after(function ($validator) use ($request) {
+        $validator->after(function ($validator) use ($request, $paymentPlan) {
             $total = (int) $request->input('total');
-            $sum = collect($request->input('installments', []))->sum(fn ($item) => (int) ($item['amount'] ?? 0));
+            $issued = $paymentPlan->installments()->whereNotNull('invoice_id')->get()
+                ->mapWithKeys(fn ($row) => [$row->public_id => $row->isCancelled() ? 0 : $row->amount]);
+            $sum = collect($request->input('installments', []))
+                ->sum(fn ($item) => (int) ($issued[$item['public_id'] ?? ''] ?? $item['amount'] ?? 0));
 
             if ($sum !== $total) {
                 $validator->errors()->add('installments', __('payments.sumDiffers', [

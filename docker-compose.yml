@@ -310,6 +310,9 @@ services:
   # for the one place that calls it.
   gotenberg:
     image: gotenberg/gotenberg:9
+    environment:
+      CHROMIUM_DISABLE_JAVASCRIPT: "true"
+      OUTBOUND_DENY: "private"
     ports:
       - "127.0.0.1:${GOTENBERG_PORT:-3000}:3000"
     healthcheck:

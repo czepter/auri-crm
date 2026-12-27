@@ -41,10 +41,11 @@ final class MoneyTools
                     'payment_plan' => $schema->string()->description('The payment plan public id')->required(),
                     'total' => $schema->integer()->min(0)->description('Cents')->required(),
                     'installments' => $schema->array()->items($schema->object([
+                        'public_id' => $schema->string()->description('Existing installment public id to keep in place; omit for a new installment.')->nullable(),
                         'due_on' => $schema->string()->description('YYYY-MM-DD')->required(),
                         'amount' => $schema->integer()->min(0)->description('Cents')->required(),
                         'status' => $schema->string()->enum(['scheduled', 'paid'])->required(),
-                        'paid_on' => $schema->string()->description('YYYY-MM-DD, never in the future. Day the money of a paid installment arrived; empty without it.')->nullable(),
+                        'paid_on' => $schema->string()->description('YYYY-MM-DD, never in the future. Required when marking a rate paid; empty when scheduled or keeping an undated legacy rate.')->nullable(),
                     ]))->min(1)->required(),
                 ],
                 annotations: ToolDefinition::OVERWRITES,

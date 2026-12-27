@@ -62,6 +62,7 @@ const meta = {
             fileName: null,
           },
         ],
+        hasUndatedTick: false,
       },
       {
         id: 'in-15',
@@ -89,6 +90,7 @@ const meta = {
         fileName: null,
         openInstallments: [{ id: 'ra-3', remaining: 60_000 }],
         creditNotes: [],
+        hasUndatedTick: false,
       },
       {
         id: 'in-16',
@@ -116,6 +118,7 @@ const meta = {
         fileName: null,
         openInstallments: [{ id: 'ra-4', remaining: 35_700 }],
         creditNotes: [],
+        hasUndatedTick: false,
       },
     ],
   },

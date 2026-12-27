@@ -12,6 +12,7 @@ return [
     // #408: eine bezahlte Rate ist ein Fall für die Gutschrift, nicht für
     // den Storno — welcher von beiden, sagt der Vertrag.
     'cancelPaidRefused' => 'Bezahlte Rechnung: Gutschrift statt Storno',
+    'cancelUndatedRefused' => 'Rate ohne Eingangsdatum: erst „Datum nachtragen“',
     'cancelNotInvoiced' => 'Nur eine gestellte Rechnung lässt sich stornieren',
     'cancelledNotIssuable' => 'Stornierte Rate',
     'alreadyInvoiced' => 'Rate bereits gestellt',

@@ -137,10 +137,27 @@ class UpdatePaymentPlan
 
     /**
      * @param  Collection<string, PaymentInstallment>  $existing
-     * @param  list<array{public_id?: ?string, status?: ?string}>  $installments
+     * @param  list<array{public_id?: ?string, status?: ?string, paid_on?: ?string}>  $installments
      */
     private function refuse(PaymentPlan $plan, Collection $existing, array $installments): void
     {
+        $seen = [];
+        foreach (array_values($installments) as $index => $item) {
+            $id = $item['public_id'] ?? null;
+
+            if (! is_string($id) || $id === '') {
+                continue;
+            }
+
+            if (isset($seen[$id])) {
+                throw ValidationException::withMessages([
+                    "installments.{$index}.public_id" => __('validation.distinct', ['attribute' => "installments.{$index}.public_id"]),
+                ]);
+            }
+
+            $seen[$id] = true;
+        }
+
         $payload = collect($installments)->keyBy(fn (array $row) => $row['public_id'] ?? '');
 
         $adds = collect($installments)->contains(fn (array $row) => ! $existing->has($row['public_id'] ?? ''));
@@ -162,6 +179,20 @@ class UpdatePaymentPlan
 
         if ($losesPayment) {
             throw ValidationException::withMessages(['installments' => __('payments.paidRateKept')]);
+        }
+
+        foreach (array_values($installments) as $index => $item) {
+            if (($item['status'] ?? null) !== PaymentInstallmentStatus::Paid->value || filled($item['paid_on'] ?? null)) {
+                continue;
+            }
+
+            $row = $existing->get($item['public_id'] ?? '');
+
+            if ($row === null || $row->status !== PaymentInstallmentStatus::Paid) {
+                throw ValidationException::withMessages([
+                    "installments.{$index}.paid_on" => __('validation.required', ['attribute' => __('payments.paidOn')]),
+                ]);
+            }
         }
     }
 }
