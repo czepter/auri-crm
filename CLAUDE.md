@@ -137,3 +137,6 @@ These get the change rejected outright:
   siblings are.
 - Commit messages: Conventional Commits, subject ≤ 50 chars, body only when
   the *why* is not obvious from the diff.
+- A published workflow graph is never migrated. Node parameters only gain
+  optional fields; a handler reads every shape ever published. A new shape
+  goes into `apps/studio/tests/Fixtures/workflow-graphs/` as its own file.

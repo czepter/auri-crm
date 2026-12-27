@@ -13,9 +13,18 @@ import { buildPreviewQuote } from './quotePayload'
 // portal/pages/Quotes/Show.vue, dessen Kopf, Fuß und Statuszeile hier fehlen:
 // die Vorschau steckt schon im Editor, sie hat weder eigene Navigation noch
 // einen Entwurfsstatus, den der Kunde nie sieht.
-const props = defineProps<{ draft: QuoteDraft; projectName: string; vatSettings: VatSettings }>()
+const props = defineProps<{ quoteId: string; draft: QuoteDraft; projectName: string; vatSettings: VatSettings }>()
 
 const quote = computed(() => buildPreviewQuote(props.draft, props.vatSettings))
+
+// Vorschauzeilen und Entwurfszeilen stehen 1:1 nebeneinander.
+function imageSrc(itemId: string) {
+  const row = props.draft.rows[quote.value.items.findIndex((item) => item.id === itemId)]
+
+  return row.id
+    ? `/angebote/${props.quoteId}/positionen/${row.id}/bild`
+    : `/pakete/${row.packageId}/positionen/${row.packageItemId}/bild`
+}
 
 // Choice-Modus zeigt seine eigene Aufstellung schon in QuoteSlider — das
 // hier ist nur die klassische Tabelle gegen denselben Bruttobetrag.
@@ -49,6 +58,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
         :expired="false"
         :accepted-at="null"
         :showcase-count="0"
+        :image-src="imageSrc"
       />
 
       <div v-else class="mt-8 max-w-[680px] border-t border-border pt-8">

@@ -18,6 +18,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * whether that request is a fresh download or a resumed Range request —
  * the row count is the audit trail, not the bounded quantity.
  *
+ * A single original from the lightbox has no build: zip_build_id is null and
+ * asset_key names the picture.
+ *
  * requesterDayCount() is the bounded quantity: distinct
  * (requester_identifier, request_date) pairs. The spike this story fixed
  * counted requests, which charged a resumed transfer for every reconnect;
@@ -31,7 +34,7 @@ class DownloadEvent extends Model
     use HasPublicId;
 
     protected $fillable = [
-        'gallery_version_id', 'zip_build_id', 'requester_identifier', 'ip', 'request_date',
+        'gallery_version_id', 'zip_build_id', 'asset_key', 'requester_identifier', 'ip', 'request_date',
     ];
 
     protected function casts(): array

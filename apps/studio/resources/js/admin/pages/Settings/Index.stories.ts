@@ -63,6 +63,7 @@ const meta = {
     pane: 'general',
     fontPairs,
     mailSenderFromEnv: { name: false, address: false },
+    mailReplyMissing: false,
     mailTemplates: [{ id: 'mt1', name: 'Angebot verschickt' }],
     settings,
     stripe: null,
@@ -80,6 +81,13 @@ export const Allgemein: Story = {}
 export const EMail: Story = {
   name: 'E-Mail',
   args: { pane: 'email' },
+  parameters: { url: '/einstellungen/email' },
+}
+
+/** Weder Antwort-an noch Portal-Kontakt noch Studio-E-Mail: Antworten landen beim Absender. */
+export const EMailOhneAntwortadresse: Story = {
+  name: 'E-Mail ohne Antwortadresse',
+  args: { pane: 'email', mailReplyMissing: true, settings: { ...settings, mailReplyTo: null, email: null } },
   parameters: { url: '/einstellungen/email' },
 }
 

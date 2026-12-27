@@ -16,6 +16,7 @@ import { formatEuros } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
 import { quoteTone } from '@/admin/lib/quoteDisplay'
 import Chip from '@/ui/page/Chip.vue'
+import ImportDeleteDialog from '@/admin/components/document/ImportDeleteDialog.vue'
 import { deleteWithUndo, isHidden } from '@/admin/lib/deferredDelete'
 import { pickOriginalFile } from '@/admin/lib/invoiceFile'
 
@@ -32,7 +33,11 @@ const filter = ref('all')
 const GROUPS: Record<string, string[]> = { drafts: ['draft'], sent: ['sent'], accepted: ['accepted'], closed: ['superseded', 'expired'] }
 const filters = computed(() => ['all', ...Object.keys(GROUPS)].map((value) => ({ value, label: t(`quotesOverview.${value}`) })))
 
-const deleteUrl = (quote: Row) => quote.imported ? `/angebote/${quote.id}/hochgeladen` : `/angebote/${quote.id}?back=list`
+const draftUrl = (quote: Row) => `/angebote/${quote.id}?back=list`
+const deleting = ref<InstanceType<typeof ImportDeleteDialog>['$props']['modelValue']>(null)
+const removeImport = (quote: Row) => {
+  deleting.value = { url: `/angebote/${quote.id}/hochgeladen`, kind: 'quote', number: quote.number ?? '', hasFile: Boolean(quote.fileName) }
+}
 const dateOf = (quote: Row) => quote.sentAt ?? quote.createdAt ?? ''
 const euros = (rows: Row[]) => formatEuros(rows.reduce((sum, row) => sum + row.total, 0))
 
@@ -44,7 +49,7 @@ const shown = computed(() => {
   const needle = query.value.trim().toLocaleLowerCase('de')
 
   return props.quotes
-    .filter((quote) => !isHidden(deleteUrl(quote)) && (filter.value === 'all' || GROUPS[filter.value].includes(quote.status))
+    .filter((quote) => !isHidden(draftUrl(quote)) && (filter.value === 'all' || GROUPS[filter.value].includes(quote.status))
       && (!needle || `${quote.projectName} ${quote.contact ?? ''} ${quote.number ?? ''}`.toLocaleLowerCase('de').includes(needle)))
     .sort((a, b) => Number(b.status === 'draft') - Number(a.status === 'draft') || dateOf(b).localeCompare(dateOf(a)))
 })
@@ -130,7 +135,7 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
                           <DropdownMenuItem as-child>
                             <Link :href="`/angebote/${quote.id}/bearbeiten`">{{ $t('common.edit') }}</Link>
                           </DropdownMenuItem>
-                          <DropdownMenuItem class="text-destructive" @select="remove(deleteUrl(quote))">{{ $t('common.delete') }}</DropdownMenuItem>
+                          <DropdownMenuItem class="text-destructive" @select="removeImport(quote)">{{ $t('common.delete') }}</DropdownMenuItem>
                         </DropdownMenuContent>
                         <DropdownMenuContent v-else align="end">
                           <DropdownMenuItem v-if="quote.status === 'draft'" as-child>
@@ -145,7 +150,7 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
                           <DropdownMenuItem as-child>
                             <a :href="`/angebote/${quote.id}/pdf`" target="_blank">{{ $t('invoiceDetail.download') }}</a>
                           </DropdownMenuItem>
-                          <DropdownMenuItem v-if="quote.status === 'draft'" class="text-destructive" @select="remove(deleteUrl(quote))">{{ $t('common.delete') }}</DropdownMenuItem>
+                          <DropdownMenuItem v-if="quote.status === 'draft'" class="text-destructive" @select="remove(draftUrl(quote))">{{ $t('common.delete') }}</DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>
@@ -162,5 +167,6 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
         </Empty>
       </div>
     </Page>
+    <ImportDeleteDialog v-model="deleting" />
   </AdminLayout>
 </template>

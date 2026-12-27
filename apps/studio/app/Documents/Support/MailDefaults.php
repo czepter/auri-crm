@@ -9,7 +9,7 @@ use App\Models\StudioSettings;
 /** The mail template a studio chose as the standard for an occasion, resolved against that occasion's data. */
 final class MailDefaults
 {
-    public const OCCASIONS = ['quote_sent', 'quote_follow_up', 'invoice_sent', 'payment_reminder', 'credit_note_sent'];
+    public const OCCASIONS = ['quote_sent', 'quote_follow_up', 'invoice_sent', 'payment_reminder', 'credit_note_sent', 'quote_accepted'];
 
     /**
      * @param  array<string, mixed>  $data

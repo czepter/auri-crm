@@ -1,8 +1,11 @@
 <?php
 
 use App\Automation\Notifications\AutomationReminder;
+use App\Automation\Notifications\DraftWaiting;
+use App\Automation\Notifications\PaymentReminderMail;
 use App\Contracts\Notifications\ContractSent;
 use App\Contracts\Notifications\Studio\ContractSigned;
+use App\Crm\Notifications\QuestionnaireShared;
 use App\Crm\Notifications\Studio\InquiryReceived;
 use App\Crm\Notifications\Studio\LeadStalled;
 use App\Crm\Notifications\Studio\TasksDue;
@@ -24,6 +27,7 @@ use App\Portal\Notifications\PortalAccessInvitation;
 use App\Portal\Notifications\Studio\QuestionnaireSubmitted;
 use App\Portal\Notifications\TaskDue;
 use App\Privacy\Notifications\Studio\DsgvoRequested;
+use App\Privacy\Notifications\Studio\RetentionFailed;
 use App\Privacy\Notifications\Studio\StudioDeletionCode;
 use App\Privacy\Notifications\Studio\StudioDeletionReminder;
 use App\Privacy\Notifications\StudioExportReady;
@@ -45,6 +49,8 @@ use Illuminate\Notifications\Notification;
 // of exactly that decision.
 $mayWait = [
     AutomationReminder::class,
+    DraftWaiting::class,
+    PaymentReminderMail::class,
     ContractSent::class,
     ContractSigned::class,
     InquiryReceived::class,
@@ -68,10 +74,12 @@ $mayWait = [
     TaskDue::class,
     StudioExportReady::class,
     DsgvoRequested::class,
+    RetentionFailed::class,
     StudioDeletionCode::class,
     StudioDeletionReminder::class,
     QuoteFollowUp::class,
     QuoteSent::class,
+    QuestionnaireShared::class,
     QuoteAccepted::class,
     MorningBriefing::class,
     StaffOwnershipTransferred::class,

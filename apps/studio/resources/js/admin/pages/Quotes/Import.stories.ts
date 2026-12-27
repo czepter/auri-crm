@@ -26,6 +26,6 @@ export const Edit: Story = {
       items: [],
       fileName: 'Angebot A-2019-07.pdf',
     },
-    project: { id: 'case-1', name: 'Hochzeit Berger', contactName: 'Katrin Brandt', isBooked: true, galleryDefaults: { downloads: null, lists: null, comments: null } },
+    project: { id: 'case-1', name: 'Hochzeit Berger', contactName: 'Katrin Brandt', contactErased: false, isBooked: true, galleryDefaults: { downloads: null, lists: null, comments: null } },
   },
 }

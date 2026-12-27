@@ -21,5 +21,7 @@ class ThreadEntryData extends Data
         public bool $system,
         // The note's public id, what edit and delete address; null on the rest.
         public ?string $note = null,
+        // The document the event is about, where it has a page of its own.
+        public ?string $href = null,
     ) {}
 }

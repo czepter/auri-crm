@@ -3,6 +3,7 @@
 namespace App\Gallery\Http\Controllers;
 
 use App\Crm\Models\ProjectType;
+use App\Crm\Support\MailRecipient;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Support\DocumentMergeData;
 use App\Gallery\Actions\CopyGalleryAssets;
@@ -19,12 +20,15 @@ use App\Gallery\Models\GalleryPreset;
 use App\Gallery\Models\GallerySet;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Models\GalleryView;
+use App\Gallery\Models\PrivateAsset;
+use App\Gallery\Notifications\GalleryPublished;
 use App\Gallery\Support\DraftDeviation;
 use App\Gallery\Support\GalleryActivity;
 use App\Gallery\Support\GalleryDesign;
 use App\Gallery\Support\GalleryDownloadGate;
 use App\Gallery\Support\GalleryPermissions;
 use App\Gallery\Support\GallerySlug;
+use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
 use App\Media\Data\FailedAssetData;
 use App\Media\Enums\AssetStatus;
@@ -125,6 +129,8 @@ class GalleryRecordController extends Controller
             ->withCount(['assets' => fn ($query) => $query->inDraft()])
             ->get();
 
+        $private = PrivateAsset::query()->where('gallery_id', $gallery->id)->pluck('asset_key');
+
         // Same order Gallery::draftAssets() produces — sets by position,
         // each set by its own rule — so Alle in the pictures pane reads the
         // same order a guest would eventually get.
@@ -139,6 +145,11 @@ class GalleryRecordController extends Controller
                 ])
                 ->each(fn (Asset $asset) => $asset->setRelation('set', $set)));
         };
+        $favoriteCounts = fn () => $version === null ? collect() : AssetFavorite::query()
+            ->where('gallery_version_id', $version->id)
+            ->groupBy('asset_key')
+            ->selectRaw('asset_key, count(*) as total')
+            ->pluck('total', 'asset_key');
         $densities = GalleryGridPref::query()
             ->where('user_id', auth('staff')->id())
             ->whereIn('gallery_set_id', $sets->pluck('id'))
@@ -149,7 +160,8 @@ class GalleryRecordController extends Controller
         // waiting on the media.ingest queue (completed, processed_at null).
         // A Completed row with processed_at set already resolved into an
         // Asset (Ready or Failed) and is excluded — this is only the gap
-        // between "sent" and "ingest concluded".
+        // between "sent" and "ingest concluded". An in_progress row without
+        // a recent life sign reads as stalled.
         $pendingUploads = fn () => MultipartUpload::query()
             ->where('gallery_id', $gallery->id)
             ->where('status', '!=', MultipartUploadStatus::Aborted)
@@ -158,7 +170,8 @@ class GalleryRecordController extends Controller
             ->oldest()
             ->get();
 
-        $primary = $gallery->case?->primaryContact();
+        $mail = MailRecipient::primaryOf($gallery->case, GalleryPublished::class);
+        $primary = $mail->contact;
 
         return Inertia::render('Galleries/Record', [
             // Bereich, Set und Abschnitt kommen aus dem Pfad, nicht aus einem
@@ -175,7 +188,14 @@ class GalleryRecordController extends Controller
                 'id' => $gallery->public_id,
                 'title' => $gallery->title,
                 'slug' => $gallery->slug,
-                'url' => $gallery->publicUrl(),
+                'url' => $gallery->is_external ? $gallery->external_url : $gallery->publicUrl(),
+                'signinUrl' => $gallery->case?->portal_visible ? $gallery->signinUrl() : null,
+                'guestImages' => Asset::query()
+                    ->where('gallery_id', $gallery->id)
+                    ->inDraft()
+                    ->whereIn('gallery_set_id', $sets->where('access', GallerySet::GUESTS)->pluck('id'))
+                    ->whereNotIn('key', $private)
+                    ->count(),
                 'eventDate' => $gallery->occursOn()?->format('Y-m-d'),
                 // C-17 (#253): in clear, because both values are shared with
                 // guests anyway and a studio that cannot read one back is
@@ -205,8 +225,9 @@ class GalleryRecordController extends Controller
                 'canDelete' => auth('staff')->user()->can('delete', $gallery),
                 'copy' => $gallery->copyProgress(),
                 // Der Senden-Dialog zeigt den E-Mail-Reiter nur, wenn es einen Empfänger gibt.
-                'canMail' => filled($primary?->email),
+                'canMail' => $mail->blocker === null,
                 'recipient' => $primary ? ['name' => $primary->name, 'email' => $primary->email] : null,
+                'mailBlocker' => $gallery->case === null ? null : $mail->blocker,
                 'mailMessage' => $this->mailMessage($gallery),
                 'studioName' => StudioSettings::current()->display_name,
                 'viewMode' => $gallery->view_mode,
@@ -215,6 +236,7 @@ class GalleryRecordController extends Controller
                 'downloadInvoiceId' => $gallery->downloadInvoice?->public_id,
                 'downloadSizes' => $gallery->download_sizes,
                 'expiryReminder' => $gallery->expiry_reminder,
+                'albumLimit' => $gallery->album_limit,
                 'followsPlan' => GalleryDownloadGate::followsPlan($gallery),
                 'invoices' => $gallery->case_id === null ? [] : Invoice::query()
                     ->where('case_id', $gallery->case_id)
@@ -267,9 +289,7 @@ class GalleryRecordController extends Controller
                 'assets' => $sets->sum('assets_count'),
                 'expiresAt' => $gallery->expires_at?->format('Y-m-d'),
                 'marked' => $version === null ? 0 : AssetFavorite::query()->where('gallery_version_id', $version->id)->count(),
-                'downloaded' => $version === null ? 0 : DownloadEvent::query()
-                    ->whereIn('zip_build_id', ZipBuild::query()->where('gallery_version_id', $version->id)->select('id'))
-                    ->count(),
+                'downloaded' => $version === null ? 0 : DownloadEvent::query()->where('gallery_version_id', $version->id)->count(),
                 'viewed' => GalleryView::query()->where('gallery_id', $gallery->id)->count(),
             ]),
             'sets' => LiveUpdate::live($sets->map(fn ($set) => [
@@ -282,21 +302,29 @@ class GalleryRecordController extends Controller
                 'access' => $set->access,
                 'url' => $gallery->publicUrl().'?set='.$set->public_id,
             ])->all()),
-            'assets' => $this->inArea(['bilder', 'gestaltung'], $bereich, fn () => $assets()->map(fn (Asset $asset) => [
-                'id' => $asset->public_id,
-                'key' => $asset->key,
-                'setId' => $asset->set->public_id,
-                'filename' => $asset->filename,
-                'width' => $asset->width,
-                'height' => $asset->height,
-                'isCover' => $asset->id === $gallery->cover_asset_id,
-                // The draft's own image route (GalleryAssetController::preview),
-                // not the version-scoped guest one — a gallery the studio is
-                // still assembling has no GalleryVersion for that route to
-                // resolve against, and the grid must show pictures long
-                // before the first publish.
-                'src' => "/galerien/{$gallery->public_id}/bilder/{$asset->public_id}/vorschau",
-            ])->all()),
+            'assets' => $this->inArea(['bilder', 'gestaltung'], $bereich, function () use ($assets, $favoriteCounts, $private, $gallery) {
+                $favorites = $favoriteCounts();
+                $published = $gallery->isWithdrawn() ? [] : WithheldAssets::keysOf($gallery->currentVersion?->assets);
+
+                return $assets()->map(fn (Asset $asset) => [
+                    'id' => $asset->public_id,
+                    'private' => $private->contains($asset->key),
+                    'published' => in_array($asset->key, $published, true),
+                    'favorites' => (int) ($favorites[$asset->key] ?? 0),
+                    'key' => $asset->key,
+                    'setId' => $asset->set->public_id,
+                    'filename' => $asset->filename,
+                    'width' => $asset->width,
+                    'height' => $asset->height,
+                    'isCover' => $asset->id === $gallery->cover_asset_id,
+                    // The draft's own image route (GalleryAssetController::preview),
+                    // not the version-scoped guest one — a gallery the studio is
+                    // still assembling has no GalleryVersion for that route to
+                    // resolve against, and the grid must show pictures long
+                    // before the first publish.
+                    'src' => "/galerien/{$gallery->public_id}/bilder/{$asset->public_id}/vorschau",
+                ])->all();
+            }),
             'versions' => $this->inArea(['einstellungen'], $bereich, fn () => $gallery->versions()->orderByDesc('version')->get()
                 ->map(fn (GalleryVersion $row) => [
                     'version' => $row->version,
@@ -317,21 +345,32 @@ class GalleryRecordController extends Controller
             // Lists carry their owner: gallery_lists.contact_id is set and not
             // nullable, so the sheet shows the person and their selections
             // rather than a heap of nameless picks.
-            'lists' => $this->inArea(['einstellungen'], $bereich, fn () => GalleryList::query()
+            'lists' => $this->inArea(['aktivitaet'], $bereich, fn () => GalleryList::query()
                 ->where('gallery_id', $gallery->id)
-                ->with(['contact', 'items'])
+                ->with(['contact', 'items', 'sentBy', 'acceptedBy'])
                 ->get()
+                ->each->setRelation('gallery', $gallery)
                 ->map(fn (GalleryList $list) => [
                     'id' => $list->public_id,
                     'name' => $list->name,
                     'owner' => $list->contact?->name,
                     'count' => $list->items->count(),
+                    // AURIC-134: who moved the album selection on, and when.
+                    'isAlbum' => $list->is_album,
+                    'status' => $list->status(),
+                    'albumCount' => $list->is_album ? $list->pictureCount() : null,
+                    'sentAt' => $list->sent_at?->toIso8601String(),
+                    'sentBy' => $list->sentBy?->name,
+                    'acceptedAt' => $list->accepted_at?->toIso8601String(),
+                    'acceptedBy' => $list->acceptedBy?->name,
                 ])->all()),
             'activity' => $this->inArea(['aktivitaet'], $bereich, fn () => app(GalleryActivity::class)($gallery, $version)),
             // Aus der Aktivität verlinkt: nur die Bilder, die jemand markiert hat.
-            'favoriteKeys' => $this->inArea(['bilder'], $bereich, fn () => request()->boolean('favoriten') && $version !== null
-                ? AssetFavorite::query()->where('gallery_version_id', $version->id)->distinct()->pluck('asset_key')->all()
-                : null),
+            'favoriteKeys' => $this->inArea(['bilder'], $bereich, fn () => match (true) {
+                ! request()->boolean('favoriten') => null,
+                $version === null => [],
+                default => AssetFavorite::query()->where('gallery_version_id', $version->id)->distinct()->pluck('asset_key')->all(),
+            }),
             // G-04's "needs attention" tray, formerly the ingest screen's
             // own section — the pictures tab is the only place uploading
             // happens now, so this is where a failed upload gets noticed.
@@ -346,7 +385,13 @@ class GalleryRecordController extends Controller
                 'id' => $upload->public_id,
                 'setId' => $upload->set->public_id,
                 'filename' => $upload->filename,
-                'stage' => $upload->status === MultipartUploadStatus::InProgress ? 'transferring' : 'processing',
+                'stage' => match (true) {
+                    $upload->isStalled() => 'stalled',
+                    $upload->status === MultipartUploadStatus::InProgress => 'transferring',
+                    default => 'processing',
+                },
+                'size' => $upload->file_size,
+                'modifiedAt' => $upload->file_modified_at->getTimestampMs(),
             ])->all()),
         ]);
     }
@@ -396,6 +441,7 @@ class GalleryRecordController extends Controller
             'download_sizes' => ['sometimes', 'array', 'min:1'],
             'download_sizes.*' => ['string', Rule::enum(ZipBuildSize::class)],
             'expiry_reminder' => ['sometimes', 'boolean'],
+            'album_limit' => ['nullable', 'integer', 'min:1', 'max:9999'],
             'lists_enabled' => ['sometimes', 'boolean'],
             'comments_enabled' => ['sometimes', 'boolean'],
             ...GalleryPermissions::rules(),
@@ -426,7 +472,7 @@ class GalleryRecordController extends Controller
 
         $fields = array_intersect_key($validated, array_flip([
             'slug', 'expires_at', 'external_url', 'external_password', 'info', 'downloads_enabled', 'lists_enabled', 'comments_enabled', 'intro_enabled',
-            'view_mode', 'watermark_text', 'download_rule', 'expiry_reminder', 'listed_on_home', 'home_pinned',
+            'view_mode', 'watermark_text', 'download_rule', 'expiry_reminder', 'listed_on_home', 'home_pinned', 'album_limit',
         ]));
 
         if ($request->has('project_type_id')) {

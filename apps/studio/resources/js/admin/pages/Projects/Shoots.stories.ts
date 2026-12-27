@@ -43,6 +43,7 @@ const meta = {
             's-rahn': [
                 { id: 'u2', name: 'Mira Halvorsen', status: 'free', note: null },
                 { id: 'u3', name: 'Paul Riedel', status: 'busy', note: 'Hochzeit Ahrens & Kroll' },
+                { id: 'u4', name: 'Jonas Brandt', status: 'calendar', note: null },
             ],
         },
         soloStudio: false,

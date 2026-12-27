@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3'
-import { ref, useTemplateRef } from 'vue'
+import { useTemplateRef } from 'vue'
 import { SlidingIndicator, useSlidingIndicator } from '@/ui/sliding-indicator'
 
 /*
@@ -12,10 +12,8 @@ import { SlidingIndicator, useSlidingIndicator } from '@/ui/sliding-indicator'
  *
  * children ist Teil des Vertrags und kein Slot mit dem Sonderfall im Namen:
  * die Sets einer Galerie sind die Gliederung eines Bereichs, und Shootings
- * könnten dasselbe tun, ohne dass hier etwas dazukommt.
- *
- * Ziehen sortiert die Liste selbst, gehört also hierher. Umbenennen und
- * Löschen sind Fachlogik des Datensatzes und hängen an #child-actions.
+ * könnten dasselbe tun, ohne dass hier etwas dazukommt. Was ein Bereich
+ * darüber hinaus braucht, hängt der Datensatz an #tab-append.
  */
 
 export interface RecordNavChild {
@@ -47,27 +45,8 @@ const props = withDefaults(
   { activeChild: null, width: 150 },
 )
 
-const emit = defineEmits<{ reorder: [string[]] }>()
-
 const nav = useTemplateRef<HTMLElement>('nav')
 const { rect, animate } = useSlidingIndicator(nav, () => props.active, { selector: ':scope > a[aria-current]', key: 'record-nav' })
-
-const dragging = ref<string | null>(null)
-
-function drop(targetKey: string) {
-  const from = dragging.value
-
-  dragging.value = null
-  if (from === null || from === targetKey) return
-
-  const order = props.tabs
-    .flatMap((tab) => tab.children)
-    .filter((child) => child.reorderable)
-    .map((child) => child.key)
-
-  order.splice(order.indexOf(targetKey), 0, ...order.splice(order.indexOf(from), 1))
-  emit('reorder', order)
-}
 </script>
 
 <template>
@@ -106,28 +85,21 @@ function drop(targetKey: string) {
         <div
           v-for="child in tab.children"
           :key="child.key"
-          class="group flex items-center gap-2 rounded-md"
+          class="flex items-center gap-2 rounded-md"
           :class="child.key === activeChild && 'bg-muted font-semibold'"
-          :draggable="child.reorderable"
-          @dragstart="dragging = child.key"
-          @dragover.prevent
-          @drop="drop(child.key)"
         >
           <Link
             class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-small  whitespace-nowrap text-foreground no-underline"
-            :class="child.reorderable && 'cursor-grab'"
             :href="child.href"
           >
             <span class="truncate">{{ child.translate ? $t(child.label) : child.label }}</span>
             <span v-if="child.tag" class="text-small text-faint">{{ $t(child.tag) }}</span>
             <span v-if="child.count" class="ml-auto text-small tabular-nums text-ink-2">{{ child.count }}</span>
           </Link>
-
-          <slot name="child-actions" :child="child" />
         </div>
-
-        <slot name="children-append" :tab="tab" />
       </div>
+
+      <slot v-if="tab.key === active" name="tab-append" :tab="tab" />
     </template>
 
     <slot name="below" />

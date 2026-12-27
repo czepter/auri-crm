@@ -51,7 +51,12 @@ use Inertia\Response;
  */
 class GalleryDownloadController extends Controller
 {
-    /** How long a prepared archive stands, and how long each part's link is good for. */
+    /**
+     * How long each part's link is good for, and after how long "Bilder
+     * vorbereiten" builds afresh instead of reusing. The archive itself stays
+     * in storage; the mail's link (GalleryDownloadLink::VALID_FOR_DAYS)
+     * rebuilds one that is no longer Ready.
+     */
     public const PARTS_LIVE_HOURS = 24;
 
     public function __construct(private readonly GalleryVisitor $visitor) {}

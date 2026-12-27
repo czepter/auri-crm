@@ -47,10 +47,19 @@ class TaskRowData extends Data
         public ?string $contactName = null,
         // Die Unterhaltung, aus der sie entstand.
         public ?string $threadId = null,
+        // AURIC-134: the album selection this task is about, and its
+        // Übernehmen while the studio has not taken it yet.
+        public ?string $galleryListUrl = null,
+        public ?string $galleryListAcceptUrl = null,
+        // AURIC-153: a workflow message to send by hand, and where to: a phone number, or an Instagram handle.
+        public ?string $sendChannel = null,
+        public ?string $sendTo = null,
     ) {}
 
     public static function fromTask(Task $task): self
     {
+        $list = $task->galleryList;
+
         return new self(
             id: $task->public_id,
             projectId: $task->case?->public_id,
@@ -80,6 +89,14 @@ class TaskRowData extends Data
             contactId: $task->contact?->public_id,
             contactName: $task->contact?->name,
             threadId: $task->thread?->public_id,
+            galleryListUrl: $list === null ? null : "/galerien/{$list->gallery->public_id}/aktivitaet#liste-{$list->public_id}",
+            galleryListAcceptUrl: $list?->status() === 'sent' ? "/galerien/{$list->gallery->public_id}/listen/{$list->public_id}/uebernehmen" : null,
+            sendChannel: $task->send_channel,
+            sendTo: match ($task->send_channel) {
+                'whatsapp', 'sms' => $task->contact?->phone,
+                'instagram' => collect($task->contact?->social_profiles)->firstWhere('platform', 'instagram')['value'] ?? null,
+                default => null,
+            },
         );
     }
 }

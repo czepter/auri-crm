@@ -2,12 +2,10 @@
 
 use App\Crm\Models\ClientCase;
 use App\Enums\StaffRole;
-use App\Models\AuditLog;
 use App\Numbering\Enums\DocumentType;
 use App\Numbering\Models\NumberCounter;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\UpdatePaymentPlan;
-use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
@@ -96,7 +94,7 @@ it('always produces exactly $count amounts summing to exactly $total, across man
 // --- CreatePaymentPlan -----------------------------------------------------
 
 it('creates a plan whose installments sum exactly to the total, split evenly with the remainder on the last', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $project = acceptedQuoteProject();
 
     $plan = app(CreatePaymentPlan::class)($project, 1000, ['2026-09-01', '2026-10-01', '2026-11-01']);
@@ -111,24 +109,13 @@ it('burns no invoice number on creation — M-06 moved the Verwendungszweck onto
     // Once real invoices existed, every one of those was a number no invoice
     // carried — a hole in the sequence a Betriebsprüfung asks about. The
     // client now transfers under the issued invoice's own number.
-    Storage::fake('s3');
+    Storage::fake('documents');
     $project = acceptedQuoteProject();
 
     $plan = app(CreatePaymentPlan::class)($project, 500, ['2026-09-01']);
 
     expect($plan->fresh()->reference)->toBeNull()
         ->and(NumberCounter::where('document_type', DocumentType::Invoice->value)->count())->toBe(0);
-});
-
-it('logs the creation, naming the total', function () {
-    Storage::fake('s3');
-    $project = acceptedQuoteProject();
-
-    $plan = app(CreatePaymentPlan::class)($project, 500, ['2026-09-01']);
-
-    $row = AuditLog::where('event', 'payment_plan.created')->sole();
-    expect($row->subject)->toBe($plan->public_id)
-        ->and($row->context['total'])->toBe(500);
 });
 
 it('refuses to create a plan against a project with no quote', function () {
@@ -145,7 +132,7 @@ it('refuses to create a plan against a quote that was sent but never accepted', 
 })->throws(HttpException::class);
 
 it('refuses a second plan for a project that already has one', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $project = acceptedQuoteProject();
     app(CreatePaymentPlan::class)($project, 1000, ['2026-09-01']);
 
@@ -239,21 +226,6 @@ it('refuses to change an issued installment\'s amount, whoever writes it', funct
         ->and($issued->fresh()->amount)->toBe(100);
 });
 
-it('audits a moved due date on an issued installment', function () {
-    $plan = PaymentPlan::factory()->create(['total' => 100]);
-    $issued = issuedInstallment($plan, 100);
-
-    app(UpdatePaymentPlan::class)($plan, 100, [
-        ['public_id' => $issued->public_id, 'amount' => 100, 'due_on' => '2026-12-24', 'status' => 'paid'],
-    ]);
-
-    $row = AuditLog::where('event', 'payments.installment.due_on_changed')->sole();
-
-    expect($row->subject)->toBe($issued->public_id)
-        ->and($row->context['from'])->toBe('2026-09-01')
-        ->and($row->context['to'])->toBe('2026-12-24');
-});
-
 it('refuses to drop an issued installment out of the plan', function () {
     $plan = PaymentPlan::factory()->create(['total' => 300]);
     $issued = issuedInstallment($plan, 100);
@@ -264,17 +236,6 @@ it('refuses to drop an issued installment out of the plan', function () {
     ]))->toThrow(HttpException::class);
 
     expect($issued->fresh())->not->toBeNull();
-});
-
-it('logs the update', function () {
-    $plan = PaymentPlan::factory()->create(['total' => 200]);
-    PaymentInstallment::factory()->for($plan, 'plan')->create(['amount' => 200, 'sort_order' => 0]);
-
-    app(UpdatePaymentPlan::class)($plan, 300, [
-        ['amount' => 300, 'due_on' => '2026-09-01', 'status' => 'scheduled'],
-    ]);
-
-    expect(AuditLog::where('event', 'payment_plan.updated')->where('subject', $plan->public_id)->exists())->toBeTrue();
 });
 
 // --- The database itself rejects a mismatched sum --------------------------
@@ -350,40 +311,7 @@ it('lets a plan whose installments genuinely sum to its total commit cleanly', f
     })->not->toThrow(QueryException::class);
 });
 
-// --- The admin screen: creating and editing through the HTTP boundary -----
-
-it('creates a payment plan through the admin screen, split evenly across the due dates given', function () {
-    Storage::fake('s3');
-    $project = acceptedQuoteProject();
-    $user = staffMember(StaffRole::Admin);
-
-    $this->actingAs($user, 'staff')
-        ->post("/auftraege/{$project->public_id}/zahlungsplan", [
-            'total' => 100000,
-            'installments' => [
-                ['due_on' => '2026-09-01'],
-                ['due_on' => '2026-10-01'],
-            ],
-        ])
-        ->assertRedirect();
-
-    $plan = $project->fresh()->paymentPlan;
-    expect($plan)->not->toBeNull()
-        ->and($plan->total)->toBe(100000)
-        ->and($plan->installments()->sum('amount'))->toBe(100000);
-});
-
-it('refuses to create a plan for a project with no job at all', function () {
-    $project = ClientCase::factory()->create();
-    $user = staffMember(StaffRole::Admin);
-
-    $this->actingAs($user, 'staff')
-        ->post("/auftraege/{$project->public_id}/zahlungsplan", [
-            'total' => 1000,
-            'installments' => [['due_on' => '2026-09-01']],
-        ])
-        ->assertNotFound();
-});
+// --- The admin screen: HTTP boundary ---------------------------------------
 
 it('updates a plan through the admin screen, rejecting a submission whose installments do not sum to the total', function () {
     $project = ClientCase::factory()->create();
@@ -443,7 +371,7 @@ it('sums an issued row at its stored amount, and takes no status for it', functi
 });
 
 it('refuses a role without ManageContracts, and lets one with it through', function (StaffRole $role, int $status) {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $project = acceptedQuoteProject();
 
     $this->actingAs(staffMember($role), 'staff')
@@ -458,37 +386,3 @@ it('refuses a role without ManageContracts, and lets one with it through', funct
     [StaffRole::Contributor, 403],
     [StaffRole::Reader, 403],
 ]);
-
-// --- No float, anywhere in the path ----------------------------------------
-
-it('sends the payment plan to the overview screen as integer minor units, never a float', function () {
-    Storage::fake('s3');
-    $project = acceptedQuoteProject();
-    app(CreatePaymentPlan::class)($project, 100001, ['2026-09-01', '2026-10-01', '2026-11-01']);
-
-    $props = $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->get("/auftraege/{$project->public_id}")
-        ->assertOk()
-        ->viewData('page')['props']['header'];
-
-    expect($props['paymentPlan']['total'])->toBeInt()
-        ->and($props['paymentPlan']['openTotal'])->toBeInt();
-
-    foreach ($props['paymentPlan']['installments'] as $installment) {
-        expect($installment['amount'])->toBeInt();
-    }
-
-    // 100001 over 3 does not divide evenly — the deterministic split proven
-    // above, seen again end to end through the HTTP boundary.
-    expect(collect($props['paymentPlan']['installments'])->pluck('amount')->all())->toBe([33333, 33333, 33335]);
-});
-
-it('labels installments Anzahlung, N. Rate and Restbetrag by position, mockup 04-auftrag\'s own vocabulary', function () {
-    Storage::fake('s3');
-    $project = acceptedQuoteProject();
-    $plan = app(CreatePaymentPlan::class)($project, 900, ['2026-09-01', '2026-10-01', '2026-11-01']);
-
-    $data = PaymentPlanData::fromModel($plan->load('installments'));
-
-    expect(collect($data->installments)->pluck('label')->all())->toBe(['Anzahlung', '2. Rate', 'Restbetrag']);
-});

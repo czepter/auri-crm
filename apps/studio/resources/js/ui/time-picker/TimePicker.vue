@@ -43,7 +43,7 @@ const value = computed({
     :disabled="disabled"
     :class="cn(
       inputVariants({ size }),
-      'flex items-center gap-px tabular-nums',
+      'flex items-center gap-px tabular-nums data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50',
       props.class,
     )"
   >

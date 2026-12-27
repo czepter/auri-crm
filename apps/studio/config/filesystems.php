@@ -1,5 +1,30 @@
 <?php
 
+$s3 = [
+    'driver' => 's3',
+    'key' => env('AWS_ACCESS_KEY_ID'),
+    'secret' => env('AWS_SECRET_ACCESS_KEY'),
+    'region' => env('AWS_DEFAULT_REGION'),
+    'bucket' => env('AWS_BUCKET'),
+    'url' => env('AWS_URL'),
+    'endpoint' => env('AWS_ENDPOINT'),
+    'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+
+    // G-02: the AWS SDK's own opt-in trailer checksum ("when
+    // supported") reads the whole request body up front to hash it,
+    // which requires a seekable stream — exactly what the quarantine
+    // ingest's part upload (php://input) never is, by the story's own
+    // "never buffer a chunk" requirement. "when_required" leaves it
+    // off unless an operation truly needs one, which UploadPart does
+    // not. Also sidesteps relying on trailer-checksum support holding
+    // across every S3-compatible backend this disk has to run on
+    // unmodified (#50's own "anything whose support varies... is
+    // out").
+    'request_checksum_calculation' => 'when_required',
+    'throw' => false,
+    'report' => false,
+];
+
 return [
 
     /*
@@ -47,30 +72,26 @@ return [
             'report' => false,
         ],
 
-        's3' => [
-            'driver' => 's3',
-            'key' => env('AWS_ACCESS_KEY_ID'),
-            'secret' => env('AWS_SECRET_ACCESS_KEY'),
-            'region' => env('AWS_DEFAULT_REGION'),
-            'bucket' => env('AWS_BUCKET'),
-            'url' => env('AWS_URL'),
-            'endpoint' => env('AWS_ENDPOINT'),
-            'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+        'media' => $s3,
 
-            // G-02: the AWS SDK's own opt-in trailer checksum ("when
-            // supported") reads the whole request body up front to hash it,
-            // which requires a seekable stream — exactly what the quarantine
-            // ingest's part upload (php://input) never is, by the story's own
-            // "never buffer a chunk" requirement. "when_required" leaves it
-            // off unless an operation truly needs one, which UploadPart does
-            // not. Also sidesteps relying on trailer-checksum support holding
-            // across every S3-compatible backend this disk has to run on
-            // unmodified (#50's own "anything whose support varies... is
-            // out").
-            'request_checksum_calculation' => 'when_required',
-            'throw' => false,
-            'report' => false,
-        ],
+        ...(blank(env('DOCUMENTS_BUCKET')) ? ['documents' => $s3] : [
+            'documents-bucket' => [
+                ...$s3,
+                'bucket' => env('DOCUMENTS_BUCKET'),
+                'endpoint' => env('DOCUMENTS_ENDPOINT'),
+                'key' => env('DOCUMENTS_ACCESS_KEY_ID'),
+                'secret' => env('DOCUMENTS_SECRET_ACCESS_KEY'),
+                'url' => null,
+            ],
+            // ADR-0002: reads fall back to the old copies until storage:move-documents has run.
+            'documents' => [
+                'driver' => 'documents',
+                'primary' => 'documents-bucket',
+                'fallback' => 'media',
+                'throw' => false,
+                'report' => false,
+            ],
+        ]),
 
     ],
 
@@ -88,5 +109,9 @@ return [
     'links' => [
         public_path('storage') => storage_path('app/public'),
     ],
+
+    // App\Media\Support\ImageVariant: images libvips and GD process at once
+    // per container, each costing up to a few hundred MB.
+    'image_variant_slots' => (int) env('IMAGE_VARIANT_SLOTS', 2),
 
 ];

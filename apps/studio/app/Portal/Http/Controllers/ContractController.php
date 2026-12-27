@@ -11,6 +11,7 @@ use App\Enums\ContractMode;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Portal\Support\PortalSettings;
+use App\Quotes\Enums\QuoteStatus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
@@ -47,7 +48,7 @@ class ContractController extends Controller
                 'showSwitcher' => $contact->visibleProjects()->count() > 1,
                 'project' => ['id' => $found->public_id, 'name' => $found->name],
                 'kind' => 'contract',
-                'quote' => $found->latestQuote === null ? null : ['accepted' => $found->latestQuote->accepted_at !== null || $found->isBooked()],
+                'quote' => $found->latestQuote === null ? null : ['accepted' => $found->latestQuote->status === QuoteStatus::Accepted],
             ]);
         }
 
@@ -135,6 +136,6 @@ class ContractController extends Controller
 
         abort_if($contract === null || ! $contract->hasArtifact(), 404);
 
-        return Storage::disk('s3')->response($contract->artifact_path, "vertrag-{$contract->public_id}.pdf");
+        return Storage::disk('documents')->response($contract->artifact_path, "vertrag-{$contract->public_id}.pdf");
     }
 }

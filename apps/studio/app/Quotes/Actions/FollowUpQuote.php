@@ -2,6 +2,9 @@
 
 namespace App\Quotes\Actions;
 
+use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
+use App\Crm\Support\MailRecipient;
 use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Quotes\Enums\QuoteStatus;
@@ -9,10 +12,14 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteFollowUp;
 use App\Support\AuditLogger;
 use DomainException;
+use Illuminate\Validation\ValidationException;
 
 class FollowUpQuote
 {
-    public function __construct(private readonly NotificationService $notifications) {}
+    public function __construct(
+        private readonly NotificationService $notifications,
+        private readonly IssueClientDeepLink $issueLink,
+    ) {}
 
     public function __invoke(Quote $quote, User $actor, string $subject, string $message): void
     {
@@ -22,13 +29,15 @@ class FollowUpQuote
             throw new DomainException("Quote {$quote->public_id} is {$quote->status->value}, only a sent quote can be followed up.");
         }
 
-        $contact = $quote->case->primaryContact();
+        $contact = MailRecipient::primaryOf($quote->case, QuoteFollowUp::class)->orFail('quote');
 
-        if ($contact === null || blank($contact->email)) {
-            return;
+        if ($blocker = QuoteFollowUp::blocker($quote, $contact)) {
+            throw ValidationException::withMessages(['quote' => $blocker]);
         }
 
-        $this->notifications->send($contact, new QuoteFollowUp($quote, $subject, $message));
+        $link = ($this->issueLink)($contact, $quote->case, DeepLinkTarget::Quote);
+
+        $this->notifications->send($contact, new QuoteFollowUp($quote, $subject, $message, $link));
 
         AuditLogger::record(
             event: 'quote.followed_up',

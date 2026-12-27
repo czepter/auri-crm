@@ -11,6 +11,7 @@ const meta = {
       id: 'p-soehnke',
       name: 'Söhnke, Britta & Nils',
       contactName: 'Britta Söhnke',
+      contactErased: false,
       isBooked: false,
       galleryDefaults: { downloads: null, lists: null, comments: null },
     },

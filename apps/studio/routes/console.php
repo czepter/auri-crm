@@ -29,6 +29,8 @@ $studioTimezone = rescue(
 // run this more often.
 Schedule::command('payments:detect-overdue-installments')->dailyAt('06:30')->timezone($studioTimezone);
 
+Schedule::command('quotes:expire')->dailyAt('06:00')->timezone($studioTimezone);
+
 // T-19 and T-20: what is owed and what has not moved, scanned before the
 // morning briefing at 07:00 collects them.
 Schedule::command('tasks:remind-due')->dailyAt('06:30')->timezone($studioTimezone);
@@ -57,6 +59,9 @@ Schedule::command('galleries:remind-expiry')->dailyAt('09:00')->timezone($studio
 // geschnitten wird und der Punkt in der Seitenleiste ein paar Stunden später
 // früh genug steht. Der Screen liest nur den Cache, den dieser Lauf schreibt.
 Schedule::command('releases:fetch')->dailyAt('04:00')->timezone($studioTimezone);
+
+// AURIC-172: a revoked or expired provider key shows before a workflow needs it.
+Schedule::command('integrations:check')->dailyAt('05:00')->timezone($studioTimezone);
 
 Schedule::command('calendar:sync-external')->hourly()->withoutOverlapping();
 

@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { router, useForm, usePage } from '@inertiajs/vue3'
 import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
-import { EllipsisVertical } from 'lucide-vue-next'
+import { ChevronDown, EllipsisVertical } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
 import { copyText } from '@/ui/copy-button'
 import { Input } from '@/ui/input'
@@ -157,12 +157,13 @@ function run(key: ActionKey) {
 
     <!-- Der Splitbutton: die zuletzt genutzte der drei Aktionen vorn, die
          übrigen — plus "Versendet" im Entwurf — im Menü dahinter. -->
-    <div class="flex">
+    <div class="flex" role="group">
       <Button
         v-if="primaryKey === 'download'"
         as="a"
         :variant="primary ? 'default' : 'outline'"
-        class="rounded-r-none"
+        class="relative rounded-r-none focus-visible:z-10"
+        :class="!primary && 'hover:z-10'"
         :href="`/angebote/${quote.id}/pdf`"
         target="_blank"
         @click.stop="remember('download')"
@@ -171,19 +172,25 @@ function run(key: ActionKey) {
         v-else
         type="button"
         :variant="primary ? 'default' : 'outline'"
-        class="rounded-r-none"
+        class="relative rounded-r-none focus-visible:z-10"
+        :class="!primary && 'hover:z-10'"
         @click.stop="run(primaryKey)"
       >{{ labels[primaryKey] }}</Button>
 
       <DropdownMenu>
-        <DropdownMenuTrigger
-          class="flex items-center rounded-r-[var(--r-sm)] px-2"
-          :class="primary ? 'border-l border-white/20 bg-action text-action-foreground' : 'border border-line-hover bg-background text-foreground'"
-          :aria-label="$t('quotes.moreActions')"
-          :title="$t('quotes.moreActions')"
-          @click.stop
-        >
-          <svg class="size-3.5 fill-current" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg>
+        <DropdownMenuTrigger as-child>
+          <Button
+            type="button"
+            :variant="primary ? 'default' : 'outline'"
+            size="icon"
+            class="relative h-auto rounded-l-none focus-visible:z-10"
+            :class="primary ? 'border-l border-white/20' : '-ml-px hover:z-10'"
+            :aria-label="$t(primaryKey === 'download' ? 'quotes.moreDownloads' : 'quotes.moreActions')"
+            :title="$t(primaryKey === 'download' ? 'quotes.moreDownloads' : 'quotes.moreActions')"
+            @click.stop
+          >
+            <ChevronDown class="size-3.5" />
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem v-if="dropdownKeys.includes('download')" as-child>

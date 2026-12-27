@@ -24,8 +24,8 @@ function fakeOriginalBytes(): string
 
 function publishedVersionWithAsset(string $key = 'galleries/g1/a.jpg')
 {
-    Storage::fake('s3');
-    Storage::disk('s3')->put($key, fakeOriginalBytes());
+    Storage::fake('media');
+    Storage::disk('media')->put($key, fakeOriginalBytes());
 
     $gallery = Gallery::factory()->create();
     $set = GallerySet::where('gallery_id', $gallery->id)->first();
@@ -50,7 +50,7 @@ it('rejects a format outside the allowed set', function () {
 
 it('404s a key that is not in this version\'s own assets, even if it exists on the disk', function () {
     $version = publishedVersionWithAsset();
-    Storage::disk('s3')->put('galleries/g1/not-listed.jpg', fakeOriginalBytes());
+    Storage::disk('media')->put('galleries/g1/not-listed.jpg', fakeOriginalBytes());
 
     $this->get("/api/gallery-versions/{$version->public_id}/images/galleries/g1/not-listed.jpg?w=400&fmt=webp")
         ->assertNotFound();
@@ -85,15 +85,15 @@ it('streams an avif variant', function () {
 });
 
 it('keeps serving an old version\'s image after a republish, unchanged', function () {
-    Storage::fake('s3');
-    Storage::disk('s3')->put('galleries/g1/a.jpg', fakeOriginalBytes());
+    Storage::fake('media');
+    Storage::disk('media')->put('galleries/g1/a.jpg', fakeOriginalBytes());
 
     $gallery = Gallery::factory()->create();
     $set = GallerySet::where('gallery_id', $gallery->id)->first();
     $asset = Asset::factory()->create(['gallery_id' => $gallery->id, 'gallery_set_id' => $set->id, 'key' => 'galleries/g1/a.jpg', 'filename' => 'a.jpg', 'width' => 200, 'height' => 100]);
     $v1 = $gallery->fresh()->publish();
 
-    $asset->update(['removed_from_draft_at' => now()]);
+    $asset->set->assets()->save(Asset::factory()->make(['gallery_id' => $gallery->id]));
     $gallery->fresh()->publish();
 
     $this->get("/api/gallery-versions/{$v1->public_id}/images/galleries/g1/a.jpg?w=400&fmt=webp")
@@ -108,10 +108,20 @@ it('encodes a width and format once and serves the stored bytes after that', fun
 
     $first = $this->get($url)->assertOk()->getContent();
 
-    Storage::disk('s3')->assertExists('variants/400/webp/galleries/g1/a.jpg.webp');
+    Storage::disk('media')->assertExists('variants/400/webp/galleries/g1/a.jpg.webp');
 
     // Nothing left to decode: a second answer can only come from the store.
-    Storage::disk('s3')->delete('galleries/g1/a.jpg');
+    Storage::disk('media')->delete('galleries/g1/a.jpg');
 
     expect($this->get($url)->assertOk()->getContent())->toBe($first);
+});
+
+it('caches an image variant in the media area', function () {
+    $version = publishedVersionWithAsset();
+    Storage::fake('documents');
+
+    $this->get("/api/gallery-versions/{$version->public_id}/images/galleries/g1/a.jpg?w=400&fmt=webp")->assertOk();
+
+    Storage::disk('media')->assertExists('variants/400/webp/galleries/g1/a.jpg.webp');
+    Storage::disk('documents')->assertMissing('variants/400/webp/galleries/g1/a.jpg.webp');
 });

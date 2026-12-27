@@ -71,14 +71,14 @@ const projectTrack = [
 ]
 
 export const people: App.Crm.Data.CasePersonData[] = [
-    { id: 'c-jana', name: 'Jana Rahn', role: 'primary', email: 'jana.rahn@posteo.de', phone: '0176 2841 9930' },
-    { id: 'c-michael', name: 'Michael Rahn', role: 'partner', email: 'michael.rahn@posteo.de', phone: null },
+    { id: 'c-jana', name: 'Jana Rahn', role: 'primary', email: 'jana.rahn@posteo.de', phone: '0176 2841 9930', erased: false },
+    { id: 'c-michael', name: 'Michael Rahn', role: 'partner', email: 'michael.rahn@posteo.de', phone: null, erased: false },
 ]
 
 export const leadPeople: App.Crm.Data.CasePersonData[] = [
-    { id: 'c-lena', name: 'Lena Brandt', role: 'primary', email: 'lena.brandt@web.de', phone: '0151 7742 1108' },
-    { id: 'c-tom', name: 'Tom Brandt', role: 'partner', email: null, phone: null },
-    { id: 'c-kerstin', name: 'Kerstin Voß', role: 'vendor', email: 'kontakt@freie-trauung-voss.de', phone: null },
+    { id: 'c-lena', name: 'Lena Brandt', role: 'primary', email: 'lena.brandt@web.de', phone: '0151 7742 1108', erased: false },
+    { id: 'c-tom', name: 'Tom Brandt', role: 'partner', email: null, phone: null, erased: false },
+    { id: 'c-kerstin', name: 'Kerstin Voß', role: 'vendor', email: 'kontakt@freie-trauung-voss.de', phone: null, erased: false },
 ]
 
 function shootOf(row: Partial<App.Crm.Data.ShootData> & Pick<App.Crm.Data.ShootData, 'id'>): App.Crm.Data.ShootData {
@@ -158,7 +158,7 @@ function task(row: Partial<App.Crm.Data.TaskRowData> & Pick<App.Crm.Data.TaskRow
         assigneeName: null,
         contactId: null,
         contactName: null,
-        threadId: null,
+        threadId: null, galleryListUrl: null, galleryListAcceptUrl: null, sendChannel: null, sendTo: null,
         ...row,
     }
 }
@@ -180,14 +180,14 @@ export const leadTasks: App.Crm.Data.TaskRowData[] = [
 ]
 
 export const thread: App.Crm.Data.ThreadEntryData[] = [
-    { key: 'n-r2', at: '2026-03-02T09:12:00+01:00', body: 'Anzahlung eingegangen.', author: 'Christian Zepter', system: true, note: null },
-    { key: 'n-r1', at: '2026-02-24T18:40:00+01:00', body: 'Jana möchte die Trauung ab 14:30 fotografiert haben, Sektempfang im Innenhof.', author: 'Christian Zepter', system: false, note: null },
+    { key: 'n-r2', at: '2026-03-02T09:12:00+01:00', body: 'Anzahlung eingegangen.', author: 'Christian Zepter', system: true, note: null, href: null },
+    { key: 'n-r1', at: '2026-02-24T18:40:00+01:00', body: 'Jana möchte die Trauung ab 14:30 fotografiert haben, Sektempfang im Innenhof.', author: 'Christian Zepter', system: false, note: null, href: null },
 ]
 
 export const leadThread: App.Crm.Data.ThreadEntryData[] = [
-    { key: 'n-b3', at: '2026-09-08T11:02:00+02:00', body: 'Angebot 2026-0042 versendet.', author: 'Christian Zepter', system: true, note: null },
-    { key: 'n-b2', at: '2026-09-05T16:20:00+02:00', body: 'Telefonat: Kerstin Voß hält die freie Trauung, Beginn gegen 14 Uhr.', author: 'Christian Zepter', system: false, note: null },
-    { key: 'n-b1', at: '2026-09-04T08:45:00+02:00', body: 'Anfrage über die Website.', author: 'Christian Zepter', system: true, note: null },
+    { key: 'n-b3', at: '2026-09-08T11:02:00+02:00', body: 'Angebot 2026-0042 versendet.', author: 'Christian Zepter', system: true, note: null, href: null },
+    { key: 'n-b2', at: '2026-09-05T16:20:00+02:00', body: 'Telefonat: Kerstin Voß hält die freie Trauung, Beginn gegen 14 Uhr.', author: 'Christian Zepter', system: false, note: null, href: null },
+    { key: 'n-b1', at: '2026-09-04T08:45:00+02:00', body: 'Anfrage über die Website.', author: 'Christian Zepter', system: true, note: null, href: null },
 ]
 
 export const queue: { key: string; rows: App.Crm.Data.LeadQueueRowData[] }[] = [
@@ -268,6 +268,9 @@ export function quoteOf(
         createdAt: null,
         imported: false,
         fileName: null,
+        vatCoversTime: true,
+        timeAmount: null,
+        acceptedVia: null,
         showcaseCount: 0,
         predecessorId: null,
         isAddendum: false,
@@ -361,7 +364,7 @@ export const catalogPackages: App.Catalog.Data.PackageData[] = [
         price: 300000,
         requestedCount: 0,
         bookedCount: 0,
-        showcaseCount: 0, galleryPresetId: null,
+        showcaseCount: 0, galleryPresetId: null, albumLimit: null,
     },
 ]
 
@@ -415,10 +418,12 @@ const permissions = {
     canManageNotes: true,
     canManageMessages: true,
     canManagePortalVisibility: true,
+    reviewMarked: false,
     canManageQuotes: true,
     canManageContracts: true,
     canGenerateContract: false,
     canManagePaymentPlan: true,
+    canCreatePaymentPlan: false,
     primaryShootCancelled: false,
     canManageForms: true,
 }
@@ -456,8 +461,11 @@ export const header: App.Crm.Screens.CaseHeaderData = {
     people,
     paymentPlan: null,
     galleries: [],
+    recurringDates: [{ id: 'rd-hochzeit', kind: 'wedding_date', label: 'Hochzeitstag', date: '2025-06-14' }],
+    voucher: null,
     history: thread,
     nextAction: null,
+    openQuotes: [],
 }
 
 /** Dieselbe Kopfzeile vor der Buchung: drei Reiter, Stufenbalken in der Anfragepipeline. */
@@ -488,8 +496,11 @@ export const leadHeader: App.Crm.Screens.CaseHeaderData = {
     people: leadPeople,
     paymentPlan: null,
     galleries: [],
+    recurringDates: [],
+    voucher: null,
     history: leadThread,
     nextAction: null,
+    openQuotes: [],
 }
 
 /** Die `lead`-Prop des Anfragebildschirms — kein eigener Data-Typ, deshalb hier ausgeschrieben. */

@@ -19,13 +19,15 @@ import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Textarea } from '@/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
 import { formatEuros, formatEurosRounded } from '@/lib/money'
 import { useI18n } from 'vue-i18n'
 import { MAX_DOTS, type Tone } from '@/admin/lib/metricDots'
 import { filledProfiles, withOpenRow } from '@/admin/lib/socialProfile'
 import { Mail, Phone } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
 import { shortDate } from '@/admin/lib/dates'
+import { roleLabel } from '@/admin/lib/roles'
 import LegacyDocumentSection from '@/admin/components/document/LegacyDocumentSection.vue'
 
 const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? ''
@@ -55,6 +57,10 @@ function saveSuggestion() {
   })
 }
 
+function recordConsent(purpose: string, status: string) {
+  router.post(`/kontakte/${props.contact.id}/einwilligungen`, { purpose, status }, { preserveScroll: true })
+}
+
 function removeSuggestion(id: string) {
   router.delete(`/kontakte/${props.contact.id}/leistungen/${id}`, { preserveScroll: true })
 }
@@ -69,6 +75,7 @@ const props = defineProps<{
   contact: App.Crm.Data.ContactSuggestionData
   billingAddress: { street: string | null; postcode: string | null; city: string | null }
   socialProfiles: { platform: string; value: string }[]
+  consents: { purpose: string; label: string; status: string | null; line: string | null }[]
   socialPlatforms: { value: string; label: string }[]
   correspondence: App.Engagement.Data.MessageData[]
   uploads: App.Documents.Data.LegacyDocumentData[] | null
@@ -87,9 +94,11 @@ const props = defineProps<{
   connected: { id: string; name: string; role: string | null }[]
   portalAccessRevokedAt: string | null
   canRevokePortalAccess: boolean
+  usableDeepLinks: number
   canSendPortalAccess: boolean
   dsgvoErasedAt: string | null
   canManageDsgvo: boolean
+  keptTitles: { id: string; name: string }[]
   dsgvoRequests: { id: string; kind: string; requestedAt: string }[]
   portalDefaults: Record<string, string | boolean | null>
   portalOverrides: Record<string, string | boolean>
@@ -135,10 +144,14 @@ function revokePortalAccess() {
   router.post(`/kontakte/${props.contact.id}/portal-zugang/widerruf`)
 }
 
+function revokeDeepLinks() {
+  router.post(`/kontakte/${props.contact.id}/mail-links/sperren`)
+}
+
 // Irreversible, and named as such — the same worded-to-the-scope guard
 // revokePortalAccess uses above, and the only one that takes the accent
 // button, because it is the only one that cannot be undone.
-const portal = useForm({
+const portalValues = () => ({
   // On means every booking captured for this contact is born visible; the
   // switch on a single project still overrides it afterwards.
   portal_visible: asChoice(props.portalOverrides.portal_visible),
@@ -154,6 +167,8 @@ const portal = useForm({
   welcome_active: (props.portalOverrides.welcome_active as string) ?? '',
   welcome_done: (props.portalOverrides.welcome_done as string) ?? '',
 })
+
+const portal = useForm(portalValues())
 
 function asChoice(value: string | boolean | undefined) {
   return value === undefined ? '' : value ? '1' : '0'
@@ -226,10 +241,17 @@ const payload = (): Record<string, unknown> => ({ ...form.data(), social_profile
 const edited = new Set<string>()
 let focused: string | null = null
 
+// The server trims what it stores, so an untrimmed greeting is not a change.
+const portalPayload = () => Object.fromEntries(Object.entries(portal.data()).map(([key, value]) => [key, value.trim()]))
+
 const state = computed(() => saveState([{
   processing: form.processing,
   hasErrors: form.hasErrors,
   isDirty: changedKeys(saved, payload()).length > 0,
+}, {
+  processing: portal.processing,
+  hasErrors: portal.hasErrors,
+  isDirty: changedKeys<Record<string, string>>(portalValues(), portalPayload()).length > 0,
 }]))
 
 function take(withEmail: boolean) {
@@ -323,7 +345,7 @@ function focusOut(event: FocusEvent) {
 }
 
 function eraseDsgvoData() {
-  router.post(`/kontakte/${props.contact.id}/dsgvo/loeschen`)
+  router.post(`/kontakte/${props.contact.id}/dsgvo/loeschen`, {}, { onError: (errors) => void toast.error(errors.erase) })
 }
 </script>
 
@@ -339,7 +361,12 @@ function eraseDsgvoData() {
 
       <main data-tokens class="min-w-0 flex-1 overflow-y-auto pb-8">
         <PageHead :kicker="$t('contacts.title')" kicker-href="/kontakte" :title="contact.name">
-          <SaveState class="ml-auto" :state="state" />
+          <div class="ml-auto flex items-center gap-2">
+            <Button v-if="canManageDsgvo && !dsgvoErasedAt" type="button" variant="outline" @click="merging = true">
+              {{ $t('contacts.merge') }}
+            </Button>
+            <SaveState :state="state" />
+          </div>
         </PageHead>
 
         <ContactMergeDialog
@@ -396,7 +423,7 @@ function eraseDsgvoData() {
                 >
                   <Link class="text-body font-semibold no-underline hover:underline" :href="`/rechnungen/${invoice.id}`">{{ invoice.number }}</Link>
                   <span class="text-small tabular-nums" :class="invoice.status === 'overdue' ? 'text-destructive' : 'text-ink-2'">{{ day(invoice.dueOn) }}</span>
-                  <span class="ml-auto text-body tabular-nums">{{ formatEuros(invoice.openInstallments.reduce((sum, row) => sum + row.remaining, 0)) }}</span>
+                  <span class="ml-auto text-body tabular-nums">{{ formatEuros(invoice.openAmount) }}</span>
                 </div>
               </section>
 
@@ -488,9 +515,26 @@ function eraseDsgvoData() {
                   {{ person.name }}
                 </Link>
                 <div v-if="person.role" class="mt-px text-small text-ink-2">
-                  {{ $t(`contacts.role.${person.role}`) }}
+                  {{ roleLabel(person.role) }}
                 </div>
               </div>
+              </section>
+              <section class="mb-6">
+                <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
+                  {{ $t('contacts.consents') }}
+                </h2>
+                <div v-for="consent in consents" :key="consent.purpose" class="flex items-center gap-4 py-2 border-t border-rule first:border-t-0">
+                  <div class="min-w-0 flex-1">
+                    <div class="text-body">{{ consent.label }}</div>
+                    <div v-if="consent.line" class="mt-px text-small text-ink-2">{{ consent.line }}</div>
+                  </div>
+                  <Select :model-value="consent.status ?? undefined" @update:model-value="(v) => recordConsent(consent.purpose, String(v))">
+                    <SelectTrigger class="w-48" :aria-label="consent.label"><SelectValue :placeholder="$t('contacts.consentRecord')" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem v-for="status in ['granted', 'objected']" :key="status" :value="status">{{ $t(`contacts.consentStatus.${status}`) }}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </section>
               <section v-if="canManageDsgvo" class="mb-6">
                 <h2 class="mt-0 mb-4 text-small  font-semibold text-ink-2">
@@ -530,6 +574,16 @@ function eraseDsgvoData() {
                   <AlertDialogContent>
                     <AlertDialogHeader>
                       <AlertDialogTitle>{{ $t('contacts.dsgvoEraseConfirm', { name: contact.name }) }}</AlertDialogTitle>
+                      <!-- connected: somebody else shares a project, so that project stays -->
+                      <AlertDialogDescription v-if="connected.length" as="div">
+                        {{ $t('contacts.shareAddressesEnd') }}
+                        <div v-if="keptTitles.length" class="mt-4">
+                          {{ $t('contacts.dsgvoKeptTitles', { name: contact.name }) }}
+                          <ul class="mt-2">
+                            <li v-for="project in keptTitles" :key="project.id">{{ project.name }}</li>
+                          </ul>
+                        </div>
+                      </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <!-- the accent fill is reserved for the one action here
@@ -541,10 +595,6 @@ function eraseDsgvoData() {
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
-
-                <Button class="ml-2" type="button" variant="secondary" @click="merging = true">
-                  {{ $t('contacts.merge') }}
-                </Button>
               </template>
               </section>
             </div>
@@ -566,7 +616,7 @@ function eraseDsgvoData() {
                       <Link class="no-underline hover:underline" :href="`/auftraege/${project.id}`">{{ project.name }}</Link>
                     </div>
                     <div class="mt-px text-small text-ink-2">
-                      {{ $t(`contacts.role.${project.role}`) }}
+                      {{ roleLabel(project.role) }}
                       <template v-if="project.date"> · {{ day(project.date) }}</template>
                     </div>
                   </div>
@@ -755,6 +805,15 @@ function eraseDsgvoData() {
                     @click="router.visit(`/kontakte/${contact.id}/portal-zugang/senden`)"
                   >
                     {{ $t('contacts.sendPortalAccess') }}
+                  </Button>
+
+                  <Button
+                    v-if="canRevokePortalAccess && usableDeepLinks > 0"
+                    type="button"
+                    variant="secondary"
+                    @click="revokeDeepLinks"
+                  >
+                    {{ $t('contacts.revokeDeepLinks') }}
                   </Button>
 
                   <AlertDialog v-if="canRevokePortalAccess && !portalAccessRevokedAt">

@@ -12,6 +12,8 @@
    ------------------------------------------------------------------ */
 
 :root {
+  --field-h: auto;
+  --field-py: 8px;
   /* cool neutral ground. The accent is action and nothing else — a state
      that borrows it reads as a button, which is the confusion this palette
      exists to end. Status has its own three. */

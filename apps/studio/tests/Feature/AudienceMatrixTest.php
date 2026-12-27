@@ -62,6 +62,8 @@ const PUBLIC_ROUTES = [
         // exists, which is what makes them discovery at all.
         'oauth/register',
         '.well-known/oauth-authorization-server',
+        // Telegram's own caller; the secret header is the credential.
+        'telegram/webhook',
     ],
     // Stripe is the only caller of the webhook, and it authenticates itself
     // by the request signature (Stripe-Signature, verified against
@@ -94,6 +96,8 @@ const PUBLIC_ROUTES = [
         // per-address limits, and a response that never varies; see
         // PublicInquiryController.
         'api/anfragen',
+        // AURIC-149: the objection notice the same snippet shows under the form.
+        'api/anfragen/hinweis',
         // E-12's delivery webhook, for the same reason as the Stripe one
         // above it: the caller proves itself with an HMAC over the raw
         // body, a credential 'audience:' has no vocabulary for.
@@ -124,6 +128,9 @@ const PUBLIC_ROUTES = [
         // GalleryGuestController.
         'api/galleries/{gallery}/guest',
         'api/galleries/{gallery}/guest/bestaetigung',
+        // AURIC-355: the guest viewer's view, behind the same view pass as the
+        // read route, rate limited per IP and gallery (GalleryViewController).
+        'api/galleries/{gallery}/aufruf',
         'api/galleries/{gallery}', 'api/gallery-address/{reference}', 'api/gallery-home', 'api/gallery-home/covers/{galleryVersion}', 'api/gallery-versions/{galleryVersion}/images/{key}',
         'api/gallery-versions/{galleryVersion}/favorites', 'api/gallery-versions/{galleryVersion}/favorites/{key}',
         'api/gallery-versions/{galleryVersion}/comments',
@@ -134,7 +141,7 @@ const PUBLIC_ROUTES = [
         'api/galleries/{gallery}/entwurf-bilder/{key}',
         // Der Download des Gastes: Ansichtspass und PIN als Credentials, der
         // Mail-Link über sein Token, die Teile über die Signatur.
-        'api/galleries/{gallery}/download/link', 'api/galleries/{gallery}/download-mail/{token}',
+        'api/galleries/{gallery}/download/link', 'api/galleries/{gallery}/download/bild', 'api/galleries/{gallery}/download-mail/{token}',
         'api/galleries/{gallery}/download/{zipBuildPart}/{guestId}',
     ],
 
@@ -146,9 +153,14 @@ const PUBLIC_ROUTES = [
     // client can see, including one it has not signed into yet.
     // abmelden/{contact} is T-11's unsubscribe: reached from a mail already
     // delivered, with the contact's own public_id as the whole credential,
-    // same shape as zugang/{token}.
+    // same shape as zugang/{token}. zugang/{token}/neu is AURIC-122's renewal
+    // of a dead link, answered identically whatever the token.
     'portal' => [
-        'anmelden', '{fallbackPlaceholder}', 'zugang/{token}', 'branding/logo', 'branding/kontakt', 'impressum', 'rechtstexte/{text}', 'abmelden/{contact}',
+        'anmelden', '{fallbackPlaceholder}', 'zugang/{token}', 'zugang/{token}/neu', 'branding/logo', 'branding/kontakt', 'impressum', 'rechtstexte/{text}', 'abmelden/{contact}',
+        // link/* is the mail button's way in (AURIC-131): the token rides in the
+        // URL fragment and is the whole credential, spent into a session by the
+        // POST — same reason zugang/{token} carries no audience.
+        'link', 'link/abgelaufen', 'link/neu',
         // The quote share link — reusable, unlike zugang/{token} above, but
         // the same shape otherwise: share_token in the path is the whole
         // credential, checked by QuoteShareController's own lookup rather
@@ -164,6 +176,8 @@ const PUBLIC_ROUTES = [
         'fragebogen/{token}', 'fragebogen/{token}/datei', 'fragebogen/{token}/datei/{file}',
         // The crew's day page: the URL signature is the whole credential.
         'tagesplan/{assignment}',
+        // AURIC-204: one picture in a workflow mail, opened from an inbox; the URL signature is the whole credential.
+        'mail-bild/{galleryVersion}/{key}',
         // P-05 (#224): the e-mail-change confirmation. Whoever follows it is
         // reading the new inbox, which is not necessarily the browser
         // holding the session — same reason zugang/{token} above carries no
@@ -183,7 +197,7 @@ const PUBLIC_ROUTES = [
         // behind `gallery.gate:view` — which does not read as `audience:` to
         // this test any more than the routes below do.
         'galerien/{gallery}/beteiligung', 'galerien/{gallery}/favorit',
-        'galerien/{gallery}/kommentar', 'galerien/{gallery}/ausblenden',
+        'galerien/{gallery}/kommentar', 'galerien/{gallery}/ausblenden', 'galerien/{gallery}/privat',
         // P-08 (#227): the image bytes, bound on the version and gated by
         // its parent gallery's own `gallery.gate:view` — same story as the
         // routes below, and the reason they moved off the api surface at
@@ -199,7 +213,7 @@ const PUBLIC_ROUTES = [
         // G-03 (#231): queues the archive. Behind the same two gates as the
         // screen that offers it, neither of which reads as `audience:`.
         'galerien/{gallery}/download/vorbereiten',
-        'galerien/{gallery}/download/email', 'galerien/{gallery}/download/email/{token}',
+        'galerien/{gallery}/download/bild', 'galerien/{gallery}/download/email', 'galerien/{gallery}/download/email/{token}',
         // G-11's delivery endpoint carries its own two-layer check —
         // `gallery.gate:download` plus `signed` — neither of which reads as
         // `audience:` to this test, same as every other gallery route above.

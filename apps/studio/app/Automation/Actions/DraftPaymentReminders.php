@@ -18,6 +18,10 @@ use App\Support\FibonacciReminderSchedule;
  *
  * Nothing is drafted while the portal is closed for maintenance — the link
  * would land on the closure page.
+ *
+ * AURIC-326: nor for a rate without an issued invoice, which the portal
+ * shows as planned. The ladder counts from owedFrom(), so an invoice issued
+ * late starts it on its own day rather than catching up on every rung.
  */
 class DraftPaymentReminders
 {
@@ -31,10 +35,11 @@ class DraftPaymentReminders
 
         $due = PaymentInstallment::query()
             ->overdue()
-            ->with('plan.case')
+            ->invoiced()
+            ->with('plan.case', 'invoice')
             ->get()
             ->filter(fn (PaymentInstallment $installment) => FibonacciReminderSchedule::isDue(
-                $installment->due_on->toImmutable(),
+                $installment->owedFrom(),
                 $installment->client_reminders_sent,
             ));
 
@@ -75,7 +80,7 @@ class DraftPaymentReminders
             }
 
             $installment->forceFill([
-                'client_reminders_sent' => FibonacciReminderSchedule::reachedRungs($installment->due_on->toImmutable()),
+                'client_reminders_sent' => FibonacciReminderSchedule::reachedRungs($installment->owedFrom()),
             ])->save();
         }
     }

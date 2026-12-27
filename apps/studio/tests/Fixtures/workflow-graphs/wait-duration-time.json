@@ -1,0 +1,24 @@
+{
+  "Dauer mit Uhrzeit": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": { "kind": "event", "event": "inquiry_received", "filters": [] },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "wait",
+        "params": { "kind": "duration", "amount": 2, "unit": "days", "time": "09:00" },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  }
+}

@@ -17,6 +17,10 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
       API_URL: ${SERVICE_FQDN_API}
@@ -35,6 +39,11 @@ services:
       MAIL_INBOUND_IMAP_PASSWORD: ${MAIL_INBOUND_IMAP_PASSWORD}
       MAIL_INBOUND_IMAP_FOLDER: ${MAIL_INBOUND_IMAP_FOLDER:-INBOX}
       MAIL_INBOUND_SIGNING_SECRET: ${MAIL_INBOUND_SIGNING_SECRET}
+      INTEGRATIONS_KEK: ${INTEGRATIONS_KEK:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      WORKFLOW_WAVE_1_STUDIOS: ${WORKFLOW_WAVE_1_STUDIOS:-}
       RELEASE_LOG_URL: ${RELEASE_LOG_URL:-https://uew53y9iuh4kievlxtcshuyc.coolify3.czpt.de}
       CADDY_SERVER_EXTRA_DIRECTIVES: import /etc/frankenphp/mercure.caddy
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
@@ -54,6 +63,8 @@ services:
       migrate:
         condition: service_completed_successfully
       rustfs-init:
+        condition: service_completed_successfully
+      rustfs-documents-init:
         condition: service_completed_successfully
 
   portal:
@@ -78,6 +89,10 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
       MAIL_URL: ${MAIL_URL}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
@@ -98,6 +113,8 @@ services:
         condition: service_completed_successfully
       rustfs-init:
         condition: service_completed_successfully
+      rustfs-documents-init:
+        condition: service_completed_successfully
 
   api:
     image: ghcr.io/czepter/auri-crm/studio:${VERSION}
@@ -117,10 +134,17 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?}
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
       MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
       ADMIN_URL: ${SERVICE_FQDN_ADMIN}
+      # AURIC-130: der Anmelde-Link der Gast-Galerie zeigt aufs Portal.
+      PORTAL_URL: ${SERVICE_FQDN_PORTAL}
+      GALLERY_URL: ${SERVICE_URL_GALLERY}
       MAIL_URL: ${MAIL_URL}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
@@ -136,6 +160,10 @@ services:
       MAIL_INBOUND_IMAP_PASSWORD: ${MAIL_INBOUND_IMAP_PASSWORD}
       MAIL_INBOUND_IMAP_FOLDER: ${MAIL_INBOUND_IMAP_FOLDER:-INBOX}
       MAIL_INBOUND_SIGNING_SECRET: ${MAIL_INBOUND_SIGNING_SECRET}
+      INTEGRATIONS_KEK: ${INTEGRATIONS_KEK:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8080/up"]
       interval: 10s
@@ -150,6 +178,8 @@ services:
       migrate:
         condition: service_completed_successfully
       rustfs-init:
+        condition: service_completed_successfully
+      rustfs-documents-init:
         condition: service_completed_successfully
 
   gallery:
@@ -190,6 +220,10 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       GALLERY_URL: ${SERVICE_URL_GALLERY}
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
@@ -209,6 +243,10 @@ services:
       MAIL_INBOUND_IMAP_PASSWORD: ${MAIL_INBOUND_IMAP_PASSWORD}
       MAIL_INBOUND_IMAP_FOLDER: ${MAIL_INBOUND_IMAP_FOLDER:-INBOX}
       MAIL_INBOUND_SIGNING_SECRET: ${MAIL_INBOUND_SIGNING_SECRET}
+      INTEGRATIONS_KEK: ${INTEGRATIONS_KEK:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
     healthcheck:
       test: ["CMD", "php", "artisan", "horizon:status"]
       interval: 30s
@@ -223,6 +261,8 @@ services:
         condition: service_completed_successfully
       rustfs-init:
         condition: service_completed_successfully
+      rustfs-documents-init:
+        condition: service_completed_successfully
 
   scheduler:
     image: ghcr.io/czepter/auri-crm/studio:${VERSION}
@@ -234,6 +274,7 @@ services:
       APP_SURFACE: admin
       APP_URL: ${SERVICE_FQDN_ADMIN}
       PORTAL_URL: ${SERVICE_FQDN_PORTAL}
+      GALLERY_URL: ${SERVICE_URL_GALLERY}
       APP_KEY: ${SERVICE_REALBASE64_APPKEY}
       SENTRY_LARAVEL_DSN: ${STUDIO_SENTRY_DSN}
       DB_DATABASE: ${POSTGRES_DB:-studio}
@@ -245,6 +286,10 @@ services:
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
       AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSSECRET}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
       MAIL_URL: ${MAIL_URL}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Studio}
@@ -260,6 +305,10 @@ services:
       MAIL_INBOUND_IMAP_PASSWORD: ${MAIL_INBOUND_IMAP_PASSWORD}
       MAIL_INBOUND_IMAP_FOLDER: ${MAIL_INBOUND_IMAP_FOLDER:-INBOX}
       MAIL_INBOUND_SIGNING_SECRET: ${MAIL_INBOUND_SIGNING_SECRET}
+      INTEGRATIONS_KEK: ${INTEGRATIONS_KEK:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
       RELEASE_LOG_URL: ${RELEASE_LOG_URL:-https://uew53y9iuh4kievlxtcshuyc.coolify3.czpt.de}
       MERCURE_PUBLISHER_JWT_KEY: ${SERVICE_PASSWORD_64_MERCUREPUB}
       MERCURE_PORTAL_URL: http://portal:8080/.well-known/mercure
@@ -271,6 +320,8 @@ services:
       migrate:
         condition: service_completed_successfully
       rustfs-init:
+        condition: service_completed_successfully
+      rustfs-documents-init:
         condition: service_completed_successfully
 
   migrate:
@@ -285,11 +336,17 @@ services:
       DB_USERNAME: ${SERVICE_USER_POSTGRES}
       DB_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
       REDIS_PASSWORD: ${SERVICE_PASSWORD_REDIS}
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      DOCUMENTS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      rustfs-documents-init:
+        condition: service_completed_successfully
 
   postgres:
     image: postgres:19-alpine
@@ -321,14 +378,14 @@ services:
       retries: 20
 
   gotenberg:
-    image: gotenberg/gotenberg:8
+    image: gotenberg/gotenberg:9
     restart: unless-stopped
     environment:
       CHROMIUM_MAX_CONCURRENCY: "2"
       CHROMIUM_MAX_QUEUE_SIZE: "8"
       CHROMIUM_RESTART_AFTER: "10"
       LIBREOFFICE_DISABLE_ROUTES: "true"
-      PDFENGINES_DISABLE_ROUTES: "true"
+      PDF_DISABLE_ROUTES: "true"
     mem_limit: 640m
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:3000/health"]
@@ -337,7 +394,7 @@ services:
       retries: 12
 
   rustfs:
-    image: rustfs/rustfs:1.0.0-rc.1
+    image: rustfs/rustfs:1.1.0
     restart: unless-stopped
     environment:
       SERVICE_URL_RUSTFS_9000:
@@ -357,7 +414,7 @@ services:
       retries: 20
 
   rustfs-init:
-    image: amazon/aws-cli:2.42.3
+    image: amazon/aws-cli:2.44.8
     restart: "no"
     environment:
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
@@ -371,7 +428,43 @@ services:
       rustfs:
         condition: service_healthy
 
+  # ADR-0002: documents on a volume of their own. No domain, every document download goes through the app.
+  rustfs-documents:
+    image: rustfs/rustfs:1.1.0
+    restart: unless-stopped
+    environment:
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      RUSTFS_SECRET_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
+      RUSTFS_OBS_LOGGER_LEVEL: error
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - rustfsdocuments:/data
+    command: ["/data"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rustfs-documents-init:
+    image: amazon/aws-cli:2.44.8
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
+      AWS_SECRET_ACCESS_KEY: ${SERVICE_PASSWORD_RUSTFSDOCSSECRET}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://rustfs-documents:9000
+      DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:-documents}
+    entrypoint: >
+      sh -c 'aws s3api head-bucket --bucket "$$DOCUMENTS_BUCKET" || aws s3api create-bucket --bucket "$$DOCUMENTS_BUCKET"'
+    depends_on:
+      rustfs-documents:
+        condition: service_healthy
+
 volumes:
   pgdata:
   redisdata:
   rustfsdata:
+  rustfsdocuments:

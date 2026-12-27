@@ -34,6 +34,10 @@ services:
       AWS_SECRET_ACCESS_KEY: studio-media-secret
       AWS_DEFAULT_REGION: us-east-1
       AWS_BUCKET: media
+      DOCUMENTS_BUCKET: documents
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: studio
+      DOCUMENTS_SECRET_ACCESS_KEY: studio-documents-secret
       # The portal answers on its own port here, so the admin surface cannot
       # let config/portal.php fall back to its own APP_URL — that composes
       # /zugang/{token} onto :8000, where the portal routes do not exist.
@@ -94,6 +98,8 @@ services:
         condition: service_healthy
       rustfs-init:
         condition: service_completed_successfully
+      rustfs-documents-init:
+        condition: service_completed_successfully
 
   # Runs Horizon rather than `queue:work` directly: one process supervises
   # every named-queue worker (default/mail/render, config/horizon.php) and
@@ -127,6 +133,10 @@ services:
       AWS_SECRET_ACCESS_KEY: studio-media-secret
       AWS_DEFAULT_REGION: us-east-1
       AWS_BUCKET: media
+      DOCUMENTS_BUCKET: documents
+      DOCUMENTS_ENDPOINT: http://rustfs-documents:9000
+      DOCUMENTS_ACCESS_KEY_ID: studio
+      DOCUMENTS_SECRET_ACCESS_KEY: studio-documents-secret
       # RenderInvoiceJob and EnsureContractArtifact resolve
       # DocumentMergeDataBuilder's {{gallery.link}} on this queue — same
       # reasoning as the php service's own GALLERY_URL, not inherited here
@@ -164,6 +174,8 @@ services:
       gotenberg:
         condition: service_healthy
       rustfs-init:
+        condition: service_completed_successfully
+      rustfs-documents-init:
         condition: service_completed_successfully
 
   # One image, three surfaces, three containers — the same shape the deploy
@@ -206,6 +218,8 @@ services:
         condition: service_healthy
       rustfs-init:
         condition: service_completed_successfully
+      rustfs-documents-init:
+        condition: service_completed_successfully
 
   # Carries routes/api.php, and with it both the Stripe webhook and the read
   # routes the gallery below renders against.
@@ -232,6 +246,8 @@ services:
       redis:
         condition: service_healthy
       rustfs-init:
+        condition: service_completed_successfully
+      rustfs-documents-init:
         condition: service_completed_successfully
 
   # The guest-facing Astro SSR gallery (apps/gallery), in `astro dev` rather
@@ -278,7 +294,7 @@ services:
       # at all — same empty-by-default rule as SENTRY_LARAVEL_DSN above.
       SENTRY_DSN: ${GALLERY_SENTRY_DSN:-}
     command: >
-      sh -c "corepack enable &&
+      sh -c "npm install -g corepack && corepack enable &&
       pnpm install --frozen-lockfile --filter @studio/gallery &&
       pnpm --filter @studio/gallery dev --host 0.0.0.0"
     ports:
@@ -293,7 +309,7 @@ services:
   # for how the app finds it, and app/Contracts/Support/GotenbergClient.php
   # for the one place that calls it.
   gotenberg:
-    image: gotenberg/gotenberg:8
+    image: gotenberg/gotenberg:9
     ports:
       - "127.0.0.1:${GOTENBERG_PORT:-3000}:3000"
     healthcheck:
@@ -306,7 +322,7 @@ services:
   # (docker/app/mercure.caddy). Locally the surfaces run `artisan serve`,
   # which carries none, so it stands alone.
   mercure:
-    image: dunglas/mercure:v1.1.6
+    image: dunglas/mercure:v1.1.9
     environment:
       SERVER_NAME: ":80"
       MERCURE_TRUSTED_ISSUERS: https://auri-crm.de
@@ -323,7 +339,7 @@ services:
       - "127.0.0.1:${MERCURE_PORT:-3001}:80"
 
   mercure-portal:
-    image: dunglas/mercure:v1.1.6
+    image: dunglas/mercure:v1.1.9
     environment:
       SERVER_NAME: ":80"
       MERCURE_TRUSTED_ISSUERS: https://auri-crm.de
@@ -411,7 +427,7 @@ services:
   # runs (docker-compose.coolify.yml). config/filesystems.php's `s3` disk names
   # no provider; IONOS or Hetzner Object Storage would do equally.
   rustfs:
-    image: rustfs/rustfs:1.0.0-rc.1
+    image: rustfs/rustfs:1.1.0
     command: ["/data"]
     environment:
       RUSTFS_ADDRESS: ":9000"
@@ -434,7 +450,7 @@ services:
   # has no "create this bucket on boot" env var of its own. aws-cli rather than
   # mc: MinIO pulled its images from Docker Hub and quay.io.
   rustfs-init:
-    image: amazon/aws-cli:2.42.3
+    image: amazon/aws-cli:2.44.8
     environment:
       AWS_ACCESS_KEY_ID: studio
       AWS_SECRET_ACCESS_KEY: studio-media-secret
@@ -444,6 +460,38 @@ services:
       sh -c "aws s3api head-bucket --bucket media || aws s3api create-bucket --bucket media"
     depends_on:
       rustfs:
+        condition: service_healthy
+
+  # ADR-0002: documents on a volume of their own, apart from the media above.
+  rustfs-documents:
+    image: rustfs/rustfs:1.1.0
+    command: ["/data"]
+    environment:
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_ACCESS_KEY: studio
+      RUSTFS_SECRET_KEY: studio-documents-secret
+      RUSTFS_CONSOLE_ENABLE: "false"
+    ports:
+      - "127.0.0.1:${RUSTFS_DOCUMENTS_PORT:-9002}:9000"
+    volumes:
+      - rustfsdocuments:/data
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:9000/minio/health/live"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  rustfs-documents-init:
+    image: amazon/aws-cli:2.44.8
+    environment:
+      AWS_ACCESS_KEY_ID: studio
+      AWS_SECRET_ACCESS_KEY: studio-documents-secret
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://rustfs-documents:9000
+    entrypoint: >
+      sh -c "aws s3api head-bucket --bucket documents || aws s3api create-bucket --bucket documents"
+    depends_on:
+      rustfs-documents:
         condition: service_healthy
 
   postgres:
@@ -483,6 +531,7 @@ volumes:
   pgdata:
   redisdata:
   rustfsdata:
+  rustfsdocuments:
   glitchtip-pgdata:
   composer-cache:
   pnpm-store:

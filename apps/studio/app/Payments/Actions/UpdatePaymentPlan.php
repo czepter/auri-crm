@@ -2,10 +2,15 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Models\ClientCase;
+use App\Enums\WorkflowEventType;
+use App\Models\WorkflowEvent;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -31,29 +36,42 @@ class UpdatePaymentPlan
     /** @param  list<array{public_id?: ?string, amount: int, due_on: string, status?: string}>  $installments */
     public function __invoke(PaymentPlan $plan, int $total, array $installments): PaymentPlan
     {
-        // #418: here rather than in the controller, so no second caller can
-        // edit a plan that was settled.
-        if ($plan->isSettled()) {
-            throw ValidationException::withMessages(['installments' => __('payments.settleAlreadySettled')]);
-        }
-
         DB::transaction(function () use ($plan, $total, $installments) {
-            $plan->update(['total' => $total]);
+            // IssueInvoice's order: the project, then its quotes by id.
+            ClientCase::query()->whereKey($plan->case_id)->lockForUpdate()->first();
+            Quote::query()->where('case_id', $plan->case_id)->orderBy('id')->lockForUpdate()->get();
+            $locked = PaymentPlan::query()->lockForUpdate()->findOrFail($plan->id);
+            $locked->setRelation('installments', $locked->installments()->lockForUpdate()->get());
+
+            // #418: here rather than in the controller, so no second caller can
+            // edit a plan that was settled.
+            if ($locked->isSettled()) {
+                throw ValidationException::withMessages(['installments' => __('payments.settleAlreadySettled')]);
+            }
 
             // Pulled, not read: what stays behind once the payload is walked
             // is exactly the set of rows it no longer names.
-            $existing = $plan->installments()->get()->keyBy('public_id');
+            $existing = $locked->installments->keyBy('public_id');
+            $this->refuse($locked, $existing, $installments);
+
+            $quoteIds = $existing->reject->isCancelled()->pluck('quote_id')->unique();
+            $sharedQuoteId = $quoteIds->count() === 1 ? $quoteIds->first() : null;
+
+            $plan->update(['total' => $total]);
 
             foreach (array_values($installments) as $index => $payload) {
                 $row = $existing->pull($payload['public_id'] ?? '');
 
                 if ($row === null) {
-                    $plan->installments()->create([
+                    $installment = $plan->installments()->create([
                         'amount' => $payload['amount'],
                         'due_on' => $payload['due_on'],
                         'status' => $payload['status'] ?? PaymentInstallmentStatus::Scheduled->value,
                         'sort_order' => $index,
+                        'quote_id' => $sharedQuoteId,
                     ]);
+
+                    WorkflowEvent::record(WorkflowEventType::InstallmentCreated, $plan->case_id, ['installment' => $installment->public_id]);
 
                     continue;
                 }
@@ -86,5 +104,35 @@ class UpdatePaymentPlan
         });
 
         return $plan->fresh('installments');
+    }
+
+    /**
+     * @param  Collection<string, PaymentInstallment>  $existing
+     * @param  list<array{public_id?: ?string, status?: ?string}>  $installments
+     */
+    private function refuse(PaymentPlan $plan, Collection $existing, array $installments): void
+    {
+        $payload = collect($installments)->keyBy(fn (array $row) => $row['public_id'] ?? '');
+
+        $adds = collect($installments)->contains(fn (array $row) => ! $existing->has($row['public_id'] ?? ''));
+
+        if ($adds && ! $plan->takesNewRates()) {
+            throw ValidationException::withMessages(['installments' => __('payments.newRateNeedsQuote')]);
+        }
+
+        $losesPayment = $existing->contains(function (PaymentInstallment $row) use ($payload) {
+            if (! $row->hasRecordedPayment() || $row->isInvoiced()) {
+                return false;
+            }
+
+            $kept = $payload->get($row->public_id);
+
+            return $kept === null
+                || ($row->status === PaymentInstallmentStatus::Paid && ($kept['status'] ?? null) === PaymentInstallmentStatus::Scheduled->value);
+        });
+
+        if ($losesPayment) {
+            throw ValidationException::withMessages(['installments' => __('payments.paidRateKept')]);
+        }
     }
 }

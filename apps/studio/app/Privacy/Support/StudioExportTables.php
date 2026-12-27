@@ -23,6 +23,7 @@ final class StudioExportTables
         'leads' => 'projekte.csv',
         'messages' => 'nachrichten.json',
         'payment_installments' => 'rechnungen/',
+        'quote_acceptances' => 'angebote/',
         'quote_items' => 'angebote/',
         'quote_payment_stages' => 'angebote/',
         'quotes' => 'angebote/',
@@ -34,29 +35,30 @@ final class StudioExportTables
     /** Grund => Tabellen. */
     public const EXCLUDED = [
         'Zugangsdaten' => [
-            'api_tokens', 'client_accesses', 'contact_email_changes', 'gallery_download_links',
+            'api_tokens', 'client_accesses', 'client_deep_links', 'contact_email_changes', 'gallery_download_links',
             'gallery_email_verifications', 'oauth_clients', 'personal_access_tokens',
-            'staff_invitations', 'staff_passkeys', 'user_email_changes', 'user_email_verifications', 'users',
+            'staff_invitations', 'staff_passkeys', 'studio_integrations', 'user_email_changes', 'user_email_verifications', 'users',
         ],
         'Betriebsdaten' => [
-            'audit_logs', 'automation_runs', 'credit_note_drafts', 'document_views', 'download_events', 'gallery_grid_prefs',
-            'gallery_views', 'idempotency_keys', 'in_app_notifications', 'invoice_drafts', 'multipart_uploads',
-            'notification_preferences', 'quote_number_counters', 'recent_views', 'stripe_events', 'studio_exports',
-            'zip_build_parts', 'zip_build_waiters', 'zip_builds',
+            'audit_logs', 'automation_runs', 'credit_note_drafts', 'document_views', 'download_events', 'gallery_former_addresses',
+            'gallery_grid_prefs', 'gallery_views', 'idempotency_keys', 'in_app_notifications', 'invoice_drafts', 'multipart_uploads',
+            'notification_preferences', 'quote_number_counters', 'recent_views', 'stripe_events', 'studio_exports', 'telegram_pending',
+            'workflow_drafts', 'workflow_events', 'workflow_run_logs', 'workflow_runs', 'zip_build_parts', 'zip_build_waiters', 'zip_builds',
         ],
         'Einstellungen und Vorlagen' => [
             'automation_rules', 'catalog_items', 'document_templates', 'form_fields', 'form_templates',
-            'gallery_presets', 'number_ranges', 'package_items', 'package_payment_stages', 'packages',
-            'project_types', 'studio_closures', 'studio_settings', 'task_templates',
+            'gallery_presets', 'legacy_rule_migrations', 'number_ranges', 'package_items', 'package_payment_stages', 'packages',
+            'project_types', 'studio_closures', 'studio_settings', 'task_templates', 'workflow_definitions',
+            'workflow_versions',
         ],
         'Abgeleitet' => [
             'asset_derivatives', 'external_busy_ranges', 'gallery_versions', 'inbound_messages',
         ],
         'Nicht im Umfang von #489' => [
-            'absences', 'asset_comments', 'asset_favorites', 'asset_hides', 'contract_signatures', 'contract_signers',
+            'absences', 'asset_comments', 'asset_favorites', 'asset_hides', 'contact_consents', 'contract_signatures', 'contract_signers',
             'contracts', 'crew_assignments', 'dsgvo_requests', 'form_answers', 'form_instance_fields',
             'form_instance_files', 'form_instances', 'gallery_guests', 'gallery_list_items', 'gallery_lists',
-            'gallery_prerelease_signups', 'internal_notes', 'payment_plans', 'project_fields',
+            'gallery_prerelease_signups', 'internal_notes', 'payment_plans', 'private_assets', 'project_fields', 'recurring_dates', 'campaigns', 'vouchers',
             'service_suggestions', 'shot_list_items', 'tasks', 'thread_participants', 'timeline_entries',
         ],
     ];

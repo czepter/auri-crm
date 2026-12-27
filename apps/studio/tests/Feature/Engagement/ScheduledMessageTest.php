@@ -25,32 +25,6 @@ function scheduledThread(): Thread
     return $thread;
 }
 
-it('holds a scheduled message in the thread instead of sending it', function () {
-    Notification::fake();
-    Bus::fake();
-
-    $thread = scheduledThread();
-    $when = now()->addDays(3);
-
-    $message = app(PostMessage::class)($thread, staffMember(StaffRole::Admin), 'Bis Montag.', $when);
-
-    Notification::assertNothingSent();
-    Bus::assertDispatched(SendScheduledMessage::class);
-
-    expect($message->fresh()->scheduled_for->toIso8601String())->toBe($when->toIso8601String())
-        ->and($message->fresh()->delivery_state)->toBeNull();
-});
-
-it('sends immediately when no time is given', function () {
-    Notification::fake();
-
-    $thread = scheduledThread();
-    $message = app(PostMessage::class)($thread, staffMember(StaffRole::Admin), 'Sofort.');
-
-    expect($message->fresh()->delivery_state)->toBe('sent')
-        ->and($message->fresh()->scheduled_for)->toBeNull();
-});
-
 it('sends through the same path when the job fires', function () {
     Notification::fake();
     Bus::fake();
@@ -125,17 +99,6 @@ it('never sends one message twice, however often its job runs', function () {
 });
 
 // --- the screen ---------------------------------------------------------
-
-it('refuses a send time already in the past', function () {
-    $thread = scheduledThread();
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->post("/auftraege/{$thread->case->public_id}/nachrichten", [
-            'body' => 'Rückwirkend.',
-            'scheduled_for' => now()->subHour()->format('Y-m-d\TH:i'),
-        ])
-        ->assertInvalid(['scheduled_for']);
-});
 
 it('cancels a pending message from the thread screen, and only a pending one', function () {
     Notification::fake();

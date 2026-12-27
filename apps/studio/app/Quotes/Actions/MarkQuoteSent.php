@@ -4,7 +4,9 @@ namespace App\Quotes\Actions;
 
 use App\Crm\Actions\AdvanceLeadStage;
 use App\Crm\Enums\StageAnchor;
+use App\Enums\WorkflowEventType;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Portal\Support\LegalTexts;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -68,6 +70,8 @@ class MarkQuoteSent
             );
 
             $this->leads->reach($quote->case->lead, StageAnchor::QuoteSent, $actor, $at);
+
+            WorkflowEvent::record(WorkflowEventType::QuoteSent, $quote->case_id, ['quote' => $quote->public_id]);
         });
 
         return $quote;

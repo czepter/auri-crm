@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Link, useForm, usePage } from '@inertiajs/vue3'
 import { formatEuros, formatPercent } from '@/lib/money'
@@ -12,11 +12,14 @@ import PortalRail from '@/portal/components/PortalRail.vue'
 import PortalShell from '@/portal/components/PortalShell.vue'
 import PortalWrap from '@/portal/components/PortalWrap.vue'
 import QuoteSlider from '@/portal/components/QuoteSlider.vue'
+import { useAcceptChecks } from '@/portal/lib/acceptChecks'
 import PortalChip from '@/portal/components/PortalChip.vue'
+import PortalField from '@/portal/components/PortalField.vue'
 import { dayDate, daysUntil } from '@/portal/lib/dates'
 import { splitStages } from '@/portal/lib/paymentStages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
+import { Input } from '@/ui/input'
 import { Label } from '@/ui/label'
 
 type QuoteItem = {
@@ -54,6 +57,16 @@ type Quote = {
   // actually gates acceptance. This flag never reaches the accept request.
   expired: boolean
   acceptedAt: string | null
+  acceptance: {
+    on: string
+    address: 'du' | 'sie' | 'ihr'
+    installments: boolean
+    // Null on the share link, which shows nothing beyond the quote.
+    openInvoices: number | null
+    paymentsHref: string | null
+    justAccepted: boolean
+    mailed: boolean
+  } | null
 }
 
 const props = defineProps<{
@@ -84,7 +97,7 @@ const attached = computed(() => usePage().props.portalQuoteLegal as { agb?: stri
 const agbUrl = computed(() => attached.value?.agb ?? null)
 const widerrufUrl = computed(() => attached.value?.widerruf ?? null)
 
-const form = useForm({ terms: false })
+const form = useForm({ terms: false, signature: '' })
 
 // Link previews fetch the page without running it, so the opening is
 // reported from the browser rather than recorded on the GET.
@@ -101,7 +114,14 @@ onMounted(() => {
 // form declares — see App\Quotes\Actions\AcceptQuote.
 const rejection = computed(() => (form.errors as Record<string, string>).quote ?? (form.errors as Record<string, string>).terms)
 
+const { signatureRow, termsRow, signatureErrorId, termsErrorId, signatureError, termsError, focusMissing } = useAcceptChecks(
+  form,
+  computed(() => agbUrl.value !== null || widerrufUrl.value !== null)
+)
+
 function accept() {
+  if (focusMissing()) return
+
   form.post(props.acceptUrl ?? `/projekte/${props.project.id}/angebot/annehmen`, { preserveScroll: true })
 }
 
@@ -139,6 +159,29 @@ const railNote = computed(() => {
   return undefined
 })
 
+const acceptance = computed(() => props.quote?.acceptance ?? null)
+const acceptanceBlock = ref<HTMLElement | null>(null)
+
+const acceptanceLines = computed(() => {
+  const block = acceptance.value
+  if (!block) return []
+  const invoice = block.installments ? 'perRate' : 'once'
+  const lines = block.mailed ? [t('portal.quoteAcceptance.mailed')] : []
+
+  if (block.openInvoices) lines.push(t('portal.quoteAcceptance.open', block.openInvoices))
+  else if (block.openInvoices === 0) lines.push(t(`portal.quoteAcceptance.nothingDue.${invoice}.${block.address}`))
+  else lines.push(t(`portal.quoteAcceptance.invoice.${invoice}.${block.address}`))
+
+  return lines
+})
+
+// Only the answer to the client's own click moves focus and speaks; a later visit just reads.
+watch(
+  () => acceptance.value?.justAccepted,
+  (fresh) => fresh && acceptanceBlock.value?.focus(),
+  { immediate: true, flush: 'post' }
+)
+
 const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:whitespace-nowrap'
 </script>
 
@@ -157,6 +200,27 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
         </h1>
         <p v-if="quote?.number" class="mt-2 text-small tabular-nums text-muted-foreground">{{ quote.number }}</p>
         <PortalChip v-if="expiring !== null || railNote" :tone="quote?.acceptedAt ? 'success' : quote?.expired ? 'danger' : expiring !== null ? 'warn' : 'neutral'" class="mt-4">{{ quote?.acceptedAt ? $t('portal.accepted') : expiring !== null ? $t('portal.validDays', expiring) : railNote }}</PortalChip>
+
+        <section
+          v-if="acceptance"
+          ref="acceptanceBlock"
+          tabindex="-1"
+          aria-labelledby="quote-acceptance-title"
+          data-testid="quote-acceptance"
+          class="mt-8 max-w-[680px] rounded-[14px] bg-ok-bg p-4 text-body outline-none"
+        >
+          <h2 id="quote-acceptance-title" class="flex items-center gap-2 font-semibold text-ok">
+            <svg class="size-4 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" /></svg>
+            {{ $t('portal.quoteAcceptance.title', { date: dayDate(acceptance.on) }) }}
+          </h2>
+          <p class="mt-2">
+            {{ acceptanceLines.join(' ') }}
+            <Link v-if="acceptance.paymentsHref" :href="acceptance.paymentsHref" class="underline">{{ $t('portal.quoteAcceptance.payments') }}</Link>
+          </p>
+        </section>
+        <p role="status" class="sr-only">
+          <template v-if="acceptance?.justAccepted">{{ $t('portal.quoteAcceptance.title', { date: dayDate(acceptance.on) }) }} {{ acceptanceLines.join(' ') }}</template>
+        </p>
       </section>
 
       <PortalRail>
@@ -250,17 +314,41 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
             <p v-if="rejection" class="text-body text-destructive">{{ rejection }}</p>
 
             <div v-if="quote.status === 'sent' && !quote.expired && canAccept" class="flex flex-wrap items-center gap-x-6 gap-y-4">
-              <div
-                v-if="agbUrl || widerrufUrl"
-                class="flex min-w-0 flex-1 basis-60 items-start gap-4 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-[17px] [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
-              >
-                <Checkbox id="quote-terms" v-model="form.terms" required />
-                <Label variant="inline" for="quote-terms">
-                  <a v-if="agbUrl" :href="agbUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerAgb') }}</a>
-                  <template v-if="agbUrl && widerrufUrl">{{ ` ${$t('portal.quoteTermsAnd')} ` }}</template>
-                  <a v-if="widerrufUrl" :href="widerrufUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerWiderruf') }}</a>
-                  {{ $t('portal.quoteTerms') }}
-                </Label>
+              <div ref="signatureRow" class="grid w-full max-w-[420px] gap-2">
+                <PortalField :label="$t('portal.signature')">
+                  <Input
+                    v-model="form.signature"
+                    type="text"
+                    required
+                    maxlength="255"
+                    autocomplete="name"
+                    :placeholder="$t('portal.signaturePlaceholder')"
+                    :aria-invalid="signatureError ? true : undefined"
+                    :aria-describedby="signatureError ? signatureErrorId : undefined"
+                  />
+                </PortalField>
+                <p v-if="signatureError" :id="signatureErrorId" class="text-small text-destructive">{{ signatureError }}</p>
+              </div>
+
+              <div v-if="agbUrl || widerrufUrl" ref="termsRow" class="grid min-w-0 flex-1 basis-60 gap-2">
+                <div
+                  class="flex items-start gap-4 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-[17px] [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
+                >
+                  <Checkbox
+                    id="quote-terms"
+                    v-model="form.terms"
+                    required
+                    :aria-invalid="termsError ? true : undefined"
+                    :aria-describedby="termsError ? termsErrorId : undefined"
+                  />
+                  <Label variant="inline" for="quote-terms">
+                    <a v-if="agbUrl" :href="agbUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerAgb') }}</a>
+                    <template v-if="agbUrl && widerrufUrl">{{ ` ${$t('portal.quoteTermsAnd')} ` }}</template>
+                    <a v-if="widerrufUrl" :href="widerrufUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerWiderruf') }}</a>
+                    {{ $t('portal.quoteTerms') }}
+                  </Label>
+                </div>
+                <p v-if="termsError" :id="termsErrorId" class="text-small text-destructive">{{ termsError }}</p>
               </div>
 
               <Button
@@ -268,12 +356,14 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
                 variant="portal"
                 type="button"
                 :state="form.processing ? 'loading' : 'idle'"
-                :disabled="form.processing || ((agbUrl !== null || widerrufUrl !== null) && !form.terms)"
+                :disabled="form.processing"
                 @click="accept"
               >
                 {{ $t('portal.quoteAccept') }}
               </Button>
             </div>
+
+            <p v-else-if="quote.status === 'sent' && !quote.expired" class="text-body text-muted-foreground">{{ $t('portal.quoteAwaiting') }}</p>
 
             <Button v-else-if="quote.expired && messaging" as-child variant="portal-ghost">
               <Link :href="`/nachrichten?betrifft=${project.id}`">{{ $t('portal.personWrite') }}</Link>

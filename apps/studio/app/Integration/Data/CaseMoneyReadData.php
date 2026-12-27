@@ -22,7 +22,7 @@ class CaseMoneyReadData extends Data
 
     public static function fromModel(ClientCase $project): self
     {
-        $project->loadMissing('paymentPlan.installments');
+        $project->loadMissing('paymentPlan.installments.invoice.installments');
 
         return new self(
             paymentPlan: $project->paymentPlan === null ? null : PaymentPlanData::fromModel($project->paymentPlan),

@@ -37,7 +37,7 @@ const task = (id: string, projectId: string, projectName: string, title: string,
   assigneeName: 'Christian Zepter',
   contactId: null,
   contactName: null,
-  threadId: null,
+  threadId: null, galleryListUrl: null, galleryListAcceptUrl: null, sendChannel: null, sendTo: null,
 })
 
 const lead = (id: string, name: string, waitingDays: number): App.Crm.Data.LeadQueueRowData => ({
@@ -77,7 +77,7 @@ const meta = {
       { date: '2026-12-11', time: '09:00', what: 'Firmenporträts Kessler', where: 'Lübeck', away: false, href: '/auftraege/p-kessler/shootings' },
     ],
     pipeline: { total: 0, priorYear: null },
-    payments: { open: 1240000, overdue: 0, overdueInstalments: 0, instalments: 12, overdueSinceDays: null, nextDueOn: '2026-10-05', nextAmount: 120000 },
+    payments: { open: 1240000, overdue: 0, overdueItems: [], overdueSinceDays: null, nextDueOn: '2026-10-05', nextAmount: 120000 },
     quotes: { sent: 9, accepted: 5, priorSent: 11, priorAccepted: 4 },
     shoots: { count: 19, priorYear: 24 },
     activity: [
@@ -129,7 +129,7 @@ export const VollerTag: Story = {
       { date: '2026-09-21', time: '17:00', what: 'Paarshooting Voss', where: 'Travemünde', away: false, href: '/auftraege/p-voss/shootings' },
     ],
     pipeline: { total: 1278000, priorYear: null },
-    payments: { open: 1330000, overdue: 85200, overdueInstalments: 1, instalments: 3, overdueSinceDays: 11, nextDueOn: null, nextAmount: null },
+    payments: { open: 1330000, overdue: 85200, overdueItems: [{ label: 'RE-2026-1', href: '/rechnungen/re-1', amount: 85200 }], overdueSinceDays: 11, nextDueOn: null, nextAmount: null },
     activity: [
       { text: 'Rahn, Marie & Jonas · Zahlung erhalten', href: '/auftraege/p-rahn', when: 'heute, 08:40', fresh: true },
       { text: 'Söhnke, Britta & Nils · Anfrage eingegangen', href: '/auftraege/p-soehnke', when: 'gestern, 16:40', fresh: true },
@@ -147,6 +147,7 @@ export const VollerTag: Story = {
       row('Familie Brandt', 'Anfrage seit', { emphasis: '4 Tagen', action: { label: 'Angebot schreiben', kind: 'link', target: '/angebote/neu?projekt=p-brandt' } }),
     ],
     dunning: [
+      row('Petersen, Ann-Kathrin', 'Rechnung fehlt', { whatTail: ' · fällig am 10.09.2026 · 1.200\u00a0€', action: { label: 'Rechnung ausstellen', kind: 'link', target: '/rechnungen/neu?projekt=p-petersen' } }),
       row('Ahrens, Sophie & Tim', 'Stripe mahnt', { emphasis: 'seit 11 Tagen', whatTail: ' · 852 €', action: { label: 'Anrufen', kind: 'tel', target: 'tel:+49451123456' } }),
     ],
     galleries: [
@@ -162,7 +163,7 @@ export const Tag1: Story = {
     today: '2026-09-14',
     entries: [],
     pipeline: { total: 0, priorYear: null },
-    payments: { open: 0, overdue: 0, overdueInstalments: 0, instalments: 0, overdueSinceDays: null, nextDueOn: null, nextAmount: null },
+    payments: { open: 0, overdue: 0, overdueItems: [], overdueSinceDays: null, nextDueOn: null, nextAmount: null },
     quotes: { sent: 0, accepted: 0, priorSent: null, priorAccepted: null },
     shoots: { count: 0, priorYear: null },
     activity: [],

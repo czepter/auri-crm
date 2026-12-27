@@ -23,6 +23,8 @@ const props = defineProps<{
   mergeFields?: { path: string; sample: string }[]
   shootKinds?: string[]
   occasion?: string
+  pdfMissing?: boolean
+  blocker?: string | null
 }>()
 
 const message: EditorDocument = {
@@ -49,6 +51,8 @@ function send({ subject, message }: { subject: string; message: EditorDocument }
     :templates="mailTemplates"
     :merge-fields="mergeFields"
     :shoot-kinds="shootKinds"
+    :blocked="pdfMissing"
+    :reason="blocker"
     :save-as="occasion ? { occasion, invoice: invoiceId } : undefined"
     @cancel="cancel"
     @send="send"
@@ -68,6 +72,7 @@ function send({ subject, message }: { subject: string; message: EditorDocument }
           <dd class="m-0">{{ invoice.statusLabel }}</dd>
         </dl>
       </QuoteCard>
+      <p v-if="pdfMissing" class="m-0 text-small text-destructive">{{ $t('payments.pdfUnavailable') }}</p>
     </template>
   </SendByMailView>
 </template>

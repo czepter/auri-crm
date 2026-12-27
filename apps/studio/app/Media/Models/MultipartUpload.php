@@ -40,6 +40,9 @@ class MultipartUpload extends Model
      */
     public const QUARANTINE_PREFIX = 'quarantine/';
 
+    // Parts go up one at a time, so a live upload is silent for at most one 8 MiB part; 15 minutes covers ~75 kbit/s upstream at any file size.
+    public const STALLED_AFTER_MINUTES = 15;
+
     protected $fillable = [
         'public_id', 'gallery_id', 'gallery_set_id', 'replaces_asset_id', 'key', 'upload_id', 'filename', 'file_size',
         'file_modified_at', 'part_size', 'status', 'completed_at', 'aborted_at',
@@ -57,6 +60,12 @@ class MultipartUpload extends Model
             'aborted_at' => 'datetime',
             'processed_at' => 'datetime',
         ];
+    }
+
+    public function isStalled(): bool
+    {
+        return $this->status === MultipartUploadStatus::InProgress
+            && $this->updated_at->lt(now()->subMinutes(self::STALLED_AFTER_MINUTES));
     }
 
     public function gallery(): BelongsTo

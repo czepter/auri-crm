@@ -5,6 +5,7 @@ namespace App\Portal\Actions;
 use App\Catalog\Models\Package;
 use App\Crm\Enums\CaptureChannel;
 use App\Crm\Enums\CaseContactRole;
+use App\Crm\Enums\CaseNameOrigin;
 use App\Crm\Enums\LeadSource;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
@@ -14,6 +15,8 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Crm\Support\CrmVocabulary;
+use App\Enums\WorkflowEventType;
+use App\Models\WorkflowEvent;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 
@@ -54,8 +57,9 @@ class RequestService
         return DB::transaction(function () use ($contact, $package, $date, $venue, $text) {
             $now = now();
 
-            $project = ClientCase::create([
+            $project = ClientCase::forceCreate([
                 'name' => $package->name,
+                'name_origin' => CaseNameOrigin::Studio,
                 'type' => $package->project_type_key,
                 // Sichtbar, ohne die Vorgabe des Kontakts zu fragen: der Kunde
                 // hat diesen Vorgang selbst ausgelöst und wird gleich darauf
@@ -99,6 +103,7 @@ class RequestService
             );
 
             LeadCaptured::dispatch($lead);
+            WorkflowEvent::record(WorkflowEventType::InquiryReceived, $project->id);
 
             return $project;
         });

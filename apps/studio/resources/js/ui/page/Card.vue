@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { ChevronDown, Pencil } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
 
@@ -18,8 +18,9 @@ const props = withDefaults(
         summary?: string | null
         defaultOpen?: boolean
         editable?: boolean
+        saving?: boolean
     }>(),
-    { summary: null, defaultOpen: true, editable: false },
+    { summary: null, defaultOpen: true, editable: false, saving: false },
 )
 
 const emit = defineEmits<{ edit: []; cancel: []; save: [] }>()
@@ -27,6 +28,20 @@ const emit = defineEmits<{ edit: []; cancel: []; save: [] }>()
 const editing = defineModel<boolean>('editing', { default: false })
 
 const open = ref(props.defaultOpen)
+const saveButton = ref<InstanceType<typeof Button>>()
+
+// The browser drops focus from the save button while it is disabled.
+watch(
+    () => props.saving,
+    (saving) => {
+        if (!saving && editing.value && document.activeElement === document.body) saveButton.value?.$el.focus()
+    },
+    { flush: 'post' },
+)
+
+watch(editing, (on) => {
+    if (on) open.value = true
+})
 
 function start() {
     editing.value = true
@@ -35,6 +50,7 @@ function start() {
 }
 
 function cancel() {
+    if (props.saving) return
     editing.value = false
     emit('cancel')
 }
@@ -67,12 +83,15 @@ function cancel() {
                         @click.stop.prevent="start"
                     ><Pencil class="size-[15px]" /></a>
                     <template v-else>
-                        <a
-                            class="text-small  whitespace-nowrap text-ink-2 no-underline hover:underline"
-                            href="#"
-                            @click.stop.prevent="cancel"
-                        >{{ $t('common.cancel') }}</a>
-                        <Button variant="default" type="button" @click.stop="emit('save')">
+                        <Button variant="ghost" type="button" @click.stop="cancel">{{ $t('common.cancel') }}</Button>
+                        <Button
+                            ref="saveButton"
+                            variant="default"
+                            type="button"
+                            :state="saving ? 'loading' : undefined"
+                            :disabled="saving"
+                            @click.stop="emit('save')"
+                        >
                             {{ $t('common.save') }}
                         </Button>
                     </template>

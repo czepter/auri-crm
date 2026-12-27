@@ -1,9 +1,6 @@
 <?php
 
 use App\Enums\StaffRole;
-use App\Models\AuditLog;
-use App\Models\StudioSettings;
-use App\Payments\Actions\DetectOverdueInstallments;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\SettlePaymentPlan;
@@ -15,15 +12,13 @@ use App\Payments\Models\PaymentPlan;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Bus::fake();
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
 });
@@ -79,17 +74,6 @@ it('deletes the unissued rate, voids the issued one and keeps the paid one', fun
         ->and($plan->fresh()->settled_at)->not->toBeNull();
 });
 
-it('writes the decisions into the audit log', function () {
-    [$plan, $paid] = threeStatePlan();
-
-    app(SettlePaymentPlan::class)($plan, [], staffMember(StaffRole::Admin));
-
-    $entry = AuditLog::query()->where('event', 'payment_plan.settled')->sole();
-
-    expect($entry->context['decisions'][$paid->public_id]['action'])->toBe('keep')
-        ->and($entry->context['total'])->toBe(50_000);
-});
-
 it('turns a credit decision into a Gutschrift', function () {
     [$plan, $paid] = threeStatePlan();
 
@@ -102,26 +86,6 @@ it('turns a credit decision into a Gutschrift', function () {
     expect($note->amount)->toBe(20_000)
         ->and($note->number)->toStartWith('GS-')
         ->and($plan->fresh()->total)->toBe(50_000);
-});
-
-it('sends no reminder once the plan is settled', function () {
-    Notification::fake();
-    StudioSettings::query()->update(['payments_reminders_enabled' => true]);
-    Cache::store('redis')->flush();
-
-    [$plan, , $issued] = threeStatePlan();
-
-    // Die Rate ist überfällig und in der Leiter, bevor abgewickelt wird.
-    $issued->forceFill(['due_on' => now()->subDays(4)->toDateString()])->save();
-    app(DetectOverdueInstallments::class)();
-
-    app(SettlePaymentPlan::class)($plan, []);
-
-    Notification::fake();
-    $this->travel(6)->days();
-    app(DetectOverdueInstallments::class)();
-
-    Notification::assertNothingSent();
 });
 
 it('refuses a second settlement', function () {

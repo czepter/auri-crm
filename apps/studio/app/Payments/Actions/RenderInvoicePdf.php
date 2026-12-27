@@ -44,10 +44,11 @@ class RenderInvoicePdf
      * the array is frozen beside it on the first render and read back on
      * every later one (#416). A preview passes none and always resolves live.
      */
-    public function forInvoice(Invoice $invoice, ?QuoteLayout $layoutOverride = null, ?string $snapshotPath = null): string
+    public function forInvoice(Invoice $invoice, ?QuoteLayout $layoutOverride = null, ?string $snapshotPath = null, bool $screen = false): string
     {
         $build = fn (): array => $this->mergeData->forInvoice($invoice);
         $data = $snapshotPath === null ? $build() : MergeDataSnapshot::remember($snapshotPath, $build);
+        $data = $screen ? InvoiceMergeData::forScreen($data, $invoice) : $data;
 
         return $this->wrap(
             DocumentTemplateType::Invoice,

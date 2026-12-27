@@ -54,7 +54,10 @@ class StartOrResumeMultipartUpload
 
         if ($existing !== null) {
             try {
-                return ['upload' => $existing, 'parts' => $this->gateway->listParts($existing->key, $existing->upload_id)];
+                $parts = $this->gateway->listParts($existing->key, $existing->upload_id);
+                $existing->touch();
+
+                return ['upload' => $existing, 'parts' => $parts];
             } catch (AwsException) {
                 // The bucket no longer knows this uploadId — the reaper (or
                 // an operator) aborted it since this row was created. Retire

@@ -27,17 +27,26 @@ class ReadQuoteList
             ?? $own->first(fn (Quote $quote) => $quote->status !== QuoteStatus::Superseded);
 
         $plan = $project->paymentPlan;
+        $planData = $plan === null
+            ? null
+            : PaymentPlanData::fromModel($plan->load('installments.invoice.creditNotes', 'installments.invoice.installments'));
 
         return [
             'quotes' => QuoteData::collect($quotes),
             // Once booked, the plan is what gets charged; CreatePaymentPlan
             // split it from the same stages.
             'payments' => match (true) {
-                $plan !== null => [
+                $planData !== null => [
                     'number' => $payable?->number,
-                    'rows' => collect(PaymentPlanData::fromModel($plan->load('installments.invoice.creditNotes'))->installments)
-                        ->map(fn ($installment) => ['label' => $installment->label, 'amount' => $installment->amount])
+                    'rows' => collect($planData->installments)
+                        ->map(fn ($installment) => [
+                            'label' => $installment->label,
+                            'amount' => $installment->amount,
+                            'quoteNumber' => $installment->quoteNumber,
+                            'unclear' => $installment->unclear,
+                        ])
                         ->all(),
+                    'plan' => $planData,
                 ],
                 $payable !== null => ['number' => $payable->number, 'rows' => $payable->paymentSplit()],
                 default => null,

@@ -28,4 +28,9 @@ class ProcessIngestedAsset implements ShouldQueue
     {
         $ingest($this->multipartUpload);
     }
+
+    public function failed(): void
+    {
+        app(IngestCompletedUpload::class)->abandon($this->multipartUpload);
+    }
 }

@@ -146,14 +146,14 @@ class BuildMorningBriefing
         return PaymentInstallment::query()
             ->overdue()
             ->with('plan.case')
-            ->orderBy('due_on')
+            ->orderByPayable()
             ->get()
             ->filter(fn (PaymentInstallment $installment) => $this->hears($user, $installment->plan->case))
             ->map(fn (PaymentInstallment $installment) => sprintf(
                 '%s — %s, fällig am %s',
                 $installment->plan->case->name,
                 number_format($installment->amount / 100, 2, ',', '.').' €',
-                $installment->due_on->format('d.m.Y'),
+                $installment->payableOn()->format('d.m.Y'),
             ))
             ->values()
             ->all();

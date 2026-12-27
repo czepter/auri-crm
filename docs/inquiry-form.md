@@ -35,6 +35,12 @@ carries nothing that could break when this app deploys.
   <input name="website" tabindex="-1" autocomplete="off" aria-hidden="true"
          style="position:absolute;left:-9999px">
 
+  <label id="anfrage-pflege" hidden>
+    <input name="care_mails" type="checkbox">
+    Glückwünsche zu Jahrestagen per E-Mail
+  </label>
+  <p id="anfrage-hinweis"></p>
+
   <button type="submit">Anfrage senden</button>
   <p id="anfrage-danke" hidden>Danke — wir melden uns.</p>
 </form>
@@ -44,11 +50,19 @@ carries nothing that could break when this app deploys.
     var form = document.getElementById('anfrage')
     var opened = Date.now()
 
+    fetch('https://studio.example/api/anfragen/hinweis', { headers: { Accept: 'application/json' } })
+      .then(function (response) { return response.json() })
+      .then(function (notice) {
+        document.getElementById('anfrage-hinweis').textContent = notice.hinweis
+        document.getElementById('anfrage-pflege').hidden = !notice.einwilligung
+      })
+
     form.addEventListener('submit', async function (event) {
       event.preventDefault()
 
       var data = Object.fromEntries(new FormData(form))
       data.consent = form.consent.checked
+      data.care_mails = form.care_mails.checked
       data.elapsed = Math.round((Date.now() - opened) / 1000)
       data.utm_source = new URLSearchParams(location.search).get('utm_source')
       if (document.referrer && new URL(document.referrer).host !== location.host) {

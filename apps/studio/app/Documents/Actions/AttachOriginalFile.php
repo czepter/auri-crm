@@ -2,6 +2,7 @@
 
 namespace App\Documents\Actions;
 
+use App\Documents\Jobs\PurgeDocumentObjects;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
@@ -57,12 +58,12 @@ class AttachOriginalFile
             }
 
             // The disk can answer false instead of throwing.
-            if (Storage::disk('s3')->putFileAs(dirname($path), $file, basename($path)) === false) {
+            if (Storage::disk('documents')->putFileAs(dirname($path), $file, basename($path)) === false) {
                 throw new RuntimeException('The original file could not be stored.');
             }
 
             if ($previous !== null && $previous !== $path) {
-                DB::afterCommit(fn () => Storage::disk('s3')->delete($previous));
+                PurgeDocumentObjects::dispatch([$previous])->afterCommit();
             }
         });
 

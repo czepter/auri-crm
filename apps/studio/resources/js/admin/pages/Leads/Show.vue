@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { completeTask } from "@/admin/lib/undoable";
 import { Link, router, useForm, usePage } from "@inertiajs/vue3";
@@ -10,6 +10,7 @@ import LeadQueue from "@/admin/components/crm/LeadQueue.vue";
 import LeadRail from "@/admin/components/crm/LeadRail.vue";
 import CappedList from "@/admin/components/crm/CappedList.vue";
 import Composer from "@/admin/components/crm/Composer.vue";
+import BookDialog from "@/admin/components/crm/BookDialog.vue";
 import EmptyTiles from "@/admin/components/crm/EmptyTiles.vue";
 import MetricBand from "@/admin/components/crm/MetricBand.vue";
 import type { BandMetric } from "@/admin/components/crm/MetricBand.vue";
@@ -29,12 +30,12 @@ import { Field } from "@/ui/field";
 import { Input } from "@/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
 import { Textarea } from "@/ui/textarea";
-import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/ui/alert-dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/ui/alert-dialog";
 import { formatEurosRounded } from "@/lib/money";
 import { DropdownMenuItem } from "@/ui/dropdown-menu";
 import { groupEntries } from "@/admin/lib/groupEntries";
 import { stepOnArrow } from "@/admin/lib/queueStep";
-import { ROLE_SUGGESTIONS, roleLabel } from "@/admin/lib/roles";
+import { ROLE_SUGGESTIONS, roleLabel, roleValue } from "@/admin/lib/roles";
 import { dayWithWeekday as day, daysUntil } from "@/admin/lib/dates";
 import { bandMetrics, isBare } from "@/admin/lib/projectOverview";
 import { dayAndMonth } from "@/admin/lib/shoots";
@@ -109,6 +110,9 @@ onUnmounted(() => removeEventListener("keydown", onKey));
  */
 const textEditing = ref(false);
 const kontakteEditing = ref(false);
+const canChoosePrimary = computed(
+    () => props.header.canManageShoots && !props.people.some((person) => person.role === "primary" && !person.erased),
+);
 const termineEditing = ref(false);
 
 const anfrage = useForm({
@@ -133,15 +137,29 @@ function saveDetail(field: "type" | "source") {
         .patch(`/anfragen/${props.lead.id}`, { preserveScroll: true });
 }
 
-const kontakte = useForm({
-    people: props.people.map((person) => ({
+const kontaktRows = (people: App.Crm.Data.CasePersonData[]) =>
+    people.map((person) => ({
         id: person.id,
         name: person.name,
-        role: person.role,
+        role: roleLabel(person.role),
         email: person.email ?? "",
         phone: person.phone ?? "",
-    })),
-});
+    }));
+
+const kontakte = useForm({ people: kontaktRows(props.people) });
+
+function editKontakte() {
+    kontakte.defaults({ people: kontaktRows(props.people) });
+    kontakte.reset();
+    kontakteEditing.value = true;
+}
+
+function cancelKontakte() {
+    kontakte.reset();
+    kontakte.clearErrors();
+    closeAdding();
+    kontakteEditing.value = false;
+}
 
 const termine = useForm({
     shoots: props.shoots.map((shoot) => ({
@@ -165,18 +183,37 @@ function saveAnfrage() {
         });
 }
 
+// Die neue Zeile geht mit den übrigen Kontakten in einer Transaktion: scheitert
+// sie, bleibt die Karte offen und der Grund steht am Feld.
 function saveKontakte() {
+    if (saving.value) return;
+    saving.value = true;
+    const stored = new Map(props.people.map((person) => [person.id, person.role]));
+    const contact = newContactFilled() ? newContactPayload() : null;
+    newContact.clearErrors();
+
     kontakte
         .transform((data) => ({
             people: data.people.map((person) => ({
                 ...person,
+                role: roleValue(person.role, stored.get(person.id) ?? person.role),
                 email: blank(person.email),
                 phone: blank(person.phone),
             })),
+            ...(contact && { contact }),
         }))
         .patch(`/anfragen/${props.lead.id}`, {
             preserveScroll: true,
-            onSuccess: () => (kontakteEditing.value = false),
+            onError: (errors) => {
+                for (const [key, message] of Object.entries(errors)) {
+                    if (key.startsWith("contact.")) newContact.setError(key.slice(8) as keyof typeof newContact.errors, message);
+                }
+            },
+            onSuccess: () => {
+                closeAdding();
+                kontakteEditing.value = false;
+            },
+            onFinish: () => (saving.value = false),
         });
 }
 
@@ -208,21 +245,48 @@ function pick(contact: App.Crm.Data.ContactSuggestionData | null) {
     newContact.name = contact?.name ?? "";
 }
 
+// Speichern und „+ Kontakt“ teilen sich die Sperre: ein Doppelklick oder
+// beides kurz nacheinander legt sonst denselben Kontakt zweimal an.
+const saving = ref(false);
+
+const newContactFilled = () => [newContact.contact_id, newContact.name, newContact.email, newContact.phone].some((value) => value.trim() !== "");
+
+const newContactPayload = () => ({
+    contact_id: blank(newContact.contact_id),
+    name: blank(newContact.name),
+    email: blank(newContact.email),
+    phone: blank(newContact.phone),
+    role: blank(newContact.role),
+});
+
+function closeAdding() {
+    newContact.reset();
+    newContact.clearErrors();
+    picked.value = null;
+    adding.value = false;
+}
+
 function addContact() {
-    newContact.transform((data) => ({
-        ...data,
-        contact_id: blank(data.contact_id),
-        email: blank(data.email),
-        phone: blank(data.phone),
-        role: blank(data.role),
-    })).post(`/anfragen/${props.lead.id}/kontakte`, {
+    if (saving.value) return;
+    saving.value = true;
+
+    newContact.transform(newContactPayload).post(`/anfragen/${props.lead.id}/kontakte`, {
         preserveScroll: true,
         onSuccess: () => {
-            newContact.reset();
-            picked.value = null;
-            adding.value = false;
+            const listed = new Set(kontakte.people.map((person) => person.id));
+            kontakte.people.push(...kontaktRows(props.people.filter((person) => !listed.has(person.id))));
+            closeAdding();
         },
+        onFinish: () => (saving.value = false),
     });
+}
+
+const removing = ref<{ id: string; name: string } | null>(null);
+const removeOpen = ref(false);
+
+function askRemoveContact(person: { id: string; name: string }) {
+    removing.value = person;
+    removeOpen.value = true;
 }
 
 function removeContact(id: string) {
@@ -242,10 +306,13 @@ const events = computed(() => groupEntries(props.thread.filter((entry) => entry.
 
 // Same rule as the board: "booked" writes the booking, so it asks first.
 const booking = ref(false);
+const quoteDialog = ref(false);
+const shell = useTemplateRef<InstanceType<typeof ProjectShell>>("shell");
 
 function move(stage: string) {
     if (stage === "booked") {
-        booking.value = true;
+        if (props.header.openQuotes.length) quoteDialog.value = true;
+        else booking.value = true;
 
         return;
     }
@@ -361,7 +428,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
 
 <template>
     <AdminLayout active="anfragen">
-        <ProjectShell :header="header" :active="tab" :people="false">
+        <ProjectShell ref="shell" :header="header" :active="tab" :people="false">
             <template #left>
                 <LeadQueue :groups="queue" @update:rows="reachable = $event" />
             </template>
@@ -373,6 +440,28 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                     {{ $t("project.switchTo", { stage: option.label }) }}
                 </DropdownMenuItem>
             </template>
+
+            <BookDialog
+                v-if="header.openQuotes.length || quoteDialog"
+                v-model:open="quoteDialog"
+                :quotes="header.openQuotes"
+                :url="`/anfragen/${lead.id}/stufe`"
+                :data="{ stage: 'booked' }"
+                :opener="() => shell?.menuButton()"
+            />
+
+            <AlertDialog v-model:open="removeOpen">
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{{ $t("contacts.removeConfirm", { name: removing?.name }) }}</AlertDialogTitle>
+                        <AlertDialogDescription>{{ $t("contacts.shareAddressesEnd") }}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogAction tone="destructive" @click="removeContact(removing!.id)">{{ $t("common.remove") }}</AlertDialogAction>
+                        <AlertDialogCancel>{{ $t("common.cancel") }}</AlertDialogCancel>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             <AlertDialog v-model:open="booking">
                 <AlertDialogContent>
@@ -423,7 +512,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                         :disabled="!header.canManageShoots"
                                         @update:model-value="saveDetail('type')"
                                     >
-                                        <SelectTrigger :id="id" class="min-h-10"><SelectValue /></SelectTrigger>
+                                        <SelectTrigger :id="id"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem v-for="option in types" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
                                         </SelectContent>
@@ -431,7 +520,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                     <Input
                                         v-if="details.type === 'other'"
                                         v-model="details.type_other"
-                                        class="mt-2 min-h-10"
+                                        class="mt-2"
                                         type="text"
                                         list="type-presets"
                                         :disabled="!header.canManageShoots"
@@ -448,7 +537,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                         :disabled="!header.canManageShoots"
                                         @update:model-value="saveDetail('source')"
                                     >
-                                        <SelectTrigger :id="id" class="min-h-10"><SelectValue placeholder="—" /></SelectTrigger>
+                                        <SelectTrigger :id="id"><SelectValue placeholder="—" /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem v-for="option in sources" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
                                         </SelectContent>
@@ -456,7 +545,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                     <Input
                                         v-if="details.source === 'other'"
                                         v-model="details.source_other"
-                                        class="mt-2 min-h-10"
+                                        class="mt-2"
                                         type="text"
                                         list="source-presets"
                                         :disabled="!header.canManageShoots"
@@ -483,16 +572,16 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                             >
                                 <Input
                                     v-model="task.title"
-                                    class="min-h-10 border-0 bg-transparent px-4 text-small"
+                                    class="border-0 bg-transparent px-4 text-small"
                                     type="text"
                                     :placeholder="$t('lead.taskTitle')"
                                     :aria-label="$t('lead.taskTitle')"
                                     required
                                 />
                                 <div class="flex items-center gap-4 px-3 pb-2">
-                                    <DatePicker v-model="task.due_on" class="w-[150px] [&_input]:h-10 [&_input]:border-0 [&_input]:bg-transparent [&_input]:px-0" />
+                                    <DatePicker v-model="task.due_on" class="w-[150px] [&_input]:border-0 [&_input]:bg-transparent [&_input]:px-0" />
                                     <Select v-model="task.audience">
-                                        <SelectTrigger class="h-10 w-[110px] border-0 bg-transparent px-0 text-ink-2"><SelectValue /></SelectTrigger>
+                                        <SelectTrigger class="w-[110px] border-0 bg-transparent px-0 text-ink-2"><SelectValue /></SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="internal">{{ $t("lead.audienceInternal") }}</SelectItem>
                                             <SelectItem value="client">{{ $t("lead.audienceClient") }}</SelectItem>
@@ -595,9 +684,9 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                     </div>
 
                     <div class="flex flex-col gap-4">
-                        <Panel :title="$t('contacts.title')">
+                        <Panel id="kunde" :title="$t('contacts.title')">
                             <template v-if="header.canManageShoots && !kontakteEditing" #action>
-                                <Button class="ml-auto px-4" variant="ghost" type="button" @click="kontakteEditing = true">
+                                <Button class="ml-auto px-4" variant="ghost" type="button" @click="editKontakte">
                                     {{ $t("lead.edit") }}
                                 </Button>
                             </template>
@@ -610,48 +699,50 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                 <div
                                     v-for="(person, index) in kontakte.people"
                                     :key="person.id"
-                                    class="flex items-end gap-2 py-2 border-t border-rule first:border-t-0 max-[640px]:flex-wrap"
+                                    class="grid grid-cols-2 items-start gap-2 py-2 border-t border-rule first:border-t-0 max-[640px]:grid-cols-1"
                                 >
-                                    <Field v-slot="{ id }" dense class="min-w-[148px] flex-1" :label="$t('leads.name')">
+                                    <Field v-slot="{ id }" dense :label="$t('leads.name')" :error="kontakte.errors[`people.${index}.name`]">
                                         <Input :id="id" v-model="person.name" type="text" />
                                     </Field>
-                                    <Field v-slot="{ id }" dense class="w-[148px] flex-none" :label="$t('leads.role')">
+                                    <Field v-slot="{ id }" dense :label="$t('leads.role')" :error="kontakte.errors[`people.${index}.role`]">
                                         <Input :id="id" v-model="person.role" type="text" list="rollen" />
                                     </Field>
-                                    <Field v-slot="{ id }" dense class="min-w-[148px] flex-1" :label="$t('leads.email')">
+                                    <Field v-slot="{ id }" dense wide :label="$t('leads.email')" :error="kontakte.errors[`people.${index}.email`]">
                                         <Input :id="id" v-model="person.email" type="email" inputmode="email" />
                                     </Field>
-                                    <Field v-slot="{ id }" dense class="w-[148px] flex-none" :label="$t('leads.phone')">
+                                    <Field v-slot="{ id }" dense :label="$t('leads.phone')" :error="kontakte.errors[`people.${index}.phone`]">
                                         <Input :id="id" v-model="person.phone" type="tel" inputmode="tel" />
                                     </Field>
-                                    <Button v-if="index > 0" variant="ghost" class="text-small" type="button" @click="removeContact(person.id)">
+                                    <Button v-if="index > 0" variant="ghost" class="self-end justify-self-start text-small" type="button" @click="askRemoveContact(person)">
                                         {{ $t("common.remove") }}
                                     </Button>
                                 </div>
+                                <p v-if="kontakte.errors.people" role="alert" class="text-small text-destructive">{{ kontakte.errors.people }}</p>
 
                                 <div v-if="adding" class="mt-4 flex flex-col gap-2 pt-3 border-t border-rule">
                                     <ContactTypeahead :model-value="picked" @update:model-value="pick" @create-new="(term) => { pick(null); newContact.name = term }" />
+                                    <p v-if="newContact.errors.contact_id" role="alert" class="text-small text-destructive">{{ newContact.errors.contact_id }}</p>
 
-                                    <div v-if="newContact.name && !picked" class="flex gap-2 max-[640px]:flex-wrap">
-                                        <Field v-slot="{ id }" dense class="min-w-[148px] flex-1" :label="$t('leads.name')">
+                                    <div v-if="newContact.name && !picked" class="grid grid-cols-2 items-start gap-2 max-[640px]:grid-cols-1">
+                                        <Field v-slot="{ id }" dense wide :label="$t('leads.name')" :error="newContact.errors.name">
                                             <Input :id="id" v-model="newContact.name" type="text" />
                                         </Field>
-                                        <Field v-slot="{ id }" dense class="min-w-[148px] flex-1" :label="$t('leads.email')">
+                                        <Field v-slot="{ id }" dense wide :label="$t('leads.email')" :error="newContact.errors.email">
                                             <Input :id="id" v-model="newContact.email" type="email" />
                                         </Field>
-                                        <Field v-slot="{ id }" dense class="w-[148px] flex-none" :label="$t('leads.phone')">
+                                        <Field v-slot="{ id }" dense :label="$t('leads.phone')" :error="newContact.errors.phone">
                                             <Input :id="id" v-model="newContact.phone" type="tel" />
                                         </Field>
                                     </div>
 
                                     <div class="flex items-end gap-2">
-                                        <Field v-slot="{ id }" dense class="w-[148px] flex-none" :label="$t('leads.role')">
+                                        <Field v-slot="{ id }" dense class="w-[148px] flex-none" :label="$t('leads.role')" :error="newContact.errors.role">
                                             <Input :id="id" v-model="newContact.role" type="text" list="rollen" />
                                         </Field>
                                         <Button
                                             variant="secondary"
                                             type="button"
-                                            :disabled="(!newContact.contact_id && !newContact.name) || newContact.processing"
+                                            :disabled="(!newContact.contact_id && !newContact.name) || saving"
                                             @click="addContact"
                                         >
                                             {{ $t("lead.contactAdd") }}
@@ -664,8 +755,8 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                 </Button>
 
                                 <div class="mt-4 flex gap-2">
-                                    <Button variant="default" type="button" :disabled="kontakte.processing" @click="saveKontakte">{{ $t("common.save") }}</Button>
-                                    <Button variant="outline" type="button" @click="kontakte.reset(); kontakteEditing = false">{{ $t("common.cancel") }}</Button>
+                                    <Button variant="default" type="button" :disabled="saving" @click="saveKontakte">{{ $t("common.save") }}</Button>
+                                    <Button variant="outline" type="button" @click="cancelKontakte">{{ $t("common.cancel") }}</Button>
                                 </div>
                             </template>
 
@@ -687,6 +778,12 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                     <Button v-else variant="secondary" class="ml-auto" as-child>
                                         <Link :href="`/kontakte/${person.id}`">{{ $t("project.contactDetails") }}</Link>
                                     </Button>
+                                    <Button
+                                        v-if="canChoosePrimary && !person.erased"
+                                        variant="secondary"
+                                        type="button"
+                                        @click="router.post(`/auftraege/${header.id}/hauptkontakt`, { contact: person.id }, { preserveScroll: true })"
+                                    >{{ $t("project.setPrimaryContact") }}</Button>
                                 </div>
                             </template>
                         </Panel>
@@ -705,7 +802,8 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                         <Panel v-if="events.length" :title="$t('project.history')" :count="events.length > 5 ? events.length : null">
                             <CappedList v-slot="{ item: entry, index }" :items="events" :limit="5" :more-href="`${base}/verlauf`">
                                 <div class="py-2" :class="index === 0 && 'text-foreground'">
-                                    <b class="block font-semibold">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</b>
+                                    <Link v-if="entry.href" :href="entry.href" class="block font-semibold text-ring no-underline hover:underline">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</Link>
+                                    <b v-else class="block font-semibold">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</b>
                                     <span class="text-small text-ink-2">
                                         {{ [entry.at ? day(entry.at) : null, byline(entry.author)].filter(Boolean).join(" · ") }}
                                     </span>

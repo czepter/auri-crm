@@ -15,7 +15,7 @@ uses(RefreshDatabase::class);
 
 // syntheticJpeg() and completedUpload() live in tests/Pest.php.
 
-beforeEach(fn () => Storage::fake('s3'));
+beforeEach(fn () => Storage::fake('media'));
 
 it('deletes the Failed asset, resets the upload, and re-dispatches ingest onto media.ingest', function () {
     Queue::fake();
@@ -76,7 +76,7 @@ it('succeeds on retry once the underlying bytes are fixed', function () {
     // Stands in for "an operator re-uploads the same file correctly" — the
     // bytes sitting at the upload's own quarantine key are swapped for a
     // real image before the retry re-reads them.
-    Storage::disk('s3')->put($upload->key, syntheticJpeg(300, 200));
+    Storage::disk('media')->put($upload->key, syntheticJpeg(300, 200));
 
     app(RetryFailedAsset::class)($failed);
 

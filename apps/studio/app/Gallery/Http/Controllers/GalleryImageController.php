@@ -5,13 +5,14 @@ namespace App\Gallery\Http\Controllers;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Support\GalleryVisitor;
 use App\Gallery\Support\GalleryWatermark;
+use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
 use App\Media\Support\ImageVariant;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * G-08: the only way an image's bytes leave the `s3` disk — the browser
+ * G-08: the only way an image's bytes leave the `media` disk — the browser
  * never gets a bucket URL or a presigned one (G-01a's docs/media.md,
  * "Delivery"). Scoped to one GalleryVersion, not to the Gallery it belongs
  * to, because a version's assets never change after publish() writes them
@@ -39,6 +40,7 @@ class GalleryImageController extends Controller
 
         $gallery = $galleryVersion->gallery;
         abort_if($gallery->view_mode === 'locked', 403);
+        abort_if(WithheldAssets::keys($gallery, [$key]) !== [], 404);
         $watermark = GalleryWatermark::for($gallery);
 
         return response(ImageVariant::deliver($key, $width, $format, $watermark), 200, [

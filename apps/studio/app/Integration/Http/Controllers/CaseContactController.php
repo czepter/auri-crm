@@ -3,6 +3,7 @@
 namespace App\Integration\Http\Controllers;
 
 use App\Crm\Actions\CreateContact;
+use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -31,16 +32,17 @@ class CaseContactController extends Controller
             'role' => ['nullable', 'string', 'max:60'],
         ]);
 
-        $role = $validated['role'] ?? CaseContactRole::Partner->value;
+        $role = CaseContactRole::normalize($validated['role'] ?? CaseContactRole::Partner->value);
 
-        abort_if($this->isPrimary($role), 422);
+        abort_if(CaseContactRole::isPrimary($role), 422);
 
         $this->authorizeContactUse($request, $validated);
 
         $contact = $createContact->pickOrResolve($validated['contact_id'] ?? null, $validated);
 
         // unique(case_id, contact_id, role) would throw on a second attach.
-        if (! $case->contacts()->whereKey($contact->id)->wherePivot('role', $role)->exists()) {
+        // Über das Pivot-Modell verglichen: eine Altzeile „Partner“ ist 'partner'.
+        if (! $case->contacts()->whereKey($contact->id)->get()->contains(fn (Contact $linked) => $linked->pivot->role === $role)) {
             $case->attachContact($contact, $role);
         }
 
@@ -53,25 +55,18 @@ class CaseContactController extends Controller
         ], 201);
     }
 
-    /** Same both-spellings guard as LeadContactController::isPrimary. */
-    private function isPrimary(string $role): bool
-    {
-        return $role === CaseContactRole::Primary->value
-            || $role === CaseContactRole::Primary->label();
-    }
-
     /**
      * #400: a secondary contact only, same as the primary refusal on store()
      * — the primary is decided at capture, the pivot's partial unique index
      * depends on it staying that way.
      */
-    public function destroy(ClientCase $case, Contact $contact): Response
+    public function destroy(ClientCase $case, Contact $contact, RemoveCaseContact $remove): Response
     {
         $role = $case->contacts()->whereKey($contact->id)->first()?->pivot->role;
 
-        abort_if($role === null || $this->isPrimary($role), 422);
+        abort_if($role === null || $role === CaseContactRole::Primary->value, 422);
 
-        $case->contacts()->detach($contact->id);
+        $remove($case, $contact);
 
         return response()->noContent();
     }

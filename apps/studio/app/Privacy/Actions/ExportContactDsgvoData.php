@@ -5,6 +5,7 @@ namespace App\Privacy\Actions;
 use App\Catalog\Models\ServiceSuggestion;
 use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormAnswer;
 use App\Documents\Models\LegacyDocument;
@@ -19,6 +20,7 @@ use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
 use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
+use App\Quotes\Models\QuoteAcceptance;
 
 /**
  * X-04's read half: everything the studio holds about one Contact, walked
@@ -135,6 +137,29 @@ class ExportContactDsgvoData
                     'gallery' => $view->gallery?->public_id,
                     'viewed_on' => $view->viewed_on?->toDateString(),
                 ])->all(),
+            'client_deep_links' => ClientDeepLink::query()
+                ->where('contact_id', $contact->id)
+                ->get()
+                ->map(fn (ClientDeepLink $link) => [
+                    'id' => $link->public_id,
+                    'target' => $link->target->value,
+                    'expires_at' => $link->expires_at?->toIso8601String(),
+                    'revoked_at' => $link->revoked_at?->toIso8601String(),
+                    'last_used_at' => $link->last_used_at?->toIso8601String(),
+                    'created_at' => $link->created_at?->toIso8601String(),
+                ])->all(),
+            'quote_acceptances' => QuoteAcceptance::query()
+                ->where('contact_id', $contact->id)
+                ->get()
+                ->map(fn (QuoteAcceptance $acceptance) => [
+                    'quote_number' => $acceptance->quote_number,
+                    'revision' => $acceptance->revision,
+                    'accepted_at' => $acceptance->accepted_at->toIso8601String(),
+                    'signature_name' => $acceptance->signature_name,
+                    'via' => $acceptance->via,
+                    'ip' => $acceptance->ip,
+                    'user_agent' => $acceptance->user_agent,
+                ])->all(),
             'client_accesses' => ClientAccess::query()
                 ->where('contact_id', $contact->id)
                 ->get()
@@ -199,8 +224,11 @@ class ExportContactDsgvoData
             // erasure, so exporting them as-is leaks nothing erasure would
             // not already have made unresolvable.
             'audit_log' => AuditLog::query()
-                ->where('subject', $contact->public_id)
-                ->orWhere('context->contact', $contact->public_id)
+                ->where(function ($rows) use ($contact) {
+                    foreach ($this->mergedInto($contact) as $publicId) {
+                        $rows->orWhere('subject', $publicId)->orWhere('context->contact', $publicId);
+                    }
+                })
                 ->orderBy('created_at')
                 ->get()
                 ->map(fn (AuditLog $log) => [
@@ -209,6 +237,25 @@ class ExportContactDsgvoData
                     'created_at' => $log->created_at?->toIso8601String(),
                 ])->all(),
         ];
+    }
+
+    /** @return list<string> The contact's public id and those of every contact merged into it, transitively. */
+    private function mergedInto(Contact $contact): array
+    {
+        $ids = [$contact->public_id];
+
+        for ($queue = $ids; $queue !== [];) {
+            $queue = AuditLog::query()
+                ->where('event', 'contact.merged')
+                ->whereIn('subject', $queue)
+                ->pluck('context')
+                ->map(fn ($context) => $context['duplicate'])
+                ->diff($ids)->values()->all();
+
+            $ids = [...$ids, ...$queue];
+        }
+
+        return $ids;
     }
 
     private function case(ClientCase $project, Contact $contact): array

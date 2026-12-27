@@ -188,9 +188,8 @@ const ROW = 'flex items-center gap-6 border-b border-border py-6'
             <div :class="ROW">
               <span class="flex-1">
                 <b class="block text-body  font-semibold  text-action">{{ $t('portal.erasure') }}</b>
-                <!-- Ten years of retention on signed contracts and issued
-                     invoices. The line says so instead of promising a deletion
-                     that would not be one. -->
+                <!-- Contracts and invoices outlive the erasure; the line says
+                     so instead of promising a deletion that would not be one. -->
                 <span class="text-small text-muted-foreground">{{ $t('portal.erasureHint') }}</span>
               </span>
               <Button

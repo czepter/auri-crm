@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { router } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
+import { uploadHandlers } from '@/admin/lib/upload'
 import { DropArea } from '@/ui/drop-area'
 
 // Q-10: der Bildersatz des Reglerrasters — am Paket der Startsatz, am
@@ -9,8 +12,17 @@ const props = defineProps<{ base: string; count: number }>()
 
 // Ein Satz wächst, deshalb geht jede gezogene Datei einzeln hoch: der
 // Endpunkt hängt an, und Inertia schickt die Anfragen nacheinander los.
+const { t } = useI18n()
+const error = ref<string | null>(null)
+
 function add(files: File[]) {
-  files.forEach((image) => router.post(props.base, { image }, { preserveScroll: true, forceFormData: true }))
+  error.value = null
+  files.forEach((image) => router.post(props.base, { image }, {
+    preserveScroll: true,
+    preserveState: true,
+    forceFormData: true,
+    ...uploadHandlers(t, (message) => (error.value = message)),
+  }))
 }
 </script>
 
@@ -33,4 +45,5 @@ function add(files: File[]) {
       <span class="text-small text-foreground">{{ $t('common.drop') }}</span>
     </DropArea>
   </div>
+  <p v-if="error" class="mt-2 text-small text-destructive">{{ error }}</p>
 </template>

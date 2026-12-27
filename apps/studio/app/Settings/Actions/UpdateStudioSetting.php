@@ -8,6 +8,9 @@ use App\Support\AuditLogger;
 
 class UpdateStudioSetting
 {
+    /** Text that goes out in mails: the audit row names the setting, never its wording. */
+    public const WORDING = ['care_mail_notice'];
+
     /**
      * Writes one column, busts the cache both processes read through, and
      * leaves an audit row naming the actor and both values — T-01's issue,
@@ -17,8 +20,10 @@ class UpdateStudioSetting
      *
      * A no-op write (old === new) leaves neither an audit row nor a cache
      * bust: "every change" in the acceptance criteria, not every request.
+     *
+     * @param  array<string, mixed>  $context
      */
-    public function __invoke(string $key, mixed $value, ?User $actor = null): void
+    public function __invoke(string $key, mixed $value, ?User $actor = null, array $context = []): void
     {
         $row = StudioSettings::query()->firstOrFail();
         $old = $row->{$key};
@@ -34,7 +39,7 @@ class UpdateStudioSetting
         AuditLogger::record(
             event: 'studio_settings.updated',
             actor: $actor,
-            context: ['key' => $key, 'old' => $old, 'new' => $value],
+            context: in_array($key, self::WORDING, true) ? ['key' => $key, ...$context] : ['key' => $key, 'old' => $old, 'new' => $value, ...$context],
             subject: $row->public_id,
         );
     }

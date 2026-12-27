@@ -55,6 +55,6 @@ class SyncFormInstanceFields
             $instance->fields()->whereIn('id', $removed->pluck('id'))->delete();
         });
 
-        Storage::disk('s3')->delete($paths);
+        Storage::disk('documents')->delete($paths);
     }
 }

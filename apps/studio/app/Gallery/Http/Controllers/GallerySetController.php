@@ -21,30 +21,37 @@ class GallerySetController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:80', Rule::unique('gallery_sets', 'name')
                 ->where('gallery_id', $gallery->id)],
-        ]);
+            'description' => ['nullable', 'string', 'max:500'],
+        ], self::nameMessages());
 
         $gallery->sets()->create([
             'name' => $validated['name'],
+            'description' => $validated['description'] ?? null,
             'position' => 1 + (int) $gallery->sets()->max('position'),
         ]);
 
-        return back();
+        return back()->with('status', __('gallery.set_saved'));
     }
 
     public function update(Request $request, Gallery $gallery, GallerySet $set): RedirectResponse
     {
         $this->authorize('manageMedia', $gallery);
         $validated = $request->validate([
-            'name' => ['sometimes', 'string', 'max:80', Rule::unique('gallery_sets', 'name')
+            'name' => ['sometimes', 'required', 'string', 'max:80', Rule::unique('gallery_sets', 'name')
                 ->where('gallery_id', $gallery->id)->ignore($set->id)],
+            'description' => ['sometimes', 'nullable', 'string', 'max:500'],
             'sort_key' => ['sometimes', Rule::in(['taken_at', 'filename'])],
             'sort_dir' => ['sometimes', Rule::in(['asc', 'desc'])],
             'access' => ['sometimes', Rule::in([GallerySet::INTERNAL, GallerySet::GUESTS])],
-        ]);
+        ], self::nameMessages());
 
         $set->update($validated);
 
-        return back();
+        return match (true) {
+            isset($validated['access']) => back()->with('status', __('gallery.access_saved')),
+            isset($validated['name']) => back()->with('status', __('gallery.set_saved')),
+            default => back(),
+        };
     }
 
     public function reorder(Request $request, Gallery $gallery): RedirectResponse
@@ -86,16 +93,24 @@ class GallerySetController extends Controller
         }
 
         $validated = $request->validate([
-            'target_set_id' => ['nullable', 'string'],
+            'target_set_id' => ['required', 'string'],
         ]);
 
-        $target = ($validated['target_set_id'] ?? null) === null
-            ? null
-            : $gallery->sets()->whereKeyNot($set->id)
-                ->where('public_id', $validated['target_set_id'])->firstOrFail();
+        $target = $gallery->sets()->whereKeyNot($set->id)
+            ->where('public_id', $validated['target_set_id'])->firstOrFail();
 
         $delete($set, $target);
 
         return back();
+    }
+
+    /** @return array<string, string> */
+    private static function nameMessages(): array
+    {
+        return [
+            'name.required' => __('gallery.set_name_required'),
+            'name.unique' => __('gallery.set_name_taken'),
+            'description.max' => __('gallery.set_description_max'),
+        ];
     }
 }

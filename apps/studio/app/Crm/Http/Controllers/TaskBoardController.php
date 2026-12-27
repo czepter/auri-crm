@@ -29,7 +29,7 @@ class TaskBoardController extends Controller
                     ->visibleTo($viewer)
                     ->orderByRaw('completed_at is not null')
                     ->byDueDate()
-                    ->with(['case', 'contact', 'shoot', 'assignee', 'dependsOn', 'thread'])
+                    ->with(['case', 'contact', 'shoot', 'assignee', 'dependsOn', 'thread', 'galleryList.gallery'])
                     ->get()
                     ->map(TaskRowData::fromTask(...))
                     ->values()

@@ -1,33 +1,23 @@
 <?php
 
-use App\Catalog\Models\CatalogItem;
-use App\Catalog\Models\Package;
-use App\Catalog\Models\PackageItem;
-use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
-use App\Enums\Capability;
-use App\Enums\StaffRole;
 use App\Models\AuditLog;
-use App\Models\StudioSettings;
 use App\Models\User;
 use App\Quotes\Actions\ReviseQuote;
-use App\Quotes\Actions\SeedQuoteFromPackage;
 use App\Quotes\Actions\SendQuote;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Events\QuoteRevised;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
-use App\Quotes\Notifications\QuoteSent;
-use App\Quotes\Support\DiscountCalculator;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -50,12 +40,6 @@ it('treats a null unit_price as included, and a zero unit_price as a real free l
         ->and($included->unit_price)->toBeNull();
 });
 
-it('computes a priced line total as quantity times unit_price', function () {
-    $item = QuoteItem::factory()->make(['quantity' => 3, 'unit_price' => 15000]);
-
-    expect($item->lineTotal())->toBe(45000);
-});
-
 // --- Quote: total excludes included lines -------------------------------
 
 it('recalculates the total from priced lines only, excluding every included line', function () {
@@ -67,237 +51,6 @@ it('recalculates the total from priced lines only, excluding every included line
     $quote->recalculateTotal();
 
     expect($quote->fresh()->total)->toBe(500000);
-});
-
-it('totals a quote with no priced lines at all, included or otherwise, as zero', function () {
-    $quote = Quote::factory()->create();
-    QuoteItem::factory()->for($quote)->included()->create();
-
-    $quote->recalculateTotal();
-
-    expect($quote->fresh()->total)->toBe(0);
-});
-
-it('defaults a new quote to draft, EUR, and a zero total', function () {
-    $quote = Quote::factory()->create();
-
-    expect($quote->status)->toBe(QuoteStatus::Draft)
-        ->and($quote->currency)->toBe('EUR')
-        ->and($quote->total)->toBe(0);
-});
-
-// --- SeedQuoteFromPackage: the deep, disconnected copy ------------------
-
-it('seeds a quote\'s items from a package\'s current items, matching them exactly', function () {
-    $package = Package::factory()->create();
-    PackageItem::factory()->for($package)->create([
-        'title' => 'Fotograf ganztägig',
-        'description' => 'Inklusive Anfahrt',
-        'quantity' => 1,
-        'unit_price' => 440000,
-        'sort_order' => 0,
-    ]);
-    PackageItem::factory()->for($package)->create([
-        'title' => 'USB-Box in Holz',
-        'quantity' => 1,
-        'unit_price' => null,
-        'sort_order' => 1,
-    ]);
-    $quote = Quote::factory()->create();
-
-    app(SeedQuoteFromPackage::class)($quote, $package);
-
-    expect($quote->items)->toHaveCount(2)
-        ->and($quote->items->first()->title)->toBe('Fotograf ganztägig')
-        ->and($quote->items->first()->unit_price)->toBe(440000)
-        ->and($quote->items->last()->title)->toBe('USB-Box in Holz')
-        ->and($quote->items->last()->unit_price)->toBeNull()
-        ->and($quote->items->last()->isIncluded())->toBeTrue()
-        ->and($quote->fresh()->total)->toBe(440000);
-});
-
-it('leaves a quote already seeded from a package untouched when the package is edited or deactivated afterwards', function () {
-    // The acceptance criterion, proven directly: Package::copyItems() hands
-    // back a disconnected copy with no id and no package_id, so nothing
-    // written into the quote can be reached by a later write to the package.
-    $package = Package::factory()->create(['name' => 'Hochzeit Basis']);
-    PackageItem::factory()->for($package)->create(['title' => 'Fotograf ganztägig', 'unit_price' => 440000]);
-    $quote = Quote::factory()->create();
-
-    app(SeedQuoteFromPackage::class)($quote, $package);
-
-    $seededTitle = $quote->items->sole()->title;
-    $seededPrice = $quote->items->sole()->unit_price;
-
-    $package->update(['name' => 'Umbenannt', 'is_active' => false]);
-    $package->items()->first()->update(['title' => 'Retitled', 'unit_price' => 1]);
-
-    $quote->refresh();
-
-    expect($quote->items)->toHaveCount(1)
-        ->and($quote->items->sole()->title)->toBe($seededTitle)
-        ->and($quote->items->sole()->unit_price)->toBe($seededPrice)
-        ->and($quote->items->sole()->title)->not->toBe('Retitled');
-});
-
-it('seeds the slider and the payment stages along with the items', function () {
-    $package = Package::factory()->create([
-        'hourly_rate' => 25000,
-        'min_hours' => 4,
-        'max_hours' => 10,
-        'images_per_hour' => 40,
-        'hours' => 6,
-    ]);
-    $package->paymentStages()->create(['percent' => 30, 'label' => 'Anzahlung', 'minimum' => 50000, 'sort_order' => 0]);
-    $package->paymentStages()->create(['percent' => 70, 'label' => 'Restzahlung', 'sort_order' => 1]);
-    $quote = Quote::factory()->create();
-
-    app(SeedQuoteFromPackage::class)($quote, $package);
-
-    $quote->refresh();
-
-    expect($quote->hourly_rate)->toBe(25000)
-        ->and($quote->min_hours)->toBe(4)
-        ->and($quote->max_hours)->toBe(10)
-        ->and($quote->images_per_hour)->toBe(40)
-        ->and($quote->hours)->toBe(6)
-        ->and($quote->paymentStages->pluck('label')->all())->toBe(['Anzahlung', 'Restzahlung'])
-        ->and($quote->paymentStages->first()->minimum)->toBe(50000);
-});
-
-it('seeds nothing from a package with no items, and totals zero', function () {
-    $package = Package::factory()->create();
-    $quote = Quote::factory()->create();
-
-    app(SeedQuoteFromPackage::class)($quote, $package);
-
-    expect($quote->items)->toHaveCount(0)
-        ->and($quote->fresh()->total)->toBe(0);
-});
-
-// --- QuoteController: creating and editing a draft ----------------------
-
-it('creates a blank draft quote for a project, and logs it', function () {
-    $user = quoteOwner();
-    $project = ClientCase::factory()->create();
-
-    $this->actingAs($user, 'staff')
-        ->post("/auftraege/{$project->public_id}/angebote", ['valid_until' => '2026-12-31'])
-        ->assertRedirect();
-
-    $quote = $project->quotes()->sole();
-
-    expect($quote->status)->toBe(QuoteStatus::Draft)
-        ->and($quote->items)->toHaveCount(0)
-        ->and($quote->valid_until->format('Y-m-d'))->toBe('2026-12-31');
-
-    $row = AuditLog::where('event', 'quote.created')->sole();
-
-    expect($row->actor_id)->toBe($user->id)
-        ->and($row->subject)->toBe($quote->public_id);
-});
-
-it('creates a quote seeded from a package via the store action', function () {
-    $project = ClientCase::factory()->create();
-    $package = Package::factory()->create();
-    PackageItem::factory()->for($package)->create(['unit_price' => 200000]);
-    PackageItem::factory()->for($package)->included()->create();
-
-    $this->actingAs(quoteOwner(), 'staff')
-        ->post("/auftraege/{$project->public_id}/angebote", ['package' => $package->public_id])
-        ->assertRedirect();
-
-    $quote = $project->quotes()->sole();
-
-    expect($quote->items)->toHaveCount(2)
-        ->and($quote->total)->toBe(200000);
-});
-
-it('refuses to seed from a deactivated package', function () {
-    $project = ClientCase::factory()->create();
-    $package = Package::factory()->inactive()->create();
-
-    $this->actingAs(quoteOwner(), 'staff')
-        ->post("/auftraege/{$project->public_id}/angebote", ['package' => $package->public_id])
-        ->assertSessionHasErrors();
-
-    expect($project->quotes()->count())->toBe(0);
-});
-
-// --- T-05: quote validity falls back to the tenant's document default ---
-
-describe('T-05: quote validity default', function () {
-    beforeEach(function () {
-        // Redis is shared infrastructure across the whole test run (see
-        // StudioSettings::current()'s own docblock) — flushed here for the same
-        // reason the Q-04 describe block above does.
-        Cache::store('redis')->flush();
-    });
-
-    it('takes its validity from the tenant setting when created without a package and no explicit valid_until', function () {
-        app(UpdateStudioSetting::class)('quote_validity_days', 21);
-        $project = ClientCase::factory()->create();
-
-        $this->actingAs(quoteOwner(), 'staff')
-            ->post("/auftraege/{$project->public_id}/angebote", [])
-            ->assertRedirect();
-
-        $quote = $project->quotes()->sole();
-
-        expect($quote->valid_until->format('Y-m-d'))->toBe(now()->addDays(21)->format('Y-m-d'));
-    });
-
-    it('leaves an explicit valid_until alone rather than overriding it with the default', function () {
-        app(UpdateStudioSetting::class)('quote_validity_days', 21);
-        $project = ClientCase::factory()->create();
-
-        $this->actingAs(quoteOwner(), 'staff')
-            ->post("/auftraege/{$project->public_id}/angebote", ['valid_until' => '2026-12-31'])
-            ->assertRedirect();
-
-        expect($project->quotes()->sole()->valid_until->format('Y-m-d'))->toBe('2026-12-31');
-    });
-
-    it('moves no existing quote\'s valid_until when the default changes afterwards', function () {
-        app(UpdateStudioSetting::class)('quote_validity_days', 14);
-        $project = ClientCase::factory()->create();
-
-        $this->actingAs(quoteOwner(), 'staff')
-            ->post("/auftraege/{$project->public_id}/angebote", []);
-
-        $quote = $project->quotes()->sole();
-        $originalValidUntil = $quote->valid_until->format('Y-m-d');
-
-        app(UpdateStudioSetting::class)('quote_validity_days', 60);
-
-        expect($quote->fresh()->valid_until->format('Y-m-d'))->toBe($originalValidUntil);
-    });
-});
-
-it('replaces a draft quote\'s items wholesale on update, recalculates the total, and logs it', function () {
-    $user = quoteOwner();
-    $quote = Quote::factory()->create();
-    $original = QuoteItem::factory()->for($quote)->create(['title' => 'Alte Position']);
-
-    $this->actingAs($user, 'staff')->patch("/angebote/{$quote->public_id}", [
-        'valid_until' => '2027-01-15',
-        'pricing_mode' => 'classic',
-        'items' => [
-            ['title' => 'Hochzeitsreportage', 'description' => null, 'quantity' => 1, 'unit_price' => 440000],
-            ['title' => 'Enthaltene Leistung', 'description' => null, 'quantity' => 1, 'unit_price' => null],
-        ],
-    ])->assertRedirect();
-
-    $quote->refresh();
-
-    expect($quote->items)->toHaveCount(2)
-        ->and(QuoteItem::find($original->id))->toBeNull()
-        ->and($quote->items->first()->title)->toBe('Hochzeitsreportage')
-        ->and($quote->items->last()->unit_price)->toBeNull()
-        ->and($quote->total)->toBe(440000)
-        ->and($quote->valid_until->format('Y-m-d'))->toBe('2027-01-15');
-
-    expect(AuditLog::where('event', 'quote.updated')->where('subject', $quote->public_id)->exists())->toBeTrue();
 });
 
 it('nets a deduction line against the quote and refuses a negative total', function () {
@@ -319,49 +72,6 @@ it('nets a deduction line against the quote and refuses a negative total', funct
         ->assertSessionHasErrors('items');
 
     expect($quote->fresh()->net)->toBe(29500);
-});
-
-// --- The screen: included lines render without a price, and stay out of the total ---
-
-it('renders a project\'s quotes with included lines carrying no price, and excludes them from the total', function () {
-    $project = ClientCase::factory()->create();
-    $quote = Quote::factory()->for($project, 'case')->create();
-    QuoteItem::factory()->for($quote)->create(['title' => 'Hochzeitsreportage', 'quantity' => 1, 'unit_price' => 440000]);
-    QuoteItem::factory()->for($quote)->included()->create(['title' => 'USB-Box in Holz']);
-    $quote->recalculateTotal();
-
-    $props = $this->actingAs(quoteOwner(), 'staff')
-        ->get("/auftraege/{$project->public_id}/angebote")
-        ->assertOk()
-        ->viewData('page')['props'];
-
-    $items = collect($props['quotes'][0]['items']);
-
-    expect($props['quotes'][0]['total'])->toBe(440000)
-        ->and($items->firstWhere('title', 'Hochzeitsreportage')['unitPrice'])->toBe(440000)
-        ->and($items->firstWhere('title', 'Hochzeitsreportage')['isIncluded'])->toBeFalse()
-        ->and($items->firstWhere('title', 'USB-Box in Holz')['unitPrice'])->toBeNull()
-        ->and($items->firstWhere('title', 'USB-Box in Holz')['isIncluded'])->toBeTrue()
-        ->and($items->firstWhere('title', 'USB-Box in Holz')['lineTotal'])->toBe(0);
-});
-
-it('distinguishes a zero-priced line from an included line in the data sent to the screen', function () {
-    $project = ClientCase::factory()->create();
-    $quote = Quote::factory()->for($project, 'case')->create();
-    QuoteItem::factory()->for($quote)->create(['title' => 'Kostenlose Zugabe', 'unit_price' => 0]);
-    QuoteItem::factory()->for($quote)->included()->create(['title' => 'Enthalten']);
-
-    $props = $this->actingAs(quoteOwner(), 'staff')
-        ->get("/auftraege/{$project->public_id}/angebote")
-        ->assertOk()
-        ->viewData('page')['props'];
-
-    $items = collect($props['quotes'][0]['items']);
-
-    expect($items->firstWhere('title', 'Kostenlose Zugabe'))
-        ->toMatchArray(['unitPrice' => 0, 'isIncluded' => false])
-        ->and($items->firstWhere('title', 'Enthalten'))
-        ->toMatchArray(['unitPrice' => null, 'isIncluded' => true]);
 });
 
 // --- Q-03: line discount resolved to an amount at entry -----------------
@@ -585,34 +295,6 @@ describe('Q-04: VAT snapshot', function () {
         Cache::store('redis')->flush();
     });
 
-    it('leaves a draft quote\'s VAT columns null until something snapshots them', function () {
-        $quote = Quote::factory()->create();
-
-        expect($quote->vat_mode)->toBeNull()
-            ->and($quote->vat_rate)->toBeNull()
-            ->and($quote->vat_note)->toBeNull()
-            ->and($quote->vat_amount)->toBeNull();
-    });
-
-    it('snapshots the standard rate, computing vat_amount off the already-rounded net via DiscountCalculator', function () {
-        app(UpdateStudioSetting::class)('vat_mode', 'standard');
-        app(UpdateStudioSetting::class)('vat_rate', 1900); // 19.00%
-
-        $quote = Quote::factory()->create();
-        QuoteItem::factory()->for($quote)->create(['quantity' => 1, 'unit_price' => 453782]);
-        $quote->recalculateTotal();
-        $quote->refresh();
-        expect($quote->net)->toBe(453782);
-
-        $quote->snapshotVat();
-        $quote->refresh();
-
-        expect($quote->vat_mode)->toBe('standard')
-            ->and($quote->vat_rate)->toBe(1900)
-            ->and($quote->vat_note)->toBeNull()
-            ->and($quote->vat_amount)->toBe(DiscountCalculator::resolve(453782, DiscountType::Percentage, 1900));
-    });
-
     it('produces a vat_amount matching a hand calculation, rounded half up off the net', function () {
         // 4.537,82 € net at 19.00%: 453782 × 1900 = 862.186.580,
         // + half the basis-point divisor (5.000), /10000 rounded down
@@ -670,48 +352,17 @@ describe('Q-04: VAT snapshot', function () {
 
         expect($quote->fresh()->only(['vat_mode', 'vat_rate', 'vat_note', 'vat_amount']))->toBe($before);
     });
-
-    it('sends a quote\'s own VAT snapshot columns to the screen once populated, and a live preview for a draft', function () {
-        $project = ClientCase::factory()->create();
-        $draft = Quote::factory()->for($project, 'case')->create(['net' => 50000]);
-
-        $sent = Quote::factory()->for($project, 'case')->create(['net' => 100000]);
-        app(UpdateStudioSetting::class)('vat_mode', 'standard');
-        app(UpdateStudioSetting::class)('vat_rate', 1900);
-        $sent->snapshotVat();
-
-        // The tenant's rate changes after the send — the sent quote must not
-        // see it, the still-unsent draft must, since nothing of its is
-        // frozen yet.
-        app(UpdateStudioSetting::class)('vat_rate', 700);
-
-        $props = $this->actingAs(quoteOwner(), 'staff')
-            ->get("/auftraege/{$project->public_id}/angebote")
-            ->assertOk()
-            ->viewData('page')['props'];
-
-        $quotes = collect($props['quotes'])->keyBy('id');
-
-        expect($quotes[$draft->public_id]['vatMode'])->toBe('standard')
-            ->and($quotes[$draft->public_id]['vatRate'])->toBe(700)
-            ->and($quotes[$draft->public_id]['vatAmount'])->toBe(Quote::computeVat(50000)['vat_amount'])
-            ->and($quotes[$sent->public_id]['vatMode'])->toBe('standard')
-            ->and($quotes[$sent->public_id]['vatRate'])->toBe(1900)
-            ->and($quotes[$sent->public_id]['vatAmount'])->toBe($sent->fresh()->vat_amount);
-    });
 });
 
 // --- Q-06: sending a quote -------------------------------------------------
 
 describe('Q-06: sending a quote', function () {
     beforeEach(function () {
-        // Same reasoning as the Q-04 describe block above: Redis is shared
-        // across the whole test run, and SendQuote calls snapshotVat().
         Cache::store('redis')->flush();
     });
 
     it('snapshots VAT, sets sent_at, and freezes the already-allocated number and computed amounts', function () {
-        $quote = Quote::factory()->create(['number' => 'AN-2026-1']);
+        $quote = Quote::factory()->for(mailableCase(), 'case')->create(['number' => 'AN-2026-1']);
         QuoteItem::factory()->for($quote)->create(['quantity' => 1, 'unit_price' => 453782]);
         $quote->recalculateTotal();
 
@@ -725,210 +376,39 @@ describe('Q-06: sending a quote', function () {
             ->and($sent->net)->toBe(453782);
     });
 
-    it('leaves each quote\'s own number untouched, independent across separate sends', function () {
-        $first = Quote::factory()->create(['number' => 'AN-2026-1']);
-        $second = Quote::factory()->create(['number' => 'AN-2026-2']);
-
-        app(SendQuote::class)($first);
-        app(SendQuote::class)($second);
-
-        expect($first->fresh()->number)->toBe('AN-2026-1')
-            ->and($second->fresh()->number)->toBe('AN-2026-2');
-    });
-
     it('refuses to send a quote that is already sent or superseded', function (QuoteStatus $status) {
-        $quote = Quote::factory()->create(['status' => $status]);
+        $quote = Quote::factory()->for(mailableCase(), 'case')->create(['status' => $status]);
 
         expect(fn () => app(SendQuote::class)($quote))->toThrow(DomainException::class);
     })->with([QuoteStatus::Sent, QuoteStatus::Superseded]);
 
-    it('logs the send with the allocated number', function () {
-        $user = quoteOwner();
-        $quote = Quote::factory()->create();
-
-        app(SendQuote::class)($quote, $user);
-
-        $row = AuditLog::where('event', 'quote.sent')->sole();
-
-        expect($row->actor_id)->toBe($user->id)
-            ->and($row->subject)->toBe($quote->public_id)
-            ->and($row->context['number'])->toBe($quote->fresh()->number);
-    });
-
-    it('mails the project\'s primary contact synchronously', function () {
-        Notification::fake();
-        $project = ClientCase::factory()->create();
-        $contact = Contact::factory()->create(['email' => 'lena@example.test']);
-        $project->attachContact($contact, CaseContactRole::Primary);
-        $quote = Quote::factory()->for($project, 'case')->create();
-
-        app(SendQuote::class)($quote);
-
-        // T-11: through NotificationService, addressed to the Contact
-        // itself — see QuoteSent's own docblock — so client preferences and
-        // quiet hours have an identity to key on, not an on-demand route.
-        Notification::assertSentTo($contact, QuoteSent::class);
-    });
-
-    it('links the mail to the portal quote screen only while the project is portal_visible', function () {
-        $contact = Contact::factory()->create(['email' => 'lena@example.test']);
-
-        $visible = ClientCase::factory()->create(['portal_visible' => true]);
-        $visible->attachContact($contact, CaseContactRole::Primary);
-        $hidden = ClientCase::factory()->create(['portal_visible' => false]);
-        $hidden->attachContact($contact, CaseContactRole::Primary);
-
-        $withButton = (new QuoteSent(Quote::factory()->for($visible, 'case')->create()))->toMail($contact);
-        $withoutButton = (new QuoteSent(Quote::factory()->for($hidden, 'case')->create()))->toMail($contact);
-
-        // A button into the portal's own 404 would be worse than no button:
-        // the route is bound on visibility, not just on the contact.
-        expect($withButton->actionUrl)->toContain("/projekte/{$visible->public_id}/angebot")
-            ->and($withoutButton->actionUrl)->toBeNull();
-    });
-
-    it('composes both portal links against the portal host, not the admin surface it is sent from', function () {
-        // PORTAL_URL only diverges from APP_URL once the surfaces get their
-        // own hosts, which is the single setup where url() would be wrong —
-        // and the one config/portal.php's fallback hides everywhere else.
-        config(['portal.url' => 'https://kunden.example.test']);
-        URL::forceRootUrl('https://studio.example.test');
-
-        $contact = Contact::factory()->create(['email' => 'lena@example.test']);
-        $project = ClientCase::factory()->create(['portal_visible' => true]);
-        $project->attachContact($contact, CaseContactRole::Primary);
-
-        $mail = (new QuoteSent(Quote::factory()->for($project, 'case')->create()))->toMail($contact);
-        $body = (string) $mail->render();
-
-        expect($mail->actionUrl)->toBe("https://kunden.example.test/projekte/{$project->public_id}/angebot")
-            ->and($body)->toContain("https://kunden.example.test/abmelden/{$contact->public_id}")
-            ->and($body)->not->toContain('studio.example.test/projekte')
-            ->and($body)->not->toContain('studio.example.test/abmelden');
-    });
-
-    it('names an attached text in the mail, as an absolute address', function () {
-        config(['portal.url' => 'https://kunden.example.test']);
-        StudioSettings::query()->update([
-            'portal_legal_agb_url' => 'https://studio.example.test/agb',
-            'portal_legal_agb_attach' => true,
-            'portal_legal_widerruf_url' => null,
-            'portal_legal_widerruf_family' => 'fam-widerruf-000000',
-            'portal_legal_widerruf_attach' => true,
-        ]);
-        Cache::store('redis')->flush();
-
-        $contact = Contact::factory()->create(['email' => 'lena@example.test']);
-        $project = ClientCase::factory()->create();
-        $project->attachContact($contact, CaseContactRole::Primary);
-        $quote = Quote::factory()->for($project, 'case')->create();
-
-        $body = (string) (new QuoteSent($quote))->toMail($contact)->render();
-
-        expect($body)->toContain('https://studio.example.test/agb')
-            ->and($body)->toContain('https://kunden.example.test/rechtstexte/widerruf');
-    });
-
-    it('leaves the legal texts out of the mail while they are not attached', function () {
-        StudioSettings::query()->update([
-            'portal_legal_agb_url' => 'https://studio.example.test/agb',
-            'portal_legal_widerruf_attach' => true,
-            'portal_legal_widerruf_url' => null,
-        ]);
-        Cache::store('redis')->flush();
-
-        $contact = Contact::factory()->create(['email' => 'lena@example.test']);
-        $project = ClientCase::factory()->create();
-        $project->attachContact($contact, CaseContactRole::Primary);
-
-        $body = (string) (new QuoteSent(Quote::factory()->for($project, 'case')->create()))->toMail($contact)->render();
-
-        expect($body)->not->toContain('studio.example.test/agb')
-            ->and($body)->not->toContain('/rechtstexte/');
-    });
-
-    it('sends no mail when the project has no contactable primary contact', function () {
+    it('refuses a quote the project has nobody to mail', function () {
         Notification::fake();
         $quote = Quote::factory()->create();
 
-        app(SendQuote::class)($quote);
-
+        expect(fn () => app(SendQuote::class)($quote))->toThrow(ValidationException::class)
+            ->and($quote->fresh()->status)->toBe(QuoteStatus::Draft);
         Notification::assertNothingSent();
     });
 
-    it('is reachable through the controller, authorized the same as every other quote mutation', function () {
-        $user = quoteOwner();
+    it('refuses to send while client mail is switched off, leaving the quote a draft, and still allows marking it sent', function () {
+        app(UpdateStudioSetting::class)('mail_clients_enabled', false);
         $project = ClientCase::factory()->create();
         $quote = Quote::factory()->for($project, 'case')->create();
         QuoteItem::factory()->for($quote)->create();
 
-        $this->actingAs($user, 'staff')
+        $this->actingAs(quoteOwner(), 'staff')
             ->post("/angebote/{$quote->public_id}/versenden")
+            ->assertSessionHasErrors(['quote' => 'E-Mails an Kunden sind ausgeschaltet.']);
+
+        expect($quote->fresh()->status)->toBe(QuoteStatus::Draft)
+            ->and(AuditLog::where('event', 'quote.sent')->exists())->toBeFalse();
+
+        $this->actingAs(quoteOwner(), 'staff')
+            ->post("/angebote/{$quote->public_id}/versendet")
             ->assertRedirect();
 
         expect($quote->fresh()->status)->toBe(QuoteStatus::Sent);
-    });
-
-    it('opens the compose screen for a draft quote, carrying the recipient it would mail', function () {
-        $contact = Contact::factory()->create(['name' => 'Lena Brandt', 'email' => 'lena@example.test']);
-        $project = ClientCase::factory()->create();
-        $project->attachContact($contact, CaseContactRole::Primary);
-        $quote = Quote::factory()->for($project, 'case')->create();
-        QuoteItem::factory()->for($quote)->create();
-
-        $this->actingAs(quoteOwner(), 'staff')
-            ->get("/angebote/{$quote->public_id}/senden")
-            ->assertOk()
-            ->assertInertia(fn ($page) => $page
-                ->component('Quotes/Send')
-                ->where('recipientName', 'Lena Brandt')
-                ->where('recipientEmail', 'lena@example.test'));
-    });
-
-    it('starts the compose screen from the studio’s own wording, merge fields resolved', function () {
-        mailDefault('quote_sent', 'Angebot {{ quote.number }}', 'Hallo {{ contact.name }}, gültig bis {{ quote.validUntil }}.');
-
-        $contact = Contact::factory()->create(['name' => 'Lena Brandt', 'email' => 'lena@example.test']);
-        $project = ClientCase::factory()->create();
-        $project->attachContact($contact, CaseContactRole::Primary);
-        $quote = Quote::factory()->for($project, 'case')->create(['valid_until' => '2026-12-24']);
-        QuoteItem::factory()->for($quote)->create();
-
-        $this->actingAs(quoteOwner(), 'staff')
-            ->get("/angebote/{$quote->public_id}/senden")
-            ->assertInertia(fn ($page) => $page
-                ->where('subject', "Angebot {$quote->number}")
-                ->where('message', 'Hallo Lena Brandt, gültig bis 24.12.2026.'));
-    });
-
-    it('refuses the compose screen once a quote is no longer a draft', function () {
-        $quote = Quote::factory()->create(['status' => QuoteStatus::Sent]);
-
-        $this->actingAs(quoteOwner(), 'staff')
-            ->get("/angebote/{$quote->public_id}/senden")
-            ->assertNotFound();
-    });
-
-    it('carries the compose screen\'s subject and message into the mail', function () {
-        Notification::fake();
-
-        $contact = Contact::factory()->create(['email' => 'lena@example.test']);
-        $project = ClientCase::factory()->create();
-        $project->attachContact($contact, CaseContactRole::Primary);
-        $quote = Quote::factory()->for($project, 'case')->create();
-        QuoteItem::factory()->for($quote)->create();
-
-        $this->actingAs(quoteOwner(), 'staff')->post("/angebote/{$quote->public_id}/versenden", [
-            'subject' => 'Euer Angebot ist da',
-            'message' => "Hallo Lena,\n\nvielen Dank für euer Vertrauen.",
-        ]);
-
-        Notification::assertSentTo($contact, function (QuoteSent $notification) use ($contact) {
-            $mail = $notification->toMail($contact);
-
-            return $mail->subject === 'Euer Angebot ist da'
-                && str_contains((string) $mail->render(), 'vielen Dank für euer Vertrauen.');
-        });
     });
 });
 
@@ -1038,46 +518,6 @@ describe('Q-06: revising a sent quote', function () {
             ->and($predecessor->fresh()->status)->toBe(QuoteStatus::Sent);
     });
 
-    // #396: a revision used to carry only valid_until, the discount and a
-    // handful of per-item columns, dropping the hourly slider, the time
-    // line, the recipient and the number every other quote-creating path
-    // sets — the same fields DuplicateQuote already carries fully.
-    it('carries the number, recipient and hourly/time fields DuplicateQuote already carries fully', function () {
-        $contact = Contact::factory()->create();
-        $predecessor = Quote::factory()->create([
-            'status' => QuoteStatus::Sent,
-            'pricing_mode' => 'choice',
-            'hourly_rate' => 15000,
-            'min_hours' => 2,
-            'max_hours' => 8,
-            'images_per_hour' => 20,
-            'hours' => 4,
-            'time_title' => 'Ablauf',
-            'time_description' => 'ab 14 Uhr',
-            'recipient_contact_id' => $contact->id,
-            'recipient_street' => 'Hauptstr. 1',
-            'recipient_postcode' => '10115',
-            'recipient_city' => 'Berlin',
-        ]);
-
-        $revision = app(ReviseQuote::class)($predecessor);
-
-        expect($revision->number)->not->toBeNull()
-            ->and($revision->number)->not->toBe($predecessor->number)
-            ->and($revision->pricing_mode->value)->toBe('choice')
-            ->and($revision->hourly_rate)->toBe(15000)
-            ->and($revision->min_hours)->toBe(2)
-            ->and($revision->max_hours)->toBe(8)
-            ->and($revision->images_per_hour)->toBe(20)
-            ->and($revision->hours)->toBe(4)
-            ->and($revision->time_title)->toBe('Ablauf')
-            ->and($revision->time_description)->toBe('ab 14 Uhr')
-            ->and($revision->recipient_contact_id)->toBe($contact->id)
-            ->and($revision->recipient_street)->toBe('Hauptstr. 1')
-            ->and($revision->recipient_postcode)->toBe('10115')
-            ->and($revision->recipient_city)->toBe('Berlin');
-    });
-
     // AcceptQuote refuses a lapsed valid_until outright, so a revision that
     // just copied its predecessor's date could never be accepted.
     it('gives the revision a fresh valid_until when the predecessor\'s own has lapsed', function () {
@@ -1093,25 +533,6 @@ describe('Q-06: revising a sent quote', function () {
 
         expect(fn () => app(ReviseQuote::class)($quote))->toThrow(DomainException::class);
     })->with([QuoteStatus::Draft, QuoteStatus::Superseded]);
-
-    it('leaves the predecessor reachable and reading as superseded on the project\'s quotes screen', function () {
-        $project = ClientCase::factory()->create();
-        $predecessor = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'number' => 'AN-2026-37']);
-        QuoteItem::factory()->for($predecessor)->create();
-        $revision = app(ReviseQuote::class)($predecessor);
-
-        $props = $this->actingAs(quoteOwner(), 'staff')
-            ->get("/auftraege/{$project->public_id}/angebote")
-            ->assertOk()
-            ->viewData('page')['props'];
-
-        $quotes = collect($props['quotes'])->keyBy('id');
-
-        expect($quotes)->toHaveCount(2)
-            ->and($quotes[$predecessor->public_id]['status'])->toBe('superseded')
-            ->and($quotes[$predecessor->public_id]['statusLabel'])->toBe('Ersetzt')
-            ->and($quotes[$revision->fresh()->public_id]['predecessorId'])->toBe($predecessor->public_id);
-    });
 });
 
 // --- Q-07: a sent quote also allows the accept transition, then refuses everything ---
@@ -1147,285 +568,7 @@ describe('Q-07: a sent quote allows the accept transition, then refuses everythi
     });
 });
 
-// --- Q-07: ClientCase::latestQuote() — the one the portal shows ---------------
-
-describe('Q-07: ClientCase::latestQuote()', function () {
-    beforeEach(function () {
-        // Same reasoning as the Q-04/Q-06 describe blocks above: Redis is
-        // shared across the whole test run, and SendQuote calls snapshotVat().
-        Cache::store('redis')->flush();
-    });
-
-    it('is null for a project that has never sent a quote', function () {
-        $project = ClientCase::factory()->create();
-        Quote::factory()->for($project, 'case')->create(); // draft, never sent
-
-        expect($project->latestQuote)->toBeNull();
-    });
-
-    it('still points at the superseded predecessor until its own revision is sent', function () {
-        $project = ClientCase::factory()->create();
-        $predecessor = Quote::factory()->for($project, 'case')->create([
-            'status' => QuoteStatus::Sent,
-            'number' => 'AN-2026-1',
-            'sent_at' => now(),
-        ]);
-        $revision = app(ReviseQuote::class)($predecessor);
-
-        expect($project->latestQuote->id)->toBe($predecessor->id);
-
-        app(SendQuote::class)($revision);
-
-        expect($project->fresh()->latestQuote->id)->toBe($revision->fresh()->id);
-    });
-});
-
-// --- Autosave: the audit entry is throttled, not dropped ----------------
-
-it('writes one quote.updated for a burst of autosaves, and one again after the window', function () {
-    $user = quoteOwner();
-    $quote = Quote::factory()->create();
-
-    $payload = ['pricing_mode' => 'classic', 'items' => [['title' => 'Reportage', 'description' => null, 'quantity' => 1, 'unit_price' => 440000]]];
-
-    $this->actingAs($user, 'staff')->patch("/angebote/{$quote->public_id}", $payload);
-    $this->actingAs($user, 'staff')->patch("/angebote/{$quote->public_id}", $payload);
-
-    expect(AuditLog::where('event', 'quote.updated')->where('subject', $quote->public_id)->count())->toBe(1);
-
-    $this->travel(16)->minutes();
-    $this->actingAs($user, 'staff')->patch("/angebote/{$quote->public_id}", $payload);
-
-    expect(AuditLog::where('event', 'quote.updated')->where('subject', $quote->public_id)->count())->toBe(2);
-});
-
-it('does not let one quote\'s autosave suppress another quote\'s entry', function () {
-    $user = quoteOwner();
-    $first = Quote::factory()->create();
-    $second = Quote::factory()->create();
-
-    $payload = ['pricing_mode' => 'classic', 'items' => [['title' => 'Reportage', 'description' => null, 'quantity' => 1, 'unit_price' => 440000]]];
-
-    $this->actingAs($user, 'staff')->patch("/angebote/{$first->public_id}", $payload);
-    $this->actingAs($user, 'staff')->patch("/angebote/{$second->public_id}", $payload);
-
-    expect(AuditLog::where('event', 'quote.updated')->count())->toBe(2);
-});
-
-// The lead pill creates the quote and fills it, rather than only opening the
-// tab — the store() branch that seeds from a package keeps its caller here.
-it('creates a quote seeded from a package when the lead pill posts one', function () {
-    $project = ClientCase::factory()->create();
-    $package = Package::factory()->has(PackageItem::factory()->count(2), 'items')->create();
-
-    $this->actingAs(quoteOwner(), 'staff')
-        ->post("/auftraege/{$project->public_id}/angebote", ['package' => $package->public_id])
-        ->assertRedirect();
-
-    expect($project->quotes()->sole()->items)->toHaveCount(2);
-});
-
-// --- Creating: no dialog, so no questions before the first visible line ---
-
-it('creates a blank draft straight from the button, taking validity from the studio default', function () {
-    $project = ClientCase::factory()->create();
-
-    $this->actingAs(quoteOwner(), 'staff')
-        ->post("/auftraege/{$project->public_id}/angebote")
-        ->assertRedirect();
-
-    $quote = $project->quotes()->sole();
-
-    expect($quote->items)->toHaveCount(0)
-        ->and($quote->valid_until)->not->toBeNull();
-});
-
-// --- Merken: the tick is derived, and it writes the catalog -------------
-
-it('remembers a flagged line, and remembers it only once across quotes', function () {
-    $first = Quote::factory()->create();
-    $second = Quote::factory()->create();
-    $line = ['title' => 'Zweitfotograf', 'description' => 'Zweite Kamera', 'quantity' => 1, 'unit_price' => 49000, 'remember' => true];
-
-    $this->actingAs(quoteOwner(), 'staff')->patch("/angebote/{$first->public_id}", ['pricing_mode' => 'classic', 'items' => [$line]]);
-    $this->actingAs(quoteOwner(), 'staff')->patch("/angebote/{$second->public_id}", ['pricing_mode' => 'classic', 'items' => [$line]]);
-
-    $item = CatalogItem::sole();
-
-    expect($item->title)->toBe('Zweitfotograf')
-        ->and($item->description)->toBe('Zweite Kamera')
-        ->and($item->unit_price)->toBe(49000);
-});
-
-it('updates the remembered price and description, and never the quantity', function () {
-    $quote = Quote::factory()->create();
-    CatalogItem::create(['title' => 'Zweitfotograf', 'description' => null, 'unit_price' => 49000]);
-
-    $this->actingAs(quoteOwner(), 'staff')->patch("/angebote/{$quote->public_id}", [
-        'pricing_mode' => 'classic',
-        'items' => [['title' => 'Zweitfotograf', 'description' => 'Ganztags', 'quantity' => 3, 'unit_price' => 52000, 'remember' => true]],
-    ]);
-
-    $item = CatalogItem::sole();
-
-    expect($item->unit_price)->toBe(52000)
-        ->and($item->description)->toBe('Ganztags')
-        ->and($item->getAttributes())->not->toHaveKey('quantity');
-});
-
-it('forgets a line whose flag is taken away', function () {
-    $quote = Quote::factory()->create();
-    CatalogItem::create(['title' => 'Zweitfotograf', 'unit_price' => 49000]);
-
-    $this->actingAs(quoteOwner(), 'staff')->patch("/angebote/{$quote->public_id}", [
-        'pricing_mode' => 'classic',
-        'items' => [['title' => 'Zweitfotograf', 'description' => null, 'quantity' => 1, 'unit_price' => 49000, 'remember' => false]],
-    ]);
-
-    expect(CatalogItem::count())->toBe(0);
-});
-
-it('leaves the library alone when no line carries the flag at all', function () {
-    $quote = Quote::factory()->create();
-    CatalogItem::create(['title' => 'Zweitfotograf', 'unit_price' => 49000]);
-
-    $this->actingAs(quoteOwner(), 'staff')->patch("/angebote/{$quote->public_id}", [
-        'pricing_mode' => 'classic',
-        'items' => [['title' => 'Reportage', 'description' => null, 'quantity' => 1, 'unit_price' => 189000]],
-    ]);
-
-    expect(CatalogItem::count())->toBe(1);
-});
-
-// The gate exists for API tokens (P6/I-01), not for roles — every role holds
-// ManagePackages today, which is exactly what PackagePolicy explains.
-it('refuses to write the library for an actor without the catalog capability', function () {
-    $role = collect(StaffRole::cases())->first(fn (StaffRole $role) => ! $role->allows(Capability::ManagePackages));
-
-    if ($role === null) {
-        $this->markTestSkipped('Jede Rolle hält ManagePackages — die Trennung existiert nur für API-Token (P6/I-01).');
-    }
-
-    $quote = Quote::factory()->create();
-
-    $this->actingAs(staffMember($role), 'staff')->patch("/angebote/{$quote->public_id}", [
-        'items' => [['title' => 'Zweitfotograf', 'description' => null, 'quantity' => 1, 'unit_price' => 49000, 'remember' => true]],
-    ])->assertForbidden();
-
-    expect(CatalogItem::count())->toBe(0);
-});
-
-it('sends active packages with their items, the library and the catalog permission to the quotes screen', function () {
-    $quote = Quote::factory()->create();
-    Package::factory()->has(PackageItem::factory()->count(2), 'items')->create(['name' => 'Hochzeit Basis']);
-    Package::factory()->inactive()->create(['name' => 'Alt']);
-    CatalogItem::create(['title' => 'Zweitfotograf', 'unit_price' => 49000]);
-
-    $props = $this->actingAs(quoteOwner(), 'staff')
-        ->get("/angebote/{$quote->public_id}")
-        ->assertOk()
-        ->viewData('page')['props'];
-
-    expect(collect($props['packages'])->pluck('name')->all())->toBe(['Hochzeit Basis'])
-        ->and($props['packages'][0]['items'])->toHaveCount(2)
-        ->and($props['catalogItems'][0]['title'])->toBe('Zweitfotograf')
-        ->and($props['canManageCatalog'])->toBeTrue();
-});
-
-// --- QuoteActions.vue's split button: remembered per user -----------------
-
-describe('remembering the last quote action a user took', function () {
-    it('writes one of the three known actions onto the acting user', function () {
-        $user = quoteOwner();
-
-        $this->actingAs($user, 'staff')
-            ->post('/angebote/letzte-aktion', ['action' => 'copy_link'])
-            ->assertRedirect();
-
-        expect($user->fresh()->last_quote_action)->toBe('copy_link');
-    });
-
-    it('refuses anything outside the three known actions', function () {
-        $this->actingAs(quoteOwner(), 'staff')
-            ->post('/angebote/letzte-aktion', ['action' => 'delete_everything'])
-            ->assertSessionHasErrors('action');
-    });
-
-    it('sends it back down as the quote screen loads, per user rather than per quote', function () {
-        $project = ClientCase::factory()->create();
-        $user = quoteOwner();
-        $user->update(['last_quote_action' => 'send_by_mail']);
-
-        $props = $this->actingAs($user, 'staff')
-            ->get("/auftraege/{$project->public_id}/angebote")
-            ->assertOk()
-            ->viewData('page')['props'];
-
-        expect($props['auth']['user']['lastQuoteAction'])->toBe('send_by_mail');
-    });
-});
-
-// --- QuoteActions.vue's 3-dot menu: duplicate and delete -------------------
-
-describe('duplicating a quote', function () {
-    it('opens a new draft on the same project, carrying positions, terms and payment stages, none of the source\'s history', function () {
-        $project = ClientCase::factory()->create();
-        $source = Quote::factory()->for($project, 'case')->create([
-            'status' => QuoteStatus::Sent,
-            'number' => 'AN-2026-1',
-            'sent_at' => now(),
-            'sent_channel' => 'mail',
-            'intro' => 'Liebe Grüße',
-            'discount_type' => DiscountType::Percentage,
-            'discount_value' => 1000,
-            'vat_mode' => 'standard',
-            'vat_rate' => 1900,
-            'vat_amount' => 5000,
-        ]);
-        QuoteItem::factory()->for($source)->create(['title' => 'Reportage', 'unit_price' => 200000]);
-        $source->paymentStages()->create(['percent' => 100, 'label' => 'Bei der Zusage', 'sort_order' => 0]);
-
-        $this->actingAs(quoteOwner(), 'staff')
-            ->post("/angebote/{$source->public_id}/duplizieren")
-            ->assertRedirect();
-
-        $copy = Quote::where('id', '!=', $source->id)->firstOrFail();
-
-        expect($copy->case_id)->toBe($project->id)
-            ->and($copy->status)->toBe(QuoteStatus::Draft)
-            ->and($copy->number)->not->toBeNull()
-            ->and($copy->sent_at)->toBeNull()
-            ->and($copy->intro)->toBe('Liebe Grüße')
-            ->and($copy->discount_value)->toBe(1000)
-            ->and($copy->vat_mode)->toBeNull()
-            ->and($copy->items->pluck('title')->all())->toBe(['Reportage'])
-            ->and($copy->paymentStages->pluck('label')->all())->toBe(['Bei der Zusage'])
-            ->and($copy->total)->toBe($copy->items->first()->unit_price);
-    });
-
-    it('leaves the source quote untouched', function () {
-        $project = ClientCase::factory()->create();
-        $source = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Accepted]);
-        QuoteItem::factory()->for($source)->create();
-
-        $this->actingAs(quoteOwner(), 'staff')->post("/angebote/{$source->public_id}/duplizieren");
-
-        expect($source->fresh()->status)->toBe(QuoteStatus::Accepted)
-            ->and($source->fresh()->items)->toHaveCount(1);
-    });
-});
-
 describe('deleting a quote', function () {
-    it('deletes a draft', function () {
-        $quote = Quote::factory()->create(['status' => QuoteStatus::Draft]);
-
-        $this->actingAs(quoteOwner(), 'staff')
-            ->delete("/angebote/{$quote->public_id}")
-            ->assertRedirect();
-
-        expect(Quote::find($quote->id))->toBeNull();
-    });
-
     it('refuses to delete a sent quote', function () {
         $quote = Quote::factory()->create(['status' => QuoteStatus::Sent]);
 

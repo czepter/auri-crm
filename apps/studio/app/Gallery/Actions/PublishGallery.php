@@ -2,12 +2,19 @@
 
 namespace App\Gallery\Actions;
 
+use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
+use App\Crm\Support\MailRecipient;
+use App\Enums\WorkflowEventType;
+use App\Gallery\Jobs\PurgeWithheldAssets;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Notifications\GalleryPrereleasePublished;
 use App\Gallery\Notifications\GalleryPublished;
 use App\Gallery\Support\DraftDeviation;
+use App\Gallery\Support\WithheldAssets;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
@@ -21,11 +28,16 @@ use Illuminate\Validation\ValidationException;
  */
 class PublishGallery
 {
-    public function __construct(private readonly NotificationService $notifications) {}
+    public function __construct(
+        private readonly NotificationService $notifications,
+        private readonly IssueClientDeepLink $issueLink,
+    ) {}
 
     /** Publishes, records it and mails the project's primary contact when a subject is given. */
     public function announce(Gallery $gallery, ?User $actor, ?string $subject = null, ?string $message = null, bool $withPassword = false): ?GalleryVersion
     {
+        $contact = filled($subject) ? MailRecipient::primaryOf($gallery->case, GalleryPublished::class)->orFail('gallery') : null;
+
         $version = $this($gallery);
 
         AuditLogger::record(
@@ -35,10 +47,14 @@ class PublishGallery
             subject: $gallery->public_id,
         );
 
-        $contact = $gallery->case?->primaryContact();
+        if ($gallery->case_id !== null) {
+            WorkflowEvent::record(WorkflowEventType::GalleryPublished, $gallery->case_id, ['gallery' => $gallery->public_id]);
+        }
 
-        if (filled($subject) && filled($contact?->email)) {
-            $this->notifications->send($contact, new GalleryPublished($gallery, $subject, $message, $withPassword ? $gallery->view_password : null));
+        if ($contact !== null) {
+            $link = $gallery->case === null ? null : ($this->issueLink)($contact, $gallery->case, DeepLinkTarget::Gallery, $gallery->public_id);
+
+            $this->notifications->send($contact, new GalleryPublished($gallery, $subject, $message, $withPassword ? $gallery->view_password : null, $link));
         }
 
         return $version;
@@ -46,6 +62,10 @@ class PublishGallery
 
     public function __invoke(Gallery $gallery): ?GalleryVersion
     {
+        if ($gallery->draftAssets()->isEmpty()) {
+            throw ValidationException::withMessages(['gallery' => __('gallery.empty_draft')]);
+        }
+
         if (! DraftDeviation::of($gallery)) {
             $gallery->forceFill(['unpublished_at' => null, 'prerelease_at' => null])->save();
 
@@ -60,11 +80,10 @@ class PublishGallery
             return null;
         }
 
-        if ($gallery->draftAssets()->isEmpty()) {
-            throw ValidationException::withMessages(['gallery' => __('gallery.empty_draft')]);
-        }
-
+        $previous = WithheldAssets::published($gallery);
         $version = $gallery->publish();
+
+        PurgeWithheldAssets::dispatchFor($gallery, $gallery->assets()->whereNotNull('removed_from_draft_at')->whereIn('key', $previous)->get());
 
         $gallery->forceFill(['unpublished_at' => null, 'prerelease_at' => null])->save();
 

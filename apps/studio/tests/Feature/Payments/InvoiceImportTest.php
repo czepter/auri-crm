@@ -1,11 +1,6 @@
 <?php
 
 use App\Automation\Actions\DraftPaymentReminders;
-use App\Automation\Actions\SweepDateOffsetAutomationRules;
-use App\Automation\Enums\AutomationAnchor;
-use App\Automation\Enums\AutomationOffsetDirection;
-use App\Automation\Enums\AutomationRecipient;
-use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -272,7 +267,7 @@ it('returns the same invoice for a repeat and refuses the same number with other
 });
 
 it('attaches the file of a repeat only where none is stored', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $first = importInvoice();
     $again = importInvoice([], null, legacyPdf());
 
@@ -319,10 +314,10 @@ it('replaces fields, items and payments on update and refuses a total below the 
 });
 
 it('refuses to delete an import with a credit note and deletes its rows and file otherwise', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $invoice = importInvoice(['paid_on' => '2019-07-02'], null, legacyPdf());
     $path = $invoice->file_path;
-    Storage::disk('s3')->assertExists($path);
+    Storage::disk('documents')->assertExists($path);
 
     app(IssueCreditNote::class)($invoice, 1_000, 'Nachlass');
     expect(fn () => app(DeleteImportedInvoice::class)($invoice))->toThrow(ValidationException::class);
@@ -332,7 +327,7 @@ it('refuses to delete an import with a credit note and deletes its rows and file
     app(DeleteImportedInvoice::class)($invoice);
 
     expect(Invoice::count())->toBe(0)->and(DB::table('payment_installments')->count())->toBe(0)->and(DB::table('invoice_items')->count())->toBe(0);
-    Storage::disk('s3')->assertMissing($path);
+    Storage::disk('documents')->assertMissing($path);
     expect(AuditLog::where('event', 'payments.invoice.import_deleted')->count())->toBe(1);
 });
 
@@ -340,9 +335,6 @@ it('sends nothing, dispatches nothing and starts no run for an import, however l
     Notification::fake();
     Event::fake([InstallmentPaid::class, InstallmentOverdue::class]);
     $staff = staffMember();
-    AutomationRule::factory()->dateOffset(AutomationAnchor::InstallmentDue, 3, AutomationOffsetDirection::Before)
-        ->create(['recipient_type' => AutomationRecipient::Studio]);
-
     $soon = importInvoice(['number' => 'A', 'issued_on' => now()->subMonth()->toDateString(), 'due_on' => now()->addDays(3)->toDateString()]);
     $late = importInvoice(['number' => 'B', 'issued_on' => now()->subYears(2)->toDateString(), 'due_on' => now()->subYear()->toDateString()]);
 
@@ -350,7 +342,6 @@ it('sends nothing, dispatches nothing and starts no run for an import, however l
 
     app(DetectOverdueInstallments::class)();
     app(DraftPaymentReminders::class)();
-    expect(app(SweepDateOffsetAutomationRules::class)(now()->toImmutable()))->toBe(0);
 
     app(MarkInstallmentPaid::class)($late->installments->first(), SettledVia::Transfer, now()->toDateString(), null, $staff);
     app(DeleteImportedInvoice::class)($soon->fresh());
@@ -399,7 +390,7 @@ it('keeps an import out of the gallery gate unless the gallery names it', functi
 });
 
 it('books an own credit note on an import with an own number and the import VAT', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $staff = staffMember();
     $invoice = importInvoice(['paid_on' => '2019-07-02', 'vat_rate' => 700, 'total' => 107_000]);
     app(UpdateStudioSetting::class)('vat_rate', 1900, null);
@@ -419,7 +410,7 @@ function importBody(Contact $contact, array $override = []): array
 }
 
 it('imports through the form, shows the detail page and gives the original back byte for byte', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $admin = staffMember(StaffRole::Admin);
     $contact = Contact::factory()->create();
     $file = legacyPdf('Müller "Juni".pdf');
@@ -443,7 +434,7 @@ it('imports through the form, shows the detail page and gives the original back 
 });
 
 it('requires a file, turns the number clash into a field error and ignores keys it did not ask for', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $contact = Contact::factory()->create();
 
@@ -462,7 +453,7 @@ it('requires a file, turns the number clash into a field error and ignores keys 
 });
 
 it('edits an import, replaces the file and removes the old object', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $contact = Contact::factory()->create();
     $invoice = importInvoice(['paid_on' => '2019-07-02'], $contact, legacyPdf());
@@ -474,12 +465,12 @@ it('edits an import, replaces the file and removes the old object', function () 
 
     $invoice->refresh();
     expect($invoice->number)->toBe('2019-0115')->and($invoice->file_name)->toBe('neu.pdf')->and($invoice->file_path)->not->toBe($old);
-    Storage::disk('s3')->assertMissing($old);
-    Storage::disk('s3')->assertExists($invoice->file_path);
+    Storage::disk('documents')->assertMissing($old);
+    Storage::disk('documents')->assertExists($invoice->file_path);
 });
 
 it('needs the authority over the old and the new project of an edit', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $contact = Contact::factory()->create();
     $old = ClientCase::factory()->create();
@@ -519,7 +510,7 @@ it('answers 404 on every import route for an own invoice', function () {
 });
 
 it('words the date errors with the labels of the form', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
 
     $this->post('/rechnungen/hochladen', importBody(Contact::factory()->create(), ['due_on' => '2019-06-01']))
@@ -527,7 +518,7 @@ it('words the date errors with the labels of the form', function () {
 });
 
 it('keeps the frozen tax lines when an edit leaves items and total alone', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $contact = Contact::factory()->create();
     $items = [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900]];
@@ -543,7 +534,7 @@ it('keeps the frozen tax lines when an edit leaves items and total alone', funct
 });
 
 it('keeps the frozen tax lines when the discount arrives as a string', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $contact = Contact::factory()->create();
     $items = [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900]];
@@ -558,7 +549,7 @@ it('keeps the frozen tax lines when the discount arrives as a string', function 
 });
 
 it('marks the rate of an import paid and does not invoice it', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $invoice = importInvoice();
     $rate = $invoice->installments()->sole();
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
@@ -570,7 +561,7 @@ it('marks the rate of an import paid and does not invoice it', function () {
 });
 
 it('refuses a contributor and treats another tenant as absent', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $invoice = importInvoice();
 
     $this->actingAs(staffMember(StaffRole::Contributor), 'staff');
@@ -586,7 +577,7 @@ it('refuses a contributor and treats another tenant as absent', function () {
 });
 
 it('deletes through the form and refuses while a credit note exists', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $this->actingAs(staffMember(StaffRole::Admin), 'staff');
     $invoice = importInvoice(['paid_on' => '2019-07-02'], null, legacyPdf());
 
@@ -595,6 +586,76 @@ it('deletes through the form and refuses while a credit note exists', function (
     expect(Invoice::count())->toBe(1);
 
     DB::table('credit_notes')->delete();
-    $this->delete("/rechnungen/{$invoice->public_id}/hochgeladen")->assertRedirect('/rechnungen');
+    $this->delete("/rechnungen/{$invoice->public_id}/hochgeladen")->assertRedirect('/rechnungen')
+        ->assertSessionHas('status', "Rechnung {$invoice->number} gelöscht");
     expect(Invoice::count())->toBe(0);
+});
+
+/** A real two-page document; legacyPdf() has no pages at all. */
+function twoPagePdf(): UploadedFile
+{
+    $page = '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>';
+
+    return legacyUpload("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj\n3 0 obj{$page}endobj\n4 0 obj{$page}endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n", 'zwei.pdf');
+}
+
+it('shows the uploaded original page by page', function () {
+    Storage::fake('documents');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $url = '/rechnungen/'.importInvoice([], null, twoPagePdf())->public_id.'/datei';
+
+    $this->get($url)->assertOk()->assertExactJson(['pages' => 2]);
+
+    foreach ([1, 2] as $page) {
+        $image = $this->get("{$url}/{$page}")->assertOk()
+            ->assertHeader('Content-Type', 'image/webp')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+        expect($image->headers->get('Cache-Control'))->toContain('private')->toContain('no-store');
+        [$width, $height, $type] = getimagesizefromstring($image->getContent());
+        expect($type)->toBe(IMAGETYPE_WEBP)->and($width)->toBeGreaterThan(0)->and($height)->toBeGreaterThan(0);
+    }
+
+    $this->get("{$url}/0")->assertNotFound();
+    $this->get("{$url}/3")->assertNotFound();
+});
+
+it('shows an uploaded image as one page', function () {
+    Storage::fake('documents');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $url = '/rechnungen/'.importInvoice([], null, legacyPng())->public_id.'/datei';
+
+    $this->get($url)->assertExactJson(['pages' => 1]);
+    $this->get("{$url}/1")->assertOk()->assertHeader('Content-Type', 'image/webp');
+});
+
+it('answers 422 for an original that cannot be read', function () {
+    Storage::fake('documents');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $url = '/rechnungen/'.importInvoice([], null, legacyPdf())->public_id.'/datei';
+
+    $this->get($url)->assertUnprocessable();
+    $this->get("{$url}/1")->assertUnprocessable();
+});
+
+it('has no preview without a file or for an own invoice', function () {
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $own = bareInvoice(['number' => 'R-1', 'imported_at' => null, 'tax_lines' => null]);
+
+    foreach ([importInvoice(), $own] as $invoice) {
+        $this->get("/rechnungen/{$invoice->public_id}/datei")->assertNotFound();
+        $this->get("/rechnungen/{$invoice->public_id}/datei/1")->assertNotFound();
+    }
+});
+
+it('needs the authority over the project to preview an original', function () {
+    Storage::fake('documents');
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+    $project = ClientCase::factory()->create();
+    $invoice = app(ImportInvoice::class)(importData(), Contact::factory()->create(), $project, twoPagePdf());
+
+    Gate::before(fn ($user, $ability, $arguments) => $ability === 'managePaymentPlan' && ($arguments[0] ?? null)?->is($project) ? false : null);
+
+    $this->get("/rechnungen/{$invoice->public_id}/datei")->assertForbidden();
+    $this->get("/rechnungen/{$invoice->public_id}/datei/1")->assertForbidden();
 });

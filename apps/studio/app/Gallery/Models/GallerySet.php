@@ -27,7 +27,7 @@ class GallerySet extends Model
 
     public const GUESTS = 'guests';
 
-    protected $fillable = ['gallery_id', 'name', 'position', 'sort_key', 'sort_dir', 'access'];
+    protected $fillable = ['gallery_id', 'name', 'description', 'position', 'sort_key', 'sort_dir', 'access'];
 
     protected $attributes = [
         'position' => 0,

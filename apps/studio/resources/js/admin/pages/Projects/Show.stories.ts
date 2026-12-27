@@ -6,6 +6,7 @@ const installment = (id: string, label: string, dueOn: string, amount: number, s
     id,
     amount,
     dueOn,
+    payableOn: dueOn,
     status,
     statusLabel: status === 'paid' ? 'Bezahlt' : 'Offen',
     sortOrder: 0,
@@ -23,6 +24,11 @@ const installment = (id: string, label: string, dueOn: string, amount: number, s
     invoicedOn: null,
     hasInvoiceDocument: false,
     creditNotes: [],
+    invoiceStatus: null,
+    invoiceStatusLabel: null,
+    quoteNumber: null,
+    unclear: false,
+    deviation: null,
 })
 
 const paymentPlan: App.Payments.Data.PaymentPlanData = {
@@ -31,6 +37,8 @@ const paymentPlan: App.Payments.Data.PaymentPlanData = {
     openTotal: 329100,
     reference: null,
     settledOn: null,
+    hints: [],
+    offers: [], takesNewRates: true,
     installments: [
         installment('i-1', 'Anzahlung', '2026-03-02', 141000, 'paid', 141000),
         installment('i-2', 'Restbetrag', '2026-09-06', 329100, 'scheduled', 0),
@@ -82,6 +90,10 @@ const meta = {
         shoots,
         thread,
         tasks,
+        upcoming: [
+            { key: 'invoice-1', kind: 'invoiceOverdue', title: 'RE-2026-1', date: '2026-09-01', overdue: true, days: 4, amount: 119000, href: '/rechnungen/1', installment: null },
+            { key: 'quote-1', kind: 'quoteExpiring', title: 'AN-2026-5', date: '2027-01-02', overdue: false, days: 0, amount: null, href: '/angebote/1', installment: null },
+        ],
         shootOptions: [{ value: 's-rahn', label: 'Hochzeit · 13.09.2026' }],
         staffOptions: [{ value: 'u1', label: 'Christian Zepter' }],
         anchors: [],

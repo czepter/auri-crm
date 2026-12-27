@@ -8,7 +8,9 @@ use App\Engagement\Jobs\SendScheduledMessage;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Engagement\Notifications\Studio\ClientMessagePosted;
+use App\Enums\WorkflowEventType;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Support\LiveUpdate;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -37,11 +39,21 @@ class PostMessage
                 $actor instanceof Contact ? ['contact_id' => $actor->id] : ['user_id' => $actor->id]
             );
 
-            return $thread->messages()->create([
+            $message = $thread->messages()->create([
                 ...$actor instanceof Contact ? ['contact_id' => $actor->id] : ['author_id' => $actor->id],
                 'body' => $body,
                 'scheduled_for' => $scheduledFor,
             ]);
+
+            if ($thread->case_id !== null) {
+                WorkflowEvent::record(
+                    $actor instanceof Contact ? WorkflowEventType::MessageReceived : WorkflowEventType::StudioReplied,
+                    $thread->case_id,
+                    ['message' => $message->public_id],
+                );
+            }
+
+            return $message;
         });
 
         LiveUpdate::publishToContacts(Contact::query()

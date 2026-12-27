@@ -2,7 +2,19 @@
 
 namespace App\Providers;
 
-use App\Automation\Listeners\FireAutomationRulesForEvent;
+use App\Automation\Actions\MoveWaitingRunsToZone;
+use App\Automation\Actions\NotifyDraftWaiting;
+use App\Automation\Actions\RescheduleWaitingRuns;
+use App\Automation\Actions\Workflow\ManualSendAction;
+use App\Automation\Actions\Workflow\MessageAction;
+use App\Automation\Actions\Workflow\NoteAction;
+use App\Automation\Actions\Workflow\NotifyTeamAction;
+use App\Automation\Actions\Workflow\ReleaseQuestionnaireAction;
+use App\Automation\Actions\Workflow\SetStatusAction;
+use App\Automation\Actions\Workflow\TaskAction;
+use App\Automation\Jobs\DispatchWorkflowEvents;
+use App\Automation\Models\WorkflowDraft;
+use App\Automation\Support\WorkflowActions;
 use App\Catalog\Models\Package;
 use App\Contracts\Events\ContractSigned;
 use App\Contracts\Listeners\BookOnContractSigned;
@@ -23,21 +35,28 @@ use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
 use App\Crm\Models\Task;
 use App\Crm\Models\TaskTemplate;
+use App\Crm\Models\Voucher;
 use App\Crm\Support\CaseMergeData;
 use App\Crm\Support\CrmVocabulary;
 use App\Documents\Contracts\MergeDataProvider;
 use App\Documents\Models\DocumentTemplate;
+use App\Documents\Support\FallbackAdapter;
+use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryMergeData;
+use App\Integration\Actions\ImproveDraft;
 use App\Models\StudioSettings;
+use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
 use App\Notifications\Support\StudioMailFooter;
 use App\Notifications\Transports\InAppTransport;
 use App\Notifications\Transports\MailTransport;
+use App\Notifications\Transports\TelegramTransport;
 use App\Payments\Events\InstallmentOverdue;
 use App\Payments\Events\InstallmentPaid;
 use App\Payments\Listeners\CreatePaymentPlanOnBooking;
+use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceMergeData;
 use App\Policies\ClientCasePolicy;
 use App\Policies\ContactPolicy;
@@ -53,16 +72,20 @@ use App\Policies\StagePolicy;
 use App\Policies\TaskPolicy;
 use App\Policies\TaskTemplatePolicy;
 use App\Portal\Listeners\RevealCaseOnBooking;
+use App\Quotes\Models\Quote;
 use App\Quotes\Support\QuoteMergeData;
 use App\Staff\Listeners\NotifyStudioOfDomainEvent;
 use App\Staff\Listeners\WithholdClientMail;
+use App\Support\DraftImprover;
 use App\Support\PersonalAccessToken;
 use App\Support\Surface;
 use Aws\S3\S3Client;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Events\NotificationSending;
@@ -75,6 +98,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Sanctum\Sanctum;
+use League\Flysystem\Filesystem;
+use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -102,19 +127,33 @@ class AppServiceProvider extends ServiceProvider
             [
                 $app->make(MailTransport::class),
                 $app->make(InAppTransport::class),
+                $app->make(TelegramTransport::class),
             ],
             $app->make(NotificationPreferences::class),
         ));
 
         // G-02: the one seam App\Media\Services\MultipartUploadGateway uses
         // to reach past Flysystem, the same boundary
-        // ReapIncompleteMultipartUploads already crosses (Storage::disk('s3')
+        // ReapIncompleteMultipartUploads already crosses (Storage::disk('media')
         // ->getClient()) — bound here rather than constructed inline so a
         // test can swap it for an S3Client wired to Aws\MockHandler instead
         // of a live bucket.
-        $this->app->singleton(S3Client::class, fn () => Storage::disk('s3')->getClient());
+        $this->app->singleton(S3Client::class, fn () => Storage::disk('media')->getClient());
 
         $this->app->singleton(CrmVocabulary::class);
+        $this->app->bind(DraftImprover::class, ImproveDraft::class);
+        $this->app->singleton(WorkflowActions::class, function () {
+            $actions = new WorkflowActions;
+            $actions->register('message', MessageAction::class);
+            $actions->register('task', TaskAction::class);
+            $actions->register('note', NoteAction::class);
+            $actions->register('set_status', SetStatusAction::class);
+            $actions->register('notify_team', NotifyTeamAction::class);
+            $actions->register('release_questionnaire', ReleaseQuestionnaireAction::class);
+            $actions->register('manual_send', ManualSendAction::class);
+
+            return $actions;
+        });
 
         // #565: each module's blocks of the merge-field array, gathered by
         // DocumentMergeData. The order is the order of the blocks.
@@ -131,6 +170,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $this->registerDocumentsDisk();
+
         // By address, not by `throttle:10,1`: that keys on the bearer's
         // principal, and an ApiToken is no Authenticatable.
         RateLimiter::for('legacy-document-uploads', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
@@ -220,6 +261,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Registered by hand: auto-discovery only scans app/Listeners, and the
         // CRM keeps its listeners beside the events they answer to.
+        // The settings row sits in Redis for an hour; one cached before a migration lacks its new columns.
+        Event::listen(MigrationsEnded::class, fn () => StudioSettings::forgetCurrent());
         Event::listen(CaseBooked::class, ApplyTemplatesOnBooking::class);
         Event::listen(CaseBooked::class, RevealCaseOnBooking::class);
         Event::listen(CaseBooked::class, CreatePaymentPlanOnBooking::class);
@@ -239,6 +282,38 @@ class AppServiceProvider extends ServiceProvider
         Shoot::saved(function (Shoot $shoot) {
             if ($shoot->wasChanged('date')) {
                 app(RescheduleAnchoredTasks::class)($shoot->case);
+
+                app(RescheduleWaitingRuns::class)($shoot->case, 'shoot_date');
+
+                $from = $shoot->getOriginal('date')?->toDateString();
+
+                WorkflowEvent::record(
+                    $from === null ? WorkflowEventType::ShootScheduled : WorkflowEventType::ShootRescheduled,
+                    $shoot->case_id,
+                    $from === null
+                        ? ['shoot' => $shoot->public_id, 'date' => $shoot->date->toDateString()]
+                        : ['shoot' => $shoot->public_id, 'from' => $from, 'to' => $shoot->date?->toDateString()],
+                );
+            }
+        });
+        StudioSettings::saved(function (StudioSettings $settings) {
+            if ($settings->wasChanged('timezone')) {
+                app(MoveWaitingRunsToZone::class)($settings->getOriginal('timezone') ?? config('app.timezone'), $settings->localTimezone());
+            }
+        });
+        PaymentInstallment::saved(function (PaymentInstallment $installment) {
+            if ($installment->wasChanged(['due_on', 'invoice_id']) && ($case = $installment->case()) !== null) {
+                app(RescheduleWaitingRuns::class)($case, 'installment_due');
+            }
+        });
+        Voucher::saved(function (Voucher $voucher) {
+            if ($voucher->wasChanged('expires_on')) {
+                app(RescheduleWaitingRuns::class)($voucher->case, 'voucher_expiry');
+            }
+        });
+        Quote::saved(function (Quote $quote) {
+            if ($quote->wasChanged('status')) {
+                app(RescheduleWaitingRuns::class)($quote->case, 'quote_valid_until');
             }
         });
 
@@ -252,10 +327,10 @@ class AppServiceProvider extends ServiceProvider
 
         Event::listen(NotificationSending::class, WithholdClientMail::class);
 
-        // E-08: one wildcard subscription rather than one Event::listen()
-        // per event class — an AutomationRule's own event_class column is
-        // what names the subscription. See the listener's own docblock.
-        Event::listen('*', FireAutomationRulesForEvent::class);
+        WorkflowDraft::created(fn (WorkflowDraft $draft) => app(NotifyDraftWaiting::class)($draft));
+
+        // AURIC-161: an outbox row is delivered once the change that wrote it commits.
+        WorkflowEvent::created(fn () => DispatchWorkflowEvents::dispatch()->afterCommit());
 
         // The Gate resolves users from the *default* guard, which ships as
         // `web`, while every staff session lives on `staff`. Left alone, every
@@ -322,5 +397,26 @@ class AppServiceProvider extends ServiceProvider
         // factory state like withMfa() into a no-op that fails a test three tasks
         // later. Outside production, make it throw at the point of the mistake.
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
+    }
+
+    private function registerDocumentsDisk(): void
+    {
+        if (config('filesystems.disks.documents.driver') === 'documents') {
+            $missing = array_keys(array_filter([
+                'DOCUMENTS_ENDPOINT' => blank(config('filesystems.disks.documents-bucket.endpoint')),
+                'DOCUMENTS_ACCESS_KEY_ID' => blank(config('filesystems.disks.documents-bucket.key')),
+                'DOCUMENTS_SECRET_ACCESS_KEY' => blank(config('filesystems.disks.documents-bucket.secret')),
+            ]));
+
+            if ($missing !== []) {
+                throw new RuntimeException('DOCUMENTS_BUCKET is set, but these are missing: '.implode(', ', $missing));
+            }
+        }
+
+        Storage::extend('documents', function ($app, array $config) {
+            $adapter = new FallbackAdapter(Storage::disk($config['primary']), Storage::disk($config['fallback']));
+
+            return new FilesystemAdapter(new Filesystem($adapter, $config), $adapter, $config);
+        });
     }
 }

@@ -35,6 +35,8 @@ const props = withDefaults(
     shootKinds?: string[]
     saveAs?: { occasion: string; quote?: string; invoice?: string }
     processing?: boolean
+    blocked?: boolean
+    reason?: string | null
   }>(),
   { palette: () => [], mergeFields: () => [], templates: () => [], shootKinds: () => [] },
 )
@@ -93,23 +95,25 @@ const previewHtml = computed(() =>
 )
 
 function send() {
+  // aria-disabled keeps the button focusable, so it does not stop the click itself.
+  if (props.reason) return
   emit('send', { subject: subject.value, message: message.value })
 }
 </script>
 
 <template>
-  <div class="flex h-screen flex-col">
-    <header class="flex h-16 flex-none items-center gap-4 px-6">
+  <div class="flex h-screen flex-col max-[640px]:h-auto max-[640px]:min-h-dvh">
+    <header class="flex h-16 flex-none items-center gap-4 px-6 max-[640px]:h-auto max-[640px]:min-h-16 max-[640px]:px-4 max-[640px]:py-2">
       <BackButton @click="emit('cancel')" />
 
       <h1 class="m-0 text-title  font-semibold ">{{ $t('sendMail.title') }}</h1>
     </header>
 
-    <div class="flex min-h-0 flex-1">
-      <div class="flex w-1/2 flex-none flex-col gap-4 overflow-y-auto p-6">
+    <div class="flex min-h-0 flex-1 max-[640px]:flex-none max-[640px]:flex-col">
+      <div class="flex w-1/2 flex-none flex-col gap-4 overflow-y-auto p-6 max-[640px]:w-full max-[640px]:overflow-visible max-[640px]:p-4">
         <slot name="document" />
 
-        <Field :label="$t('sendMail.recipient')" dense>
+        <Field v-if="recipients.length" :label="$t('sendMail.recipient')" dense>
           <div class="flex flex-col gap-2">
             <div v-for="recipient in recipients" :key="recipient.email" class="flex items-center gap-2 rounded-md border border-border px-3 py-2">
               <div class="flex size-[26px] flex-none items-center justify-center rounded-full bg-sunk text-small font-semibold text-ink-2">
@@ -117,7 +121,7 @@ function send() {
               </div>
               <div class="min-w-0 flex-1">
                 <div class="text-small font-semibold">{{ recipient.name }}</div>
-                <div class="text-small text-ink-2">{{ recipient.email }}</div>
+                <div class="text-small text-ink-2 max-[640px]:wrap-anywhere">{{ recipient.email }}</div>
               </div>
             </div>
           </div>
@@ -128,30 +132,31 @@ function send() {
         </Field>
 
         <Field v-if="templates.length || saveAs" v-slot="{ id }" :label="$t('sendMail.template')" dense>
-          <div class="flex items-center gap-2">
+          <div class="flex items-stretch max-[640px]:flex-col max-[640px]:gap-2" role="group">
             <Select class="flex-1" @update:model-value="(value) => useTemplate(String(value))">
-              <SelectTrigger :id="id" class="flex-1"><SelectValue placeholder="—" /></SelectTrigger>
+              <SelectTrigger :id="id" class="relative min-w-0 flex-1 hover:z-10 focus:z-10 data-[state=open]:z-10 max-[640px]:flex-none max-[640px]:rounded-r-[6px]" :class="saveAs && 'rounded-r-none'"><SelectValue placeholder="—" /></SelectTrigger>
               <SelectContent>
                 <SelectItem v-for="template in templates" :key="template.id" :value="template.id">{{ template.name }}</SelectItem>
               </SelectContent>
             </Select>
-            <Button v-if="saveAs" variant="outline" type="button" class="flex-none" @click="saving = true">{{ $t('sendMail.saveTemplate') }}</Button>
+            <Button v-if="saveAs" variant="outline" type="button" class="relative -ml-px h-auto flex-none rounded-l-none border-input hover:z-10 focus-visible:z-10 max-[640px]:ml-0 max-[640px]:h-8 max-[640px]:self-start max-[640px]:rounded-l-[var(--r-sm)]" @click="saving = true">{{ $t('sendMail.saveTemplate') }}</Button>
           </div>
         </Field>
 
-        <Field :label="$t('sendMail.message')" dense class="min-h-[160px] flex-1">
-          <div class="flex-1 overflow-y-auto rounded-md border border-border px-3 py-2">
+        <Field :label="$t('sendMail.message')" dense class="min-h-[160px] flex-1 max-[640px]:flex-none">
+          <div class="flex-1 overflow-y-auto rounded-md border border-border px-3 py-2 max-[640px]:flex-auto">
             <DocumentEditor :key="editorKey" v-model="message" :palette="palette" :merge-fields="mergeFields" />
           </div>
         </Field>
 
-        <div class="flex justify-end border-t border-border pt-4">
-          <Button variant="default" type="button" :state="processing ? 'loading' : 'idle'" @click="send">{{ $t('sendMail.submit') }}</Button>
+        <div class="flex flex-wrap items-center justify-end gap-4 border-t border-border pt-4">
+          <p v-if="reason" id="send-reason" class="m-0 text-small text-destructive">{{ reason }}</p>
+          <Button variant="default" type="button" :state="processing ? 'loading' : 'idle'" :disabled="blocked" :aria-disabled="reason ? true : undefined" :aria-describedby="reason ? 'send-reason' : undefined" :class="reason && 'opacity-50'" @click="send">{{ $t('sendMail.submit') }}</Button>
         </div>
       </div>
 
-      <div class="flex min-w-0 flex-1 flex-col p-6">
-        <iframe :srcdoc="previewHtml" sandbox="" :title="$t('sendMail.preview')" class="min-h-0 flex-1 rounded-md border-0 bg-sunk" />
+      <div class="flex min-w-0 flex-1 flex-col p-6 max-[640px]:flex-none max-[640px]:p-4 max-[640px]:pt-0">
+        <iframe :srcdoc="previewHtml" sandbox="" :title="$t('sendMail.preview')" class="min-h-0 flex-1 rounded-md border-0 bg-sunk max-[640px]:h-[80dvh] max-[640px]:flex-none" />
       </div>
     </div>
     <Dialog v-model:open="saving">

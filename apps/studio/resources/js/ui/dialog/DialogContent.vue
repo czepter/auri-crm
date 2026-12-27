@@ -46,7 +46,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
         v-if="!hideClose"
         :class="cn(
           buttonVariants({ variant: 'ghost', size: 'icon' }),
-          'absolute right-[var(--s4)] top-[var(--s4)] [&_svg]:size-[15px] [&_svg]:opacity-100',
+          'absolute right-[var(--s4)] top-[var(--s4)] max-sm:right-[var(--s1)] max-sm:top-[var(--s1)] max-sm:size-11 [&_svg]:size-[15px] [&_svg]:opacity-100',
         )"
       >
         <X />

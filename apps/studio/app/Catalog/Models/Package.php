@@ -39,6 +39,7 @@ class Package extends Model
     protected $fillable = [
         'name', 'description', 'is_active', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours',
         'portal_offered', 'portal_price_mode', 'portal_requires_date', 'project_type_key', 'showcase_paths', 'gallery_preset_id',
+        'album_limit',
     ];
 
     protected $attributes = ['is_active' => true, 'portal_offered' => false, 'portal_requires_date' => true];
@@ -141,10 +142,8 @@ class Package extends Model
      * since it is what would let editing or deactivating the package here
      * move a line a quote already copied out of it.
      *
-     * Q-09/Q-10 ride along: `selectable`, `selected`, `outcome` and the
-     * copied `image_path`. The last one is the point of copying rather than
-     * referencing — swap the catalogue photo later and a quote already sent
-     * keeps the picture it was sent with.
+     * Q-09/Q-10 ride along: `selectable`, `selected`, `outcome` and an
+     * `image_path` pointing at a fresh copy of the file.
      *
      * @return list<array{title: string, description: ?string, quantity: int, unit_price: ?int, vat_rate: ?int, selectable: bool, selected: bool, outcome: ?string, image_path: ?string}>
      */
@@ -159,7 +158,7 @@ class Package extends Model
             'selectable' => $item->selectable,
             'selected' => $item->selected,
             'outcome' => $item->outcome,
-            'image_path' => $item->image_path,
+            'image_path' => $item->copyImage(),
         ])->all();
     }
 

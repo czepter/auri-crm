@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Link, router, useForm } from '@inertiajs/vue3'
+import { router, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
@@ -18,6 +18,7 @@ import { dayWithWeekday } from '@/admin/lib/dates'
 import Chip from '@/ui/page/Chip.vue'
 import StudioTaskCreateDialog from '@/admin/components/crm/StudioTaskCreateDialog.vue'
 import { postWithUndo } from '@/admin/lib/undoable'
+import InboxTabs from '@/admin/components/inbox/InboxTabs.vue'
 
 type Row = {
   id: string
@@ -60,7 +61,7 @@ const props = defineProps<{
   }[]
   threads: { id: string; label: string }[]
   unfiled: { id: string; subject: string; snippet: string | null; startedAt: string }[]
-  drafts: { id: string; subject: string; body: string; projectName: string | null; to: string }[]
+  workflowDrafts: number
   projects: { id: string; label: string }[]
   staffOptions: { value: string; label: string }[]
 }>()
@@ -121,19 +122,15 @@ function send() {
   })
 }
 
-function close(id: string) {
-  const url = `/posteingang/unterhaltung/${id}/erledigt`
+function close(thread: { id: string; state: string; subject: string }) {
+  const url = `/posteingang/unterhaltung/${thread.id}/erledigt`
 
-  if (props.open?.state === 'erledigt') router.post(url, {}, { preserveScroll: true })
-  else postWithUndo(url, url, { done: t('common.done'), undo: t('common.undo') }, {}, { reopen: true })
+  if (thread.state === 'erledigt') router.post(url, {}, { preserveScroll: true })
+  else postWithUndo(url, url, { done: t('common.done'), undo: t('common.undo'), subject: thread.subject }, {}, { reopen: true })
 }
 
 function show(id: string) {
   router.get('/posteingang', { unterhaltung: id }, { preserveScroll: true, preserveState: true })
-}
-
-function discard(id: string) {
-  router.post(`/posteingang/entwuerfe/${id}/verwerfen`, {}, { preserveScroll: true })
 }
 
 function rotate() {
@@ -178,6 +175,8 @@ function receivedAt(iso: string) {
       </template>
 
       <main data-tokens class="min-w-0 flex-1 overflow-y-auto px-6 pt-4 pb-4">
+        <InboxTabs active="inbox" :drafts="workflowDrafts" />
+
         <template v-if="open">
           <div class="mt-1 flex items-start gap-4">
             <div>
@@ -195,7 +194,7 @@ function receivedAt(iso: string) {
                 :project="open.projectId"
                 :thread="open.id"
               />
-              <Button variant="secondary" type="button" @click="close(open.id)">
+              <Button variant="secondary" type="button" @click="close(open)">
                 {{ open.state === 'erledigt' ? $t('inbox.reopen') : $t('inbox.done') }}
               </Button>
             </div>
@@ -253,23 +252,6 @@ function receivedAt(iso: string) {
               </AlertDialogContent>
             </AlertDialog>
           </template>
-        </section>
-
-        <section v-if="drafts.length" class="mt-8">
-          <h2 class="m-0 mb-2 text-small  font-semibold text-ink-2">{{ $t('inbox.draftsTitle') }}</h2>
-
-          <div v-for="draft in drafts" :key="draft.id" class="py-3 border-t border-rule first-of-type:border-t-0">
-            <div class="flex items-baseline gap-2">
-              <span class="text-small  font-semibold ">{{ draft.subject }}</span>
-              <span class="ml-auto text-small  text-ink-2">{{ [draft.projectName, draft.to].filter(Boolean).join(' · ') }}</span>
-            </div>
-            <div class="mt-1 line-clamp-3 max-w-[68ch] text-body whitespace-pre-line text-ink-2">{{ draft.body }}</div>
-
-            <div class="mt-2 flex items-center gap-2">
-              <Button :as="Link" variant="secondary" :href="`/posteingang/entwuerfe/${draft.id}/senden`">{{ $t('inbox.send') }}</Button>
-              <Button variant="ghost" type="button" @click="discard(draft.id)">{{ $t('inbox.discard') }}</Button>
-            </div>
-          </div>
         </section>
 
         <!-- P-04 (#223): a conversation the client started without naming a

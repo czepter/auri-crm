@@ -82,8 +82,8 @@ class GalleryVisitor
     }
 
     /**
-     * The client's own selections on this gallery, newest-named last and the
-     * unnamed heart first. Empty for a guest — a named list belongs to the
+     * The client's own selections on this gallery, newest-named last, the
+     * unnamed heart first and the album second. Empty for a guest — a named list belongs to the
      * client, and the grid's filter bar draws the same line.
      *
      * @return Collection<int, GalleryList>
@@ -101,7 +101,7 @@ class GalleryVisitor
             ->where('contact_id', $contact->id)
             ->with('items')
             ->get()
-            ->sortBy(fn (GalleryList $list) => [$list->name === null ? 0 : 1, $list->id])
+            ->sortBy(fn (GalleryList $list) => [$list->name === null ? 0 : ($list->is_album ? 1 : 2), $list->id])
             ->values();
     }
 }

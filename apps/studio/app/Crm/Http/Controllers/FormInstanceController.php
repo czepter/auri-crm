@@ -3,6 +3,7 @@
 namespace App\Crm\Http\Controllers;
 
 use App\Crm\Actions\SeedFormInstanceFromTemplate;
+use App\Crm\Actions\ShareQuestionnaire;
 use App\Crm\Actions\SyncFormInstanceFields;
 use App\Crm\Data\CaseSuggestionData;
 use App\Crm\Data\FormInstanceData;
@@ -17,6 +18,7 @@ use App\Http\Controllers\Controller;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -135,13 +137,13 @@ class FormInstanceController extends Controller
      * Un-sharing hides the screen; it never deletes an answer the client
      * already gave. form_answers is append-only and stays that way.
      */
-    public function share(Request $request, FormInstance $formInstance): RedirectResponse
+    public function share(Request $request, FormInstance $formInstance, ShareQuestionnaire $share): RedirectResponse
     {
         $this->authorize('manageForms', $formInstance->case);
 
         $shared = $request->validate(['shared' => ['required', 'boolean']])['shared'];
 
-        $formInstance->forceFill(['shared_at' => $shared ? now() : null])->save();
+        $share($formInstance, $shared);
 
         AuditLogger::record(
             event: $shared ? 'form_instance.shared' : 'form_instance.unshared',
@@ -173,34 +175,46 @@ class FormInstanceController extends Controller
     }
 
     /**
-     * E-03: staff recording (or correcting) the answer to one question on an
-     * already-seeded instance. Never updates a FormAnswer in place — always
-     * FormInstanceField::answer(), which appends the next version and leaves
-     * every earlier one exactly as it was.
+     * E-03: staff recording (or correcting) the answers on an already-seeded
+     * instance, closed ones included. Never updates a FormAnswer in place —
+     * FormInstanceField::answer() appends the next version, and only for a
+     * value that actually moved.
      */
-    public function answer(Request $request, FormInstanceField $formInstanceField): RedirectResponse
+    public function answer(Request $request, FormInstance $formInstance): RedirectResponse
     {
-        $this->authorize('manageForms', $formInstanceField->formInstance->case);
+        $this->authorize('manageForms', $formInstance->case);
 
-        abort_if($formInstanceField->type === FormFieldType::Section, 422);
+        $answers = $request->validate([
+            'answers' => ['required', 'array'],
+            'answers.*' => ['nullable', 'string', 'max:20000'],
+        ], [], ['answers.*' => 'Antwort'])['answers'];
 
-        $validated = $request->validate([
-            'value' => ['nullable', 'string', 'max:20000'],
-        ]);
+        DB::transaction(function () use ($formInstance, $answers) {
+            foreach ($formInstance->load('fields.currentAnswer')->fields as $field) {
+                if (in_array($field->type, [FormFieldType::File, FormFieldType::Section], true)
+                    || ! array_key_exists($field->public_id, $answers)) {
+                    continue;
+                }
 
-        $value = $formInstanceField->type === FormFieldType::GroupPhotos
-            ? FormInstanceField::normaliseGroupPhotos($validated['value'] ?? null)
-            : $validated['value'] ?? null;
+                $value = $field->type === FormFieldType::GroupPhotos
+                    ? FormInstanceField::normaliseGroupPhotos($answers[$field->public_id])
+                    : $answers[$field->public_id];
 
-        $formInstanceField->answer($value, auth('staff')->user());
+                if ($value === $field->currentAnswer?->value) {
+                    continue;
+                }
 
-        AuditLogger::record(
-            event: 'form_instance_field.answered',
-            actor: auth('staff')->user(),
-            context: ['formInstance' => $formInstanceField->formInstance->public_id],
-            subject: $formInstanceField->public_id,
-            projectId: $formInstanceField->formInstance->case_id,
-        );
+                $field->answer($value, auth('staff')->user());
+
+                AuditLogger::record(
+                    event: 'form_instance_field.answered',
+                    actor: auth('staff')->user(),
+                    context: ['formInstance' => $formInstance->public_id],
+                    subject: $field->public_id,
+                    projectId: $formInstance->case_id,
+                );
+            }
+        });
 
         return back();
     }
@@ -256,7 +270,7 @@ class FormInstanceController extends Controller
     {
         $this->authorize('manageForms', $file->formInstanceField->formInstance->case);
 
-        return Storage::disk('s3')->download($file->path, $file->name);
+        return Storage::disk('documents')->download($file->path, $file->name);
     }
 
     public function destroyFile(FormInstanceFile $file): RedirectResponse

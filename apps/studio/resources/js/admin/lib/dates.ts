@@ -69,8 +69,8 @@ export function monthDate(iso: string | null | undefined): string {
 }
 
 /** "14.06.2026". */
-export function shortDate(date: string | Date): string {
-  return new Date(date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+export function shortDate(date: string | Date, zone?: string | null): string {
+  return new Date(date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: zone ?? undefined })
 }
 
 /** "Sonntag, 14. Juni 2026". */
@@ -86,4 +86,36 @@ export function dayMonth(iso: string, withYear = false): string {
 /** "Jun." — mit Jahr "Jun. 2026". */
 export function monthLabel(date: Date, withYear = false): string {
   return date.toLocaleDateString('de-DE', { month: 'short', ...(withYear && { year: 'numeric' as const }) })
+}
+
+/** "19.12.2026, 09:00 MEZ" — ein Zeitpunkt auf der Uhr des Studios, nicht des Browsers. */
+export function studioTime(iso: string, zone: string | null, withYear = true): string {
+  return new Date(iso).toLocaleString('de-DE', {
+    day: '2-digit',
+    month: '2-digit',
+    ...(withYear && { year: 'numeric' as const }),
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: zone ?? undefined,
+    timeZoneName: 'short',
+  })
+}
+
+/** "Heute", "Gestern", sonst "So., 20.12.2026" — beide Seiten als YYYY-MM-DD. */
+export function dayHeading(day: string, today: string): string {
+  const behind = Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000)
+  if (behind === 0) return 'Heute'
+  if (behind === 1) return 'Gestern'
+
+  return dayWithWeekday(day) as string
+}
+
+/** "14:32" auf der Uhr des Studios. */
+export function clockTime(iso: string, zone?: string | null): string {
+  return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: zone ?? undefined })
+}
+
+/** Der heutige Tag auf der Uhr des Studios, als YYYY-MM-DD. */
+export function todayIn(zone?: string | null): string {
+  return new Date().toLocaleDateString('sv-SE', { timeZone: zone ?? undefined })
 }

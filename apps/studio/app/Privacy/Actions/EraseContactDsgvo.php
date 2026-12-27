@@ -2,9 +2,14 @@
 
 namespace App\Privacy\Actions;
 
+use App\Automation\Enums\WorkflowReason;
+use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Models\AutomationRun;
+use App\Automation\Models\WorkflowDraft;
 use App\Catalog\Models\ServiceSuggestion;
+use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\FormInstanceFile;
@@ -12,17 +17,26 @@ use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
+use App\Documents\Enums\LegacyDocumentType;
+use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Engagement\Models\ThreadParticipant;
+use App\Gallery\Actions\DeleteGallery;
+use App\Gallery\Jobs\PurgeGalleryObjects;
+use App\Gallery\Jobs\ScrubGalleryExports;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryGuest;
+use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryPrereleaseSignup;
 use App\Gallery\Models\GalleryView;
-use App\Media\Models\Asset;
+use App\Gallery\Support\GallerySlug;
+use App\Models\AuditLog;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
@@ -31,9 +45,11 @@ use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteAcceptance;
 use App\Support\AuditLogger;
+use App\Support\RecordVisit;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * X-04's write half: erases one Contact and everything reachable from them.
@@ -43,7 +59,8 @@ use Illuminate\Support\Facades\Storage;
  * enforces it, so erasure means scrubbing this row's identifying columns in
  * place, never removing it. Every table this contact's projects touch is
  * purged outright, storage objects included, except a booked project's
- * invoices (see purgeSoleContactProject).
+ * invoices and signed contracts (see purgeSoleContactProject) and uploaded
+ * contracts (see purgeLegacyDocuments).
  *
  * A project shared with another contact (a partner, a payer, a planner) is
  * never touched beyond this contact's own fingerprints on it — the other
@@ -56,16 +73,40 @@ use Illuminate\Support\Facades\Storage;
  */
 class EraseContactDsgvo
 {
+    // Ordinary German words too: alone they would match almost any draft.
+    private const NAME_PARTICLES = ['von', 'van', 'de', 'der', 'den', 'zu', 'vom', 'zum', 'zur', 'di', 'da', 'du', 'del', 'la', 'le', 'ten', 'ter'];
+
+    // "Anna und Tom Berg" names two people; the word between them names neither.
+    private const NAME_CONJUNCTIONS = ['und', 'oder', 'sowie', 'and'];
+
+    /** @var list<string> Favorite and comment files of deleted galleries that go whole. */
+    private array $purgedExports = [];
+
+    /** @var list<string> Files of deleted galleries in this contact's projects that stay, title included. */
+    private array $untitledExports = [];
+
     public function __invoke(Contact $contact, ?User $actor = null, ?RetentionPolicyData $policy = null): void
     {
         $policy ??= RetentionPolicyData::everything();
 
         DB::transaction(function () use ($contact, $actor, $policy) {
+            $contact = Contact::query()->whereKey($contact->id)->lockForUpdate()->firstOrFail();
+            $this->purgedExports = [];
+            $this->untitledExports = [];
+
+            $policy->name && $this->deleteOpenDrafts($contact, $policy);
+
             foreach ($contact->cases()->get() as $project) {
                 $sharedWithSomeoneElse = $project->contacts()->whereKeyNot($contact->id)->exists();
 
                 if ($sharedWithSomeoneElse) {
-                    $policy->order && $project->contacts()->detach($contact->id);
+                    if ($policy->name) {
+                        $this->retitle($project, $contact);
+                        $this->untitleDeletedGalleries($project);
+                        $project->handPrimaryOverFrom($contact);
+                    }
+
+                    $policy->order && app(RemoveCaseContact::class)($project, $contact);
 
                     continue;
                 }
@@ -89,11 +130,17 @@ class EraseContactDsgvo
 
             $this->purgeLegacyDocuments($contact);
             $this->scrubImportedFileNames($contact);
+            $this->scrubGalleryExports($contact);
 
             AssetComment::where('contact_id', $contact->id)->delete();
             AssetFavorite::where('contact_id', $contact->id)->delete();
+            GalleryList::where('contact_id', $contact->id)->delete();
+            GalleryList::where('sent_by_contact_id', $contact->id)->update(['sent_by_contact_id' => null]);
             GalleryView::where('contact_id', $contact->id)->delete();
             ClientAccess::where('contact_id', $contact->id)->delete();
+            ClientDeepLink::where('contact_id', $contact->id)->delete();
+            // Time, version and way stay as evidence of the contract; only what identifies the person goes.
+            QuoteAcceptance::where('contact_id', $contact->id)->update(['ip' => null, 'user_agent' => null, 'signature_name' => null]);
 
             // Der Satz, den jemand über diese Person geschrieben hat, ist
             // personenbezogen wie jede Notiz zu ihr.
@@ -110,6 +157,8 @@ class EraseContactDsgvo
             // to no project of theirs at all.
             if ($contact->email !== null) {
                 GalleryPrereleaseSignup::where('email', GalleryPrereleaseSignup::normalizeEmail($contact->email))->delete();
+                // Cascades to the download links mailed to this address and the builds it waits on.
+                GalleryGuest::where('email', mb_strtolower(trim($contact->email)))->delete();
             }
             $contact->tokens()->delete();
             InAppNotification::where('notifiable_type', Contact::class)->where('notifiable_id', $contact->id)->delete();
@@ -153,7 +202,8 @@ class EraseContactDsgvo
      * A project with a payment plan stays, booking included, under a
      * scrubbed name: the plan carries allocated invoice numbers and issued
      * invoices, which § 147 AO requires kept (Art. 17(3)(b) DSGVO) and which
-     * UnbookCase refuses to drop for the same reason.
+     * UnbookCase refuses to drop for the same reason. A signed contract keeps
+     * its project the same way: the signature refuses the delete.
      */
     private function purgeSoleContactProject(ClientCase $project, RetentionPolicyData $policy): void
     {
@@ -163,13 +213,13 @@ class EraseContactDsgvo
             return;
         }
 
-        $keepsInvoices = $project->paymentPlan()->exists();
+        $keepsProject = $project->paymentPlan()->exists() || $project->contracts()->whereHas('signature')->exists();
 
         $this->purgeStorageObjects($project);
 
         $this->purgeQuotes($project);
         Thread::where('case_id', $project->id)->delete();
-        Gallery::where('case_id', $project->id)->delete();
+        $this->deleteGalleries($project);
         $this->purgeFormFiles($project);
         $project->formInstances()->delete();
         Task::where('case_id', $project->id)->delete();
@@ -183,13 +233,129 @@ class EraseContactDsgvo
             ->orWhere(fn ($q) => $q->where('anchorable_type', Shoot::class)->whereIn('anchorable_id', $shootIds))
             ->delete();
 
-        if ($keepsInvoices) {
+        if ($keepsProject) {
             $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
 
             return;
         }
 
         $project->delete();
+    }
+
+    /**
+     * AURIC-344: shared projects whose title stays as it is and may still
+     * carry this contact's name. The erasure dialog names them beforehand.
+     *
+     * @return Collection<int, ClientCase>
+     */
+    public static function keptTitles(Contact $contact): Collection
+    {
+        return $contact->cases()->get()
+            ->filter(fn (ClientCase $project) => $project->contacts()->whereKeyNot($contact->id)->exists()
+                && $project->titleWithout($contact) === null)
+            ->values();
+    }
+
+    /**
+     * Open drafts to this person or naming them. A name part that someone else
+     * on the case carries too cannot be told apart, so it does not count.
+     */
+    private function deleteOpenDrafts(Contact $contact, RetentionPolicyData $policy): void
+    {
+        $words = str($contact->name)->squish()->explode(' ');
+        // As the greeting, {Vorname} and {Nachname} write a name.
+        $names = collect([trim($contact->name), $words->first().' '.$words->last(), $words->slice(1)->join(' '), ...$words])
+            ->filter(fn (string $name) => mb_strlen($name) > 1 && ! in_array(mb_strtolower($name), [...self::NAME_PARTICLES, ...self::NAME_CONJUNCTIONS], true))
+            ->unique();
+        $occurs = fn (string $term, string $text) => preg_match('/(?<![\pL\pN])'.preg_quote($term, '/').'(?![\pL\pN])/iu', $text) === 1;
+
+        $drafts = WorkflowDraft::query()
+            ->where('status', 'open')
+            ->where(fn ($q) => $q->whereIn('case_id', $contact->cases()->select('cases.id'))
+                ->orWhereJsonContains('contact_ids', $contact->id))
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($drafts as $draft) {
+            $others = $draft->case->contacts()->whereKeyNot($contact->id)->whereNull('dsgvo_erased_at')->pluck('name');
+            $own = $names->reject(fn (string $name) => $others->contains(fn (string $other) => $occurs($name, $other)));
+            $mentions = fn (string $text) => $own->contains(fn (string $name) => $occurs($name, $text))
+                || (filled($contact->email) && $occurs(trim($contact->email), $text));
+
+            if (! in_array($contact->id, $draft->contact_ids, true) && ! $mentions($draft->subject."\n".$draft->body)) {
+                continue;
+            }
+
+            // A project that goes with the person takes its log with it.
+            if (! $policy->order || $draft->case->contacts()->whereKeyNot($contact->id)->exists()) {
+                $reason = $mentions($draft->run->definition->name) ? WorkflowReason::ContactErasedUnnamed : WorkflowReason::ContactErased;
+                // The draft's own time: which mail the others still wait for.
+                $written = $draft->created_at->timezone(StudioSettings::current()->localTimezone())->format('d.m.Y, H:i');
+                $draft->run->log($draft->node_id, WorkflowStepResult::Skipped, $reason, text: "{$reason->label()} · Entwurf vom {$written}");
+            }
+
+            $draft->delete();
+        }
+    }
+
+    /** An automatic title loses the name with the person, and the galleries follow. */
+    private function retitle(ClientCase $project, Contact $leaving): void
+    {
+        [$title, $origin] = $project->titleWithout($leaving) ?? [null, null];
+
+        if ($title === null || $title === $project->name) {
+            return;
+        }
+
+        $this->retitleGalleries($project, $title);
+        $project->forceFill(['name' => $title, 'name_origin' => $origin])->save();
+    }
+
+    /**
+     * Before the project's own title changes: a gallery title copied from it,
+     * in the draft and in every version on its own, the shared prefix built
+     * from it, and a slug built from the copied title. A slug the studio
+     * chose stays. A version keeps everything else, unpublished changes
+     * stay unpublished (see GalleryVersion).
+     */
+    private function retitleGalleries(ClientCase $project, string $title): void
+    {
+        $taken = fn (string $prefix) => fn (string $candidate) => Gallery::query()->withoutGlobalScope('tenant')
+            ->where('prefix', $prefix)->where('slug', $candidate)->exists();
+        $prefix = GallerySlug::unique($title, fn (string $candidate) => Gallery::query()->withoutGlobalScope('tenant')->where('prefix', $candidate)->exists());
+
+        $project->galleries()->get()
+            ->sortBy(fn (Gallery $gallery) => self::sluggedFrom($gallery->slug, $project->name))
+            ->each(function (Gallery $gallery) use ($project, $title, $prefix, $taken) {
+                if ($gallery->title === $project->name) {
+                    $gallery->update(['title' => $title]);
+                }
+
+                $gallery->versions()->where('title', $project->name)->update(['title' => $title]);
+
+                $gallery->moveAddressUnreadably($prefix, self::sluggedFrom($gallery->slug, $project->name)
+                    ? GallerySlug::unique($gallery->title ?? $title, $taken($prefix))
+                    : $gallery->slug);
+            });
+    }
+
+    /** Whether GallerySlug::unique() made $slug from $name, suffix and shortening included. */
+    private static function sluggedFrom(string $slug, string $name): bool
+    {
+        $base = GallerySlug::format($name);
+
+        return $slug === $base
+            || (preg_match('/^(.+)-\d+$/', $slug, $match) === 1 && str_starts_with($base, $match[1])
+                && ($match[1] === $base || strlen($slug) === GallerySlug::MAX));
+    }
+
+    /** In bulk, so without model events: the palette rows go by hand. */
+    private function deleteGalleries(ClientCase $project): void
+    {
+        $galleries = Gallery::where('case_id', $project->id);
+
+        RecordVisit::forget($galleries->pluck('public_id')->all());
+        $galleries->delete();
     }
 
     /** The original stays as the record to keep; its name may carry the person's. */
@@ -202,14 +368,14 @@ class EraseContactDsgvo
             ->each(fn (CreditNote $note) => $note->forceFill(['file_name' => 'dokument.'.pathinfo($note->file_path, PATHINFO_EXTENSION)])->save());
     }
 
-    /** Contracts and other files go with their objects. */
+    /** Uploaded contracts stay; other files go with their objects. */
     private function purgeLegacyDocuments(Contact $contact): void
     {
-        $documents = LegacyDocument::where('contact_id', $contact->id)->lockForUpdate()->get();
-        $paths = $documents->pluck('file_path')->filter()->all();
+        $documents = LegacyDocument::where('contact_id', $contact->id)->ofTypes([LegacyDocumentType::Other])->lockForUpdate()->get();
+        $paths = $documents->pluck('file_path')->filter()->values()->all();
         $documents->each->delete();
 
-        DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
+        PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
     }
 
     private function purgeParts(ClientCase $project, RetentionPolicyData $policy): void
@@ -230,10 +396,21 @@ class EraseContactDsgvo
 
         if ($policy->galleries) {
             $this->purgeStorageObjects($project);
-            Gallery::where('case_id', $project->id)->delete();
+            $this->deleteGalleries($project);
         }
 
-        $policy->name && $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+        if ($policy->name) {
+            $this->untitleDeletedGalleries($project);
+            $this->retitleGalleries($project, 'Galerie');
+            $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+        }
+    }
+
+    /** AURIC-344: the title of a deleted gallery may carry the name, in its note and in its file. */
+    private function untitleDeletedGalleries(ClientCase $project): void
+    {
+        DeleteGallery::untitleNotes($project->id);
+        $this->untitledExports = [...$this->untitledExports, ...$this->deletedGalleryExports($project->id)];
     }
 
     /** An import's original goes with its row. */
@@ -246,41 +423,66 @@ class EraseContactDsgvo
         Quote::where('case_id', $project->id)->lockForUpdate()->get(['id']);
         ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
         $quotes = Quote::where('case_id', $project->id)->lockForUpdate()->get(['id', 'file_path']);
-        $paths = $quotes->pluck('file_path')->filter()->all();
+        $paths = $quotes->pluck('file_path')->filter()->values()->all();
         Quote::whereIn('id', $quotes->pluck('id'))->delete();
 
-        DB::afterCommit(fn () => Storage::disk('s3')->delete($paths));
+        PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
     }
 
     private function purgeFormFiles(ClientCase $project): void
     {
-        FormInstanceFile::query()
+        $files = FormInstanceFile::query()
             ->whereIn('form_instance_field_id', FormInstanceField::query()
                 ->whereIn('form_instance_id', $project->formInstances()->select('form_instances.id'))
                 ->select('id'))
-            ->get()
-            ->each->purge();
+            ->get(['id', 'path']);
+        $paths = $files->pluck('path')->all();
+        FormInstanceFile::whereIn('id', $files->pluck('id'))->delete();
+
+        PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
     }
 
     private function purgeStorageObjects(ClientCase $project): void
     {
-        $s3 = Storage::disk('s3');
-
         foreach ($project->galleries as $gallery) {
-            foreach (Asset::where('gallery_id', $gallery->id)->with('derivatives')->get() as $asset) {
-                $s3->delete($asset->key);
-                $s3->delete($asset->derivatives->pluck('key')->all());
-            }
-
-            foreach ($gallery->multipartUploads as $upload) {
-                $s3->delete($upload->key);
-            }
-
-            foreach ($gallery->versions as $version) {
-                foreach ($version->zipBuilds as $zipBuild) {
-                    $s3->delete($zipBuild->parts->pluck('key')->all());
-                }
-            }
+            PurgeGalleryObjects::for($gallery)->dispatchTwice();
         }
+
+        $paths = $this->deletedGalleryExports($project->id);
+        $this->purgedExports = [...$this->purgedExports, ...$paths];
+
+        PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
+    }
+
+    /**
+     * Every file of a deleted gallery in this studio, wherever it hung:
+     * shared projects, other projects and galleries without one.
+     */
+    private function scrubGalleryExports(Contact $contact): void
+    {
+        $paths = array_values(array_diff($this->deletedGalleryExports(), $this->purgedExports));
+        $untitled = array_values(array_diff(array_unique($this->untitledExports), $this->purgedExports));
+        $nameShared = Contact::query()->where('name', $contact->name)->whereKeyNot($contact->id)->exists();
+
+        ScrubGalleryExports::dispatchIf($paths !== [], $paths, $contact->public_id, $nameShared ? null : hash('sha256', $contact->name), $untitled)->afterCommit();
+    }
+
+    /**
+     * The audit row is the only trace of a deleted gallery, its export path
+     * carries no studio and no project.
+     *
+     * @return list<string>
+     */
+    private function deletedGalleryExports(?int $projectId = null): array
+    {
+        return AuditLog::query()
+            ->where('event', 'gallery.deleted')
+            ->when($projectId, fn ($query) => $query->where('case_id', $projectId))
+            ->pluck('subject')
+            ->filter()
+            ->unique()
+            ->map(fn (string $gallery) => DeleteGallery::exportPath($gallery))
+            ->values()
+            ->all();
     }
 }

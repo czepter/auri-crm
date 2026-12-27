@@ -27,6 +27,7 @@ const items: { group?: string; key?: string; href?: string; label?: string; exte
   // ist einer von vielen Auslösern, nicht ihr Zuhause.
   { key: 'email', href: '/einstellungen/email', label: 'settings.navMail' },
   { key: 'retention', href: '/einstellungen/aufbewahrung', label: 'settings.navRetention' },
+  { key: 'telegram', href: '/einstellungen/telegram', label: 'settings.navTelegram' },
 
   { group: 'settings.groupBilling' },
   { key: 'payment', href: '/einstellungen/zahlung', label: 'settings.navPayment' },
@@ -38,7 +39,6 @@ const items: { group?: string; key?: string; href?: string; label?: string; exte
   { key: 'stages', href: `/auftraege/einstellungen/stufen?return=${encodeURIComponent(here)}`, label: 'settings.navStages', external: true },
   { key: 'templates', href: '/vorlagen', label: 'settings.navTemplates', external: true },
   { key: 'contracts', href: '/einstellungen/vertraege', label: 'settings.navContracts' },
-  { key: 'automations', href: '/einstellungen/automationen', label: 'automations.title' },
 
   { group: 'settings.groupPortal' },
   { key: 'portal', href: '/einstellungen/portal', label: 'settings.navPortal' },
@@ -48,6 +48,7 @@ const items: { group?: string; key?: string; href?: string; label?: string; exte
 
   { group: 'settings.groupInterfaces' },
   { key: 'export', href: '/einstellungen/export', label: 'settings.navExport' },
+  { key: 'ai', href: '/einstellungen/ki', label: 'settings.navAi' },
 
   // Ganz unten, abgesetzt von allen Gruppen und nur für den Inhaber.
   { key: 'audit', href: '/einstellungen/protokoll', label: 'settings.navAudit', owner: true, apart: true },

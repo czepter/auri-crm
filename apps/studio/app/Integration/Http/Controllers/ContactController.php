@@ -3,10 +3,12 @@
 namespace App\Integration\Http\Controllers;
 
 use App\Crm\Actions\CreateContact;
+use App\Crm\Actions\MergeContacts;
 use App\Crm\Actions\UpdateContact;
 use App\Crm\Models\Contact;
 use App\Crm\Support\SocialProfiles;
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -76,7 +78,26 @@ class ContactController extends Controller
 
         $updateContact($contact, $validated);
 
-        return response()->json([
+        return response()->json($this->body($contact));
+    }
+
+    /** Merge a duplicate contact into this one and delete it. Needs manage_contacts and manage_dsgvo, as the admin twin does. */
+    public function merge(Request $request, Contact $contact, MergeContacts $merge): JsonResponse
+    {
+        $validated = $request->validate(MergeContacts::rules($contact));
+
+        $duplicate = Contact::query()->where('public_id', $validated['duplicate'])->firstOrFail();
+        $principal = $request->user('api');
+
+        $merged = $merge($contact, $duplicate, $validated['choices'] ?? [], $principal instanceof User ? $principal : null);
+
+        return response()->json($this->body($merged));
+    }
+
+    /** @return array<string, mixed> */
+    private function body(Contact $contact): array
+    {
+        return [
             'id' => $contact->public_id,
             'name' => $contact->name,
             'email' => $contact->email,
@@ -85,6 +106,6 @@ class ContactController extends Controller
             'postcode' => $contact->postcode,
             'city' => $contact->city,
             'social_profiles' => $contact->social_profiles,
-        ]);
+        ];
     }
 }

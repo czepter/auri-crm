@@ -40,7 +40,7 @@ class MailboxController extends Controller
     {
         $contact = auth('portal')->user();
 
-        $threads = $contact->threads()
+        $threads = $this->threads($request, $contact)
             ->with(['case', 'latestMessage'])
             ->get()
             ->sortByDesc(fn (Thread $thread) => $thread->latestMessage?->created_at ?? $thread->created_at)
@@ -75,12 +75,12 @@ class MailboxController extends Controller
             ])->all(), $contact->public_id),
             'openThread' => LiveUpdate::liveForContact($open === null ? null : ThreadData::fromModel($open), $contact->public_id),
             'openReference' => $open?->case?->name,
-            'bookings' => $this->bookings($contact),
+            'bookings' => $this->bookings($contact, $this->scope($request)),
             'preselected' => $request->query('betrifft'),
             // P-09 (#228): messaging is three states. `booking` means every
             // thread must name one, so the "Allgemein" choice is not offered
             // — and store() refuses it, not just the form.
-            'generalAllowed' => $settings->generalThreadsAllowed($contact),
+            'generalAllowed' => $settings->generalThreadsAllowed($contact) && $this->scope($request) === null,
         ]);
     }
 
@@ -97,12 +97,14 @@ class MailboxController extends Controller
         $data = $request->validate([
             'subject' => ['required', 'string', 'max:255'],
             'body' => ['required', 'string', 'max:5000'],
-            'project' => [$settings->generalThreadsAllowed($contact) ? 'nullable' : 'required', 'string'],
+            'project' => [$settings->generalThreadsAllowed($contact) && $this->scope($request) === null ? 'nullable' : 'required', 'string'],
         ]);
 
         $project = ($data['project'] ?? '') === ''
             ? null
-            : $contact->visibleProjects()->where('cases.public_id', $data['project'])->firstOrFail();
+            : $contact->visibleProjects()->where('cases.public_id', $data['project'])
+                ->when($this->scope($request), fn ($query, $scope) => $query->where('cases.public_id', $scope))
+                ->firstOrFail();
 
         $thread = $start($project, $contact, $data['subject'], $data['body']);
 
@@ -113,7 +115,7 @@ class MailboxController extends Controller
     {
         $contact = auth('portal')->user();
 
-        $found = $contact->threads()->where('threads.public_id', $thread)->firstOrFail();
+        $found = $this->threads($request, $contact)->where('threads.public_id', $thread)->firstOrFail();
 
         $data = $request->validate(['body' => ['required', 'string', 'max:5000']]);
 
@@ -123,9 +125,10 @@ class MailboxController extends Controller
     }
 
     /** The "Betrifft" choices: this contact's visible bookings, newest first. */
-    private function bookings($contact): array
+    private function bookings($contact, ?string $scope): array
     {
         return $contact->visibleProjects()
+            ->when($scope, fn ($query) => $query->where('cases.public_id', $scope))
             ->with('primaryShoot')
             ->get()
             ->map(fn (ClientCase $project) => [
@@ -135,5 +138,17 @@ class MailboxController extends Controller
                     : $project->name.' · '.$project->primaryShoot->date->format('d.m.Y'),
             ])
             ->all();
+    }
+
+    /** A session a mail link opened sees the conversations of its one project. */
+    private function scope(Request $request): ?string
+    {
+        return $request->session()->get('portal_scope_case');
+    }
+
+    private function threads(Request $request, $contact)
+    {
+        return $contact->threads()
+            ->when($this->scope($request), fn ($query, $scope) => $query->whereHas('case', fn ($case) => $case->where('public_id', $scope)));
     }
 }

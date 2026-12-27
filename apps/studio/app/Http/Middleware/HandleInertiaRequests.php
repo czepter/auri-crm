@@ -2,7 +2,7 @@
 
 namespace App\Http\Middleware;
 
-use App\Automation\Models\AutomationRun;
+use App\Automation\Http\Controllers\WorkflowDraftController;
 use App\Crm\Actions\OpenLeads;
 use App\Crm\Models\Stage;
 use App\Crm\Screens\OpenCases;
@@ -63,6 +63,8 @@ class HandleInertiaRequests extends Middleware
             // sign-in screens wear it with nobody signed in yet. Falls back
             // until onboarding names the studio.
             'brand' => fn () => StudioSettings::current()->display_name ?? config('app.name'),
+            // Workflow times read on the studio's clock, whatever zone the browser sits in.
+            'studioTimezone' => fn () => $user === null ? null : StudioSettings::current()->localTimezone(),
             // P-09 (#228): whether this is a studio member looking at what a
             // client sees. Every portal screen wears the banner, so it is
             // shared rather than passed per page.
@@ -101,9 +103,9 @@ class HandleInertiaRequests extends Middleware
                 // The projects the rail and the list's "Laufend" show: booked,
                 // visible to this role, not delivered, completed or closed.
                 'projects' => fn () => app(OpenCases::class)->count($user),
-                // Client mails an automation drafted; the Posteingang row's badge.
+                // Client mails a workflow or rule drafted; the Posteingang row's badge.
                 'drafts' => fn () => $user->can(Capability::ManageMessages->value)
-                    ? (AutomationRun::awaitingFor($user)->count() ?: null)
+                    ? (WorkflowDraftController::count($user) ?: null)
                     : null,
             ]),
             // Die laufende Version und ob release-log eine höhere kennt. Chrome

@@ -88,6 +88,7 @@ class ReviseQuote
                     'sort_order' => $item->sort_order,
                     'discount_type' => $item->discount_type,
                     'discount_value' => $item->discount_value,
+                    'vat_rate' => $item->vat_rate,
                     'selectable' => $item->selectable,
                     'selected' => $item->selected,
                     'outcome' => $item->outcome,
@@ -108,7 +109,7 @@ class ReviseQuote
             AuditLogger::record(
                 event: 'quote.revised',
                 actor: $actor,
-                context: ['project' => $predecessor->case->public_id, 'predecessor' => $predecessor->public_id],
+                context: ['project' => $predecessor->case->public_id, 'predecessor' => $predecessor->public_id, 'number' => $predecessor->number],
                 subject: $revision->public_id,
                 projectId: $predecessor->case_id,
             );

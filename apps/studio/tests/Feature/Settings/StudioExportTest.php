@@ -24,9 +24,12 @@ use App\Privacy\Support\StudioExportTables;
 use App\Quotes\Actions\ImportQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteAcceptance;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Settings\Enums\StudioExportKind;
 use App\Support\GotenbergClient;
+use Aws\CommandInterface;
+use Aws\Middleware;
 use Aws\S3\S3Client;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -37,7 +40,8 @@ use Illuminate\Support\Facades\URL;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    Storage::fake('s3');
+    Storage::fake('media');
+    Storage::fake('documents');
     Queue::fake();
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
 });
@@ -72,14 +76,15 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     $invoice = $installment->invoice;
     $project = $invoice->case;
 
-    Storage::disk('s3')->put('invoices/rechnung.pdf', '%PDF-invoice');
+    Storage::disk('documents')->put('invoices/rechnung.pdf', '%PDF-invoice');
     $invoice->update(['pdf_path' => 'invoices/rechnung.pdf']);
 
     $note = app(IssueCreditNote::class)($invoice, 25_000, 'Nachlass');
-    Storage::disk('s3')->put('credit-notes/gutschrift.pdf', '%PDF-credit');
+    Storage::disk('documents')->put('credit-notes/gutschrift.pdf', '%PDF-credit');
     $note->update(['pdf_path' => 'credit-notes/gutschrift.pdf']);
 
-    Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'number' => 'AN-2026-7', 'sent_at' => now(), 'net' => 100_000, 'vat_amount' => 19_000]);
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Sent, 'number' => 'AN-2026-7', 'sent_at' => now(), 'net' => 100_000, 'vat_amount' => 19_000]);
+    QuoteAcceptance::create(['quote_id' => $quote->id, 'accepted_at' => now(), 'signature_name' => 'Anna Beispiel', 'quote_number' => 'AN-2026-7', 'revision' => 1, 'via' => 'sign_in']);
     Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft]);
     $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->once()->andReturn('%PDF-quote');
 
@@ -87,8 +92,8 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
         LegacyDocument::factory()->create(['number' => 'V-2019-1', 'file_path' => 'legacy-documents/x/a.pdf']),
         LegacyDocument::factory()->create(['number' => 'V-2019-1', 'file_path' => 'legacy-documents/x/b.pdf']),
     ];
-    Storage::disk('s3')->put('legacy-documents/x/a.pdf', '%PDF-a');
-    Storage::disk('s3')->put('legacy-documents/x/b.pdf', '%PDF-b');
+    Storage::disk('documents')->put('legacy-documents/x/a.pdf', '%PDF-a');
+    Storage::disk('documents')->put('legacy-documents/x/b.pdf', '%PDF-b');
 
     $thread = Thread::factory()->for($project, 'case')->create(['subject' => 'Frage zum Ablauf']);
     $message = Message::factory()->for($thread)->create(['body' => 'Wann ist der Termin?']);
@@ -102,6 +107,7 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
     expect($names)->toBe([
         'angebote/'.now()->year.'/angebot-AN-2026-7.pdf',
         'angebote/angebote.csv',
+        'angebote/annahmen.csv',
         'dokumente/dokumente.csv',
         'gutschriften/'.$note->issued_at->year.'/gutschrift-'.$note->number.'.pdf',
         'gutschriften/gutschriften.csv',
@@ -118,7 +124,8 @@ it('packs contacts, projects, documents and messages into the Daten archive', fu
         ->and($zip->getFromName('vertraege/vertraege.csv'))->toContain('V-2019-1;21.06.2019;1850,00')
         ->and($zip->getFromName('kontakte.csv'))->toContain($project->contacts()->first()->name)
         ->and($zip->getFromName('projekte.csv'))->toContain($project->name)
-        ->and($zip->getFromName('angebote/angebote.csv'))->toContain('AN-2026-7;')->toContain('1190,00');
+        ->and($zip->getFromName('angebote/angebote.csv'))->toContain('AN-2026-7;')->toContain('1190,00')
+        ->and($zip->getFromName('angebote/annahmen.csv'))->toContain('AN-2026-7;1;')->toContain('Anna Beispiel');
 
     $rows = array_map(fn ($line) => str_getcsv($line, ';'), explode("\n", trim(ltrim($zip->getFromName('rechnungen/rechnungen.csv'), "\u{FEFF}"))));
     expect($rows[0])->toBe(['Nummer', 'Datum', 'Betrag', 'Kontakt'])
@@ -196,7 +203,7 @@ it('packs the originals of one gallery with their numbers', function () {
             'key' => "galleries/t/{$gallery->public_id}/{$filename}",
             'taken_at' => $filename === 'IMG_1.jpg' ? now()->subMinute() : now(),
         ]);
-        Storage::disk('s3')->put($asset->key, $bytes);
+        Storage::disk('media')->put($asset->key, $bytes);
     }
 
     $export = app(RequestStudioExport::class)(StudioExportKind::Galerie, $gallery, $owner);
@@ -243,7 +250,7 @@ it('hides creating and loading archives from everybody but the owner', function 
 
 it('sends the owner to a short-lived bucket link and audits the download', function () {
     $owner = staffMember(StaffRole::Admin);
-    Storage::disk('s3')->buildTemporaryUrlsUsing(fn (string $path) => "https://bucket.test/{$path}");
+    Storage::disk('media')->buildTemporaryUrlsUsing(fn (string $path) => "https://bucket.test/{$path}");
     $export = StudioExport::create(['kind' => StudioExportKind::Daten, 'status' => ZipBuildStatus::Ready, 'path' => 'exports/x.zip', 'expires_at' => now()->addDay()]);
 
     $this->actingAs($owner, 'staff');
@@ -267,13 +274,13 @@ it('serves nothing once the archive has expired', function () {
 });
 
 it('deletes the archive with the expired row', function () {
-    Storage::disk('s3')->put('exports/x.zip', 'zip');
+    Storage::disk('media')->put('exports/x.zip', 'zip');
     StudioExport::create(['kind' => StudioExportKind::Daten, 'status' => ZipBuildStatus::Ready, 'path' => 'exports/x.zip', 'expires_at' => now()->subMinute()]);
 
     $this->artisan('model:prune', ['--model' => [StudioExport::class]])->assertSuccessful();
 
     expect(StudioExport::query()->count())->toBe(0);
-    Storage::disk('s3')->assertMissing('exports/x.zip');
+    Storage::disk('media')->assertMissing('exports/x.zip');
 });
 
 it('accounts for every table with a tenant_id, in the export or on purpose not', function () {
@@ -287,4 +294,20 @@ it('accounts for every table with a tenant_id, in the export or on purpose not',
     expect(array_values(array_diff($tenantTables, $accounted)))->toBe([], 'Tabelle fehlt in StudioExportTables')
         ->and(array_values(array_diff($accounted, $tenantTables)))->toBe([], 'StudioExportTables nennt eine Tabelle, die es nicht gibt')
         ->and(array_unique($accounted))->toEqual($accounted);
+});
+
+it('writes the archive into the media area', function () {
+    config(['filesystems.disks.media.bucket' => 'media-bucket', 'filesystems.disks.documents.bucket' => 'documents-bucket']);
+    $captured = $aborted = $buckets = [];
+    $client = zipMultipartMock($captured, $aborted);
+    $client->getHandlerList()->appendInit(Middleware::tap(function (CommandInterface $command) use (&$buckets) {
+        $buckets[] = $command['Bucket'];
+    }));
+    app()->instance(S3Client::class, $client);
+    $export = app(RequestStudioExport::class)(StudioExportKind::Daten, null, staffMember(StaffRole::Admin));
+
+    app(PackStudioExport::class)($export);
+
+    expect(array_unique($buckets))->toBe(['media-bucket']);
+    Storage::disk('documents')->assertMissing($export->fresh()->path);
 });

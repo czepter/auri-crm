@@ -18,8 +18,8 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   args: {
     recipients: [{ name: 'Lena Brandt', email: 'lena.brandt@web.de' }],
-    subject: 'Angebot',
-    message: greeting('vielen Dank für euer Vertrauen — hier euer Angebot.'),
+    subject: 'Euer Angebot AN-2026-35 von Demo Studio',
+    message: greeting('hier ist euer Angebot. Ihr könnt es online ansehen und annehmen.'),
     mailHtml: angebot,
   },
 } satisfies Meta<typeof SendByMailView>
@@ -56,4 +56,14 @@ export const Vertrag: Story = {
 
 export const Portalzugang: Story = {
   args: { subject: 'Portal-Zugang', message: greeting('hier euer Zugang zum Kundenbereich.'), mailHtml: portalzugang },
+}
+
+export const MitVorlagen: Story = {
+  args: {
+    templates: [
+      { id: 't1', name: 'Hochzeit', subject: 'Angebot', body: 'Hallo Lena,' },
+      { id: 't2', name: 'Porträt', subject: null, body: 'Hallo Lena,' },
+    ],
+    saveAs: { occasion: 'quote' },
+  },
 }

@@ -11,6 +11,7 @@ use App\Documents\Concerns\HasOriginalFile;
 use App\Documents\Models\DocumentView;
 use App\Media\Concerns\HasShowcaseImages;
 use App\Models\StudioSettings;
+use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Enums\PricingMode;
 use App\Quotes\Enums\QuoteStatus;
@@ -54,7 +55,10 @@ class Quote extends Model
     use HasPublicId;
     use HasShowcaseImages;
 
-    protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
+    /** Set by RevokeStudioAcceptance alone: the one way an accepted quote goes back to sent. */
+    public bool $revokingAcceptance = false;
+
+    protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'vat_covers_time', 'payments_waived_at', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
 
     // The bearer credential QuoteShareController checks — never worth
     // serialising alongside the rest of the model, the same call
@@ -67,7 +71,7 @@ class Quote extends Model
     // reloaded, even though the row itself already holds the column
     // defaults — and Q-06's SendQuote can run against a quote that was never
     // re-fetched after creation.
-    protected $attributes = ['status' => 'draft', 'pricing_mode' => 'classic', 'currency' => 'EUR', 'total' => 0, 'discount_amount' => 0, 'discount_hidden' => false, 'net' => 0, 'time_sort_order' => 0];
+    protected $attributes = ['status' => 'draft', 'pricing_mode' => 'classic', 'currency' => 'EUR', 'total' => 0, 'discount_amount' => 0, 'discount_hidden' => false, 'net' => 0, 'time_sort_order' => 0, 'vat_covers_time' => false];
 
     protected function casts(): array
     {
@@ -80,6 +84,8 @@ class Quote extends Model
             'discount_type' => DiscountType::class,
             'is_addendum' => 'boolean',
             'discount_hidden' => 'boolean',
+            'vat_covers_time' => 'boolean',
+            'payments_waived_at' => 'immutable_datetime',
             'showcase_paths' => 'array',
             'imported_at' => 'immutable_datetime',
             'tax_lines' => 'array',
@@ -99,8 +105,9 @@ class Quote extends Model
      * superseded — what ReviseQuote's predecessor half performs — or status
      * bundled with the acceptance columns together, to accepted — what
      * App\Quotes\Actions\AcceptQuote performs, including Q-12's `hours`
-     * and `total`. An accepted or
-     * superseded quote allows nothing more, ever.
+     * and `total`. An accepted quote
+     * still takes `payments_waived_at`, which no document prints; a
+     * superseded one allows nothing more, ever.
      */
     protected static function booted(): void
     {
@@ -138,9 +145,12 @@ class Quote extends Model
             $sliderAcceptance = $quote->isConfigurable() && $quote->status === QuoteStatus::Accepted
                 ? ['discount_amount', 'net', 'vat_amount']
                 : [];
-            $allowed = $original === QuoteStatus::Sent->value
-                ? ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hours', 'total', ...$sliderAcceptance]
-                : [];
+            $allowed = match (true) {
+                $original === QuoteStatus::Sent->value => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hours', 'total', ...$sliderAcceptance],
+                $original === QuoteStatus::Accepted->value && $quote->revokingAcceptance && $quote->status === QuoteStatus::Sent => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'payments_waived_at', ...AcceptQuote::CONFIGURED],
+                $original === QuoteStatus::Accepted->value => ['payments_waived_at', 'updated_at'],
+                default => [],
+            };
             $blocked = array_diff(array_keys($quote->getDirty()), $allowed);
 
             if ($blocked !== []) {
@@ -218,9 +228,24 @@ class Quote extends Model
         // A draft has no frozen VAT yet; the tenant's current setting stands in, as QuoteData does.
         $vat = $this->vat_mode !== null
             ? ['vat_mode' => $this->vat_mode, 'vat_amount' => $this->vat_amount]
-            : self::computeVat($this->net, $this->items);
+            : self::computeVat($this->net, $this->items, $this->vatTime());
 
         return $this->net + ($vat['vat_mode'] === 'standard' ? ($vat['vat_amount'] ?? 0) : 0);
+    }
+
+    public function timeAmount(?int $hours = null): int
+    {
+        return $this->hasSlider() ? (int) ($hours ?? $this->hours ?? $this->min_hours) * (int) $this->hourly_rate : 0;
+    }
+
+    /**
+     * The time amount that carries VAT. A quote sent before AURIC-409 has no
+     * vat_covers_time and keeps the split its client read; a draft is always
+     * computed anew.
+     */
+    public function vatTime(?int $hours = null): int
+    {
+        return $this->status !== QuoteStatus::Draft && ! $this->vat_covers_time ? 0 : $this->timeAmount($hours);
     }
 
     /** The quote this one revises, if any — App\Quotes\Actions\ReviseQuote's own new row. */
@@ -233,6 +258,17 @@ class Quote extends Model
     public function revision(): HasOne
     {
         return $this->hasOne(self::class, 'predecessor_id');
+    }
+
+    public function acceptances(): HasMany
+    {
+        return $this->hasMany(QuoteAcceptance::class);
+    }
+
+    /** The day of the acceptance on the studio's clock, as every portal screen prints it. */
+    public function acceptedOn(): ?string
+    {
+        return $this->accepted_at?->setTimezone(StudioSettings::current()->localTimezone())->toDateString();
     }
 
     /** The portal contact who accepted this quote — App\Quotes\Actions\AcceptQuote's own write. Null until then. */
@@ -352,7 +388,7 @@ class Quote extends Model
      */
     public function snapshotVat(): void
     {
-        $this->update(self::computeVat($this->net, $this->items()->get()));
+        $this->update([...self::computeVat($this->net, $this->items()->get(), $this->vatTime()), 'vat_covers_time' => true]);
     }
 
     /**
@@ -373,7 +409,7 @@ class Quote extends Model
             return $this->tax_lines;
         }
 
-        return VatLines::fromItems($this->items, (int) $this->vat_rate, (int) $this->net);
+        return VatLines::fromItems($this->items, (int) $this->vat_rate, (int) $this->net, $this->vatTime());
     }
 
     /**
@@ -392,7 +428,7 @@ class Quote extends Model
      * @param  iterable<QuoteItem>  $items
      * @return array{vat_mode: string, vat_rate: int, vat_note: ?string, vat_amount: int}
      */
-    public static function computeVat(int $net, iterable $items = []): array
+    public static function computeVat(int $net, iterable $items = [], int $time = 0): array
     {
         $mode = StudioSettings::current()->vat_mode;
         $rate = StudioSettings::current()->effectiveVatRate();
@@ -408,7 +444,7 @@ class Quote extends Model
             // rather than broken out against a base that carries no tax.
             'vat_amount' => $mode === 'small_business'
                 ? 0
-                : collect(VatLines::fromItems($items, $rate, $net))->sum('vat'),
+                : collect(VatLines::fromItems($items, $rate, $net, $time))->sum('vat'),
         ];
     }
 

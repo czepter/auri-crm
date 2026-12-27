@@ -7,11 +7,14 @@ use App\Catalog\Data\PackageData;
 use App\Catalog\Models\CatalogItem;
 use App\Catalog\Models\Package;
 use App\Crm\Actions\CreateContact;
+use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Data\CaseSuggestionData;
 use App\Crm\Data\ContactSuggestionData;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
+use App\Crm\Support\MailRecipient;
 use App\Documents\Actions\SeedStarterTemplates;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Enums\DocumentTemplateType;
@@ -46,20 +49,25 @@ use App\Payments\Screens\ReadInvoiceReminders;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PdfFilename;
+use App\Payments\Support\QuoteDeviation;
+use App\Payments\Support\QuoteLines;
 use App\Payments\Support\StoredPdf;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
-use App\Quotes\Models\QuoteItem;
 use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
+use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -159,13 +167,13 @@ class InvoiceController extends Controller
             ->whereNull('settled_at')
             ->whereHas('installments', fn ($query) => $query->whereNull('invoice_id')->whereNull('cancelled_at'))
             ->whereHas('case', fn ($query) => $query->visibleTo($viewer))
-            ->with(['installments', 'case'])
+            ->with(['installments.invoice.installments', 'case'])
             ->get();
 
         $rates = $plans->mapWithKeys(fn (PaymentPlan $plan) => [
             $plan->case->public_id => collect(PaymentPlanData::fromModel($plan)->installments)
                 ->filter(fn ($row) => $row->invoiceNumber === null && $row->status !== 'cancelled')
-                ->map(fn ($row) => ['id' => $row->id, 'label' => $row->label, 'amount' => $row->amount, 'dueOn' => $row->dueOn])
+                ->map(fn ($row) => ['id' => $row->id, 'label' => $row->label, 'amount' => $row->amount, 'dueOn' => $row->dueOn, 'unclear' => $row->unclear])
                 ->values(),
         ]);
 
@@ -183,7 +191,7 @@ class InvoiceController extends Controller
 
         return Inertia::render('Invoices/Create', [
             'rates' => $rates,
-            'quoteLines' => $this->unbilledQuoteLines($viewer),
+            ...$this->quotePositions($this->acceptedQuotes($viewer)),
             'billable' => $billable,
             'project' => $project === null ? null : CaseSuggestionData::fromModel($project),
             'packages' => PackageData::collect(Package::active()->with('items')->orderBy('name')->get()),
@@ -227,7 +235,7 @@ class InvoiceController extends Controller
 
         $draft = InvoiceDraft::create([...$this->draftAttributes($request), 'created_by' => $request->user('staff')->id]);
 
-        return redirect("/rechnungen/entwuerfe/{$draft->public_id}");
+        return redirect("/rechnungen/entwuerfe/{$draft->public_id}")->with('status', __('payments.draftSaved'));
     }
 
     public function updateDraft(Request $request, InvoiceDraft $draft): RedirectResponse
@@ -236,7 +244,7 @@ class InvoiceController extends Controller
 
         $draft->update($this->draftAttributes($request));
 
-        return back();
+        return back()->with('status', __('payments.draftSaved'));
     }
 
     public function destroyDraft(InvoiceDraft $draft): RedirectResponse
@@ -252,10 +260,12 @@ class InvoiceController extends Controller
     private function draftAttributes(Request $request): array
     {
         $validated = $request->validate($this->rules());
+        $project = $this->case($validated);
+        QuoteLines::refuse($validated);
 
         return [
             'payload' => $validated,
-            'case_id' => $this->case($validated)?->id,
+            'case_id' => $project?->id,
             'contact_id' => isset($validated['contact_id'])
                 ? Contact::query()->where('public_id', $validated['contact_id'])->firstOrFail()->id
                 : null,
@@ -263,45 +273,73 @@ class InvoiceController extends Controller
     }
 
     /**
-     * The lines of each visible project's accepted quote that no standing
-     * invoice carries yet, keyed by project. ponytail: every visible project,
-     * not just the ones with an open rate — add a lookup when that list grows
-     * past what a form should be sent.
+     * The latest accepted quote of each visible project.
      *
-     * @return Collection<string, Collection<int, array<string, mixed>>>
+     * @return EloquentCollection<int, Quote>
      */
-    private function unbilledQuoteLines($viewer): Collection
+    private function acceptedQuotes($viewer): EloquentCollection
     {
-        $quotes = Quote::query()
+        return Quote::query()
             ->own()
             ->where('status', QuoteStatus::Accepted)
             ->whereHas('case', fn ($project) => $project->visibleTo($viewer))
             ->with(['items', 'case'])
-            ->latest('accepted_at')
-            ->get()
-            ->unique('case_id');
+            ->orderBy('accepted_at')
+            ->orderBy('id')
+            ->get();
+    }
 
-        $billed = InvoiceItem::query()
-            ->whereIn('quote_item_id', $quotes->pluck('items')->flatten()->pluck('id'))
-            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at'))
-            ->pluck('quote_item_id')
-            ->all();
+    /**
+     * The booked lines of each visible project's accepted quotes that no
+     * standing invoice carries yet, keyed by project, with what the form says
+     * about them: per quote where more than one offers lines. ponytail: every
+     * visible project, not just the ones with an open rate — add a lookup when
+     * that list grows past what a form should be sent.
+     *
+     * @param  EloquentCollection<int, Quote>  $quotes
+     * @return array<string, Collection<string, mixed>>
+     */
+    private function quotePositions(EloquentCollection $quotes): array
+    {
+        $lines = QuoteLines::unbilled($quotes);
+        $positions = ['quoteLines' => collect(), 'quoteNotices' => collect(), 'quoteGap' => collect(), 'quoteOffers' => collect()];
+        $notice = fn (Quote $quote) => $quote->hasSlider() ? QuoteLines::notice($quote) : null;
 
-        return $quotes
-            ->mapWithKeys(fn (Quote $quote) => [
-                $quote->case->public_id => $quote->items
-                    ->reject(fn (QuoteItem $item) => in_array($item->id, $billed, true))
-                    ->map(fn (QuoteItem $item) => [
-                        'id' => $item->public_id,
-                        'title' => $item->title,
-                        'description' => $item->description,
-                        'quantity' => (int) $item->quantity,
-                        'unitPrice' => (int) $item->unit_price,
-                        'vatRate' => $item->vat_rate,
-                    ])
-                    ->values(),
-            ])
-            ->filter(fn (Collection $lines) => $lines->isNotEmpty());
+        foreach ($quotes->toBase()->groupBy(fn (Quote $quote) => $quote->case->public_id, preserveKeys: true) as $project => $accepted) {
+            $offering = $accepted->filter(fn (Quote $quote, int $key) => $lines[$key]->isNotEmpty());
+            // Quotes of one project may differ in rate, so their lines name it.
+            $several = $accepted->count() > 1;
+
+            if ($offering->isNotEmpty()) {
+                $positions['quoteLines'][$project] = $offering->flatMap(fn (Quote $quote, int $key) => $lines[$key]->map(fn (array $line) => [
+                    ...$line,
+                    'quoteId' => $quote->public_id,
+                    'vatRate' => $several && $quote->vat_mode === 'standard' ? $line['vatRate'] ?? (int) $quote->vat_rate : $line['vatRate'],
+                ]))->values();
+            }
+
+            if ($offering->count() > 1) {
+                $positions['quoteOffers'][$project] = $offering->map(fn (Quote $quote) => [
+                    'id' => $quote->public_id,
+                    'number' => $quote->number,
+                    'gross' => $quote->gross(),
+                    'notice' => $notice($quote),
+                    'gap' => QuoteLines::gap($quote),
+                ])->values();
+
+                continue;
+            }
+
+            $only = $offering->first() ?? $accepted->last();
+
+            foreach (['quoteNotices' => $notice($only), 'quoteGap' => QuoteLines::gap($only)] as $key => $value) {
+                if ($value !== null) {
+                    $positions[$key][$project] = $value;
+                }
+            }
+        }
+
+        return $positions;
     }
 
     public function store(Request $request, IssueInvoice $issue, CreateContact $createContact): RedirectResponse
@@ -318,10 +356,11 @@ class InvoiceController extends Controller
         ]);
 
         $project = $this->case($validated);
+        QuoteLines::refuse($validated);
         $contact = match (true) {
             isset($validated['contact_id']) => Contact::query()->where('public_id', $validated['contact_id'])->firstOrFail(),
             isset($validated['contact']['name']) => $createContact(array_filter($validated['contact'], fn ($value) => $value !== null)),
-            default => $project?->primaryContact() ?? new Contact(['name' => __('payments.previewRecipient')]),
+            default => $project?->primaryContact(),
         };
 
         $draft = isset($validated['draft_id'])
@@ -344,7 +383,11 @@ class InvoiceController extends Controller
             $request->user('staff'),
         );
 
-        $draft?->delete();
+        if ($draft !== null) {
+            // The live update from the issue lands after the delete; the tab still on the draft URL reloads it.
+            cache()->put("invoice-draft-issued:{$draft->public_id}", $invoice->public_id, now()->addMinutes(10));
+            $draft->delete();
+        }
 
         return redirect("/rechnungen/{$invoice->public_id}/versenden");
     }
@@ -413,7 +456,8 @@ class InvoiceController extends Controller
             'items.*.discount_value' => ['nullable', 'integer', 'min:1'],
             'items.*.vat_rate' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'items.*.installment_id' => ['nullable', 'string'],
-            'items.*.quote_item_id' => ['nullable', 'string'],
+            'items.*.quote_item_id' => ['nullable', 'string', 'prohibits:items.*.installment_id'],
+            'items.*.time_quote_id' => ['nullable', 'string', 'prohibits:items.*.installment_id,items.*.quote_item_id'],
         ];
     }
 
@@ -446,21 +490,16 @@ class InvoiceController extends Controller
 
         // A position may only name a line of the accepted quote of the project it is billed to.
         $lineIds = collect($validated['items'] ?? [])->pluck('quote_item_id')->filter();
-        $lines = QuoteItem::query()
-            ->whereIn('public_id', $lineIds)
-            ->whereHas('quote', fn ($quote) => $quote
-                ->whereNull('imported_at')
-                ->where('status', QuoteStatus::Accepted)
-                ->whereHas('case', fn ($project) => $project->where('public_id', $validated['case_id'] ?? null)))
-            ->get()
-            ->keyBy('public_id');
+        $lines = QuoteLines::items($lineIds->all(), $validated['case_id'] ?? null)->get()->keyBy('public_id');
+        $timeIds = collect($validated['items'] ?? [])->pluck('time_quote_id')->filter();
+        $times = QuoteLines::hourlyQuotes($timeIds->all(), $validated['case_id'] ?? null)->get()->keyBy('public_id');
 
-        abort_if($strict && $lines->count() !== $lineIds->unique()->count(), 404);
+        abort_if($strict && ($lines->count() !== $lineIds->unique()->count() || $times->count() !== $timeIds->unique()->count()), 404);
 
         return collect($validated['items'] ?? [])
             ->reject(fn (array $item) => isset($item['installment_id']) && ! $rows->has($item['installment_id']))
             ->map(fn (array $item) => [
-                'title' => $item['title'] ?? '',
+                'title' => isset($item['installment_id']) ? PaymentPlanData::invoiceLineFor($rows[$item['installment_id']]) : ($item['title'] ?? ''),
                 'description' => $item['description'] ?? null,
                 'quantity' => $item['quantity'] ?? 1,
                 'unit_price' => $item['unit_price'] ?? 0,
@@ -469,6 +508,7 @@ class InvoiceController extends Controller
                 'vat_rate' => $item['vat_rate'] ?? null,
                 'installment' => isset($item['installment_id']) ? $rows[$item['installment_id']] : null,
                 'quote_item_id' => isset($item['quote_item_id']) ? $lines[$item['quote_item_id']]?->id : null,
+                'time_quote_id' => isset($item['time_quote_id']) ? $times->get($item['time_quote_id'])?->id : null,
             ])
             ->values()
             ->all();
@@ -484,9 +524,10 @@ class InvoiceController extends Controller
     {
         $project = $this->case($validated);
 
+        $issuedAt = IssueInvoice::issuedAt($validated['issued_on'] ?? null);
         $invoice = new Invoice([
             'number' => __('payments.previewNumber'),
-            'issued_at' => isset($validated['issued_on']) ? now()->setDateFrom($validated['issued_on']) : now(),
+            'issued_at' => $issuedAt,
             'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
             'discount_type' => $validated['discount_type'] ?? null,
@@ -503,6 +544,7 @@ class InvoiceController extends Controller
 
         $free = $items->whereNull('payment_installment_id');
         $installments = $items->pluck('installment')->filter()->values();
+        $invoice->due_on = IssueInvoice::dueOn($issuedAt, $installments, $validated['due_on'] ?? null) ?? $issuedAt->toDateString();
 
         if ($free->isNotEmpty()) {
             $installments->push(new PaymentInstallment([
@@ -511,6 +553,8 @@ class InvoiceController extends Controller
                 'status' => PaymentInstallmentStatus::Invoiced,
             ]));
         }
+
+        $installments->each->setRelation('invoice', $invoice);
 
         $contact = match (true) {
             isset($validated['contact_id']) => Contact::query()->where('public_id', $validated['contact_id'])->first(),
@@ -543,6 +587,20 @@ class InvoiceController extends Controller
         return StoredPdf::response($invoice, PdfFilename::for($invoice));
     }
 
+    public function previewSheet(Invoice $invoice, RenderInvoicePdf $render): HttpResponse
+    {
+        self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
+
+        $invoice->loadMissing(['template', 'case', 'contact', 'installments.plan.case', 'items']);
+
+        // A GET must not freeze data: the snapshot is only read, never written here.
+        $path = $invoice->pdf_path;
+        $frozen = $path !== null && Storage::disk('documents')->exists(MergeDataSnapshot::pathFor($path));
+
+        return response($render->forInvoice($invoice, snapshotPath: $frozen ? $path : null, screen: true), 200, ['Content-Type' => 'text/html']);
+    }
+
     /**
      * #415's compose screen, after the blueprint in SendByMailView.vue: the
      * recipient, the subject and the message on the left, this notification's
@@ -553,7 +611,9 @@ class InvoiceController extends Controller
         self::authorizeProject($invoice->case);
         abort_if($invoice->isImported(), 404);
 
-        $recipients = $this->recipients($invoice);
+        $recipient = self::mailRecipient($invoice);
+        $contact = $recipient->contact;
+        $mail = (new InvoiceSent($invoice, '', MailPreview::MESSAGE))->toMail($contact ?? (object) []);
 
         return Inertia::render('Invoices/Send', [
             'invoiceId' => $invoice->public_id,
@@ -563,17 +623,16 @@ class InvoiceController extends Controller
                 'amount' => $invoice->amount(),
                 'statusLabel' => __("payments.invoiceStatus.{$invoice->status()}"),
             ],
-            'recipients' => $recipients->map(fn (Contact $contact) => ['name' => $contact->name, 'email' => $contact->email])->values(),
-            'subject' => InvoiceSent::defaultSubject($invoice),
-            'message' => InvoiceSent::defaultMessage($invoice),
-            'mailTemplates' => MailTemplateData::forCompose($invoice->case?->primaryShoot?->kind, app(InvoiceMergeData::class)->forInvoice($invoice)),
+            'recipients' => filled($contact?->email) ? [['name' => $contact->name, 'email' => $contact->email]] : [],
+            'blocker' => $recipient->blocker,
+            'subject' => InvoiceSent::defaultSubject($invoice, $contact),
+            'message' => InvoiceSent::defaultMessage($invoice, $contact),
+            'mailTemplates' => MailTemplateData::forCompose($invoice->case?->primaryShoot?->kind, InvoiceSent::mergeData($invoice, $contact)),
             'mergeFields' => collect(MergeFieldVocabulary::samples())->map(fn (string $sample, string $path) => ['path' => $path, 'sample' => $sample])->values()->all(),
             'shootKinds' => Shoot::kindSuggestions(),
             'occasion' => 'invoice_sent',
-            'mailHtml' => MailPreview::html(
-                new InvoiceSent($invoice, '', MailPreview::MESSAGE),
-                $recipients->first() ?? (object) [],
-            ),
+            'mailHtml' => (string) $mail->render(),
+            'pdfMissing' => $mail->rawAttachments === [],
         ]);
     }
 
@@ -582,7 +641,7 @@ class InvoiceController extends Controller
      * mail goes. `sent_at` records the first one and is not moved by a
      * second — it answers when the client was told, not how often.
      */
-    public function send(Request $request, Invoice $invoice, NotificationService $notifications): RedirectResponse
+    public function send(Request $request, Invoice $invoice, NotificationService $notifications, IssueClientDeepLink $issueLink): RedirectResponse
     {
         self::authorizeProject($invoice->case);
         abort_if($invoice->isImported(), 404);
@@ -592,13 +651,26 @@ class InvoiceController extends Controller
             'message' => ['nullable', 'string'],
         ]);
 
-        foreach ($this->recipients($invoice) as $contact) {
-            $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null));
+        if (StoredPdf::contents($invoice) === null) {
+            return back()->withErrors(['pdf' => __('payments.pdfUnavailable')]);
         }
+
+        $contact = self::mailRecipient($invoice)->orFail('recipient');
+        $link = $invoice->case === null ? null : $issueLink($contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id);
+
+        $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null, $link));
 
         if ($invoice->sent_at === null) {
             $invoice->update(['sent_at' => now()]);
         }
+
+        AuditLogger::record(
+            event: 'payments.invoice.sent',
+            actor: $request->user('staff'),
+            context: ['number' => $invoice->number],
+            subject: $invoice->public_id,
+            projectId: $invoice->case_id,
+        );
 
         return redirect('/rechnungen');
     }
@@ -613,6 +685,18 @@ class InvoiceController extends Controller
         ]);
 
         $cancel($invoice, CancellationKind::from($validated['kind']), $validated['reason'], auth('staff')->user());
+
+        return back();
+    }
+
+    public function confirmDeviation(Invoice $invoice): RedirectResponse
+    {
+        self::authorizeProject($invoice->case);
+
+        $rate = $invoice->installments->last();
+        abort_unless($invoice->was_final === true && ! $invoice->isCancelled() && $rate !== null, 404);
+
+        $invoice->update(['confirmed_deviation' => QuoteDeviation::difference($rate)]);
 
         return back();
     }
@@ -651,7 +735,7 @@ class InvoiceController extends Controller
             ['payload' => $validated, 'created_by' => $request->user('staff')->id],
         );
 
-        return back();
+        return back()->with('status', __('payments.draftSaved'));
     }
 
     public function destroyCreditNoteDraft(Invoice $invoice): RedirectResponse
@@ -687,10 +771,10 @@ class InvoiceController extends Controller
 
         $invoice->creditNoteDraft()->delete();
 
-        if ($request->boolean('send')) {
-            foreach ($this->recipients($invoice) as $contact) {
-                app(NotificationService::class)->send($contact, new CreditNoteSent($note));
-            }
+        $recipient = self::mailRecipient($invoice, CreditNoteSent::class);
+
+        if ($request->boolean('send') && $recipient->blocker === null) {
+            app(NotificationService::class)->send($recipient->contact, new CreditNoteSent($note));
         }
 
         return back();
@@ -743,7 +827,7 @@ class InvoiceController extends Controller
         ]))->setRelation('invoice', $invoice)->setRelation('template', null);
 
         $html = ($validated['format'] ?? 'pdf') === 'mail'
-            ? MailPreview::html(new CreditNoteSent($note), $invoice->contact ?? (object) [])
+            ? MailPreview::html(new CreditNoteSent($note), self::mailRecipient($invoice, CreditNoteSent::class)->contact ?? (object) [])
             : $render->forCreditNote($note);
 
         return response($html, 200, ['Content-Type' => 'text/html']);
@@ -776,14 +860,11 @@ class InvoiceController extends Controller
         );
     }
 
-    /**
-     * The invoice's own recipient — § 14 UStG names one Leistungsempfänger.
-     * Empty where they have no mail address, which the compose screen shows.
-     *
-     * @return Collection<int, Contact>
-     */
-    private function recipients(Invoice $invoice)
+    /** Only an erased or missing invoice contact hands the mail to the project's primary; the document keeps its own. */
+    public static function mailRecipient(Invoice $invoice, string $notification = InvoiceSent::class): MailRecipient
     {
-        return filled($invoice->contact?->email) ? collect([$invoice->contact]) : collect();
+        return $invoice->contact !== null && $invoice->contact->dsgvo_erased_at === null
+            ? MailRecipient::of($invoice->contact, $notification)
+            : MailRecipient::primaryOf($invoice->case, $notification);
     }
 }

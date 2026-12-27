@@ -4,6 +4,7 @@ namespace App\Payments\Data;
 
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Support\QuoteDeviation;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -14,6 +15,8 @@ class PaymentInstallmentData extends Data
         public string $id,
         public int $amount,
         public string $dueOn,
+        // AURIC-341: what the client reads; dueOn stays the plan's date.
+        public string $payableOn,
         public string $status,
         public string $statusLabel,
         public int $sortOrder,
@@ -62,6 +65,14 @@ class PaymentInstallmentData extends Data
         // hasInvoiceDocument is.
         /** @var list<array{id: string, number: string, amount: int, issuedOn: string, hasDocument: bool}> */
         public array $creditNotes,
+        public ?string $invoiceStatus,
+        public ?string $invoiceStatusLabel,
+        public ?string $quoteNumber,
+        // Several accepted quotes and no quote_id: the studio has to check what it bills.
+        public bool $unclear,
+        // The Schlussrate is off its quote and nobody confirmed that yet.
+        /** @var ?array{quote: string, billed: int, gross: int, difference: int, invoiceId: ?string} */
+        public ?array $deviation,
     ) {}
 
     /**
@@ -69,12 +80,13 @@ class PaymentInstallmentData extends Data
      * being derived here — naming "Anzahlung" versus "Restbetrag" needs the
      * whole plan's installment count, which one row alone does not have.
      */
-    public static function fromModel(PaymentInstallment $installment, string $label): self
+    public static function fromModel(PaymentInstallment $installment, string $label): static
     {
-        return new self(
+        return new static(
             id: $installment->public_id,
             amount: $installment->amount,
             dueOn: $installment->due_on->format('Y-m-d'),
+            payableOn: $installment->payableOn()->format('Y-m-d'),
             status: $installment->status->value,
             statusLabel: $installment->status->label(),
             sortOrder: $installment->sort_order,
@@ -98,6 +110,11 @@ class PaymentInstallmentData extends Data
                 'issuedOn' => $note->issued_at->format('Y-m-d'),
                 'hasDocument' => $note->pdf_path !== null,
             ])->all(),
+            invoiceStatus: $installment->invoice?->status(),
+            invoiceStatusLabel: $installment->invoice === null ? null : __("payments.invoiceStatus.{$installment->invoice->status()}"),
+            quoteNumber: $installment->assignedQuote()?->number,
+            unclear: $installment->hasUnclearQuote(),
+            deviation: QuoteDeviation::for($installment),
         );
     }
 }

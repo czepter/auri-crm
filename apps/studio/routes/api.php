@@ -1,5 +1,6 @@
 <?php
 
+use App\Automation\Http\Controllers\WorkflowApiController;
 use App\Crm\Http\Controllers\PublicInquiryController;
 use App\Engagement\Http\Controllers\InboundMailController;
 use App\Enums\Capability;
@@ -13,9 +14,11 @@ use App\Gallery\Http\Controllers\GalleryGuestController;
 use App\Gallery\Http\Controllers\GalleryHomeController;
 use App\Gallery\Http\Controllers\GalleryHomeCoverController;
 use App\Gallery\Http\Controllers\GalleryImageController;
+use App\Gallery\Http\Controllers\GalleryImageDownloadController;
 use App\Gallery\Http\Controllers\GalleryPassController;
 use App\Gallery\Http\Controllers\GalleryPrereleaseSignupController;
 use App\Gallery\Http\Controllers\GalleryReadController;
+use App\Gallery\Http\Controllers\GalleryViewController;
 use App\Http\Controllers\GuestIdentityController;
 use App\Http\Controllers\HealthController;
 use App\Integration\Http\Controllers\CaseContactController;
@@ -46,6 +49,7 @@ use App\Integration\Http\Controllers\QuoteImportController;
 use App\Integration\Http\Controllers\ServiceSuggestionController;
 use App\Integration\Http\Controllers\ShootController;
 use App\Integration\Http\Controllers\ShotListItemController;
+use App\Integration\Http\Controllers\StudioIntegrationController;
 use App\Integration\Http\Controllers\StudioReadController;
 use App\Integration\Http\Controllers\TaskController;
 use App\Integration\Http\Controllers\ThreadController;
@@ -64,6 +68,8 @@ Route::get('/health', HealthController::class);
 // uniform 202 that never says which of them applied — lives in the
 // controller, because they are one decision rather than a stack of them.
 Route::post('/anfragen', PublicInquiryController::class)->name('api.inquiries.store');
+// AURIC-149: the objection notice the snippet shows under the form, as the studio last worded it.
+Route::get('/anfragen/hinweis', [PublicInquiryController::class, 'notice'])->name('api.inquiries.notice');
 
 // E-12. The inbound provider's delivery webhook. No audience guard for the
 // same reason the Stripe webhook beside it has none: the caller is a machine
@@ -114,6 +120,9 @@ Route::get('/galleries/{gallery}/entwurf-bilder/{key}', GalleryDraftImageControl
 // redirect with the public_id (Gallery::resolveRouteBinding()).
 Route::get('/galleries/{gallery}', GalleryReadController::class)->name('api.galleries.show');
 
+// AURIC-355: the guest viewer's "Aufgerufen", posted from the browser after load.
+Route::post('/galleries/{gallery}/aufruf', GalleryViewController::class)->name('api.galleries.view');
+
 Route::get('/gallery-address/{reference}', GalleryAddressController::class)->name('api.gallery-address.show');
 
 Route::get('/gallery-home', GalleryHomeController::class)->name('api.gallery-home.show');
@@ -136,6 +145,11 @@ Route::middleware('gallery.pass')->group(function () {
 Route::middleware(['gallery.pass', 'gallery.feature:downloads'])
     ->post('/galleries/{gallery}/download/link', [GalleryDownloadOfferController::class, 'store'])
     ->name('api.galleries.download.link');
+
+// Ein Bild im Original aus der Großansicht, mit denselben Toren.
+Route::middleware(['gallery.pass', 'gallery.feature:downloads'])
+    ->post('/galleries/{gallery}/download/bild', GalleryImageDownloadController::class)
+    ->name('api.galleries.download.image');
 
 // Der Link aus der Mail öffnet allein mit seinem Token, ohne Ansichtspasswort
 // und ohne PIN; der Pfad liegt neben /download/, damit er nicht auf die
@@ -255,6 +269,10 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContacts->value, '
     Route::post('/contacts', [ContactController::class, 'store'])->name('api.contacts.store');
     Route::patch('/contacts/{contact:public_id}', [ContactController::class, 'update'])->name('api.contacts.update');
 });
+
+Route::middleware(['audience:api', 'scope:'.Capability::ManageContacts->value, 'scope:'.Capability::ManageDsgvo->value, 'idempotent'])
+    ->post('/contacts/{contact:public_id}/merge', [ContactController::class, 'merge'])
+    ->name('api.contacts.merge');
 
 Route::middleware(['audience:api', 'scope:'.Capability::ManageLeads->value, 'idempotent'])
     ->post('/leads', [LeadController::class, 'store'])
@@ -619,6 +637,35 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManagePortalAccess->valu
     Route::post('/gallery-records/{gallery:public_id}/prerelease/start', [GalleryController::class, 'startPrerelease'])->name('api.gallery-records.prerelease.start');
     Route::post('/gallery-records/{gallery:public_id}/prerelease/stop', [GalleryController::class, 'stopPrerelease'])->name('api.gallery-records.prerelease.stop');
     Route::post('/gallery-records/{gallery:public_id}/preview-link', [GalleryController::class, 'previewLink'])->name('api.gallery-records.preview-link');
+});
+
+// AURIC-172: which integrations are active, for agents planning a workflow.
+// Any token may read it: it carries last4 and status, nothing a staff role
+// could not see. Setting a key has no api route at all.
+Route::middleware('audience:api')->get('/integrations/status', [StudioIntegrationController::class, 'status'])
+    ->name('api.integrations.status');
+
+// AURIC-166: workflows, for the editor's agents and the MCP tools. Settings
+// work like the screen beside the automation rules; the controller holds
+// what a token may never do (automatic mode, resuming, lifting the pause).
+Route::middleware(['audience:api', 'scope:'.Capability::ManageSettings->value])->group(function () {
+    Route::get('/workflows', [WorkflowApiController::class, 'index'])->name('api.workflows.index');
+    Route::get('/workflows/schema', [WorkflowApiController::class, 'schema'])->name('api.workflows.schema');
+    Route::get('/workflows/{workflow:public_id}', [WorkflowApiController::class, 'show'])->name('api.workflows.show');
+    Route::post('/workflows/{workflow:public_id}/validate', [WorkflowApiController::class, 'validateGraph'])->name('api.workflows.validate');
+    Route::post('/workflows/{workflow:public_id}/simulate', [WorkflowApiController::class, 'simulate'])->name('api.workflows.simulate');
+    Route::get('/workflows/{workflow:public_id}/runs', [WorkflowApiController::class, 'runs'])->name('api.workflows.runs');
+    Route::get('/cases/{case:public_id}/workflow-runs', [WorkflowApiController::class, 'caseRuns'])->name('api.cases.workflow-runs');
+    Route::get('/workflow-runs/{run:public_id}', [WorkflowApiController::class, 'run'])->name('api.workflow-runs.show');
+});
+
+Route::middleware(['audience:api', 'scope:'.Capability::ManageSettings->value, 'idempotent'])->group(function () {
+    Route::post('/workflows', [WorkflowApiController::class, 'store'])->name('api.workflows.store');
+    Route::patch('/workflows/pause', [WorkflowApiController::class, 'pause'])->name('api.workflows.pause');
+    Route::post('/workflows/{workflow:public_id}/duplicate', [WorkflowApiController::class, 'duplicate'])->name('api.workflows.duplicate');
+    Route::put('/workflows/{workflow:public_id}/draft', [WorkflowApiController::class, 'saveDraft'])->name('api.workflows.draft');
+    Route::post('/workflows/{workflow:public_id}/publish', [WorkflowApiController::class, 'publish'])->name('api.workflows.publish');
+    Route::patch('/workflows/{workflow:public_id}/mode', [WorkflowApiController::class, 'mode'])->name('api.workflows.mode');
 });
 
 // #406: the studio's own settings, closures, number ranges and staff —

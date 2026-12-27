@@ -1,15 +1,38 @@
-export type KeyIntent = 'close' | 'prev' | 'next' | null
+export type KeyIntent = 'close' | 'prev' | 'next' | 'favorite' | 'list' | 'private' | null
+
+const LETTERS: Record<string, KeyIntent> = { f: 'favorite', l: 'list', p: 'private' }
 
 /**
  * Escape always closes; the arrows belong to the comment field while it holds
  * focus. Without the split, moving the caret back over a typo steps to the
  * next picture, and sendComment() then files the text under that one.
+ * Letters follow the same rule, and a held ctrl/meta/alt leaves them to the browser.
  */
-export function keyIntent(key: string, typing: boolean): KeyIntent {
+export function keyIntent(key: string, typing: boolean, modified = false): KeyIntent {
   if (key === 'Escape') return 'close'
   if (typing) return null
   if (key === 'ArrowLeft') return 'prev'
   if (key === 'ArrowRight') return 'next'
+
+  return modified ? null : (LETTERS[key.toLowerCase()] ?? null)
+}
+
+export const SLIDE_MS = 5000
+export const CONTROLS_MS = 3000
+
+/** The first list with an album limit; null until a list carries one. */
+export function albumOf<T extends { limit?: number | null }>(lists: T[] | null): T | null {
+  return lists?.find((list) => typeof list.limit === 'number') ?? null
+}
+
+export type SlideshowIntent = 'end' | 'prev' | 'next' | 'toggle' | 'favorite' | null
+
+export function slideshowIntent(key: string): SlideshowIntent {
+  if (key === 'Escape') return 'end'
+  if (key === 'ArrowLeft') return 'prev'
+  if (key === 'ArrowRight') return 'next'
+  if (key === ' ') return 'toggle'
+  if (key === 'f' || key === 'F') return 'favorite'
 
   return null
 }

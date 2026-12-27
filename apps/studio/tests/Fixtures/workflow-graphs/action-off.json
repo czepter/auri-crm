@@ -1,0 +1,35 @@
+{
+  "Mail ausgeschaltet": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "inquiry_received",
+          "filters": []
+        },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Nachfrage",
+          "body": "Hallo {Vorname},\n\nwie sieht es aus?\n\n{Signatur}",
+          "stop_on_reply": true,
+          "off": true
+        },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  }
+}

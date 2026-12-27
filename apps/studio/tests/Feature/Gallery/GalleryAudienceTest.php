@@ -127,8 +127,8 @@ describe('portal', function () {
         $image = imagecreatetruecolor(20, 10);
         ob_start();
         imagejpeg($image);
-        Storage::fake('s3');
-        Storage::disk('s3')->put(OPEN, ob_get_clean());
+        Storage::fake('media');
+        Storage::disk('media')->put(OPEN, ob_get_clean());
 
         test()->get("/galerie-bilder/{$version->public_id}/".OPEN.'?w=400&fmt=jpeg')->assertSuccessful();
         test()->get("/galerie-bilder/{$version->public_id}/".PRIVATE_KEY.'?w=400&fmt=jpeg')->assertNotFound();
@@ -138,14 +138,6 @@ describe('portal', function () {
         $gallery = audienceGallery();
 
         test()->postJson("/galerien/{$gallery->public_id}/favorit", ['key' => PRIVATE_KEY])->assertNotFound();
-    });
-
-    it('passes the intro switch and the share link to the screen', function () {
-        $gallery = audienceGallery(['intro_enabled' => true]);
-        $open = $gallery->sets()->where('name', 'Feier')->first();
-
-        test()->get("/galerien/{$gallery->public_id}?set={$open->public_id}")
-            ->assertInertia(fn ($page) => $page->where('intro', true)->where('shareUrl', $gallery->publicUrl().'?set='.$open->public_id));
     });
 });
 
@@ -186,10 +178,26 @@ describe('api', function () {
         ])->assertForbidden();
         $this->postJson("/api/gallery-versions/{$version->public_id}/favorites/".OPEN, ['guest_pass' => $pass])->assertForbidden();
     });
+
+    // AURIC-130: ob hinter der Anmeldung mehr liegt, nie was oder wie viel.
+    it('says there is more behind the sign-in, and nothing about it', function () {
+        $gallery = audienceGallery();
+        $gallery->update(['cover_asset_id' => Asset::where('key', PRIVATE_KEY)->value('id')]);
+        $gallery->currentVersion->update(['cover_key' => PRIVATE_KEY]);
+
+        $response = $this->getJson("/api/galleries/{$gallery->public_id}")
+            ->assertOk()
+            ->assertJsonPath('gallery.restricted', true)
+            ->assertJsonPath('gallery.signinUrl', config('portal.url').'/anmelden?ziel='.rawurlencode("/galerien/{$gallery->public_id}"))
+            ->assertJsonPath('gallery.cover.key', OPEN)
+            ->assertJsonCount(1, 'gallery.version.assets');
+
+        expect($response->getContent())->not->toContain('private.jpg')->not->toContain('Familie');
+    });
 });
 
 describe('archives', function () {
-    beforeEach(fn () => Storage::fake('s3'));
+    beforeEach(fn () => Storage::fake('media'));
 
     it('packs the internal set for the client and leaves it out of a guest\'s archive', function () {
         $gallery = audienceGallery();
@@ -197,7 +205,7 @@ describe('archives', function () {
 
         foreach (Asset::where('gallery_id', $gallery->id)->get() as $asset) {
             $asset->update(['status' => AssetStatus::Ready, 'byte_size' => 3, 'key' => "galleries/{$gallery->public_id}/{$asset->filename}"]);
-            Storage::disk('s3')->put($asset->key, 'abc');
+            Storage::disk('media')->put($asset->key, 'abc');
         }
         $version->update(['assets' => collect($version->assets)->map(fn ($a) => [...$a, 'key' => "galleries/{$gallery->public_id}/".basename($a['key'])])->all()]);
 

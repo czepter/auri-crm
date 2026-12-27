@@ -6,6 +6,12 @@ import { NOW } from './tests/e2e/helpers'
 // ponytail: ten years of SESSION_LIFETIME, move NOW forward before 2036.
 const clock = { E2E_NOW: NOW, SESSION_LIFETIME: String(10 * 365 * 24 * 60) }
 
+// artisan serve (laravel/framework 13.48+) puts its php -S workers in their own
+// process group and stops them only from a trapped signal. Playwright's default
+// SIGKILL to the server's group leaves them running, and the e2e job hung until
+// its six-hour limit.
+const gracefulShutdown = { signal: 'SIGTERM' as const, timeout: 15_000 }
+
 // CI installs PHP natively; locally there is no host PHP, so the server runs in
 // the compose container, which publishes its port 8000 on the host as APP_PORT.
 // That host port is a variable because several git worktrees of this repository
@@ -61,17 +67,31 @@ const mcpServers = [
       ...clock,
     },
     timeout: 120_000,
+    gracefulShutdown,
   },
 ]
 
-// visual.spec.ts dials the portal surface, which only CI and
-// docker/e2e/run.sh start.
+// visual.spec.ts and gallery-selection.spec.ts dial the portal surface.
 const portalServer = {
   cwd: '.',
   command: 'php artisan serve --no-reload --host=0.0.0.0 --port=8001',
   url: 'http://127.0.0.1:8001/up',
   env: { APP_SURFACE: 'portal', PHP_CLI_SERVER_WORKERS: '4', ...clock },
   timeout: 120_000,
+  gracefulShutdown,
+}
+
+// The compose `portal` service publishes its port 8000 on PORTAL_PORT.
+const localPortalServer = {
+  cwd: '../..',
+  command:
+    'docker compose run --rm --service-ports -e DB_DATABASE=studio_e2e -e E2E_NOW -e SESSION_LIFETIME -e PHP_CLI_SERVER_WORKERS portal' +
+    ' php artisan serve --no-reload --host=0.0.0.0 --port=8000',
+  url: `http://127.0.0.1:${process.env.PORTAL_PORT ?? '8001'}/up`,
+  reuseExistingServer: true,
+  env: { PHP_CLI_SERVER_WORKERS: '4', ...clock },
+  timeout: 120_000,
+  gracefulShutdown,
 }
 
 export default defineConfig({
@@ -95,7 +115,7 @@ export default defineConfig({
       cwd: process.env.CI ? '.' : '../..',
       command: process.env.CI
         ? serve
-        : `docker compose run --rm --service-ports -e APP_SURFACE=admin -e DB_DATABASE=studio_e2e -e E2E_NOW -e SESSION_LIFETIME php ${serve}`,
+        : `docker compose run --rm --service-ports -e APP_SURFACE=admin -e DB_DATABASE=studio_e2e -e E2E_NOW -e SESSION_LIFETIME -e PHP_CLI_SERVER_WORKERS php ${serve}`,
       url: `${baseURL}/up`,
       reuseExistingServer: !process.env.CI,
       // One PHP worker serves one request at a time, so a fetch a page fires
@@ -108,7 +128,8 @@ export default defineConfig({
       // ponytail: sized for ~5 browsers; raise with the Playwright worker count.
       env: { APP_SURFACE: 'admin', PHP_CLI_SERVER_WORKERS: '16', PORTAL_URL: 'http://localhost:8001', ...clock },
       timeout: 120_000,
+      gracefulShutdown,
     },
-    ...(process.env.CI ? [portalServer, ...mcpServers] : []),
+    ...(process.env.CI ? [portalServer, ...mcpServers] : [localPortalServer]),
   ],
 })

@@ -176,7 +176,7 @@ it('closes a lead again after the same-key claim from an earlier close has expir
 });
 
 it('tells two different multipart files under one key apart and replays the same one', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     $token = ApiToken::factory()->withScopes(Capability::ManageContracts)->create();
     $contact = Contact::factory()->create();
     $post = fn ($file) => $this->withHeader('Authorization', 'Bearer '.bearerToken($token))

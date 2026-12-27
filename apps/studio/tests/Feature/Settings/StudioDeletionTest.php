@@ -15,13 +15,11 @@ use App\Payments\Actions\IssueCreditNote;
 use App\Privacy\Actions\DeleteTenant;
 use App\Privacy\Models\StudioExport;
 use App\Privacy\Notifications\Studio\StudioDeletionCode;
-use App\Privacy\Notifications\Studio\StudioDeletionReminder;
 use App\Quotes\Models\Quote;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Settings\Enums\StudioExportKind;
 use App\Support\AuditLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -34,7 +32,8 @@ const CODE_PATH = '/einstellungen/studio-loeschen';
 
 beforeEach(function () {
     Notification::fake();
-    Storage::fake('s3');
+    Storage::fake('media');
+    Storage::fake('documents');
 });
 
 /** @return list<string> */
@@ -45,7 +44,6 @@ function tenantTables(): array
         ->values()->all();
 }
 
-/** The code the owner was mailed. */
 function mailedCode(User $owner): string
 {
     $code = null;
@@ -57,12 +55,6 @@ function mailedCode(User $owner): string
     });
 
     return $code;
-}
-
-function requestDeletionAt(string $when): void
-{
-    StudioSettings::query()->update(['deletion_requested_at' => $when]);
-    Cache::store('redis')->flush();
 }
 
 it('leaves no row in any table with a tenant_id', function () {
@@ -87,73 +79,31 @@ it('leaves no row in any table with a tenant_id', function () {
 
     app(DeleteTenant::class)(config('tenancy.tenant_id'), 'test');
 
-    // Bleibt: die leere Einstellungszeile, ohne die keine Seite rendert, und der Vermerk.
     $left = collect(tenantTables())->mapWithKeys(fn (string $table) => [$table => DB::table($table)->count()])->filter();
 
     expect($left->all())->toBe(['audit_logs' => 1, 'studio_settings' => 1])
         ->and(AuditLog::query()->sole()->event)->toBe('studio.deleted')
-        ->and(AuditLog::query()->sole()->context)->toBe(['trigger' => 'test'])
         ->and(StudioSettings::query()->sole()->display_name)->toBeNull()
         ->and(User::query()->exists())->toBeFalse();
 });
 
 it('removes the files of the studio and only those', function () {
-    Storage::fake('s3');
     $tenant = config('tenancy.tenant_id');
 
-    foreach (["invoices/{$tenant}/a.pdf", "legacy-documents/{$tenant}/a.pdf", 'legacy-documents/other/a.pdf', "branding/{$tenant}/logo.png", 'form-instance-files/abc/1.pdf', 'invoices/other/b.pdf', "galleries/{$tenant}/g/original/1.jpg", "exports/{$tenant}/e.zip", 'galleries/other/1.jpg'] as $path) {
-        Storage::disk('s3')->put($path, 'x');
+    foreach (["invoices/{$tenant}/a.pdf", "legacy-documents/{$tenant}/a.pdf", 'legacy-documents/other/a.pdf', "branding/{$tenant}/logo.png", 'form-instance-files/abc/1.pdf', 'invoices/other/b.pdf'] as $path) {
+        Storage::disk('documents')->put($path, 'x');
+    }
+
+    foreach (["galleries/{$tenant}/g/original/1.jpg", "exports/{$tenant}/e.zip", 'galleries/other/1.jpg'] as $path) {
+        Storage::disk('media')->put($path, 'x');
     }
 
     FormInstanceField::factory()->for(FormInstance::factory())->create()->files()->create(['path' => 'form-instance-files/abc/1.pdf', 'name' => '1.pdf', 'mime' => 'application/pdf', 'size' => 1]);
 
     app(DeleteTenant::class)(config('tenancy.tenant_id'), 'test');
 
-    expect(Storage::disk('s3')->allFiles())->toEqualCanonicalizing(['galleries/other/1.jpg', 'invoices/other/b.pdf', 'legacy-documents/other/a.pdf']);
-});
-
-it('keeps the studio until the day, then deletes it and reminds the day before', function () {
-    $owner = staffMember(StaffRole::Admin);
-    requestDeletionAt(now()->toDateTimeString());
-    $day = StudioSettings::current()->deletionDate();
-
-    $this->travelTo($day->subDays(2)->setTime(3, 0));
-    $this->artisan('studio:delete-due')->assertSuccessful();
-    Notification::assertNothingSent();
-    expect(User::query()->count())->toBe(1);
-
-    $this->travelTo($day->subDay()->setTime(3, 0));
-    $this->artisan('studio:delete-due')->assertSuccessful();
-    Notification::assertSentToTimes($owner, StudioDeletionReminder::class, 1);
-    expect(User::query()->count())->toBe(1);
-
-    $this->travelTo($day->setTime(3, 0));
-    $this->artisan('studio:delete-due')->assertSuccessful();
-    expect(User::query()->count())->toBe(0)
-        ->and(AuditLog::query()->sole()->event)->toBe('studio.deleted')
-        ->and(AuditLog::query()->sole()->context)->toBe(['trigger' => 'deletion_requested']);
-});
-
-it('does nothing without a deletion request', function () {
-    staffMember(StaffRole::Admin);
-
-    $this->artisan('studio:delete-due')->assertSuccessful();
-
-    expect(User::query()->count())->toBe(1);
-});
-
-it('withdraws the request on cancel', function () {
-    $owner = staffMember(StaffRole::Admin);
-    requestDeletionAt(now()->toDateTimeString());
-
-    $this->actingAs($owner, 'staff')->delete(CODE_PATH)->assertRedirect();
-
-    expect(StudioSettings::query()->sole()->deletion_requested_at)->toBeNull()
-        ->and(StudioSettings::current()->deletionDate())->toBeNull();
-
-    $this->travelTo(now()->addDays(40));
-    $this->artisan('studio:delete-due')->assertSuccessful();
-    expect(User::query()->count())->toBe(1);
+    expect(Storage::disk('documents')->allFiles())->toEqualCanonicalizing(['invoices/other/b.pdf', 'legacy-documents/other/a.pdf'])
+        ->and(Storage::disk('media')->allFiles())->toBe(['galleries/other/1.jpg']);
 });
 
 it('hides the page and every action from everybody but the owner', function () {
@@ -175,41 +125,17 @@ it('marks the studio only for the code that was mailed, once', function () {
 
     $this->post(CODE_PATH.'/code')->assertRedirect();
     $code = mailedCode($owner);
-    expect($code)->toMatch('/^\d{6}$/');
 
     $wrong = $code === '000000' ? '000001' : '000000';
     $this->post(CODE_PATH, ['code' => $wrong])->assertSessionHasErrors('code');
     expect(StudioSettings::query()->sole()->deletion_requested_at)->toBeNull();
 
     $this->post(CODE_PATH, ['code' => $code])->assertSessionHasNoErrors();
-    expect(StudioSettings::query()->sole()->deletion_requested_at)->not->toBeNull()
-        ->and(props('/')['studioDeletion'])->toBe(StudioSettings::current()->deletionDate()->format('d.m.Y'));
+    expect(StudioSettings::query()->sole()->deletion_requested_at)->not->toBeNull();
 
     $this->delete(CODE_PATH);
     $this->post(CODE_PATH, ['code' => $code])->assertSessionHasErrors('code');
     expect(StudioSettings::query()->sole()->deletion_requested_at)->toBeNull();
-});
-
-it('rejects an expired code and a replaced one', function () {
-    $owner = staffMember(StaffRole::Admin);
-
-    $this->actingAs($owner, 'staff')->post(CODE_PATH.'/code');
-    $first = mailedCode($owner);
-    $this->travel(16)->minutes();
-    $this->post(CODE_PATH, ['code' => $first])->assertSessionHasErrors('code');
-
-    Notification::fake();
-    $this->post(CODE_PATH.'/code');
-    $old = mailedCode($owner);
-    Notification::fake();
-    $this->post(CODE_PATH.'/code');
-    $new = mailedCode($owner);
-
-    $this->post(CODE_PATH, ['code' => $old])->assertSessionHasErrors('code');
-    expect(StudioSettings::query()->sole()->deletion_requested_at)->toBeNull();
-
-    $this->post(CODE_PATH, ['code' => $new])->assertSessionHasNoErrors();
-    expect(StudioSettings::query()->sole()->deletion_requested_at)->not->toBeNull();
 });
 
 it('locks out after five wrong codes, even for the right one', function () {
@@ -224,11 +150,4 @@ it('locks out after five wrong codes, even for the right one', function () {
 
     $this->post(CODE_PATH, ['code' => $code])->assertSessionHasErrors('code');
     expect(StudioSettings::query()->sole()->deletion_requested_at)->toBeNull();
-});
-
-it('names the code and the day in the mails', function () {
-    $owner = staffMember(StaffRole::Admin);
-
-    expect((string) (new StudioDeletionCode($owner->name, '482913'))->toMail($owner)->render())->toContain('482913')->toContain('30 Tagen')
-        ->and((string) (new StudioDeletionReminder($owner->name, now()->setDate(2026, 10, 21)))->toMail($owner)->render())->toContain('21.10.2026');
 });

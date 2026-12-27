@@ -50,3 +50,10 @@ export const HIDDEN = 'ausgeblendet'
 export function withHidden(bar: Selection[], keys: string[], label: string): Selection[] {
   return keys.length ? [...bar, { id: HIDDEN, label, keys }] : bar
 }
+
+export const PRIVATE = 'privat'
+
+/** Private Bilder bekommen einen eigenen Eintrag, solange es welche gibt. */
+export function withPrivate(bar: Selection[], keys: string[], label: string): Selection[] {
+  return keys.length ? [...bar, { id: PRIVATE, label, keys }] : bar
+}

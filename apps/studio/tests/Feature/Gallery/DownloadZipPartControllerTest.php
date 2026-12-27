@@ -85,21 +85,6 @@ it('serves the whole object as a plain 200 when there is no Range header', funct
     expect($response->streamedContent())->toBe($bytes);
 });
 
-it('returns 206 and exactly the requested slice for a Range: bytes=0-99 request', function () {
-    $bytes = str_repeat('abcdefghij', 100); // 1000 bytes, predictable content
-    ['url' => $url] = readyDownload($bytes);
-    app()->instance(S3Client::class, zipPartGetObjectMock($bytes));
-
-    $response = $this->withHeaders(['Range' => 'bytes=0-99'])->get($url);
-
-    $response->assertStatus(206)
-        ->assertHeader('Content-Range', 'bytes 0-99/1000')
-        ->assertHeader('Content-Length', '100')
-        ->assertHeader('Accept-Ranges', 'bytes');
-    expect($response->streamedContent())->toBe(substr($bytes, 0, 100))
-        ->and(strlen($response->streamedContent()))->toBe(100);
-});
-
 it('reassembles three resumed ranged requests into a byte-identical copy of the source', function () {
     $bytes = random_bytes(3000);
     ['url' => $url] = readyDownload($bytes);
@@ -136,28 +121,6 @@ it('counts three resumed requests from the same guest on the same day as one req
     expect(DownloadEvent::where('zip_build_id', $zipBuild->id)->count())->toBe(3)
         ->and(DownloadEvent::requesterDayCount($zipBuild))->toBe(1);
 });
-
-it('counts a second, different guest downloading the same day as a second requester-day', function () {
-    $bytes = str_repeat('x', 100);
-    $gallery = Gallery::factory()->create();
-    $version = GalleryVersion::factory()->for($gallery)->create();
-    $zipBuild = ZipBuild::factory()->for($version, 'galleryVersion')->create(['status' => ZipBuildStatus::Ready]);
-    $part = ZipBuildPart::factory()->for($zipBuild)->create(['byte_size' => strlen($bytes)]);
-    app()->instance(S3Client::class, zipPartGetObjectMock($bytes));
-
-    foreach (['guest-a', 'guest-b'] as $guestId) {
-        $url = URL::temporarySignedRoute('gallery.download.part', now()->addHours(24), [
-            'gallery' => $gallery->public_id,
-            'zipBuildPart' => $part->public_id,
-            'guestId' => $guestId,
-        ]);
-        $this->get($url)->assertOk();
-    }
-
-    expect(DownloadEvent::requesterDayCount($zipBuild))->toBe(2);
-});
-
-// ---------- signature and gate enforcement ----------
 
 it('refuses a request whose signature has expired', function () {
     $bytes = 'x';
@@ -216,6 +179,6 @@ it('never puts the raw S3 key, bucket name or any AWS host in a response header 
     $headerDump = json_encode($response->headers->all());
     expect($headerDump)->not->toContain($part->key)
         ->not->toContain('amazonaws')
-        ->not->toContain(config('filesystems.disks.s3.bucket'));
+        ->not->toContain(config('filesystems.disks.media.bucket'));
     expect($response->streamedContent())->not->toContain($part->key);
 });

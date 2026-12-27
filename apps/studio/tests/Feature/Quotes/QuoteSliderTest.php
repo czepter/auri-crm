@@ -113,7 +113,7 @@ it('taxes the preselection at send and the chosen amount at acceptance', functio
     // 8 h * 250 € + 400 € Album.
     expect($quote->fresh()->vat_amount)->toBe(45_600);
 
-    $accepted = app(AcceptQuote::class)($quote->fresh(['items', 'case']), $project->primaryContact(), '127.0.0.1', hours: 6);
+    $accepted = app(AcceptQuote::class)($quote->fresh(['items', 'case']), $project->primaryContact(), '127.0.0.1', hours: 6, selectedItemIds: []);
 
     // 6 h * 250 €, Album abgewaehlt.
     expect($accepted->net)->toBe(150_000)
@@ -165,7 +165,7 @@ it('takes the quote discount off the range and the accepted amount, and hides it
     expect(QuoteRange::min($quote->fresh('items')))->toBe(90_000);
 
     app(MarkQuoteSent::class)($quote->fresh(), 'email');
-    $accepted = app(AcceptQuote::class)($quote->fresh(['items', 'case']), $project->primaryContact(), '127.0.0.1', hours: 6);
+    $accepted = app(AcceptQuote::class)($quote->fresh(['items', 'case']), $project->primaryContact(), '127.0.0.1', hours: 6, selectedItemIds: []);
 
     expect($accepted->total)->toBe(150_000)
         ->and($accepted->discount_amount)->toBe(15_000)

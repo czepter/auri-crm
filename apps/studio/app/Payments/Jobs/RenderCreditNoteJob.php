@@ -36,13 +36,13 @@ class RenderCreditNoteJob implements ShouldQueue
         // Same guard as RenderInvoiceJob's, and for the same reason (#416).
         $path = $creditNote->pdf_path ?? "credit-notes/{$creditNote->tenant_id}/{$creditNote->public_id}.pdf";
 
-        if (Storage::disk('s3')->exists($path)) {
+        if (Storage::disk('documents')->exists($path)) {
             return;
         }
 
         $pdf = $gotenberg->htmlToPdf($render->forCreditNote($creditNote, snapshotPath: $path));
 
-        Storage::disk('s3')->put($path, $pdf);
+        Storage::disk('documents')->put($path, $pdf);
 
         $creditNote->update(['pdf_path' => $path]);
     }

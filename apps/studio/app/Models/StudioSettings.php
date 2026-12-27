@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Enums\ContractMode;
+use App\Notifications\Enums\TelegramEvent;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -67,7 +68,7 @@ class StudioSettings extends Model
         'portal_legal_agb_family', 'portal_legal_widerruf_family',
         'portal_legal_agb_attach', 'portal_legal_widerruf_attach',
         'contract_mode', 'portal_accept_quotes_enabled', 'portal_sign_contracts_enabled',
-        'portal_payment_status_enabled', 'portal_messaging_mode', 'portal_offers_enabled',
+        'portal_payment_status_enabled', 'portal_messaging_mode', 'portal_offers_enabled', 'portal_invoice_link_days',
         'portal_welcome_inquiry', 'portal_welcome_active', 'portal_welcome_done',
         'gallery_default_expiry_days',
         'gallery_default_download_rule', 'gallery_default_lists_enabled',
@@ -76,7 +77,7 @@ class StudioSettings extends Model
         'portal_contact_name', 'portal_contact_phone', 'portal_contact_email',
         'portal_contact_response_time', 'portal_contact_avatar_path',
         'onboarding_completed_at', 'onboarding_reminder_sent_at', 'deletion_requested_at',
-        'retention_months', 'retention_policy',
+        'retention_months', 'retention_policy', 'workflows_paused', 'telegram_events', 'care_mail_basis', 'care_mail_notice', 'short_notice_days',
     ];
 
     // current() hands out the whole model, so the keys are guarded here: the
@@ -133,6 +134,12 @@ class StudioSettings extends Model
         return ContractMode::tryFrom((string) $this->contract_mode) ?? ContractMode::OnDemand;
     }
 
+    /** @return array{on: bool, when: string} */
+    public function telegramEvent(TelegramEvent $event): array
+    {
+        return [...$event->default(), ...($this->telegram_events[$event->value] ?? [])];
+    }
+
     /** config('mail.from.*') stands in until the E-Mail pane sets the tenant's own; the name prefers the studio's. */
     public function mailFromName(): string
     {
@@ -142,6 +149,12 @@ class StudioSettings extends Model
     public function mailFromAddress(): string
     {
         return $this->mail_from_address ?: config('mail.from.address');
+    }
+
+    /** Where a client's reply should land; the sender is often a no-reply address and never stands in. */
+    public function replyAddress(): ?string
+    {
+        return $this->mail_reply_to ?: $this->portal_contact_email ?: $this->email ?: null;
     }
 
     /**
@@ -216,6 +229,28 @@ class StudioSettings extends Model
     }
 
     /**
+     * AURIC-149: the objection notice the inquiry form and the booking mail
+     * carry. The default follows § 7 (3) UWG and awaits the legal review.
+     */
+    public function careMailNotice(): string
+    {
+        return filled($this->care_mail_notice) ? $this->care_mail_notice : self::defaultCareMailNotice($this->client_register);
+    }
+
+    /** Without a reply address an answer reaches nobody; the unsubscribe link AutomationReminder adds to every contact mail still does. */
+    public static function defaultCareMailNotice(?string $register): string
+    {
+        $replies = self::current()->replyAddress() !== null;
+
+        return match (true) {
+            $register === 'formal' && $replies => 'Wir nutzen Ihre E-Mail-Adresse, um Ihnen gelegentlich zu Jahrestagen zu gratulieren. Dem können Sie jederzeit widersprechen, mit einer Antwort auf eine unserer Mails oder über den Abmeldelink darin. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.',
+            $register === 'formal' => 'Wir nutzen Ihre E-Mail-Adresse, um Ihnen gelegentlich zu Jahrestagen zu gratulieren. Dem können Sie jederzeit über den Abmeldelink in unseren Mails widersprechen. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.',
+            $replies => 'Wir nutzen deine E-Mail-Adresse, um dir gelegentlich zu Jahrestagen zu gratulieren. Dem kannst du jederzeit widersprechen, mit einer Antwort auf eine unserer Mails oder über den Abmeldelink darin. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.',
+            default => 'Wir nutzen deine E-Mail-Adresse, um dir gelegentlich zu Jahrestagen zu gratulieren. Dem kannst du jederzeit über den Abmeldelink in unseren Mails widersprechen. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.',
+        };
+    }
+
+    /**
      * What a document actually prints — zero under small_business whatever
      * vat_rate holds, so a mode switch never leaves a stale 19% behind. The
      * stored rate stays, or switching back to standard has nothing to restore.
@@ -261,6 +296,9 @@ class StudioSettings extends Model
             'payments_stripe_live_publishable_key' => 'encrypted',
             'payments_stripe_live_secret_key' => 'encrypted',
             'payments_reminders_enabled' => 'boolean',
+            'workflows_paused' => 'boolean',
+            'workflow_grace_hours' => 'integer',
+            'short_notice_days' => 'integer',
             'mail_clients_enabled' => 'boolean',
             'mail_defaults' => 'array',
             'mail_header_name' => 'boolean',
@@ -270,6 +308,7 @@ class StudioSettings extends Model
             'portal_sign_contracts_enabled' => 'boolean',
             'portal_payment_status_enabled' => 'boolean',
             'portal_offers_enabled' => 'boolean',
+            'portal_invoice_link_days' => 'integer',
             'gallery_default_lists_enabled' => 'boolean',
             'gallery_default_comments_enabled' => 'boolean',
             'gallery_default_design' => 'array',
@@ -278,6 +317,7 @@ class StudioSettings extends Model
             'deletion_requested_at' => 'datetime',
             'retention_months' => 'integer',
             'retention_policy' => 'array',
+            'telegram_events' => 'array',
         ];
     }
 }

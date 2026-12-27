@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { Check } from 'lucide-vue-next'
 import { router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
@@ -7,6 +7,8 @@ import Page from '@/ui/page/Page.vue'
 import PageHead from '@/ui/page/PageHead.vue'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
+import { Alert, AlertDescription, AlertTitle } from '@/ui/alert'
+import { copyText } from '@/ui/copy-button'
 import { Field } from '@/ui/field'
 import { Table, TableCell, TableHead, TableRow } from '@/ui/table'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
@@ -23,9 +25,9 @@ type Member = {
   transferable: boolean
 }
 
-type Invitation = { id: string; email: string; name: string; roleLabel: string; expiresOn: string }
+type Invitation = { id: string; email: string; name: string; roleLabel: string; expiresOn: string; deliveryFailed: boolean }
 
-defineProps<{
+const props = defineProps<{
   staff: Member[]
   invitations: Invitation[]
   roles: { value: string; label: string; capabilities: string[] }[]
@@ -61,6 +63,45 @@ function transfer() {
 function revoke(invitation: Invitation) {
   router.delete(`/team/einladungen/${invitation.id}`, { preserveScroll: true })
 }
+
+const busy = ref<string | null>(null)
+const copied = ref<{ id: string; link: string; ok: boolean } | null>(null)
+
+function resend(invitation: Invitation) {
+  copied.value = null
+  router.post(`/team/einladungen/${invitation.id}/erneut`, {}, {
+    preserveScroll: true,
+    onStart: () => (busy.value = invitation.id),
+    onFinish: () => (busy.value = null),
+  })
+}
+
+function copyLink(invitation: Invitation) {
+  router.post(`/team/einladungen/${invitation.id}/link`, {}, {
+    preserveScroll: true,
+    onStart: () => (busy.value = invitation.id),
+    onFinish: () => (busy.value = null),
+    onSuccess: async (page) => {
+      const link = String(page.props.flash.secret ?? '')
+      copied.value = { id: invitation.id, link, ok: await copyText(link) }
+    },
+  })
+}
+
+// Only a failure that appears while the page is open takes focus, and only
+// from nobody: someone typing in the invite dialog keeps their caret.
+watch(
+  () => props.invitations.filter((invitation) => invitation.deliveryFailed).map((invitation) => invitation.id),
+  async (ids, before) => {
+    const fresh = ids.find((id) => !before.includes(id))
+    if (fresh === undefined) return
+
+    await nextTick()
+    if (document.activeElement === null || document.activeElement === document.body) {
+      document.getElementById(`invitation-alert-${fresh}`)?.focus()
+    }
+  },
+)
 
 function initials(name: string) {
   const words = name.trim().split(/\s+/).filter(Boolean)
@@ -123,17 +164,20 @@ function initials(name: string) {
         <div class="max-w-[900px] px-6 pt-6 pb-8">
           <section v-if="invitations.length" class="mb-6">
             <h2 class="m-0 mb-2 text-small  font-semibold text-ink-2">{{ $t('team.pending') }}</h2>
-            <div
-              v-for="invitation in invitations"
-              :key="invitation.id"
-              class="flex items-center gap-2 py-2 border-t border-rule first-of-type:border-t-0"
-            >
+            <template v-for="invitation in invitations" :key="invitation.id">
+            <div class="flex items-center gap-2 py-2 border-t border-rule first-of-type:border-t-0">
               <span class="flex size-8 flex-none items-center justify-center rounded-full bg-sunk-2 text-small  font-semibold text-ink-2">{{ initials(invitation.name) }}</span>
               <span class="min-w-0 flex-1">
                 <span class="block text-body  font-semibold ">{{ invitation.name }}</span>
                 <span class="mt-px block text-small  text-ink-2">{{ invitation.email }} · {{ invitation.roleLabel }}</span>
               </span>
-              <span class="flex-none text-small tabular-nums text-ink-2">{{ $t('team.expires', { date: invitation.expiresOn }) }}</span>
+              <span
+                v-if="invitation.deliveryFailed"
+                class="flex-none rounded-[var(--r-sm)] bg-late-bg px-2 py-1 text-small font-semibold text-destructive"
+              >
+                {{ $t('team.undelivered') }}
+              </span>
+              <span v-else class="flex-none text-small tabular-nums text-ink-2">{{ $t('team.expires', { date: invitation.expiresOn }) }}</span>
               <AlertDialog>
                 <AlertDialogTrigger as-child>
                   <Button type="button" variant="outline" tone="accent">{{ $t('team.revoke') }}</Button>
@@ -149,6 +193,25 @@ function initials(name: string) {
                 </AlertDialogContent>
               </AlertDialog>
             </div>
+            <Alert
+              v-if="invitation.deliveryFailed"
+              :id="`invitation-alert-${invitation.id}`"
+              variant="destructive"
+              tabindex="-1"
+              class="mb-2 flex-wrap"
+            >
+              <div class="min-w-0 flex-1">
+                <AlertTitle>{{ $t('team.deliveryFailed') }}</AlertTitle>
+                <AlertDescription>{{ invitation.email }}</AlertDescription>
+              </div>
+              <Button type="button" variant="outline" :disabled="busy === invitation.id" @click="copyLink(invitation)">{{ $t('team.copyLink') }}</Button>
+              <Button type="button" variant="outline" :disabled="busy === invitation.id" @click="resend(invitation)">{{ $t('team.resend') }}</Button>
+              <template v-if="copied?.id === invitation.id">
+                <Input class="basis-full" readonly :aria-label="$t('team.link')" :model-value="copied.link" @focus="($event.target as HTMLInputElement).select()" />
+                <span class="basis-full text-small" aria-live="polite">{{ copied.ok ? $t('gallery.copied') : $t('gallery.copyFailed') }}</span>
+              </template>
+            </Alert>
+            </template>
           </section>
 
           <section>

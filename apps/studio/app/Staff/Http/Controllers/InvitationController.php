@@ -46,6 +46,7 @@ class InvitationController extends Controller
                     'name' => $invitation->name,
                     'roleLabel' => $invitation->role->label(),
                     'expiresOn' => $invitation->expires_at->format('Y-m-d'),
+                    'deliveryFailed' => $invitation->delivery_failed_at !== null,
                 ])),
             'roles' => collect(StaffRole::cases())
                 ->map(fn (StaffRole $role) => [
@@ -87,6 +88,7 @@ class InvitationController extends Controller
                 'expires_at' => now()->addDays(StaffInvitation::VALID_FOR_DAYS),
                 'invited_by_id' => auth('staff')->id(),
                 'accepted_at' => null,
+                'delivery_failed_at' => null,
             ],
         );
 
@@ -108,6 +110,38 @@ class InvitationController extends Controller
         );
 
         return back();
+    }
+
+    public function resend(StaffInvitation $invitation, NotificationService $notifications): RedirectResponse
+    {
+        $this->authorizeStaffManagement();
+        abort_unless($invitation->isPending(), 404);
+
+        $token = $this->rotateToken($invitation, [
+            'expires_at' => now()->addDays(StaffInvitation::VALID_FOR_DAYS),
+            'delivery_failed_at' => null,
+        ]);
+
+        $notifications->send(
+            Notification::route('mail', $invitation->email),
+            new StaffInvited($invitation, url("/einladung/{$token}")),
+        );
+
+        AuditLogger::record('staff.invitation_resent', auth('staff')->user(), [], $invitation->public_id);
+
+        return back();
+    }
+
+    public function link(StaffInvitation $invitation): RedirectResponse
+    {
+        $this->authorizeStaffManagement();
+        abort_unless($invitation->isPending(), 404);
+
+        $token = $this->rotateToken($invitation);
+
+        AuditLogger::record('staff.invitation_link_issued', auth('staff')->user(), [], $invitation->public_id);
+
+        return back()->with('secret', url("/einladung/{$token}"));
     }
 
     public function destroy(StaffInvitation $invitation): RedirectResponse
@@ -162,6 +196,16 @@ class InvitationController extends Controller
         // dashboard directly and enrolls later from /auth/mfa/enroll if they
         // choose to.
         return redirect('/');
+    }
+
+    /** A hash cannot be turned back into a link, so a new link means a new token. */
+    private function rotateToken(StaffInvitation $invitation, array $attributes = []): string
+    {
+        $token = bin2hex(random_bytes(32));
+
+        $invitation->update([...$attributes, 'token_hash' => StaffInvitation::hash($token)]);
+
+        return $token;
     }
 
     private function authorizeStaffManagement(): void

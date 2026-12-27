@@ -7,6 +7,7 @@ const brandt: App.Crm.Data.CaseSuggestionData = {
   id: 'p-brandt',
   name: 'Brandt, Familie',
   contactName: 'Katrin Brandt',
+  contactErased: false,
   isBooked: false,
   galleryDefaults: { downloads: null, lists: null, comments: null },
 }

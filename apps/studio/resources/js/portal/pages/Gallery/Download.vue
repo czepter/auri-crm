@@ -19,7 +19,7 @@ type Build = {
   list: string
   listName: string | null
   size: string
-  status: 'building' | 'ready' | 'failed'
+  status: 'building' | 'ready' | 'failed' | 'stale'
   partCount: number
   parts: Part[]
 }
@@ -53,8 +53,9 @@ const chosenSize = ref('original')
 
 const selection = computed(() => props.selections.find((s) => s.id === chosenList.value) ?? null)
 
+// Ein überholtes Archiv gilt als nie vorbereitet.
 const build = computed(() =>
-  props.builds.find((b) => b.list === chosenList.value && b.size === chosenSize.value) ?? null,
+  props.builds.find((b) => b.list === chosenList.value && b.size === chosenSize.value && b.status !== 'stale') ?? null,
 )
 
 const prepareForm = useForm({})

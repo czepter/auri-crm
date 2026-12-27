@@ -4,7 +4,11 @@ namespace App\Payments\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Concerns\WritesComposedMail;
+use App\Crm\Data\IssuedDeepLink;
+use App\Crm\Models\Contact;
+use App\Crm\Support\CaseMergeData;
 use App\Documents\Support\MailDefaults;
+use App\Notifications\Contracts\Transactional;
 use App\Payments\Concerns\AttachesInvoicePdf;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceMergeData;
@@ -21,7 +25,7 @@ use Illuminate\Support\Number;
  * it. The button is the portal page all the same, and only where the project
  * is portal_visible — the route is a 404 for every other one.
  */
-class InvoiceSent extends Notification
+class InvoiceSent extends Notification implements Transactional
 {
     use AppliesStudioMailIdentity;
     use AttachesInvoicePdf;
@@ -31,6 +35,7 @@ class InvoiceSent extends Notification
         private readonly Invoice $invoice,
         private readonly string $subject,
         private readonly ?string $body,
+        private readonly ?IssuedDeepLink $link = null,
     ) {}
 
     /** @return list<string> */
@@ -40,24 +45,39 @@ class InvoiceSent extends Notification
     }
 
     /** The studio's standard template where it chose one, else the plain text this class has always started from. */
-    public static function defaultSubject(Invoice $invoice): string
+    public static function defaultSubject(Invoice $invoice, ?Contact $recipient = null): string
     {
-        return MailDefaults::resolve('invoice_sent', app(InvoiceMergeData::class)->forInvoice($invoice))['subject']
+        return MailDefaults::resolve('invoice_sent', self::mergeData($invoice, $recipient))['subject']
             ?? __('payments.invoice').' '.$invoice->number;
     }
 
     /** The compose screen's starting text, and what the create screen's preview shows in its place. */
-    public static function defaultMessage(Invoice $invoice): string
+    public static function defaultMessage(Invoice $invoice, ?Contact $recipient = null): string
     {
-        $default = MailDefaults::resolve('invoice_sent', app(InvoiceMergeData::class)->forInvoice($invoice));
+        $default = MailDefaults::resolve('invoice_sent', self::mergeData($invoice, $recipient));
 
         if ($default !== null) {
             return $default['message'];
         }
 
-        $name = $invoice->contact?->name;
+        $contact = $recipient ?? $invoice->contact;
+        $name = $contact?->dsgvo_erased_at === null ? $contact?->name : null;
 
         return ($name === null ? 'Guten Tag,' : "Hallo {$name},")."\n\nanbei die Rechnung {$invoice->number}.";
+    }
+
+    /**
+     * The mail addresses whoever receives it; the document keeps the invoice's own contact.
+     *
+     * @return array<string, mixed>
+     */
+    public static function mergeData(Invoice $invoice, ?Contact $recipient = null): array
+    {
+        $data = app(InvoiceMergeData::class)->forInvoice($invoice);
+
+        return $recipient === null && $invoice->contact?->dsgvo_erased_at === null
+            ? $data
+            : [...$data, 'contact' => CaseMergeData::contact($recipient)];
     }
 
     public function toMail(object $notifiable): MailMessage
@@ -73,7 +93,9 @@ class InvoiceSent extends Notification
             $dueOn === null ? '' : ', zahlbar bis '.$dueOn->format('d.m.Y'),
         ));
 
-        if ($project?->portal_visible) {
+        if ($this->link !== null) {
+            $message->action('Rechnung ansehen', $this->link->url)->line($this->link->validityLine());
+        } elseif ($project?->portal_visible) {
             $message->action(
                 'Rechnung ansehen',
                 config('portal.url')."/projekte/{$project->public_id}/zahlungen/{$this->invoice->public_id}",

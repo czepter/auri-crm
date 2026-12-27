@@ -1,0 +1,24 @@
+{
+  "Aufgabe mit Zuständigem": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "params": { "kind": "event", "event": "inquiry_received", "filters": [] },
+        "next": "n2"
+      },
+      {
+        "id": "n2",
+        "type": "action",
+        "params": { "kind": "task", "title": "Rückruf für {Vorname}", "due_in_days": 2, "assignee": "k3x9m2p7q1w5e8r4t6y0u" },
+        "next": "n3"
+      },
+      {
+        "id": "n3",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  }
+}

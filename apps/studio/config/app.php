@@ -39,6 +39,8 @@ return [
 
     'version' => preg_replace('/^v(?=\d)/', '', env('APP_VERSION') ?: 'dev'),
 
+    'demo_seed' => (bool) env('DEMO_SEED', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment

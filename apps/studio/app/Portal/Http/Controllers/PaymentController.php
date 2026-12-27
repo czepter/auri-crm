@@ -7,15 +7,17 @@ use App\Documents\Actions\RecordDocumentView;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Payments\Actions\ConfirmInstallmentCheckoutSession;
-use App\Payments\Data\PaymentPlanData;
+use App\Payments\Data\PortalPaymentPlanData;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PaymentSettings;
 use App\Payments\Support\PdfFilename;
 use App\Payments\Support\StoredPdf;
+use App\Quotes\Enums\QuoteStatus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -65,7 +67,7 @@ class PaymentController extends Controller
                 'showSwitcher' => $contact->visibleProjects()->count() > 1,
                 'project' => ['id' => $found->public_id, 'name' => $found->name],
                 'kind' => 'payments',
-                'quote' => $found->latestQuote === null ? null : ['accepted' => $found->latestQuote->accepted_at !== null || $found->isBooked()],
+                'quote' => $found->latestQuote === null ? null : ['accepted' => $found->latestQuote->status === QuoteStatus::Accepted],
             ]);
         }
 
@@ -80,7 +82,7 @@ class PaymentController extends Controller
         }
 
         $bank = StudioSettings::current()->profile();
-        $data = PaymentPlanData::forCase($found);
+        $data = PortalPaymentPlanData::forCase($found);
         $status = $request->query('status');
 
         return Inertia::render('Payments/Show', [
@@ -118,7 +120,9 @@ class PaymentController extends Controller
 
         $record($request, $row, 'portal');
 
-        $document = InvoiceDocument::forInvoice($row, $mergeData->forInvoice($row));
+        // The figures the client's PDF was rendered from; status, credit notes and the button stay live.
+        $frozen = $row->pdf_path === null ? null : MergeDataSnapshot::stored($row->pdf_path);
+        $document = InvoiceDocument::forInvoice($row, $frozen === null ? $mergeData->forInvoice($row) : InvoiceMergeData::forScreen($frozen, $row));
         $open = $row->installments->first(fn (PaymentInstallment $one) => in_array($one->status, PaymentInstallmentStatus::open(), true));
 
         return Inertia::render('Payments/Invoice', [

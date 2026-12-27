@@ -335,7 +335,7 @@ final class InvoiceTools
             'contact_id' => $schema->string()->nullable()->description('Recipient contact public id.'),
             'case_id' => $schema->string()->nullable()->description('Project public id; its primary contact is the recipient when no contact is named.'),
             'issued_on' => $schema->string()->nullable()->description('YYYY-MM-DD, never in the future. Defaults to today.'),
-            'due_on' => $schema->string()->nullable()->description('YYYY-MM-DD. Required when a position is not an installment.'),
+            'due_on' => $schema->string()->nullable()->description('YYYY-MM-DD, not before issued_on. Required when a position is not an installment. For an installment dated before issued_on it is the payment date and defaults to issued_on plus the studio\'s payment term.'),
             'intro' => $schema->string()->nullable(),
             'outro' => $schema->string()->nullable(),
             'discount_type' => $schema->string()->enum(['percentage', 'amount'])->nullable(),
@@ -350,6 +350,7 @@ final class InvoiceTools
                 'vat_rate' => $schema->integer()->min(0)->max(10000)->nullable()->description('Hundredths of a percent: 1900 is 19 %. Defaults to the studio rate.'),
                 'installment_id' => $schema->string()->nullable()->description('Payment installment public id to bill at its own gross.'),
                 'quote_item_id' => $schema->string()->nullable()->description('Quote item public id of the project\'s accepted quote this position bills.'),
+                'time_quote_id' => $schema->string()->nullable()->description('Public id of the project\'s accepted hourly quote whose time this position bills; at most one of installment_id, quote_item_id, time_quote_id.'),
             ]))->min($issue ? 1 : 0)),
         ];
     }

@@ -2,6 +2,7 @@
 
 namespace App\Quotes\Data;
 
+use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
@@ -89,7 +90,50 @@ class QuoteData extends Data
         public int $showcaseCount = 0,
         public bool $imported = false,
         public ?string $fileName = null,
+        // Nur im Portal: der Zeitbetrag, wenn ein verborgener Rabatt schon in den Preisen steckt.
+        public ?int $timeAmount = null,
+        // Who gave the yes, as quote_acceptances.via; null where none was written.
+        public ?string $acceptedVia = null,
+        public bool $vatCoversTime = false,
     ) {}
+
+    public static function forPortal(Quote $quote): self
+    {
+        $data = self::fromModel($quote->asSeenByClient());
+        // The share link outlives a contact's place on the project; the client never needs it handed back.
+        $data->portalUrl = null;
+
+        if (! $quote->discount_hidden || $quote->discount_amount <= 0 || ! $quote->isConfigurable() || $quote->status !== QuoteStatus::Accepted) {
+            return $data;
+        }
+
+        // The same ratio and rounding as QuoteSlider's price() before the acceptance.
+        $share = fn (int $amount): int => (int) round($amount * $quote->net / ($quote->net + $quote->discount_amount));
+        $timed = $quote->hasSlider();
+
+        foreach ($quote->items as $index => $item) {
+            // Without a rate asSeenByClient() has already folded the charged lines.
+            if ($item->isIncluded() || (! $timed && $item->isCharged())) {
+                continue;
+            }
+
+            $line = $data->items[$index];
+            $line->netTotal = $line->lineTotal = $share($item->discountedLineTotal());
+            $line->unitPrice = intdiv($line->netTotal, $line->quantity);
+            $line->discountType = $line->discountValue = null;
+            $line->discountAmount = 0;
+        }
+
+        if ($timed) {
+            $data->timeAmount = $share((int) $quote->hours * (int) $quote->hourly_rate);
+            $data->hourlyRate = $share((int) $quote->hourly_rate);
+            $data->total = $quote->net;
+            $data->discountType = $data->discountValue = null;
+            $data->discountAmount = 0;
+        }
+
+        return $data;
+    }
 
     public static function fromModel(Quote $quote): self
     {
@@ -97,7 +141,7 @@ class QuoteData extends Data
         // same shape from the tenant's current settings instead of nulls.
         $vat = $quote->vat_mode !== null
             ? ['vat_mode' => $quote->vat_mode, 'vat_rate' => $quote->vat_rate, 'vat_note' => $quote->vat_note, 'vat_amount' => $quote->vat_amount]
-            : Quote::computeVat($quote->net);
+            : Quote::computeVat($quote->net, $quote->items, $quote->vatTime());
 
         return new self(
             id: $quote->public_id,
@@ -130,7 +174,7 @@ class QuoteData extends Data
             vatLines: match (true) {
                 $vat['vat_mode'] !== 'standard' => [],
                 $quote->isImported() => $quote->vatLines(),
-                default => VatLines::fromItems($quote->items, (int) $vat['vat_rate'], $quote->net),
+                default => VatLines::fromItems($quote->items, (int) $vat['vat_rate'], $quote->net, $quote->vatTime()),
             },
             intro: $quote->intro,
             outro: $quote->outro,
@@ -161,6 +205,8 @@ class QuoteData extends Data
             portalUrl: $quote->share_token === null ? null : config('portal.url')."/angebot/{$quote->share_token}/teilen",
             imported: $quote->isImported(),
             fileName: $quote->file_name,
+            acceptedVia: $quote->status === QuoteStatus::Accepted ? $quote->acceptances()->latest('id')->value('via') : null,
+            vatCoversTime: $quote->vat_covers_time,
         );
     }
 }

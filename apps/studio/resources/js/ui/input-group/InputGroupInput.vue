@@ -39,7 +39,7 @@ useRule(el, () => props.rule, () => modelValue.value)
     v-model="modelValue"
     data-slot="input-group-input"
     :class="cn(
-      'w-full min-w-0 flex-1 appearance-none border-0 bg-transparent px-2 py-2 font-sans text-body font-normal  text-foreground',
+      'w-full min-w-0 flex-1 appearance-none border-0 bg-transparent px-2 py-[var(--field-py)] font-sans text-body font-normal  text-foreground',
       'placeholder:text-faint focus:outline-none',
       'disabled:cursor-not-allowed',
       'first:pl-3 last:pr-3',

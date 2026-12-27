@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
-import { Link, router } from '@inertiajs/vue3'
+import { Link, router, usePage } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import SettingsNav from '@/admin/components/settings/SettingsNav.vue'
@@ -9,11 +9,12 @@ import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { NONE, fromOption, toOption } from '@/lib/select'
+import { studioTime } from '@/admin/lib/dates'
 
 type Option = { value: string; label: string }
 
 type Props = {
-  entries: { id: string; at: string; event: string; actor: string | null; label: string; detail: string[]; target: { name: string; href: string } | null }[]
+  entries: { id: string; at: string; event: string; actor: string | null; label: string; detail: string[]; target: { name: string; href: string | null } | null }[]
   nextCursor: string | null
   filters: { ereignis: string; person: string; von: string; bis: string; anmeldungen: boolean }
   events: Option[]
@@ -54,8 +55,10 @@ const rows = computed(() =>
   }, []),
 )
 
+const page = usePage()
+
 function at(iso: string) {
-  return new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return studioTime(iso, page.props.studioTimezone)
 }
 </script>
 
@@ -113,7 +116,8 @@ function at(iso: string) {
             <div class="truncate text-body font-semibold">{{ entry.count > 1 ? $t('audit.portalViews', { n: entry.count }) : entry.label }}</div>
             <div v-for="line in entry.detail" :key="line" class="mt-1 text-small break-words text-ink-2">{{ line }}</div>
           </div>
-          <Link v-if="entry.target" class="max-w-48 flex-none truncate text-small text-inherit" :href="entry.target.href">{{ entry.target.name }}</Link>
+          <Link v-if="entry.target?.href" class="max-w-48 flex-none truncate text-small text-inherit" :href="entry.target.href">{{ entry.target.name }}</Link>
+          <span v-else-if="entry.target" class="max-w-48 flex-none truncate text-small">{{ entry.target.name }}</span>
         </div>
 
         <div v-if="nextCursor" class="mt-4">

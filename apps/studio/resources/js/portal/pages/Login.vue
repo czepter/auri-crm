@@ -9,11 +9,24 @@ import PortalWrap from '@/portal/components/PortalWrap.vue'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
 
-const form = useForm({ email: '' })
+const props = defineProps<{
+  // AURIC-122: where the link should land, already checked by the server.
+  returnTo: string | null
+  // Set for one visit after a dead link: the address is known, so it is not asked for.
+  renewToken: string | null
+}>()
+
+const form = useForm({ email: '', ziel: props.returnTo })
+const renewal = useForm({ ziel: props.returnTo })
 const status = computed(() => usePage().props.flash.status)
+const toPictures = computed(() => props.returnTo?.startsWith('/galerien/') ?? false)
 
 function submit() {
   form.post('/anmelden', { onSuccess: () => form.reset() })
+}
+
+function renew() {
+  renewal.post(`/zugang/${props.renewToken}/neu`)
 }
 </script>
 
@@ -32,6 +45,14 @@ function submit() {
         <!-- The same sentence whatever was typed: known address, unknown
              address or one that has asked too often. -->
         <p v-if="status" class="mt-8 rounded-md bg-sunk p-6 text-body ">{{ status }}</p>
+
+        <form v-else-if="renewToken" class="mt-8 grid gap-6" @submit.prevent="renew">
+          <p class="text-body text-muted-foreground">{{ $t(toPictures ? 'portal.linkExpiredPictures' : 'portal.linkExpired') }}</p>
+
+          <Button class="justify-self-start" variant="portal" type="submit" :state="renewal.processing ? 'loading' : 'idle'" :disabled="renewal.processing">
+            {{ $t('portal.renewLink') }}
+          </Button>
+        </form>
 
         <form v-else class="mt-8 grid gap-6" @submit.prevent="submit">
           <PortalField :label="$t('portal.email')">

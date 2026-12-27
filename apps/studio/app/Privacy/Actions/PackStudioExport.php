@@ -11,6 +11,7 @@ use App\Gallery\Models\Gallery;
 use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\Asset;
 use App\Media\Support\ZipBuildMember;
+use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
@@ -20,6 +21,7 @@ use App\Privacy\Notifications\StudioExportReady;
 use App\Quotes\Actions\RenderQuotePdf;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteAcceptance;
 use App\Settings\Enums\StudioExportKind;
 use App\Settings\Support\StudioRecords;
 use App\Support\LiveUpdate;
@@ -126,6 +128,21 @@ class PackStudioExport
         }
         $zip->addFile('angebote/angebote.csv', StudioRecords::csv(self::DOCUMENT_COLUMNS, $rows));
 
+        $timezone = StudioSettings::current()->localTimezone();
+        $zip->addFile('angebote/annahmen.csv', StudioRecords::csv(
+            ['Angebot', 'Version', 'Zeitpunkt', 'Unterschrift', 'Kontakt', 'Weg', 'IP', 'Browser'],
+            QuoteAcceptance::query()->with('contact')->orderBy('accepted_at')->get()->map(fn (QuoteAcceptance $acceptance) => [
+                StudioRecords::cell($acceptance->quote_number),
+                $acceptance->revision,
+                $acceptance->accepted_at->setTimezone($timezone)->format('d.m.Y H:i'),
+                StudioRecords::cell($acceptance->signature_name),
+                StudioRecords::cell($acceptance->contact?->name),
+                $acceptance->via,
+                $acceptance->ip,
+                StudioRecords::cell($acceptance->user_agent),
+            ])->all(),
+        ));
+
         foreach (LegacyDocumentType::cases() as $type) {
             $rows = [];
 
@@ -175,7 +192,7 @@ class PackStudioExport
 
     private function stored(?string $path): ?string
     {
-        return $path === null ? null : Storage::disk('s3')->get($path);
+        return $path === null ? null : Storage::disk('documents')->get($path);
     }
 
     private function messages(): string
@@ -206,7 +223,7 @@ class PackStudioExport
             ->map(fn (Asset $asset) => new ZipBuildMember($asset->key, $asset->filename, $asset->byte_size))
             ->values();
 
-        $this->zips->addMembers($zip, Storage::disk('s3'), $members->all());
+        $this->zips->addMembers($zip, Storage::disk('media'), $members->all());
         $zip->addFile('bilder.csv', StudioRecords::csv(
             ['Bildnummer', 'Dateiname'],
             $members->map(fn (ZipBuildMember $member, int $index) => [$index + 1, $member->name]),

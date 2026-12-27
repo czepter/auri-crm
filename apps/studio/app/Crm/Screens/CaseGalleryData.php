@@ -29,7 +29,7 @@ class CaseGalleryData extends Data
 
     public static function fromModel(Gallery $gallery): self
     {
-        $published = $gallery->currentVersion !== null;
+        $published = ! empty($gallery->currentVersion?->assets);
 
         return new self(
             id: $gallery->public_id,
@@ -41,7 +41,7 @@ class CaseGalleryData extends Data
                 $gallery->isInPrerelease() => 'prerelease',
                 default => 'draft',
             },
-            assetCount: $gallery->assets()->inDraft()->count(),
+            assetCount: $published ? count($gallery->currentVersion->assets) : $gallery->assets()->inDraft()->count(),
             version: $gallery->currentVersion?->version,
             expiresAt: $gallery->expires_at?->format('Y-m-d'),
             // What the portal actually shows for a project: a published

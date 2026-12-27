@@ -9,11 +9,12 @@ const props = defineProps<{
   contractId: string
   recipients: { name: string; email: string }[]
   mailHtml: string
+  blocker?: string | null
 }>()
 
 const message: EditorDocument = {
   blocks: [
-    { type: 'paragraph', data: { text: `Hallo ${props.recipients.map((recipient) => recipient.name).join(' und ')},` } },
+    { type: 'paragraph', data: { text: props.recipients.length ? `Hallo ${props.recipients.map((recipient) => recipient.name).join(' und ')},` : 'Hallo,' } },
     { type: 'paragraph', data: { text: 'hier euer Vertrag zur Unterschrift.' } },
   ],
 }
@@ -33,6 +34,7 @@ function send({ subject, message }: { subject: string; message: EditorDocument }
     :subject="$t('project.contract')"
     :message="message"
     :mail-html="mailHtml"
+    :reason="blocker"
     @cancel="cancel"
     @send="send"
   />

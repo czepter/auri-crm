@@ -1,10 +1,16 @@
 <?php
 
-use App\Automation\Console\Commands\SeedDefaultAutomationRulesCommand;
-use App\Automation\Console\Commands\SweepDateOffsetAutomationRulesCommand;
+use App\Automation\Console\Commands\ActivateWaveOneWorkflowsCommand;
+use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
+use App\Automation\Console\Commands\RunStudioWorkflowsCommand;
+use App\Automation\Console\Commands\StartYearlyWorkflowsCommand;
+use App\Automation\Console\Commands\TickWorkflowRunsCommand;
+use App\Automation\Console\Commands\WorkflowDraftStatsCommand;
+use App\Automation\Jobs\DispatchWorkflowEvents;
 use App\Crm\Console\Commands\SyncExternalCalendarsCommand;
 use App\Engagement\Console\Commands\PollInboundMailbox;
 use App\Gallery\Console\Commands\ImportLegacyGalleriesCommand;
+use App\Gallery\Console\Commands\PurgeRemovedImagesCommand;
 use App\Gallery\Console\Commands\RemindGalleryExpiryCommand;
 use App\Http\Middleware\AssignRequestId;
 use App\Http\Middleware\EnsureApiTokenScope;
@@ -21,19 +27,28 @@ use App\Http\Middleware\EnsurePortalSessionLifecycle;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\MarkSilentWrite;
 use App\Http\Middleware\RequireStudioOnboarding;
+use App\Integration\Console\Commands\CheckIntegrationsCommand;
 use App\Integration\Console\Commands\CreateApiTokenCommand;
 use App\Integration\Console\Commands\RevokeApiTokenCommand;
+use App\Integration\Console\Commands\RotateIntegrationKeyCommand;
+use App\Media\Console\Commands\ListOrphanedFiles;
+use App\Media\Console\Commands\MoveDocuments;
 use App\Media\Console\Commands\ReapIncompleteMultipartUploads;
 use App\Migration\Console\Commands\CutoverRestoreCommand;
 use App\Migration\Console\Commands\CutoverSnapshotCommand;
 use App\Models\StudioSettings;
 use App\Notifications\Console\Commands\BuildMailTemplatesCommand;
+use App\Notifications\Console\Commands\SendTelegramBundlesCommand;
+use App\Notifications\Console\Commands\SetTelegramWebhookCommand;
 use App\Payments\Console\Commands\DetectOverdueInstallmentsCommand;
+use App\Portal\Support\ReturnTo;
 use App\Privacy\Console\Commands\DeleteDueStudio;
 use App\Privacy\Console\Commands\EraseExpiredInquiries;
+use App\Quotes\Console\Commands\ExpireQuotesCommand;
 use App\Staff\Console\Commands\RemindOnboardingCommand;
 use App\Staff\Console\Commands\SendStudioDigestsCommand;
 use App\Support\Surface;
+use Aws\Exception\AwsException;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -56,22 +71,33 @@ return Application::configure(basePath: dirname(__DIR__))
     // here explicitly; nothing in that directory is auto-discovered.
     ->withCommands([
         DetectOverdueInstallmentsCommand::class,
+        ExpireQuotesCommand::class,
         ReapIncompleteMultipartUploads::class,
+        MoveDocuments::class,
+        ListOrphanedFiles::class,
         ImportLegacyGalleriesCommand::class,
         RemindGalleryExpiryCommand::class,
+        PurgeRemovedImagesCommand::class,
         CutoverSnapshotCommand::class,
         CutoverRestoreCommand::class,
-        SweepDateOffsetAutomationRulesCommand::class,
-        SeedDefaultAutomationRulesCommand::class,
         PollInboundMailbox::class,
         CreateApiTokenCommand::class,
         RevokeApiTokenCommand::class,
+        CheckIntegrationsCommand::class,
+        RotateIntegrationKeyCommand::class,
         BuildMailTemplatesCommand::class,
         RemindOnboardingCommand::class,
         SendStudioDigestsCommand::class,
         DeleteDueStudio::class,
         EraseExpiredInquiries::class,
         SyncExternalCalendarsCommand::class,
+        TickWorkflowRunsCommand::class,
+        StartYearlyWorkflowsCommand::class,
+        RunStudioWorkflowsCommand::class,
+        ActivateWaveOneWorkflowsCommand::class,
+        WorkflowDraftStatsCommand::class,
+        SendTelegramBundlesCommand::class,
+        SetTelegramWebhookCommand::class,
     ])
     ->withSchedule(function (Schedule $schedule) {
         // G-01a's one lifecycle rule (issue #50) — see the command's own
@@ -80,24 +106,42 @@ return Application::configure(basePath: dirname(__DIR__))
         // docker-compose.coolify.yml is what runs these in a deployment.
         $schedule->command(ReapIncompleteMultipartUploads::class)->daily();
 
-        // E-08's date-offset half — see the command's own docblock.
-        // E-14: studio time, the same clock the quiet hours and the three
-        // morning scans read. "One day before" on a foreign clock hits the
-        // wrong day in winter. rescue(), because this closure is built on
-        // every artisan boot — including the migrate that creates the row.
-        $schedule->command(SweepDateOffsetAutomationRulesCommand::class)
-            ->daily()
+        // E-12's inbound half. Every minute, without overlapping: a slow pass
+        // must not have a second one reading the same unread messages behind
+        // it. Harmless if it did — ingest is idempotent on Message-ID — but
+        // two IMAP sessions against one mailbox is a way to get locked out.
+        $schedule->command(PollInboundMailbox::class)->everyMinute()->withoutOverlapping();
+
+        // AURIC-157: a run whose worker died stays leased until this picks it up.
+        $schedule->command(RecoverWorkflowRunsCommand::class)->everyMinute()->withoutOverlapping();
+
+        // AURIC-158: wakes due runs. Safe on several instances (SKIP LOCKED);
+        // withoutOverlapping only keeps a slow pass from stacking processes.
+        $schedule->command(TickWorkflowRunsCommand::class)->everyMinute()->withoutOverlapping();
+
+        // AURIC-150: today's yearly runs, on the studio's calendar day.
+        $schedule->command(StartYearlyWorkflowsCommand::class)
+            ->dailyAt('05:30')
             ->timezone(rescue(
                 fn () => StudioSettings::current()->localTimezone(),
                 config('app.timezone'),
                 report: false,
             ));
 
-        // E-12's inbound half. Every minute, without overlapping: a slow pass
-        // must not have a second one reading the same unread messages behind
-        // it. Harmless if it did — ingest is idempotent on Message-ID — but
-        // two IMAP sessions against one mailbox is a way to get locked out.
-        $schedule->command(PollInboundMailbox::class)->everyMinute()->withoutOverlapping();
+        // AURIC-151: the studio's own quarterly, yearly and campaign tasks.
+        $schedule->command(RunStudioWorkflowsCommand::class)
+            ->dailyAt('05:30')
+            ->timezone(rescue(
+                fn () => StudioSettings::current()->localTimezone(),
+                config('app.timezone'),
+                report: false,
+            ));
+
+        // AURIC-161: delivers outbox events whose queued dispatch was lost.
+        $schedule->job(new DispatchWorkflowEvents)->everyMinute();
+
+        // AURIC-145: the Telegram events the studio set to "Stündlich gebündelt".
+        $schedule->command(SendTelegramBundlesCommand::class)->hourly();
     })
     ->withMiddleware(function (Middleware $middleware) {
         // Every deployed surface sits behind a reverse proxy that terminates
@@ -129,6 +173,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->redirectGuestsTo('/login');
         $middleware->redirectUsersTo(fn (Request $request) => match (true) {
+            // AURIC-122: a signed-in client following a mail link to /anmelden?ziel=…
+            $request->is('anmelden') => ReturnTo::sanitize($request->query(ReturnTo::PARAM)) ?? '/',
             ! $request->is('einrichtung') => '/',
             ! StudioSettings::current()->onboardingCompleted() => '/einrichtung/studio',
             default => '/',
@@ -160,6 +206,20 @@ return Application::configure(basePath: dirname(__DIR__))
         // config/sentry.php). Queued job failures go through the same
         // report() call, via Illuminate\Queue\Worker.
         SentryIntegration::handles($exceptions);
+
+        // The api surface has no HTML client: the gallery viewer's fetch
+        // sends no Accept header and choked on the framework's error page.
+        $exceptions->shouldRenderJsonWhen(fn (Request $request) => Surface::current() === Surface::API || $request->expectsJson());
+
+        // Rendering does not stop reporting: the storage failure still
+        // reaches GlitchTip, the browser just gets a 503 it can show.
+        $exceptions->render(function (AwsException $exception, Request $request) {
+            if (! $request->expectsJson()) {
+                return null;
+            }
+
+            return response()->json(['message' => __('gallery.storage_unreachable')], 503);
+        });
 
         /*
          * The two closed doors a client actually meets, on the surface they

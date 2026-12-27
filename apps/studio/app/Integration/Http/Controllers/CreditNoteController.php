@@ -56,8 +56,10 @@ class CreditNoteController extends Controller
 
         $invoice->creditNoteDraft()->delete();
 
-        if ($request->boolean('send') && filled($invoice->contact?->email)) {
-            $notifications->send($invoice->contact, new CreditNoteSent($note));
+        $recipient = AdminInvoiceController::mailRecipient($invoice, CreditNoteSent::class);
+
+        if ($request->boolean('send') && $recipient->blocker === null) {
+            $notifications->send($recipient->contact, new CreditNoteSent($note));
         }
 
         return response()->json(['data' => CreditNoteRowData::fromModel($note->load('invoice.case', 'invoice.contact'))], 201);

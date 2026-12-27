@@ -22,6 +22,11 @@ class PackagePolicy
         return true;
     }
 
+    public function view(User $user, Package $package): bool
+    {
+        return true;
+    }
+
     public function create(User $user): bool
     {
         return $user->can(Capability::ManagePackages->value);

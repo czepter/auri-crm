@@ -87,7 +87,7 @@ const ROW = [
       type="button"
       @click="model = null"
     >
-      {{ $t('leads.contactChange') }}
+      {{ $t('common.edit') }}
     </Button>
   </div>
 

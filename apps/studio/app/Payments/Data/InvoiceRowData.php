@@ -28,6 +28,8 @@ class InvoiceRowData extends Data
         public ?string $contact,
         public int $amount,
         public int $paidAmount,
+        public int $openAmount,
+        public int $overdueAmount,
         public int $credited,
         public ?string $dueOn,
         public string $status,
@@ -48,7 +50,7 @@ class InvoiceRowData extends Data
     /** Days since the earliest rate that is late; null while nothing is. */
     private static function overdueDays(Invoice $invoice): ?int
     {
-        $due = $invoice->installments->filter->isLate()->min('due_on');
+        $due = $invoice->installments->filter->isLate()->map->payableOn()->min();
 
         return $due === null ? null : (int) abs($due->diffInDays(today()));
     }
@@ -64,6 +66,8 @@ class InvoiceRowData extends Data
             contact: $invoice->contact?->name,
             amount: $invoice->amount(),
             paidAmount: $invoice->paidAmount(),
+            openAmount: $invoice->openAmount(),
+            overdueAmount: $invoice->overdueAmount(),
             credited: $invoice->creditedAmount(),
             dueOn: $invoice->dueOn()?->format('Y-m-d'),
             status: $invoice->status(),

@@ -5,6 +5,7 @@ namespace App\Portal\Support;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\Voucher;
 use Illuminate\Support\Collection;
 
 /**
@@ -26,6 +27,7 @@ class ClientAudience
         }
 
         $reachable = $project->contacts()
+            ->wherePivot('role', '!=', Voucher::RECIPIENT_ROLE)
             ->whereNull('portal_access_revoked_at')
             ->whereNotNull('email')
             ->get();

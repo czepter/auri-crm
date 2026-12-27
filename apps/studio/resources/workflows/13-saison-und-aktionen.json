@@ -1,0 +1,49 @@
+{
+  "key": "saison-und-aktionen",
+  "name": "Saison und Aktionen",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "campaign_created",
+          "filters": []
+        },
+        "next": "vorher"
+      },
+      {
+        "id": "vorher",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 6,
+          "unit": "weeks",
+          "direction": "before",
+          "anchor": "campaign_date",
+          "time": "09:00"
+        },
+        "next": "kundenliste"
+      },
+      {
+        "id": "kundenliste",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Kundenliste für die Aktion prüfen",
+          "due_in_days": 3
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {}
+}

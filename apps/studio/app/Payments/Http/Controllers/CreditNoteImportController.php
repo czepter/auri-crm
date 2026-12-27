@@ -102,9 +102,10 @@ class CreditNoteImportController extends Controller
     {
         self::authorizeImport($invoice, $creditNote);
 
+        $number = $creditNote->number;
         $delete($creditNote, $request->user('staff'));
 
-        return back();
+        return back()->with('status', __('payments.importCreditNoteDeleted', ['number' => $number]));
     }
 
     public function file(Request $request, Invoice $invoice, CreditNote $creditNote): RedirectResponse

@@ -6,11 +6,17 @@ use App\Gallery\Http\Controllers\DownloadZipPartController;
 use App\Gallery\Http\Controllers\GalleryDownloadController;
 use App\Gallery\Http\Controllers\GalleryEngagementController;
 use App\Gallery\Http\Controllers\GalleryImageController;
+use App\Gallery\Http\Controllers\GalleryImageDownloadController;
+use App\Gallery\Http\Controllers\GalleryMailImageController;
 use App\Gallery\Http\Controllers\GalleryPasswordController;
+use App\Gallery\Http\Controllers\PrivateAssetController;
+use App\Gallery\Support\GalleryMailImage;
+use App\Http\Middleware\WithholdReferrerAndCache;
 use App\Portal\Http\Controllers\AccountController;
 use App\Portal\Http\Controllers\BrandingController;
 use App\Portal\Http\Controllers\CaseController;
 use App\Portal\Http\Controllers\ContractController;
+use App\Portal\Http\Controllers\DeepLinkController;
 use App\Portal\Http\Controllers\GalleryController as PortalGalleryController;
 use App\Portal\Http\Controllers\HomeController;
 use App\Portal\Http\Controllers\ImpressumController;
@@ -51,6 +57,17 @@ Route::middleware('portal.maintenance')->group(function () {
     // previewing a second client kept seeing the first, and a shared browser
     // showed one client another's portal.
     Route::get('/zugang/{token}', [MagicLinkController::class, 'consume'])->name('portal.access');
+    Route::post('/zugang/{token}/neu', [MagicLinkController::class, 'renew'])->name('portal.access.renew');
+
+    // The mail button's way in. The token travels in the URL fragment and
+    // only ever reaches the server in a POST body, so none of these answers
+    // may be cached or leak their address in a Referer.
+    Route::middleware(WithholdReferrerAndCache::class)->group(function () {
+        Route::get('/link', [DeepLinkController::class, 'show'])->name('portal.deep-link');
+        Route::post('/link', [DeepLinkController::class, 'redeem'])->middleware('throttle:30,1')->name('portal.deep-link.redeem');
+        Route::get('/link/abgelaufen', [DeepLinkController::class, 'expired'])->name('portal.deep-link.expired');
+        Route::post('/link/neu', [DeepLinkController::class, 'renew'])->middleware('throttle:30,1')->name('portal.deep-link.renew');
+    });
 
     // The "abgespecktes Portal" a quote's share link opens — no session, no
     // portal_visible, no contact required. share_token in the path is the
@@ -132,6 +149,29 @@ Route::middleware('portal.maintenance')->group(function () {
         Route::patch('/projekte/{case}/fragebogen/{questionnaire}', [QuestionnaireController::class, 'update'])
             ->name('portal.questionnaires.update');
 
+        // A mail link's quote or questionnaire on a project the portal does not
+        // show, see App\Portal\Support\LinkedCase. Not named portal.deep-link*:
+        // that pattern stays open to gallery and invoice sessions.
+        Route::get('/link/{link}/angebot', [QuoteController::class, 'showLinked'])
+            ->name('portal.linked.quote.show');
+        Route::get('/link/{link}/angebot/bild/{item}', [QuoteController::class, 'imageLinked'])
+            ->name('portal.linked.quote.image');
+        Route::get('/link/{link}/angebot/schaufenster/{index}', [QuoteController::class, 'showcaseLinked'])
+            ->whereNumber('index')->name('portal.linked.quote.showcase');
+        Route::post('/link/{link}/angebot/annehmen', [QuoteController::class, 'acceptLinked'])
+            ->middleware('portal.capability:accept_quotes')
+            ->name('portal.linked.quote.accept');
+        Route::get('/link/{link}/fragebogen', [QuestionnaireController::class, 'showLinked'])
+            ->name('portal.linked.questionnaire.show');
+        Route::patch('/link/{link}/fragebogen', [QuestionnaireController::class, 'updateLinked'])
+            ->name('portal.linked.questionnaire.update');
+        Route::post('/link/{link}/fragebogen/datei', [QuestionnaireController::class, 'uploadLinked'])
+            ->name('portal.linked.questionnaire.upload');
+        Route::get('/link/{link}/fragebogen/datei/{file}', [QuestionnaireController::class, 'downloadLinked'])
+            ->name('portal.linked.questionnaire.file.download');
+        Route::delete('/link/{link}/fragebogen/datei/{file}', [QuestionnaireController::class, 'destroyLinkedFile'])
+            ->name('portal.linked.questionnaire.file.destroy');
+
         // Mockup 07. Reads only the artifact M-01's queued job already
         // stored — see App\Portal\Http\Controllers\ContractController.
         Route::get('/projekte/{case}/vertrag', [ContractController::class, 'show'])
@@ -211,13 +251,9 @@ Route::middleware('portal.maintenance')->group(function () {
                     ->name('portal.galleries.lists.destroy');
                 Route::post('/listen/{list}/bild', [PortalGalleryController::class, 'toggleItem'])
                     ->name('portal.galleries.lists.toggle');
+                Route::post('/listen/album/senden', [PortalGalleryController::class, 'sendList'])
+                    ->name('portal.galleries.lists.send');
             });
-
-            // The three rotate*() methods have lived on the model since G-06
-            // with no caller outside the admin. Rotating is the only real
-            // answer to a link that travelled too far.
-            Route::post('/tore/{gate}', [PortalGalleryController::class, 'rotateGate'])
-                ->name('portal.galleries.gate.rotate');
         });
 
         // E-06, gated by T-08's own "messaging" switch (default off) — the
@@ -312,6 +348,12 @@ Route::get('/galerie-bilder/{galleryVersion}/{key}', GalleryImageController::cla
     ->middleware('gallery.gate:view')
     ->name('portal.gallery.image');
 
+// AURIC-204: one picture in a workflow mail, opened from an inbox without a gallery session.
+Route::get(GalleryMailImage::PATH, GalleryMailImageController::class)
+    ->where('key', '.*')
+    ->middleware('signed:relative')
+    ->name(GalleryMailImage::ROUTE);
+
 Route::prefix('galerien/{gallery}')->group(function () {
     // The view gate (mockup 08). Its own screen decides unlocked-or-not
     // rather than being wrapped by `gallery.gate:view` — see
@@ -336,6 +378,8 @@ Route::prefix('galerien/{gallery}')->group(function () {
         Route::post('/ausblenden', [AssetHideController::class, 'toggle'])
             ->middleware('gallery.feature:hide')
             ->name('gallery.hide.toggle');
+        Route::post('/privat', [PrivateAssetController::class, 'update'])
+            ->name('gallery.private.update');
     });
 
     // The download gates (mockups 11, 12) — reachable only once the view
@@ -364,6 +408,9 @@ Route::prefix('galerien/{gallery}')->group(function () {
         // who has not yet cleared the PIN has no business requesting or
         // spending an email-verification link either.
         Route::middleware('gallery.gate:download')->group(function () {
+            Route::get('/download/bild', GalleryImageDownloadController::class)
+                ->middleware('gallery.gate:email')
+                ->name('gallery.download.image');
             Route::post('/download/email', [GalleryDownloadController::class, 'requestEmail'])
                 ->name('gallery.download.email.request');
             Route::get('/download/email/{token}', [GalleryDownloadController::class, 'verifyEmail'])

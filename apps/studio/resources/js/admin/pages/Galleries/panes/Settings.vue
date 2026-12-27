@@ -46,6 +46,7 @@ const props = defineProps<{
     downloadInvoiceId: string | null
     downloadSizes: ('original' | 'web')[]
     expiryReminder: boolean
+    albumLimit: number | null
     invoices: { id: string; number: string; status: string }[]
     followsPlan: boolean
     listedOnHome: boolean
@@ -170,6 +171,14 @@ function setReminder(on: boolean) {
   reminder.patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
 }
 
+const album = useForm({ album_limit: props.gallery.albumLimit === null ? '' : String(props.gallery.albumLimit) })
+
+function saveAlbum() {
+  album
+    .transform((data) => ({ album_limit: data.album_limit === '' ? null : Number(data.album_limit) }))
+    .patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
+}
+
 const onOff = (value: boolean) => t(value ? 'galleryPresets.on' : 'galleryPresets.off')
 
 const categoryName = computed(() => props.gallery.categories.find((row) => row.id === category.project_type_id)?.name ?? t('galleryRecord.categoryNone'))
@@ -254,12 +263,12 @@ function day(iso: string | null) {
     </div>
 
     <div class="mt-8 flex flex-col">
-      <GalleryFold :label="$t('galleryRecord.slugLabel')" :value="general.slug" :error="!!general.errors.slug">
+      <GalleryFold v-if="!gallery.isExternal" :label="$t('galleryRecord.slugLabel')" :value="general.slug" :error="!!general.errors.slug">
         <!-- Ein Feld, nicht zwei Dinge nebeneinander: der feste Teil der
              Adresse ist nichts zum Tippen, und kopiert wird die ganze. -->
-        <InputGroup class="max-w-[440px]">
-          <InputGroupAddon>{{ addressPrefixText }}</InputGroupAddon>
-          <InputGroupInput :id="SLUG_FIELD" v-model="general.slug" type="text" maxlength="60" :aria-label="$t('galleryRecord.slugLabel')" @blur="saveGeneral" />
+        <InputGroup class="max-w-[640px]">
+          <InputGroupAddon class="min-w-0"><span class="truncate">{{ addressPrefixText }}</span></InputGroupAddon>
+          <InputGroupInput :id="SLUG_FIELD" class="min-w-40" v-model="general.slug" type="text" maxlength="60" :aria-label="$t('galleryRecord.slugLabel')" @blur="saveGeneral" />
           <CopyButton :value="addressPrefixText + general.slug" variant="ghost" class="flex-none px-3" />
         </InputGroup>
         <p v-if="general.errors.slug" class="mt-2 text-small  text-destructive">{{ general.errors.slug }}</p>
@@ -277,6 +286,11 @@ function day(iso: string | null) {
           </SelectContent>
         </Select>
         <p v-if="category.errors.project_type_id" class="mt-2 text-small  text-destructive">{{ category.errors.project_type_id }}</p>
+      </GalleryFold>
+
+      <GalleryFold v-if="!gallery.isExternal" :label="$t('galleryRecord.albumLimit')" :value="album.album_limit || '—'" :error="!!album.errors.album_limit">
+        <Input id="gallery-album-limit" v-model="album.album_limit" class="w-[120px]" type="number" min="1" inputmode="numeric" :aria-label="$t('galleryRecord.albumLimit')" @blur="saveAlbum" />
+        <p v-if="album.errors.album_limit" class="mt-2 text-small  text-destructive">{{ album.errors.album_limit }}</p>
       </GalleryFold>
 
       <template v-if="!gallery.isExternal">

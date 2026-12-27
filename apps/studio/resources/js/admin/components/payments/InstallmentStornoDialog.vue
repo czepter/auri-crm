@@ -4,6 +4,7 @@
  * ihn als neue Rate zurück, Wegfall senkt die Plansumme. Beides ist nicht
  * rückholbar, deshalb ein Dialog und kein Knopf allein.
  */
+import { watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import { Button } from '@/ui/button'
 import { formatEuros } from '@/lib/money'
@@ -27,13 +28,16 @@ const props = defineProps<{ invoiceId: string; number: string; recipient?: strin
 const open = defineModel<boolean>('open', { default: false })
 const form = useForm({ kind: '', reason: '' })
 
+watch(open, (value) => {
+  if (value) return
+  form.reset()
+  form.clearErrors()
+})
+
 function submit() {
   form.post(`/rechnungen/${props.invoiceId}/storno`, {
     preserveScroll: true,
-    onSuccess: () => {
-      form.reset()
-      open.value = false
-    },
+    onSuccess: () => (open.value = false),
   })
 }
 </script>
@@ -41,13 +45,16 @@ function submit() {
 <template>
   <Dialog v-model:open="open">
     <DialogTrigger v-if="!bare" as-child>
-      <Button variant="outline" tone="accent" type="button">{{ $t('payments.storno') }}</Button>
+      <Button variant="outline" tone="destructive" type="button" class="border-destructive text-destructive hover:border-destructive max-sm:h-11">{{ $t('payments.stornoAction') }}</Button>
     </DialogTrigger>
 
     <DialogContent>
       <DialogHeader>
         <DialogTitle>{{ $t('payments.stornoTitle', { number }) }}</DialogTitle>
-        <DialogDescription>{{ [recipient, formatEuros(amount)].filter(Boolean).join(' · ') }}</DialogDescription>
+        <DialogDescription>
+          <span class="block">{{ [recipient, formatEuros(amount)].filter(Boolean).join(' · ') }}</span>
+          <span class="mt-2 block">{{ $t('payments.stornoConsequence') }}</span>
+        </DialogDescription>
       </DialogHeader>
 
       <DialogBody>
@@ -69,11 +76,11 @@ function submit() {
       </DialogBody>
 
       <DialogFooter>
-        <Button class="ml-auto" type="submit" form="installment-storno-form" :disabled="form.processing || !form.kind">
+        <Button class="ml-auto max-sm:h-11" tone="destructive" type="submit" form="installment-storno-form" :disabled="form.processing || !form.kind">
           {{ $t('payments.stornoSubmit') }}
         </Button>
         <DialogClose as-child>
-          <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
+          <Button class="max-sm:h-11" variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
         </DialogClose>
       </DialogFooter>
     </DialogContent>

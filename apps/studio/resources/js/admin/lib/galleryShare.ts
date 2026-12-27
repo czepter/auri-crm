@@ -24,3 +24,8 @@ export function shareText({ name, url, password }: { name: string | null; url: s
 
   return lines.join('\n')
 }
+
+/** Every server message, whether or not its key names a field of the form. */
+export function errorLines(errors: Record<string, string>): string[] {
+  return Object.values(errors).filter(Boolean)
+}

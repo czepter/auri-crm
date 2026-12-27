@@ -11,9 +11,9 @@ const props = defineProps<{
   quote: App.Quotes.Data.QuoteData
   recipientName: string
   recipientEmail: string
-  address: 'sie' | 'du' | 'ihr'
-  subject: string | null
-  message: string | null
+  blocker?: string | null
+  subject: string
+  message: string
   mailHtml: string
   followUp?: boolean
   mailTemplates?: App.Documents.Data.MailTemplateData[]
@@ -22,25 +22,9 @@ const props = defineProps<{
   occasion?: string
 }>()
 
-const fallback: EditorDocument = {
-  blocks: [
-    { type: 'paragraph', data: { text: `Hallo ${props.recipientName},` } },
-    {
-      type: 'paragraph',
-      data: {
-        text: {
-          sie: 'vielen Dank für Ihr Vertrauen — hier Ihr Angebot.',
-          du: 'vielen Dank für dein Vertrauen — hier dein Angebot.',
-          ihr: 'vielen Dank für euer Vertrauen — hier euer Angebot.',
-        }[props.address],
-      },
-    },
-  ],
+const message: EditorDocument = {
+  blocks: props.message.split('\n\n').map((text) => ({ type: 'paragraph', data: { text } })),
 }
-
-const message: EditorDocument = props.message === null
-  ? fallback
-  : { blocks: props.message.split('\n\n').map((text) => ({ type: 'paragraph', data: { text } })) }
 
 const back = () => (props.followUp ? `/anfragen/${props.projectId}` : `/auftraege/${props.projectId}`)
 
@@ -57,7 +41,6 @@ function send({ subject, message }: { subject: string; message: EditorDocument }
     {
       onStart: () => (processing.value = true),
       onFinish: () => (processing.value = false),
-      onSuccess: () => router.visit(back()),
       onError: (errors) => toast.error(errors.quote),
     },
   )
@@ -66,8 +49,9 @@ function send({ subject, message }: { subject: string; message: EditorDocument }
 
 <template>
   <SendByMailView
-    :recipients="[{ name: recipientName, email: recipientEmail }]"
-    :subject="subject ?? $t('quotes.title')"
+    :recipients="recipientName ? [{ name: recipientName, email: recipientEmail }] : []"
+    :reason="blocker"
+    :subject="subject"
     :message="message"
     :mail-html="mailHtml"
     :templates="mailTemplates"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { usePage } from "@inertiajs/vue3";
+import { Link, usePage } from "@inertiajs/vue3";
 import { dayWithWeekday as day } from "@/admin/lib/dates";
 import { groupEntries } from "@/admin/lib/groupEntries";
 
@@ -38,7 +38,8 @@ const byline = (author: string | null) =>
         >
             <span class="w-24 flex-none text-ink-2">{{ entry.at ? day(entry.at) : "" }}</span>
             <span class="min-w-0 flex-1">
-                {{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}
+                <Link v-if="entry.href" :href="entry.href" class="text-ring no-underline hover:underline">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</Link>
+                <template v-else>{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</template>
                 <span v-if="byline(entry.author)" class="block text-ink-2">{{ entry.author }}</span>
             </span>
         </div>
@@ -47,7 +48,8 @@ const byline = (author: string | null) =>
             <div class="flex gap-2 py-1 text-small ">
                 <span class="w-24 flex-none text-ink-2">{{ origin.at ? day(origin.at) : "" }}</span>
                 <span class="min-w-0 flex-1">
-                    {{ origin.count > 1 ? $t("project.historyCount", { body: origin.body, count: origin.count }) : origin.body }}
+                    <Link v-if="origin.href" :href="origin.href" class="text-ring no-underline hover:underline">{{ origin.count > 1 ? $t("project.historyCount", { body: origin.body, count: origin.count }) : origin.body }}</Link>
+                <template v-else>{{ origin.count > 1 ? $t("project.historyCount", { body: origin.body, count: origin.count }) : origin.body }}</template>
                     <span v-if="byline(origin.author)" class="block text-ink-2">{{ origin.author }}</span>
                 </span>
             </div>

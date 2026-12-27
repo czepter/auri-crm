@@ -6,15 +6,22 @@ use App\Crm\Actions\AdvanceLeadStage;
 use App\Crm\Actions\NotifyStudio;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Models\Contact;
+use App\Enums\WorkflowEventType;
+use App\Models\User;
+use App\Models\WorkflowEvent;
+use App\Notifications\NotificationService;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteAcceptance;
 use App\Quotes\Models\QuoteItem;
+use App\Quotes\Notifications\QuoteAcceptanceConfirmation;
 use App\Quotes\Notifications\Studio\QuoteAccepted;
 use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
 use App\Support\AuditLogger;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -39,23 +46,34 @@ use Illuminate\Validation\ValidationException;
  */
 class AcceptQuote
 {
+    /** The columns a configurable quote's acceptance may overwrite. */
+    public const CONFIGURED = ['hours', 'total', 'discount_amount', 'net', 'vat_amount'];
+
     public function __construct(
         private readonly NotifyStudio $notifyStudio,
         private readonly AdvanceLeadStage $leads,
+        private readonly NotificationService $notifications,
     ) {}
 
     /**
-     * @param  list<string>  $selectedItemIds  public_ids of the blocks the client switched on
+     * @param  ?list<string>  $selectedItemIds  public_ids of the blocks the client switched on; null keeps the studio's preselection
      * @param  ?string  $ip  null when staff record a yes given by mail or phone
      * @param  ?CarbonInterface  $at  when the yes was given, for one entered after the fact
+     * @param  ?string  $signature  the name the client typed; null for a yes recorded by staff or the API
+     * @param  string  $via  deep_link | sign_in | share_link | staff | api
+     * @param  ?User  $actor  the staff user who recorded the yes; null for the client's own
      */
     public function __invoke(
         Quote $quote,
         Contact $contact,
         ?string $ip,
         ?int $hours = null,
-        array $selectedItemIds = [],
+        ?array $selectedItemIds = null,
         ?CarbonInterface $at = null,
+        ?string $signature = null,
+        ?string $userAgent = null,
+        string $via = 'staff',
+        ?User $actor = null,
     ): Quote {
         abort_if($quote->isImported(), 404);
 
@@ -73,17 +91,37 @@ class AcceptQuote
             throw ValidationException::withMessages(['quote' => __('portal.quote_not_valid')]);
         }
 
+        // What RevokeStudioAcceptance puts back; read before configuration() flips `selected`.
+        $before = $via === 'staff' ? ['before' => [
+            ...$quote->only(self::CONFIGURED),
+            'selected' => $quote->items->where('selectable', true)->pluck('selected', 'public_id')->all(),
+        ]] : [];
+
         $configuration = $quote->isConfigurable()
             ? $this->configuration($quote, $hours, $selectedItemIds)
             : [];
 
-        DB::transaction(function () use ($quote, $contact, $ip, $configuration, $at) {
+        DB::transaction(function () use ($quote, $contact, $ip, $configuration, $at, $signature, $userAgent, $via, $before, $actor) {
+            $acceptedAt = $at ?? now();
+
             $quote->update([
                 'status' => QuoteStatus::Accepted,
-                'accepted_at' => $at ?? now(),
+                'accepted_at' => $acceptedAt,
                 'accepted_ip' => $ip,
                 'accepted_by_contact_id' => $contact->id,
                 ...$configuration['quote'] ?? [],
+            ]);
+
+            QuoteAcceptance::create([
+                'quote_id' => $quote->id,
+                'contact_id' => $contact->id,
+                'accepted_at' => $acceptedAt,
+                'ip' => $ip,
+                'user_agent' => $userAgent === null ? null : Str::limit($userAgent, 512, ''),
+                'signature_name' => $signature,
+                'quote_number' => (string) $quote->number,
+                'revision' => $this->revision($quote),
+                'via' => $via,
             ]);
 
             // Written after the quote, inside the same transaction: what the
@@ -93,37 +131,72 @@ class AcceptQuote
                 QuoteItem::query()->whereKey($itemId)->update(['selected' => $selected]);
             }
 
-            // actor is null, not $contact — AuditLog::actor_id is a foreign
-            // key to staff users, and a Contact is never one.
+            // actor is the studio's person or null, never $contact — AuditLog::actor_id
+            // is a foreign key to staff users, and a Contact is never one.
             AuditLogger::record(
                 event: 'quote.accepted',
-                context: ['project' => $quote->case->public_id, 'contact' => $contact->public_id],
+                actor: $actor,
+                context: ['project' => $quote->case->public_id, 'contact' => $contact->public_id, 'number' => $quote->number, 'via' => $via, ...$before],
                 subject: $quote->public_id,
                 projectId: $quote->case_id,
                 occurredAt: $at,
             );
 
             $this->leads->reach($quote->case->lead, StageAnchor::QuoteAccepted, at: $at);
+
+            WorkflowEvent::record(WorkflowEventType::QuoteAccepted, $quote->case_id, ['quote' => $quote->public_id]);
         });
 
         $accepted = $quote->fresh();
 
-        // Outside the transaction: a mail that has already left cannot be
-        // rolled back. The early returns above never reach here, so a doubled
-        // request announces the acceptance once.
-        ($this->notifyStudio)(new QuoteAccepted($accepted));
+        // After commit, a caller's outer transaction included: a mail that has
+        // already left cannot be rolled back. The early returns above never
+        // reach here, so a doubled request announces the acceptance once.
+        DB::afterCommit(function () use ($accepted, $contact, $via) {
+            ($this->notifyStudio)(new QuoteAccepted($accepted));
+
+            // Only a yes the client typed themselves: staff and the API record
+            // one the client gave elsewhere, and writing back would be noise.
+            if (in_array($via, ['deep_link', 'sign_in', 'share_link'], true) && filled($contact->email)) {
+                $this->notifications->send($contact, new QuoteAcceptanceConfirmation($accepted));
+            }
+        });
 
         return $accepted;
+    }
+
+    /** The gross AcceptQuoteByStudio freezes: the studio's preselection. */
+    public function previewGross(Quote $quote): int
+    {
+        // A fresh copy: configuration() writes `selected` onto the loaded items.
+        $preview = $quote->fresh();
+
+        if ($preview->isConfigurable()) {
+            $preview->forceFill($this->configuration($preview, null, null)['quote']);
+        }
+
+        return $preview->gross();
+    }
+
+    private function revision(Quote $quote): int
+    {
+        $revision = 1;
+
+        for ($previous = $quote->predecessor; $previous !== null; $previous = $previous->predecessor) {
+            $revision++;
+        }
+
+        return $revision;
     }
 
     /**
      * Q-12: the client's proposal, checked and turned into the columns the
      * acceptance writes.
      *
-     * @param  list<string>  $selectedItemIds
+     * @param  ?list<string>  $selectedItemIds
      * @return array{quote: array<string, mixed>, selected: array<int, bool>}
      */
-    private function configuration(Quote $quote, ?int $hours, array $selectedItemIds): array
+    private function configuration(Quote $quote, ?int $hours, ?array $selectedItemIds): array
     {
         $timed = $quote->hasSlider();
         $hours = $timed ? $hours ?? $quote->hours ?? $quote->min_hours ?? 0 : null;
@@ -136,6 +209,7 @@ class AcceptQuote
         }
 
         $selectable = QuoteRange::selectable($quote);
+        $selectedItemIds ??= $selectable->where('selected', true)->pluck('public_id')->all();
         $chosen = $selectable->whereIn('public_id', $selectedItemIds);
 
         // A line the studio never made switchable cannot be switched. Sent
@@ -163,7 +237,7 @@ class AcceptQuote
                 // At the rate frozen at send, never today's setting.
                 'vat_amount' => $quote->vat_mode === 'small_business'
                     ? 0
-                    : collect(VatLines::fromItems($quote->items, (int) $quote->vat_rate, $net))->sum('vat'),
+                    : collect(VatLines::fromItems($quote->items, (int) $quote->vat_rate, $net, $quote->vatTime($hours)))->sum('vat'),
             ],
             'selected' => $selectable
                 ->mapWithKeys(fn (QuoteItem $item) => [$item->id => $item->selected])

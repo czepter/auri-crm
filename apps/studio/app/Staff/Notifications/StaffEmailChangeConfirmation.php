@@ -41,6 +41,8 @@ class StaffEmailChangeConfirmation extends Notification implements IgnoresClient
             ->line('Der Link gilt '.UserEmailChange::VALID_FOR_HOURS.' Stunden.')
             ->line('Bis dahin meldest du dich mit der bisherigen Adresse an.');
 
+        $message->viewData['address'] = 'du';
+
         return $this->appendStudioMailIdentity($message);
     }
 }

@@ -2,13 +2,16 @@
 
 namespace App\Notifications\Jobs;
 
+use App\Notifications\Contracts\ReportsDeliveryFailure;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Notifications\Notification;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
+use Throwable;
 
 /**
  * Every outgoing mail, on the `mail` queue. MailTransport used to hand the
@@ -23,7 +26,9 @@ use Illuminate\Support\Facades\Notification as NotificationFacade;
  * dispatched, and going back through it would write the in-app row a second
  * time.
  */
-class SendMailNotification implements ShouldQueue
+// The payload can carry a live portal link (the token is in its URL), and the
+// queue's store is not a place for credentials in the clear.
+class SendMailNotification implements ShouldBeEncrypted, ShouldQueue
 {
     use Dispatchable;
     use InteractsWithQueue;
@@ -40,5 +45,12 @@ class SendMailNotification implements ShouldQueue
     public function handle(): void
     {
         NotificationFacade::sendNow($this->notifiable, $this->notification, ['mail']);
+    }
+
+    public function failed(Throwable $exception): void
+    {
+        if ($this->notification instanceof ReportsDeliveryFailure) {
+            $this->notification->deliveryFailed();
+        }
     }
 }

@@ -27,6 +27,10 @@ defineProps<{ stand?: Stand | null; subjectTitle?: string }>()
           <h2 class="m-0 mb-4 text-small font-semibold text-ink-2">{{ $t('documentLayout.history') }}</h2>
           <slot name="history" />
         </section>
+
+        <div v-if="$slots.danger" class="order-5 @[900px]:order-none">
+          <slot name="danger" />
+        </div>
       </div>
     </div>
   </div>

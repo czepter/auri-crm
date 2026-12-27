@@ -4,6 +4,7 @@ namespace App\Gallery\Support;
 
 use App\Gallery\Models\Gallery;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Validation\ValidationException;
 
 /**
  * R31/spec decision 26: a studio-issued look at the draft, in the same
@@ -45,6 +46,13 @@ class GalleryPreviewPass
 
     /** "Vorschaulink erzeugen" — long enough to reach a couple or a second shooter; dies only on regeneration. */
     public const LINK_MINUTES = 30 * 24 * 60;
+
+    public function refuseExternal(Gallery $gallery): void
+    {
+        if ($gallery->is_external) {
+            throw ValidationException::withMessages(['gallery' => __('gallery.preview_unavailable')]);
+        }
+    }
 
     public function issue(Gallery $gallery, int $minutes): string
     {

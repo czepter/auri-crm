@@ -1,0 +1,25 @@
+---
+import { designAttrs, GATE_DESIGN } from '../lib/design'
+import { offlineHint, studioName } from '../lib/offline'
+import '../styles/app.css'
+
+// The path without its slash is never empty here: an empty `adresse` would ask the api for the whole overview.
+const name = await studioName(process.env.API_URL ?? 'http://localhost:8000', Astro.url.pathname.slice(1), Astro.locals.requestId)
+---
+
+<html lang="de" {...designAttrs(GATE_DESIGN)}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{name ?? 'Galerie'}</title>
+  </head>
+  <body>
+    <section class="gate">
+      <div class="lock">
+        <h1 class="display">Diese Galerie ist gerade nicht online.</h1>
+        <p class="meta">{offlineHint(name)}</p>
+      </div>
+    </section>
+  </body>
+</html>

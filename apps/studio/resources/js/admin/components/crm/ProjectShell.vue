@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUpdate, onMounted, ref, useSlots, useTemplateRef } from 'vue'
+import { computed, onBeforeUpdate, onMounted, ref, useSlots, useTemplateRef, watch } from 'vue'
+import { useResizeObserver, useScroll } from '@vueuse/core'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import Page from '@/ui/page/Page.vue'
 import ProjectQueue from '@/admin/components/crm/ProjectQueue.vue'
+import BookDialog from '@/admin/components/crm/BookDialog.vue'
 import { usePageCommands } from '@/admin/lib/paletteCommands'
 import { useI18n } from 'vue-i18n'
 import StageTrack from '@/admin/components/crm/StageTrack.vue'
 import SettlePlanDialog from '@/admin/components/payments/SettlePlanDialog.vue'
+import InstallmentInvoiceDialog from '@/admin/components/payments/InstallmentInvoiceDialog.vue'
 import { Ellipsis } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
 import { Field } from '@/ui/field'
@@ -15,7 +18,7 @@ import { Label } from '@/ui/label'
 import { Switch } from '@/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
-import { HoldToConfirm } from '@/ui/hold-to-confirm'
+import { toast } from 'vue-sonner'
 import { SlidingIndicator, useSlidingIndicator } from '@/ui/sliding-indicator'
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
 
@@ -37,9 +40,21 @@ onMounted(() => document.fonts.ready.then(() => tabNav.value?.querySelector('[ar
 // An inquiry has no tab of its own for shoots, tasks or notes; they sit under Übersicht.
 const lit = computed(() => (props.header.tabs.some((tab) => tab.key === props.active) ? props.active : 'overview'))
 
+// A tab cut off at either edge fades out there, so the row reads as scrollable.
+const { arrivedState: tabEdge, measure: measureTabs } = useScroll(tabNav)
+useResizeObserver(tabNav, () => measureTabs())
+const tabMask = computed(() => {
+  const edge = (arrived: boolean) => (arrived ? '#000' : 'transparent')
+
+  return `linear-gradient(to right, ${edge(tabEdge.left)}, #000 24px, #000 calc(100% - 24px), ${edge(tabEdge.right)})`
+})
+
 const { rect: tabRect, animate: tabAnimate } = useSlidingIndicator(tabNav, () => lit.value, { selector: '[aria-current]', key: 'project-tabs' })
 
 const booking = ref(false)
+const bookButton = useTemplateRef<{ $el: HTMLElement }>('bookButton')
+const menuButton = useTemplateRef<{ $el: HTMLElement }>('menuButton')
+defineExpose({ menuButton: () => menuButton.value?.$el })
 
 function book() {
   router.post(`/auftraege/${props.header.id}/buchung`, {}, { preserveScroll: true })
@@ -47,6 +62,10 @@ function book() {
 
 function togglePortal() {
   router.post(`/auftraege/${props.header.id}/portal-sichtbarkeit`, {}, { preserveScroll: true })
+}
+
+function toggleReview() {
+  router.post(`/auftraege/${props.header.id}/bewertung`, {}, { preserveScroll: true })
 }
 
 const closing = ref(false)
@@ -76,7 +95,10 @@ function reopenProject() {
 }
 
 function destroy() {
-  router.delete(`/auftraege/${props.header.id}`)
+  // The delete publishes a live update; reloading this page for it would 404
+  // before the redirect to /anfragen lands.
+  const ignoreLive = router.on('live', (event) => event.preventDefault())
+  router.delete(`/auftraege/${props.header.id}`, { onError: (errors) => toast.error(errors.project), onFinish: ignoreLive })
 }
 
 const { t } = useI18n()
@@ -84,12 +106,22 @@ const slots = useSlots()
 const staged = ref(!!slots.stage)
 onBeforeUpdate(() => (staged.value = !!slots.stage))
 
+// The rate the next step would bill; its number is final, so the dialog asks first (AURIC-88).
+const nextRate = computed(() => props.header.paymentPlan?.installments.find((row) => props.header.nextAction?.post === `/raten/${row.id}/rechnung`))
+const issuingNext = ref(false)
+// A dialog unmounted while open must not reappear for the next rate.
+watch(() => nextRate.value?.id, () => (issuingNext.value = false))
+
+function postNextAction() {
+  router.post(props.header.nextAction!.post!, {}, { preserveScroll: true, onError: (errors) => toast.error(Object.values(errors)[0]) })
+}
+
 usePageCommands(() => {
   const { nextAction, canBook, isBooked, canComplete, isCompleted } = props.header
 
   return [
     ...(!staged.value && nextAction
-      ? [{ id: 'next', title: t(nextAction.label), ...(nextAction.href ? { href: nextAction.href } : { run: () => router.post(nextAction.post!, {}, { preserveScroll: true }) }) }]
+      ? [{ id: 'next', title: t(nextAction.label), ...(nextAction.href ? { href: nextAction.href } : { run: nextRate.value ? () => (issuingNext.value = true) : postNextAction }) }]
       : []),
     ...(!staged.value && !isBooked && canBook ? [{ id: 'book', title: t('project.book'), run: () => (booking.value = true) }] : []),
     ...(canComplete && !isCompleted ? [{ id: 'complete', title: t('project.completeMenu'), run: complete }] : []),
@@ -120,22 +152,27 @@ usePageCommands(() => {
           </slot>
 
           <div class="ml-auto flex flex-wrap items-center justify-end gap-2 max-[640px]:w-full max-[640px]:justify-between">
-            <slot name="actions" />
             <slot name="stage" />
 
             <template v-if="!$slots.stage && header.nextAction">
               <Button v-if="header.nextAction.href" variant="default" as-child class="max-[640px]:min-h-11">
                 <Link :href="header.nextAction.href">{{ $t(header.nextAction.label) }}</Link>
               </Button>
-              <Button v-else variant="default" type="button" class="max-[640px]:min-h-11" @click="router.post(header.nextAction.post!, {}, { preserveScroll: true })">
+              <InstallmentInvoiceDialog v-else-if="nextRate" v-model:open="issuingNext" :installment="nextRate" :project-id="header.id" :people="header.people">
+                <Button variant="default" type="button" class="max-[640px]:min-h-11">
+                  {{ $t(header.nextAction.label) }}
+                </Button>
+              </InstallmentInvoiceDialog>
+              <Button v-else variant="default" type="button" class="max-[640px]:min-h-11" @click="postNextAction">
                 {{ $t(header.nextAction.label) }}
               </Button>
             </template>
 
             <!-- A page with a stage menu books through it. -->
-            <AlertDialog v-if="!header.isBooked && header.canBook && !$slots.stage" v-model:open="booking">
+            <Button v-if="!header.isBooked && header.canBook && !$slots.stage && header.openQuotes.length" ref="bookButton" :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button" @click="booking = true">{{ $t('project.book') }}</Button>
+            <AlertDialog v-else-if="!header.isBooked && header.canBook && !$slots.stage" v-model:open="booking">
               <AlertDialogTrigger as-child>
-                <Button :variant="$slots.actions || header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button">{{ $t('project.book') }}</Button>
+                <Button :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button">{{ $t('project.book') }}</Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
@@ -153,9 +190,9 @@ usePageCommands(() => {
               <Switch id="portal-visible" :model-value="header.portalVisible" @update:model-value="togglePortal" />
             </div>
 
-            <DropdownMenu v-if="$slots.menu || header.canGenerateContract || (header.canComplete && !header.isCompleted) || (header.canClose && !header.outcomeLabel) || header.canDelete || header.canManagePortalVisibility">
+            <DropdownMenu v-if="$slots.menu || header.canGenerateContract || (header.canComplete && !header.isCompleted) || (header.canClose && !header.outcomeLabel) || header.canDelete || header.canManagePortalVisibility || (header.isBooked && header.canManageMessages)">
               <DropdownMenuTrigger as-child>
-                <Button variant="secondary" size="icon" type="button" class="max-[640px]:min-h-11 max-[640px]:min-w-11" :aria-label="$t('project.more')">
+                <Button ref="menuButton" variant="secondary" size="icon" type="button" class="max-[640px]:min-h-11 max-[640px]:min-w-11" :aria-label="$t('project.more')">
                   <Ellipsis class="size-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -166,6 +203,9 @@ usePageCommands(() => {
                 </DropdownMenuItem>
                 <DropdownMenuItem v-if="header.canManagePortalVisibility" class="min-[641px]:hidden" @select="togglePortal">
                   {{ $t(header.portalVisible ? 'project.portalHide' : 'project.portalShow') }}
+                </DropdownMenuItem>
+                <DropdownMenuItem v-if="header.isBooked && header.canManageMessages" @select="toggleReview">
+                  {{ $t(header.reviewMarked ? 'project.reviewUnmark' : 'project.reviewMark') }}
                 </DropdownMenuItem>
                 <DropdownMenuItem v-if="header.canComplete && !header.isCompleted" @select="complete">
                   {{ $t('project.completeMenu') }}
@@ -189,7 +229,7 @@ usePageCommands(() => {
         <!-- The track scrolls once the tabs outgrow the column; a local
              background paints its whole scroll width, not only what shows. -->
         <div class="mt-4 max-[640px]:sticky max-[640px]:top-0 max-[640px]:z-[5] max-[640px]:-mx-4 max-[640px]:mt-2 max-[640px]:bg-background max-[640px]:px-4 max-[640px]:py-2">
-        <nav ref="tabNav" class="relative flex max-w-full overflow-x-auto text-small font-semibold border-b border-rule [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)] max-[640px]:after:w-6 max-[640px]:after:flex-none max-[640px]:after:content-['']">
+        <nav ref="tabNav" :style="{ maskImage: tabMask }" class="relative flex max-w-full overflow-x-auto text-small font-semibold border-b border-rule [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[640px]:after:w-6 max-[640px]:after:flex-none max-[640px]:after:content-['']">
           <SlidingIndicator
             :rect="tabRect"
             :animate="tabAnimate"
@@ -233,6 +273,14 @@ usePageCommands(() => {
         </Button>
       </div>
 
+      <BookDialog
+        v-if="!staged"
+        v-model:open="booking"
+        :quotes="header.openQuotes"
+        :url="`/auftraege/${header.id}/buchung`"
+        :opener="() => bookButton?.$el"
+      />
+
       <SettlePlanDialog
         v-if="header.paymentPlan && header.canManagePaymentPlan && header.primaryShootCancelled && !header.paymentPlan.settledOn"
         class="mt-2"
@@ -274,7 +322,7 @@ usePageCommands(() => {
             <AlertDialogTitle>{{ $t('project.deleteTitle') }}</AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <HoldToConfirm tone="destructive" @confirm="deleting = false; destroy()">{{ $t('common.delete') }}</HoldToConfirm>
+            <AlertDialogAction tone="destructive" @click="destroy">{{ $t('common.delete') }}</AlertDialogAction>
             <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>

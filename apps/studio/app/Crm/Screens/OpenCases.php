@@ -88,7 +88,7 @@ class OpenCases
         $stalled = $this->position->stalled($project->shoots);
         $late = $project->paymentPlan?->installments
             ->filter(fn (PaymentInstallment $rate) => $rate->isLate())
-            ->sortBy('due_on')
+            ->sortBy(fn (PaymentInstallment $rate) => $rate->payableOn())
             ->first();
         $next = $project->shoots
             ->reject(fn (Shoot $shoot) => $shoot->isCancelled() || $shoot->date === null || $shoot->date->lt(today()))
@@ -97,7 +97,7 @@ class OpenCases
 
         [$group, $since, $reason] = match (true) {
             $stalled !== null => ['haengt', $stalled->date, 'status'],
-            $late !== null => ['haengt', $late->due_on, 'payment'],
+            $late !== null => ['haengt', $late->payableOn(), 'payment'],
             $next !== null && $next->date->lte(today()->addDays(7)) => ['woche', null, null],
             $shoot !== null && $shoot->status->sort_order >= $this->sortOf(StageAnchor::Shot) => ['bearbeitung', null, null],
             default => ['spaeter', null, null],

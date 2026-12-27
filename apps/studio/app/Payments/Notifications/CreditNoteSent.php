@@ -4,6 +4,8 @@ namespace App\Payments\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Concerns\WritesComposedMail;
+use App\Crm\Models\Contact;
+use App\Crm\Support\CaseMergeData;
 use App\Documents\Support\MailDefaults;
 use App\Payments\Models\CreditNote;
 use App\Payments\Support\InvoiceMergeData;
@@ -32,6 +34,11 @@ class CreditNoteSent extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $data = app(InvoiceMergeData::class)->forInvoice($this->creditNote->invoice, $this->creditNote);
+
+        // After an erasure the mail goes to the project's primary; the document keeps its recipient.
+        if ($notifiable instanceof Contact) {
+            $data['contact'] = CaseMergeData::contact($notifiable);
+        }
         $default = MailDefaults::resolve('credit_note_sent', $data);
 
         $subject = $default['subject'] ?? "Gutschrift {$this->creditNote->number}";
@@ -42,8 +49,8 @@ class CreditNoteSent extends Notification
 
         $path = $this->creditNote->pdf_path;
 
-        if ($path !== null && Storage::disk('s3')->exists($path)) {
-            $message->attachData(Storage::disk('s3')->get($path), PdfFilename::for($this->creditNote), ['mime' => 'application/pdf']);
+        if ($path !== null && Storage::disk('documents')->exists($path)) {
+            $message->attachData(Storage::disk('documents')->get($path), PdfFilename::for($this->creditNote), ['mime' => 'application/pdf']);
         }
 
         return $this->appendStudioMailIdentity($message);

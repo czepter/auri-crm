@@ -1,0 +1,35 @@
+{
+  "key": "studio-intern-galerien",
+  "name": "Studio intern: Galerien",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "schedule",
+          "every": "quarter"
+        },
+        "next": "galerien"
+      },
+      {
+        "id": "galerien",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Alte Galerien prüfen",
+          "due_in_days": 7
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {}
+}

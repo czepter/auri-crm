@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import PortalFooter from '@/portal/components/PortalFooter.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
@@ -20,6 +21,13 @@ const form = useForm({})
 function submit() {
   form.post(`/abmelden/${props.contact}`)
 }
+
+// AURIC-149: the click in the mail is the whole unsubscribe. Posting from the
+// page rather than on GET keeps link scanners, which run no script, from
+// unsubscribing anyone. The button stays for a failed post.
+onMounted(() => {
+  if (!props.unsubscribed) submit()
+})
 </script>
 
 <template>
@@ -33,9 +41,10 @@ function submit() {
           {{ $t('portal.unsubscribeTitle') }}
         </h1>
 
-        <p class="mt-6 max-w-[52ch] text-body  text-muted-foreground">
-          {{ unsubscribed ? $t('portal.unsubscribeDone') : $t('portal.unsubscribeHint') }}
-        </p>
+        <div class="mt-6 grid max-w-[52ch] gap-2 text-body text-muted-foreground">
+          <p v-if="unsubscribed" class="m-0">{{ $t('portal.unsubscribeDone') }}</p>
+          <p class="m-0">{{ $t('portal.unsubscribeHint') }}</p>
+        </div>
 
         <form v-if="!unsubscribed" class="mt-8" @submit.prevent="submit">
           <Button variant="portal" type="submit" :state="form.processing ? 'loading' : 'idle'" :disabled="form.processing">

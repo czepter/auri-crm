@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Storage;
  *
  * Aus einer Kamera kommen acht Megapixel für einen Kreis von 54. Abgelegt
  * wird deshalb nur, was die Karte braucht: 320 Pixel breit, als WebP,
- * über dieselbe GD-Strecke, die die Galerie für ihre Varianten fährt.
+ * über dieselbe Strecke, die die Galerie für ihre Varianten fährt.
  * Ohne Datei wird das Bild entfernt.
  */
 class UpdatePortalContactAvatar
@@ -34,11 +34,11 @@ class UpdatePortalContactAvatar
 
         if ($file !== null) {
             $path = "branding/{$row->tenant_id}/kontakt.webp";
-            Storage::disk('s3')->put($path, ImageVariant::resizeAndEncode($file->get(), 320, 'webp'));
+            Storage::disk('documents')->put($path, ImageVariant::fromFile($file->getRealPath(), 320, 'webp'));
         }
 
         if ($old !== null && $old !== $path) {
-            Storage::disk('s3')->delete($old);
+            Storage::disk('documents')->delete($old);
         }
 
         $row->update(['portal_contact_avatar_path' => $path]);

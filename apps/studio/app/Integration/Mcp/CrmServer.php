@@ -12,6 +12,7 @@ use App\Integration\Mcp\Tools\MoneyTools;
 use App\Integration\Mcp\Tools\QuoteActionTools;
 use App\Integration\Mcp\Tools\ReadTools;
 use App\Integration\Mcp\Tools\StudioOpsTools;
+use App\Integration\Mcp\Tools\WorkflowTools;
 use App\Integration\Mcp\Tools\WriteTools;
 use Laravel\Mcp\Server;
 
@@ -28,7 +29,7 @@ class CrmServer extends Server
     protected string $version = '1.0.0';
 
     protected string $instructions = <<<'MARKDOWN'
-        The studio's CRM: leads and projects, shoots and crew, quotes, payments, galleries, tasks and messages.
+        The studio's CRM: leads and projects, shoots and crew, quotes, payments, galleries, tasks, messages and workflows.
         Every id in an argument or an answer is a public_id, never a row's internal integer id.
         MARKDOWN;
 
@@ -64,6 +65,7 @@ class CrmServer extends Server
             ...MessageTools::definitions(),
             ...GalleryTools::definitions(),
             ...StudioOpsTools::definitions(),
+            ...WorkflowTools::definitions(),
         ];
     }
 }

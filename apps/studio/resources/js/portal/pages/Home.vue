@@ -149,7 +149,7 @@ function phaseState(phase: Phase) {
 
           <!-- A person, not a contact form. Absent when there is nobody to
                name: a label over an empty card is not an empty state. -->
-          <section v-if="reachable(studio)" class="animate-rise [animation-delay:320ms] motion-reduce:animate-none">
+          <section v-if="reachable(studio)" id="kontakt" class="animate-rise [animation-delay:320ms] motion-reduce:animate-none">
             <PortalLabel class="mb-6">{{ $t('portal.contactTitle') }}</PortalLabel>
             <PortalPerson :studio="studio" message-href="/nachrichten" />
           </section>

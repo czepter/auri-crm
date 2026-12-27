@@ -14,6 +14,7 @@ class CaseSuggestionData extends Data
         public string $id,
         public string $name,
         public ?string $contactName,
+        public bool $contactErased,
         public bool $isBooked,
         public array $galleryDefaults,
     ) {}
@@ -27,6 +28,7 @@ class CaseSuggestionData extends Data
             id: $project->public_id,
             name: $project->name,
             contactName: $contact?->name,
+            contactErased: (bool) $contact?->isDsgvoErased(),
             isBooked: $project->isBooked(),
             // Reisen mit dem Vorschlag, weil das Anlegen-Formular die
             // Geburtskette clientseitig zu Ende rechnet — ohne sie bräuchte

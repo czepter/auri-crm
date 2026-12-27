@@ -3,6 +3,7 @@
 namespace App\Media\Http\Controllers;
 
 use App\Gallery\Models\Gallery;
+use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,6 +34,8 @@ class UploadPrecheckController extends Controller
         // Failed row still carries the checksum, filename and byte_size that
         // made IngestCompletedUpload converge on it — re-picking the same
         // file must still be caught, or the bytes travel again for nothing.
+        $published = $gallery->isWithdrawn() ? [] : WithheldAssets::published($gallery);
+
         $duplicates = $gallery->assets()->whereNull('removed_from_draft_at')
             ->whereIn('filename', $wanted->pluck('filename'))
             ->get()
@@ -41,6 +44,7 @@ class UploadPrecheckController extends Controller
                 'filename' => $asset->filename,
                 'size' => $asset->byte_size,
                 'assetId' => $asset->public_id,
+                'published' => in_array($asset->key, $published, true),
             ])
             ->values();
 

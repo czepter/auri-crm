@@ -18,6 +18,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * (or a cache, per G-08) already pointing at this row must keep seeing
  * exactly what it saw the day it was published, no matter how many times the
  * gallery's draft state is edited and republished afterwards.
+ *
+ * One exception: a DSGVO erasure or the retention run rewrites title where
+ * it is the automatic title carrying the erased name (EraseContactDsgvo::
+ * retitleGalleries()). A new version would publish whatever else the draft
+ * holds, and leaving the row would keep serving the name. Nothing else
+ * changes, so image addresses, ZIPs and favorites stay valid.
  */
 class GalleryVersion extends Model
 {
@@ -43,25 +49,50 @@ class GalleryVersion extends Model
 
     /**
      * Die Bilder, die diese Zielgruppe sieht: Gäste nur aus Sets mit
-     * Zugang "guests". Ein Bild ohne bekanntes Set (ältere Fassung) bleibt
-     * sichtbar.
+     * Zugang "guests". Ein Set wird nach der Veröffentlichung umbenannt,
+     * also gilt set_id und "set" trägt den heutigen Namen. Ein Bild ohne
+     * bekanntes Set (ältere Fassung, gelöschtes Set) bleibt sichtbar.
+     * Private Bilder (PrivateAsset) sehen Gäste nie.
      *
      * @return array<int, array<string, mixed>>
      */
     public function assetsFor(bool $client): array
     {
-        $assets = $this->assets ?? [];
+        $sets = $this->gallery->sets()->get(['public_id', 'name', 'access']);
+        $byId = $sets->keyBy('public_id');
+
+        $assets = array_map(function (array $asset) use ($byId) {
+            $set = $byId->get($asset['set_id'] ?? '');
+
+            return $set === null ? $asset : [...$asset, 'set' => $set->name];
+        }, $this->assets ?? []);
 
         if ($client) {
             return $assets;
         }
 
-        $internal = $this->gallery->sets()->where('access', GallerySet::INTERNAL)->pluck('name')->all();
+        $private = PrivateAsset::query()->where('gallery_id', $this->gallery_id)->pluck('asset_key')->all();
+        $assets = array_filter($assets, fn (array $asset) => ! in_array($asset['key'], $private, true));
+
+        $internal = $sets->where('access', GallerySet::INTERNAL);
+        $internalIds = $internal->pluck('public_id')->all();
+        $internalNames = $internal->pluck('name')->all();
 
         return array_values(array_filter(
             $assets,
-            fn (array $asset) => ! in_array($asset['set'] ?? null, $internal, true),
+            fn (array $asset) => isset($asset['set_id'])
+                ? ! in_array($asset['set_id'], $internalIds, true)
+                : ! in_array($asset['set'] ?? null, $internalNames, true),
         ));
+    }
+
+    /** Das Titelbild; sieht ein Gast es nicht, sein erstes Bild. Ein Schlüssel außerhalb der Fassung bleibt. */
+    public function coverKeyFor(bool $client): ?string
+    {
+        $hidden = ! $client && $this->cover_key !== null
+            && $this->sees($this->cover_key, true) && ! $this->sees($this->cover_key, false);
+
+        return $hidden ? ($this->assetsFor(false)[0]['key'] ?? null) : $this->cover_key;
     }
 
     public function sees(string $key, bool $client): bool

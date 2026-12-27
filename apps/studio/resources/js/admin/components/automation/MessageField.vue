@@ -217,7 +217,7 @@ defineExpose({ insert, focus })
   <div
     :id="id"
     ref="el"
-    :class="cn(inputVariants(), singleLine ? 'overflow-hidden whitespace-nowrap ' : 'min-h-[104px] whitespace-pre-wrap ', 'empty:before:text-faint empty:before:content-[attr(data-placeholder)]')"
+    :class="cn(inputVariants(), singleLine ? 'content-center overflow-hidden whitespace-nowrap' : 'h-auto min-h-[104px] py-2 whitespace-pre-wrap', 'empty:before:text-faint empty:before:content-[attr(data-placeholder)]')"
     :data-placeholder="placeholder"
     :aria-invalid="invalid"
     :aria-describedby="invalid && id ? `${id}-error` : undefined"

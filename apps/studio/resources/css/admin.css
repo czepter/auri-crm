@@ -10,6 +10,11 @@
  * the primitives themselves never fork.
  */
 
+/* Ohne reservierte Leiste flackert die auf Seitenbreite skalierte Vorschau. Die
+   Scroll-Sperre der Dialoge gleicht die Leiste sonst ein zweites Mal aus. */
+html { scrollbar-gutter: stable; }
+body { padding-right: 0 !important; }
+
 /* Der einzige Ort in dieser Anwendung, an dem längerer Fließtext steht.
    Werte aus tokens.css; eigene Farben gibt es hier keine. */
 .help-prose { font-size:var(--text-body); line-height: var(--text-body--line-height); }

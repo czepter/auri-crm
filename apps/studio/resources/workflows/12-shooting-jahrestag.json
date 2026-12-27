@@ -1,0 +1,54 @@
+{
+  "key": "shooting-jahrestag",
+  "name": "Shooting-Jahrestag",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "shoot_completed",
+          "filters": [
+            {
+              "condition": "project_type",
+              "values": [
+                "portrait"
+              ]
+            }
+          ]
+        },
+        "next": "elf_monate"
+      },
+      {
+        "id": "elf_monate",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 11,
+          "unit": "months",
+          "time": "09:00"
+        },
+        "next": "wiederholung"
+      },
+      {
+        "id": "wiederholung",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Wiederholung anbieten",
+          "due_in_days": 0
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {}
+}

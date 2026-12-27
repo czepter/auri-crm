@@ -4,8 +4,10 @@ namespace App\Crm\Models;
 
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
+use App\Crm\Enums\ConsentPurpose;
 use App\Engagement\Models\Thread;
 use App\Models\StudioSettings;
+use App\Support\RecordVisit;
 use Database\Factories\Crm\ContactFactory;
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -13,6 +15,7 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
@@ -77,6 +80,12 @@ class Contact extends Model implements Authenticatable
                 $contact->portal_overrides = $welcome;
             }
         });
+
+        static::updated(function (self $contact) {
+            if ($contact->wasChanged('name')) {
+                RecordVisit::retitle($contact->public_id, $contact->name);
+            }
+        });
     }
 
     protected function casts(): array
@@ -84,6 +93,7 @@ class Contact extends Model implements Authenticatable
         return [
             'portal_access_revoked_at' => 'immutable_datetime',
             'dsgvo_erased_at' => 'immutable_datetime',
+            'retention_failed_at' => 'immutable_datetime',
             'sessions_valid_from' => 'immutable_datetime',
             // P-09 (#228): this contact's departures from the studio's portal
             // defaults. An absent key means inherit — see PortalSettings.
@@ -137,15 +147,36 @@ class Contact extends Model implements Authenticatable
         return $this->belongsToMany(Thread::class, 'thread_participants');
     }
 
-    /** Only projects the studio has chosen to show (vision §3.1). */
+    /**
+     * Only projects the studio has chosen to show (vision §3.1). A voucher
+     * recipient sits on the buyer's case for the reminders alone; any other
+     * role on the same case still counts.
+     */
     public function visibleProjects(): BelongsToMany
     {
-        return $this->cases()->where('portal_visible', true);
+        return $this->cases()->where('portal_visible', true)->wherePivot('role', '!=', Voucher::RECIPIENT_ROLE);
+    }
+
+    public function deepLinks(): HasMany
+    {
+        return $this->hasMany(ClientDeepLink::class);
+    }
+
+    public function consents(): HasMany
+    {
+        return $this->hasMany(ContactConsent::class);
+    }
+
+    /** The latest word on $purpose; the older rows stay as the proof. */
+    public function consent(ConsentPurpose $purpose): ?ContactConsent
+    {
+        return $this->consents()->where('purpose', $purpose)->orderByDesc('recorded_at')->orderByDesc('id')->first();
     }
 
     public function cases(): BelongsToMany
     {
         return $this->belongsToMany(ClientCase::class, 'case_contacts')
+            ->using(CaseContact::class)
             ->withPivot('role')
             ->withTimestamps();
     }

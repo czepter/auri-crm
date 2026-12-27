@@ -13,6 +13,8 @@ import { Button } from '@/ui/button'
 import DocumentViews from '@/admin/components/DocumentViews.vue'
 import QuoteActions from '@/admin/components/quote/QuoteActions.vue'
 import ImportedQuote from '@/admin/components/quote/ImportedQuote.vue'
+import AddRatesButton from '@/admin/components/payments/AddRatesButton.vue'
+import ChooseQuoteDialog from '@/admin/components/payments/ChooseQuoteDialog.vue'
 import QuoteWorkspace from '@/admin/components/quote/QuoteWorkspace.vue'
 import { useI18n } from 'vue-i18n'
 import { shortDate } from '@/portal/lib/dates'
@@ -28,6 +30,8 @@ const props = defineProps<{
   projectIsBooked: boolean
   canManageQuotes: boolean
   canManagePaymentPlan: boolean
+  rateOffer?: App.Payments.Data.QuoteOfferData | null
+  rateChoice?: App.Payments.Data.PaymentPlanData | null
   quotes: App.Quotes.Data.QuoteData[]
   packages: App.Catalog.Data.PackageData[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
@@ -37,6 +41,7 @@ const props = defineProps<{
   recipientName: string | null
   views: App.Documents.Data.DocumentViewData[]
   timeline: App.Documents.Data.TimelineEntryData[]
+  acceptances: App.Quotes.Data.QuoteAcceptanceData[]
   vatSettings: VatSettings
   canManageImport?: boolean
 }>()
@@ -50,6 +55,10 @@ const workspace = ref<InstanceType<typeof QuoteWorkspace>>()
 const stand = computed(() => quoteStand(quote.value, t))
 
 const gross = computed(() => grossTotal(quote.value))
+
+function when(iso: string) {
+  return new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
 </script>
 
 <template>
@@ -73,6 +82,9 @@ const gross = computed(() => grossTotal(quote.value))
       </template>
 
       <template #head>
+        <Button v-if="previewing && workspace?.state === 'error'" type="button" variant="ghost" class="underline" @click="workspace.focusFirstError()">
+          {{ $t('common.showError') }}
+        </Button>
         <ChoiceGroup
           :model-value="previewing ? 'preview' : 'edit'"
           :options="[{ value: 'edit', label: $t('common.edit') }, { value: 'preview', label: $t('common.preview') }]"
@@ -138,6 +150,11 @@ const gross = computed(() => grossTotal(quote.value))
                 <span class="text-title font-semibold">{{ formatEuros(gross) }}</span>
               </div>
 
+              <div v-if="rateOffer" class="mt-4">
+                <ChooseQuoteDialog v-if="rateChoice" :project-id="projectId" :offers="rateChoice.offers" :installments="rateChoice.installments" />
+                <AddRatesButton v-else :project-id="projectId" :offer="rateOffer" />
+              </div>
+
               <ul v-if="paymentPlan" class="m-0 mt-4 flex list-none flex-col gap-2 p-0 text-small tabular-nums">
                 <li v-for="installment in paymentPlan.installments" :key="installment.id" class="flex gap-2">
                   <span class="text-ink-2">{{ shortDate(installment.dueOn) }}</span>
@@ -154,6 +171,20 @@ const gross = computed(() => grossTotal(quote.value))
                     <summary class="cursor-pointer text-small text-ink-2">{{ $t('documentViews.title') }}</summary>
                     <DocumentViews :views="views" />
                   </details>
+                  <section v-else-if="entry.id === 'accepted' && acceptances.length" class="mt-2">
+                    <h3 class="m-0 text-small font-semibold">{{ $t('quotes.acceptance') }}</h3>
+                    <ul class="m-0 mt-2 flex list-none flex-col gap-2 p-0 text-small">
+                      <li v-for="acceptance in acceptances" :key="acceptance.at" class="border-b border-border pb-2 last:border-b-0">
+                        <div>
+                          <span class="font-semibold">{{ when(acceptance.at) }}</span>
+                          <span v-if="acceptance.signature"> · {{ acceptance.signature }}</span>
+                        </div>
+                        <div class="text-ink-2">{{ $t('quotes.acceptanceVersion', { revision: acceptance.revision, number: acceptance.number }) }} · {{ $t(`quotes.acceptanceVia.${acceptance.via}`) }}</div>
+                        <div v-if="acceptance.ip" class="text-ink-2">{{ acceptance.ip }}</div>
+                        <div v-if="acceptance.userAgent" class="break-all text-ink-2">{{ acceptance.userAgent }}</div>
+                      </li>
+                    </ul>
+                  </section>
                 </template>
               </DocumentTimeline>
             </template>

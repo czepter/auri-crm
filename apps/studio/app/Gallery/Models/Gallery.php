@@ -5,6 +5,7 @@ namespace App\Gallery\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Crm\Models\ProjectType;
 use App\Crm\Models\Shoot;
 use App\Gallery\Support\GalleryPermissions;
@@ -13,6 +14,8 @@ use App\Gallery\Support\GallerySlug;
 use App\Media\Models\Asset;
 use App\Media\Models\MultipartUpload;
 use App\Payments\Models\Invoice;
+use App\Portal\Support\ReturnTo;
+use App\Support\RecordVisit;
 use Carbon\CarbonImmutable;
 use Database\Factories\Gallery\GalleryFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -36,8 +39,9 @@ use LogicException;
  * served. draftAssets() is its counterpart for pictures, read live off the
  * assets table rather than stored on this row. publish() is the only way
  * their contents reach a GalleryVersion, and once written that row never
- * changes again; see publish() for why, and G-08 (version-scoped caching)
- * for the story that relies on it.
+ * changes again, save the erased name in its title (see GalleryVersion);
+ * see publish() for why, and G-08 (version-scoped caching) for the story
+ * that relies on it.
  *
  * G-06's three gates (view password, download PIN, verified email) live here
  * too, deliberately outside $fillable — the only way to set or clear one is
@@ -58,7 +62,7 @@ class Gallery extends Model
         'permissions', 'intro_enabled',
         'view_mode', 'watermark_text', 'download_rule', 'download_invoice_id', 'download_sizes', 'expiry_reminder',
         'gallery_preset_id', 'copy_source_id', 'copy_total', 'copy_asset_ids',
-        'listed_on_home', 'home_pinned', 'project_type_id',
+        'listed_on_home', 'home_pinned', 'project_type_id', 'album_limit',
     ];
 
     protected $attributes = [
@@ -173,12 +177,58 @@ class Gallery extends Model
         return static::query()->where('prefix', $prefix)->where('slug', $slug)->first();
     }
 
-    /** The slug of a link sent before prefixes existed, or null when two galleries share it. */
+    /** The gallery that once lived at this address, or null when it never did or the address is taken again. */
+    public static function findByFormerAddress(string $prefix, string $slug): ?self
+    {
+        if (static::findByAddress($prefix, $slug) !== null) {
+            return null;
+        }
+
+        return GalleryFormerAddress::at($prefix, $slug)->first()?->gallery;
+    }
+
+    /** The slug of a link sent before prefixes existed, or null when two galleries have or had it. */
     public static function findByLegacySlug(string $slug): ?self
     {
-        $matches = static::query()->where('slug', $slug)->limit(2)->get();
+        $matches = static::query()
+            ->where(fn ($query) => $query->where('slug', $slug)
+                ->orWhereIn('id', GalleryFormerAddress::formerSlug($slug)->select('gallery_id')))
+            ->limit(2)
+            ->get();
 
         return $matches->count() === 1 ? $matches->first() : null;
+    }
+
+    /**
+     * AURIC-344: a move after an erasure. The address being left, and every
+     * readable one before it, is kept only as an HMAC (see
+     * GalleryFormerAddress), so links already sent keep working without
+     * the old name being stored. Quietly: the hook above would write it
+     * readably. Every gallery keeps its slug for `/g/` too, not only those
+     * from before prefixes: nothing in a row tells them apart, and the
+     * current slug answers there for every gallery as well.
+     */
+    public function moveAddressUnreadably(string $prefix, string $slug): void
+    {
+        DB::transaction(function () use ($prefix, $slug) {
+            $left = GalleryFormerAddress::query()->where('gallery_id', $this->id)->whereNotNull('prefix')->get(['prefix', 'slug'])
+                ->map(fn (GalleryFormerAddress $former) => [$former->prefix, $former->slug])
+                ->push([$this->prefix, $this->slug]);
+
+            GalleryFormerAddress::query()->where('gallery_id', $this->id)->whereNotNull('prefix')->delete();
+            GalleryFormerAddress::at($prefix, $slug)->delete();
+
+            foreach ($left as [$formerPrefix, $formerSlug]) {
+                GalleryFormerAddress::at($formerPrefix, $formerSlug)->delete();
+                GalleryFormerAddress::query()->create(['gallery_id' => $this->id, 'address_hash' => GalleryFormerAddress::hash($formerPrefix, $formerSlug)]);
+            }
+
+            if ($slug !== $this->slug) {
+                GalleryFormerAddress::rememberSlug($this, $this->slug);
+            }
+
+            $this->forceFill(['prefix' => $prefix, 'slug' => $slug])->saveQuietly();
+        });
     }
 
     public function reference(): string
@@ -195,6 +245,12 @@ class Gallery extends Model
     public function publicUrl(): string
     {
         return rtrim((string) config('services.gallery.url'), '/').'/'.$this->prefix.'/'.$this->slug;
+    }
+
+    /** Die Portal-Anmeldung, die nach dem Magic Link auf dieser Galerie landet. */
+    public function signinUrl(): string
+    {
+        return rtrim((string) config('portal.url'), '/').'/anmelden'.ReturnTo::query("/galerien/{$this->public_id}");
     }
 
     /**
@@ -290,6 +346,7 @@ class Gallery extends Model
                 ->map(fn (Asset $asset) => [
                     'key' => $asset->key,
                     'set' => $set->name,
+                    'set_id' => $set->public_id,
                     'width' => $asset->width,
                     'height' => $asset->height,
                 ]))
@@ -338,7 +395,7 @@ class Gallery extends Model
         return match (true) {
             $this->isWithdrawn() => 'withdrawn',
             $this->expires_at?->isPast() === true => 'expired',
-            $this->is_external || $this->currentVersion !== null => 'published',
+            $this->is_external || ! empty($this->currentVersion?->assets) => 'published',
             $this->isInPrerelease() => 'prerelease',
             default => 'draft',
         };
@@ -482,6 +539,8 @@ class Gallery extends Model
      */
     public function rotateViewPassword(?string $password): void
     {
+        $this->refuseClient();
+
         $this->forceFill([
             'view_password' => $password,
             'view_password_version' => $this->view_password_version + 1,
@@ -491,6 +550,8 @@ class Gallery extends Model
     /** Same shape as rotateViewPassword(), for the independent download gate. */
     public function rotateDownloadPin(?string $pin): void
     {
+        $this->refuseClient();
+
         $this->forceFill([
             'download_pin' => $pin,
             'download_pin_version' => $this->download_pin_version + 1,
@@ -505,10 +566,22 @@ class Gallery extends Model
      */
     public function rotateEmailVerification(bool $required): void
     {
+        $this->refuseClient();
+
         $this->forceFill([
             'requires_verified_email' => $required,
             'email_verification_version' => $this->email_verification_version + 1,
         ])->save();
+    }
+
+    /**
+     * AURIC-60: the gates are the studio's alone. Checked here rather than at
+     * a route so that no caller acting for a contact, portal session or API
+     * token, can change one.
+     */
+    private function refuseClient(): void
+    {
+        abort_if(auth('portal')->check() || auth('api')->user() instanceof Contact, 403);
     }
 
     /**
@@ -572,6 +645,25 @@ class Gallery extends Model
                 // Across tenants too: the address carries no tenant.
                 fn (string $candidate) => static::query()->withoutGlobalScope('tenant')
                     ->where('prefix', $gallery->prefix)->where('slug', $candidate)->exists(),
+            );
+        });
+
+        static::deleted(fn (Gallery $gallery) => RecordVisit::forget([$gallery->public_id]));
+
+        static::updated(function (Gallery $gallery) {
+            if ($gallery->wasChanged('title')) {
+                RecordVisit::retitle($gallery->public_id, $gallery->title ?? $gallery->case?->name ?? '');
+            }
+
+            if (! $gallery->wasChanged(['prefix', 'slug'])) {
+                return;
+            }
+
+            GalleryFormerAddress::at($gallery->prefix, $gallery->slug)->delete();
+            GalleryFormerAddress::at($gallery->getOriginal('prefix'), $gallery->getOriginal('slug'))->whereNull('prefix')->delete();
+            GalleryFormerAddress::query()->updateOrCreate(
+                ['prefix' => $gallery->getOriginal('prefix'), 'slug' => $gallery->getOriginal('slug')],
+                ['gallery_id' => $gallery->id],
             );
         });
 

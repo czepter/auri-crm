@@ -18,7 +18,7 @@ const props = withDefaults(defineProps<{
     data-slot="input-group-addon"
     :data-align="align"
     :class="cn(
-      'pointer-events-none flex select-none items-center py-2 font-sans text-body  text-faint',
+      'pointer-events-none flex select-none items-center py-[var(--field-py)] font-sans text-body  text-faint',
       align === 'inline-start' ? 'pl-3' : 'pr-3',
       props.class,
     )"

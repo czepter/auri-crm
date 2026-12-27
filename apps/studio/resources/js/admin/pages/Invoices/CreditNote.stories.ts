@@ -29,6 +29,8 @@ const meta = {
         contact: 'Marie Fuhrmann',
         amount: 68_500,
         paidAmount: 68_500,
+        openAmount: 0,
+        overdueAmount: 0,
         credited: 0,
         dueOn: '2026-11-16',
         status: 'paid',

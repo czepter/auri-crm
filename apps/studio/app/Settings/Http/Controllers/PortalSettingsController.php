@@ -303,7 +303,7 @@ class PortalSettingsController extends Controller
 
         abort_if($path === null, 404);
 
-        return Storage::disk('s3')->response($path);
+        return Storage::disk('documents')->response($path);
     }
 
     public function update(Request $request): RedirectResponse
@@ -315,6 +315,7 @@ class PortalSettingsController extends Controller
             'portal_maintenance_message' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'portal_accept_quotes_enabled' => ['sometimes', 'required', 'boolean'],
             'portal_payment_status_enabled' => ['sometimes', 'required', 'boolean'],
+            'portal_invoice_link_days' => ['sometimes', 'required', 'integer', 'min:1', 'max:365'],
             'portal_offers_enabled' => ['sometimes', 'required', 'boolean'],
             // P-09 (#228): everything Sprint 25's seven portal screens do
             // that T-08's four switches never described.

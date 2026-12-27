@@ -1,5 +1,5 @@
 import { centsToEuros, eurosToCents, formatDiscount, parseDiscount } from '@/lib/money'
-import { clientChooses, applyDiscount, lineAmount, spread, subtotal, vatLines } from '@/lib/quoteTotals'
+import { clientChooses, applyDiscount, isCharged, lineAmount, spread, subtotal, vatLines } from '@/lib/quoteTotals'
 
 export type PricingMode = 'classic' | 'choice'
 
@@ -17,10 +17,15 @@ export type QuoteRow = {
   selected: boolean
   outcome: string
   hasImage: boolean
+  /** Aus einem Paket übernommen und noch nicht gespeichert: woher das Bild kommt. */
+  packageId?: string
+  packageItemId?: string
   /** #480: a rate picked into an invoice — billed at its own gross, whatever the price field says. */
   installmentId?: string
   /** The line of the accepted quote this position bills, so the quote knows what is still open. */
   quoteItemId?: string
+  /** The accepted hourly quote whose time this position bills. */
+  timeQuoteId?: string
 }
 
 /** Ein Kontakt des Projekts, wie ihn die Empfaengerkarte waehlt (§4.4). */
@@ -96,6 +101,7 @@ export function buildQuotePayload(draft: QuoteDraft, options: QuotePayloadOption
 
     return {
       id: row.id,
+      package_item_id: row.id ? undefined : row.packageItemId,
       title: row.title,
       description: row.description || null,
       quantity: row.quantity,
@@ -150,6 +156,7 @@ export type InvoiceItemPayload = {
   vat_rate?: number | null
   installment_id?: string | null
   quote_item_id?: string | null
+  time_quote_id?: string | null
 }
 
 /** The inverse of the `items` buildQuotePayload writes, for an invoice draft posted earlier. */
@@ -167,6 +174,7 @@ export function rowsFromInvoiceItems(items: InvoiceItemPayload[]): QuoteRow[] {
     hasImage: false,
     installmentId: item.installment_id ?? undefined,
     quoteItemId: item.quote_item_id ?? undefined,
+    timeQuoteId: item.time_quote_id ?? undefined,
   }))
 }
 
@@ -233,6 +241,7 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
   return {
     id: 'preview',
     createdAt: null,
+    acceptedVia: null,
     showcaseCount: 0,
     predecessorId: null,
     isAddendum: false,
@@ -258,8 +267,9 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
     vatMode: vat.mode,
     vatRate: vat.rate,
     vatNote: vat.mode === 'small_business' ? vat.note : null,
-    vatAmount: vat.mode === 'small_business' ? 0 : vatLines(chargedItems, vat.rate, total).reduce((sum, line) => sum + line.vat, 0),
-    vatLines: vat.mode === 'standard' ? vatLines(chargedItems, vat.rate, total) : [],
+    vatAmount: vat.mode === 'small_business' ? 0 : vatLines(chargedItems, vat.rate, total, timeTotal).reduce((sum, line) => sum + line.vat, 0),
+    vatLines: vat.mode === 'standard' ? vatLines(chargedItems, vat.rate, total, timeTotal) : [],
+    vatCoversTime: false,
     intro: draft.intro || null,
     outro: draft.outro || null,
     items,
@@ -288,6 +298,7 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
     portalUrl: null,
     imported: false,
     fileName: null,
+    timeAmount: null,
   }
 }
 
@@ -299,7 +310,6 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
  * Sätzen kann eine Zeile hier um einen Cent vom PDF abweichen.
  */
 function hideDiscount(items: App.Quotes.Data.QuoteItemData[], net: number) {
-  const isCharged = (item: App.Quotes.Data.QuoteItemData) => !item.selectable || item.selected
   const charged = items.filter((item) => item.netTotal > 0 && isCharged(item))
   const deductions = items.filter((item) => item.netTotal < 0 && isCharged(item)).reduce((sum, item) => sum + item.netTotal, 0)
   const amounts = spread(charged.map((item) => item.netTotal), net - deductions)

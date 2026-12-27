@@ -112,8 +112,8 @@ it('accepts quotes through AcceptQuote from admin, portal, share link and api', 
     test()->actingAs($user, 'staff')->post("/angebote/{$admin->public_id}/angenommen")->assertRedirect();
 
     useSurface(Surface::PORTAL);
-    test()->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/angebot/annehmen")->assertRedirect();
-    test()->post("/angebot/{$share->share_token}/teilen/annehmen")->assertRedirect();
+    test()->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])->assertRedirect();
+    test()->post("/angebot/{$share->share_token}/teilen/annehmen", ['signature' => 'Anna Beispiel'])->assertRedirect();
 
     useSurface(Surface::API);
     quoteApi('accept')->postJson("/api/quotes/{$api->public_id}/accept")->assertOk();

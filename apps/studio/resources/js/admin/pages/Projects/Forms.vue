@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { nextTick, reactive } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
 import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import ProjectShell from '@/admin/components/crm/ProjectShell.vue'
 import FormFieldsEditor from '@/admin/components/templates/FormFieldsEditor.vue'
-import { toPayload, toRow } from '@/admin/lib/formFields'
+import { perKey, toPayload, toRow } from '@/admin/lib/formFields'
 import GroupPhotoField from '@/portal/components/GroupPhotoField.vue'
 import Card from '@/ui/page/Card.vue'
 import { Button } from '@/ui/button'
@@ -54,29 +54,44 @@ function close(id: string, closed: boolean) {
   router.post(`/frageboegen/${id}/abschliessen`, { closed }, { preserveScroll: true })
 }
 
-const editing = reactive<Record<string, boolean>>({})
+type Mode = 'answers' | 'questions' | undefined
+
+const mode = reactive<Record<string, Mode>>({})
+
+async function setMode(instanceId: string, next: Mode) {
+  const previous = mode[instanceId]
+  mode[instanceId] = next
+  await nextTick()
+
+  // Focus elsewhere means the user moved on while the save was running.
+  if (document.activeElement !== document.body) return
+
+  const target = next
+    ? `#edit-${instanceId} :is(input, textarea), input#edit-${instanceId}`
+    : `#${previous}-${instanceId}`
+  document.querySelector<HTMLElement>(target)?.focus()
+}
 
 // One edit form per instance, keyed by its id — the same reason Quotes.vue
 // keeps several drafts independent rather than sharing one form's state.
-const editForms = Object.fromEntries(
-  props.formInstances.map((instance) => [
-    instance.id,
-    useForm({
-      name: instance.name,
-      fields: instance.fields.map(toRow),
-    }),
-  ]),
-)
+const editForm = perKey((instanceId) => {
+  const instance = props.formInstances.find((i) => i.id === instanceId)!
+
+  return useForm({
+    name: instance.name,
+    fields: instance.fields.map(toRow),
+  })
+})
 
 function save(instanceId: string) {
-  editForms[instanceId]
+  editForm(instanceId)
     .transform((data) => ({
       name: data.name,
       fields: data.fields.map(toPayload),
     }))
     .patch(`/frageboegen/${instanceId}`, {
       preserveScroll: true,
-      onSuccess: () => (editing[instanceId] = false),
+      onSuccess: () => setMode(instanceId, undefined),
     })
 }
 
@@ -105,24 +120,74 @@ function accept(field: App.Crm.Data.FormInstanceFieldData): string {
   return (field.fileFormats ?? []).map((f) => `.${f}`).join(',')
 }
 
-// E-03: one answer form per field, keyed by its id — same reason editForms
-// keeps one per instance. FormInstanceField::answer() never overwrites, so
-// re-submitting the same field just appends the next version.
-const answerForms = Object.fromEntries(
-  props.formInstances.flatMap((instance) =>
-    instance.fields
-      .filter((field) => field.type !== 'file' && field.type !== 'section')
-      .map((field) => [field.id, useForm({ value: field.currentAnswer ?? '' })]),
-  ),
-)
+function isAnswered(field: App.Crm.Data.FormInstanceFieldData): boolean {
+  if (field.type === 'file') return field.files.length > 0
+  if (field.type === 'group_photos') return shotPlan(field).length > 0
 
-function answer(fieldId: string) {
-  answerForms[fieldId].patch(`/frageboegen-felder/${fieldId}/antwort`, { preserveScroll: true })
+  return Boolean(field.currentAnswer?.trim())
+}
+
+const answerForm = perKey(() => useForm({ answers: {} as Record<string, string> }))
+
+const loaded: Record<string, Record<string, string>> = {}
+
+// Reloaded on every open: the client may have answered in the portal meanwhile.
+function openAnswers(instance: App.Crm.Data.FormInstanceData) {
+  loaded[instance.id] = Object.fromEntries(
+    instance.fields
+      .filter((field) => field.type !== 'section' && field.type !== 'file')
+      .map((field) => [field.id, field.currentAnswer ?? '']),
+  )
+
+  const form = answerForm(instance.id)
+  form.answers = { ...loaded[instance.id] }
+  form.clearErrors()
+  setMode(instance.id, 'answers')
+}
+
+function saveAnswers(instanceId: string) {
+  const form = answerForm(instanceId)
+  const changed = Object.fromEntries(
+    Object.entries(form.answers).filter(([fieldId, value]) => value !== loaded[instanceId][fieldId]),
+  )
+
+  form.clearErrors()
+
+  if (!Object.keys(changed).length) {
+    setMode(instanceId, undefined)
+    return
+  }
+
+  // Returning false suppresses Inertia's error modal for this request only.
+  const failed = () => {
+    form.setError('answers', t('common.savingError'))
+    return false
+  }
+
+  form
+    .transform(() => ({ answers: changed }))
+    .patch(`/frageboegen/${instanceId}/antworten`, {
+      preserveScroll: true,
+      onSuccess: () => setMode(instanceId, undefined),
+      onHttpException: failed,
+      onNetworkError: failed,
+    })
+}
+
+function cancel(instanceId: string) {
+  if (mode[instanceId] === 'questions') editForm(instanceId).reset()
+  setMode(instanceId, undefined)
+}
+
+function isSaving(instanceId: string): boolean {
+  if (mode[instanceId] === 'answers') return answerForm(instanceId).processing
+
+  return mode[instanceId] === 'questions' && editForm(instanceId).processing
 }
 
 function summary(instance: App.Crm.Data.FormInstanceData): string {
   const questions = instance.fields.filter((field) => field.type !== 'section')
-  const answered = questions.filter((field) => field.answeredAt).length
+  const answered = questions.filter(isAnswered).length
 
   return answered === questions.length && answered > 0
     ? t('formInstances.complete')
@@ -133,7 +198,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
 <template>
   <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="forms">
-      <template v-if="header.canManageForms" #actions>
+      <div v-if="header.canManageForms" class="mb-4 flex flex-wrap justify-end gap-2">
         <Button v-if="formTemplates.length === 1" variant="outline" type="button" @click="createFrom(formTemplates[0].value)">
           {{ $t('formInstances.send') }}
         </Button>
@@ -150,100 +215,119 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
         <Button variant="outline" type="button" @click="createFrom('')">
           {{ $t('formInstances.startBlank') }}
         </Button>
-      </template>
+      </div>
 
       <div class="flex flex-col gap-2">
         <Card
           v-for="instance in formInstances"
           :key="instance.id"
-          v-model:editing="editing[instance.id]"
+          :editing="Boolean(mode[instance.id])"
           :title="instance.name"
           :summary="summary(instance)"
-          :editable="header.canManageForms"
-          @cancel="editForms[instance.id].reset()"
-          @save="save(instance.id)"
+          :editable="Boolean(mode[instance.id])"
+          :saving="isSaving(instance.id)"
+          @cancel="cancel(instance.id)"
+          @save="mode[instance.id] === 'answers' ? saveAnswers(instance.id) : save(instance.id)"
         >
           <template #action>
             <Chip :tone="instance.sharedAt ? 'success' : 'neutral'">
               {{ instance.sharedAt ? $t('formInstances.shared') : $t('formInstances.notShared') }}
             </Chip>
             <Chip v-if="instance.closedAt" tone="info">{{ $t('formInstances.closed') }}</Chip>
+            <template v-if="header.canManageForms && !mode[instance.id]">
+              <Button :id="`questions-${instance.id}`" variant="ghost" type="button" @click.stop="setMode(instance.id, 'questions')">
+                {{ $t('formInstances.editQuestions') }}
+              </Button>
+              <Button
+                v-if="instance.fields.some((field) => field.type !== 'section')"
+                :id="`answers-${instance.id}`"
+                variant="outline"
+                type="button"
+                @click.stop="openAnswers(instance)"
+              >
+                {{ $t('formInstances.edit') }}
+              </Button>
+            </template>
           </template>
 
-          <!-- E-03 gilt auch am Telefon: ein unbeantwortetes Feld steht hier
-               als sein Eingabefeld, damit das Studio nachträgt, was im
-               Gespräch kam. -->
           <div class="grid grid-cols-2 gap-x-4 gap-y-4 max-[640px]:grid-cols-1">
             <template v-for="field in instance.fields" :key="field.id">
-            <div v-if="field.type === 'section'" class="col-span-full mt-2 border-b border-border pb-2">
-              <h3 class="text-body  font-semibold">{{ field.label }}</h3>
-              <p v-if="field.help" class="mt-1 text-small  text-faint">{{ field.help }}</p>
-            </div>
-            <Field
-              v-else
-              v-slot="{ id }"
-              :label="field.label"
-              :wide="field.type === 'group_photos'"
-            >
-              <template v-if="field.type === 'file'">
-                <div v-for="file in field.files" :key="file.id" class="flex items-center gap-2 text-body ">
-                  <a class="underline underline-offset-2" :href="`/fragebogen-dateien/${file.id}`">{{ file.name }}</a>
-                  <Button v-if="header.canManageForms" variant="ghost" class="text-small" type="button" @click="removeFile(file.id)">
-                    {{ $t('common.remove') }}
-                  </Button>
-                </div>
-                <DropArea v-if="header.canManageForms" :id="id" :accept="accept(field)" @files="uploadTo(field.id, $event[0])">
-                  <span class="text-body">{{ $t('common.drop') }}</span>
-                </DropArea>
-              </template>
-
-              <ol v-else-if="field.type === 'group_photos' && field.answeredAt" class="flex flex-col gap-1">
-                <li v-for="(shot, index) in shotPlan(field)" :key="index" class="flex items-baseline gap-2 text-body ">
-                  <span class="w-4 flex-none text-faint">{{ index + 1 }}</span>
-                  <span class="grow">{{ shot.name }}</span>
-                  <span class="flex-none text-small text-ink-2">{{ shot.members.join(', ') }}</span>
-                </li>
-              </ol>
-
-              <div
-                v-else-if="field.answeredAt && !header.canManageForms"
-                class="text-body  whitespace-pre-line"
-              >
-                {{ field.currentAnswer }}
+              <div v-if="field.type === 'section'" class="col-span-full mt-2 border-b border-border pb-2">
+                <h3 class="text-body  font-semibold">{{ field.label }}</h3>
+                <p v-if="field.help" class="mt-1 text-small  text-faint">{{ field.help }}</p>
               </div>
+              <div v-else class="flex min-w-0 flex-col gap-2" :class="field.type === 'group_photos' && 'col-span-full'">
+                <span class="text-small font-semibold break-words">{{ field.label }}</span>
 
-              <template v-else-if="header.canManageForms">
-                <GroupPhotoField
-                  v-if="field.type === 'group_photos'"
-                  v-model="answerForms[field.id].value"
-                  :suggestions="field.groupPhotos?.suggestions ?? []"
-                  :minutes-per-group="field.groupPhotos?.minutesPerGroup ?? 2"
-                />
-                <Button
-                  v-if="field.type === 'group_photos'"
-                  class="self-start"
-                  variant="outline"
-                  type="button"
-                  :disabled="answerForms[field.id].processing"
-                  @click="answer(field.id)"
-                >
-                  {{ $t('formInstances.saveAnswer') }}
-                </Button>
-                <Textarea v-else :id="id" v-model="answerForms[field.id].value" rows="2" @change="answer(field.id)" />
-              </template>
+                <span v-if="!isAnswered(field)" class="text-body text-faint">{{ $t('formInstances.noAnswer') }}</span>
 
-              <span v-else class="text-body ">—</span>
-            </Field>
+                <template v-else-if="field.type === 'file'">
+                  <a
+                    v-for="file in field.files"
+                    :key="file.id"
+                    class="text-body break-words underline underline-offset-2"
+                    :href="`/fragebogen-dateien/${file.id}`"
+                  >{{ file.name }}</a>
+                </template>
+
+                <ol v-else-if="field.type === 'group_photos'" class="flex flex-col gap-1">
+                  <li v-for="(shot, index) in shotPlan(field)" :key="index" class="flex items-baseline gap-2 text-body ">
+                    <span class="w-4 flex-none text-faint">{{ index + 1 }}</span>
+                    <span class="grow">{{ shot.name }}</span>
+                    <span class="flex-none text-small text-ink-2">{{ shot.members.join(', ') }}</span>
+                  </li>
+                </ol>
+
+                <p v-else class="text-body break-words whitespace-pre-line">{{ field.currentAnswer }}</p>
+              </div>
             </template>
           </div>
 
-          <template #edit>
-            <Field v-slot="{ id }" class="max-w-[280px]" :label="$t('formInstances.nameField')">
-              <Input :id="id" v-model="editForms[instance.id].name" type="text" maxlength="255" />
+          <template v-if="mode[instance.id] === 'answers'" #edit>
+            <p
+              v-if="Object.keys(answerForm(instance.id).errors).length"
+              role="alert"
+              class="mb-4 text-small text-destructive"
+            >{{ Object.values(answerForm(instance.id).errors)[0] }}</p>
+            <div :id="`edit-${instance.id}`" class="grid grid-cols-2 gap-x-4 gap-y-4 max-[640px]:grid-cols-1">
+              <template v-for="field in instance.fields" :key="field.id">
+                <div v-if="field.type === 'section'" class="col-span-full mt-2 border-b border-border pb-2">
+                  <h3 class="text-body  font-semibold">{{ field.label }}</h3>
+                  <p v-if="field.help" class="mt-1 text-small  text-faint">{{ field.help }}</p>
+                </div>
+                <Field v-else v-slot="{ id }" :label="field.label" :wide="field.type === 'group_photos'">
+                  <template v-if="field.type === 'file'">
+                    <div v-for="file in field.files" :key="file.id" class="flex items-center gap-2 text-body ">
+                      <a class="underline underline-offset-2" :href="`/fragebogen-dateien/${file.id}`">{{ file.name }}</a>
+                      <Button variant="ghost" class="text-small" type="button" @click="removeFile(file.id)">
+                        {{ $t('common.remove') }}
+                      </Button>
+                    </div>
+                    <DropArea :id="id" :accept="accept(field)" @files="uploadTo(field.id, $event[0])">
+                      <span class="text-body">{{ $t('common.drop') }}</span>
+                    </DropArea>
+                  </template>
+
+                  <GroupPhotoField
+                    v-else-if="field.type === 'group_photos'"
+                    v-model="answerForm(instance.id).answers[field.id]"
+                    :suggestions="field.groupPhotos?.suggestions ?? []"
+                    :minutes-per-group="field.groupPhotos?.minutesPerGroup ?? 2"
+                  />
+
+                  <Textarea v-else :id="id" v-model="answerForm(instance.id).answers[field.id]" rows="2" />
+                </Field>
+              </template>
+            </div>
+          </template>
+
+          <template v-else #edit>
+            <Field :id="`edit-${instance.id}`" v-slot="{ id }" class="max-w-[280px]" :label="$t('formInstances.nameField')">
+              <Input :id="id" v-model="editForm(instance.id).name" type="text" maxlength="255" />
             </Field>
 
             <div class="mt-4">
-              <FormFieldsEditor v-model="editForms[instance.id].fields" :field-types="fieldTypes" />
+              <FormFieldsEditor v-model="editForm(instance.id).fields" :field-types="fieldTypes" />
             </div>
 
             <!-- P-03 (#222): sharing is what makes this fillable in the
@@ -272,9 +356,9 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
             <!-- Eine Frage ohne Titel weist der Server ab. Ohne diese Zeile
                  sah das Speichern aus, als täte es nichts. -->
             <p
-              v-if="Object.keys(editForms[instance.id].errors).length"
+              v-if="Object.keys(editForm(instance.id).errors).length"
               class="mt-2 text-small  text-destructive"
-            >{{ Object.values(editForms[instance.id].errors)[0] }}</p>
+            >{{ Object.values(editForm(instance.id).errors)[0] }}</p>
           </template>
         </Card>
       </div>

@@ -52,7 +52,11 @@ class CaseController extends Controller
             'source_other' => ['sometimes', 'nullable', 'string', 'max:120'],
         ]);
 
-        $projectFields = Arr::only($validated, ['name', 'type', 'type_other']);
+        if (array_key_exists('name', $validated)) {
+            $case->rename($validated['name']);
+        }
+
+        $projectFields = Arr::only($validated, ['type', 'type_other']);
 
         if ($projectFields !== []) {
             $case->update($projectFields);

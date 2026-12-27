@@ -24,12 +24,15 @@ const choices = reactive<Record<string, 'survivor' | 'duplicate'>>({})
 const processing = ref(false)
 const confirming = ref(false)
 const unpicked = ref(false)
+const refusal = ref<string>()
+const ADDRESS = ['street', 'postcode', 'city'] as const
 const { t } = useI18n()
 
 const differing = computed(() => (duplicate.value ? FIELDS.filter((field) => (duplicate.value![field] ?? '') !== (props.sheet[field] ?? '')) : []))
 
 watch(other, async (contact) => {
   duplicate.value = null
+  refusal.value = undefined
 
   if (contact === null) {
     return
@@ -40,18 +43,34 @@ watch(other, async (contact) => {
     return
   }
 
-  const response = await fetch(`/kontakte/${props.id}/zusammenfuehren/${contact.id}`, { headers: { Accept: 'application/json' } })
+  let sheet: Sheet
 
-  if (!response.ok) {
-    toast.error(t('contacts.mergeLoadFailed'))
-    other.value = null
+  try {
+    const response = await fetch(`/kontakte/${props.id}/zusammenfuehren/${contact.id}`, { headers: { Accept: 'application/json' } })
+
+    if (!response.ok) {
+      throw new Error(String(response.status))
+    }
+
+    sheet = await response.json()
+  } catch {
+    if (other.value === contact) {
+      toast.error(t('contacts.mergeLoadFailed'))
+      other.value = null
+    }
+
     return
   }
 
-  const sheet: Sheet = await response.json()
+  if (other.value !== contact) {
+    return
+  }
+
+  const ownAddress = ADDRESS.some((field) => props.sheet[field])
 
   for (const field of FIELDS) {
-    choices[field] = props.sheet[field] ? 'survivor' : 'duplicate'
+    const own = (ADDRESS as readonly Field[]).includes(field) ? ownAddress : props.sheet[field]
+    choices[field] = own ? 'survivor' : 'duplicate'
   }
 
   duplicate.value = sheet
@@ -60,7 +79,11 @@ watch(other, async (contact) => {
 watch(open, (value) => {
   if (!value) {
     other.value = null
+    return
   }
+
+  refusal.value = undefined
+  unpicked.value = false
 })
 
 const options = (field: Field) => [
@@ -83,8 +106,10 @@ function merge() {
     `/kontakte/${props.id}/zusammenfuehren`,
     { duplicate: other.value!.id, choices: Object.fromEntries(differing.value.map((field) => [field, choices[field]])) },
     {
+      preserveState: 'errors',
       onStart: () => (processing.value = true),
       onSuccess: () => (open.value = false),
+      onError: (errors) => (refusal.value = errors.duplicate),
       onFinish: () => (processing.value = false),
     },
   )
@@ -98,7 +123,7 @@ function merge() {
         <DialogTitle>{{ $t('contacts.merge') }}</DialogTitle>
       </DialogHeader>
       <DialogBody class="flex flex-col gap-4">
-        <FormField :error="unpicked && !duplicate ? t('common.invalid.valueMissing') : undefined">
+        <FormField :error="refusal ?? (unpicked && !duplicate ? t('common.invalid.valueMissing') : undefined)">
           <ContactTypeahead v-model="other" :creatable="false" />
         </FormField>
         <ChoiceGroup
@@ -110,7 +135,7 @@ function merge() {
         />
       </DialogBody>
       <DialogFooter>
-        <Button class="ml-auto" type="button" :disabled="processing" @click="confirm">{{ $t('contacts.merge') }}</Button>
+        <Button class="ml-auto" type="button" :disabled="processing || (other !== null && !duplicate)" @click="confirm">{{ $t('contacts.merge') }}</Button>
         <Button variant="ghost" type="button" @click="open = false">{{ $t('common.cancel') }}</Button>
       </DialogFooter>
     </DialogContent>

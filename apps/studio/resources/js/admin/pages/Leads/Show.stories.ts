@@ -86,6 +86,7 @@ const note = (index: number) => ({
     author: 'Christian Zepter',
     system: false,
     note: `note-${index}`,
+    href: null,
 })
 
 /** Vier Termine, sieben Aufgaben (eine überfällig, im Schritt-Feld), fünf Notizen: Kappung und "Alle ansehen" greifen. */

@@ -244,3 +244,17 @@ describe('rowsFromInvoiceItems', () => {
     })])
   })
 })
+
+describe('package image reference', () => {
+  it('travels only until the row has an id', () => {
+    const draft = classicDraft()
+    draft.rows = [
+      { ...draft.rows[0], id: undefined, packageItemId: 'pi-1' },
+      { ...draft.rows[0], id: 'q-1', packageItemId: 'pi-2' },
+    ]
+
+    const items = buildQuotePayload(draft, { canManageCatalog: false }).items
+
+    expect(items.map((item) => item.package_item_id)).toEqual(['pi-1', undefined])
+  })
+})

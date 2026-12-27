@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { router, useForm } from '@inertiajs/vue3'
+import { computed, onUnmounted, ref, watch } from 'vue'
+import { Link, router, useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import InvoiceTargetTypeahead from '@/admin/components/payments/InvoiceTargetTypeahead.vue'
@@ -15,10 +15,10 @@ import { DatePicker } from '@/ui/date-picker'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
-import { centsToEuros, formatDiscount, formatEuros } from '@/lib/money'
+import { centsToEuros, eurosToCents, formatDiscount, formatEuros } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
 
-type Rate = { id: string; label: string; amount: number; dueOn: string }
+type Rate = { id: string; label: string; amount: number; dueOn: string; unclear?: boolean }
 type DraftPayload = {
   contact?: { name: string; email: string; street: string; postcode: string; city: string }
   issued_on?: string | null
@@ -29,11 +29,29 @@ type DraftPayload = {
   intro?: string | null
   outro?: string | null
 }
-type QuoteLine = { id: string; title: string; description: string | null; quantity: number; unitPrice: number; vatRate: number | null }
+type QuoteLine = {
+  id: string | null
+  timeQuoteId?: string | null
+  quoteId?: string
+  title: string
+  description: string | null
+  quantity: number
+  unitPrice: number
+  discountType?: string | null
+  discountValue?: number | null
+  vatRate: number | null
+}
+
+type QuoteGap = { quote: number; invoice: number }
+type QuoteNotice = 'rateIssued' | 'rateUnknown'
+type QuoteOffer = { id: string; number: string | null; gross: number; notice: QuoteNotice | null; gap: QuoteGap | null }
 
 const props = defineProps<{
   rates: Record<string, Rate[]>
   quoteLines: Record<string, QuoteLine[]>
+  quoteNotices: Record<string, QuoteNotice>
+  quoteGap: Record<string, QuoteGap>
+  quoteOffers: Record<string, QuoteOffer[]>
   billable: App.Crm.Data.CaseSuggestionData[]
   project: App.Crm.Data.CaseSuggestionData | null
   packages: App.Catalog.Data.PackageData[]
@@ -98,29 +116,67 @@ const draft = ref<QuoteDraft>({
   timeSortOrder: 0,
 })
 
-const openRates = computed(() =>
-  (project.value ? props.rates[project.value.id] ?? [] : [])
-    .filter((rate) => !draft.value.rows.some((row) => row.installmentId === rate.id)),
-)
+// IssueInvoice refuses a project without a usable primary contact (AURIC-357).
+const recipientBlock = computed(() => {
+  if (!project.value) return null
+  if (project.value.contactName === null) return 'payments.issueNoRecipient'
+  return project.value.contactErased ? 'payments.issueRecipientErased' : null
+})
 
-const openLines = computed(() =>
-  (project.value ? props.quoteLines[project.value.id] ?? [] : [])
-    .filter((line) => !draft.value.rows.some((row) => row.quoteItemId === line.id)),
-)
+const projectRates = computed(() => (project.value ? props.rates[project.value.id] ?? [] : []))
+const openRates = computed(() => projectRates.value.filter((rate) => !draft.value.rows.some((row) => row.installmentId === rate.id)))
+// A rate billed after its date is payable by "Fällig am" instead (AURIC-341).
+const billsLateRate = computed(() => projectRates.value.some((rate) => rate.dueOn < issuedOn.value && !openRates.value.includes(rate)))
+const billsUnclearRate = computed(() => projectRates.value.some((rate) => rate.unclear && !openRates.value.includes(rate)))
 
-function takeLines() {
-  draft.value.rows = [...draft.value.rows, ...openLines.value.map((line) => ({
+const projectLines = computed(() => (project.value ? props.quoteLines[project.value.id] ?? [] : []))
+const rowOf = (line: QuoteLine) =>
+  draft.value.rows.find((row) => (line.id ? row.quoteItemId === line.id : row.timeQuoteId === line.timeQuoteId))
+const openLines = computed(() => projectLines.value.filter((line) => !rowOf(line)))
+
+const quoteNotice = computed(() => (project.value ? props.quoteNotices[project.value.id] : undefined))
+
+// The totals differ only while the invoice is exactly the quote's lines.
+function asTaken(lines: QuoteLine[]) {
+  return !draft.value.discount
+    && draft.value.rows.length === lines.length
+    && lines.every((line) => {
+      const row = rowOf(line)
+
+      return !!row
+        && row.quantity === line.quantity
+        && eurosToCents(row.unitPrice) === line.unitPrice
+        && row.discount === formatDiscount(line.discountType ?? null, line.discountValue ?? null)
+        && row.vatRate === line.vatRate
+    })
+}
+
+const quoteGap = computed(() => {
+  const gap = project.value ? props.quoteGap[project.value.id] : undefined
+
+  return gap && asTaken(projectLines.value) ? gap : undefined
+})
+
+const quoteOffers = computed(() => (project.value ? props.quoteOffers[project.value.id] ?? [] : []).map((offer) => {
+  const lines = projectLines.value.filter((line) => line.quoteId === offer.id)
+
+  return { ...offer, open: lines.filter((line) => !rowOf(line)), gap: offer.gap && asTaken(lines) ? offer.gap : null }
+}))
+
+function takeLines(lines: QuoteLine[]) {
+  draft.value.rows = [...draft.value.rows, ...lines.map((line) => ({
     title: line.title,
     description: line.description ?? '',
     quantity: line.quantity,
     unitPrice: centsToEuros(line.unitPrice),
-    discount: '',
+    discount: formatDiscount(line.discountType ?? null, line.discountValue ?? null),
     vatRate: line.vatRate,
     selectable: false,
     selected: false,
     outcome: '',
     hasImage: false,
-    quoteItemId: line.id,
+    quoteItemId: line.id ?? undefined,
+    timeQuoteId: line.timeQuoteId ?? undefined,
   }))]
 }
 
@@ -156,14 +212,22 @@ const payload = computed(() => {
     due_on: dueOn.value || null,
     discount_type: quote.discount_type,
     discount_value: quote.discount_value,
-    items: quote.items.map((item, index) => ({ ...item, installment_id: draft.value.rows[index].installmentId, quote_item_id: draft.value.rows[index].quoteItemId })),
+    items: quote.items.map((item, index) => ({ ...item, installment_id: draft.value.rows[index].installmentId, quote_item_id: draft.value.rows[index].quoteItemId, time_quote_id: draft.value.rows[index].timeQuoteId })),
     ...texts.value,
   }
 })
 
 const form = useForm({})
 const errors = computed(() => form.errors as Record<string, string | undefined>)
+const lineError = computed(() => Object.entries(errors.value).find(([key]) => /^items\.\d+\.(time_)?quote/.test(key))?.[1])
 const hasFreeRows = computed(() => draft.value.rows.some((row) => !row.installmentId))
+
+// Issuing deletes this draft, and its audit event makes this tab reload its
+// own URL while the POST is still on its way to the send page: a 404 (AURIC-78).
+const stopLive = router.on('live', (event) => {
+  if (form.processing) event.preventDefault()
+})
+onUnmounted(stopLive)
 
 function submit() {
   form.transform(() => ({ ...payload.value, draft_id: props.draft?.id })).post('/rechnungen')
@@ -191,7 +255,12 @@ function saveDraft() {
         <Button type="button" variant="outline" :disabled="form.processing" @click="saveDraft">
           {{ $t('invoicesCreate.saveDraft') }}
         </Button>
-        <Button type="submit" form="invoice" :disabled="!draft.rows.length || (!contact && !newContact && !project) || form.processing">
+        <Button
+          type="submit"
+          form="invoice"
+          :disabled="!draft.rows.length || (!contact && !newContact && !project) || !!recipientBlock || form.processing"
+          :aria-describedby="recipientBlock ? 'invoice-recipient-block' : undefined"
+        >
           {{ $t('invoicesCreate.submit') }}
         </Button>
       </template>
@@ -220,13 +289,17 @@ function saveDraft() {
                 :billable="billable"
                 @create-new="(term) => (newContact = { name: term, email: '', street: '', postcode: '', city: '' })"
               />
+              <p v-if="recipientBlock && project" id="invoice-recipient-block" role="alert" class="m-0 text-small text-destructive">
+                {{ $t(recipientBlock) }} ·
+                <Link class="text-ring underline" :href="`/auftraege/${project.id}#kunde`">{{ $t('payments.issuePickPrimary') }}</Link>
+              </p>
             </Field>
 
             <div class="grid gap-2">
               <Field v-slot="{ id }" :label="$t('payments.invoiceDate')" :error="errors.issued_on">
                 <DatePicker :id="id" v-model="issuedOn" required />
               </Field>
-              <template v-if="hasFreeRows || !draft.rows.length">
+              <template v-if="hasFreeRows || billsLateRate || !draft.rows.length">
                 <Field v-slot="{ id }" :label="$t('payments.dueOn')" :error="errors.due_on">
                   <DatePicker :id="id" v-model="dueOn" required />
                 </Field>
@@ -242,16 +315,34 @@ function saveDraft() {
               </Button>
             </div>
           </Field>
+          <p v-if="billsUnclearRate" class="m-0 text-small text-muted-foreground">{{ $t('payments.issueUnclearQuote') }}</p>
 
-          <Button v-if="openLines.length" class="justify-self-start" variant="outline" type="button" @click="takeLines">
-            {{ $t('invoicesCreate.fromQuote', openLines.length) }}
-          </Button>
+          <div v-if="quoteOffers.length" class="grid justify-items-start gap-4">
+            <div v-for="offer in quoteOffers" :key="offer.id" class="grid justify-items-start gap-2">
+              <Button v-if="offer.open.length" variant="outline" type="button" @click="takeLines(offer.open)">
+                {{ $t('invoicesCreate.fromOffer', { number: offer.number, amount: formatEuros(offer.gross) }) }}
+              </Button>
+              <p v-if="offer.notice" class="m-0 text-small text-muted-foreground">{{ $t(`invoicesCreate.${offer.notice}`) }}</p>
+              <p v-if="offer.gap" class="m-0 text-small text-muted-foreground">
+                {{ $t('invoicesCreate.quoteGap', { quote: formatEuros(offer.gap.quote), invoice: formatEuros(offer.gap.invoice) }) }}
+              </p>
+            </div>
+          </div>
+          <div v-else-if="openLines.length || quoteNotice || quoteGap" class="grid justify-items-start gap-2">
+            <Button v-if="openLines.length" variant="outline" type="button" @click="takeLines(openLines)">
+              {{ $t('invoicesCreate.fromQuote', openLines.length) }}
+            </Button>
+            <p v-if="quoteNotice" class="m-0 text-small text-muted-foreground">{{ $t(`invoicesCreate.${quoteNotice}`) }}</p>
+            <p v-if="quoteGap" class="m-0 text-small text-muted-foreground">
+              {{ $t('invoicesCreate.quoteGap', { quote: formatEuros(quoteGap.quote), invoice: formatEuros(quoteGap.invoice) }) }}
+            </p>
+          </div>
 
           <Field :label="$t('quotes.intro')">
             <LetterField v-model="texts.intro" bare />
           </Field>
 
-          <Field :label="$t('quotes.items')" :error="errors.items">
+          <Field :label="$t('quotes.items')" :error="errors.items ?? lineError">
             <QuotePositionsCard
               v-model="draft"
               mode="classic"

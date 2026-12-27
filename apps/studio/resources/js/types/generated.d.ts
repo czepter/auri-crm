@@ -1,40 +1,5 @@
 declare namespace App {
 namespace Automation {
-namespace Data {
-export type AutomationRuleData = {
-id: string,
-name: string,
-triggerLabel: string,
-recipient: string,
-recipientLabel: string,
-condition: string | null,
-conditionLabel: string | null,
-isActive: boolean,
-previewed: boolean,
-lastRunLabel: string | null,
-lastRunFailed: boolean,
-subject: string,
-body: string,
-triggerType: string,
-eventLabel: string | null,
-anchor: string | null,
-offsetDays: number | null,
-direction: string | null,
-projectType: string | null,
-action: string,
-drafts: number,
-group: string,
-order: number,
-};
-export type AutomationRunData = {
-id: string,
-firedAt: string,
-anchorLabel: string,
-status: string,
-statusLabel: string,
-draftUrl: string | null,
-};
-}
 namespace Enums {
 export type AutomationAction = 'notice' | 'task' | 'mail_draft';
 export type AutomationAnchor = 'per_shoot' | 'primary_shoot' | 'quote_validity' | 'installment_due' | 'gallery_expiry' | 'questionnaire_due' | 'delivered' | 'quote_sent' | 'inquiry_captured';
@@ -43,6 +8,12 @@ export type AutomationOffsetDirection = 'before' | 'after';
 export type AutomationRecipient = 'client' | 'crew' | 'studio';
 export type AutomationRunStatus = 'pending' | 'sent' | 'failed' | 'skipped' | 'awaiting_approval';
 export type AutomationTriggerType = 'event' | 'date_offset';
+export type LegacyRuleOutcome = 'covered' | 'replaced' | 'own' | 'inactive' | 'discarded' | 'review';
+export type WorkflowMode = 'off' | 'draft' | 'automatic';
+export type WorkflowReason = 'mode_off' | 'mode_paused' | 'studio_paused' | 'missing_facts' | 'auto_send_locked' | 'no_recipient' | 'no_consent' | 'unsubscribed' | 'case_closed' | 'customer_replied' | 'case_settled' | 'condition_unknown' | 'wait_unsupported' | 'anchor_missing' | 'action_unavailable' | 'node_missing' | 'interrupted' | 'step_failed' | 'too_many_failures' | 'late' | 'rescheduled' | 'discarded' | 'no_wish_date' | 'care_mail_quota' | 'rollback' | 'legacy_sent' | 'step_off' | 'case_booked' | 'retried' | 'error_stop' | 'contact_erased' | 'contact_erased_unnamed';
+export type WorkflowRunStatus = 'running' | 'waiting' | 'done' | 'stopped' | 'failed';
+export type WorkflowStepResult = 'sent' | 'draft' | 'skipped' | 'stopped' | 'failed' | 'rescheduled' | 'checked';
+export type WorkflowVersionStatus = 'draft' | 'published' | 'archived';
 }
 }
 namespace Catalog {
@@ -70,6 +41,7 @@ requestedCount: number,
 bookedCount: number,
 showcaseCount: number,
 galleryPresetId: string | null,
+albumLimit: number | null,
 };
 export type PackageItemData = {
 id: string,
@@ -176,12 +148,35 @@ what: string,
 who: string | null,
 projectId: string | null,
 };
+export type CaseHistoryData = {
+rows: App.Crm.Data.CaseHistoryRowData[],
+next: string | null,
+};
+export type CaseHistoryItemData = {
+key: string,
+label: string,
+at: string,
+hasTime: boolean,
+href: string | null,
+};
+export type CaseHistoryRowData = {
+key: string,
+day: string,
+kind: string,
+label: string,
+actor: string | null,
+at: string,
+hasTime: boolean,
+href: string | null,
+items: App.Crm.Data.CaseHistoryItemData[],
+};
 export type CasePersonData = {
 id: string,
 name: string,
 role: string,
 email: string | null,
 phone: string | null,
+erased: boolean,
 };
 export type CasePositionData = {
 source: string,
@@ -218,6 +213,7 @@ export type CaseSuggestionData = {
 id: string,
 name: string,
 contactName: string | null,
+contactErased: boolean,
 isBooked: boolean,
 galleryDefaults: {
 downloads: boolean | null,
@@ -431,6 +427,10 @@ assigneeName: string | null,
 contactId: string | null,
 contactName: string | null,
 threadId: string | null,
+galleryListUrl: string | null,
+galleryListAcceptUrl: string | null,
+sendChannel: string | null,
+sendTo: string | null,
 };
 export type TaskTemplateData = {
 id: string,
@@ -454,6 +454,7 @@ body: string,
 author: string | null,
 system: boolean,
 note: string | null,
+href: string | null,
 };
 export type TimelineEntryData = {
 id: string,
@@ -463,11 +464,27 @@ location: string | null,
 note: string | null,
 isTransit: boolean,
 };
+export type UpcomingData = {
+key: string,
+kind: string,
+title: string | null,
+date: string,
+overdue: boolean,
+days: number,
+amount: number | null,
+href: string | null,
+installment: string | null,
+};
 }
 namespace Enums {
 export type BookedVia = 'manual' | 'contract' | 'quote';
 export type CaptureChannel = 'phone' | 'email' | 'in_person' | 'web_form' | 'portal' | 'other';
 export type CaseContactRole = 'primary' | 'partner' | 'payer' | 'planner' | 'vendor';
+export type CaseNameOrigin = 'contact_type' | 'contact' | 'studio';
+export type ConsentPurpose = 'care' | 'sales';
+export type ConsentSource = 'inquiry_form' | 'studio' | 'unsubscribe_link';
+export type ConsentStatus = 'granted' | 'objected';
+export type DeepLinkTarget = 'quote' | 'questionnaire' | 'message' | 'invoice' | 'gallery';
 export type DueAnchor = 'stage' | 'shoot';
 export type FormFieldType = 'text' | 'short_text' | 'boolean' | 'select' | 'date' | 'time' | 'name_list' | 'group_photos' | 'file' | 'section';
 export type LeadOutcome = 'lost' | 'declined' | 'closed';
@@ -475,6 +492,7 @@ export type LeadSource = 'referral' | 'website' | 'instagram' | 'wedding_fair' |
 export type LeadStage = 'new' | 'contacted' | 'quote_sent' | 'quote_accepted' | 'booked';
 export type ProjectFieldType = 'text' | 'textarea' | 'number' | 'select' | 'tags' | 'date' | 'boolean';
 export type ProjectType = 'wedding' | 'portrait' | 'other';
+export type RecurringDateKind = 'wedding_date' | 'birth_date';
 export type ShootStatus = 'requested' | 'booked' | 'prep' | 'shot' | 'culling' | 'editing' | 'ready' | 'delivered' | 'archived';
 export type SocialPlatform = 'instagram' | 'facebook' | 'tiktok' | 'pinterest' | 'linkedin' | 'website';
 export type StageAnchor = 'entry' | 'quote_sent' | 'quote_accepted' | 'won' | 'booked' | 'shot' | 'ready' | 'delivered' | 'archived';
@@ -510,10 +528,12 @@ canManageNotes: boolean,
 canManageMessages: boolean,
 portalVisible: boolean,
 canManagePortalVisibility: boolean,
+reviewMarked: boolean,
 canManageQuotes: boolean,
 canManageContracts: boolean,
 canGenerateContract: boolean,
 canManagePaymentPlan: boolean,
+canCreatePaymentPlan: boolean,
 primaryShootCancelled: boolean,
 canManageForms: boolean,
 outcomeLabel: string | null,
@@ -546,12 +566,34 @@ id: string,
 title: string | null,
 expiresAt: string | null,
 }[],
+recurringDates: {
+id: string,
+kind: string,
+label: string,
+date: string,
+}[],
+voucher: {
+code: string,
+value: string,
+valueCents: number,
+buyer: string | null,
+recipient: string | null,
+recipientEmail: string | null,
+issuedOn: string,
+expiresOn: string,
+redeemedAt: string | null,
+} | null,
 history: App.Crm.Data.ThreadEntryData[],
 nextAction: {
 label: string,
 href: string | null,
 post: string | null,
 } | null,
+openQuotes: {
+id: string,
+number: string | null,
+gross: number,
+}[],
 };
 }
 }
@@ -665,6 +707,7 @@ export type AbsenceCategory = 'unavailable' | 'holiday' | 'other';
 export type Capability = 'manage_leads' | 'manage_contacts' | 'view_all_cases' | 'book_project' | 'manage_shoots' | 'manage_crew' | 'manage_tasks' | 'manage_notes' | 'manage_messages' | 'manage_staff' | 'manage_packages' | 'manage_portal_access' | 'manage_quotes' | 'manage_contracts' | 'manage_settings' | 'manage_form_templates' | 'manage_dsgvo';
 export type ContractMode = 'always' | 'on_demand' | 'off';
 export type StaffRole = 'admin' | 'manager' | 'contributor' | 'reader';
+export type WorkflowEventType = 'inquiry_received' | 'quote_sent' | 'quote_accepted' | 'case_booked' | 'installment_created' | 'payment_received' | 'questionnaire_submitted' | 'shoot_scheduled' | 'shoot_status_changed' | 'shoot_completed' | 'shoot_rescheduled' | 'gallery_published' | 'album_ordered' | 'message_received' | 'studio_replied' | 'task_completed' | 'voucher_issued' | 'case_closed' | 'case_settled';
 }
 namespace Gallery {
 namespace Data {
@@ -684,6 +727,7 @@ href: string,
 count: number | null,
 reorderable: boolean,
 tag: string | null,
+description: string | null,
 }[],
 }[],
 };
@@ -920,6 +964,10 @@ note: string | null,
 isTransit: boolean,
 };
 }
+namespace Enums {
+export type IntegrationKind = 'ai' | 'whatsapp_zernio';
+export type IntegrationStatus = 'off' | 'connected' | 'error';
+}
 }
 namespace Media {
 namespace Data {
@@ -934,12 +982,13 @@ export type AssetStatus = 'ready' | 'failed';
 export type MultipartUploadStatus = 'in_progress' | 'completed' | 'aborted';
 export type ZipBuildScope = 'all' | 'list';
 export type ZipBuildSize = 'original' | 'web';
-export type ZipBuildStatus = 'building' | 'ready' | 'failed';
+export type ZipBuildStatus = 'building' | 'ready' | 'failed' | 'stale';
 }
 }
 namespace Notifications {
 namespace Enums {
 export type NotificationMode = 'immediate' | 'briefing' | 'digest' | 'off';
+export type TelegramEvent = 'tasks' | 'drafts' | 'reply' | 'escalation';
 }
 }
 namespace Numbering {
@@ -1000,6 +1049,8 @@ projectName: string | null,
 contact: string | null,
 amount: number,
 paidAmount: number,
+openAmount: number,
+overdueAmount: number,
 credited: number,
 dueOn: string | null,
 status: string,
@@ -1032,6 +1083,7 @@ export type PaymentInstallmentData = {
 id: string,
 amount: number,
 dueOn: string,
+payableOn: string,
 status: string,
 statusLabel: string,
 sortOrder: number,
@@ -1055,6 +1107,17 @@ amount: number,
 issuedOn: string,
 hasDocument: boolean,
 }[],
+invoiceStatus: string | null,
+invoiceStatusLabel: string | null,
+quoteNumber: string | null,
+unclear: boolean,
+deviation: {
+quote: string,
+billed: number,
+gross: number,
+difference: number,
+invoiceId: string | null,
+} | null,
 };
 export type PaymentPlanData = {
 id: string,
@@ -1063,6 +1126,74 @@ openTotal: number,
 reference: string | null,
 settledOn: string | null,
 installments: App.Payments.Data.PaymentInstallmentData[],
+hints: App.Payments.Data.QuotePaymentHintData[],
+offers: App.Payments.Data.QuoteOfferData[],
+takesNewRates: boolean,
+};
+export type PortalInstallmentData = {
+portalState: string,
+id: string,
+amount: number,
+dueOn: string,
+payableOn: string,
+status: string,
+statusLabel: string,
+sortOrder: number,
+label: string,
+settledVia: string | null,
+settledViaLabel: string | null,
+paidOn: string | null,
+paymentReference: string | null,
+paidAmount: number,
+remaining: number,
+isLate: boolean,
+cancelledOn: string | null,
+invoiceId: string | null,
+invoiceNumber: string | null,
+invoicedOn: string | null,
+hasInvoiceDocument: boolean,
+creditNotes: {
+id: string,
+number: string,
+amount: number,
+issuedOn: string,
+hasDocument: boolean,
+}[],
+invoiceStatus: string | null,
+invoiceStatusLabel: string | null,
+quoteNumber: string | null,
+unclear: boolean,
+deviation: {
+quote: string,
+billed: number,
+gross: number,
+difference: number,
+invoiceId: string | null,
+} | null,
+};
+export type PortalPaymentPlanData = {
+paidTotal: number,
+id: string,
+total: number,
+openTotal: number,
+reference: string | null,
+settledOn: string | null,
+installments: App.Payments.Data.PaymentInstallmentData[],
+hints: App.Payments.Data.QuotePaymentHintData[],
+offers: App.Payments.Data.QuoteOfferData[],
+takesNewRates: boolean,
+};
+export type QuoteOfferData = {
+id: string,
+number: string | null,
+gross: number,
+invoiced: boolean,
+};
+export type QuotePaymentHintData = {
+quoteId: string | null,
+number: string | null,
+amount: number | null,
+timeByHand: boolean,
 };
 }
 namespace Enums {
@@ -1101,6 +1232,15 @@ order: boolean,
 }
 namespace Quotes {
 namespace Data {
+export type QuoteAcceptanceData = {
+at: string,
+ip: string | null,
+userAgent: string | null,
+signature: string | null,
+number: string,
+revision: number,
+via: string,
+};
 export type QuoteData = {
 id: string,
 predecessorId: string | null,
@@ -1160,6 +1300,9 @@ portalUrl: string | null,
 showcaseCount: number,
 imported: boolean,
 fileName: string | null,
+timeAmount: number | null,
+acceptedVia: string | null,
+vatCoversTime: boolean,
 };
 export type QuoteItemData = {
 id: string,
@@ -1255,6 +1398,7 @@ widerrufAttach: boolean,
 legalFamilies: Record<string, string | null>,
 acceptQuotesEnabled: boolean,
 paymentStatusEnabled: boolean,
+invoiceLinkDays: number,
 offersEnabled: boolean,
 messagingMode: string,
 clientRegister: string,

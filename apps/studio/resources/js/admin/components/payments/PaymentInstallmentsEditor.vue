@@ -11,9 +11,13 @@ export type PaymentInstallmentRow = {
   amount: string
   status: 'scheduled' | 'paid'
   invoiceNumber: string | null
+  quoteNumber?: string | null
+  unclear?: boolean
 }
 
 const installments = defineModel<PaymentInstallmentRow[]>({ required: true })
+
+withDefaults(defineProps<{ canAdd?: boolean }>(), { canAdd: true })
 
 function addRow() {
   installments.value = [
@@ -43,6 +47,10 @@ function setStatus(installment: PaymentInstallmentRow, value: unknown) {
           type="button"
           @click="removeRow(index)"
         >{{ $t('common.remove') }}</Button>
+      </div>
+
+      <div v-if="installment.quoteNumber || installment.unclear" class="text-small text-ink-2">
+        {{ installment.quoteNumber ? $t('quotePayments.quote', { number: installment.quoteNumber }) : $t('quotePayments.unclearRate') }}
       </div>
 
       <div class="fgrid">
@@ -83,6 +91,6 @@ function setStatus(installment: PaymentInstallmentRow, value: unknown) {
       </div>
     </div>
 
-    <Button variant="outline" type="button" @click="addRow">{{ $t('payments.addInstallment') }}</Button>
+    <Button v-if="canAdd" variant="outline" type="button" @click="addRow">{{ $t('payments.addInstallment') }}</Button>
   </div>
 </template>

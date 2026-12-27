@@ -2,7 +2,11 @@
 
 namespace App\Quotes\Screens;
 
+use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Enums\WorkflowStepResult;
+use App\Automation\Models\AutomationRule;
 use App\Automation\Models\AutomationRun;
+use App\Automation\Models\WorkflowRunLog;
 use App\Crm\Data\DomainRowData;
 use App\Crm\Data\RowActionData;
 use App\Crm\Models\ClientCase;
@@ -29,8 +33,6 @@ class ReadInquiryColumn
 {
     private const EXPIRY_WINDOW_DAYS = 14;
 
-    private const FOLLOW_UP_RULE = 'quote-follow-up';
-
     /**
      * @return Collection<int, DomainRowData>
      */
@@ -43,8 +45,8 @@ class ReadInquiryColumn
 
     /**
      * A sent quote running out with the reminders spent. The count in the row
-     * is the real number of AutomationRuns fired against the project, which is
-     * what makes "2× erinnert, keine Reaktion" a fact rather than a phrase.
+     * is the real number of reminders the quote workflow sent for the project,
+     * which is what makes "2× erinnert, keine Reaktion" a fact rather than a phrase.
      *
      * Ordered by soonest expiry first: valid_until is the deadline the row is
      * about, so the quote closest to lapsing is the most urgent one to call.
@@ -112,19 +114,19 @@ class ReadInquiryColumn
         return Number::currency($minorUnits / 100, in: 'EUR', locale: 'de', precision: 0);
     }
 
-    /**
-     * How often the machine has already asked. Kept here rather than as a
-     * scope on AutomationRun: this is the only column that counts runs —
-     * Zahlungen reads overdue_notified_at and Nach der Lieferung asks a
-     * different question entirely — and a shared scope over one call site is
-     * an abstraction with nothing to abstract.
-     */
     private function nudgeCount(int $projectId): int
     {
-        return AutomationRun::query()
-            ->whereHas('rule', fn ($query) => $query->where('key', self::FOLLOW_UP_RULE))
-            ->where('anchorable_type', (new ClientCase)->getMorphClass())
-            ->where('anchorable_id', $projectId)
+        // ponytail: what the old rule sent before AURIC-226; goes when the legacy tables are dropped.
+        $legacy = AutomationRun::query()
+            ->whereIn('automation_rule_id', AutomationRule::query()->where('key', 'quote-follow-up')->select('id'))
+            ->whereMorphedTo('anchorable', (new ClientCase)->forceFill(['id' => $projectId]))
+            ->where('status', AutomationRunStatus::Sent)
+            ->count();
+
+        return $legacy + WorkflowRunLog::query()
+            ->where('node_id', 'erinnerung')
+            ->where('result', WorkflowStepResult::Sent)
+            ->whereHas('run', fn ($run) => $run->where('case_id', $projectId)->whereHas('definition', fn ($definition) => $definition->where('key', 'angebot')))
             ->count();
     }
 }

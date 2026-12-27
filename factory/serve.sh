@@ -2,7 +2,7 @@
 # Usage: factory/serve.sh <worktree> <port-base>
 # Starts the admin surface of a factory worktree on <port-base> with a freshly
 # seeded database and built assets. Every compose port of the worktree moves
-# into <port-base>..<port-base>+11 so several jobs and the main dev stack can
+# into <port-base>..<port-base>+12 so several jobs and the main dev stack can
 # run side by side. Last line of output is the URL.
 set -euo pipefail
 
@@ -22,7 +22,7 @@ if ! command -v pnpm >/dev/null; then
   export PATH="$PATH:$(dirname "${pnpm_bin:-/}")"
 fi
 
-ports=(APP PORTAL API GALLERY POSTGRES REDIS RUSTFS RUSTFS_CONSOLE GOTENBERG MERCURE MERCURE_PORTAL GLITCHTIP)
+ports=(APP PORTAL API GALLERY POSTGRES REDIS RUSTFS RUSTFS_CONSOLE GOTENBERG MERCURE MERCURE_PORTAL GLITCHTIP RUSTFS_DOCUMENTS)
 touch .env
 grep -v -E "^($(IFS='|'; echo "${ports[*]}"))_PORT=" .env > .env.tmp || true
 for i in "${!ports[@]}"; do
@@ -38,7 +38,7 @@ grep -q '^APP_KEY=.\+' apps/studio/.env || docker compose run --rm php php artis
 pnpm --filter @studio/app build
 rm -f apps/studio/public/hot
 
-docker compose up -d postgres redis gotenberg rustfs rustfs-init mercure mercure-portal
+docker compose up -d postgres redis gotenberg rustfs rustfs-init rustfs-documents rustfs-documents-init mercure mercure-portal
 docker compose run --rm -e APP_SURFACE=admin php php artisan migrate:fresh --seed --force
 
 container="factory-$(basename "$dir")"

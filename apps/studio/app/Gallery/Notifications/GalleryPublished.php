@@ -4,13 +4,14 @@ namespace App\Gallery\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Concerns\WritesComposedMail;
+use App\Crm\Data\IssuedDeepLink;
 use App\Gallery\Models\Gallery;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 /**
  * Veröffentlichen from the compose screen, to the project's primary contact.
- * Not Transactional: like QuoteSent it is news about the booking, which
+ * Not Transactional: it is news about the booking, which
  * preferences, quiet hours and the unsubscribe link may all hold.
  */
 class GalleryPublished extends Notification
@@ -23,6 +24,7 @@ class GalleryPublished extends Notification
         private readonly string $subject,
         private readonly ?string $body,
         private readonly ?string $password = null,
+        private readonly ?IssuedDeepLink $link = null,
     ) {}
 
     /** @return list<string> */
@@ -39,7 +41,13 @@ class GalleryPublished extends Notification
             $message->line(__('gallery.mail_password', ['password' => $this->password]));
         }
 
-        $message->action('Galerie ansehen', $this->gallery->publicUrl());
+        // AURIC-122: the couple's own gallery in the portal, signed in, rather
+        // than the guest address they hand out.
+        if ($this->link !== null) {
+            $message->action('Bilder ansehen', $this->link->url)->line($this->link->validityLine());
+        } else {
+            $message->action('Bilder ansehen', $this->gallery->signinUrl());
+        }
 
         return $this->appendStudioMailIdentity($this->appendUnsubscribe($message, $notifiable));
     }

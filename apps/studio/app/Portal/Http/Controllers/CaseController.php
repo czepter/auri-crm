@@ -10,7 +10,7 @@ use App\Enums\ContractMode;
 use App\Gallery\Models\Gallery;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
-use App\Payments\Data\PaymentPlanData;
+use App\Payments\Data\PortalPaymentPlanData;
 use App\Portal\Actions\UpdateCaseDetails;
 use App\Portal\Screens\ReadClientNextStep;
 use App\Portal\Support\PortalOffers;
@@ -122,7 +122,7 @@ class CaseController extends Controller
                 'href' => "/projekte/{$found->public_id}/angebot",
                 'total' => $quote->gross(),
                 'validUntil' => $quote->valid_until?->format('Y-m-d'),
-                'acceptedOn' => $quote->accepted_at?->format('Y-m-d'),
+                'acceptedOn' => $quote->acceptedOn(),
             ] : null,
             'questionnaires' => $next->questionnaires($found),
             'contact' => [
@@ -145,7 +145,7 @@ class CaseController extends Controller
         $version = $gallery?->currentVersion;
 
         $stages = app(CrmVocabulary::class);
-        $plan = PaymentPlanData::forCase($found);
+        $plan = PortalPaymentPlanData::forCase($found);
         $questionnaires = $next->questionnaires($found);
 
         return [
@@ -218,9 +218,9 @@ class CaseController extends Controller
                 'kind' => 'quote',
                 'href' => "/projekte/{$found->public_id}/angebot",
                 'dueOn' => $found->latestQuote->valid_until?->format('Y-m-d'),
-                'acceptedOn' => ($found->latestQuote->accepted_at ?? $found->booked_at)?->format('Y-m-d'),
+                'acceptedOn' => $found->latestQuote->status === QuoteStatus::Accepted ? $found->latestQuote->acceptedOn() : null,
                 'amount' => $found->latestQuote->gross(),
-                'settled' => $found->latestQuote->status === QuoteStatus::Accepted || $found->latestQuote->accepted_at !== null || $found->isBooked(),
+                'settled' => $found->latestQuote->status === QuoteStatus::Accepted,
             ];
         }
 
@@ -251,7 +251,7 @@ class CaseController extends Controller
      * under it what happened to that invoice. Behind the switch the payment
      * screens are behind.
      */
-    private function payments(?PaymentPlanData $plan, PortalSettings $settings): ?array
+    private function payments(?PortalPaymentPlanData $plan, PortalSettings $settings): ?array
     {
         if ($plan === null || ! $settings->paymentStatusEnabled(auth('portal')->user())) {
             return null;

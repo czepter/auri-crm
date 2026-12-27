@@ -2,18 +2,23 @@
 
 /**
  * Checks docker-compose.coolify.yml against the rules Coolify's compose parser
- * enforces but never reports (1-4), and the one this app enforces on itself
- * (5). Every one of them fails silently: the stack deploys, the containers
+ * enforces but never reports (1-4), and the ones this app enforces on itself
+ * (5-6). Every one of them fails silently: the stack deploys, the containers
  * start, and a variable is empty, a domain points at the wrong container, or a
- * mail carries the wrong host. Run by .github/workflows/release-image.yml
- * before the image is built.
+ * mail carries the wrong host. Run by .github/workflows/ci.yml on every pull
+ * request and by .github/workflows/release-image.yml before the image is built.
  *
  * Deliberately a text scan rather than a YAML parse: rule 3 is about the order
  * keys appear in, and every parser — including `docker compose config`, which
  * sorts them alphabetically — throws that away.
+ *
+ * With --preview it also enforces what keeps a preview from overloading the
+ * shared server (7-8).
  */
 
-$path = $argv[1] ?? dirname(__DIR__, 2).'/docker-compose.coolify.yml';
+$args = array_slice($argv, 1);
+$preview = in_array('--preview', $args, true);
+$path = array_values(array_diff($args, ['--preview']))[0] ?? dirname(__DIR__, 2).'/docker-compose.coolify.yml';
 $lines = file($path, FILE_IGNORE_NEW_LINES);
 $errors = [];
 
@@ -22,6 +27,12 @@ $declaredOwnFqdn = [];
 $referencedFqdn = [];
 $surface = [];
 $appUrl = [];
+$mailUrl = [];
+$galleryUrl = [];
+$top = null;
+$services = [];
+$restart = [];
+$limits = [];
 
 foreach ($lines as $i => $line) {
     $no = $i + 1;
@@ -35,8 +46,16 @@ foreach ($lines as $i => $line) {
         $errors[] = "$no: YAML anchor or merge key — Coolify fails to parse the file.";
     }
 
+    if (preg_match('/^([\w-]+):/', $line, $m)) {
+        $top = $m[1];
+        $service = null;
+
+        continue;
+    }
+
     if (preg_match('/^  ([\w-]+):\s*$/', $line, $m) && $m[1] !== 'volumes' && $m[1] !== 'networks') {
         $service = $m[1];
+        $services[$service] = $top === 'services';
 
         continue;
     }
@@ -45,9 +64,24 @@ foreach ($lines as $i => $line) {
         continue;
     }
 
-    // A keyed SERVICE_FQDN_<NAME>_<PORT> is what registers this service's own
-    // domain with the proxy, and it is what makes a later reference safe.
-    if (preg_match('/^\s+SERVICE_FQDN_[A-Z0-9]+_\d+:\s*$/', $line)) {
+    // Rule 7: a build on the server is what overloaded it. Without build: a
+    // missing image fails the pull instead of falling back to a build.
+    if ($preview && preg_match('/^    (build|restart|mem_limit|cpus):\s*(.*)$/', $line, $m)) {
+        if ($m[1] === 'build') {
+            $errors[] = "$no: $service has build: — a preview pulls its image from GHCR and never builds on the server.";
+        } elseif ($m[1] === 'restart') {
+            $restart[$service] = trim($m[2], " \"'");
+        } else {
+            $limits[$service][$m[1]] = true;
+        }
+
+        continue;
+    }
+
+    // A keyed SERVICE_FQDN_<NAME>_<PORT> or SERVICE_URL_<NAME>_<PORT> is what
+    // registers this service's own domain with the proxy, and it is what makes
+    // a later reference safe.
+    if (preg_match('/^\s+SERVICE_(FQDN|URL)_[A-Z0-9]+_\d+:\s*$/', $line)) {
         $declaredOwnFqdn[$service] = true;
 
         continue;
@@ -66,6 +100,14 @@ foreach ($lines as $i => $line) {
 
     if ($key === 'APP_URL') {
         $appUrl[$service] = [$no, $value];
+    }
+
+    if ($key === 'MAIL_URL') {
+        $mailUrl[$service] = $no;
+    }
+
+    if ($key === 'GALLERY_URL') {
+        $galleryUrl[$service] = $value;
     }
 
     // Rule 2: a SERVICE_* variable is only generated when it is the whole value.
@@ -105,6 +147,25 @@ foreach ($appUrl as $name => [$no, $value]) {
 
     if ($value !== $expected) {
         $errors[] = "$no: $name.APP_URL = $value but APP_SURFACE is {$surface[$name]} — expected $expected.";
+    }
+}
+
+// Rule 6: any studio container that sends mail can compose a gallery link
+// (Gallery::publicUrl()), and without GALLERY_URL config/services.php falls
+// back to http://localhost:4321 — the mail goes out with a dead link (AURIC-349).
+foreach ($mailUrl as $name => $no) {
+    if (isset($surface[$name]) && ($galleryUrl[$name] ?? null) !== '${SERVICE_URL_GALLERY}') {
+        $errors[] = "$no: $name sends mail but GALLERY_URL is not \${SERVICE_URL_GALLERY} — its gallery links would point at localhost.";
+    }
+}
+
+// Rule 8: one preview without limits can take the whole server down with it.
+// One-shots (restart: "no") exit before the stack serves and stay exempt.
+foreach (array_keys(array_filter($services)) as $name) {
+    foreach (['mem_limit', 'cpus'] as $key) {
+        if ($preview && ($restart[$name] ?? null) !== 'no' && ! isset($limits[$name][$key])) {
+            $errors[] = "$name runs permanently but has no $key.";
+        }
     }
 }
 

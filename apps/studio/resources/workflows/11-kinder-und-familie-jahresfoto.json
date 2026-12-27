@@ -1,0 +1,56 @@
+{
+  "key": "kinder-und-familie-jahresfoto",
+  "name": "Kinder und Familie: Jahresfoto",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "yearly",
+          "anchor": "shoot_date",
+          "filters": [
+            {
+              "condition": "project_type",
+              "values": [
+                "portrait"
+              ]
+            }
+          ]
+        },
+        "next": "vorher"
+      },
+      {
+        "id": "vorher",
+        "type": "wait",
+        "params": {
+          "kind": "relative_date",
+          "amount": 4,
+          "unit": "weeks",
+          "direction": "before",
+          "anchor": "recurring_date",
+          "time": "09:00"
+        },
+        "next": "jahresfoto"
+      },
+      {
+        "id": "jahresfoto",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Jahresfoto anbieten",
+          "due_in_days": 0
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {}
+}

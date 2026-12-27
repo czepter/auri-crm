@@ -7,20 +7,26 @@ use App\Catalog\Models\CatalogItem;
 use App\Catalog\Models\Package;
 use App\Crm\Actions\BookCase;
 use App\Crm\Data\CaseSuggestionData;
+use App\Crm\Data\IssuedDeepLink;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Shoot;
+use App\Crm\Support\MailRecipient;
 use App\Documents\Data\DocumentViewData;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\InlineHtmlSanitizer;
-use App\Documents\Support\MailDefaults;
 use App\Documents\Support\MergeFieldVocabulary;
 use App\Documents\Support\OriginalDownload;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Notifications\Support\MailPreview;
-use App\Quotes\Actions\AcceptQuote;
+use App\Payments\Actions\RevokeStudioAcceptance;
+use App\Payments\Data\PaymentPlanData;
+use App\Payments\Support\QuotePayments;
+use App\Quotes\Actions\AcceptQuoteByStudio;
 use App\Quotes\Actions\AdoptQuoteRecipient;
 use App\Quotes\Actions\CreatePackageFromQuote;
 use App\Quotes\Actions\CreateQuote;
@@ -31,6 +37,7 @@ use App\Quotes\Actions\MarkQuoteSent;
 use App\Quotes\Actions\RenderQuotePdf;
 use App\Quotes\Actions\SendQuote;
 use App\Quotes\Actions\UpdateQuote;
+use App\Quotes\Data\QuoteAcceptanceData;
 use App\Quotes\Data\QuoteData;
 use App\Quotes\Data\QuoteRowData;
 use App\Quotes\Enums\PricingMode;
@@ -110,9 +117,13 @@ class QuoteController extends Controller
                 'recipientName' => LiveUpdate::live($quote->case->primaryContact()?->name),
                 'views' => [],
                 'timeline' => [],
+                'acceptances' => [],
                 'canManageImport' => LiveUpdate::live($viewer->can('manageContracts', $quote->case)),
             ]);
         }
+
+        $plan = $viewer->can('managePaymentPlan', $quote->case) ? $quote->case->paymentPlan : null;
+        $rateOffer = $plan === null ? null : collect(QuotePayments::offers($plan))->firstWhere('id', $quote->public_id);
 
         return Inertia::render('Quotes/Show', [
             'projectId' => $quote->case->public_id,
@@ -123,6 +134,12 @@ class QuoteController extends Controller
             // stays on the Angebote tab, not in this quote's own capsule.
             'canManagePaymentPlan' => false,
             'paymentPlan' => null,
+            // AURIC-444: rates this accepted quote does not have yet.
+            'rateOffer' => LiveUpdate::live($rateOffer),
+            // While the existing rates could mean several quotes, the studio picks one.
+            'rateChoice' => LiveUpdate::live($rateOffer !== null && QuotePayments::unclear($plan)
+                ? PaymentPlanData::fromModel($plan, hints: true)
+                : null),
             ...array_map(LiveUpdate::live(...), Arr::only($workspace($quote->case, $viewer), ['packages', 'catalogItems', 'contacts', 'canManageCatalog', 'vatSettings'])),
             'quotes' => LiveUpdate::live([QuoteData::fromModel($quote)]),
             // QuoteData carries the recipient only as a contact id (the
@@ -132,6 +149,7 @@ class QuoteController extends Controller
             'recipientName' => LiveUpdate::live($quote->recipientContact?->name),
             'views' => LiveUpdate::live($quote->views()->latest('viewed_at')->get()->map(DocumentViewData::fromModel(...))),
             'timeline' => LiveUpdate::live((new QuoteTimeline)($quote)),
+            'acceptances' => LiveUpdate::live($quote->acceptances()->latest('accepted_at')->latest('id')->get()->map(QuoteAcceptanceData::fromModel(...))),
         ]);
     }
 
@@ -141,29 +159,43 @@ class QuoteController extends Controller
      * along to send() as plain request input, never stored on the quote
      * itself (Q-06 already freezes everything that is).
      */
-    public function compose(Request $request, Quote $quote): InertiaResponse
+    public function compose(Request $request, Quote $quote): InertiaResponse|RedirectResponse
     {
         $this->authorize('manageQuotes', $quote->case);
         abort_if($quote->isImported(), 404);
-        abort_unless($quote->status === QuoteStatus::Draft, 404);
+
+        // send()'s LiveUpdate event makes the tab still on this screen reload
+        // it before the redirect lands; a 404 there paints over the project
+        // page. reflash(): this request must not eat send()'s toast.
+        if ($quote->status !== QuoteStatus::Draft) {
+            $request->session()->reflash();
+
+            return redirect("/auftraege/{$quote->case->public_id}");
+        }
 
         $quote->loadMissing(['items', 'case']);
-        $contact = $quote->case->primaryContact();
-        $default = MailDefaults::resolve('quote_sent', QuoteSent::mergeData($quote));
+        $recipient = MailRecipient::primaryOf($quote->case, QuoteSent::class);
+        $contact = $recipient->contact;
+        $blocker = $recipient->blocker ?? ($contact === null ? null : QuoteSent::blocker($quote, $contact));
+        $defaults = QuoteSent::defaults($quote);
+        // Stands in for the link SendQuote issues, so the preview has the button without minting a token.
+        $link = $blocker === null && $contact !== null
+            ? new IssuedDeepLink(rtrim(config('portal.url'), '/').'/link', ClientDeepLink::expiryFor(DeepLinkTarget::Quote, $quote->case))
+            : null;
 
         return Inertia::render('Quotes/Send', [
             'projectId' => $quote->case->public_id,
             'quote' => QuoteData::fromModel($quote),
             'recipientName' => $contact?->name ?? '',
             'recipientEmail' => $contact?->email ?? '',
-            'address' => StudioSettings::current()->clientAddress($quote->case->contacts()->count()),
-            'subject' => $default['subject'] ?? null,
-            'message' => $default['message'] ?? null,
+            'blocker' => $blocker,
+            'subject' => $defaults['subject'],
+            'message' => $defaults['message'],
             'mailTemplates' => MailTemplateData::forCompose($quote->case->primaryShoot?->kind, QuoteSent::mergeData($quote)),
             'mergeFields' => $this->mergeFields(),
             'shootKinds' => Shoot::kindSuggestions(),
             'occasion' => 'quote_sent',
-            'mailHtml' => MailPreview::html(new QuoteSent($quote, null, MailPreview::MESSAGE), $contact ?? (object) []),
+            'mailHtml' => MailPreview::html(new QuoteSent($quote, null, MailPreview::MESSAGE, $link), $contact ?? (object) []),
         ]);
     }
 
@@ -174,18 +206,24 @@ class QuoteController extends Controller
         abort_unless($quote->status === QuoteStatus::Sent, 404);
 
         $quote->loadMissing(['items', 'case']);
-        $contact = $quote->case->primaryContact();
+        $recipient = MailRecipient::primaryOf($quote->case, QuoteFollowUp::class);
+        $contact = $recipient->contact;
+        $blocker = $recipient->blocker ?? ($contact === null ? null : QuoteFollowUp::blocker($quote, $contact));
         $defaults = QuoteFollowUp::defaults($quote);
+        // Same stand-in as compose(): FollowUpQuote issues the real link.
+        $link = $blocker === null && $contact !== null
+            ? new IssuedDeepLink(rtrim(config('portal.url'), '/').'/link', ClientDeepLink::expiryFor(DeepLinkTarget::Quote, $quote->case))
+            : null;
 
         return Inertia::render('Quotes/Send', [
             'projectId' => $quote->case->public_id,
             'quote' => QuoteData::fromModel($quote),
             'recipientName' => $contact?->name ?? '',
             'recipientEmail' => $contact?->email ?? '',
-            'address' => StudioSettings::current()->clientAddress($quote->case->contacts()->count()),
+            'blocker' => $blocker,
             'subject' => $defaults['subject'],
             'message' => $defaults['message'],
-            'mailHtml' => MailPreview::html(new QuoteFollowUp($quote, $defaults['subject'], MailPreview::MESSAGE), $contact ?? (object) []),
+            'mailHtml' => MailPreview::html(new QuoteFollowUp($quote, $defaults['subject'], MailPreview::MESSAGE, $link), $contact ?? (object) []),
             'followUp' => true,
             'mailTemplates' => MailTemplateData::forCompose($quote->case->primaryShoot?->kind, QuoteSent::mergeData($quote)),
             'shootKinds' => Shoot::kindSuggestions(),
@@ -207,7 +245,7 @@ class QuoteController extends Controller
 
         $followUp($quote, auth('staff')->user(), $validated['subject'], $validated['message']);
 
-        return redirect("/anfragen/{$quote->case->public_id}");
+        return redirect("/anfragen/{$quote->case->public_id}")->with('status', __('quotes.followed_up'));
     }
 
     /** The Übersicht's wizard: the project or inquiry first, then the workspace its Angebote tab shows. */
@@ -311,7 +349,7 @@ class QuoteController extends Controller
     public function storeShowcase(Request $request, Quote $quote): RedirectResponse
     {
         abort_if($quote->isImported(), 404);
-        $this->authorize('update', $quote->case);
+        $this->authorize('manageQuotes', $quote->case);
 
         $request->validate(['image' => ['required', 'file', 'mimes:png,jpg,jpeg', 'max:4096']]);
 
@@ -323,7 +361,7 @@ class QuoteController extends Controller
     public function destroyShowcase(Quote $quote, int $index): RedirectResponse
     {
         abort_if($quote->isImported(), 404);
-        $this->authorize('update', $quote->case);
+        $this->authorize('manageQuotes', $quote->case);
 
         $quote->removeShowcaseImage($index);
 
@@ -340,7 +378,7 @@ class QuoteController extends Controller
 
         abort_if($path === null, 404);
 
-        return Storage::disk('s3')->response($path);
+        return Storage::disk('documents')->response($path);
     }
 
     /**
@@ -355,7 +393,7 @@ class QuoteController extends Controller
 
         abort_unless($quoteItem->quote_id === $quote->id && $quoteItem->image_path !== null, 404);
 
-        return Storage::disk('s3')->response($quoteItem->image_path);
+        return Storage::disk('documents')->response($quoteItem->image_path);
     }
 
     /**
@@ -441,7 +479,7 @@ class QuoteController extends Controller
 
         $send($quote, auth('staff')->user(), null, $validated['subject'] ?? null, $validated['message'] ?? null);
 
-        return redirect("/auftraege/{$quote->case->public_id}");
+        return redirect("/auftraege/{$quote->case->public_id}")->with('status', __('quotes.sent'));
     }
 
     /**
@@ -458,21 +496,28 @@ class QuoteController extends Controller
         return back();
     }
 
-    public function markAccepted(Quote $quote, AcceptQuote $accept, BookCase $book): RedirectResponse
+    public function markAccepted(Quote $quote, AcceptQuoteByStudio $accept, BookCase $book): RedirectResponse
     {
         $this->authorize('manageQuotes', $quote->case);
         abort_if($quote->isImported(), 404);
 
-        $contact = $quote->case->primaryContact()
-            ?? throw ValidationException::withMessages(['quote' => __('quotes.noPrimaryContact')]);
-
-        $accept($quote, $contact, null);
+        $accept($quote, auth('staff')->user());
 
         // Every role manages quotes, but booking is Admin-only (StaffRole):
         // the yes is recorded either way, the booking only when this user may book.
         if (Gate::allows('book', $quote->case)) {
             $book($quote->case, auth('staff')->user());
         }
+
+        return back();
+    }
+
+    public function revokeAccepted(Quote $quote, RevokeStudioAcceptance $revoke): RedirectResponse
+    {
+        $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
+
+        $revoke($quote);
 
         return back();
     }
@@ -587,7 +632,7 @@ class QuoteController extends Controller
     }
 
     /**
-     * The print sheet of a quote as it stands saved — QuotePreviewPane's read
+     * The print sheet of a quote as it stands saved — StoredSheetPane's read
      * path, for a quote no draft is re-posting on every keystroke (sent,
      * accepted, superseded). `view` rather than `manageQuotes`: seeing the
      * sheet a client already has needs no write capability.

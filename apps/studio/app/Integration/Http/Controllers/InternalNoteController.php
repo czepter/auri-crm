@@ -4,12 +4,15 @@ namespace App\Integration\Http\Controllers;
 
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\InternalNote;
+use App\Enums\WorkflowEventType;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Support\LiveUpdate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 
 /**
  * I-03: "add internal note" on the api surface — the same write
@@ -43,11 +46,22 @@ class InternalNoteController extends Controller
 
         $principal = $request->user('api');
 
-        $note = $case->notes()->create([
-            'author_id' => $principal instanceof User ? $principal->id : null,
-            'body' => $validated['body'],
-            'occurred_at' => $validated['occurred_at'] ?? null,
-        ]);
+        // A note on a call that settled the matter stops open follow-ups like a reply (AURIC-141).
+        $settled = $request->validate(['settled' => ['sometimes', 'boolean']])['settled'] ?? false;
+
+        $note = DB::transaction(function () use ($case, $principal, $validated, $settled) {
+            $note = $case->notes()->create([
+                'author_id' => $principal instanceof User ? $principal->id : null,
+                'body' => $validated['body'],
+                'occurred_at' => $validated['occurred_at'] ?? null,
+            ]);
+
+            if ($settled) {
+                WorkflowEvent::record(WorkflowEventType::CaseSettled, $case->id, ['note' => $note->public_id]);
+            }
+
+            return $note;
+        });
 
         LiveUpdate::publish();
 

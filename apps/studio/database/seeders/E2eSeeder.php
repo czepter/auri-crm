@@ -2,6 +2,11 @@
 
 namespace Database\Seeders;
 
+use App\Automation\Actions\SeedWorkflowTemplates;
+use App\Automation\Enums\WorkflowMode;
+use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Support\WorkflowTemplates;
 use App\Catalog\Models\Package;
 use App\Catalog\Models\PackageItem;
 use App\Crm\Enums\BookedVia;
@@ -24,6 +29,7 @@ use App\Engagement\Actions\StartThread;
 use App\Enums\StaffRole;
 use App\Gallery\Actions\EnsureGalleryCover;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryList;
 use App\Media\Enums\AssetStatus;
 use App\Media\Models\Asset;
 use App\Models\StaffInvitation;
@@ -31,6 +37,7 @@ use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Portal\Models\ClientAccess;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
@@ -52,6 +59,9 @@ class E2eSeeder extends Seeder
 
     /** The invitation link's token, spelled the same way in visual.spec.ts. */
     public const INVITATION_TOKEN = 'e2e-einladung';
+
+    /** The client's magic link, spelled the same way in gallery-selection.spec.ts. */
+    public const ACCESS_TOKEN = 'e2e-zugang';
 
     public function run(): void
     {
@@ -104,11 +114,32 @@ class E2eSeeder extends Seeder
             ],
         );
 
+        $this->seedOutdatedWorkflow();
+        app(SeedWorkflowTemplates::class)();
         $this->seedInvitation();
         $this->seedProjectFields();
         $this->seedOccupiedDate();
         $this->seedEditableRecords();
         $this->seedBooking();
+        $this->seedClientAccess();
+    }
+
+    /** Re-armed on every seed: a magic link is spent once. A preview link would not do, its session cannot write. */
+    private function seedClientAccess(): void
+    {
+        $contact = Contact::query()->where('email', 'e2e-kundin@example.test')->firstOrFail();
+
+        ClientAccess::updateOrCreate(
+            ['token_hash' => ClientAccess::hash(self::ACCESS_TOKEN)],
+            ['contact_id' => $contact->id, 'expires_at' => now()->addDays(ClientAccess::INVITATION_VALID_FOR_DAYS)],
+        )->forceFill(['consumed_at' => null])->save();
+
+        // "Zur Liste" only stands in the selection bar once a named list exists.
+        GalleryList::firstOrCreate([
+            'gallery_id' => Gallery::query()->where('title', 'E2E Galerie')->firstOrFail()->id,
+            'contact_id' => $contact->id,
+            'name' => 'E2E Liste',
+        ]);
     }
 
     /**
@@ -220,6 +251,23 @@ class E2eSeeder extends Seeder
      * Named "E2E …" so a developer looking at their own database can tell at
      * a glance where the row came from.
      */
+    /** Zahlungen as a copy of an older standard, so the editor and the list offer the newer one. */
+    private function seedOutdatedWorkflow(): void
+    {
+        $templates = app(WorkflowTemplates::class);
+        $template = $templates->find('zahlungen');
+        $graph = $templates->graph($template);
+        $mail = collect($graph['nodes'])->search(fn ($node) => data_get($node, 'params.channel') === 'mail');
+        $graph['nodes'][$mail]['params']['body'] .= ' Alt.';
+
+        $workflow = WorkflowDefinition::query()->firstOrCreate(['key' => 'zahlungen'], ['name' => $template['name'], 'mode' => WorkflowMode::Off, 'source_template_key' => 'zahlungen']);
+        $workflow->update(['source_template_version' => 0]);
+        $workflow->versions()->where('status', WorkflowVersionStatus::Draft)->delete();
+        $workflow->published()->firstOrNew([], ['version' => (int) $workflow->versions()->max('version') + 1, 'status' => WorkflowVersionStatus::Published, 'validated_at' => now(), 'published_at' => now()])
+            ->fill(['graph' => $graph, 'source_template_version' => 0])
+            ->save();
+    }
+
     private function seedEditableRecords(): void
     {
         $package = Package::firstOrCreate(['name' => 'E2E Paket']);
@@ -359,7 +407,7 @@ class E2eSeeder extends Seeder
     /**
      * A delivered gallery with bytes behind it. Rows alone are not enough:
      * GalleryImageController encodes every variant from the original on the
-     * s3 disk and answers 404 without one, so a seeded gallery with no
+     * media disk and answers 404 without one, so a seeded gallery with no
      * objects is six broken tiles.
      */
     private function seedGallery(ClientCase $project): void
@@ -373,7 +421,7 @@ class E2eSeeder extends Seeder
             return;
         }
 
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('media');
         $set = $gallery->sets()->first();
 
         foreach (range(1, 6) as $index) {
@@ -381,7 +429,7 @@ class E2eSeeder extends Seeder
             $bytes = self::flatJpeg($index);
             // The disk is configured throw=false: a dead endpoint would
             // otherwise seed rows with no bytes and surface as hung thumbnails.
-            throw_unless($disk->put($key, $bytes), RuntimeException::class, "Seeding {$key} to the s3 disk failed");
+            throw_unless($disk->put($key, $bytes), RuntimeException::class, "Seeding {$key} to the media disk failed");
 
             Asset::create([
                 'gallery_id' => $gallery->id,

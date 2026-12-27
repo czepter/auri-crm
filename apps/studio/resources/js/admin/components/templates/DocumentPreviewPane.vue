@@ -133,7 +133,7 @@ watch(
 
 <template>
   <section class="flex min-w-0 flex-col">
-    <div class="flex flex-nowrap items-center gap-2 border-b border-border pb-2">
+    <div class="flex items-center gap-2 max-[640px]:flex-wrap border-b border-border pb-2">
       <span class="mb-1 shrink-0 text-small  font-semibold  whitespace-nowrap uppercase text-faint">{{ $t(project ? 'documentTemplates.previewLabelProject' : 'documentTemplates.previewLabel') }}</span>
       <div class="w-[200px] min-w-[200px] shrink-0 empty:hidden"><slot /></div>
       <ChoiceGroup

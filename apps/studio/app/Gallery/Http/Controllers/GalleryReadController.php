@@ -102,6 +102,9 @@ class GalleryReadController extends Controller
 
         $version = $gallery->currentVersion;
 
+        // Only somebody who got past a password hears that there is nothing to
+        // look at yet; a gallery without one stays indistinguishable from none.
+        abort_if($version === null && $gallery->requiresViewPassword(), response()->json(['state' => 'unpublished'], 409));
         abort_if($version === null, 404);
 
         return response()->json([
@@ -110,7 +113,7 @@ class GalleryReadController extends Controller
                 'title' => $version->title,
                 'draft' => false,
                 'design' => GalleryDesign::resolve($version->design),
-                'cover' => $gallery->coverFor($version->cover_key),
+                'cover' => $gallery->coverFor($version->coverKeyFor(false)),
                 'image_pass' => $gallery->requiresViewPassword() ? $viewPass->issueForImages($gallery) : null,
                 ...$this->audience($gallery),
                 'version' => [
@@ -147,8 +150,12 @@ class GalleryReadController extends Controller
             'downloadPin' => $gallery->requiresDownloadPin(),
             'downloadAfterPayment' => $gallery->download_rule === 'after_payment' && ! GalleryDownloadGate::allows($gallery),
             'sets' => $gallery->sets()->where('access', GallerySet::GUESTS)->get()
-                ->map(fn (GallerySet $set) => ['id' => $set->public_id, 'name' => $set->name])
+                ->map(fn (GallerySet $set) => ['id' => $set->public_id, 'name' => $set->name, 'description' => $set->description])
                 ->values(),
+            // AURIC-130: ob es hinter der Anmeldung mehr gibt, nie wie viel. Auch
+            // ein leeres Set zählt, sonst verriete „Die Bilder folgen“ den Inhalt.
+            'restricted' => $gallery->sets()->where('access', '!=', GallerySet::GUESTS)->exists(),
+            'signinUrl' => $gallery->signinUrl(),
         ];
     }
 

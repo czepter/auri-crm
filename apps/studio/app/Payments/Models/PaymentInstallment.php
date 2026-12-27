@@ -5,17 +5,22 @@ namespace App\Payments\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
+use App\Models\StudioSettings;
 use App\Payments\Enums\OverdueReason;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
+use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Database\Factories\Payments\PaymentInstallmentFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 
 /**
@@ -38,8 +43,11 @@ class PaymentInstallment extends Model
         'overdue_reason', 'overdue_reminders_sent', 'client_reminders_sent',
         'before_due_reminder_sent_at',
         'stripe_checkout_session_id',
-        'invoice_id', 'cancelled_at', 'awaits_invoice',
+        'invoice_id', 'cancelled_at', 'awaits_invoice', 'quote_id',
     ];
+
+    /** payableOn() as an SQL expression. */
+    private const PAYABLE_ON = 'greatest(payment_installments.due_on, coalesce((select invoices.due_on from invoices where invoices.id = payment_installments.invoice_id), payment_installments.due_on))';
 
     protected $attributes = ['status' => PaymentInstallmentStatus::Scheduled, 'sort_order' => 0, 'paid_amount' => 0];
 
@@ -100,6 +108,11 @@ class PaymentInstallment extends Model
         return $this->belongsTo(PaymentPlan::class, 'payment_plan_id');
     }
 
+    public function quote(): BelongsTo
+    {
+        return $this->belongsTo(Quote::class);
+    }
+
     /** #480: the document this rate is billed on, if it has been. */
     public function invoice(): BelongsTo
     {
@@ -119,9 +132,8 @@ class PaymentInstallment extends Model
      */
     public function scopeOverdue(Builder $query): void
     {
-        $query->whereIn('status', PaymentInstallmentStatus::open())
+        $query->late()
             ->whereNotNull('overdue_notified_at')
-            ->notAwaitingInvoice()
             ->onLivePlan();
     }
 
@@ -154,17 +166,132 @@ class PaymentInstallment extends Model
         return max(0, (int) $this->amount - (int) $this->paid_amount);
     }
 
-    /** The one rule for "überfällig" in admin and portal: still owed, due before today. */
+    /** The one rule for "überfällig" in admin and portal: still owed, payable before today. */
     public function isLate(): bool
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! ($this->awaits_invoice && $this->invoice_id === null)
-            && $this->due_on->lt(today());
+            && $this->payableOn()->lt(today());
+    }
+
+    /** isLate() in SQL. */
+    public function scopeLate(Builder $query): void
+    {
+        $query->whereIn('status', PaymentInstallmentStatus::open())
+            ->notAwaitingInvoice()
+            ->payable('<', today()->toDateString());
+    }
+
+    /** AURIC-341: the day the client has to have paid by; the rate's own date until it is billed. */
+    public function payableOn(): CarbonInterface
+    {
+        return $this->invoice?->payableOn($this) ?? $this->due_on;
+    }
+
+    /** payableOn() compared in SQL. */
+    public function scopePayable(Builder $query, string $operator, string $date): void
+    {
+        $query->whereRaw(self::PAYABLE_ON." {$operator} ?", [$date]);
+    }
+
+    public function scopeOrderByPayable(Builder $query): void
+    {
+        $query->orderByRaw(self::PAYABLE_ON);
     }
 
     public function isInvoiced(): bool
     {
         return $this->invoice_id !== null;
+    }
+
+    /** isInvoiced() in SQL. */
+    public function scopeInvoiced(Builder $query): void
+    {
+        $query->whereNotNull('invoice_id');
+    }
+
+    public function scopeNotInvoiced(Builder $query): void
+    {
+        $query->whereNull('invoice_id');
+    }
+
+    /**
+     * AURIC-326: its date has come and the studio has not billed it yet, a
+     * replacement rate from a Korrektur included. From the due date itself,
+     * not the day after: that is when the invoice should have gone out.
+     */
+    public function lacksInvoice(): bool
+    {
+        return in_array($this->status, PaymentInstallmentStatus::open(), true)
+            && ! $this->isInvoiced()
+            && ! $this->due_on->gt(today());
+    }
+
+    /** lacksInvoice() in SQL. */
+    public function scopeLacksInvoice(Builder $query): void
+    {
+        $query->whereIn('status', PaymentInstallmentStatus::open())
+            ->notInvoiced()
+            ->whereDate('due_on', '<=', today()->toDateString());
+    }
+
+    /** One definition of "Rechnung fehlt" for the overview and the project. */
+    public function scopeMissingInvoice(Builder $query): void
+    {
+        $query->lacksInvoice()->onLivePlan();
+    }
+
+    /** What the studio is told about: late, or due without an invoice. */
+    public function scopeLateOrLacksInvoice(Builder $query): void
+    {
+        $query->where(fn (Builder $rate) => $rate->late()->orWhere(fn (Builder $rate) => $rate->lacksInvoice()));
+    }
+
+    /**
+     * AURIC-326: the day the client owes it from, which anything written to
+     * the client counts from. Since AURIC-341 payableOn() is never before the
+     * invoice; the issue date still holds for invoices issued earlier, so a
+     * late one is not followed by every reminder the missing one would have
+     * had. Null without an invoice.
+     */
+    public function owedFrom(): ?CarbonImmutable
+    {
+        if (! $this->isInvoiced()) {
+            return null;
+        }
+
+        $issued = $this->invoice->issued_at->setTimezone(StudioSettings::current()->localTimezone())->toDateString();
+
+        return CarbonImmutable::parse(max($this->payableOn()->toDateString(), $issued));
+    }
+
+    /**
+     * AURIC-94: planned | open | overdue | paid | cancelled, as the client
+     * reads it. Money is owed once the studio has issued the invoice, not at
+     * booking and not on sending. invoice_id is only ever set by IssueInvoice
+     * (drafts live in InvoiceDraft), and CancelInvoice cancels every rate
+     * with its invoice. The studio's own figures keep reading status.
+     */
+    public function portalState(): string
+    {
+        return match (true) {
+            $this->isCancelled() => 'cancelled',
+            $this->status === PaymentInstallmentStatus::Paid => 'paid',
+            ! $this->isInvoiced() => 'planned',
+            $this->isLate() => 'overdue',
+            default => 'open',
+        };
+    }
+
+    /** What the portal counts as owed: the rest of a rate on an issued invoice. */
+    public function isOwedInPortal(): bool
+    {
+        return in_array($this->portalState(), ['open', 'overdue'], true);
+    }
+
+    public function hasRecordedPayment(): bool
+    {
+        return $this->paid_amount > 0 || $this->settled_via !== null || $this->paid_on !== null;
     }
 
     public function isCancelled(): bool
@@ -173,31 +300,84 @@ class PaymentInstallment extends Model
     }
 
     /**
-     * #411: the Endrechnung — the last live installment of its plan by
+     * #411: the Endrechnung — the last live installment of its quote's group by
      * sort_order. § 14 Abs. 5 S. 2 UStG binds this one and no other: it shows
-     * the whole supply and deducts the Teilentgelte already taken. A plan with
+     * the whole supply and deducts the Teilentgelte already taken. A group with
      * one installment is an Endrechnung with nothing to deduct. A cancelled
      * row is not in the running for it, the same way it is out of every other
      * sum on the plan.
      */
     public function isFinal(): bool
     {
-        return $this->plan !== null && ($this->live()->last()?->is($this) ?? false);
+        return $this->plan !== null && ($this->groupRows()->last()?->is($this) ?? false);
     }
 
     /**
-     * The accepted quote behind this installment's project, if any — the
-     * source of both the rate (InvoiceFigures) and the lines (#411). A
-     * revision chain (Q-06) leaves at most one row in `accepted`, so this
-     * cannot silently pick between two.
+     * The quote this rate belongs to; without quote_id the project's only
+     * accepted one. Null when several could be meant.
+     */
+    public function assignedQuote(): ?Quote
+    {
+        if ($this->quote_id !== null) {
+            return $this->quote;
+        }
+
+        $accepted = $this->acceptedQuotes()?->limit(2)->get();
+
+        return $accepted?->count() === 1 ? $accepted->first() : null;
+    }
+
+    public function hasUnclearQuote(): bool
+    {
+        return $this->quote_id === null && $this->acceptedQuotes()?->count() > 1;
+    }
+
+    /** AURIC-79: drops „zu Angebot …“ from a rate's line while its quote is unclear. */
+    public function withoutUnclearQuote(string $line): string
+    {
+        if (! $this->hasUnclearQuote()) {
+            return $line;
+        }
+
+        $numbers = $this->plan->case->quotes()->own()->pluck('number')->filter()
+            ->map(fn (string $number) => preg_quote($number, '/'))->implode('|');
+
+        return preg_replace("/, zu Angebot (?:{$numbers})(?=[,;]|$)/u", '', $line);
+    }
+
+    public function quoteGroupKey(): string|int
+    {
+        return $this->quote_id ?? $this->assignedQuote()?->id ?? 'unclear';
+    }
+
+    /**
+     * The live rates of the plan that bill the same quote, in plan order.
+     *
+     * @return Collection<int, self>
+     */
+    public function groupRows(): Collection
+    {
+        $sole = $this->acceptedQuotes()?->limit(2)->pluck('id');
+        $sole = $sole?->count() === 1 ? $sole->first() : null;
+        $quoteId = $this->quote_id ?? $sole;
+
+        return $this->live()->filter(fn (self $row) => ($row->quote_id ?? $sole) === $quoteId)->values();
+    }
+
+    /**
+     * The quote the rate is taxed and listed from. An unclear rate keeps the
+     * latest accepted one.
      */
     public function acceptedQuote(): ?Quote
     {
-        return $this->plan?->case?->quotes()
-            ->own()
-            ->where('status', 'accepted')
-            ->latest('accepted_at')
-            ->first();
+        return $this->quote?->status === QuoteStatus::Accepted
+            ? $this->quote
+            : $this->acceptedQuotes()?->latest('accepted_at')->first();
+    }
+
+    private function acceptedQuotes(): ?HasMany
+    {
+        return $this->plan?->case?->quotes()->own()->where('status', QuoteStatus::Accepted);
     }
 
     /** @return Collection<int, self> */

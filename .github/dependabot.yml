@@ -53,3 +53,8 @@ updates:
     groups:
       npm:
         update-types: [minor, patch]
+    # TypeScript 7 ships no JS compiler API, which vue-tsc and
+    # @vue/compiler-sfc still load (#724).
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]

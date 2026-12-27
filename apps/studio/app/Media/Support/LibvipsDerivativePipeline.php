@@ -42,6 +42,9 @@ class LibvipsDerivativePipeline
 
     private const WEBP_OPTIONS = 'Q=80,strip';
 
+    /** Uploaded documents are untrusted: a hostile one must not hold the request. */
+    private const PAGE_TIMEOUT = 20;
+
     /** @return array{width: int, height: int} */
     public function dimensions(string $path): array
     {
@@ -49,6 +52,34 @@ class LibvipsDerivativePipeline
             'width' => $this->headerInt($path, 'width'),
             'height' => $this->headerInt($path, 'height'),
         ];
+    }
+
+    /** jpg and png carry no n-pages field: they are one page. */
+    public function pages(string $path): int
+    {
+        $result = Process::timeout(self::PAGE_TIMEOUT)->run(['vipsheader', '-f', 'n-pages', $path]);
+
+        if ($result->successful()) {
+            return (int) trim($result->output());
+        }
+
+        if (str_contains($result->errorOutput(), 'field "n-pages" not found')) {
+            return 1;
+        }
+
+        throw new RuntimeException('`vipsheader` failed: '.trim($result->errorOutput()));
+    }
+
+    /**
+     * One page as WebP, twice the 794 px sheet wide and bounded in height.
+     *
+     * @param  ?int  $page  0-based, null for a source without pages
+     */
+    public function renderPage(string $path, ?int $page, string $outPath): void
+    {
+        $source = $page === null ? $path : "{$path}[page={$page}]";
+
+        $this->run(['vipsthumbnail', $source, '--size', '1588x4764', '--vips-concurrency=1', '-o', "{$outPath}[Q=85,strip]"], self::PAGE_TIMEOUT);
     }
 
     /**
@@ -103,6 +134,15 @@ class LibvipsDerivativePipeline
         $this->run(['vipsthumbnail', $path, '--size', (string) $size, '--vips-concurrency=1', '-o', "{$outPath}[strip]"]);
     }
 
+    /**
+     * $path at most $width wide as a PNG. `>` only ever shrinks; --no-rotate
+     * keeps the pixel orientation the asset's stored width and height describe.
+     */
+    public function shrink(string $path, string $outPath, int $width): void
+    {
+        $this->run(['vipsthumbnail', $path, '--size', "{$width}x>", '--no-rotate', '--vips-concurrency=1', '-o', "{$outPath}[compression=1,strip]"], self::PAGE_TIMEOUT);
+    }
+
     private function vipsthumbnail(string $source, int $width, string $output): void
     {
         $this->run(['vipsthumbnail', $source, '--size', (string) $width, '--vips-concurrency=1', '-o', $output]);
@@ -110,12 +150,16 @@ class LibvipsDerivativePipeline
 
     private function headerInt(string $path, string $field): int
     {
-        return (int) trim($this->run(['vipsheader', '-f', $field, $path]));
+        try {
+            return (int) trim($this->run(['vipsheader', '-f', $field, $path]));
+        } catch (RuntimeException $e) {
+            throw new UnreadableImageException($e->getMessage(), previous: $e);
+        }
     }
 
-    private function run(array $command): string
+    private function run(array $command, int $timeout = 60): string
     {
-        $result = Process::run($command);
+        $result = Process::timeout($timeout)->run($command);
 
         if ($result->failed()) {
             throw new RuntimeException("`{$command[0]}` failed: ".trim($result->errorOutput() ?: $result->output()));

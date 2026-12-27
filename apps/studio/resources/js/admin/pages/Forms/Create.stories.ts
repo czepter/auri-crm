@@ -21,6 +21,7 @@ const rahn: App.Crm.Data.CaseSuggestionData = {
   id: 'p-rahn',
   name: 'Rahn, Marie & Jonas',
   contactName: 'Marie Rahn',
+  contactErased: false,
   isBooked: true,
   galleryDefaults: { downloads: null, lists: null, comments: null },
 }

@@ -44,7 +44,7 @@ class StudioExportController extends Controller
             ? 'daten'
             : 'galerie-'.Str::slug($studioExport->gallery->title);
 
-        return redirect()->away(Storage::disk('s3')->temporaryUrl($studioExport->path, now()->addMinutes(5), [
+        return redirect()->away(Storage::disk('media')->temporaryUrl($studioExport->path, now()->addMinutes(5), [
             'ResponseContentDisposition' => "attachment; filename=\"{$name}-{$studioExport->created_at->format('Y-m-d')}.zip\"",
         ]));
     }

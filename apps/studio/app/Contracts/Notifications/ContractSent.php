@@ -5,6 +5,7 @@ namespace App\Contracts\Notifications;
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Contracts\Models\Contract;
 use App\Crm\Concerns\WritesComposedMail;
+use App\Notifications\Contracts\Transactional;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -13,7 +14,7 @@ use Illuminate\Notifications\Notification;
  * the project is portal_visible, for QuoteSent's reason: the portal route is
  * a 404 for every other project.
  */
-class ContractSent extends Notification
+class ContractSent extends Notification implements Transactional
 {
     use AppliesStudioMailIdentity;
     use WritesComposedMail;
@@ -38,6 +39,6 @@ class ContractSent extends Notification
             $message->action('Vertrag ansehen', config('portal.url')."/projekte/{$this->contract->case->public_id}/vertrag");
         }
 
-        return $this->appendStudioMailIdentity($this->appendUnsubscribe($message, $notifiable));
+        return $this->appendStudioMailIdentity($message);
     }
 }

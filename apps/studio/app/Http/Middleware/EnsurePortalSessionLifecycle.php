@@ -2,7 +2,12 @@
 
 namespace App\Http\Middleware;
 
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
+use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryVersion;
+use App\Payments\Models\PaymentInstallment;
+use App\Portal\Support\ReturnTo;
 use App\Support\Surface;
 use Carbon\Carbon;
 use Closure;
@@ -34,12 +39,37 @@ class EnsurePortalSessionLifecycle
         // next request from it is turned away here, exactly as a
         // portal_visible flip or a detached contact already takes effect on
         // the next click rather than the next login (HomeController).
-        if ($this->accessWasRevoked($guard->id()) || $this->sessionWasEnded($request, $guard->id())) {
-            $guard->logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
+        if ($this->accessWasRevoked($guard->id()) || $this->sessionWasEnded($request, $guard->id()) || $this->deepLinkWasEnded($request)) {
+            $this->endSession($request);
 
             return $next($request);
+        }
+
+        $scope = $request->session()->get('portal_scope_case');
+
+        if ($scope !== null) {
+            // A session a mail link opened is for that one project. Changing
+            // the address or ending sessions needs a real sign-in, or a
+            // forwarded mail could take the account over.
+            if ($request->routeIs('portal.account.*') && ! $request->routeIs('portal.account.email.confirm')) {
+                $this->endSession($request);
+
+                return redirect('/anmelden'.ReturnTo::query('/einstellungen'));
+            }
+
+            if (! $this->withinNarrowScope($request)) {
+                $this->endSession($request);
+
+                abort_unless($request->isMethod('GET'), 404);
+
+                return redirect('/anmelden'.ReturnTo::query($request->getRequestUri()));
+            }
+
+            $this->refuseOtherProjects($request, $scope);
+
+            if ($request->routeIs('portal.home')) {
+                return redirect("/projekte/{$scope}");
+            }
         }
 
         // P-09 (#228): a preview session reads and nothing else. A studio
@@ -53,6 +83,79 @@ class EnsurePortalSessionLifecycle
         }
 
         return $next($request);
+    }
+
+    private function endSession(Request $request): void
+    {
+        Auth::guard(Surface::PORTAL)->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+    }
+
+    /**
+     * A deep-link session follows its link: revoked by the studio or sent to
+     * an address the contact no longer has, it ends on the next click. Time
+     * running out does not end a session already open.
+     */
+    private function deepLinkWasEnded(Request $request): bool
+    {
+        $id = $request->session()->get('portal_deep_link');
+
+        return $id !== null && ! ClientDeepLink::query()->find($id)?->isStillAddressed();
+    }
+
+    /**
+     * A gallery link opens that gallery, an invoice link that invoice and
+     * paying it; the rest of the project is for a real sign-in.
+     */
+    private function withinNarrowScope(Request $request): bool
+    {
+        $session = $request->session();
+        $gallery = $session->get('portal_scope_gallery');
+        $invoice = $session->get('portal_scope_invoice');
+
+        if ($gallery === null && $invoice === null) {
+            return true;
+        }
+
+        if ($request->routeIs('portal.logout', 'portal.deep-link*', 'portal.login*', 'portal.branding.*', 'portal.legal-text', 'portal.impressum')) {
+            return true;
+        }
+
+        if ($gallery !== null) {
+            return $request->routeIs('gallery.*', 'portal.gallery.*', 'portal.galleries.*') && $this->routeGallery($request)?->public_id === $gallery;
+        }
+
+        if (! $request->routeIs('portal.payments.*')) {
+            return false;
+        }
+
+        $route = $request->route();
+
+        return match (true) {
+            $request->routeIs('portal.payments.show') => true,
+            $request->routeIs('portal.payments.checkout') => PaymentInstallment::query()
+                ->where('public_id', $route->originalParameter('installment'))
+                ->whereHas('invoice', fn ($query) => $query->where('public_id', $invoice))
+                ->exists(),
+            default => $route->originalParameter('invoice') === $invoice,
+        };
+    }
+
+    private function routeGallery(Request $request): ?Gallery
+    {
+        $gallery = $request->route('gallery') ?? ($request->route('galleryVersion') instanceof GalleryVersion ? $request->route('galleryVersion')->gallery : null);
+
+        return $gallery === null || $gallery instanceof Gallery ? $gallery : Gallery::findByReference($gallery);
+    }
+
+    private function refuseOtherProjects(Request $request, string $scope): void
+    {
+        $case = $request->route('case');
+        $gallery = $this->routeGallery($request);
+
+        abort_if(is_string($case) && $case !== $scope, 404);
+        abort_if($gallery !== null && $gallery->case?->public_id !== $scope, 404);
     }
 
     /**

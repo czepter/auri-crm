@@ -2,6 +2,10 @@
 
 namespace App\Crm\Screens;
 
+use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Models\AutomationRun;
+use App\Automation\Models\WorkflowRun;
+use App\Automation\Models\WorkflowRunLog;
 use App\Contracts\Enums\ContractState;
 use App\Contracts\Enums\ContractStatus;
 use App\Crm\Actions\BuildThread;
@@ -13,10 +17,13 @@ use App\Crm\Data\CaseQueueRowData;
 use App\Crm\Data\ThreadEntryData;
 use App\Crm\Models\ClientCase;
 use App\Crm\Support\CrmVocabulary;
+use App\Documents\Support\DocumentMergeData;
 use App\Enums\ContractMode;
 use App\Models\StudioSettings;
 use App\Payments\Data\PaymentPlanData;
+use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -37,8 +44,11 @@ class CaseHeaderData extends Data
      * @param  list<array{key: string, rows: list<CaseQueueRowData>}>  $queue
      * @param  list<CasePersonData>  $people
      * @param  list<array{id: string, title: string|null, expiresAt: string|null}>  $galleries
+     * @param  list<array{id: string, kind: string, label: string, date: string}>  $recurringDates
+     * @param  array{code: string, value: string, valueCents: int, buyer: string|null, recipient: string|null, recipientEmail: string|null, issuedOn: string, expiresOn: string, redeemedAt: string|null}|null  $voucher
      * @param  list<ThreadEntryData>  $history
      * @param  array{label: string, href: string|null, post: string|null}|null  $nextAction
+     * @param  list<array{id: string, number: string|null, gross: int}>  $openQuotes
      */
     public function __construct(
         public string $id,
@@ -59,10 +69,12 @@ class CaseHeaderData extends Data
         public bool $canManageMessages,
         public bool $portalVisible,
         public bool $canManagePortalVisibility,
+        public bool $reviewMarked,
         public bool $canManageQuotes,
         public bool $canManageContracts,
         public bool $canGenerateContract,
         public bool $canManagePaymentPlan,
+        public bool $canCreatePaymentPlan,
         // #418: the one condition the "Zahlungsplan abwickeln" link hangs
         // off, beside the plan's own settled_at.
         public bool $primaryShootCancelled,
@@ -79,8 +91,12 @@ class CaseHeaderData extends Data
         public array $people,
         public ?PaymentPlanData $paymentPlan,
         public array $galleries,
+        public array $recurringDates,
+        public ?array $voucher,
         public array $history,
         public ?array $nextAction,
+        // What booking asks about: empty once booked or without the right to accept.
+        public array $openQuotes,
     ) {}
 
     /** @param  bool  $queue  false where the page brings its own left pane */
@@ -105,6 +121,7 @@ class CaseHeaderData extends Data
             canManageMessages: $user?->can('manageMessages', $project) ?? false,
             portalVisible: $project->portal_visible,
             canManagePortalVisibility: $user?->can('manageVisibility', $project) ?? false,
+            reviewMarked: $project->review_marked_at !== null,
             canManageQuotes: $user?->can('manageQuotes', $project) ?? false,
             canManageContracts: $user?->can('manageContracts', $project) ?? false,
             canGenerateContract: $project->isBooked()
@@ -112,6 +129,9 @@ class CaseHeaderData extends Data
                 && ! self::hasContract($project)
                 && ($user?->can('manageContracts', $project) ?? false),
             canManagePaymentPlan: $user?->can('managePaymentPlan', $project) ?? false,
+            canCreatePaymentPlan: $project->isBooked()
+                && $project->paymentPlan === null
+                && ($user?->can('managePaymentPlan', $project) ?? false),
             primaryShootCancelled: $project->primaryShoot?->isCancelled() ?? false,
             canManageForms: $user?->can('manageForms', $project) ?? false,
             outcomeLabel: $project->closeLabel(),
@@ -123,20 +143,54 @@ class CaseHeaderData extends Data
             // Anfrage is no tab of a project: the overview is the inquiry's own
             // page carried on. Aufgaben has its own screen and tab.
             tabs: ! $project->isBooked() && $project->lead !== null ? self::leadTabs($project) : self::projectTabs($project),
-            track: app(ReadStageTrack::class)($position),
+            track: app(ReadStageTrack::class)($position, $project->quotes()->where('status', QuoteStatus::Accepted)->exists()),
             queue: $user === null || ! $queue ? [] : app(OpenCases::class)->queue($user, $project),
             people: $project->contacts->map(CasePersonData::fromContact(...))->all(),
             paymentPlan: $project->paymentPlan
-                ? PaymentPlanData::fromModel($project->paymentPlan->load('installments.invoice.creditNotes'))
+                ? PaymentPlanData::fromModel($project->paymentPlan->load('installments.invoice.creditNotes', 'installments.invoice.installments'), hints: true)
                 : null,
             galleries: $project->galleries()->get()->map(fn ($gallery) => [
                 'id' => $gallery->public_id,
                 'title' => $gallery->title,
                 'expiresAt' => $gallery->expires_at?->format('Y-m-d'),
             ])->all(),
+            recurringDates: $project->recurringDates->map(fn ($date) => [
+                'id' => $date->public_id,
+                'kind' => $date->kind->value,
+                'label' => $date->kind->label(),
+                'date' => $date->date->format('Y-m-d'),
+            ])->all(),
+            voucher: ($voucher = $project->voucher) === null ? null : [
+                'code' => $voucher->code,
+                'value' => DocumentMergeData::money($voucher->value_cents),
+                'valueCents' => $voucher->value_cents,
+                'buyer' => $voucher->buyer?->name,
+                'recipient' => $voucher->recipient?->name,
+                'recipientEmail' => $voucher->recipient?->email,
+                'issuedOn' => $voucher->issued_on->format('Y-m-d'),
+                'expiresOn' => $voucher->expires_on->format('Y-m-d'),
+                'redeemedAt' => $voucher->redeemed_at?->toIso8601String(),
+            ],
             history: app(BuildThread::class)($project),
             nextAction: app(ReadNextAction::class)($project),
+            openQuotes: ! $project->isBooked() && ($user?->can('manageQuotes', $project) ?? false) ? self::openQuotes($project) : [],
         );
+    }
+
+    /** @return list<array{id: string, number: string|null, gross: int}> */
+    private static function openQuotes(ClientCase $project): array
+    {
+        return $project->quotes()->own()
+            ->where('status', QuoteStatus::Sent)
+            ->where(fn ($quote) => $quote->whereNull('valid_until')->orWhereDate('valid_until', '>=', today()->toDateString()))
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Quote $quote) => [
+                'id' => $quote->public_id,
+                'number' => $quote->number,
+                'gross' => app(AcceptQuote::class)->previewGross($quote),
+            ])
+            ->all();
     }
 
     /**
@@ -167,6 +221,7 @@ class CaseHeaderData extends Data
             auth('staff')->user()?->can('managePaymentPlan', $project)
                 ? $tab('invoices', 'project.invoices', '/rechnungen', $project->invoices()->with('installments')->get()->filter(fn ($invoice) => in_array($invoice->status(), ['open', 'partial', 'overdue'], true))->count())
                 : null,
+            self::workflowTab($project),
             self::infoTab($base),
         ]));
     }
@@ -184,8 +239,19 @@ class CaseHeaderData extends Data
             ['key' => 'overview', 'label' => 'project.overview', 'href' => $case, 'count' => null, 'countTo' => null],
             ['key' => 'quotes', 'label' => 'project.quotes', 'href' => "{$case}/angebot", 'count' => $project->quotes()->own()->where('status', QuoteStatus::Sent)->count(), 'countTo' => null],
             ['key' => 'messages', 'label' => 'project.messages', 'href' => "{$case}/nachrichten", 'count' => self::waitingThreads($project), 'countTo' => null],
+            self::workflowTab($project),
             self::infoTab($case),
         ];
+    }
+
+    /** AURIC-143: one route for inquiry and project alike, as /verlauf already is. */
+    private static function workflowTab(ClientCase $project): array
+    {
+        $count = WorkflowRunLog::query()
+            ->whereIn('workflow_run_id', WorkflowRun::query()->where('case_id', $project->id)->select('id'))
+            ->count() + AutomationRun::query()->forCase($project)->where('status', '!=', AutomationRunStatus::Pending)->count();
+
+        return ['key' => 'workflows', 'label' => 'project.workflowLog', 'href' => "/auftraege/{$project->public_id}/automationen", 'count' => $count ?: null, 'countTo' => null];
     }
 
     private static function infoTab(string $base): array

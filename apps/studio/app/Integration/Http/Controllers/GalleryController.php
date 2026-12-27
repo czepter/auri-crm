@@ -159,6 +159,7 @@ class GalleryController extends Controller
     /** Same GalleryPreviewPass as the admin's "Vorschaulink erzeugen" — rotates it, so any earlier link stops working. */
     public function previewLink(Gallery $gallery, GalleryPreviewPass $pass): JsonResponse
     {
+        $pass->refuseExternal($gallery);
         $gallery->rotatePreviewPass();
 
         return response()->json(['url' => $gallery->publicUrl().'?preview='.$pass->issue($gallery, GalleryPreviewPass::LINK_MINUTES)]);

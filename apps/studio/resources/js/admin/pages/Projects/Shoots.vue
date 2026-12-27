@@ -144,10 +144,15 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
 <template>
   <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="shoots">
-        <template v-if="header.canManageShoots" #actions>
-          <Dialog v-model:open="adding">
+        <div class="mb-4 flex flex-wrap items-center gap-2">
+          <ChoiceGroup
+            v-model="filter"
+            class="w-fit"
+            :options="filters.map((tab) => ({ value: tab.key, label: `${$t(tab.label)} ${tab.count}` }))"
+          />
+          <Dialog v-if="header.canManageShoots" v-model:open="adding">
             <DialogTrigger as-child>
-              <Button variant="outline" type="button">
+              <Button class="ml-auto" variant="outline" type="button">
                 + {{ $t('project.shootAdd') }}
               </Button>
             </DialogTrigger>
@@ -225,13 +230,7 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
               </DialogFooter>
             </DialogContent>
           </Dialog>
-        </template>
-
-        <ChoiceGroup
-          v-model="filter"
-          class="mb-4 w-fit"
-          :options="filters.map((tab) => ({ value: tab.key, label: `${$t(tab.label)} ${tab.count}` }))"
-        />
+        </div>
 
         <div class="flex flex-col gap-2">
           <section v-for="day in days" :key="day.key" class="surface-card">
@@ -403,7 +402,7 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
                   v-for="member in candidates"
                   :key="member.id"
                   class="flex items-center gap-2 rounded-md px-2 py-2 text-small "
-                  :class="(assignedIds.has(member.id) || member.status !== 'free') && 'opacity-55'"
+                  :class="(assignedIds.has(member.id) || member.status === 'absent' || member.status === 'busy') && 'opacity-55'"
                 >
                   <span class="min-w-0 flex-1">{{ member.name }}</span>
                   <span v-if="assignedIds.has(member.id)" class="flex items-center gap-2 text-small font-semibold text-ok">
@@ -416,9 +415,12 @@ const STATIC_TONE: Record<string, ChipTone> = { done: 'success', now: 'warn', ne
                   <span v-else-if="member.status === 'busy'" class="text-small text-ink-2">
                     {{ $t('project.crewBusy') }} · {{ member.note }}
                   </span>
-                  <Button v-else type="button" variant="outline" @click="assignCandidate(member.id)">
-                    {{ $t('project.crewAdd') }}
-                  </Button>
+                  <template v-else>
+                    <span v-if="member.status === 'calendar'" class="text-small text-ink-2">{{ $t('project.crewCalendar') }}</span>
+                    <Button type="button" variant="outline" @click="assignCandidate(member.id)">
+                      {{ $t('project.crewAdd') }}
+                    </Button>
+                  </template>
                 </div>
               </div>
             </DialogBody>

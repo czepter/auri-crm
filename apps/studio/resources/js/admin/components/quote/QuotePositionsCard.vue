@@ -4,7 +4,7 @@ import type { PricingMode, QuoteDraft, QuoteRow, VatSettings } from './quotePayl
 import { quoteRowToLine } from './quotePayload'
 import { applyDiscount, lineAmount, span, subtotal, vatLines } from '@/lib/quoteTotals'
 import { eurosToCents, formatEuros, formatPercent, parseDiscount } from '@/lib/money'
-import { moveRow } from '@/admin/lib/rows'
+import { moveRow, rowKey } from '@/admin/lib/rows'
 import { Label } from '@/ui/label'
 import { Switch } from '@/ui/switch'
 import QuoteInsertRow from '@/admin/components/quote/QuoteInsertRow.vue'
@@ -184,6 +184,7 @@ const vatRows = computed(() =>
     chargedRows.value.map((row) => ({ netTotal: lineAmount(quoteRowToLine(row)), vatRate: row.vatRate })),
     props.vatSettings.rate,
     total.value,
+    props.mode === 'choice' ? timeTotal.value : 0,
   ),
 )
 const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0))
@@ -195,7 +196,7 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
     <div class="flex flex-col divide-y divide-rule" @dragover="onDragOver($event)" @drop.prevent="onDrop">
     <div
       v-for="entry in displayed"
-      :key="entry.kind === 'time' ? 'time' : (entry.row.id ?? `row-${entry.index}`)"
+      :key="entry.kind === 'time' ? 'time' : rowKey(entry.row)"
       data-position
       :class="
         dragging === null

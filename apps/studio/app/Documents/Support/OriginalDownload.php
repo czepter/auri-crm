@@ -15,7 +15,7 @@ final class OriginalDownload
     {
         abort_unless($model->hasFile(), 404);
 
-        return Storage::disk('s3')->download($model->file_path, $model->file_name, [
+        return Storage::disk('documents')->download($model->file_path, $model->file_name, [
             'Content-Type' => $model->file_mime,
             'X-Content-Type-Options' => 'nosniff',
             'Content-Security-Policy' => "default-src 'none'; sandbox",

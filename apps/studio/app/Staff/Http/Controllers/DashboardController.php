@@ -24,6 +24,8 @@ use App\Support\LiveUpdate;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -186,32 +188,55 @@ class DashboardController extends Controller
      * What the studio is owed. Late instalments take the tile when there are
      * any; otherwise it shows the running balance and the next due date.
      *
-     * @return array{open: int, overdue: int, overdueInstalments: int, instalments: int, overdueSinceDays: int|null, nextDueOn: string|null, nextAmount: int|null}
+     * @return array{open: int, overdue: int, overdueItems: list<array{label: string, href: string, amount: int}>, overdueSinceDays: int|null, nextDueOn: string|null, nextAmount: int|null}
      */
     private function payments(User $viewer): array
     {
-        $mine = fn ($query) => $query->whereHas(
-            'plan',
-            fn ($query) => $query->whereIn('case_id', $this->visible($viewer)),
-        );
+        $mine = fn ($query) => $query->where(fn ($query) => $query
+            ->whereHas('plan', fn ($plan) => $plan->whereIn('case_id', $this->visible($viewer)))
+            ->orWhereHas('invoice', fn ($invoice) => $invoice->whereIn('case_id', $this->visible($viewer))));
 
         $scheduled = PaymentInstallment::query()
             ->whereIn('status', PaymentInstallmentStatus::open())
             ->tap($mine);
 
-        $late = (clone $scheduled)->notAwaitingInvoice()->whereDate('due_on', '<', today()->toDateString());
-        $oldest = (clone $late)->orderBy('due_on')->value('due_on');
-        $next = (clone $scheduled)->whereDate('due_on', '>=', now()->toDateString())->orderBy('due_on')->first();
+        $late = (clone $scheduled)->late()->with(['plan.case', 'invoice.case'])->orderByPayable()->orderBy('id')->get();
+        $oldest = $late->first()?->payableOn();
+        $next = (clone $scheduled)->payable('>=', now()->toDateString())->orderByPayable()->first();
 
         return [
-            'open' => (int) (clone $scheduled)->sum('amount'),
-            'overdue' => (int) (clone $late)->sum('amount'),
-            'overdueInstalments' => (clone $late)->count(),
-            'instalments' => PaymentInstallment::query()->tap($mine)->count(),
-            'overdueSinceDays' => $oldest === null ? null : (int) Carbon::parse($oldest)->startOfDay()->diffInDays(today()),
-            'nextDueOn' => $next === null ? null : Carbon::parse($next->due_on)->format('Y-m-d'),
-            'nextAmount' => $next?->amount,
+            'open' => (int) (clone $scheduled)->sum(DB::raw('greatest(0, amount - coalesce(paid_amount, 0))')),
+            'overdue' => (int) $late->sum(fn (PaymentInstallment $rate) => $rate->remaining()),
+            'overdueItems' => $this->overdueItems($late, $viewer),
+            'overdueSinceDays' => $oldest === null ? null : (int) $oldest->diffInDays(today()),
+            'nextDueOn' => $next?->payableOn()->format('Y-m-d'),
+            'nextAmount' => $next?->remaining(),
         ];
+    }
+
+    /**
+     * @param  Collection<int, PaymentInstallment>  $late  oldest due first
+     * @return list<array{label: string, href: string, amount: int}>
+     */
+    private function overdueItems(Collection $late, User $viewer): array
+    {
+        return $late
+            ->groupBy(fn (PaymentInstallment $rate) => $rate->invoice_id ?? "rate-{$rate->id}")
+            ->map(function (Collection $rates) use ($viewer) {
+                $invoice = $rates->first()->invoice;
+                $case = $rates->first()->case();
+
+                return [
+                    'label' => $invoice?->number ?? $case->name,
+                    // The invoice page authorises with managePaymentPlan.
+                    'href' => $invoice !== null && $viewer->can('managePaymentPlan', $case)
+                        ? "/rechnungen/{$invoice->public_id}"
+                        : "/auftraege/{$case->public_id}",
+                    'amount' => (int) $rates->sum(fn (PaymentInstallment $rate) => $rate->remaining()),
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     private function shootCount(User $viewer, CarbonInterface $from, CarbonInterface $to): int

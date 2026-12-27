@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Integration\Models\ApiToken;
+use App\Portal\Support\ReturnTo;
 use App\Support\AuditLogger;
 use App\Support\Surface;
 use Closure;
@@ -36,8 +37,14 @@ class EnsureAudience
                 default => '/login',
             };
 
-            return $request->expectsJson()
-                ? response()->json(['message' => 'Unauthenticated.'], 401)
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Unauthenticated.'], 401);
+            }
+
+            // AURIC-122: the client's target rides along in the URL, not the
+            // session — the magic link is often opened in another browser.
+            return $audience === Surface::PORTAL && $request->isMethod('GET')
+                ? redirect($entrance.ReturnTo::query($request->getRequestUri()))
                 : redirect()->guest($entrance);
         }
 

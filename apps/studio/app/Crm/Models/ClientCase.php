@@ -6,8 +6,11 @@ use App\Catalog\Models\Package;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Contracts\Models\Contract;
+use App\Crm\Actions\SetPrimaryContact;
 use App\Crm\Enums\BookedVia;
+use App\Crm\Enums\CaptureChannel;
 use App\Crm\Enums\CaseContactRole;
+use App\Crm\Enums\CaseNameOrigin;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
@@ -19,6 +22,7 @@ use App\Models\User;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Models\Quote;
+use App\Support\RecordVisit;
 use BackedEnum;
 use Database\Factories\Crm\ClientCaseFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -76,6 +80,10 @@ class ClientCase extends Model
             // Written only through AdvanceLeadStage::markLost() and reopen().
             'closed_at' => 'immutable_datetime',
             'close_outcome' => LeadOutcome::class,
+            // Written only through CaseController::toggleReviewMark().
+            'review_marked_at' => 'immutable_datetime',
+            // Written only through CaptureInquiry, RequestService and rename().
+            'name_origin' => CaseNameOrigin::class,
         ];
     }
 
@@ -158,13 +166,34 @@ class ClientCase extends Model
                 $project->type_other = null;
             }
         });
+
+        static::updated(function (self $project) {
+            if ($project->wasChanged('name')) {
+                RecordVisit::retitle($project->public_id, $project->name);
+            }
+        });
+
+        static::deleted(fn (self $project) => RecordVisit::forget([$project->public_id]));
     }
 
     public function contacts(): BelongsToMany
     {
         return $this->belongsToMany(Contact::class, 'case_contacts')
+            ->using(CaseContact::class)
             ->withPivot('role')
             ->withTimestamps();
+    }
+
+    /** A voucher recipient is on the case for the voucher and hears nothing about the buyer's order. */
+    public function clientContacts(): BelongsToMany
+    {
+        return $this->contacts()->wherePivot('role', '!=', Voucher::RECIPIENT_ROLE);
+    }
+
+    /** @return Collection<int, Contact> who the case's workflow mails go to, each once */
+    public function mailContacts(): Collection
+    {
+        return $this->clientContacts()->whereNotNull('email')->get()->unique('id')->values();
     }
 
     /**
@@ -181,11 +210,64 @@ class ClientCase extends Model
     public function attachContact(Contact $contact, CaseContactRole|string $role): void
     {
         $this->contacts()->attach($contact, [
-            'role' => $role instanceof CaseContactRole ? $role->value : $role,
+            'role' => $role instanceof CaseContactRole ? $role->value : CaseContactRole::normalize($role),
             'tenant_id' => config('tenancy.tenant_id'),
             'public_id' => (string) new Cuid2,
         ]);
         $this->unsetRelation('contacts');
+    }
+
+    public function setContactRole(Contact $contact, string $role): void
+    {
+        $this->contacts()->updateExistingPivot($contact->id, ['role' => CaseContactRole::normalize($role)]);
+        $this->unsetRelation('contacts');
+    }
+
+    /** AURIC-344: a title the studio typed is the studio's, and erasure leaves it alone. */
+    public function rename(string $name): void
+    {
+        if ($name !== $this->name) {
+            $this->forceFill(['name' => $name, 'name_origin' => CaseNameOrigin::Studio])->save();
+        }
+    }
+
+    /**
+     * AURIC-344: the automatic title rebuilt from whoever stays once $leaving
+     * is gone, or null where the title is the studio's or nobody stays.
+     * Without a stored origin, only an exact "Name — Projektart" of $leaving
+     * counts as automatic, or their bare name on a web-form inquiry. With
+     * one, the title must still read as that shape: a contact or project
+     * type renamed since makes it a doubt, and a doubt is the studio's.
+     *
+     * @return array{0: string, 1: CaseNameOrigin}|null
+     */
+    public function titleWithout(Contact $leaving): ?array
+    {
+        $origin = $this->name_origin ?? $this->legacyNameOrigin($leaving);
+
+        $stays = $this->contacts()
+            ->whereKeyNot($leaving->id)
+            ->whereNull('dsgvo_erased_at')
+            ->orderByRaw('case_contacts.role = ? desc', [CaseContactRole::Primary->value])
+            ->orderBy('case_contacts.id')
+            ->first();
+
+        $title = $stays === null ? null : $origin->compose($stays->name, $this->type);
+
+        if ($title === null || ! in_array($this->name, [$title, $origin->compose($leaving->name, $this->type)], true)) {
+            return null;
+        }
+
+        return [$title, $origin];
+    }
+
+    private function legacyNameOrigin(Contact $leaving): CaseNameOrigin
+    {
+        $origin = CaseNameOrigin::of($this->name, $leaving->name, $this->type);
+
+        return $origin === CaseNameOrigin::Contact && $this->lead?->captured_via !== CaptureChannel::WebForm
+            ? CaseNameOrigin::Studio
+            : $origin;
     }
 
     public function lead(): HasOne
@@ -239,6 +321,16 @@ class ClientCase extends Model
     public function galleries(): HasMany
     {
         return $this->hasMany(Gallery::class);
+    }
+
+    public function voucher(): HasOne
+    {
+        return $this->hasOne(Voucher::class);
+    }
+
+    public function recurringDates(): HasMany
+    {
+        return $this->hasMany(RecurringDate::class)->orderBy('date');
     }
 
     public function quotes(): HasMany
@@ -387,6 +479,27 @@ class ClientCase extends Model
         return $this->contacts()
             ->wherePivot('role', CaseContactRole::Primary->value)
             ->first();
+    }
+
+    /** Du or ihr: an anonymised contact can stay attached, nobody writes to them. */
+    public function addresseeCount(): int
+    {
+        return $this->contacts()->whereNull('dsgvo_erased_at')->count();
+    }
+
+    /** Before $leaving is erased: hands the primary role on where there is nobody to choose between. */
+    public function handPrimaryOverFrom(Contact $leaving): void
+    {
+        if ($this->primaryContact()?->id !== $leaving->id) {
+            return;
+        }
+
+        $remaining = $this->contacts()->whereKeyNot($leaving->id)->whereNull('dsgvo_erased_at')->get();
+        $heir = $remaining->first(fn (Contact $contact) => in_array($contact->pivot->role, CaseContactRole::clientSide(), true));
+
+        if ($heir !== null && $remaining->unique('id')->count() === 1) {
+            app(SetPrimaryContact::class)($this, $heir);
+        }
     }
 
     // `case` alone: the default would derive client_case_id from the class name.

@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { completeTask } from "@/admin/lib/undoable";
-import { Link, router, useForm, usePage } from "@inertiajs/vue3";
+import { Link, router, useForm } from "@inertiajs/vue3";
 import AdminLayout from "@/admin/layouts/AdminLayout.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/alert";
 import { Button } from "@/ui/button";
@@ -15,6 +15,8 @@ import EmptyTiles from "@/admin/components/crm/EmptyTiles.vue";
 import MetricBand from "@/admin/components/crm/MetricBand.vue";
 import type { BandMetric } from "@/admin/components/crm/MetricBand.vue";
 import Panel from "@/admin/components/crm/Panel.vue";
+import ProjectHistory from "@/admin/components/crm/ProjectHistory.vue";
+import ProjectUpcoming from "@/admin/components/crm/ProjectUpcoming.vue";
 import ProjectChain from "@/admin/components/crm/ProjectChain.vue";
 import type { ChainRow } from "@/admin/components/crm/ProjectChain.vue";
 import { DropdownMenuItem } from "@/ui/dropdown-menu";
@@ -28,16 +30,18 @@ import ProjectFields from "@/admin/components/crm/ProjectFields.vue";
 import type { ProjectFieldValues } from "@/admin/components/crm/ProjectFields.vue";
 import ProjectShell from "@/admin/components/crm/ProjectShell.vue";
 import TaskCreateDialog from "@/admin/components/crm/TaskCreateDialog.vue";
+import InstallmentInvoiceDialog from "@/admin/components/payments/InstallmentInvoiceDialog.vue";
+import QuotePaymentHints from "@/admin/components/payments/QuotePaymentHints.vue";
+import DeviationNotice from "@/admin/components/payments/DeviationNotice.vue";
 import Card from "@/ui/page/Card.vue";
 import { ROLE_SUGGESTIONS, roleLabel } from "@/admin/lib/roles";
 import Section from "@/ui/page/Section.vue";
 import { formatEurosRounded } from "@/lib/money";
 import Chip from "@/ui/page/Chip.vue";
 import { dayWithWeekday as day, daysUntil } from "@/admin/lib/dates";
-import { installmentChipClass } from "@/admin/lib/payments";
+import { INVOICE_CHIP } from "@/admin/lib/invoiceStatus";
 import { bandMetrics, isBare, timelineWindow } from "@/admin/lib/projectOverview";
 import { chipClass, dayAndMonth } from "@/admin/lib/shoots";
-import { groupEntries } from "@/admin/lib/groupEntries";
 import { nextStep, paymentCall, stepRows } from "@/admin/lib/projectNextStep";
 import { sendQuoteHref } from "@/admin/lib/leadPrimary";
 import { stepOnArrow } from "@/admin/lib/queueStep";
@@ -49,6 +53,7 @@ const props = defineProps<{
     header: App.Crm.Screens.CaseHeaderData;
     shoots: App.Crm.Data.ShootData[];
     thread: App.Crm.Data.ThreadEntryData[];
+    upcoming: App.Crm.Data.UpcomingData[];
     tasks: App.Crm.Data.TaskRowData[];
     shootOptions: { value: string; label: string }[];
     staffOptions: { value: string; label: string }[];
@@ -96,7 +101,6 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
-const page = usePage();
 
 const base = computed(() => `/auftraege/${props.header.id}`);
 const galleriesHref = computed(() => props.header.tabs.find((tab) => tab.key === "galleries")?.href);
@@ -115,9 +119,8 @@ const callHref = computed(() => paymentCall(props.header.paymentPlan, props.head
 const sendHref = computed(() => sendQuoteHref(props.quote, props.header.canManageQuotes));
 const createQuote = computed(() => !props.header.isBooked && props.header.canManageQuotes && !props.quote);
 const addShoot = computed(() => props.header.isBooked && props.header.canManageShoots && !props.shoots.length);
-const addGallery = computed(
-    () => props.header.isBooked && props.header.canManageShoots && !step.value && !addShoot.value && !props.header.galleries.length && !!galleriesHref.value,
-);
+const canAddGallery = computed(() => props.header.isBooked && props.header.canManageShoots);
+const addGallery = computed(() => canAddGallery.value && !step.value && !addShoot.value && !props.header.galleries.length && !!galleriesHref.value);
 const delivered = computed(() => props.shoots.every((shoot) => shoot.isCancelled || !stepRows([shoot]).length));
 const completeNow = computed(
     () =>
@@ -139,7 +142,7 @@ function createGallery() {
 usePageCommands(() => [
     ...(createQuote.value ? [{ id: "quote", title: t("quotes.create"), href: `/angebote/neu?projekt=${props.header.id}` }] : []),
     ...(sendHref.value ? [{ id: "send-quote", title: t("lead.sendQuote"), href: sendHref.value }] : []),
-    ...(dueRate.value ? [{ id: "rate", title: t("payments.issueInvoice"), run: () => issueRate(dueRate.value!.id) }] : []),
+    ...(dueRate.value ? [{ id: "rate", title: t("payments.issueInvoice"), run: () => (issuingDue.value = true) }] : []),
     ...(addGallery.value ? [{ id: "gallery", title: t("galleries.create"), run: createGallery }] : []),
 ]);
 
@@ -153,9 +156,13 @@ function euro(minor: string | number | null) {
 
 const phaseItems = computed(() => props.stages.filter((option) => option.value !== props.stage));
 
-function issueRate(id: string) {
-    router.post(`/raten/${id}/rechnung`, {}, { preserveScroll: true });
+const planFromQuote = useForm<{ paymentPlan?: never }>({});
+
+function createPlan() {
+    planFromQuote.post(`${base.value}/zahlungsplan/aus-angebot`, { preserveScroll: true });
 }
+
+const issuingDue = ref(false);
 
 function movePhase(stage: string) {
     router.post(`${base.value}/stufe`, { stage }, { preserveScroll: true });
@@ -235,12 +242,6 @@ const stateOf = (shoot: App.Crm.Data.ShootData) => STATE[chipClass(shoot, props.
 
 const taskRows = computed(() => (showDone.value ? done.value : open.value));
 
-const events = computed(() => groupEntries(props.thread.filter((entry) => entry.system).reverse()));
-const byline = (author: string | null) =>
-    page.props.soloStudio && author === page.props.auth.user?.name ? null : author;
-
-const toneOf = { paid: "success", late: "danger", due: "warn", upcoming: "neutral" } as const;
-
 const textEditing = ref(false);
 const anfrage = useForm({ inquiry_text: props.inquiry?.text ?? "" });
 
@@ -254,7 +255,10 @@ function saveAnfrage() {
 }
 
 const kontakteEditing = ref(false);
-const kontakte = useForm({ people: props.header.people.map((person) => ({ id: person.id, role: person.role })) });
+const canChoosePrimary = computed(
+    () => props.header.canManageShoots && !props.header.people.some((person) => person.role === "primary" && !person.erased),
+);
+const kontakte = useForm({ people: props.header.people.map((person) => ({ id: person.id, role: roleLabel(person.role) })) });
 
 function saveKontakte() {
     kontakte.patch(`/auftraege/${props.header.id}`, {
@@ -351,7 +355,8 @@ function complete(row: App.Crm.Data.TaskRowData) {
             <template #left>
                 <ProjectQueue :groups="header.queue" @update:rows="reachable = $event" />
             </template>
-            <template v-if="phaseItems.length" #menu>
+            <template v-if="phaseItems.length || canAddGallery" #menu>
+                <DropdownMenuItem v-if="canAddGallery" @select="createGallery">{{ $t("galleries.create") }}</DropdownMenuItem>
                 <DropdownMenuItem v-for="option in phaseItems" :key="option.value" @select="movePhase(option.value)">
                     {{ $t("project.switchTo", { stage: option.label }) }}
                 </DropdownMenuItem>
@@ -366,9 +371,11 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 <Button v-else-if="createQuote" variant="default" as-child class="max-[640px]:min-h-11">
                     <Link :href="`/angebote/neu?projekt=${header.id}`">{{ $t("quotes.create") }}</Link>
                 </Button>
-                <Button v-else-if="dueRate" variant="default" type="button" class="max-[640px]:min-h-11" @click="issueRate(dueRate.id)">
-                    {{ $t("payments.issueInvoice") }}
-                </Button>
+                <InstallmentInvoiceDialog v-else-if="dueRate" :installment="dueRate" :project-id="header.id" :people="header.people">
+                    <Button variant="default" type="button" class="max-[640px]:min-h-11">
+                        {{ $t("payments.issueInvoice") }}
+                    </Button>
+                </InstallmentInvoiceDialog>
                 <Button v-else-if="addGallery" variant="default" type="button" class="max-[640px]:min-h-11" @click="createGallery">
                     {{ $t("galleries.create") }}
                 </Button>
@@ -377,6 +384,8 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 </Button>
                 <ProjectStep v-else :header="header" :shoots="shoots" />
             </template>
+
+                    <ProjectUpcoming class="mt-4" :items="upcoming" :header="header" />
 
                     <Alert
                         v-if="stalled"
@@ -409,6 +418,9 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             class="inline-flex min-h-10 items-center text-body font-semibold text-ring no-underline hover:underline"
                             :href="`${base}/shootings`"
                         >{{ $t("project.showAll") }}</Link>
+                        <Button v-if="canAddGallery && !header.galleries.length && !addGallery" variant="secondary" type="button" @click="createGallery">
+                            {{ $t("galleries.create") }}
+                        </Button>
                         <Button v-if="header.canManageShoots" variant="secondary" as-child>
                             <Link :href="`${base}/shootings`">+ {{ $t("project.shootAdd") }}</Link>
                         </Button>
@@ -431,7 +443,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 </div>
             </Panel>
 
-            <div class="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] items-start gap-4 max-[900px]:grid-cols-1">
+            <div class="mt-4 grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
                 <div class="flex flex-col gap-4 empty:hidden">
                     <Panel v-if="!bare" id="aufgaben" :title="$t('project.tasks')">
                         <template #action>
@@ -492,13 +504,15 @@ function complete(row: App.Crm.Data.TaskRowData) {
 
                     <ProjectChain v-if="chain.length > 1" :title="$t('project.chain')" :rows="chain" />
 
-                    <Panel v-if="installments.length && plan" :title="$t('dashboard.payments')">
+                    <Panel v-if="plan && (installments.length || plan.hints.length)" class="@container" :title="$t('dashboard.payments')">
                         <template v-if="header.canManagePaymentPlan && installments.some((row) => !row.invoiceNumber)" #action>
                             <Button variant="secondary" class="ml-auto" as-child>
                                 <Link :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t("project.invoiceAdd") }}</Link>
                             </Button>
                         </template>
+                        <QuotePaymentHints :plan="plan" :project-id="header.id" :can-manage="header.canManagePaymentPlan" />
                         <div
+                            v-if="installments.length"
                             class="mb-4 h-2 overflow-hidden rounded-full bg-rule"
                             role="img"
                             :aria-label="`${paidShare} %`"
@@ -508,30 +522,40 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         <div
                             v-for="row in installments"
                             :key="row.id"
-                            class="grid min-h-16 grid-cols-[1fr_auto_auto] items-center gap-2 border-t border-rule first:border-t-0"
+                            class="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t border-rule py-2 first:border-t-0 @[480px]:grid-cols-[minmax(0,1fr)_auto_auto]"
                         >
-                            <div class="min-w-0">
-                                <b class="block truncate font-semibold">{{ row.label }}</b>
-                                <div class="truncate text-small text-ink-2">
-                                    {{ [row.invoiceNumber, $t("project.dueOn", { date: day(row.dueOn) }), euro(row.amount)].filter(Boolean).join(" · ") }}
+                            <div class="col-span-2 min-w-0 @[480px]:col-span-1">
+                                <b class="block break-words font-semibold">{{ row.label }}</b>
+                                <div class="text-small text-ink-2">
+                                    {{ [row.quoteNumber ? $t("quotePayments.quote", { number: row.quoteNumber }) : row.unclear ? $t("quotePayments.unclearRate") : null, row.invoiceNumber, $t("project.dueOn", { date: day(row.payableOn) }), euro(row.amount), row.invoiceId && row.paidAmount > 0 && row.remaining > 0 ? $t("payments.open", { amount: euro(row.remaining) }) : null].filter(Boolean).join(" · ") }}
                                 </div>
                             </div>
-                            <Chip v-if="row.invoiceId" :tone="toneOf[installmentChipClass(row)]">{{ row.statusLabel }}</Chip>
-                            <Chip v-else tone="neutral">{{ $t("project.noInvoice") }}</Chip>
+                            <Chip v-if="row.invoiceId" class="justify-self-start" :tone="INVOICE_CHIP[row.invoiceStatus!]">{{ row.invoiceStatusLabel }}</Chip>
+                            <Chip v-else class="justify-self-start" tone="neutral">{{ $t("project.noInvoice") }}</Chip>
                             <Button v-if="row.invoiceId" variant="secondary" as-child>
                                 <Link :href="`/rechnungen/${row.invoiceId}`">{{ $t("project.toInvoice") }}</Link>
                             </Button>
-                            <Button v-else-if="canIssue" variant="secondary" type="button" @click="issueRate(row.id)">
-                                {{ $t("payments.issueInvoice") }}
-                            </Button>
+                            <InstallmentInvoiceDialog v-else-if="canIssue" :installment="row" :project-id="header.id" :people="header.people">
+                                <Button variant="secondary" type="button">
+                                    {{ $t("payments.issueInvoice") }}
+                                </Button>
+                            </InstallmentInvoiceDialog>
                             <span v-else />
                         </div>
+                        <DeviationNotice v-if="header.canManagePaymentPlan" :rows="installments" />
+                    </Panel>
+
+                    <Panel v-else-if="header.canCreatePaymentPlan" :title="$t('dashboard.payments')">
+                        <Button variant="secondary" type="button" :disabled="planFromQuote.processing" @click="createPlan">
+                            {{ $t("payments.create") }}
+                        </Button>
+                        <p v-if="planFromQuote.errors.paymentPlan" class="mt-2 mb-0 text-small text-destructive">{{ planFromQuote.errors.paymentPlan }}</p>
                     </Panel>
 
                 </div>
 
                 <div class="flex flex-col gap-4">
-                    <Panel :title="$t('project.client')">
+                    <Panel id="kunde" :title="$t('project.client')">
                         <template v-if="header.canManageShoots && !kontakteEditing" #action>
                             <Button class="ml-auto px-4" variant="ghost" type="button" @click="kontakteEditing = true">
                                 {{ $t("lead.edit") }}
@@ -548,7 +572,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                                 class="flex items-end gap-2 py-2 border-t border-rule first:border-t-0 max-[640px]:flex-wrap"
                             >
                                 <span class="min-w-[148px] flex-1 pb-2 font-semibold">{{ header.people[index].name }}</span>
-                                <Field v-slot="{ id }" dense class="w-[168px] flex-none" :label="$t('leads.role')">
+                                <Field v-slot="{ id }" dense class="w-[168px] flex-none" :label="$t('leads.role')" :error="kontakte.errors[`people.${index}.role`]">
                                     <Input :id="id" v-model="person.role" type="text" list="rollen" />
                                 </Field>
                             </div>
@@ -576,6 +600,12 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             <Button v-else variant="secondary" class="ml-auto" as-child>
                                 <Link :href="`/kontakte/${person.id}`">{{ $t("project.contactDetails") }}</Link>
                             </Button>
+                            <Button
+                                v-if="canChoosePrimary && !person.erased"
+                                variant="secondary"
+                                type="button"
+                                @click="router.post(`/auftraege/${header.id}/hauptkontakt`, { contact: person.id }, { preserveScroll: true })"
+                            >{{ $t("project.setPrimaryContact") }}</Button>
                         </div>
                         </template>
 
@@ -610,21 +640,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         </div>
                     </Panel>
 
-                    <Panel v-if="events.length" :title="$t('project.history')">
-                        <CappedList
-                            v-slot="{ item: entry, index }"
-                            :items="events"
-                            :limit="5"
-                            :more-href="`${base}/verlauf`"
-                        >
-                            <div class="py-2" :class="index === 0 && 'text-foreground'">
-                                <b class="block font-semibold">{{ entry.count > 1 ? $t("project.historyCount", { body: entry.body, count: entry.count }) : entry.body }}</b>
-                                <span class="text-small text-ink-2">
-                                    {{ [entry.at ? day(entry.at) : null, byline(entry.author)].filter(Boolean).join(" · ") }}
-                                </span>
-                            </div>
-                        </CappedList>
-                    </Panel>
+                    <ProjectHistory :project-id="header.id" :refresh="thread" />
                 </div>
             </div>
 
@@ -751,5 +767,6 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         />
                     </Panel>
         </ProjectShell>
+        <InstallmentInvoiceDialog v-if="dueRate" bare v-model:open="issuingDue" :installment="dueRate" :project-id="header.id" :people="header.people" />
     </AdminLayout>
 </template>

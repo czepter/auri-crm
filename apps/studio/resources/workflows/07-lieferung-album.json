@@ -1,0 +1,58 @@
+{
+  "key": "album",
+  "name": "Album",
+  "version": 1,
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "album_ordered",
+          "filters": []
+        },
+        "next": "gestalten"
+      },
+      {
+        "id": "gestalten",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Album gestalten",
+          "due_in_days": 14
+        },
+        "next": "bestellen"
+      },
+      {
+        "id": "bestellen",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Album bestellen",
+          "due_in_days": 21,
+          "waits_on_previous": true
+        },
+        "next": "ausliefern"
+      },
+      {
+        "id": "ausliefern",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Album ausliefern",
+          "due_in_days": 42,
+          "waits_on_previous": true
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  },
+  "formal": {}
+}

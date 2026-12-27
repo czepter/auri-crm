@@ -14,6 +14,8 @@ export type PackageItemRow = {
   selectable: boolean
   selected: boolean
   hasImage: boolean
+  /** Zählt Uploads, damit das ersetzte Bild unter derselben Adresse neu lädt. */
+  imageVersion?: number
 }
 
 export type PackageInsertOption = { kind: 'item' | 'new'; id: string; label: string; meta: string }

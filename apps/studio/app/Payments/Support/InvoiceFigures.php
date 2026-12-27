@@ -5,9 +5,11 @@ namespace App\Payments\Support;
 use App\Models\StudioSettings;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceItem;
+use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\VatLines;
+use Illuminate\Support\Collection;
 
 /**
  * The net / VAT / gross split one invoice prints, derived from the gross it
@@ -61,7 +63,77 @@ final class InvoiceFigures
         // Rates alone keep their plan's own split over the quote's rates (#412).
         return $invoice->items->whereNull('payment_installment_id')->isNotEmpty()
             ? self::forPositions($invoice->items, $invoice->discount_type, $invoice->discount_value)
-            : self::forGross($invoice->amount(), self::acceptedQuote($invoice));
+            : (self::forFinal($invoice) ?? self::forGross($invoice->amount(), self::acceptedQuote($invoice), self::isSincePaymentsPerQuote($invoice)));
+    }
+
+    /**
+     * Every earlier invoice on the same quote's rates that still stands, with
+     * what of it a Schlussrechnung deducts.
+     *
+     * @return Collection<int, array{invoice: Invoice, figures: self}>
+     */
+    public static function deposits(Invoice $invoice): Collection
+    {
+        $rate = $invoice->installments->first();
+        $group = $rate?->quoteGroupKey();
+
+        return Invoice::query()
+            // An unsaved preview comes after every invoice that exists.
+            ->when($invoice->exists, fn ($query) => $query->where('id', '<', $invoice->id))
+            ->whereNull('cancelled_at')
+            ->whereHas('installments', fn ($query) => $query->where('payment_plan_id', $rate?->payment_plan_id))
+            ->with(['installments', 'creditNotes', 'case'])
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (Invoice $earlier) => $earlier->installments->contains(fn (PaymentInstallment $row) => $row->quoteGroupKey() === $group))
+            ->map(fn (Invoice $earlier) => [
+                'invoice' => $earlier,
+                'figures' => self::forInvoice($earlier)->share($earlier->amount() - $earlier->creditedAmount()),
+            ])
+            ->values();
+    }
+
+    /**
+     * A Schlussrechnung taxes the whole of what its quote was billed at, then
+     * takes off what earlier invoices already stated, so net and VAT per rate
+     * add up to the cent over all of them. Null where the plain split stands.
+     */
+    private static function forFinal(Invoice $invoice): ?self
+    {
+        $final = $invoice->exists
+            ? $invoice->was_final === true
+            : $invoice->installments->contains(fn (PaymentInstallment $row) => $row->isFinal());
+        $quote = $final ? $invoice->installments->first()?->assignedQuote() : null;
+        $quoteLines = $quote?->vatLines() ?? [];
+
+        if ($quoteLines === []) {
+            return null;
+        }
+
+        $deposits = self::deposits($invoice);
+        $gross = $invoice->amount();
+        $rates = [];
+
+        foreach (VatLines::grossShares($quoteLines, $gross + $deposits->sum(fn (array $deposit) => $deposit['figures']->gross)) as $rate => $share) {
+            $rates[$rate] = VatLines::fromGross($share, $rate);
+        }
+
+        foreach ($deposits->flatMap(fn (array $deposit) => $deposit['figures']->rates) as $line) {
+            $rates[$line['rate']] ??= ['rate' => $line['rate'], 'net' => 0, 'vat' => 0];
+            $rates[$line['rate']]['net'] -= $line['net'];
+            $rates[$line['rate']]['vat'] -= $line['vat'];
+        }
+
+        $rates = array_values(array_filter($rates, fn (array $line) => $line['net'] !== 0 || $line['vat'] !== 0)) ?: [VatLines::fromGross(0, (int) $quote->vat_rate)];
+        $net = array_sum(array_column($rates, 'net'));
+
+        return new self($gross, $net, $gross - $net, count($rates) === 1 ? $rates[0]['rate'] : (int) $quote->vat_rate, $quote->vat_note, $rates);
+    }
+
+    /** Invoices issued before keep the figures they went out with. */
+    private static function isSincePaymentsPerQuote(Invoice $invoice): bool
+    {
+        return ! $invoice->exists || $invoice->was_final !== null;
     }
 
     /**
@@ -142,7 +214,7 @@ final class InvoiceFigures
         return new self($gross, $net, $gross - $net, $this->rate, $this->vatNote, $rates);
     }
 
-    private static function forGross(int $gross, ?Quote $quote): self
+    private static function forGross(int $gross, ?Quote $quote, bool $byLine): self
     {
         $rate = $quote?->vat_mode === 'small_business'
             ? 0
@@ -158,16 +230,17 @@ final class InvoiceFigures
         // zero, and § 19 forbids showing it at all.
         $quoteLines = $rate === 0 ? [] : ($quote?->vatLines() ?? []);
 
+        // A quote whose only line rate is not its own is taxed at the line's.
+        if (count($quoteLines) === 1 && $byLine) {
+            return self::fromGross($gross, $quoteLines[0]['rate'], $note);
+        }
+
         return count($quoteLines) < 2 ? $figures : $figures->splitOver($quoteLines);
     }
 
-    /**
-     * A revision chain (Q-06) leaves at most one row in `accepted`, so this
-     * cannot silently pick between two.
-     */
     private static function acceptedQuote(Invoice $invoice): ?Quote
     {
-        return $invoice->case?->quotes()
+        return $invoice->installments->first()?->acceptedQuote() ?? $invoice->case?->quotes()
             ->own()
             ->where('status', 'accepted')
             ->latest('accepted_at')

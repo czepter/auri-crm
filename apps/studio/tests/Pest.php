@@ -1,6 +1,7 @@
 <?php
 
-use App\Automation\Actions\SeedDefaultAutomationRules;
+use App\Automation\Enums\AutomationAction;
+use App\Automation\Enums\AutomationRecipient;
 use App\Automation\Models\AutomationRule;
 use App\Contracts\Enums\ContractStatus;
 use App\Contracts\Models\Contract;
@@ -27,14 +28,18 @@ use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuotePaymentStage;
 use App\Settings\Actions\UpdateStudioSetting;
+use App\Support\AuditLogger;
 use App\Support\Surface;
 use Aws\MockHandler;
 use Aws\Result;
 use Aws\S3\S3Client;
+use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Arr;
@@ -242,6 +247,15 @@ function bearerToken(mixed $tokenable): string
     return $tokenable->createToken('t')->plainTextToken;
 }
 
+/** A case a client mail can leave: a primary contact with an address. */
+function mailableCase(): ClientCase
+{
+    $case = ClientCase::factory()->create();
+    $case->attachContact(Contact::factory()->create(['email' => fake()->unique()->safeEmail()]), CaseContactRole::Primary);
+
+    return $case;
+}
+
 /**
  * A booked project with a primary contact — the fixture the merge fields
  * resolve against (project.name, contact.name, project.bookedAt). Lives here
@@ -267,7 +281,7 @@ function markBooked(ClientCase $project, array $attributes = []): ClientCase
 
 /**
  * A Contract already in the `rendered` state, with real bytes sitting on the
- * faked `s3` disk at its artifact_path — call Storage::fake('s3')
+ * faked `documents` disk at its artifact_path — call Storage::fake('documents')
  * before this.
  */
 function renderedContract(?ClientCase $project = null, string $bytes = '%PDF-stored-bytes'): Contract
@@ -278,7 +292,7 @@ function renderedContract(?ClientCase $project = null, string $bytes = '%PDF-sto
         ->create(['status' => ContractStatus::Pending]);
 
     $path = "contracts/test/{$contract->public_id}.pdf";
-    Storage::disk('s3')->put($path, $bytes);
+    Storage::disk('documents')->put($path, $bytes);
     $contract->update(['status' => ContractStatus::Rendered, 'artifact_path' => $path, 'rendered_at' => now()]);
 
     return $contract->fresh();
@@ -300,7 +314,7 @@ function mockS3Client(MockHandler $handler): S3Client
         'region' => 'eu-central-1',
         'credentials' => ['key' => 'test', 'secret' => 'test'],
         'handler' => $handler,
-        // Matches config/filesystems.php's `s3` disk — see the comment
+        // Matches config/filesystems.php's `media` disk — see the comment
         // there. Without it, ApplyChecksumMiddleware tries to hash (and
         // therefore seek) the request body before this test's own
         // non-seekable-stream case ever gets there.
@@ -334,9 +348,9 @@ function syntheticJpeg(int $width = 300, int $height = 200): string
 
 /**
  * A MultipartUpload already Completed, with $bytes actually sitting at its
- * quarantine key on the faked `s3` disk — the state G-03's
+ * quarantine key on the faked `media` disk — the state G-03's
  * App\Gallery\Actions\IngestCompletedUpload expects to find one in once
- * MultipartUploadController::complete() has run. Call Storage::fake('s3')
+ * MultipartUploadController::complete() has run. Call Storage::fake('media')
  * before this.
  */
 function completedUpload(Gallery $gallery, string $bytes, string $filename = 'IMG_0001.jpg'): MultipartUpload
@@ -348,7 +362,7 @@ function completedUpload(Gallery $gallery, string $bytes, string $filename = 'IM
         'completed_at' => now(),
     ]);
 
-    Storage::disk('s3')->put($upload->key, $bytes);
+    Storage::disk('media')->put($upload->key, $bytes);
 
     return $upload;
 }
@@ -364,7 +378,8 @@ function integerIdPaths(mixed $node, string $path = '$'): array
     foreach ($node as $key => $value) {
         $childPath = $path.'.'.$key;
 
-        if (is_string($key) && (str_ends_with($key, 'id') || str_ends_with($key, 'ids')) && is_int($value)) {
+        // Only id-shaped keys: a map keyed by public ids (e.g. "…zzeqid") must not match by accident.
+        if (is_string($key) && preg_match('/(^ids?|_ids?|Ids?)$/', $key) && is_int($value)) {
             $found[] = $childPath;
         }
 
@@ -458,13 +473,30 @@ function invoiceablePlan(): PaymentInstallment
  */
 function creditableInstallment(SettledVia $via = SettledVia::Transfer, ?string $reference = null): PaymentInstallment
 {
-    Storage::fake('s3');
+    Storage::fake('media');
+    Storage::fake('documents');
 
     $installment = invoiceablePlan();
     app(IssueInvoice::class)($installment);
     app(MarkInstallmentPaid::class)($installment->fresh(), $via, '2026-09-02', $reference);
 
     return $installment->fresh();
+}
+
+/**
+ * AURIC-326: an issued invoice behind a rate, without IssueInvoice's
+ * template and number range. The rate keeps its status.
+ */
+function invoiced(PaymentInstallment $rate, ?CarbonInterface $issuedAt = null): PaymentInstallment
+{
+    $invoice = Invoice::query()->forceCreate([
+        'number' => 'RE-'.fake()->unique()->numerify('######'),
+        'case_id' => $rate->case()?->id,
+        'issued_at' => $issuedAt ?? now(),
+    ]);
+    $rate->update(['invoice_id' => $invoice->id]);
+
+    return $rate;
 }
 
 /**
@@ -567,9 +599,68 @@ function legacyPng(string $name = 'scan.png'): UploadedFile
     return legacyUpload(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), $name);
 }
 
-/** The default rules as a studio runs them once every client text has been previewed. */
+/** The default rules as a legacy studio ran them once every client text had been previewed. */
 function seedLiveAutomationRules(): void
 {
-    app(SeedDefaultAutomationRules::class)();
-    AutomationRule::query()->update(['is_active' => true, 'previewed_at' => now()]);
+    foreach (config('automation.rules') as $entry) {
+        $entry = array_map(fn ($value) => is_array($value) ? $value[StudioSettings::current()->client_register] : $value, $entry);
+        $client = ($entry['recipient_type'] ?? AutomationRecipient::Client) === AutomationRecipient::Client;
+
+        AutomationRule::create([...$entry, 'action' => $client ? AutomationAction::MailDraft : $entry['action'] ?? AutomationAction::Notice, 'is_active' => true]);
+    }
+
+    AutomationRule::query()->update(['previewed_at' => now()]);
+}
+
+/** The file DeleteGallery leaves and the audit row that is the only trace of it, as before or after AURIC-337 by the shape of $favorites. */
+function deletedGalleryExport(string $gallery, ?int $caseId, array $favorites, array $comments = [], string $title = 'Alt'): string
+{
+    AuditLogger::record('gallery.deleted', subject: $gallery, projectId: $caseId);
+    Storage::disk('documents')->put($path = "exports/galleries/{$gallery}.json", json_encode(['gallery' => $gallery, 'title' => $title, 'favorites' => $favorites, 'comments' => $comments]));
+
+    return $path;
+}
+
+/** @return list<string> a cached variant of $key without and one with watermark, as ImageVariant::deliver() lays them out */
+function cachedVariants(string $key): array
+{
+    $paths = ["variants/800/webp/{$key}.webp", "variants/400/jpeg/0123456789abcdef/{$key}.jpeg"];
+    foreach ($paths as $path) {
+        Storage::disk('media')->put($path, 'v');
+    }
+
+    return $paths;
+}
+
+/**
+ * AURIC-444: an accepted quote sent at its own VAT rate, one position per net amount.
+ *
+ * @param  int|list<int>  $net
+ */
+function auric444cQuote(ClientCase $project, int|array $net, int $rate = 1900, string $title = 'Position', array $attributes = [], array $stages = []): Quote
+{
+    app(UpdateStudioSetting::class)('vat_mode', 'standard', null);
+    app(UpdateStudioSetting::class)('vat_rate', $rate, null);
+
+    $quote = Quote::factory()->create([
+        'case_id' => $project->id,
+        'status' => QuoteStatus::Draft,
+        'number' => 'AN-'.(Quote::query()->count() + 1),
+        ...$attributes,
+    ]);
+    foreach (array_values((array) $net) as $index => $price) {
+        $quote->items()->create(['title' => trim($title.' '.($index ?: '')), 'quantity' => 1, 'unit_price' => $price, 'sort_order' => $index]);
+    }
+
+    foreach ($stages as $index => $percent) {
+        QuotePaymentStage::factory()->for($quote)->create(['percent' => $percent, 'minimum' => 0, 'sort_order' => $index]);
+    }
+
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    app(UpdateStudioSetting::class)('vat_rate', 1900, null);
+
+    return $quote->fresh();
 }

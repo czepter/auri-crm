@@ -8,8 +8,12 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'password_wrong' => 'Dieser Link und dieses Passwort gehören nicht zusammen.',
+    'password_wrong' => 'Link oder Passwort stimmt nicht. Prüfe den Link aus der Mail.',
     'pin_wrong' => 'Dieser Code stimmt nicht.',
+
+    'storage_unreachable' => 'Speicher nicht erreichbar. Später erneut versuchen.',
+    'ingest_unreadable' => 'Diese Datei ist kein lesbares Bild. Lade sie neu exportiert noch einmal hoch.',
+    'ingest_failed' => 'Verarbeitung fehlgeschlagen.',
 
     'email_link_sent' => 'Bestätigungslink verschickt — meist nach ein bis zwei Minuten da.',
 
@@ -26,7 +30,7 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'last_set' => 'Die Galerie braucht ein Set.',
+    'last_set' => 'Eine Galerie braucht mindestens ein Set.',
 
     /*
     |--------------------------------------------------------------------------
@@ -41,10 +45,21 @@ return [
     'home_redirect_scheme' => 'Nur http- und https-Adressen',
     'home_redirect_self' => 'Zeigt auf :host selbst',
     'favorites_task' => 'Auswahl bearbeiten: :title',
+    'album_sent_task' => 'Album-Auswahl gesendet: :count Bilder',
     'prerelease_suffix' => 'Vorabversion',
     'deleted_note' => 'Galerie „:title“ gelöscht. Favoriten und Kommentare: :path',
+    'deleted_note_untitled' => 'Galerie gelöscht. Favoriten und Kommentare: :path',
 
     'mail_password' => 'Passwort: :password',
+
+    'mail_sent' => 'E-Mail gesendet.',
+    'published' => 'Galerie veröffentlicht.',
+    'withdrawn' => 'Galerie zurückgenommen.',
+    'access_saved' => 'Sichtbarkeit gespeichert.',
+    'set_saved' => 'Set gespeichert',
+    'set_name_required' => 'Gib dem Set einen Namen.',
+    'set_description_max' => 'Höchstens 500 Zeichen.',
+    'set_name_taken' => 'Ein Set mit diesem Namen gibt es schon.',
 
     /*
     |--------------------------------------------------------------------------
@@ -53,5 +68,6 @@ return [
     */
 
     'prerelease_unavailable' => 'Pre-release ist nur vor der ersten Veröffentlichung möglich.',
+    'preview_unavailable' => 'Externe Galerien haben keine Vorschau.',
     'prerelease_signup_refused' => 'Eintrag nicht möglich.',
 ];

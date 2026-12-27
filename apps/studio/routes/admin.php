@@ -1,7 +1,14 @@
 <?php
 
 use App\Automation\Http\Controllers\AutomationDraftController;
-use App\Automation\Http\Controllers\AutomationRuleController;
+use App\Automation\Http\Controllers\CampaignController;
+use App\Automation\Http\Controllers\CaseWorkflowLogController;
+use App\Automation\Http\Controllers\WorkflowDraftController;
+use App\Automation\Http\Controllers\WorkflowEditorController;
+use App\Automation\Http\Controllers\WorkflowModeController;
+use App\Automation\Http\Controllers\WorkflowRunRetryController;
+use App\Automation\Http\Controllers\WorkflowRunsController;
+use App\Automation\Http\Controllers\WorkflowTemplateController;
 use App\Catalog\Http\Controllers\PackageController;
 use App\Catalog\Http\Controllers\PackageImportController;
 use App\Catalog\Http\Controllers\ServiceSuggestionController;
@@ -13,6 +20,7 @@ use App\Crm\Http\Controllers\CalendarController;
 use App\Crm\Http\Controllers\CardDavController;
 use App\Crm\Http\Controllers\CaseController;
 use App\Crm\Http\Controllers\CaseSearchController;
+use App\Crm\Http\Controllers\ContactConsentController;
 use App\Crm\Http\Controllers\ContactController;
 use App\Crm\Http\Controllers\ContactImportController;
 use App\Crm\Http\Controllers\ContactMergeController;
@@ -29,6 +37,7 @@ use App\Crm\Http\Controllers\LeadStageController;
 use App\Crm\Http\Controllers\PaletteSearchController;
 use App\Crm\Http\Controllers\ProjectFieldController;
 use App\Crm\Http\Controllers\ProjectTypeController;
+use App\Crm\Http\Controllers\RecurringDateController;
 use App\Crm\Http\Controllers\ShootController;
 use App\Crm\Http\Controllers\ShotListItemController;
 use App\Crm\Http\Controllers\StageController;
@@ -36,6 +45,7 @@ use App\Crm\Http\Controllers\TaskBoardController;
 use App\Crm\Http\Controllers\TaskController;
 use App\Crm\Http\Controllers\TaskTemplateController;
 use App\Crm\Http\Controllers\TimelineController;
+use App\Crm\Http\Controllers\VoucherController;
 use App\Crm\Models\Contact;
 use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Http\Controllers\DocumentTemplateController;
@@ -49,6 +59,7 @@ use App\Gallery\Http\Controllers\GalleryAssetController;
 use App\Gallery\Http\Controllers\GalleryFavoritesTaskController;
 use App\Gallery\Http\Controllers\GalleryIndexController;
 use App\Gallery\Http\Controllers\GalleryLightroomExportController;
+use App\Gallery\Http\Controllers\GalleryListAcceptController;
 use App\Gallery\Http\Controllers\GalleryPrereleaseController;
 use App\Gallery\Http\Controllers\GalleryPresetController;
 use App\Gallery\Http\Controllers\GalleryPreviewController;
@@ -62,9 +73,12 @@ use App\Integration\Http\Controllers\OAuthAuthorizationController;
 use App\Integration\Http\Controllers\OAuthClientRegistrationController;
 use App\Integration\Http\Controllers\OAuthMetadataController;
 use App\Integration\Http\Controllers\OAuthTokenController;
+use App\Integration\Http\Controllers\StudioIntegrationController;
 use App\Media\Http\Controllers\FailedAssetController;
 use App\Media\Http\Controllers\MultipartUploadController;
 use App\Media\Http\Controllers\UploadPrecheckController;
+use App\Notifications\Http\Controllers\TelegramController;
+use App\Notifications\Http\Controllers\TelegramWebhookController;
 use App\Payments\Http\Controllers\CreditNoteImportController;
 use App\Payments\Http\Controllers\InvoiceController;
 use App\Payments\Http\Controllers\InvoiceExportController;
@@ -135,6 +149,12 @@ Route::match(CardDavController::METHODS, '/dav/{path?}', CardDavController::clas
     ->where('path', '.*')
     ->withoutMiddleware('web')
     ->name('carddav');
+
+// AURIC-145: Telegram calls this directly. The secret header set by
+// telegram:set-webhook is the credential; see TelegramWebhookController.
+Route::post('/telegram/webhook', TelegramWebhookController::class)
+    ->withoutMiddleware('web')
+    ->name('telegram.webhook');
 
 // N-04: the MCP HTTP transport's token exchange. Called by the MCP client
 // directly, off-browser — no staff cookie, so no `audience:staff`, and no
@@ -245,6 +265,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::post('/kontakte', [ContactController::class, 'store'])->name('contacts.store');
         Route::get('/kontakte/{contact}', [ContactController::class, 'edit'])->name('contacts.edit');
         Route::patch('/kontakte/{contact}', [ContactController::class, 'update'])->name('contacts.update');
+        Route::post('/kontakte/{contact}/einwilligungen', ContactConsentController::class)->name('contacts.consents.store');
         Route::get('/kontakte/{contact}/zusammenfuehren/{other}', [ContactMergeController::class, 'show'])
             ->name('contacts.merge.show');
         Route::post('/kontakte/{contact}/zusammenfuehren', [ContactMergeController::class, 'store'])
@@ -271,6 +292,8 @@ Route::middleware('audience:staff')->group(function () {
 
         Route::post('/kontakte/{contact}/portal-zugang/widerruf', [ContactController::class, 'revokePortalAccess'])
             ->name('contacts.portal-access.revoke');
+        Route::post('/kontakte/{contact}/mail-links/sperren', [ContactController::class, 'revokeDeepLinks'])
+            ->name('contacts.deep-links.revoke');
         Route::get('/kontakte/{contact}/portal-zugang/senden', [ContactController::class, 'composePortalAccess'])
             ->name('contacts.portal-access.compose');
         Route::post('/kontakte/{contact}/portal-zugang/versenden', [ContactController::class, 'sendPortalAccess'])
@@ -392,6 +415,10 @@ Route::middleware('audience:staff')->group(function () {
 
         Route::get('/team', [InvitationController::class, 'index'])->name('staff.index');
         Route::post('/team/einladungen', [InvitationController::class, 'store'])->name('staff.invite');
+        Route::post('/team/einladungen/{invitation}/erneut', [InvitationController::class, 'resend'])
+            ->name('staff.invitation.resend');
+        Route::post('/team/einladungen/{invitation}/link', [InvitationController::class, 'link'])
+            ->name('staff.invitation.link');
         Route::delete('/team/einladungen/{invitation}', [InvitationController::class, 'destroy'])
             ->name('staff.invitation.destroy');
         Route::post('/team/{user}/inhaber', [OwnershipController::class, 'update'])->name('staff.ownership');
@@ -425,12 +452,28 @@ Route::middleware('audience:staff')->group(function () {
             ->name('inbox.close');
         Route::post('/posteingang/unterhaltung/{thread}/zuordnen', [InboxController::class, 'file'])
             ->name('inbox.thread.file');
+        Route::get('/posteingang/entwuerfe', [WorkflowDraftController::class, 'index'])
+            ->name('workflow-drafts.index');
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/senden', [WorkflowDraftController::class, 'send'])
+            ->name('workflow-drafts.send')
+            ->missing(fn () => WorkflowDraftController::gone());
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/verwerfen', [WorkflowDraftController::class, 'discard'])
+            ->name('workflow-drafts.discard')
+            ->missing(fn () => WorkflowDraftController::gone());
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/erneuern', [WorkflowDraftController::class, 'renew'])
+            ->name('workflow-drafts.renew')
+            ->missing(fn () => WorkflowDraftController::gone());
+        Route::post('/posteingang/workflow-entwuerfe/{workflowDraft}/ki', [WorkflowDraftController::class, 'improve'])
+            ->name('workflow-drafts.improve')
+            ->missing(fn () => WorkflowDraftController::gone());
         Route::get('/posteingang/entwuerfe/{automationRun}/senden', [AutomationDraftController::class, 'compose'])
             ->name('automation-drafts.compose');
         Route::post('/posteingang/entwuerfe/{automationRun}/versenden', [AutomationDraftController::class, 'send'])
-            ->name('automation-drafts.send');
+            ->name('automation-drafts.send')
+            ->missing(fn () => WorkflowDraftController::gone());
         Route::post('/posteingang/entwuerfe/{automationRun}/verwerfen', [AutomationDraftController::class, 'discard'])
-            ->name('automation-drafts.discard');
+            ->name('automation-drafts.discard')
+            ->missing(fn () => WorkflowDraftController::gone());
 
         // S-13 + M-07. One screen: how the studio is doing, and what is
         // coming in. Gated on ViewAllCases inside the controller — these
@@ -494,6 +537,14 @@ Route::middleware('audience:staff')->group(function () {
 
         Route::get('/einstellungen/protokoll', [AuditLogController::class, 'index'])->name('settings.audit-log');
 
+        // AURIC-172: status for every staff role and the workflow editor;
+        // writes 404 without ManageSettings (StudioIntegrationController).
+        Route::get('/einstellungen/ki', [StudioIntegrationController::class, 'edit'])->name('settings.ai');
+        Route::get('/integrationen/status', [StudioIntegrationController::class, 'status'])->name('integrations.status');
+        Route::put('/einstellungen/integrationen/{kind}', [StudioIntegrationController::class, 'update'])->name('settings.integrations.update');
+        Route::post('/einstellungen/integrationen/{kind}/test', [StudioIntegrationController::class, 'test'])->name('settings.integrations.test');
+        Route::delete('/einstellungen/integrationen/{kind}', [StudioIntegrationController::class, 'destroy'])->name('settings.integrations.destroy');
+
         Route::get('/einstellungen/aufbewahrung', [RetentionController::class, 'show'])->name('settings.retention');
         Route::patch('/einstellungen/aufbewahrung', [RetentionController::class, 'update'])->name('settings.retention.update');
         Route::post('/einstellungen/aufbewahrung/durchfuehren', [RetentionController::class, 'run'])->name('settings.retention.run');
@@ -514,23 +565,63 @@ Route::middleware('audience:staff')->group(function () {
             ->name('studio-closures.update');
         Route::delete('/schliesszeiten/{studioClosure}', [StudioClosureController::class, 'destroy'])
             ->name('studio-closures.destroy');
+        Route::get('/aktionen', [CampaignController::class, 'index'])
+            ->name('campaigns.index');
+        Route::post('/aktionen', [CampaignController::class, 'store'])
+            ->name('campaigns.store');
+        Route::delete('/aktionen/{campaign}', [CampaignController::class, 'destroy'])
+            ->name('campaigns.destroy');
 
-        // E-14: die Fläche, die es zu E-08 nicht gab — Regeln entstanden bis
-        // hierhin nur über das Seed-Kommando.
-        Route::get('/einstellungen/automationen', [AutomationRuleController::class, 'index'])
+        Route::get('/workflows', [WorkflowTemplateController::class, 'index'])
             ->name('automations.index');
-        Route::post('/einstellungen/automationen', [AutomationRuleController::class, 'store'])
-            ->name('automations.store');
-        Route::get('/einstellungen/automationen/{automationRule}', [AutomationRuleController::class, 'edit'])
-            ->name('automations.edit');
-        Route::get('/einstellungen/automationen/{automationRule}/vorschau', [AutomationRuleController::class, 'preview'])
-            ->name('automations.preview');
-        Route::post('/einstellungen/automationen/{automationRule}/testmail', [AutomationRuleController::class, 'testMail'])
-            ->name('automations.test-mail');
-        Route::patch('/einstellungen/automationen/{automationRule}', [AutomationRuleController::class, 'update'])
-            ->name('automations.update');
-        Route::delete('/einstellungen/automationen/{automationRule}', [AutomationRuleController::class, 'destroy'])
-            ->name('automations.destroy');
+        Route::post('/workflows', [WorkflowTemplateController::class, 'store'])
+            ->name('workflows.store');
+        Route::get('/einstellungen/telegram', [TelegramController::class, 'show'])->name('settings.telegram');
+        Route::post('/einstellungen/telegram/verbinden', [TelegramController::class, 'connect'])->name('settings.telegram.connect');
+        Route::delete('/einstellungen/telegram', [TelegramController::class, 'disconnect'])->name('settings.telegram.disconnect');
+        Route::patch('/einstellungen/telegram', [TelegramController::class, 'update'])->name('settings.telegram.update');
+        Route::patch('/workflows/pause', [WorkflowModeController::class, 'pause'])
+            ->name('workflows.pause');
+        Route::patch('/workflows/pflege-mails', [WorkflowModeController::class, 'careMails'])
+            ->name('workflows.care-mails');
+        Route::patch('/workflows/{workflowDefinition}', [WorkflowModeController::class, 'update'])
+            ->name('workflows.update');
+        Route::post('/workflows/{workflowDefinition}/fortsetzen', [WorkflowModeController::class, 'resume'])
+            ->name('workflows.resume');
+        Route::get('/workflows/{workflowDefinition}', [WorkflowEditorController::class, 'show'])
+            ->name('workflows.edit');
+        Route::get('/workflows/{workflowDefinition}/laeufe', WorkflowRunsController::class)
+            ->name('workflows.runs');
+        Route::post('/workflows/{workflowDefinition}/laeufe/{run}/wiederholen', WorkflowRunRetryController::class)
+            ->name('workflows.runs.retry');
+        Route::put('/workflows/{workflowDefinition}/entwurf', [WorkflowEditorController::class, 'saveDraft'])
+            ->name('workflows.draft');
+        Route::delete('/workflows/{workflowDefinition}/entwurf', [WorkflowEditorController::class, 'discardDraft'])
+            ->name('workflows.draft.discard');
+        Route::post('/workflows/{workflowDefinition}/veroeffentlichen', [WorkflowEditorController::class, 'publish'])
+            ->name('workflows.publish');
+        Route::post('/workflows/{workflowDefinition}/testlauf', [WorkflowEditorController::class, 'testRun'])
+            ->name('workflows.test-run');
+        Route::post('/workflows/{workflowDefinition}/vorschau', [WorkflowEditorController::class, 'preview'])
+            ->name('workflows.preview');
+        Route::post('/workflows/{workflowDefinition}/duplizieren', [WorkflowTemplateController::class, 'duplicate'])
+            ->name('workflows.duplicate');
+        Route::post('/workflows/{workflowDefinition}/zuruecksetzen', [WorkflowTemplateController::class, 'reset'])
+            ->name('workflows.reset');
+        Route::post('/workflows/{workflowDefinition}/standard-uebernehmen', [WorkflowTemplateController::class, 'applyStandard'])
+            ->name('workflows.apply-standard');
+        Route::post('/workflows/{workflowDefinition}/versionen/{version}/wiederherstellen', [WorkflowTemplateController::class, 'restore'])
+            ->whereNumber('version')
+            ->name('workflows.restore');
+        Route::post('/workflows/{workflowDefinition}/standard-zuruecknehmen/{version}', [WorkflowTemplateController::class, 'undoStandard'])
+            ->whereNumber('version')
+            ->name('workflows.apply-standard.undo');
+        Route::delete('/workflows/{workflowDefinition}', [WorkflowTemplateController::class, 'destroy'])
+            ->name('workflows.destroy');
+
+        Route::redirect('/einstellungen/automationen', '/workflows');
+        Route::redirect('/einstellungen/workflows', '/workflows');
+        Route::redirect('/einstellungen/workflows/{path}', '/workflows/{path}')->where('path', '.*');
 
         Route::redirect('/einstellungen/zahlungen', '/einstellungen/zahlung');
         Route::patch('/einstellungen/zahlung/stripe', [PaymentSettingsController::class, 'update'])
@@ -716,6 +807,10 @@ Route::middleware('audience:staff')->group(function () {
             ->name('projects.tasks');
         Route::get('/auftraege/{case}/verlauf', [CaseController::class, 'history'])
             ->name('projects.history');
+        Route::get('/auftraege/{case}/verlauf/eintraege', [CaseController::class, 'historyEntries'])
+            ->name('projects.history.entries');
+        Route::get('/auftraege/{case}/automationen', CaseWorkflowLogController::class)
+            ->name('projects.workflows');
         Route::get('/auftraege/{case}/notizen', [CaseController::class, 'notes'])
             ->name('projects.notes');
         Route::get('/auftraege/{case}/galerien', [CaseController::class, 'galleries'])
@@ -724,6 +819,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('projects.galleries.store');
         Route::delete('/auftraege/{case}', [CaseController::class, 'destroy'])
             ->name('projects.destroy');
+        Route::post('/auftraege/{case}/hauptkontakt', [LeadContactController::class, 'primary'])
+            ->name('projects.primary-contact');
         Route::post('/auftraege/{case}/buchung', [CaseController::class, 'book'])
             ->name('projects.book');
         Route::post('/auftraege/{case}/abschluss', [CaseController::class, 'complete'])
@@ -732,6 +829,21 @@ Route::middleware('audience:staff')->group(function () {
             ->name('projects.reopen');
         Route::post('/auftraege/{case}/portal-sichtbarkeit', [CaseController::class, 'togglePortalVisibility'])
             ->name('projects.portal-visibility.toggle');
+        Route::post('/auftraege/{case}/bewertung', [CaseController::class, 'toggleReviewMark'])
+            ->name('projects.review-mark.toggle');
+        Route::post('/auftraege/{case}/jahrestage', [RecurringDateController::class, 'store'])
+            ->name('projects.recurring-dates.store');
+        Route::delete('/auftraege/{case}/jahrestage/{recurringDate}', [RecurringDateController::class, 'destroy'])
+            ->scopeBindings()
+            ->name('projects.recurring-dates.destroy');
+        Route::post('/auftraege/{case}/gutschein', [VoucherController::class, 'store'])
+            ->name('projects.voucher.store');
+        Route::put('/auftraege/{case}/gutschein', [VoucherController::class, 'update'])
+            ->name('projects.voucher.update');
+        Route::delete('/auftraege/{case}/gutschein', [VoucherController::class, 'destroy'])
+            ->name('projects.voucher.destroy');
+        Route::post('/auftraege/{case}/gutschein/eingeloest', [VoucherController::class, 'redeem'])
+            ->name('projects.voucher.redeem');
 
         // E-06. The client is the only one who can start a thread (see
         // StartThread, reached from routes/portal.php) — this GET reads
@@ -775,6 +887,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::post('/angebote/{quote}/nachfassen', [QuoteController::class, 'followUp'])->name('quotes.follow-up');
         Route::post('/angebote/{quote}/versendet', [QuoteController::class, 'markSent'])->name('quotes.mark-sent');
         Route::post('/angebote/{quote}/angenommen', [QuoteController::class, 'markAccepted'])->name('quotes.mark-accepted');
+        Route::delete('/angebote/{quote}/angenommen', [QuoteController::class, 'revokeAccepted'])->name('quotes.revoke-accepted');
         Route::post('/angebote/{quote}/empfaenger-uebernehmen', [QuoteController::class, 'adoptRecipient'])
             ->name('quotes.adopt-recipient');
         Route::post('/angebote/{quote}/als-paket', [QuoteController::class, 'saveAsPackage'])->name('quotes.saveAsPackage');
@@ -796,9 +909,6 @@ Route::middleware('audience:staff')->group(function () {
             ->name('form-instances.store');
         Route::patch('/frageboegen/{formInstance}', [FormInstanceController::class, 'update'])
             ->name('form-instances.update');
-        // E-03: recording the answer to one question — kept off /frageboegen
-        // itself, since answering a field never touches the field set update()
-        // wholesale-replaces above.
         // P-03 (#222). Sharing is what makes a questionnaire fillable in the
         // portal; without it the client's screen 404s, same as an internal
         // checklist on the same table should.
@@ -806,9 +916,11 @@ Route::middleware('audience:staff')->group(function () {
             ->name('form-instances.share');
         Route::post('/frageboegen/{formInstance}/abschliessen', [FormInstanceController::class, 'close'])
             ->name('form-instances.close');
+        // E-03: recording answers — kept apart from update(), which
+        // wholesale-replaces the field set.
+        Route::patch('/frageboegen/{formInstance}/antworten', [FormInstanceController::class, 'answer'])
+            ->name('form-instances.answer');
 
-        Route::patch('/frageboegen-felder/{formInstanceField}/antwort', [FormInstanceController::class, 'answer'])
-            ->name('form-instance-fields.answer');
         Route::post('/frageboegen-felder/{formInstanceField}/datei', [FormInstanceController::class, 'upload'])
             ->name('form-instance-fields.upload');
         Route::get('/fragebogen-dateien/{file}', [FormInstanceController::class, 'download'])
@@ -903,6 +1015,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('galleries.comments.reply');
         Route::post('/galerien/{gallery}/favoriten-aufgabe', [GalleryFavoritesTaskController::class, 'store'])
             ->name('galleries.favorites-task');
+        Route::post('/galerien/{gallery}/listen/{list}/uebernehmen', [GalleryListAcceptController::class, 'store'])
+            ->name('galleries.lists.accept');
         Route::post('/galerien/{gallery}/duplizieren', [GalleryRecordController::class, 'duplicate'])
             ->name('galleries.duplicate');
         Route::post('/galerien/{gallery}/kopie-fortsetzen', [GalleryRecordController::class, 'resumeCopy'])
@@ -993,6 +1107,14 @@ Route::middleware('audience:staff')->group(function () {
         // note in CaseHeaderData::fromCase.
         Route::post('/auftraege/{case}/zahlungsplan', [PaymentPlanController::class, 'store'])
             ->name('payment-plans.store');
+        Route::post('/auftraege/{case}/zahlungsplan/aus-angebot', [PaymentPlanController::class, 'fromQuote'])
+            ->name('payment-plans.from-quote');
+        Route::post('/auftraege/{case}/angebote/{quote}/raten', [PaymentPlanController::class, 'addRates'])
+            ->name('payment-plans.add-rates');
+        Route::post('/auftraege/{case}/angebote/{quote}/nicht-noetig', [PaymentPlanController::class, 'waive'])
+            ->name('payment-plans.waive');
+        Route::post('/auftraege/{case}/zahlungen/nicht-noetig', [PaymentPlanController::class, 'waive'])
+            ->name('payment-plans.waive-all');
         Route::patch('/zahlungsplaene/{paymentPlan}', [PaymentPlanController::class, 'update'])
             ->name('payment-plans.update');
 
@@ -1018,7 +1140,11 @@ Route::middleware('audience:staff')->group(function () {
         Route::post('/rechnungen', [InvoiceController::class, 'store'])->name('invoices.store');
         Route::post('/rechnungen/vorschau', [InvoiceController::class, 'preview'])->name('invoices.preview');
         Route::post('/rechnungen/entwuerfe', [InvoiceController::class, 'storeDraft'])->name('invoice-drafts.store');
-        Route::get('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'showDraft'])->name('invoice-drafts.show');
+        Route::get('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'showDraft'])
+            ->missing(fn (Request $request) => ($invoice = cache("invoice-draft-issued:{$request->route('draft')}"))
+                ? redirect("/rechnungen/{$invoice}/versenden")
+                : abort(404))
+            ->name('invoice-drafts.show');
         Route::put('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'updateDraft'])->name('invoice-drafts.update');
         Route::delete('/rechnungen/entwuerfe/{draft}', [InvoiceController::class, 'destroyDraft'])->name('invoice-drafts.destroy');
         Route::get('/rechnungen/hochladen', [InvoiceImportController::class, 'create'])->name('invoices.import.create');
@@ -1027,8 +1153,12 @@ Route::middleware('audience:staff')->group(function () {
         Route::put('/rechnungen/{invoice}/hochgeladen', [InvoiceImportController::class, 'update'])->name('invoices.import.update');
         Route::delete('/rechnungen/{invoice}/hochgeladen', [InvoiceImportController::class, 'destroy'])->name('invoices.import.destroy');
         Route::post('/rechnungen/{invoice}/datei', [InvoiceImportController::class, 'file'])->name('invoices.import.file');
+        Route::get('/rechnungen/{invoice}/datei', [InvoiceImportController::class, 'previewPages'])->name('invoices.import.preview');
+        Route::get('/rechnungen/{invoice}/datei/{page}', [InvoiceImportController::class, 'previewPage'])
+            ->whereNumber('page')->name('invoices.import.preview.page');
         Route::get('/rechnungen/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
         Route::get('/rechnungen/{invoice}/pdf', [InvoiceController::class, 'download'])->name('invoices.download');
+        Route::get('/rechnungen/{invoice}/vorschau', [InvoiceController::class, 'previewSheet'])->name('invoices.preview.sheet');
 
         // #415: the compose screen and the send. Issuing redirects into the
         // first; nothing sends on its own.
@@ -1039,6 +1169,7 @@ Route::middleware('audience:staff')->group(function () {
         // already received gets instead.
         Route::post('/rechnungen/{invoice}/storno', [InvoiceController::class, 'cancel'])->name('invoices.cancel');
         Route::post('/rechnungen/{invoice}/gutschrift', [InvoiceController::class, 'creditNote'])->name('invoices.credit-note');
+        Route::post('/rechnungen/{invoice}/abweichung', [InvoiceController::class, 'confirmDeviation'])->name('invoices.confirm-deviation');
         Route::put('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'saveCreditNoteDraft'])->name('invoices.credit-note-draft.save');
         Route::delete('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'destroyCreditNoteDraft'])->name('invoices.credit-note-draft.destroy');
         Route::post('/rechnungen/{invoice}/gutschrift/vorschau', [InvoiceController::class, 'creditNotePreview'])->name('invoices.credit-note.preview');

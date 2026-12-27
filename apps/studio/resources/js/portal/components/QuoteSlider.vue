@@ -12,13 +12,16 @@ import { computed, ref } from 'vue'
 import { useForm, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { formatEuros, formatPercent } from '@/lib/money'
-import { applyDiscount, payable, quoteDiscount } from '@/lib/quoteTotals'
+import { applyDiscount, payable, quoteDiscount, vatTime } from '@/lib/quoteTotals'
 import PortalChip from '@/portal/components/PortalChip.vue'
+import PortalField from '@/portal/components/PortalField.vue'
 import ValueFlash from '@/portal/components/ValueFlash.vue'
+import { useAcceptChecks } from '@/portal/lib/acceptChecks'
 import { dayDate, daysUntil, shortDate } from '@/portal/lib/dates'
 import { splitStages } from '@/portal/lib/paymentStages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
+import { Input } from '@/ui/input'
 import { Label } from '@/ui/label'
 
 type Item = App.Quotes.Data.QuoteItemData
@@ -33,6 +36,8 @@ const props = defineProps<{
   // the session routes every logged-in contact uses.
   acceptUrl?: string
   imageUrlBase?: string
+  // Für die Vorschau im Editor, deren Zeilenbilder unter Admin-Routen liegen.
+  imageSrc?: (itemId: string) => string
   expired: boolean
   acceptedAt: string | null
 }>()
@@ -48,7 +53,7 @@ const timed = computed(() => props.quote.hourlyRate !== null)
 
 const showcaseCount = computed(() => props.quote.showcaseCount)
 const imageBase = computed(() => props.imageUrlBase ?? `/projekte/${props.project.id}/angebot`)
-const imageUrl = (itemId: string) => `${imageBase.value}/bild/${itemId}`
+const imageUrl = (itemId: string) => props.imageSrc?.(itemId) ?? `${imageBase.value}/bild/${itemId}`
 
 const { t } = useI18n()
 
@@ -62,7 +67,7 @@ const attached = computed(() => usePage().props.portalQuoteLegal as { agb?: stri
 const agbUrl = computed(() => attached.value?.agb ?? null)
 const widerrufUrl = computed(() => attached.value?.widerruf ?? null)
 
-const form = useForm({ terms: false })
+const form = useForm({ terms: false, signature: '' })
 const rejection = computed(() => {
   const errors = form.errors as Record<string, string>
   return errors.quote ?? errors.hours ?? errors.terms
@@ -78,9 +83,17 @@ const fixed = computed(() => props.quote.items.filter((item) => !item.isIncluded
 const covered = computed(() => props.quote.items.filter((item) => !item.selectable))
 const charged = computed(() => [...fixed.value, ...blocks.value.filter((item) => chosen.value.has(item.id))])
 
-const subtotal = computed(() => hours.value * (props.quote.hourlyRate ?? 0) + charged.value.reduce((sum, item) => sum + item.netTotal, 0))
+// Mit timeAmount sind die Preise schon rabattiert: es gilt der gespeicherte Betrag, nicht die Summe gerundeter Zeilen.
+const folded = computed(() => props.quote.timeAmount != null)
+const subtotal = computed(() =>
+  folded.value ? props.quote.net : hours.value * (props.quote.hourlyRate ?? 0) + charged.value.reduce((sum, item) => sum + item.netTotal, 0)
+)
 const total = computed(() => applyDiscount(subtotal.value, quoteDiscount(props.quote.discountType, props.quote.discountValue)))
-const vat = computed(() => payable(charged.value, total.value, props.quote))
+const vat = computed(() =>
+  folded.value
+    ? { lines: props.quote.vatLines, gross: total.value + props.quote.vatLines.reduce((sum, line) => sum + line.vat, 0) }
+    : payable(charged.value, total.value, props.quote, vatTime(props.quote, hours.value))
+)
 const gross = computed(() => vat.value.gross)
 const vatIncluded = computed(() =>
   vat.value.lines.length === 1 ? t('quotes.vatIncluded', { rate: formatPercent(vat.value.lines[0].rate) }) : vat.value.lines.length ? t('quotes.vatIncludedRates') : null
@@ -113,7 +126,7 @@ const timeDetail = computed(() =>
 // Positionen stehen auf jeder Breite links.
 const breakdown = computed(() => {
   const rows: { label: string; amount: number | null; lead: boolean }[] = [
-    ...(timed.value ? [{ label: props.quote.timeTitle ?? t('quotes.hoursCount', hours.value), amount: price(hours.value * (props.quote.hourlyRate ?? 0)), lead: true }] : []),
+    ...(timed.value ? [{ label: props.quote.timeTitle ?? t('quotes.hoursCount', hours.value), amount: price(props.quote.timeAmount ?? hours.value * (props.quote.hourlyRate ?? 0)), lead: true }] : []),
     ...(timed.value && props.quote.timeTitle ? [{ label: timeDetail.value, amount: null, lead: false }] : []),
     ...(!timed.value || props.quote.timeTitle ? [] : [{ label: t('quotes.editedImages', { count: images.value }), amount: null, lead: false }]),
     ...blocks.value.filter((item) => chosen.value.has(item.id)).map((item) => ({ label: item.title, amount: price(item.netTotal), lead: false })),
@@ -133,9 +146,13 @@ const taxRows = computed(() =>
     : []
 )
 
-const acceptBlocked = computed(
-  () => form.processing || ((agbUrl.value !== null || widerrufUrl.value !== null) && !form.terms)
+const { signatureRow, termsRow, signatureErrorId, termsErrorId, signatureError, termsError, focusMissing } = useAcceptChecks(
+  form,
+  computed(() => agbUrl.value !== null || widerrufUrl.value !== null)
 )
+
+// Die Leiste weicht PortalTabbar aus, und die steht nur mit portalNav — der geteilte Link hat keine.
+const tabbar = computed(() => !!usePage().props.portalNav)
 
 function toggle(item: Item) {
   if (accepted.value) return
@@ -150,6 +167,8 @@ function tileImage(index: number) {
 }
 
 function accept() {
+  if (focusMissing()) return
+
   form
     .transform((data) => ({ ...data, hours: timed.value ? hours.value : null, items: [...chosen.value] }))
     .post(props.acceptUrl ?? `/projekte/${props.project.id}/angebot/annehmen`, { preserveScroll: true })
@@ -229,19 +248,20 @@ function accept() {
 
       <div v-if="blocks.length" :class="timed || covered.length ? 'mt-8' : ''">
         <h2 class="text-body font-semibold">{{ $t('quotes.addOns') }}</h2>
-        <div class="mt-2 grid" :class="[withImages && 'gap-2 sm:grid-cols-2', accepted && 'pointer-events-none opacity-45']">
+        <div class="mt-2 grid" :class="[withImages && 'gap-2 sm:grid-cols-2', accepted && 'pointer-events-none']">
           <label
             v-for="item in blocks"
             :key="item.id"
             class="flex min-w-0 cursor-pointer"
-            :class="
+            :class="[
+              accepted && !chosen.has(item.id) && 'opacity-45',
               withImages
                 ? [
                     'flex-col overflow-hidden rounded-[14px] bg-background',
                     chosen.has(item.id) ? 'outline outline-[1.5px] outline-action' : 'outline outline-1 outline-border',
                   ]
-                : 'min-h-11 items-center gap-4 border-b border-border py-2'
-            "
+                : 'min-h-11 items-center gap-4 border-b border-border py-2',
+            ]"
           >
             <img
               v-if="item.hasImage"
@@ -253,7 +273,7 @@ function accept() {
             />
             <span class="flex min-w-0 flex-1 gap-4" :class="withImages ? 'items-start p-4' : 'items-center'">
               <Checkbox
-                class="size-6 border-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action data-[state=checked]:border-action data-[state=checked]:bg-action"
+                class="size-6 border-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action data-[state=checked]:border-action data-[state=checked]:bg-action disabled:opacity-100"
                 :model-value="chosen.has(item.id)"
                 :disabled="accepted"
                 @update:model-value="toggle(item)"
@@ -309,17 +329,18 @@ function accept() {
 
       <p v-if="quote.vatMode === 'small_business' && quote.vatNote" class="mt-4 text-small text-muted-foreground">{{ quote.vatNote }}</p>
 
-      <!-- Die erste Stufe trägt Farbe: sie ist die einzige, die mit der
-           Zusage fällig wird. -->
+      <!-- Die erste Stufe trägt Farbe, solange das Angebot offen ist. Nach
+           der Annahme ist sie geplant: fällig wird sie erst mit der Rechnung
+           (AURIC-94). -->
       <div v-if="stages.length" class="mt-4 flex gap-4 lg:mt-6 lg:border-t lg:border-border lg:pt-4">
         <div v-for="(stage, index) in stages" :key="index" class="min-w-0 flex-1">
           <div
             class="break-words hyphens-auto text-small  font-semibold  uppercase"
-            :class="index === 0 ? 'text-[var(--accent)]' : 'text-muted-foreground'"
+            :class="index === 0 && !accepted ? 'text-[var(--accent)]' : 'text-muted-foreground'"
           >{{ stage.label }}</div>
           <div
             class="mt-2 text-body  font-semibold tabular-nums lg:text-title lg:"
-            :class="index === 0 ? 'text-[var(--accent)]' : ''"
+            :class="index === 0 && !accepted ? 'text-[var(--accent)]' : ''"
           ><ValueFlash :value="stage.amount">{{ formatEuros(stage.amount) }}</ValueFlash></div>
         </div>
       </div>
@@ -335,18 +356,43 @@ function accept() {
         <p v-if="expired" class="mt-4 text-small text-destructive">{{ $t('portal.quoteExpired') }}</p>
         <p v-if="rejection" class="mt-4 text-small text-destructive">{{ rejection }}</p>
 
-        <template v-if="canAccept">
-          <div
-            v-if="agbUrl || widerrufUrl"
-            class="mt-4 flex items-start gap-2 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-6 [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
-          >
-            <Checkbox id="slider-terms" v-model="form.terms" required />
-            <Label variant="inline" for="slider-terms">
-              <a v-if="agbUrl" :href="agbUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerAgb') }}</a>
-              <template v-if="agbUrl && widerrufUrl">{{ ` ${$t('portal.quoteTermsAnd')} ` }}</template>
-              <a v-if="widerrufUrl" :href="widerrufUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerWiderruf') }}</a>
-              {{ $t('portal.quoteTerms') }}
-            </Label>
+        <p v-if="!canAccept && !expired" class="mt-4 text-body text-muted-foreground">{{ $t('portal.quoteAwaiting') }}</p>
+        <template v-else-if="canAccept">
+          <div ref="signatureRow" class="mt-4 grid gap-2">
+            <PortalField :label="$t('portal.signature')">
+              <Input
+                v-model="form.signature"
+                type="text"
+                required
+                maxlength="255"
+                autocomplete="name"
+                :placeholder="$t('portal.signaturePlaceholder')"
+                :aria-invalid="signatureError ? true : undefined"
+                :aria-describedby="signatureError ? signatureErrorId : undefined"
+              />
+            </PortalField>
+            <p v-if="signatureError" :id="signatureErrorId" class="text-small text-destructive">{{ signatureError }}</p>
+          </div>
+
+          <div v-if="agbUrl || widerrufUrl" ref="termsRow" class="mt-4 grid gap-2">
+            <div
+              class="flex items-start gap-2 text-small  [&_[data-slot=checkbox]]:mt-1 [&_[data-slot=checkbox]]:size-6 [&_[data-slot=checkbox]]:flex-none [&_[data-slot=checkbox][data-state=checked]]:border-action [&_[data-slot=checkbox][data-state=checked]]:bg-action"
+            >
+              <Checkbox
+                id="slider-terms"
+                v-model="form.terms"
+                required
+                :aria-invalid="termsError ? true : undefined"
+                :aria-describedby="termsError ? termsErrorId : undefined"
+              />
+              <Label variant="inline" for="slider-terms">
+                <a v-if="agbUrl" :href="agbUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerAgb') }}</a>
+                <template v-if="agbUrl && widerrufUrl">{{ ` ${$t('portal.quoteTermsAnd')} ` }}</template>
+                <a v-if="widerrufUrl" :href="widerrufUrl" target="_blank" rel="noopener" class="underline">{{ $t('portal.footerWiderruf') }}</a>
+                {{ $t('portal.quoteTerms') }}
+              </Label>
+            </div>
+            <p v-if="termsError" :id="termsErrorId" class="text-small text-destructive">{{ termsError }}</p>
           </div>
 
           <Button
@@ -354,7 +400,7 @@ function accept() {
             variant="portal"
             type="button"
             :state="form.processing ? 'loading' : 'idle'"
-            :disabled="acceptBlocked"
+            :disabled="form.processing"
             @click="accept"
           >
             {{ $t('portal.quoteAccept') }}
@@ -367,7 +413,11 @@ function accept() {
       </template>
     </aside>
 
-    <div class="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-10 -mx-6 mt-8 self-stretch border-t border-border bg-background px-6 py-4 lg:hidden min-[761px]:bottom-0 flex items-center gap-4">
+    <div
+      data-testid="accept-bar"
+      class="sticky z-10 -mx-6 mt-8 flex items-center gap-4 self-stretch border-t border-border bg-background px-6 pt-4 lg:hidden"
+      :class="tabbar ? 'bottom-[calc(56px+env(safe-area-inset-bottom))] pb-4 min-[761px]:bottom-0' : 'bottom-0 pb-[calc(16px+env(safe-area-inset-bottom))]'"
+    >
       <div>
         <div class="text-heading tabular-nums">
           <ValueFlash :value="gross">{{ formatEuros(gross) }}</ValueFlash>
@@ -376,14 +426,14 @@ function accept() {
       </div>
       <Button
         v-if="!accepted && canAccept"
-        class="flex-1 rounded-[var(--r-pill)] py-4 text-body font-semibold"
+        class="flex-1 justify-center rounded-[var(--r-pill)] py-4 text-body font-semibold whitespace-nowrap"
         variant="portal"
         type="button"
         :state="form.processing ? 'loading' : 'idle'"
-        :disabled="acceptBlocked"
+        :disabled="form.processing"
         @click="accept"
       >
-        {{ $t('portal.quoteAccept') }}
+        {{ $t('portal.quoteAcceptShort') }}
       </Button>
     </div>
   </div>

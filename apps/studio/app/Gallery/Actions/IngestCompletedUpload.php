@@ -2,6 +2,7 @@
 
 namespace App\Gallery\Actions;
 
+use App\Gallery\Jobs\PurgeWithheldAssets;
 use App\Gallery\Models\Gallery;
 use App\Media\Enums\AssetStatus;
 use App\Media\Enums\MultipartUploadStatus;
@@ -10,9 +11,11 @@ use App\Media\Models\MultipartUpload;
 use App\Media\Support\ExifFields;
 use App\Media\Support\LibvipsDerivativePipeline;
 use App\Media\Support\PerceptualHash;
+use App\Media\Support\UnreadableImageException;
 use App\Support\LiveUpdate;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use kornrunner\Blurhash\Blurhash;
@@ -62,7 +65,7 @@ class IngestCompletedUpload
         }
 
         /** @var FilesystemAdapter $disk */
-        $disk = Storage::disk('s3');
+        $disk = Storage::disk('media');
         $workDir = sys_get_temp_dir().'/ingest-'.Str::random(12);
         File::ensureDirectoryExists($workDir);
         $originalPath = "{$workDir}/original";
@@ -88,37 +91,62 @@ class IngestCompletedUpload
             $asset = $this->process($upload, $disk, $originalPath, $checksum, $workDir);
             $upload->forceFill(['processed_at' => now(), 'asset_id' => $asset->id])->save();
         } catch (Throwable $e) {
-            $asset = $checksum !== null
-                ? Asset::firstOrNew(['gallery_id' => $upload->gallery_id, 'checksum' => $checksum])
-                : new Asset(['gallery_id' => $upload->gallery_id]);
+            Log::warning('Gallery ingest failed.', ['upload' => $upload->public_id, 'exception' => $e]);
 
-            $asset->fill([
-                'gallery_set_id' => $upload->gallery_set_id,
-                'status' => AssetStatus::Failed,
-                'error' => Str::limit($e->getMessage(), 2000, ''),
-                'filename' => $upload->filename,
-                'byte_size' => $upload->file_size,
-            ])->save();
-
-            $upload->forceFill(['processed_at' => now(), 'asset_id' => $asset->id])->save();
+            $this->markFailed($upload, $checksum, $e instanceof UnreadableImageException ? 'unreadable' : 'failed');
         } finally {
             File::deleteDirectory($workDir);
 
-            // Erst wenn der Stapel durch ist. Parallele Sitzungen werden in
-            // beliebiger Reihenfolge fertig; solange noch eine offen ist,
-            // waere „das erste Bild" das zufaellig schnellste.
-            $stillRunning = MultipartUpload::query()
-                ->where('gallery_id', $upload->gallery_id)
-                ->where('status', '!=', MultipartUploadStatus::Aborted)
-                ->whereNull('processed_at')
-                ->exists();
-
-            if (! $stillRunning && $upload->gallery !== null) {
-                ($this->ensureCover)($upload->gallery);
-            }
-
-            LiveUpdate::publish();
+            $this->conclude($upload);
         }
+    }
+
+    /** For a job that died without reaching the catch above: a timeout or a killed worker. */
+    public function abandon(MultipartUpload $multipartUpload): void
+    {
+        $upload = $multipartUpload->fresh();
+
+        if ($upload === null || $upload->status !== MultipartUploadStatus::Completed || $upload->processed_at !== null) {
+            return;
+        }
+
+        $this->markFailed($upload, null, 'failed');
+        $this->conclude($upload);
+    }
+
+    private function markFailed(MultipartUpload $upload, ?string $checksum, string $error): void
+    {
+        $asset = $checksum !== null
+            ? Asset::firstOrNew(['gallery_id' => $upload->gallery_id, 'checksum' => $checksum])
+            : new Asset(['gallery_id' => $upload->gallery_id]);
+
+        $asset->fill([
+            'gallery_set_id' => $upload->gallery_set_id,
+            'status' => AssetStatus::Failed,
+            'error' => $error,
+            'filename' => $upload->filename,
+            'byte_size' => $upload->file_size,
+        ])->save();
+
+        $upload->forceFill(['processed_at' => now(), 'asset_id' => $asset->id])->save();
+    }
+
+    private function conclude(MultipartUpload $upload): void
+    {
+        // Erst wenn der Stapel durch ist. Parallele Sitzungen werden in
+        // beliebiger Reihenfolge fertig; solange noch eine offen ist,
+        // waere „das erste Bild" das zufaellig schnellste.
+        $stillRunning = MultipartUpload::query()
+            ->where('gallery_id', $upload->gallery_id)
+            ->where('status', '!=', MultipartUploadStatus::Aborted)
+            ->whereNull('processed_at')
+            ->exists();
+
+        if (! $stillRunning && $upload->gallery !== null) {
+            ($this->ensureCover)($upload->gallery);
+        }
+
+        LiveUpdate::publish();
     }
 
     /** Everything past "we have the bytes and they're new" — left to throw freely, the caller's catch is what turns any of it into a Failed asset. */
@@ -182,6 +210,8 @@ class IngestCompletedUpload
                 $replaced->update(['removed_from_draft_at' => now()]);
 
                 Gallery::where('cover_asset_id', $replaced->id)->update(['cover_asset_id' => $asset->id]);
+
+                PurgeWithheldAssets::dispatchFor($upload->gallery, [$replaced]);
             }
         }
 

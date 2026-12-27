@@ -80,7 +80,7 @@ class StudioExport extends Model
     protected function pruning(): void
     {
         if ($this->path !== null) {
-            Storage::disk('s3')->delete($this->path);
+            Storage::disk('media')->delete($this->path);
         }
     }
 }

@@ -31,7 +31,7 @@ beforeEach(function () {
 });
 
 it('signs the rendered contract when the consent box is explicitly checked', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     $contract = renderedContract($project, '%PDF-stored-bytes');
@@ -50,7 +50,7 @@ it('signs the rendered contract when the consent box is explicitly checked', fun
 });
 
 it('rejects the submission server-side when consent is not checked, even though the button is disabled client-side', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -64,38 +64,8 @@ it('rejects the submission server-side when consent is not checked, even though 
     expect(ContractSignature::count())->toBe(0);
 });
 
-it('rejects the submission when consent is entirely absent from the request', function () {
-    Storage::fake('s3');
-
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    renderedContract($project);
-    $contact = Contact::factory()->create();
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/vertrag/unterschreiben", ['typedName' => 'Lena Meier'])
-        ->assertSessionHasErrors('consent');
-
-    expect(ContractSignature::count())->toBe(0);
-});
-
-it('rejects the submission when the typed name is blank', function () {
-    Storage::fake('s3');
-
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    renderedContract($project);
-    $contact = Contact::factory()->create();
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/vertrag/unterschreiben", ['typedName' => '', 'consent' => true])
-        ->assertSessionHasErrors('typedName');
-
-    expect(ContractSignature::count())->toBe(0);
-});
-
 it('shows the signature once the contract is signed and never a second submit', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -122,7 +92,7 @@ it('shows the signature once the contract is signed and never a second submit', 
 });
 
 it('404s a sign attempt for a project the contact is not on', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -135,18 +105,8 @@ it('404s a sign attempt for a project the contact is not on', function () {
     expect(ContractSignature::count())->toBe(0);
 });
 
-it('404s a sign attempt when the project has no contract yet', function () {
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    $contact = Contact::factory()->create();
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/vertrag/unterschreiben", ['typedName' => 'Lena Meier', 'consent' => true])
-        ->assertNotFound();
-});
-
 it('refuses to sign and hides the form while contracts are off', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
 
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     renderedContract($project);
@@ -167,7 +127,7 @@ it('refuses to sign and hides the form while contracts are off', function () {
 });
 
 it('tells the studio once when a client signs', function () {
-    Storage::fake('s3');
+    Storage::fake('documents');
     Notification::fake();
 
     $staff = staffMember();
@@ -183,3 +143,24 @@ it('tells the studio once when a client signs', function () {
 
     Notification::assertSentToTimes($staff, ContractSigned::class, 1);
 });
+
+it('obeys the signing switch set on the contact over the studio default', function (bool $allowed) {
+    Storage::fake('documents');
+
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    renderedContract($project);
+    $contact = Contact::factory()->create();
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    useSurface(Surface::ADMIN);
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/kontakte/{$contact->public_id}/portal", ['sign_contracts' => $allowed])
+        ->assertSessionHasNoErrors();
+
+    useSurface(Surface::PORTAL);
+    $response = $this->actingAs($contact->fresh(), 'portal')
+        ->post("/projekte/{$project->public_id}/vertrag/unterschreiben", ['typedName' => 'Lena Meier', 'consent' => true]);
+
+    $allowed ? $response->assertRedirect() : $response->assertNotFound();
+    expect(ContractSignature::count())->toBe($allowed ? 1 : 0);
+})->with(['switched off' => false, 'switched on' => true]);

@@ -5,6 +5,7 @@ import { Link } from '@inertiajs/vue3'
 import PortalChip from '@/portal/components/PortalChip.vue'
 import PortalDot from '@/portal/components/PortalDot.vue'
 import PortalFooter from '@/portal/components/PortalFooter.vue'
+import PortalImage from '@/portal/components/PortalImage.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
 import PortalLabel from '@/portal/components/PortalLabel.vue'
 import PortalOffers from '@/portal/components/PortalOffers.vue'
@@ -68,7 +69,7 @@ const props = defineProps<{
     shoots: Shoot[]
     gallery: { id: string; title: string | null; count: number; expiresAt: string | null; strip: string[] } | null
     documents: Document[]
-    payments: { openTotal: number; rows: App.Payments.Data.PaymentInstallmentData[] } | null
+    payments: { openTotal: number; rows: Rate[] } | null
     steps: Step[]
     appointment: { title: string; date: string; callTime: string | null; venue: string | null } | null
     questionnaires: { id: string; name: string; count: number; openCount: number }[]
@@ -122,19 +123,33 @@ const messageHref = computed(() => `/nachrichten?betrifft=${props.project.id}`)
 
 const BAND = 'mt-8 border-t border-border pt-8'
 
-function paymentState(row: App.Payments.Data.PaymentInstallmentData) {
-  if (row.status === 'cancelled') return 'neutral'
-  if (row.status === 'paid') return 'done'
+// AURIC-94: offen ist nur, was auf einer ausgestellten Rechnung steht.
+type Rate = App.Payments.Data.PortalInstallmentData & { portalState: 'planned' | 'open' | 'overdue' | 'paid' | 'cancelled' }
 
-  return row.isLate ? 'late' : daysUntil(row.dueOn) <= 14 ? 'due' : 'open'
+const owed = (row: Rate) => row.portalState === 'open' || row.portalState === 'overdue'
+
+const PAYMENT_DOT = { cancelled: 'neutral', paid: 'done', planned: 'neutral', overdue: 'late' } as const
+
+function paymentState(row: Rate) {
+  if (row.portalState === 'open') return daysUntil(row.payableOn) <= 14 ? 'due' : 'open'
+
+  return PAYMENT_DOT[row.portalState]
 }
 
-function paymentNote(row: App.Payments.Data.PaymentInstallmentData) {
-  const state = row.status === 'paid'
-    ? row.statusLabel
-    : row.status === 'cancelled' ? null : t(row.isLate ? 'portal.overdueSince' : 'portal.dueOn', { date: dayDate(row.dueOn) })
+function paymentNote(row: Rate) {
+  const date = dayDate(row.payableOn)
+  const state = {
+    paid: row.statusLabel,
+    cancelled: null,
+    planned: t('portal.plannedFor', { date }),
+    open: t('portal.dueOn', { date }),
+    overdue: t('portal.overdueSince', { date }),
+  }[row.portalState]
+  const paid = row.portalState !== 'paid' && row.portalState !== 'cancelled' && row.paidAmount > 0
+    ? t('portal.paidAmount', { amount: formatEuros(row.paidAmount) })
+    : null
 
-  return [state, row.invoiceNumber].filter(Boolean).join(' · ') || null
+  return [state, paid, row.invoiceNumber].filter(Boolean).join(' · ') || null
 }
 
 function documentNote(document: Document) {
@@ -207,7 +222,7 @@ function documentNote(document: Document) {
       <section v-if="project.gallery" :class="BAND">
         <div class="mb-6 flex items-baseline justify-between gap-4">
           <PortalLabel>{{ $t('portal.imagesTitle') }}</PortalLabel>
-          <a class="text-small text-action" :href="`/galerien/${project.gallery.id}`">{{ $t('portal.viewAll') }}</a>
+          <a class="inline-flex min-h-6 items-center text-small text-action" :href="`/galerien/${project.gallery.id}`">{{ $t('portal.viewAll') }}</a>
         </div>
         <div class="mb-6 grid grid-cols-[1.5fr_1fr_1fr_1.3fr] gap-1 max-[820px]:grid-cols-2">
           <a
@@ -216,10 +231,10 @@ function documentNote(document: Document) {
             class="block overflow-hidden bg-sunk"
             :href="`/galerien/${project.gallery.id}`"
           >
-            <img
+            <PortalImage
               class="h-[290px] w-full object-cover max-[820px]:h-[170px]"
               :src="`${src}?w=800&fmt=jpeg`"
-              alt=""
+              :alt="project.gallery.title ?? undefined"
               loading="lazy"
             />
           </a>
@@ -301,8 +316,8 @@ function documentNote(document: Document) {
             :title="row.label"
             :state="paymentState(row)"
             :note="paymentNote(row)"
-            :aside="formatEuros(row.status === 'paid' || row.status === 'cancelled' ? row.amount : row.remaining)"
-            :aside-open="row.status !== 'paid' && row.status !== 'cancelled'"
+            :aside="formatEuros(owed(row) ? row.remaining : row.amount)"
+            :aside-open="owed(row)"
           />
           <p v-if="row.cancelledOn" class="flex items-baseline justify-between gap-4 border-b border-border py-3 pl-4 text-small text-muted-foreground tabular-nums">
             {{ $t('portal.cancelledOn', { date: dayDate(row.cancelledOn) }) }}

@@ -10,8 +10,10 @@ use App\Crm\Actions\CheckDateAvailability;
 use App\Crm\Actions\CompleteCase;
 use App\Crm\Actions\CrewAvailability;
 use App\Crm\Actions\DeriveCasePosition;
+use App\Crm\Actions\ReadCaseHistory;
 use App\Crm\Actions\WorkflowColumns;
 use App\Crm\Actions\WriteProjectFieldValues;
+use App\Crm\Data\CaseHistoryData;
 use App\Crm\Data\CaseRowData;
 use App\Crm\Data\FormInstanceData;
 use App\Crm\Data\ShootData;
@@ -29,6 +31,7 @@ use App\Crm\Models\TaskTemplate;
 use App\Crm\Screens\CaseGalleryData;
 use App\Crm\Screens\CaseHeaderData;
 use App\Crm\Screens\ReadCaseScreen;
+use App\Crm\Screens\ReadUpcoming;
 use App\Crm\Support\CrmVocabulary;
 use App\Crm\Support\OtherSuggestions;
 use App\Crm\Support\StageSettingsPayload;
@@ -41,6 +44,7 @@ use App\Engagement\Data\ThreadData;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Payments\Data\InvoiceRowData;
+use App\Quotes\Actions\AcceptQuoteAndBook;
 use App\Quotes\Actions\ReadCaseQuote;
 use App\Quotes\Screens\ReadQuoteList;
 use App\Support\AuditLogger;
@@ -165,6 +169,7 @@ class CaseController extends Controller
             // does not render this key. An internal trace on a client page
             // would disclose staff names and internal event vocabulary.
             'thread' => LiveUpdate::live(($this->thread)($case)),
+            'upcoming' => LiveUpdate::live(app(ReadUpcoming::class)($case, auth('staff')->user())),
             // The scope as it actually stands, not a copy of the quote. The
             // divergence is the difference between the draft at this project
             // and the accepted quote; nothing is locked, because the order
@@ -255,7 +260,7 @@ class CaseController extends Controller
 
         DB::transaction(function () use ($case, $validated, $advance, $writeFields) {
             if (array_key_exists('name', $validated)) {
-                $case->update(['name' => $validated['name']]);
+                $case->rename($validated['name']);
             }
 
             if ($case->lead !== null) {
@@ -280,13 +285,17 @@ class CaseController extends Controller
                 $this->moveShoots($case, $validated['stage']);
             }
 
-            foreach ($validated['people'] ?? [] as $person) {
+            foreach ($validated['people'] ?? [] as $index => $person) {
                 $contact = $case->contacts()->where('contacts.public_id', $person['id'])->first();
 
                 // Der Hauptkontakt behält seine Rolle: an ihr hängt der
                 // partielle Unique-Index auf case_contacts.
                 if ($contact !== null && $contact->pivot->role !== CaseContactRole::Primary->value) {
-                    $case->contacts()->updateExistingPivot($contact->id, ['role' => $person['role']]);
+                    if (CaseContactRole::isPrimary($person['role'])) {
+                        throw ValidationException::withMessages(["people.{$index}.role" => __('crm.primaryRole')]);
+                    }
+
+                    $case->setContactRole($contact, $person['role']);
                 }
             }
 
@@ -409,6 +418,13 @@ class CaseController extends Controller
         ]);
     }
 
+    public function historyEntries(Request $request, ClientCase $case, ReadCaseHistory $history): CaseHistoryData
+    {
+        $this->authorize('view', $case);
+
+        return $history($case, $request->user('staff'), $request->string('cursor')->toString() ?: null);
+    }
+
     public function notes(ClientCase $case): Response
     {
         $this->authorize('view', $case);
@@ -527,14 +543,16 @@ class CaseController extends Controller
         ]);
     }
 
-    public function book(ClientCase $case, BookCase $book): RedirectResponse
+    public function book(Request $request, ClientCase $case, BookCase $book, AcceptQuoteAndBook $acceptAndBook): RedirectResponse
     {
         $this->authorize('book', $case);
 
         // Already booked is a no-op inside the action rather than a failure
         // here: two staff members pressing the button is not an error, it is a
         // race, and the second press should leave the screen consistent.
-        $book($case, auth('staff')->user());
+        $validated = $request->validate(['quote' => ['nullable', 'string']]);
+
+        $acceptAndBook($case, $validated['quote'] ?? null, fn () => $book($case, auth('staff')->user()), auth('staff')->user());
 
         return back();
     }
@@ -577,7 +595,7 @@ class CaseController extends Controller
 
         LiveUpdate::publish();
 
-        return redirect('/projekte');
+        return redirect('/anfragen')->with('status', 'Anfrage gelöscht');
     }
 
     /**
@@ -598,6 +616,16 @@ class CaseController extends Controller
             subject: $case->public_id,
             projectId: $case->id,
         );
+
+        return back();
+    }
+
+    /** AURIC-147: the customer was pleased, so the delivery workflow may ask for a review. */
+    public function toggleReviewMark(ClientCase $case): RedirectResponse
+    {
+        $this->authorize('manageMessages', $case);
+
+        $case->forceFill(['review_marked_at' => $case->review_marked_at === null ? now() : null])->save();
 
         return back();
     }

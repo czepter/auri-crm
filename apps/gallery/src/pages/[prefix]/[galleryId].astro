@@ -1,15 +1,18 @@
 ---
+import GalleryOffline from '../../components/GalleryOffline.astro'
+import { markOffline } from '../../lib/offline'
 import { draftImageBase, FORMATS, imageUrl, passGate, previewGate, srcSet, versionImageBase, type GalleryAsset } from '../../lib/images'
-import { galleryRef } from '../../lib/address'
+import { galleryRef, unlockedRedirect } from '../../lib/address'
 import { callApi } from '../../lib/apiClient'
 import { buyPass, passCookieName, PASS_MAX_AGE_SECONDS } from '../../lib/viewPass'
 import { isPrerelease, signUpForPrerelease, type PrereleaseSignupResult } from '../../lib/prerelease'
-import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, nameFromEmail, requestCode } from '../../lib/guest'
+import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, nameFromEmail, requestCode, signinTitle } from '../../lib/guest'
 import { requestDownloadLink, type DownloadLinkResult } from '../../lib/download'
 import { tileStyle } from '../../lib/tile'
+import { SLIDE_MS } from '../../lib/slideshow'
 import { gateTitle } from '../../lib/home'
 import { INTRO_TEXT, introRows } from '../../lib/intro'
-import { assetsOf, pickSet, type GuestSet } from '../../lib/sets'
+import { assetsOf, pickSet, reachOf, type GuestSet } from '../../lib/sets'
 import { designAttrs, GATE_DESIGN, objectPosition, type GalleryCover, type GalleryDesign } from '../../lib/design'
 import '../../styles/app.css'
 
@@ -36,6 +39,7 @@ const guestCookie = guestCookieName(ref)
 // Zwei Cookies: der Pass bleibt undurchsichtig und signiert, der Name steht
 // daneben, damit die Fußzeile ihn ohne Rückfrage zeigen kann.
 const guestNameCookie = `${guestCookie}_wer`
+const guestMailCookie = `${guestCookie}_mail`
 
 // R40: pre-release's own shape — title and public_id, nothing a picture,
 // a count or a cover could answer, because GalleryReadController never
@@ -68,6 +72,8 @@ interface PublishedGallery {
   downloadPin: boolean
   downloadAfterPayment: boolean
   sets: GuestSet[]
+  restricted: boolean
+  signinUrl: string
   version: {
     public_id: string | null
     version: number | null
@@ -93,6 +99,7 @@ let signupStatus: PrereleaseSignupResult | null = null
 // Markierung ohne Absender wäre auf dem nächsten Gerät verloren.
 let guestPass = Astro.cookies.get(guestCookie)?.value ?? null
 let guestName = Astro.cookies.get(guestNameCookie)?.value ?? null
+let guestEmail = Astro.cookies.get(guestMailCookie)?.value ?? null
 // Die Adresse, an die gerade ein Code ging: sie füllt das Codeformular und
 // später das Adressfeld vor.
 let pendingEmail: string | null = null
@@ -105,7 +112,7 @@ let downloadResult: DownloadLinkResult | null = null
 let downloadEmail = ''
 let downloadSize = ''
 
-function rememberGuest(identity: { name: string; pass: string }) {
+function rememberGuest(identity: { name: string; email: string; pass: string }) {
   const options = {
     path: basePath,
     httpOnly: true,
@@ -116,8 +123,10 @@ function rememberGuest(identity: { name: string; pass: string }) {
 
   guestPass = identity.pass
   guestName = identity.name
+  guestEmail = identity.email
   Astro.cookies.set(guestCookie, identity.pass, options)
   Astro.cookies.set(guestNameCookie, identity.name, options)
+  Astro.cookies.set(guestMailCookie, identity.email, options)
 }
 
 // R44: this render's own timestamp, carried as a hidden field on the
@@ -164,6 +173,8 @@ if (Astro.request.method === 'POST') {
       codeWrong = true
     } else {
       rememberGuest(identity)
+
+      return Astro.redirect(`${basePath}${Astro.url.search}`, 303)
     }
   } else if (intent === 'herunterladen') {
     downloadEmail = String(form.get('download_email') ?? '')
@@ -182,8 +193,10 @@ if (Astro.request.method === 'POST') {
     // der Nächste am geteilten Rechner die Markierungen von vorher.
     Astro.cookies.delete(guestCookie, { path: basePath })
     Astro.cookies.delete(guestNameCookie, { path: basePath })
+    Astro.cookies.delete(guestMailCookie, { path: basePath })
     guestPass = null
     guestName = null
+    guestEmail = null
   } else if (form.has('email')) {
     const submittedAt = Number(form.get('rendered_at') ?? NaN)
     const elapsed = Number.isFinite(submittedAt) ? Math.floor((Date.now() - submittedAt) / 1000) : null
@@ -210,6 +223,9 @@ if (Astro.request.method === 'POST') {
         secure: import.meta.env.PROD,
         maxAge: PASS_MAX_AGE_SECONDS,
       })
+
+      // Post, redirect, get: a reload must not ask to send the password again.
+      return Astro.redirect(`${basePath}${Astro.url.search}`, 303)
     }
   }
 }
@@ -223,7 +239,8 @@ if (Astro.request.method === 'POST') {
 // Gerät liest, auf dem er auch die Galerie offen hat.
 const confirmToken = Astro.url.searchParams.get('bestaetigung')
 
-if (confirmToken !== null && guestPass === null) {
+// Auch mit Gastpass: er kann abgelaufen sein, und dann ist dieser Link der Weg zurück.
+if (confirmToken !== null) {
   const identity = await confirmGuest(apiBase, ref, requestId, { token: confirmToken }, pass)
 
   if (identity !== null) {
@@ -270,17 +287,30 @@ const gallery = prerelease ? null : (result as PublishedGallery | null)
 // Locked and missing answer the same way on purpose (see GalleryPassController):
 // what this page can tell them apart by is only whether a pass ever worked.
 const locked = gallery === null && !prerelease && response.status === 404
+// 409 only comes back to a guest the password already let in.
+const unpublished = response.status === 409
+
+let offline = false
+
+if (locked && Astro.request.method === 'GET') {
+  const redirect = await unlockedRedirect(apiBase, ref, requestId, Astro.url, basePath)
+
+  offline = redirect?.status === 404
+  if (redirect !== null && !offline) return redirect
+}
+
+if (offline) markOffline(Astro.response)
 
 let gateHeading = 'Galerie'
 
-if (locked) {
+if (!offline && (locked || unpublished)) {
   const listed = await callApi(apiBase, `/api/gallery-home?adresse=${encodeURIComponent(`${prefix}/${slug}`)}`, requestId, {
     headers: { Accept: 'application/json' },
   })
   gateHeading = gateTitle(listed.ok ? await listed.json() : null) ?? gateHeading
 }
 
-if (gallery === null && !locked && !prerelease) {
+if (gallery === null && !locked && !unpublished && !prerelease) {
   Astro.response.status = 502
 }
 
@@ -288,7 +318,9 @@ if (gallery === null && !locked && !prerelease) {
 const picked = gallery ? pickSet(gallery.sets, Astro.url.searchParams.get('set')) : { set: null, missing: false }
 const activeSet = picked.set
 const assets = gallery ? assetsOf(gallery.version.assets, activeSet) : []
+const reach = gallery && !gallery.draft ? reachOf(gallery.restricted, gallery.version.assets.length, gallery.locked) : 'all'
 const can = gallery?.permissions ?? { favorites: false, comments: false, hide: false, share: false }
+const showDownload = Boolean(gallery?.downloads && assets.length > 0 && gallery.downloadSizes.includes('original'))
 const introLines = introRows(can)
 const shareUrl = `${Astro.url.origin}${basePath}${activeSet ? `?set=${activeSet.id}` : ''}`
 
@@ -308,6 +340,7 @@ const imageBase = gallery === null ? '' : gallery.draft ? draftImageBase(gallery
 const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.image_pass)
 ---
 
+{offline ? <GalleryOffline /> : (
 <html lang="de" {...designAttrs(design)}>
   <head>
     <meta charset="utf-8" />
@@ -332,7 +365,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   <input id="pw" name="password" type="password" autocomplete="off" required />
                 </div>
 
-                {wrongPassword && <p class="err">Dieser Link und dieses Passwort gehören nicht zusammen.</p>}
+                {wrongPassword && <p class="err">Link oder Passwort stimmt nicht. Prüfe den Link aus der Mail.</p>}
 
                 <button class="btn" type="submit">
                   Galerie öffnen
@@ -342,6 +375,13 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
 
               <p class="hint">Steht in der Mail mit dem Link.</p>
             </div>
+          </div>
+        </section>
+      ) : unpublished ? (
+        <section class="gate">
+          <div class="lock">
+            <h1 class="display">{gateHeading}</h1>
+            <p class="meta">Noch nicht freigegeben.</p>
           </div>
         </section>
       ) : prereleaseGallery ? (
@@ -402,12 +442,20 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             )}
             <div class="covertext">
               <h1 class="display">{gallery.title}</h1>
-              <p class="meta">{activeSet ? `${activeSet.name} · ` : ''}{assets.length} Bilder</p>
+              <p class="meta">{reach === 'signin' ? 'Melde dich an, um die Bilder zu sehen.' : `${activeSet ? `${activeSet.name} · ` : ''}${assets.length} Bilder`}</p>
+              {reach === 'signin' && (
+                <a class="btn coveraction" href={gallery.signinUrl}>
+                  Anmelden
+                  <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                </a>
+              )}
             </div>
-            <a class="scrollcue" href="#raster">
-              Bilder ansehen
-              <svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
-            </a>
+            {reach !== 'signin' && (
+              <a class="scrollcue" href="#raster">
+                Bilder ansehen
+                <svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+              </a>
+            )}
           </header>
 
           {
@@ -416,9 +464,10 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             !gallery.draft && (
               <div class="bar">
                 <span class="who"><b>{gallery.title}</b>{gallery.downloadAfterPayment && ' · Download nach Zahlung'}</span>
-                {guestPass === null && (can.favorites || can.comments) && <button class="txtbtn" type="button" data-signin-open aria-controls="anmelden">Anmelden</button>}
+                {reach !== 'signin' && guestPass === null && (can.favorites || can.comments) && <button class="txtbtn" type="button" data-signin-open aria-controls="anmelden">{gallery.restricted ? 'Als Gast anmelden' : 'Anmelden'}</button>}
+                {assets.length > 0 && <button class="txtbtn" type="button" data-slideshow-start><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Diashow</button>}
                 {can.share && <button class="txtbtn" type="button" data-share><span data-share-label>Teilen</span></button>}
-                {gallery.downloads && (
+                {gallery.downloads && assets.length > 0 && (
                   <a class="barbtn solid" href={downloadUrl} data-download-open aria-controls="herunterladen">
                     <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
                     Herunterladen
@@ -428,7 +477,18 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             )
           }
 
+          {
+            gallery.draft && assets.length > 0 && (
+              <div class="bar">
+                <span class="who"><b>{gallery.title}</b></span>
+                <button class="txtbtn" type="button" data-slideshow-start><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Diashow</button>
+              </div>
+            )
+          }
+
           {gallery.locked && <p class="lockednote">Gesperrt</p>}
+          {reach === 'more' && <p class="lockednote">Weitere Bilder siehst du nach der Anmeldung. <a href={gallery.signinUrl}>Anmelden</a></p>}
+          {activeSet?.description && <p class="setdesc">{activeSet.description}</p>}
 
           <main class="wall" id="raster">
             {assets.map((asset, i) => (
@@ -455,7 +515,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   // R31: no GalleryVersion means no AssetFavoriteController
                   // to toggle against — the draft grid is view-only.
                   !gallery.draft && can.favorites && guestPass !== null && (
-                    <button class="fav" type="button" data-fav aria-label="Favorit">
+                    <button class="fav" type="button" data-fav aria-label={`Bild ${i + 1} von ${assets.length} als Favorit markieren`} aria-pressed="false">
                       <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
                     </button>
                   )
@@ -463,6 +523,8 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
               </a>
             ))}
           </main>
+
+          {assets.length === 0 && !gallery.locked && !gallery.restricted && <p class="lockednote">Die Bilder folgen. Wir melden uns, sobald sie da sind.</p>}
 
           {
             // Mockup galerie-lightbox.html. Rendered once, server-side, from
@@ -475,27 +537,37 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
           <div class="lb" id="lightbox">
             <header class="lbtop">
               <button type="button" class="txtbtn" data-lb-close>
-                <svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
-                Zurück zum Raster
+                <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
+                Galerie
               </button>
-              <span class="lbpos" data-lb-pos />
-              <button type="button" class="txtbtn" data-lb-close>
-                Schließen
-                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
-              </button>
+              <span class="lbpos" data-lb-pos aria-live="polite" aria-atomic="true" />
+              {assets.length > 0 ? <button type="button" class="lbpill" data-lb-slideshow><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Diashow</button> : <span />}
             </header>
 
             <div class="lbmain">
-              <div class="stage">
-                <button type="button" class="arrow prev" data-lb-prev title="Vorheriges Bild">
-                  <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
-                </button>
+              <div class="view">
+                <div class="stage">
+                  <button type="button" class="arrow" data-lb-prev aria-label="Vorheriges Bild">
+                    <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
+                  </button>
 
-                <img data-lb-img alt="" />
+                  <div class="frame"><img data-lb-img alt="" /></div>
 
-                <button type="button" class="arrow next" data-lb-next title="Nächstes Bild">
-                  <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
-                </button>
+                  <button type="button" class="arrow" data-lb-next aria-label="Nächstes Bild">
+                    <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+                  </button>
+                </div>
+
+                {
+                  !gallery.draft && can.favorites && (
+                    <div class="toggles">
+                      <button type="button" class="toggle" data-lb-favorite aria-pressed="false">
+                        <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
+                        Favorit
+                      </button>
+                    </div>
+                  )
+                }
               </div>
 
               <aside class="rail">
@@ -506,19 +578,13 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   // draft has none of the three to offer.
                   !gallery.draft && (
                     <>
+                      {(showDownload || can.share) && (
                       <div class="acts">
-                        {can.favorites && (
-                          <button type="button" class="act" data-lb-favorite>
-                            <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
-                            <span data-lb-favorite-label>Favorit</span>
-                          </button>
-                        )}
-
-                        {gallery.downloads && (
-                          <a class="act" href={downloadUrl}>
+                        {showDownload && (
+                          <button type="button" class="act" data-lb-download>
                             <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
                             Herunterladen
-                          </a>
+                          </button>
                         )}
 
                         {can.share && (
@@ -528,6 +594,18 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                           </button>
                         )}
                       </div>
+                      )}
+
+                      {gallery.downloads && gallery.downloadPin && (
+                        <form class="pinform" data-lb-pin-form hidden>
+                          <div class="field">
+                            <label for="lb-pin">Download-Code</label>
+                            <input id="lb-pin" type="text" inputmode="numeric" autocomplete="off" required />
+                            <p class="err" data-lb-pin-error hidden>Dieser Code stimmt nicht.</p>
+                          </div>
+                          <button class="barbtn solid" type="submit">Herunterladen</button>
+                        </form>
+                      )}
 
                       {can.comments && (
                         <>
@@ -538,7 +616,11 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                               guestPass === null ? (
                                 <a href="#anmelden">Zum Kommentieren anmelden</a>
                               ) : (
-                                <input type="text" data-lb-comment-input placeholder="Kommentar schreiben …" />
+                                <form class="writeform" data-lb-comment-form>
+                                  <input type="text" data-lb-comment-input aria-label="Kommentar" placeholder="Kommentar schreiben …" />
+                                  <button class="sendbtn" type="submit" aria-label="Senden"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg></button>
+                                </form>
+                                <p class="cstatus" role="status" data-lb-comment-status />
                               )
                             }
                           </div>
@@ -552,7 +634,8 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
 
             <nav class="strip">
               {assets.map((asset, i) => (
-                <a href="#" data-lb-thumb data-index={i}>
+                <a href="#" data-lb-thumb data-index={i} aria-label={`Bild ${i + 1}`}>
+                  <svg class="thumbfav" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
                   <img
                     src={imageUrl(publicApi, imageBase, asset.key, 400, 'jpeg', gate)}
                     alt=""
@@ -564,17 +647,66 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
           </div>
 
           {
+            assets.length > 0 && (
+              <div class="ss" id="slideshow" role="dialog" aria-modal="true" aria-label="Diashow" tabindex="-1" hidden>
+                <img class="ssimg" data-ss-img sizes="100vw" alt="" />
+                <img class="ssimg" data-ss-img sizes="100vw" alt="" />
+
+                <div class="sstop">
+                  <span data-ss-pos aria-live="polite" aria-atomic="true" />
+                  <button type="button" class="sspill" data-ss-end>
+                    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                    Beenden
+                  </button>
+                </div>
+
+                <div class="ssbot">
+                  <div class="ssbar" role="progressbar" aria-label="Zeit bis zum nächsten Bild" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-ss-progress>
+                    <div data-ss-fill />
+                  </div>
+
+                  <div class="ssrow">
+                    <span class="sslabel">{activeSet?.name ?? 'Alle Bilder'} · {SLIDE_MS / 1000} Sekunden pro Bild</span>
+
+                    <div class="ssmid">
+                      <button type="button" class="ssround" data-ss-prev aria-label="Vorheriges Bild">
+                        <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
+                      </button>
+                      <button type="button" class="ssround main" data-ss-toggle aria-label="Pause">
+                        <svg viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
+                      </button>
+                      <button type="button" class="ssround" data-ss-next aria-label="Nächstes Bild">
+                        <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>
+                      </button>
+                    </div>
+
+                    {!gallery.draft && can.favorites && (
+                      <button type="button" class="sspill ssfav" data-ss-favorite aria-pressed="false">
+                        <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
+                        Favorit
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <p class="favnote" role="status" data-fav-note />
+              </div>
+            )
+          }
+
+          {
             // Ohne bestätigte Adresse gibt es Herz und Kommentar nicht: eine
             // Markierung ohne Absender wäre auf dem nächsten Gerät verloren,
-            // und unter jedem Kommentar stünde wieder „Gast".
-            !gallery.draft && guestPass === null && (can.favorites || can.comments) && (
+            // und unter jedem Kommentar stünde wieder „Gast". Auch mit
+            // Gastpass gerendert: ist er abgelaufen, öffnet das Herz dieses Blatt.
+            !gallery.draft && (can.favorites || can.comments) && (
               <section class="signin" id="anmelden" aria-labelledby="anmelden-titel" hidden={!codeSent && !tooManyCodes}>
                 <div class="sheethead">
-                  <h2 id="anmelden-titel">Markieren und kommentieren</h2>
+                  <h2 id="anmelden-titel">{signinTitle(can)}</h2>
                   <a class="close" href={basePath} aria-label="Schließen" data-sheet-close>
                     <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
                   </a>
                 </div>
+                <p class="reason" data-signin-reason hidden>Zum Markieren brauchen wir deinen Namen und deine E-Mail.</p>
                 {
                   codeSent ? (
                     <form method="POST">
@@ -649,7 +781,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                       {gallery.downloadSizes.length === 1 && <input type="hidden" name="size" value={gallery.downloadSizes[0]} />}
                       <div class="field">
                         <label for="herunterladen-email">E-Mail</label>
-                        <input id="herunterladen-email" type="email" name="download_email" autocomplete="email" value={downloadEmail} required />
+                        <input id="herunterladen-email" type="email" name="download_email" autocomplete="email" value={downloadEmail || guestEmail || ''} required />
                       </div>
                       {gallery.downloadPin && (
                         <div class="field">
@@ -794,11 +926,13 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             })
           </script>
 
+          <p class="favnote" role="status" data-fav-note />
+
           <footer class="gfoot">
             <span>{gallery.title}</span>
             {
               guestName === null ? (
-                <span>{assets.length} Bilder</span>
+                reach !== 'signin' && <span>{assets.length} Bilder</span>
               ) : (
                 <span class="who">
                   Angemeldet als <b>{guestName}</b>
@@ -827,25 +961,31 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             versionPublicId: gallery.draft ? null : gallery.version.public_id,
             pass,
             guestPass,
+            downloadUrl,
+            downloadPin: gallery.downloadPin,
             shareUrl,
             title: gallery.title,
             introRef: ref,
             introOn: gallery.intro && !gallery.draft,
             introLines,
           }}>
-            window.__lightboxData = { assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass }
+            window.__lightboxData = { assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref: introRef, downloadUrl, downloadPin }
             window.__pageData = { shareUrl, title, introRef, introOn, introLines }
           </script>
           <script>
             import { initLightbox } from '../../lib/lightbox'
             import type { LightboxData } from '../../lib/lightbox'
+            import { initSlideshow } from '../../lib/slideshow'
             import { browserStorage, introPending, markIntroSeen, type IntroRow } from '../../lib/intro'
             import { initShare } from '../../lib/share'
+            import { countView } from '../../lib/views'
 
-            initLightbox((window as unknown as { __lightboxData: LightboxData }).__lightboxData)
-
+            const lightboxData = (window as unknown as { __lightboxData: LightboxData }).__lightboxData
             const page = (window as unknown as { __pageData: { shareUrl: string; title: string; introRef: string; introOn: boolean; introLines: IntroRow[] } }).__pageData
+
+            initSlideshow(lightboxData, initLightbox(lightboxData), page.title)
             initShare(page.shareUrl, page.title)
+            countView(lightboxData.apiBase, lightboxData.ref, lightboxData.versionPublicId, lightboxData.pass, lightboxData.guestPass)
 
             const intro = document.getElementById('intro')
 
@@ -885,3 +1025,4 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
     }
   </body>
 </html>
+)}

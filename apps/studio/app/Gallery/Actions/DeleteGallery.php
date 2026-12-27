@@ -7,13 +7,8 @@ use App\Gallery\Jobs\PurgeGalleryObjects;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
-use App\Media\Models\Asset;
-use App\Media\Models\AssetDerivative;
-use App\Media\Models\ZipBuild;
-use App\Media\Models\ZipBuildPart;
 use App\Models\User;
 use App\Support\AuditLogger;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -25,14 +20,38 @@ use Illuminate\Support\Facades\Storage;
  */
 class DeleteGallery
 {
+    public const EXPORT_JSON = JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+
+    public static function exportPath(string $galleryPublicId): string
+    {
+        return "exports/galleries/{$galleryPublicId}.json";
+    }
+
+    /**
+     * AURIC-344: the title may carry an erased name. Only notes in the exact
+     * shape written below change; one the studio wrote stays as it is.
+     */
+    public static function untitleNotes(int $projectId): void
+    {
+        $shape = '/^'.strtr(preg_quote(__('gallery.deleted_note', ['title' => "\x01", 'path' => "\x02"]), '/'), [
+            "\x01" => '.*',
+            "\x02" => '(exports\/galleries\/[^\s\/]+\.json)',
+        ]).'$/su';
+
+        foreach (InternalNote::query()->where('case_id', $projectId)->where('body', 'like', '%exports/galleries/%')->get() as $note) {
+            if (preg_match($shape, $note->body, $match) === 1) {
+                $note->forceFill(['body' => __('gallery.deleted_note_untitled', ['path' => $match[1]])])->save();
+            }
+        }
+    }
+
     public function __invoke(Gallery $gallery, ?User $actor): void
     {
-        $path = "exports/galleries/{$gallery->public_id}.json";
+        $path = self::exportPath($gallery->public_id);
 
-        Storage::disk('s3')->put($path, json_encode($this->export($gallery), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        Storage::disk('documents')->put($path, json_encode($this->export($gallery), self::EXPORT_JSON));
 
-        $prefix = "galleries/{$gallery->tenant_id}/{$gallery->public_id}/";
-        $strays = $this->keys($gallery)->reject(fn (string $key) => str_starts_with($key, $prefix))->values()->all();
+        $purge = PurgeGalleryObjects::for($gallery);
 
         DB::transaction(function () use ($gallery, $actor, $path) {
             if ($gallery->case_id !== null) {
@@ -46,7 +65,7 @@ class DeleteGallery
             AuditLogger::record(
                 event: 'gallery.deleted',
                 actor: $actor,
-                context: ['title' => $gallery->title, 'export' => $path],
+                context: ['export' => $path],
                 subject: $gallery->public_id,
                 projectId: $gallery->case_id,
             );
@@ -54,10 +73,14 @@ class DeleteGallery
             $gallery->delete();
         });
 
-        PurgeGalleryObjects::dispatch($prefix, $strays);
+        $purge->dispatchTwice();
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * `contact` trägt erst AURIC-337; ältere Dateien nennen nur den Namen.
+     *
+     * @return array<string, mixed>
+     */
     private function export(Gallery $gallery): array
     {
         $versions = $gallery->versions()->pluck('id');
@@ -69,32 +92,17 @@ class DeleteGallery
                 ->map(fn (AssetFavorite $row) => [
                     'file' => basename($row->asset_key),
                     'by' => $row->contact?->name,
+                    'contact' => $row->contact?->public_id,
                     'at' => $row->created_at?->toIso8601String(),
                 ])->all(),
             'comments' => AssetComment::query()->whereIn('gallery_version_id', $versions)->with('contact')->get()
                 ->map(fn (AssetComment $row) => [
                     'file' => basename($row->asset_key),
                     'by' => $row->contact?->name,
+                    'contact' => $row->contact?->public_id,
                     'body' => $row->body,
                     'at' => $row->created_at?->toIso8601String(),
                 ])->all(),
         ];
-    }
-
-    /** Alles, was an der Galerie hängt und einen Speicherschlüssel trägt, auch wo er nicht unter ihrem Präfix liegt. */
-    private function keys(Gallery $gallery): Collection
-    {
-        $assets = Asset::query()->where('gallery_id', $gallery->id);
-        $builds = ZipBuild::query()->whereIn('gallery_version_id', $gallery->versions()->select('id'))->select('id');
-
-        return collect()
-            ->merge((clone $assets)->whereNotNull('key')->pluck('key'))
-            ->merge(AssetDerivative::query()->whereIn('asset_id', (clone $assets)->select('id'))->pluck('key'))
-            ->merge(ZipBuildPart::query()->whereIn('zip_build_id', $builds)->pluck('key'))
-            ->merge($gallery->multipartUploads()->pluck('key'))
-            // Tabelle statt Modell: Privacy liegt in der Schichtung rechts von Gallery. Das Archiv fällt mit der Zeile, seine Datei nicht.
-            ->merge(DB::table('studio_exports')->where('gallery_id', $gallery->id)->whereNotNull('path')->pluck('path'))
-            ->filter()
-            ->unique();
     }
 }

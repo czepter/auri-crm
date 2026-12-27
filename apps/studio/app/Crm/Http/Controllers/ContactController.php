@@ -34,6 +34,7 @@ use App\Payments\Models\Invoice;
 use App\Portal\Models\ClientAccess;
 use App\Portal\Notifications\PortalAccessInvitation;
 use App\Portal\Support\PortalSettings;
+use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Models\DsgvoRequest;
 use App\Settings\Rules\ValidFormat;
 use App\Support\AuditLogger;
@@ -53,6 +54,7 @@ class ContactController extends Controller
     /** P-09 (#228): what may depart from the studio's default — on the sheet and at creation. */
     private const PORTAL_RULES = [
         'accept_quotes' => ['nullable', 'boolean'],
+        'sign_contracts' => ['nullable', 'boolean'],
         'payment_status' => ['nullable', 'boolean'],
         'messaging_mode' => ['nullable', 'in:off,booking,any'],
         'gallery_downloads' => ['nullable', 'boolean'],
@@ -121,6 +123,7 @@ class ContactController extends Controller
     private function rows(): Collection
     {
         return Contact::query()
+            ->whereNull('dsgvo_erased_at')
             ->with('cases.primaryShoot')
             ->orderBy('name')
             ->get()
@@ -242,6 +245,7 @@ class ContactController extends Controller
                 'city' => $contact->city,
             ]),
             'socialProfiles' => LiveUpdate::live($contact->social_profiles ?? []),
+            'consents' => LiveUpdate::live(ContactConsentController::rows($contact)),
             'socialPlatforms' => $this->socialPlatforms(),
             // E-11: every thread this contact is on, across projects — the
             // question "what have we actually said to this person" has no
@@ -341,9 +345,13 @@ class ContactController extends Controller
             'portalLogins' => LiveUpdate::live($this->portalLogins($contact)),
             'portalAccessRevokedAt' => LiveUpdate::live($contact->portal_access_revoked_at?->toIso8601String()),
             'canRevokePortalAccess' => LiveUpdate::live($user?->can('revokePortalAccess', $contact) ?? false),
+            'usableDeepLinks' => LiveUpdate::live($contact->deepLinks()->whereNull('revoked_at')->where('expires_at', '>', now())->count()),
             'canSendPortalAccess' => LiveUpdate::live(filled($contact->email) && ($user?->can('sendPortalAccess', $contact) ?? false)),
             'dsgvoErasedAt' => LiveUpdate::live($contact->dsgvo_erased_at?->toIso8601String()),
             'canManageDsgvo' => LiveUpdate::live($user?->can('eraseDsgvoData', $contact) ?? false),
+            'keptTitles' => LiveUpdate::live(fn () => $contact->isDsgvoErased() || ! $user?->can('eraseDsgvoData', $contact) ? [] : EraseContactDsgvo::keptTitles($contact)
+                ->map(fn (ClientCase $project) => ['id' => $project->public_id, 'name' => $project->name])
+                ->all()),
             // P-09 (#228): what the portal does for THIS client. Per contact
             // and not per project — a venue with forty dates a year is set up
             // once. Each value is three-valued: absent means inherit, which
@@ -586,6 +594,22 @@ class ContactController extends Controller
         AuditLogger::record(
             event: 'contact.portal_access_revoked',
             actor: auth('staff')->user(),
+            subject: $contact->public_id,
+        );
+
+        return back();
+    }
+
+    public function revokeDeepLinks(Contact $contact): RedirectResponse
+    {
+        $this->authorize('revokePortalAccess', $contact);
+
+        $revoked = $contact->deepLinks()->whereNull('revoked_at')->update(['revoked_at' => now()]);
+
+        AuditLogger::record(
+            event: 'portal.deep_links_revoked',
+            actor: auth('staff')->user(),
+            context: ['count' => $revoked],
             subject: $contact->public_id,
         );
 

@@ -2,6 +2,7 @@
 
 namespace App\Quotes\Actions;
 
+use App\Catalog\Models\PackageItem;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Quotes\Enums\PricingMode;
 use App\Quotes\Models\Quote;
@@ -14,10 +15,8 @@ use Illuminate\Validation\ValidationException;
  * The draft editor's save, shared by the board (App\Quotes\Http\Controllers\
  * QuoteController) and the api surface.
  *
- * Wholesale replace rather than a diffed sync, the same shape
- * PackageController::update() uses and for the same reason: no id
- * anywhere else references a quote item row, so there is no foreign key
- * a delete-and-recreate could orphan.
+ * Lines are updated in place by public_id, as SavePackage does: the editor
+ * keeps its ids across a save.
  */
 class UpdateQuote
 {
@@ -63,6 +62,8 @@ class UpdateQuote
             // waere das Lesen jeder Datei auf dem Disk — die Vertraege
             // eingeschlossen.
             'items.*.id' => ['nullable', 'string'],
+            // Aus einem Paket uebernommene Zeile: das Bild wird hier nachgeschlagen.
+            'items.*.package_item_id' => ['nullable', 'string'],
             'items.*.selectable' => ['sometimes', 'boolean'],
             'items.*.selected' => ['sometimes', 'boolean'],
             'items.*.outcome' => ['nullable', 'string', 'max:255'],
@@ -152,33 +153,31 @@ class UpdateQuote
             'time_sort_order' => $validated['time_sort_order'] ?? $quote->time_sort_order,
         ]);
 
-        // Vor dem Loeschen gelesen: die Zeilen tragen die einzigen Pfade,
-        // die dieses Angebot je akzeptiert, und gleich gibt es sie nicht mehr.
-        $images = $quote->items()->whereNotNull('image_path')->pluck('image_path', 'public_id')->all();
+        $existing = $quote->items()->get()->keyBy('public_id');
 
-        $quote->items()->delete();
-        $quote->items()->createMany(
-            collect($validated['items'] ?? [])
-                ->values()
-                ->map(fn (array $item, int $index) => [
-                    'title' => $item['title'],
-                    'description' => $item['description'] ?? null,
-                    'quantity' => $item['quantity'],
-                    'unit_price' => $item['unit_price'] ?? null,
-                    'sort_order' => $index,
-                    'discount_type' => $item['discount_type'] ?? null,
-                    'discount_value' => $item['discount_value'] ?? null,
-                    'vat_rate' => $item['vat_rate'] ?? null,
-                    'selectable' => $item['selectable'] ?? false,
-                    'selected' => $item['selected'] ?? false,
-                    'outcome' => $item['outcome'] ?? null,
-                    'image_path' => $images[$item['id'] ?? ''] ?? null,
-                ])
-                ->all()
-        );
+        foreach (collect($validated['items'] ?? [])->values() as $index => $item) {
+            $line = $existing->pull($item['id'] ?? '') ?? new QuoteItem;
+            $line->fill([
+                'title' => $item['title'],
+                'description' => $item['description'] ?? null,
+                'quantity' => $item['quantity'],
+                'unit_price' => $item['unit_price'] ?? null,
+                'sort_order' => $index,
+                'discount_type' => $item['discount_type'] ?? null,
+                'discount_value' => $item['discount_value'] ?? null,
+                'vat_rate' => $item['vat_rate'] ?? null,
+                'selectable' => $item['selectable'] ?? false,
+                'selected' => $item['selected'] ?? false,
+                'outcome' => $item['outcome'] ?? null,
+            ]);
+            $line->image_path ??= $this->packageImage($item['package_item_id'] ?? null);
+            $quote->items()->save($line);
+        }
 
-        // Q-11: dieselbe vollstaendige Ersetzung wie bei den Zeilen. Nichts
-        // haelt einen Fremdschluessel auf eine Stufe.
+        $existing->each->delete();
+
+        // Q-11: vollstaendige Ersetzung. Nichts haelt einen Fremdschluessel
+        // auf eine Stufe.
         $quote->paymentStages()->delete();
         $quote->paymentStages()->createMany(
             collect($validated['stages'] ?? [])
@@ -195,5 +194,12 @@ class UpdateQuote
         );
 
         $quote->recalculateTotal();
+    }
+
+    private function packageImage(?string $packageItemId): ?string
+    {
+        return $packageItemId === null
+            ? null
+            : PackageItem::query()->where('public_id', $packageItemId)->first()?->copyImage();
     }
 }

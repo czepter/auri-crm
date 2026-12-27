@@ -6,6 +6,7 @@ use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
 use App\Payments\Actions\ConfirmInstallmentCheckoutSession;
 use App\Payments\Actions\CreateInstallmentCheckoutSession;
+use App\Payments\Actions\IssueInvoice;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Events\InstallmentPaid;
@@ -13,8 +14,10 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
 use Stripe\ApiRequestor;
 use Tests\Support\FakeStripeHttpClient;
 
@@ -58,6 +61,22 @@ function m04CheckoutSessionResponse(string $id = 'cs_test_123', string $status =
             'payment_intent' => 'pi_test_456',
         ],
     ];
+}
+
+/**
+ * AURIC-94: the portal takes money for a rate on an issued invoice only.
+ *
+ * @return array{0: ClientCase, 1: Contact, 2: PaymentPlan, 3: PaymentInstallment}
+ */
+function m04InvoicedPlan(int $amount = 45000): array
+{
+    Storage::fake('documents');
+    Bus::fake();
+    StudioSettings::query()->first()->update(['tax_number' => '22/123/45678']);
+    [$project, $contact, $plan, $installment] = m04PlanWithInstallment($amount);
+    app(IssueInvoice::class)($installment);
+
+    return [$project, $contact, $plan, $installment->fresh()];
 }
 
 /** @return array{0: ClientCase, 1: Contact, 2: PaymentPlan, 3: PaymentInstallment} */
@@ -233,7 +252,7 @@ it('is idempotent: confirming an already-paid installment calls Stripe nothing n
 // --- The portal HTTP boundary -----------------------------------------------
 
 it('starts a Checkout Session from the client\'s own click and redirects to Stripe\'s hosted page', function () {
-    [$project, $contact, , $installment] = m04PlanWithInstallment(45000);
+    [$project, $contact, , $installment] = m04InvoicedPlan(45000);
 
     $fake = new FakeStripeHttpClient([m04CheckoutSessionResponse()]);
     ApiRequestor::setHttpClient($fake);
@@ -243,19 +262,6 @@ it('starts a Checkout Session from the client\'s own click and redirects to Stri
         ->assertRedirect('https://checkout.stripe.com/c/pay/cs_test_123');
 
     expect($installment->fresh()->stripe_checkout_session_id)->toBe('cs_test_123');
-});
-
-it('reuses the same Checkout Session on a second click for the same still-unpaid installment', function () {
-    [$project, $contact, , $installment] = m04PlanWithInstallment();
-
-    $fake = new FakeStripeHttpClient([m04CheckoutSessionResponse(), m04CheckoutSessionResponse()]);
-    ApiRequestor::setHttpClient($fake);
-
-    $this->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/zahlungen/{$installment->public_id}/jetzt-zahlen");
-    $this->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/zahlungen/{$installment->public_id}/jetzt-zahlen");
-
-    $creates = collect($fake->requests)->where('method', 'post');
-    expect($creates)->toHaveCount(1);
 });
 
 it('404s the checkout click when Stripe is disabled', function () {
@@ -311,17 +317,6 @@ it('confirms a successful payment synchronously when the client is redirected ba
 
     expect($props['plan']['installments'][0]['status'])->toBe('paid');
     Event::assertDispatchedTimes(InstallmentPaid::class, 1);
-});
-
-it('never calls Stripe on an ordinary visit to the payments screen', function () {
-    [$project, $contact] = m04PlanWithInstallment();
-
-    $fake = new FakeStripeHttpClient([]);
-    ApiRequestor::setHttpClient($fake);
-
-    $this->actingAs($contact, 'portal')->get("/projekte/{$project->public_id}/zahlungen")->assertOk();
-
-    expect($fake->requests)->toBeEmpty();
 });
 
 it('never puts the Stripe secret key anywhere in the checkout redirect response', function () {

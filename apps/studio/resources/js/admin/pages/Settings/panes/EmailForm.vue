@@ -7,17 +7,19 @@ import { Textarea } from '@/ui/textarea'
 import { Label } from '@/ui/label'
 import { Field } from '@/ui/field'
 import { Checkbox } from '@/ui/checkbox'
+import { Alert } from '@/ui/alert'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 
 const props = defineProps<{
   settings: App.Settings.Data.StudioSettingsData
   mailTemplates: { id: string; name: string }[]
   senderFromEnv: { name: boolean; address: boolean }
+  replyMissing: boolean
 }>()
 const emit = defineEmits<{ saved: [] }>()
 
 const NONE = 'none'
-const OCCASIONS = ['quote_sent', 'quote_follow_up', 'invoice_sent', 'payment_reminder', 'credit_note_sent'] as const
+const OCCASIONS = ['quote_sent', 'quote_follow_up', 'invoice_sent', 'payment_reminder', 'credit_note_sent', 'quote_accepted'] as const
 
 const form = useForm({
   mail_reply_to: props.settings.mailReplyTo ?? '',
@@ -80,7 +82,8 @@ defineExpose({ form, submit })
     </FormSection>
 
     <FormSection :title="$t('settings.mailReplyLabel')">
-      <div>
+      <div class="flex flex-col gap-4">
+        <Alert v-if="replyMissing" variant="destructive">{{ $t('settings.mailReplyMissing') }}</Alert>
         <div class="grid grid-cols-2 gap-4">
           <Field :error="form.errors.mail_reply_to" v-slot="{ id }">
             <Label :for="id">{{ $t('settings.mailReplyToLabel') }} <em>{{ $t('settings.optional') }}</em></Label>

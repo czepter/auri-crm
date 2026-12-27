@@ -22,6 +22,8 @@ import { Label } from '@/ui/label'
 import { dayWithWeekday, isoDate } from '@/admin/lib/dates'
 import { parseQuickAdd } from '@/admin/lib/quickAdd'
 import Chip from '@/ui/page/Chip.vue'
+import { CopyButton } from '@/ui/copy-button'
+import { manualSendHref } from '@/admin/lib/manualSend'
 import { taskGroupLabel, taskGroups } from '@/admin/lib/projectOverview'
 
 const { t } = useI18n()
@@ -152,9 +154,9 @@ function reopen(row: App.Crm.Data.TaskRowData) {
               required
             />
             <Chip v-if="parsedDue">{{ dayWithWeekday(parsedDue) }}</Chip>
-            <DatePicker v-model="form.due_on" class="w-[150px]" />
+            <DatePicker v-model="form.due_on" size="sm" class="w-[150px]" />
             <Select v-if="!$page.props.soloStudio" v-model="form.assignee">
-              <SelectTrigger class="w-44" :aria-label="$t('project.taskAssignee')"><SelectValue /></SelectTrigger>
+              <SelectTrigger size="sm" class="w-44" :aria-label="$t('project.taskAssignee')"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">{{ $t('project.taskUnassigned') }}</SelectItem>
                 <SelectItem v-for="option in staffOptions" :key="option.value" :value="option.value">
@@ -183,6 +185,12 @@ function reopen(row: App.Crm.Data.TaskRowData) {
                 <span v-if="row.description" class="block text-small whitespace-pre-line text-ink-2">{{ row.description }}</span>
               </span>
               <Link v-if="row.threadId" class="text-small" :href="`/posteingang?unterhaltung=${row.threadId}`">{{ $t('tasks.thread') }}</Link>
+              <Link v-if="row.galleryListUrl" class="text-small" :href="row.galleryListUrl">{{ $t('tasks.galleryList') }}</Link>
+              <Button v-if="row.galleryListAcceptUrl" type="button" variant="outline" @click="router.post(row.galleryListAcceptUrl, {}, { preserveScroll: true })">{{ $t('galleryRecord.listAccept') }}</Button>
+              <template v-if="row.sendChannel && row.description">
+                <CopyButton variant="outline" :value="row.description" />
+                <Button v-if="manualSendHref(row.sendChannel, row.description, row.sendTo)" as="a" variant="outline" target="_blank" rel="noopener" :href="manualSendHref(row.sendChannel, row.description, row.sendTo)">{{ $t('tasks.sendOpen') }}</Button>
+              </template>
               <span class="text-small text-ink-2">{{ row.audienceLabel }}</span>
               <span v-if="row.shootLabel" class="text-small text-faint">{{ row.shootLabel }}</span>
               <span v-if="row.isBlocked" class="text-small text-faint">{{

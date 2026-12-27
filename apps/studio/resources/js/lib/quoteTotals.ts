@@ -12,6 +12,11 @@ export function clientChooses(quote: { pricingMode: string; hourlyRate: number |
   return quote.hourlyRate !== null || (quote.pricingMode === 'choice' && quote.items.some((i) => i.selectable))
 }
 
+/** Mirrors App\Quotes\Models\QuoteItem::isCharged(). */
+export function isCharged(item: { selectable: boolean; selected: boolean }): boolean {
+  return !item.selectable || item.selected
+}
+
 /**
  * A plain percent here (10 means 10 %), not the basis points quotes carry
  * server-side — this module is pure and stays independent of that encoding.
@@ -99,6 +104,7 @@ export function vatLines(
   rows: { netTotal: number; vatRate: number | null }[],
   defaultRate: number,
   net: number,
+  time = 0,
 ): { rate: number; net: number; vat: number }[] {
   const bases = new Map<number, number>()
 
@@ -109,6 +115,10 @@ export function vatLines(
 
     const rate = row.vatRate ?? defaultRate
     bases.set(rate, (bases.get(rate) ?? 0) + row.netTotal)
+  }
+
+  if (time > 0) {
+    bases.set(defaultRate, (bases.get(defaultRate) ?? 0) + time)
   }
 
   if (bases.size === 0) {
@@ -130,6 +140,11 @@ export function vatLines(
   return lines.map((line) => ({ ...line, vat: vatAmount(line.net, line.rate) }))
 }
 
+/** Mirrors App\Quotes\Models\Quote::vatTime(). */
+export function vatTime(quote: { status: string; vatCoversTime?: boolean; hourlyRate: number | null }, hours: number): number {
+  return quote.status === 'draft' || quote.vatCoversTime !== false ? hours * (quote.hourlyRate ?? 0) : 0
+}
+
 /**
  * What the client pays for the lines charged: AcceptQuote's own vat_amount,
  * VatLines over those lines against the net. Under § 19 UStG nothing is added.
@@ -138,8 +153,9 @@ export function payable(
   rows: { netTotal: number; vatRate: number | null }[],
   net: number,
   vat: { vatMode: string; vatRate: number },
+  time = 0,
 ): { lines: { rate: number; net: number; vat: number }[]; gross: number } {
-  const lines = vat.vatMode === 'standard' ? vatLines(rows, vat.vatRate, net) : []
+  const lines = vat.vatMode === 'standard' ? vatLines(rows, vat.vatRate, net, time) : []
 
   return { lines, gross: net + lines.reduce((sum, line) => sum + line.vat, 0) }
 }

@@ -16,6 +16,7 @@ it('strips password, TOTP and recovery-code fields from the request body', funct
             'password_confirmation' => 'hunter2',
             'totp_code' => '123456',
             'recovery_code' => 'ABCD-1234',
+            'token' => 'deep-link-token',
             'name' => 'Lena Meier',
         ],
     ]);
@@ -28,6 +29,7 @@ it('strips password, TOTP and recovery-code fields from the request body', funct
         ->and($data['password_confirmation'])->toBe('[Filtered]')
         ->and($data['totp_code'])->toBe('[Filtered]')
         ->and($data['recovery_code'])->toBe('[Filtered]')
+        ->and($data['token'])->toBe('[Filtered]')
         ->and($data['name'])->toBe('Lena Meier');
 });
 

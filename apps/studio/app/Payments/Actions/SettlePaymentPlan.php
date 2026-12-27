@@ -7,6 +7,7 @@ use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -60,16 +61,24 @@ class SettlePaymentPlan
 
         return DB::transaction(function () use ($plan, $decisions, $actor) {
             $recorded = [];
+            $dropped = [];
 
             foreach ($plan->installments()->orderBy('sort_order')->get() as $installment) {
                 if ($installment->isCancelled()) {
                     continue;
                 }
 
+                if ((int) $installment->paid_amount === 0) {
+                    $dropped[] = $installment->quote_id;
+                }
+
                 $recorded[$installment->public_id] = (int) $installment->paid_amount > 0
                     ? $this->settlePaid($installment, $decisions[$installment->public_id] ?? [], $actor)
                     : $this->dropOpen($installment, $actor);
             }
+
+            // These quotes had their rates; without the marker they would ask for new ones.
+            Quote::query()->whereKey(array_filter($dropped))->get()->each->update(['payments_waived_at' => now()]);
 
             $live = (int) $plan->installments()->whereNull('cancelled_at')->sum('amount');
 

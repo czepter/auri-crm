@@ -1,0 +1,136 @@
+{
+  "Anfrage, Vorlage Version 1": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "start",
+        "type": "trigger",
+        "params": {
+          "kind": "event",
+          "event": "inquiry_received",
+          "filters": []
+        },
+        "next": "eingang"
+      },
+      {
+        "id": "eingang",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Anfrage",
+          "body": "Hallo {Vorname},\n\ndanke für deine Anfrage. Bis morgen bekommst du von uns ein Angebot oder einen Vorschlag für ein Telefonat.\n\n{Signatur}",
+          "stop_on_reply": false
+        },
+        "next": "antwort"
+      },
+      {
+        "id": "antwort",
+        "type": "action",
+        "params": {
+          "kind": "task",
+          "title": "Antwort mit Angebot oder Rückruf",
+          "due_in_days": 1
+        },
+        "next": "warten_1"
+      },
+      {
+        "id": "warten_1",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 1,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "nachfrage_1"
+      },
+      {
+        "id": "nachfrage_1",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Anfrage",
+          "body": "Hallo {Vorname},\n\nkonntest du dir unseren Vorschlag schon ansehen?\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "warten_4"
+      },
+      {
+        "id": "warten_4",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 3,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "nachfrage_4"
+      },
+      {
+        "id": "nachfrage_4",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Dein Wunschtermin",
+          "body": "Hallo {Vorname},\n\nist der {Wunschtermin} für euch noch aktuell?\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "warten_14"
+      },
+      {
+        "id": "warten_14",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 10,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "nachfrage_14"
+      },
+      {
+        "id": "nachfrage_14",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Lieber telefonieren?",
+          "body": "Hallo {Vorname},\n\nwenn ein Telefonat einfacher ist, schick uns eine Uhrzeit, die dir passt.\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "warten_34"
+      },
+      {
+        "id": "warten_34",
+        "type": "wait",
+        "params": {
+          "kind": "duration",
+          "amount": 20,
+          "unit": "days",
+          "time": "09:00"
+        },
+        "next": "nachfrage_34"
+      },
+      {
+        "id": "nachfrage_34",
+        "type": "action",
+        "params": {
+          "kind": "message",
+          "channel": "mail",
+          "subject": "Deine Anfrage",
+          "body": "Hallo {Vorname},\n\nwir legen deine Anfrage vorerst ab, bis du dich meldest.\n\n{Signatur}",
+          "stop_on_reply": true
+        },
+        "next": "ende"
+      },
+      {
+        "id": "ende",
+        "type": "end",
+        "params": {}
+      }
+    ]
+  }
+}

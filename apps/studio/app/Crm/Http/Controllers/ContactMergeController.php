@@ -8,7 +8,6 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class ContactMergeController extends Controller
 {
@@ -33,17 +32,11 @@ class ContactMergeController extends Controller
         $this->authorize('eraseDsgvoData', $contact);
         $this->authorize('update', $contact);
 
-        $validated = $request->validate([
-            'duplicate' => ['required', 'string', 'size:24', Rule::notIn([$contact->public_id]), Rule::exists('contacts', 'public_id')],
-            'choices' => ['array'],
-            'choices.*' => ['in:survivor,duplicate'],
-        ]);
+        $validated = $request->validate(MergeContacts::rules($contact));
 
         $duplicate = Contact::query()->where('public_id', $validated['duplicate'])->firstOrFail();
 
         $this->authorize('update', $duplicate);
-
-        abort_if($contact->isDsgvoErased() || $duplicate->isDsgvoErased(), 422);
 
         $merge($contact, $duplicate, $validated['choices'] ?? [], auth('staff')->user());
 

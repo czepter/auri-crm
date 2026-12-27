@@ -28,13 +28,13 @@ trait HasShowcaseImages
     /**
      * Abgelegt wird nicht, was ankommt: eine Kacheldatei aus der Kamera sind
      * acht Megapixel für ein paar hundert Pixel Raster. 800 breit als WebP,
-     * über dieselbe GD-Strecke, die die Galerie für ihre Varianten fährt.
+     * über dieselbe Strecke, die die Galerie für ihre Varianten fährt.
      */
     public function addShowcaseImage(UploadedFile $file): void
     {
         $path = $this->showcaseDirectory().'/'.Str::random(40).'.webp';
 
-        Storage::disk('s3')->put($path, ImageVariant::resizeAndEncode($file->get(), 800, 'webp'));
+        Storage::disk('documents')->put($path, ImageVariant::fromFile($file->getRealPath(), 800, 'webp'));
 
         $this->update(['showcase_paths' => [...$this->showcasePaths(), $path]]);
     }
@@ -48,7 +48,7 @@ trait HasShowcaseImages
             return;
         }
 
-        Storage::disk('s3')->delete($paths[$index]);
+        Storage::disk('documents')->delete($paths[$index]);
         unset($paths[$index]);
 
         $this->update(['showcase_paths' => array_values($paths)]);
@@ -66,7 +66,7 @@ trait HasShowcaseImages
         return array_values(array_filter(array_map(function (string $path) use ($directory) {
             $copy = $directory.'/'.basename($path);
 
-            return Storage::disk('s3')->copy($path, $copy) ? $copy : null;
+            return Storage::disk('documents')->copy($path, $copy) ? $copy : null;
         }, $this->showcasePaths())));
     }
 

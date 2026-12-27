@@ -11,7 +11,7 @@ use Psr\Http\Message\RequestInterface;
  * ReapIncompleteMultipartUploads' own justification: Flysystem has no
  * multipart-upload API, so this talks to the underlying Aws\S3\S3Client
  * directly, per "Flysystem plus the AWS SDK is the abstraction" (issue #50).
- * Nothing here names a storage vendor — S3Client is bound from the `s3`
+ * Nothing here names a storage vendor — S3Client is bound from the `media`
  * disk's own config (App\Providers\AppServiceProvider), so any S3-compatible
  * backend that disk points at works unmodified.
  */
@@ -144,6 +144,6 @@ class MultipartUploadGateway
 
     private function bucket(): string
     {
-        return config('filesystems.disks.s3.bucket');
+        return config('filesystems.disks.media.bucket');
     }
 }

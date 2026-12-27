@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import QuoteEditor from '@/admin/components/quote/QuoteEditor.vue'
-import QuotePreviewPane from '@/admin/components/quote/QuotePreviewPane.vue'
+import QuoteItemList from '@/admin/components/quote/QuoteItemList.vue'
+import StoredSheetPane from '@/admin/components/document/StoredSheetPane.vue'
 import Card from '@/ui/page/Card.vue'
 import { PreviewOverlay } from '@/ui/preview-overlay'
 import { debounced, type SaveState } from '@/admin/lib/autosave'
-import { buildQuotePayload, type QuoteContact, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
+import { buildQuotePayload, type QuoteContact, type QuoteDraft, type QuoteRow, type VatSettings } from '@/admin/components/quote/quotePayload'
 import { centsToEuros, eurosToCents, formatDiscount, formatEuros, formatPercent } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
+import { INVOICE_CHIP } from '@/admin/lib/invoiceStatus'
 import { quoteTone, quoteTitle } from '@/admin/lib/quoteDisplay'
+import { summaryRows } from '@/admin/lib/quoteSummary'
 import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
@@ -122,6 +125,7 @@ const pending = new Set<string>()
 function flush(quoteId: string) {
   pending.delete(quoteId)
   const payload = buildQuotePayload(drafts[quoteId], { canManageCatalog: props.canManageCatalog })
+  const sent = [...drafts[quoteId].rows]
 
   router.patch(`/angebote/${quoteId}`, payload, {
     // Die Zeile, in der getippt wird, überlebt die Antwort; zurück kommen nur
@@ -131,6 +135,7 @@ function flush(quoteId: string) {
     only: props.only,
     onStart: () => (state.value = 'saving'),
     onSuccess: () => {
+      adoptIds(quoteId, sent)
       saveErrors[quoteId] = null
       errorBags[quoteId] = {}
       state.value = 'saved'
@@ -140,6 +145,17 @@ function flush(quoteId: string) {
       errorBags[quoteId] = errors
       state.value = 'error'
     },
+  })
+}
+
+// Der Server behält die Reihenfolge, also gehört die i-te Zeile zur i-ten gesendeten.
+function adoptIds(quoteId: string, sent: QuoteRow[]) {
+  const items = props.quotes.find((quote) => quote.id === quoteId)?.items ?? []
+
+  sent.forEach((row, index) => {
+    if (row.id || !items[index]) return
+
+    Object.assign(row, { id: items[index].id, hasImage: items[index].hasImage, packageId: undefined, packageItemId: undefined })
   })
 }
 
@@ -156,7 +172,21 @@ function saveNow() {
   pending.forEach(flush)
 }
 
-defineExpose({ state, saveNow })
+const sections: Record<string, HTMLElement | null> = {}
+
+async function focusFirstError() {
+  previewing.value = false
+  await nextTick()
+
+  const section = sections[props.quotes.find((quote) => saveErrors[quote.id])?.id ?? '']
+  const field = section?.querySelector<HTMLElement>('[aria-invalid="true"]')
+
+  // Positionen und die übrigen Felder markieren sich bei Serverfehlern nicht.
+  if (field) field.focus()
+  else section?.querySelector('[data-save-error]')?.scrollIntoView({ block: 'center' })
+}
+
+defineExpose({ state, saveNow, focusFirstError })
 
 function create() {
   router.post(`/auftraege/${props.projectId}/angebote`, {}, { preserveScroll: true })
@@ -181,33 +211,6 @@ function createPlan() {
     .post(`/auftraege/${props.projectId}/zahlungsplan`, { preserveScroll: true })
 }
 
-/*
- * Die Summenzeilen als Liste statt als Zweig je Fall: nur so weiss die
- * letzte Zeile, dass sie die letzte ist — im Mockup trägt allein sie die
- * Linie und das Gewicht. Q-04 setzt vatMode erst beim Versenden, ein
- * Entwurf endet deshalb bei Gesamt oder Netto.
- */
-function summaryRows(quote: App.Quotes.Data.QuoteData) {
-  const rows: { label: string; value: string; rate?: number }[] = quote.discountAmount
-    ? [
-        { label: 'quotes.subtotal', value: formatEuros(quote.total) },
-        { label: 'quotes.discount', value: `−${formatEuros(quote.discountAmount)}` },
-        { label: 'quotes.net', value: formatEuros(quote.net) },
-      ]
-    : [{ label: quote.vatMode === 'standard' ? 'quotes.net' : 'quotes.total', value: formatEuros(quote.total) }]
-
-  if (quote.vatMode === 'standard') {
-    // #412: eine Zeile je Steuersatz, bei einem Satz genau die eine.
-    for (const line of quote.vatLines) {
-      rows.push({ label: 'quotes.vat', value: formatEuros(line.vat), rate: line.rate })
-    }
-
-    rows.push({ label: 'quotes.total', value: formatEuros(quote.net + (quote.vatAmount ?? 0)) })
-  }
-
-  return rows.map((row, index) => ({ ...row, last: index === rows.length - 1 }))
-}
-
 /** Zugeklappt trägt die Karte, was am Ende unter dem Strich steht. */
 function totalOf(quote: App.Quotes.Data.QuoteData): string {
   const rows = summaryRows(quote)
@@ -227,7 +230,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
          being the half that still holds even if this condition were ever
          wrong or bypassed. Ein Entwurf ist das Werkzeug selbst und steht
          offen da; erst ab Versendet wird er zur zuklappbaren Karte. -->
-    <section v-if="canManageQuotes && quote.status === 'draft' && drafts[quote.id]" class="mt-4 first:mt-0">
+    <section v-if="canManageQuotes && quote.status === 'draft' && drafts[quote.id]" :ref="(el) => (sections[quote.id] = el as HTMLElement | null)" class="mt-4 first:mt-0">
       <header v-if="showHeader" class="mb-4 flex flex-wrap items-center gap-2">
         <h2 class="m-0 text-body  font-semibold ">{{ quoteTitle(quote, t) }}</h2>
         <Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip>
@@ -250,7 +253,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
         <template v-if="quote.id === quotes[0].id" #top><slot name="top" /></template>
       </QuoteEditor>
 
-      <p v-if="saveErrors[quote.id]" class="mt-2 text-small text-destructive">{{ saveErrors[quote.id] }}</p>
+      <p v-if="saveErrors[quote.id]" data-save-error class="mt-2 text-small text-destructive">{{ saveErrors[quote.id] }}</p>
     </section>
 
   <div v-else class="mt-4 flex flex-wrap items-start gap-6 first:mt-0">
@@ -271,22 +274,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
 
         <p v-if="quote.intro" class="mb-4 text-small  whitespace-pre-line">{{ quote.intro }}</p>
 
-        <div
-          v-for="item in quote.items"
-          :key="item.id"
-          class="flex gap-2 py-2 text-small"
-          :class="item.isIncluded ? 'text-ink-2' : 'text-foreground'"
-        >
-          <span class="flex-1">
-            {{ item.title }}
-            <span v-if="item.description" class="mt-px block text-small text-ink-2">
-              {{ item.description }}
-            </span>
-          </span>
-          <span class="w-[110px] flex-none text-right font-semibold tabular-nums">
-            {{ item.isIncluded ? $t('quotes.includedPrice') : formatEuros(item.netTotal) }}
-          </span>
-        </div>
+        <QuoteItemList :quote="quote" />
 
         <div
           v-for="(row, index) in summaryRows(quote)"
@@ -310,7 +298,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
     </Card>
 
     <!-- Same 1180px column threshold QuoteEditor uses for its own preview
-         column — QuotePreviewPane carries its own header (label, zoom
+         column — StoredSheetPane carries its own header (label, zoom
          toggle), so no Card wrapper here repeats "Vorschau" above it. -->
     <PreviewOverlay
       v-if="quote.status !== 'draft'"
@@ -318,7 +306,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       :label="$t('common.preview')"
       wrapper-class="sticky top-6 h-fit min-w-[420px] flex-1 self-start surface-card px-6 py-4"
     >
-      <QuotePreviewPane :quote-id="quote.id" />
+      <StoredSheetPane :url="`/angebote/${quote.id}/vorschau`" />
     </PreviewOverlay>
   </div>
   </template>
@@ -338,17 +326,12 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       :key="installment.id"
       class="flex items-center gap-2 py-2 text-small"
     >
-      <span class="w-[110px] flex-none text-ink-2">{{ dayWithWeekday(installment.dueOn) }}</span>
+      <span class="w-[110px] flex-none text-ink-2">{{ dayWithWeekday(installment.payableOn) }}</span>
       <span class="flex-1">{{ installment.label }}</span>
       <Link v-if="installment.invoiceId" class="text-small text-ink-2" :href="`/rechnungen/${installment.invoiceId}`">{{ installment.invoiceNumber }}</Link>
-      <Chip :tone="RATE_CHIP[installment.status] ?? 'neutral'">{{ installment.statusLabel }}</Chip>
+      <Chip v-if="installment.invoiceId && installment.status !== 'cancelled'" :tone="INVOICE_CHIP[installment.invoiceStatus!]">{{ installment.invoiceStatusLabel }}</Chip>
+      <Chip v-else :tone="RATE_CHIP[installment.status] ?? 'neutral'">{{ installment.statusLabel }}</Chip>
       <span class="w-[110px] flex-none text-right font-semibold tabular-nums">{{ formatEuros(installment.amount) }}</span>
-      <Button
-        v-if="canManagePaymentPlan && !installment.invoiceId && installment.status !== 'cancelled'"
-        variant="outline"
-        type="button"
-        @click="router.post(`/raten/${installment.id}/rechnung`)"
-      >{{ $t('payments.issueInvoice') }}</Button>
       <InstallmentPaidDialog
         v-if="canManagePaymentPlan && !installment.invoiceId && installment.status !== 'cancelled' && installment.remaining > 0"
         :installment-id="installment.id"

@@ -3,7 +3,9 @@
 namespace App\Crm\Actions;
 
 use App\Crm\Models\Task;
+use App\Enums\WorkflowEventType;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Support\AuditLogger;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
@@ -34,10 +36,13 @@ class CompleteTask
         AuditLogger::record(
             event: 'task.completed',
             actor: $actor,
-            context: ['title' => $task->title],
             subject: $task->public_id,
             projectId: $task->case_id,
         );
+
+        if ($task->case_id !== null) {
+            WorkflowEvent::record(WorkflowEventType::TaskCompleted, $task->case_id, ['task' => $task->public_id]);
+        }
 
         return $task;
     }
@@ -49,7 +54,6 @@ class CompleteTask
         AuditLogger::record(
             event: 'task.reopened',
             actor: $actor,
-            context: ['title' => $task->title],
             subject: $task->public_id,
             projectId: $task->case_id,
         );

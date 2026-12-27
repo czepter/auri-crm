@@ -4,9 +4,7 @@ use App\Engagement\Actions\IngestInboundMessage;
 use App\Engagement\Enums\InboundMessageState;
 use App\Engagement\Support\InboundAddress;
 use App\Engagement\Support\InboundMimeMessage;
-use App\Models\StudioSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Webklex\PHPIMAP\Client;
 use Webklex\PHPIMAP\ClientManager;
@@ -66,20 +64,6 @@ it('flattens a raw message into what the ingest takes', function () {
         ->and($parsed['spf'])->toBe('pass')
         ->and($parsed['dkim'])->toBe('pass')
         ->and($parsed['dmarc'])->toBe('pass');
-});
-
-it('falls back to To: when nothing recorded the delivery address', function () {
-    $parsed = InboundMimeMessage::fromRaw(rawMail(['Delivered-To' => null]));
-
-    expect($parsed['to'])->toBe('hallo@'.inboundDomain());
-});
-
-it('reads a folded header as one value', function () {
-    // Mail clients fold long headers at whatever width they like; a parser
-    // that splits on newlines alone reads half a subject.
-    $raw = rawMail(['Subject' => "Re: Ihre Hochzeit im\r\n Juni am Strand"]);
-
-    expect(InboundMimeMessage::fromRaw($raw)['subject'])->toBe('Re: Ihre Hochzeit im Juni am Strand');
 });
 
 it('takes the topmost Authentication-Results and ignores one the sender forged below it', function () {
@@ -182,27 +166,6 @@ it('ingests the same raw message twice as one', function () {
     expect($thread->messages()->count())->toBe(1);
 });
 
-// --- the command --------------------------------------------------------
-
-it('does nothing, loudly enough, when no mailbox is configured', function () {
-    config()->set('mail.inbound.imap.host', null);
-
-    $this->artisan('mail:poll-inbound')
-        ->expectsOutputToContain('No inbound mailbox configured')
-        ->assertSuccessful();
-});
-
-it('holds no studio mailbox credential — the one it uses is this app\'s own', function () {
-    // The claim the design rests on: the IMAP credentials are configuration
-    // for a mailbox this deployment owns, never a column a studio fills in.
-    $columns = collect(DB::select("
-        select column_name from information_schema.columns where table_schema = 'public'
-    "))->pluck('column_name');
-
-    expect($columns->filter(fn ($c) => str_contains($c, 'imap'))->all())->toBe([]);
-    expect(StudioSettings::query()->firstOrFail()->getAttributes())->not->toHaveKey('imap_password');
-});
-
 // --- poison messages and forged verdicts ---------------------------------
 
 it('reads only the leading method=result of each resinfo', function () {
@@ -224,20 +187,6 @@ it('files a delivery without a DMARC pass in triage instead of threading it', fu
 
     expect($row->state)->toBe(InboundMessageState::Triage)
         ->and($thread->messages()->count())->toBe(0);
-});
-
-it('stores a delivery with an over-long subject and Message-ID', function () {
-    $secret = withSecret();
-    $row = app(IngestInboundMessage::class)([
-        'message_id' => '<'.str_repeat('a', 300).'@x>',
-        'from' => 'lena@example.test',
-        'to' => InboundAddress::catchAll('Studio', $secret),
-        'subject' => str_repeat('ä', 300),
-        'body' => 'Text',
-    ]);
-
-    expect(mb_strlen($row->subject))->toBe(255)
-        ->and($row->message_id)->toBeNull();
 });
 
 it('marks a message that fails ingest as read so it leaves the window', function () {

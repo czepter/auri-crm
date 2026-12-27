@@ -41,11 +41,11 @@ const missingSummary = computed(() =>
 <template>
   <AdminLayout :active="header.isBooked ? 'projekte' : 'anfragen'">
     <ProjectShell :header="header" active="galleries">
-      <template #actions>
-        <Button v-if="header.canManageShoots" type="button" variant="outline" @click="create()">{{ $t('galleries.create') }}</Button>
-      </template>
-
       <div class="flex flex-col gap-2">
+        <div v-if="header.canManageShoots" class="flex items-center justify-end gap-2">
+          <Button type="button" variant="outline" @click="create()">{{ $t('galleries.create') }}</Button>
+        </div>
+
         <Card :title="$t('galleries.title')" :summary="gallerySummary">
           <div
             v-for="gallery in galleries"

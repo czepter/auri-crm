@@ -1,15 +1,23 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { useElementBounding, useMediaQuery, useWindowSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { router, useForm, usePage } from '@inertiajs/vue3'
+import GalleryGates from '@/portal/components/GalleryGates.vue'
+import type { VisitOptions } from '@inertiajs/core'
 import GalleryIntro from '@/portal/components/GalleryIntro.vue'
 import GalleryLightbox from '@/portal/components/GalleryLightbox.vue'
+import GallerySlideshow from '@/portal/components/GallerySlideshow.vue'
+import GalleryPrivateSheet from '@/portal/components/GalleryPrivateSheet.vue'
 import PortalBack from '@/portal/components/PortalBack.vue'
 import PortalHeader from '@/portal/components/PortalHeader.vue'
+import PortalImage from '@/portal/components/PortalImage.vue'
 import { dayDate, daysUntil } from '@/portal/lib/dates'
 import { formatEuros } from '@/lib/money'
 import { introPending, introRows, markIntroSeen } from '@/portal/lib/galleryIntro'
-import { ALL, countOf, HIDDEN, selections, visible, withHidden } from '@/portal/lib/gallerySelections'
+import { ALL, countOf, HIDDEN, selections, visible, withHidden, withPrivate } from '@/portal/lib/gallerySelections'
+import { markSheetSeen, setPrivate, sheetPending, toChange } from '@/portal/lib/privateAssets'
+import { favoriteSelection, listSelection, listSender, privateInChunks, selectionGuard } from '@/portal/lib/selectionActions'
 import { shareLink } from '@/portal/lib/share'
 import { longPress, hideOnScroll } from '@/portal/lib/gestures'
 import { GRID_WIDTHS, srcSet } from '@/portal/lib/images'
@@ -22,17 +30,31 @@ import { CopyButton } from '@/ui/copy-button'
 import { HoldToConfirm } from '@/ui/hold-to-confirm'
 import { Input } from '@/ui/input'
 import { Label } from '@/ui/label'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/ui/alert-dialog'
+import { albumLabel, albumOver } from '@/portal/lib/galleryAlbum'
 
 type Branding = { displayName: string | null }
-type Asset = { key: string; width: number | null; height: number | null; src: string }
+type Asset = { key: string; width: number | null; height: number | null; src: string; private?: boolean }
 type List = {
   id: string
   listId: string
   name: string | null
   keys: string[]
   covers: string[]
-  changedAt: string
+  changedAt: string | null
+  locked?: boolean
 }
+type Album = { count: number; limit: number | null; status: 'draft' | 'sent' | 'accepted'; sentAt: string | null; acceptedAt: string | null }
 
 const props = defineProps<{
   gallery: {
@@ -46,9 +68,11 @@ const props = defineProps<{
   // Set for the couple only; it is what mounts the portal shell.
   project: { id: string; name: string } | null
   unlocked: boolean
+  // Der Kunde sieht serverseitig, was ein Gast sieht.
+  preview: boolean
   design: GalleryDesign
   coverImage: { key: string | null; focal: { x: number; y: number } | null }
-  offers: { downloads: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
+  offers: { downloads: boolean; original: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
   intro: boolean
   locked: boolean
   downloadAfterPayment: boolean
@@ -56,20 +80,26 @@ const props = defineProps<{
   payUrl: string | null
   // Die offene Rate, für die es noch keine Rechnung gibt.
   unbilled: { amount: number; dueOn: string } | null
+  openInvoice: { amount: number; url: string } | null
   setName: string | null
+  // Nur für Nicht-Kontakte, wenn ein Set hinter der Anmeldung liegt.
+  signinUrl: string | null
   shareUrl: string
   assets: Asset[] | null
   // Was dieser Kunde für sich ausgeblendet hat; für Gäste immer leer.
   hiddenAssets: Asset[]
   // Everything below is null for a guest. They keep the heart, which is the
   // same thing as an unnamed list; they have no link of their own to share
-  // and no gates to rotate.
+  // and no gates to read.
   lists: List[] | null
+  // AURIC-134: the album selection's counter and status, from the server so
+  // two devices read the same number. limit null: count only.
+  album: Album | null
   // A guest's own hearts, so the filter bar can count them before the
   // lightbox ever opens. Null for a client, whose hearts are a list.
   favorited: string[] | null
-  gates: { viewPassword: boolean; downloadPin: boolean; emailVerification: boolean } | null
-  guests: { views: number; marks: number; comments: number } | null
+  gates: { viewPassword: string | null; downloadPin: string | null; emailVerification: boolean } | null
+  guests: { views: number; comments: number; visible: number; total: number } | null
 }>()
 
 const base = computed(() => `/galerien/${props.gallery.id}`)
@@ -91,12 +121,12 @@ let swallowClick = false
 let pressKey: string | null = null
 
 const press = longPress(() => {
-  menu.value = pressKey
+  if (pressKey) startSelecting(pressKey)
   swallowClick = true
 })
 
 function pressStart(event: PointerEvent, key: string) {
-  if (event.pointerType !== 'touch' || !(props.offers.lists && hasNamedLists.value)) return
+  if (event.pointerType !== 'touch' || !props.lists || selecting.value) return
 
   pressKey = key
   press.start(event.clientX, event.clientY)
@@ -114,14 +144,15 @@ function menuClick(event: Event) {
   event.preventDefault()
 }
 
-function openTile(index: number) {
+function tileClick(index: number, key: string) {
   if (swallowClick) {
     swallowClick = false
 
     return
   }
 
-  openAt.value = index
+  if (selecting.value) toggleSelect(key)
+  else openAt.value = index
 }
 
 // Header: on a phone the filter bar leaves on the way down and returns on the way up.
@@ -159,21 +190,35 @@ onBeforeUnmount(() => {
 // The lightbox, by index into `shown`. Null is closed.
 const openAt = ref<number | null>(null)
 
+const slideshow = ref<{ index: number; from: 'grid' | 'single' } | null>(null)
+
 // G-02 (#230): which selection the grid is showing. Filtered here rather
 // than on the read route — the version's asset list is already in these
 // props, so a round trip would buy nothing but a wait.
 const { t } = useI18n()
 const active = ref(ALL)
 
+function privateOf() {
+  return new Set([...(props.assets ?? []), ...props.hiddenAssets].filter((a) => a.private).map((a) => a.key))
+}
+
+const isPrivate = ref(privateOf())
+
+watch(() => [props.assets, props.hiddenAssets], () => (isPrivate.value = privateOf()))
+
 const bar = computed(() =>
-  withHidden(
-    selections(
-      props.lists?.map((l) => ({ listId: l.listId, name: l.name, keys: l.keys })) ?? null,
-      props.favorited,
-      { all: t('gallery.all'), heart: t('gallery.heart') },
+  withPrivate(
+    withHidden(
+      selections(
+        props.lists?.map((l) => ({ listId: l.listId, name: l.name, keys: l.keys })) ?? null,
+        props.favorited,
+        { all: t('gallery.all'), heart: t('gallery.heart') },
+      ),
+      props.offers.hide ? props.hiddenAssets.map((a) => a.key) : [],
+      t('gallery.hidden'),
     ),
-    props.offers.hide ? props.hiddenAssets.map((a) => a.key) : [],
-    t('gallery.hidden'),
+    (props.assets ?? []).filter((a) => isPrivate.value.has(a.key)).map((a) => a.key),
+    t('gallery.privateAction'),
   ),
 )
 
@@ -188,6 +233,30 @@ const shown = computed(() =>
 watch(bar, (entries) => {
   if (!entries.some((s) => s.id === active.value)) active.value = ALL
 })
+
+const slideshowLabel = computed(() =>
+  active.value === ALL ? t('gallery.everything') : (bar.value.find((s) => s.id === active.value)?.label ?? ''),
+)
+
+function endSlideshow(index: number) {
+  const from = slideshow.value?.from
+
+  if (from === 'single') {
+    openAt.value = index
+    slideshow.value = null
+
+    return
+  }
+
+  slideshow.value = null
+
+  nextTick(() => {
+    const tile = [...document.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.dataset.key === shown.value[index]?.key)
+
+    tile?.scrollIntoView({ block: 'center' })
+    tile?.focus()
+  })
+}
 
 const introLines = computed(() => introRows(props.offers))
 const introOpen = ref(false)
@@ -239,49 +308,155 @@ function markLoaded(key: string) {
   loaded.value = new Set(loaded.value).add(key)
 }
 
-function cachedImg(key: string, el: unknown) {
-  if (el instanceof HTMLImageElement && el.complete && el.naturalWidth) markLoaded(key)
-}
-
 const downloading = ref(false)
 
 function resetDownload() {
   downloading.value = false
 }
 
-function openList(list: List, key: string) {
-  active.value = list.listId
-  openAt.value = visible(props.assets ?? [], list.keys).findIndex((a) => a.key === key)
+// The whole gallery, not just the list: the lightbox counts and pages through every picture.
+function openList(key: string) {
+  active.value = ALL
+  openAt.value = (props.assets ?? []).findIndex((a) => a.key === key)
+}
+
+// ---- Auswahl: mehrere Bilder auf einmal ----
+
+const selecting = ref(false)
+const selected = ref(new Set<string>())
+const chosen = computed(() => [...selected.value])
+const allPrivate = computed(() => chosen.value.length > 0 && chosen.value.every((key) => isPrivate.value.has(key)))
+const sheetOpen = ref(false)
+const listPicker = ref(false)
+const toast = ref<{ text: string; undo: string[] | null } | null>(null)
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+
+const guard = selectionGuard()
+
+function startSelecting(key?: string) {
+  menu.value = null
+  selecting.value = true
+  selected.value = new Set(key ? [key] : [])
+  guard.forget()
+}
+
+function stopSelecting() {
+  selecting.value = false
+  listPicker.value = false
+  selected.value = new Set()
+  guard.forget()
+}
+
+function toggleSelect(key: string) {
+  const next = new Set(selected.value)
+  next.has(key) ? next.delete(key) : next.add(key)
+  selected.value = next
+  guard.forget()
+}
+
+function selectAll() {
+  selected.value = new Set(shown.value.map((a) => a.key))
+  guard.forget()
+}
+
+function showToast(text: string, undo: string[] | null = null, ms = 6000) {
+  toast.value = { text, undo }
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => (toast.value = null), ms)
+}
+
+// Above whatever holds the bottom edge: the selection bar, else the tab bar.
+const selectionBar = useTemplateRef<HTMLElement>('selectionBar')
+const { top: barTop } = useElementBounding(selectionBar)
+const { height: viewport } = useWindowSize()
+const narrow = useMediaQuery('(max-width: 760px)')
+const toastBottom = computed(() => {
+  if (selecting.value && selectionBar.value) return `${viewport.value - barTop.value + 16}px`
+
+  return props.project && narrow.value ? 'calc(57px + env(safe-area-inset-bottom) + 16px)' : 'calc(env(safe-area-inset-bottom) + 32px)'
+})
+
+function applyPrivate(keys: string[], on: boolean) {
+  return guard.run(async () => {
+    const result = await privateInChunks(keys, on, (chunk, state) => setPrivate(base.value, chunk, state))
+
+    if (result.private) isPrivate.value = new Set(result.private)
+    router.reload({ only: ['assets', 'hiddenAssets', 'guests'] })
+
+    if (result.message) return showToast(t(result.message))
+
+    stopSelecting()
+
+    if (on && result.changed.length) showToast(t('gallery.privateDone', result.changed.length), result.changed)
+  })
+}
+
+const privateOn = computed(() => guard.kept('private') ?? !allPrivate.value)
+
+function onPrivate() {
+  const on = guard.direction('private', () => !allPrivate.value)
+
+  if (!on) return applyPrivate(toChange(chosen.value, isPrivate.value, false), false)
+  if (sheetPending()) return void (sheetOpen.value = true)
+
+  return applyPrivate(toChange(chosen.value, isPrivate.value, true), true)
+}
+
+function privateFromView(key: string) {
+  if (isPrivate.value.has(key)) return applyPrivate([key], false)
+  if (!sheetPending()) return applyPrivate([key], true)
+
+  selected.value = new Set([key])
+  sheetOpen.value = true
+}
+
+function confirmSheet() {
+  markSheetSeen()
+  sheetOpen.value = false
+  applyPrivate(toChange(chosen.value, isPrivate.value, true), true)
+}
+
+function undoPrivate() {
+  const keys = toast.value?.undo
+  toast.value = null
+
+  if (keys) applyPrivate(keys, false)
+}
+
+// Each picture is its own request; the hearts and lists then show what the server holds.
+function favoriteSelected() {
+  return guard.run(async () => {
+    const hearts = props.lists?.find((l) => l.name === null)?.keys ?? []
+    const on = guard.direction('favorite', () => !chosen.value.every((key) => hearts.includes(key)))
+    const result = await favoriteSelection(chosen.value, hearts, on, listSender(actions.value, 'herz'))
+
+    router.reload({ only: ['lists', 'album'] })
+
+    if (result.failed.length) return showToast(t(result.message!))
+
+    noteHeart(t(result.message!))
+    stopSelecting()
+  })
+}
+
+function addSelectedTo(list: List) {
+  return guard.run(async () => {
+    const send = listSender(actions.value, list.id)
+    const result = await listSelection(chosen.value, list.keys, (key) => send(key, true))
+
+    router.reload({ only: ['lists', 'album'] })
+
+    if (result.message) return showToast(t(result.message))
+
+    stopSelecting()
+  })
 }
 
 // ---- the couple's own half ----
 
-const openGate = ref<string | null>(null)
-const gateForm = useForm({ secret: '' })
 const listForm = useForm({ name: '' })
 
-// A freshly set secret, echoed back once in the response to the request that
-// set it, so the couple can copy what they just chose without a second read.
-const freshSecret = computed(() => usePage().props.flash?.secret as string | undefined)
-
-const GATES = [
-  { key: 'ansicht', label: 'gallery.gateView', on: 'viewPassword' },
-  { key: 'download', label: 'gallery.gateDownload', on: 'downloadPin' },
-] as const
-
-function rotate(gate: string) {
-  gateForm.post(`${actions.value}/tore/${gate}`, {
-    preserveScroll: true,
-    onSuccess: () => {
-      gateForm.reset()
-      openGate.value = null
-    },
-  })
-}
-
-function clearGate(gate: string) {
-  router.post(`${actions.value}/tore/${gate}`, { secret: null }, { preserveScroll: true })
-}
+const messaging = computed(() => (usePage().props.portalNav as { messaging: boolean } | null | undefined)?.messaging === true)
 
 function addList() {
   listForm.post(`${actions.value}/listen`, { preserveScroll: true, onSuccess: () => listForm.reset() })
@@ -299,15 +474,19 @@ function remove(list: List) {
   router.delete(`${actions.value}/listen/${list.listId}`, { preserveScroll: true })
 }
 
+function sendAlbum() {
+  router.post(`${actions.value}/listen/album/senden`, {}, { preserveScroll: true })
+}
+
 function onList(list: List, key: string) {
   return list.keys.includes(key)
 }
 
-function toggle(list: Pick<List, 'id'>, key: string, onFinish?: () => void) {
+function toggle(list: Pick<List, 'id'>, key: string, options: VisitOptions = {}) {
   router.post(
     `${actions.value}/listen/${list.id}/bild`,
     { key },
-    { preserveScroll: true, preserveState: false, onFinish },
+    { preserveScroll: true, preserveState: false, ...options },
   )
 }
 
@@ -322,6 +501,8 @@ const form = useForm({ password: '' })
 function submit() {
   form.post(`/galerien/${props.gallery.id}/passwort`)
 }
+
+const signin = computed(() => props.unlocked && props.signinUrl !== null && !props.assets?.length)
 
 const subtitle = computed(() => {
   const parts = [props.setName, props.gallery.date && dayDate(props.gallery.date), props.gallery.venue].filter(Boolean)
@@ -361,6 +542,13 @@ function isHeart(key: string) {
   return props.lists ? props.lists.some((l) => l.keys.includes(key)) : hearts.value.has(key)
 }
 
+// The heart alone, without the named lists: what heart() toggles.
+function isFavourite(key: string) {
+  if (pending.value.has(key)) return pending.value.get(key)!
+
+  return props.lists ? !!props.lists.find((l) => l.id === 'herz')?.keys.includes(key) : hearts.value.has(key)
+}
+
 function setHeart(key: string, on: boolean) {
   const next = new Set(hearts.value)
   on ? next.add(key) : next.delete(key)
@@ -385,8 +573,12 @@ const syncHeart = favoriteSync(async (key) => {
   }
 })
 
+function noteHeart(text: string) {
+  showToast(text, null, 2000)
+}
+
 async function heart(key: string) {
-  const server = isHeart(key)
+  const server = isFavourite(key)
   const want = !server
 
   if (want) {
@@ -396,10 +588,19 @@ async function heart(key: string) {
 
   if (props.lists) {
     pending.value = new Map(pending.value).set(key, want)
-    toggle({ id: 'herz' }, key, () => {
-      const next = new Map(pending.value)
-      next.delete(key)
-      pending.value = next
+    let saved = false
+    toggle({ id: 'herz' }, key, {
+      // The heart's note has to outlive the visit: a remount would drop it.
+      preserveState: true,
+      onSuccess: () => (saved = true),
+      // Inertia's error page would cover the note that says it failed.
+      onHttpException: () => false,
+      onFinish: () => {
+        const next = new Map(pending.value)
+        next.delete(key)
+        pending.value = next
+        noteHeart(t(saved ? (want ? 'gallery.favoriteSaved' : 'gallery.favoriteRemoved') : want ? 'gallery.favoriteFailed' : 'gallery.favoriteRemoveFailed'))
+      },
     })
 
     return
@@ -409,7 +610,9 @@ async function heart(key: string) {
 
   const settled = await syncHeart(key, want, server)
 
-  if (settled !== null) setHeart(key, settled)
+  setHeart(key, settled ?? server)
+  // A failed request settles on the server's state, not on null.
+  noteHeart(t(settled === want ? (want ? 'gallery.favoriteSaved' : 'gallery.favoriteRemoved') : want ? 'gallery.favoriteFailed' : 'gallery.favoriteRemoveFailed'))
 }
 
 /* gallery.css, inlined where the same shape recurs on this screen. The sheet
@@ -438,6 +641,11 @@ const COVER_INPUT = [
        and this element is the theme root that has to paint its own
        background — the portal's <html> is themed "portal" (gallery.css). -->
   <div class="block min-h-screen bg-background text-foreground" :class="project && 'max-[760px]:pb-[calc(56px+env(safe-area-inset-bottom))]'" v-bind="designAttrs(design)">
+    <div v-if="preview" data-tokens class="sticky top-0 z-30 flex items-center justify-between gap-4 bg-foreground px-4 text-small font-semibold text-background">
+      {{ $t('gallery.previewBar') }}
+      <a class="inline-flex min-h-11 items-center text-inherit underline" :href="base">{{ $t('common.close') }}</a>
+    </div>
+
     <header
       :data-gcover="unlocked ? design.cover : 'zentriert'"
       class="relative grid place-items-center overflow-hidden before:absolute before:inset-0 before:z-1 before:content-['']"
@@ -483,6 +691,11 @@ const COVER_INPUT = [
           {{ unbilled ? `${$t('gallery.downloadAfterPayment')} · ${formatEuros(unbilled.amount)} · ${$t('portal.dueOn', { date: dayDate(unbilled.dueOn) })}` : $t('gallery.downloadAfterPayment') }}
         </p>
 
+        <template v-if="signin">
+          <p class="mt-4 text-body font-normal text-inherit">{{ $t('gallery.signinToSee') }}</p>
+          <Button class="mt-8" as="a" variant="portal" :href="signinUrl">{{ $t('gallery.signin') }}</Button>
+        </template>
+
         <template v-if="!unlocked">
           <div class="mx-auto mt-12 mb-8 h-px w-12 bg-[rgba(242,237,233,.45)]" />
 
@@ -522,6 +735,16 @@ const COVER_INPUT = [
     </header>
 
     <template v-if="unlocked">
+      <div v-if="openInvoice" class="mx-auto max-w-[1240px] px-8 pt-4 max-[760px]:px-4">
+        <a
+          data-testid="invoice-banner"
+          class="flex items-center rounded-md border border-border px-4 py-3 text-body font-semibold text-foreground no-underline hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
+          :href="openInvoice.url"
+        >
+          {{ $t('gallery.invoiceOpenBanner', { amount: formatEuros(openInvoice.amount) }) }}
+        </a>
+      </div>
+
       <div
         class="sticky top-0 z-10 mx-auto flex max-w-[1240px] items-center justify-between gap-8 border-b border-border bg-[var(--bg)] px-8 py-4 max-[760px]:flex-wrap max-[760px]:gap-4 max-[760px]:px-4 transition-transform duration-300 ease-[cubic-bezier(.23,1,.32,1)] motion-reduce:transition-none"
         :class="barHidden && 'max-[760px]:-translate-y-full'"
@@ -535,7 +758,7 @@ const COVER_INPUT = [
           <template v-if="gallery.expiresAt"> · {{ $t('gallery.onlineUntil', { date: dayDate(gallery.expiresAt) }) }}</template>
         </span>
         <span
-          v-if="bar.length > 1"
+          v-if="bar.length > 1 && !signin"
           ref="tabs"
           class="relative mx-auto flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] max-[760px]:order-last max-[760px]:mx-0 max-[760px]:w-full [&::-webkit-scrollbar]:hidden"
         >
@@ -561,6 +784,17 @@ const COVER_INPUT = [
           </Button>
         </span>
 
+        <span v-if="offers.lists && album" data-testid="album-counter" class="text-body font-semibold tabular-nums whitespace-nowrap">{{ albumLabel(album, t) }}</span>
+
+        <Button v-if="lists && shown.length" class="min-h-11 max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="startSelecting()">
+          {{ $t('gallery.select') }}
+        </Button>
+
+        <Button v-if="shown.length" class="min-h-11 max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="slideshow = { index: 0, from: 'grid' }">
+          <svg viewBox="0 0 24 24" class="fill-current"><path d="M8 5v14l11-7z" /></svg>
+          {{ $t('gallery.slideshow') }}
+        </Button>
+
         <Button v-if="offers.share" class="max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="shareGallery">
           {{ shareNote ?? $t('gallery.share') }}
         </Button>
@@ -569,10 +803,20 @@ const COVER_INPUT = [
           <svg viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14" /></svg>
           {{ $t('gallery.download') }}
         </Button>
-        <Button v-else-if="payUrl" class="max-[760px]:ml-auto max-[760px]:shrink-0" as="a" variant="portal" :href="payUrl">
+        <Button v-else-if="payUrl" class="max-[760px]:ml-auto max-[760px]:shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring" as="a" variant="portal" :href="payUrl">
           {{ $t('gallery.payInvoice') }}
         </Button>
       </div>
+
+      <p v-if="signinUrl && assets?.length" class="mx-auto max-w-[1240px] px-8 pt-8 text-body font-normal text-muted-foreground max-[760px]:px-4">
+        {{ $t('gallery.signinForMore') }}
+        <a class="text-foreground underline" :href="signinUrl">{{ $t('gallery.signin') }}</a>
+      </p>
+
+      <p v-if="lists && guests && isPrivate.size" class="m-0 mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-4 px-8 pt-4 text-small text-muted-foreground max-[760px]:px-4">
+        {{ $t('gallery.guestsSee', { visible: guests.visible, total: guests.total }) }}
+        <a class="inline-flex min-h-11 items-center font-semibold text-action" :href="`${base}?vorschau=gaeste`">{{ $t('gallery.guestPreview') }}</a>
+      </p>
 
       <!-- Justified rows: basis and grow follow the aspect ratio, so every row
            fills the width at one height. `columns` left ragged holes at the
@@ -590,27 +834,48 @@ const COVER_INPUT = [
           v-for="(asset, index) in shown"
           :key="asset.key"
           :data-loaded="loaded.has(asset.key)"
-          class="group relative block cursor-zoom-in select-none overflow-hidden [-webkit-touch-callout:none] rounded-[10px] bg-muted max-[760px]:rounded-md [&_img]:block [&_img]:size-full [&_img]:object-cover"
-          :class="rows && 'max-[760px]:[aspect-ratio:1!important] max-[760px]:[flex:none!important] max-[760px]:[max-width:none!important]'"
+          :data-key="asset.key"
+          tabindex="0"
+          class="group relative block select-none overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring [-webkit-touch-callout:none] rounded-[10px] bg-muted max-[760px]:rounded-md [&_img]:block [&_img]:size-full [&_img]:object-cover"
+          :class="[selecting ? 'cursor-pointer' : 'cursor-zoom-in', rows && 'max-[760px]:[aspect-ratio:1!important] max-[760px]:[flex:none!important] max-[760px]:[max-width:none!important]']"
           :style="tileStyle(asset)"
-          @click="openTile(index)"
+          :role="selecting ? 'checkbox' : 'button'"
+          :aria-checked="selecting ? selected.has(asset.key) : undefined"
+          :aria-label="$t(selecting ? 'gallery.selectImage' : 'gallery.position', { at: index + 1, of: shown.length })"
+          @click="tileClick(index, asset.key)"
+          @keydown.enter.self.prevent="tileClick(index, asset.key)"
+          @keydown.space.self.prevent="tileClick(index, asset.key)"
           @pointerdown="pressStart($event, asset.key)"
           @pointermove="pressMove"
           @pointerup="press.cancel"
           @pointercancel="press.cancel"
-          @contextmenu="offers.lists && hasNamedLists && $event.preventDefault()"
+          @contextmenu="lists && $event.preventDefault()"
         >
           <span aria-hidden="true" class="pointer-events-none absolute inset-0 animate-pulse bg-foreground/5 transition-opacity duration-300 group-data-[loaded=true]:animate-none group-data-[loaded=true]:opacity-0 motion-reduce:animate-none" />
 
           <!-- The list menu replaces the single heart as soon as a client is
                signed in; a guest never sees it. -->
+          <span v-if="isPrivate.has(asset.key)" aria-hidden="true" class="pointer-events-none absolute inset-0 z-2 bg-background/50" />
+          <span v-if="isPrivate.has(asset.key)" class="absolute top-2 left-2 z-3 grid size-8 place-items-center rounded-full bg-[rgba(12,10,9,.72)] text-white [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.5]">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z" /></svg>
+            <span class="sr-only">{{ $t('gallery.private') }}</span>
+          </span>
+          <span
+            v-if="selecting"
+            aria-hidden="true"
+            class="pointer-events-none absolute top-2 right-2 z-4 grid size-8 place-items-center rounded-full border-2 border-white text-white [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-2"
+            :class="selected.has(asset.key) ? 'bg-action' : 'bg-[rgba(12,10,9,.4)]'"
+          >
+            <svg v-if="selected.has(asset.key)" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10" /></svg>
+          </span>
+
           <button
-            v-if="offers.lists && hasNamedLists"
+            v-if="!selecting && offers.lists && hasNamedLists"
             class="absolute top-2.5 right-2.5 z-4 grid size-11 cursor-pointer place-items-center rounded-full border-0 bg-[rgba(12,10,9,.55)] text-white backdrop-blur-[8px] [&_svg]:size-5 [&_svg]:stroke-current [&_svg]:stroke-[1.5]"
             :class="isHeart(asset.key) ? '[&_svg]:fill-current' : '[&_svg]:fill-none'"
             data-list-menu
             type="button"
-            :aria-label="$t('gallery.favorite')"
+            :aria-label="$t('gallery.listImage', { at: index + 1, of: shown.length })"
             :aria-expanded="menu === asset.key"
             @click.stop="menu = menu === asset.key ? null : asset.key"
           >
@@ -618,11 +883,12 @@ const COVER_INPUT = [
           </button>
 
           <button
-            v-else-if="offers.lists"
+            v-else-if="!selecting && offers.lists"
             class="absolute top-2.5 right-2.5 z-4 grid size-11 cursor-pointer place-items-center rounded-full border-0 bg-[rgba(12,10,9,.55)] text-white backdrop-blur-[8px] [&_svg]:size-5 [&_svg]:stroke-current [&_svg]:stroke-[1.5] [&_svg]:transition-transform [&_svg]:duration-150 motion-reduce:[&_svg]:transition-none"
             :class="[isHeart(asset.key) ? '[&_svg]:fill-current' : '[&_svg]:fill-none', bursting === asset.key && '[&_svg]:scale-125']"
             type="button"
-            :aria-label="isHeart(asset.key) ? $t('gallery.unfavorite') : $t('gallery.favorite')"
+            :aria-label="$t('gallery.favoriteImage', { at: index + 1, of: shown.length })"
+            :aria-pressed="isHeart(asset.key)"
             @click.stop="heart(asset.key)"
           >
             <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
@@ -632,6 +898,7 @@ const COVER_INPUT = [
             <label v-for="list in lists" :key="list.id" class="flex cursor-pointer items-center gap-2 rounded-[var(--r-sm)] px-2 py-2 text-small  font-semibold text-foreground hover:bg-[rgba(255,255,255,.06)]">
               <Checkbox
                 :model-value="onList(list, asset.key)"
+                :disabled="list.locked"
                 @update:model-value="toggle(list, asset.key)"
               />
               {{ list.name ?? $t('gallery.heart') }}
@@ -639,30 +906,28 @@ const COVER_INPUT = [
             </label>
           </span>
 
-          <picture>
-            <source type="image/avif" :srcset="srcSet(asset.src, 'avif', GRID_WIDTHS)" :sizes="SIZES" />
-            <source type="image/webp" :srcset="srcSet(asset.src, 'webp', GRID_WIDTHS)" :sizes="SIZES" />
-            <img
-              :src="`${asset.src}?w=800&fmt=jpeg`"
-              :srcset="srcSet(asset.src, 'jpeg', GRID_WIDTHS)"
-              :sizes="SIZES"
-              :width="asset.width ?? undefined"
-              :height="asset.height ?? undefined"
-              alt=""
-              loading="lazy"
-              class="tile-img opacity-0 group-data-[loaded=true]:opacity-100"
-              :ref="(el: unknown) => cachedImg(asset.key, el)"
-              @load="markLoaded(asset.key)"
-              @error="markLoaded(asset.key)"
-            />
-          </picture>
+          <PortalImage
+            :src="`${asset.src}?w=800&fmt=jpeg`"
+            :srcset="srcSet(asset.src, 'jpeg', GRID_WIDTHS)"
+            :sizes="SIZES"
+            :sources="[
+              { type: 'image/avif', srcset: srcSet(asset.src, 'avif', GRID_WIDTHS) },
+              { type: 'image/webp', srcset: srcSet(asset.src, 'webp', GRID_WIDTHS) },
+            ]"
+            :width="asset.width ?? undefined"
+            :height="asset.height ?? undefined"
+            loading="lazy"
+            class="tile-img opacity-0 group-data-[loaded=true]:opacity-100"
+            @load="markLoaded(asset.key)"
+            @error="markLoaded(asset.key)"
+          />
         </span>
       </TransitionGroup>
 
       <!-- Unlocked over a gallery nobody has published yet: a real state,
            and the studio's link is already out there, so it says so. -->
-      <p v-if="!shown.length" class="text-small  font-normal text-muted-foreground mt-2 px-8 py-12">
-        {{ locked ? $t('gallery.locked') : assets?.length ? $t('gallery.listEmpty') : $t('gallery.notPublished') }}
+      <p v-if="!shown.length && !signin" class="text-small  font-normal text-muted-foreground mt-2 px-8 py-12">
+        {{ locked ? $t('gallery.locked') : assets?.length ? $t('gallery.listEmpty') : $t('gallery.imagesPending') }}
       </p>
 
       <GalleryLightbox
@@ -674,6 +939,24 @@ const COVER_INPUT = [
         :offers="offers"
         :share-url="shareUrl"
         :unhiding="active === HIDDEN"
+        :hearted="isFavourite"
+        :private-keys="lists ? isPrivate : null"
+        :paused="sheetOpen"
+        @favorite="heart"
+        @private="privateFromView"
+        @slideshow="(i) => { openAt = null; slideshow = { index: i, from: 'single' } }"
+      />
+
+      <GallerySlideshow
+        v-if="slideshow"
+        v-model:index="slideshow.index"
+        :assets="shown"
+        :title="gallery.title"
+        :label="slideshowLabel"
+        :favorites="offers.lists"
+        :hearted="isFavourite"
+        @favorite="heart"
+        @end="endSlideshow"
       />
 
       <GalleryIntro v-if="introOpen" :rows="introLines" @done="introDone" />
@@ -695,11 +978,37 @@ const COVER_INPUT = [
               <span class="text-small  font-normal text-muted-foreground flex-1">
                 {{ $t('gallery.ofCount', { picked: list.keys.length, total: assets?.length ?? 0 }) }}
               </span>
-              <template v-if="list.name !== null">
+              <template v-if="list.name !== null && list.id !== 'album'">
                 <button type="button" @click="rename(list)">{{ $t('gallery.renameList') }}</button>
                 <HoldToConfirm variant="ghost" class="hover:text-destructive!" @confirm="remove(list)">
                   {{ $t('common.remove') }}
                 </HoldToConfirm>
+              </template>
+            </div>
+
+            <div v-if="list.id === 'album' && album" class="mb-4 flex flex-wrap items-center gap-4 text-small text-muted-foreground">
+              <template v-if="album.status === 'accepted'">
+                <span>{{ $t('gallery.albumAccepted', { date: dayDate(album.acceptedAt!) }) }}</span>
+                <Button v-if="messaging" as="a" variant="portal-ghost" href="/nachrichten">{{ $t('gallery.albumRequestChange') }}</Button>
+              </template>
+              <template v-else>
+                <span v-if="album.status === 'sent'">{{ $t('gallery.albumSent', { date: dayDate(album.sentAt!) }) }}</span>
+                <span v-if="albumOver(album)" class="text-due">{{ $t('gallery.albumOver', { over: albumOver(album) }) }}</span>
+                <AlertDialog v-if="album.status === 'draft' && album.count">
+                  <AlertDialogTrigger as-child>
+                    <Button variant="portal" type="button">{{ $t('gallery.albumSend') }}</Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>{{ $t('gallery.albumSendTitle', { count: album.count }) }}</AlertDialogTitle>
+                      <AlertDialogDescription>{{ $t('gallery.albumSendBody') }}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>{{ $t('gallery.albumSendCancel') }}</AlertDialogCancel>
+                      <AlertDialogAction @click="sendAlbum">{{ $t('gallery.albumSendAction', { count: album.count }) }}</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
               </template>
             </div>
 
@@ -711,7 +1020,7 @@ const COVER_INPUT = [
                 v-for="(src, index) in list.covers"
                 :key="src"
                 type="button"
-                @click="openList(list, list.keys[index])"
+                @click="openList(list.keys[index])"
               >
                 <img :src="`${src}?w=400&fmt=jpeg`" alt="" loading="lazy" />
               </button>
@@ -737,54 +1046,10 @@ const COVER_INPUT = [
             <CopyButton :value="gallery.url" variant="ghost" />
           </div>
 
-          <!-- What can be done about a link that travelled too far is to
-               rotate it, which also turns out every guest already inside.
-               The value itself is on the studio's screen (C-17, #253); one
-               the couple set themselves is one they already have. -->
-          <div
-            v-for="gate in GATES"
-            :key="gate.key"
-            class="flex items-center gap-4 border-b border-border py-4 [&_b]:text-small [&_b]: [&_b]:font-semibold [&_b]:text-foreground [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-none [&_button]:p-0 [&_button]:text-small [&_button]: [&_button]:font-normal [&_button]:whitespace-nowrap [&_button]:text-muted-foreground [&_button:hover]:text-foreground"
-          >
-            <div class="flex-1">
-              <b>{{ $t(gate.label) }}</b>
-              <div class="text-small  font-normal text-muted-foreground mt-1">
-                {{ gates?.[gate.on] ? $t('gallery.gateOn') : $t('gallery.gateOff') }}
-              </div>
-            </div>
-            <button type="button" @click="openGate = openGate === gate.key ? null : gate.key">
-              {{ gates?.[gate.on] ? $t('gallery.gateRotate') : $t('gallery.gateSet') }}
-            </button>
-            <HoldToConfirm
-              v-if="gates?.[gate.on]"
-              variant="ghost"
-              class="hover:text-destructive!"
-              @confirm="clearGate(gate.key)"
-            >
-              {{ $t('gallery.gateClear') }}
-            </HoldToConfirm>
-          </div>
-
-          <form v-if="openGate" @submit.prevent="rotate(openGate)">
-            <Label class="mt-8 block text-left" :class="INPUT">
-              <span class="mb-2 block text-small  font-semibold  uppercase text-faint">{{ $t('gallery.gateNewValue') }}</span>
-              <Input v-model="gateForm.secret" type="text" autocomplete="off" />
-            </Label>
-            <p
-              v-if="gateForm.errors.secret"
-              class="mt-4 rounded-md border border-[#40251A] bg-late-bg px-4 py-3 text-left text-small  font-normal text-[#E7B190]"
-            >
-              {{ gateForm.errors.secret }}
-            </p>
-            <Button class="ml-0 w-full justify-center" type="submit" :disabled="gateForm.processing">
-              {{ $t('common.save') }}
-            </Button>
-          </form>
-
-          <p v-if="freshSecret" class="text-small  font-normal text-muted-foreground mt-2"><b>{{ freshSecret }}</b> — {{ $t('gallery.secretOnce') }}</p>
+          <GalleryGates v-if="gates" :gates="gates" :messaging="messaging" />
 
           <p v-if="guests" class="mt-4 text-small  tabular-nums text-muted-foreground">
-            {{ $t('gallery.guestsLine', { views: $t('gallery.views', guests.views), marks: $t('gallery.marks', guests.marks), comments: $t('gallery.comments', guests.comments) }) }}
+            {{ $t('gallery.guestsLine', { views: $t('gallery.views', guests.views), comments: $t('gallery.comments', guests.comments) }) }}
           </p>
         </div>
       </section>
@@ -795,6 +1060,61 @@ const COVER_INPUT = [
         <span>{{ studioName }}</span>
         <a href="/impressum">{{ $t('portal.footerImpressum') }}</a>
       </footer>
+
+      <header v-if="selecting" data-tokens class="fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-4 border-b border-border bg-[var(--bg)] px-4 py-2">
+        <button class="min-h-11 min-w-11 cursor-pointer border-0 bg-transparent p-0 text-body font-semibold text-foreground" type="button" @click="stopSelecting">{{ $t('common.cancel') }}</button>
+        <span class="text-body font-semibold tabular-nums text-foreground">{{ $t('gallery.selectedCount', chosen.length) }}</span>
+        <button class="min-h-11 min-w-11 cursor-pointer border-0 bg-transparent p-0 text-body font-semibold text-action" type="button" @click="selectAll">{{ $t('gallery.all') }}</button>
+      </header>
+
+      <div
+        v-if="selecting"
+        ref="selectionBar"
+        data-tokens
+        class="fixed inset-x-0 z-30 border-t border-border bg-[var(--bg)]"
+        :class="project ? 'bottom-[calc(57px+env(safe-area-inset-bottom))] min-[761px]:bottom-0 min-[761px]:pb-[env(safe-area-inset-bottom)]' : 'bottom-0 pb-[env(safe-area-inset-bottom)]'"
+      >
+        <div v-if="listPicker" class="flex flex-col border-b border-border px-4 py-2">
+          <button
+            v-for="list in lists?.filter((l) => l.name !== null)"
+            :key="list.id"
+            class="min-h-11 cursor-pointer border-0 bg-transparent p-0 text-left text-body text-foreground"
+            type="button"
+            @click="addSelectedTo(list)"
+          >
+            {{ list.name }}
+          </button>
+        </div>
+
+        <div class="flex items-stretch justify-around px-2 py-2 [&_button]:flex [&_button]:min-h-11 [&_button]:min-w-11 [&_button]:flex-1 [&_button]:cursor-pointer [&_button]:flex-col [&_button]:items-center [&_button]:justify-center [&_button]:gap-1 [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-0 [&_button]:text-small [&_button]:font-semibold [&_button]:text-foreground [&_button:disabled]:opacity-40 [&_svg]:size-5 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-[1.5]">
+          <button v-if="offers.lists" type="button" :disabled="!chosen.length" @click="favoriteSelected">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
+            {{ $t('gallery.favorite') }}
+          </button>
+          <button v-if="offers.lists && hasNamedLists" type="button" :disabled="!chosen.length" :aria-expanded="listPicker" @click="listPicker = !listPicker">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9" /></svg>
+            {{ $t('gallery.toList') }}
+          </button>
+          <button type="button" :disabled="!chosen.length" @click="onPrivate">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z" /></svg>
+            {{ privateOn ? $t('gallery.privateAction') : $t('gallery.makeVisible') }}
+          </button>
+        </div>
+      </div>
+
+      <GalleryPrivateSheet v-if="sheetOpen" :count="toChange(chosen, isPrivate, true).length" @confirm="confirmSheet" @cancel="sheetOpen = false" />
+
+      <!-- Die Live-Region steht vor ihrem Text; erst dann sagt ein Screenreader ihn an. -->
+      <div role="status" aria-live="polite" data-tokens class="pointer-events-none fixed inset-x-0 z-60 flex justify-center px-4" :style="{ bottom: toastBottom }">
+        <p
+          v-if="toast"
+          class="pointer-events-auto m-0 flex max-w-[560px] items-center gap-4 rounded-3xl bg-[rgba(12,10,9,.9)] py-2 pl-4 text-small font-semibold text-white"
+          :class="toast.undo ? 'pr-2' : 'pr-4'"
+        >
+          {{ toast.text }}
+          <button v-if="toast.undo" class="min-h-11 min-w-11 shrink-0 cursor-pointer rounded-full border-0 bg-transparent px-4 text-small font-semibold text-action" type="button" @click="undoPrivate">{{ $t('common.undo') }}</button>
+        </p>
+      </div>
     </template>
   </div>
 </template>

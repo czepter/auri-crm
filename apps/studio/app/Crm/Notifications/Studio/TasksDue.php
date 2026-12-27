@@ -5,6 +5,9 @@ namespace App\Crm\Notifications\Studio;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Task;
 use App\Notifications\Contracts\BriefedByDefault;
+use App\Notifications\Contracts\ReachesTelegram;
+use App\Notifications\Data\TelegramMessage;
+use App\Notifications\Enums\TelegramEvent;
 use Illuminate\Support\Collection;
 
 /**
@@ -13,9 +16,28 @@ use Illuminate\Support\Collection;
  *
  * @param  Collection<int, Task>  $tasks
  */
-class TasksDue extends StudioEventNotification implements BriefedByDefault
+class TasksDue extends StudioEventNotification implements BriefedByDefault, ReachesTelegram
 {
     public function __construct(private readonly Collection $tasks) {}
+
+    /** @return list<string> */
+    public function via(object $notifiable): array
+    {
+        return [...parent::via($notifiable), 'telegram'];
+    }
+
+    public function telegram(): TelegramMessage
+    {
+        $count = $this->tasks->count();
+
+        return new TelegramMessage(
+            TelegramEvent::Tasks,
+            $count === 1 ? 'Aufgabe fällig' : TelegramEvent::Tasks->bundled($count),
+            $count === 1 ? $this->tasks->first()->summary() : null,
+            url($this->url()),
+            $count,
+        );
+    }
 
     public function title(): string
     {

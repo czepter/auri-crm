@@ -17,14 +17,18 @@ use Illuminate\Support\Collection;
  * both read "Gebucht" — so the inquiry stops before its won anchor and the
  * project starts at its booked one. Archived comes after the work and is not
  * a step.
+ *
+ * The quote-accepted step is the one step position cannot vouch for: booking
+ * without an accepted quote passes it, so it stays open unless a quote was.
  */
 class ReadStageTrack
 {
     public function __construct(private readonly CrmVocabulary $stages) {}
 
     /** @return list<array{key: string, label: string, pipeline: string, state: string}> */
-    public function __invoke(CasePositionData $position): array
+    public function __invoke(CasePositionData $position, bool $quoteAccepted): array
     {
+        $acceptedKey = $this->stages->anchored(StagePipeline::Lead, StageAnchor::QuoteAccepted)?->key;
         $won = $this->sortOf(StagePipeline::Lead, StageAnchor::Won);
         $booked = $this->stages->anchored(StagePipeline::Project, StageAnchor::Booked);
         $archived = $this->sortOf(StagePipeline::Project, StageAnchor::Archived);
@@ -50,6 +54,7 @@ class ReadStageTrack
         return $steps->map(fn (array $step, int $index) => [...$step, 'state' => match (true) {
             $at === false || $index > $at => 'todo',
             $index === $at => 'current',
+            ! $quoteAccepted && $step['pipeline'] === StagePipeline::Lead->value && $step['key'] === $acceptedKey => 'todo',
             default => 'done',
         }])->all();
     }

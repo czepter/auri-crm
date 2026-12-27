@@ -9,7 +9,9 @@ use App\Crm\Events\ShootStatusChanged;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
 use App\Crm\Support\StageHistory;
+use App\Enums\WorkflowEventType;
 use App\Models\User;
+use App\Models\WorkflowEvent;
 use App\Support\AuditLogger;
 use Carbon\CarbonInterface;
 use DomainException;
@@ -73,6 +75,18 @@ class AdvanceShootStatus
             projectId: $shoot->case_id,
             occurredAt: $enteredAt,
         );
+
+        WorkflowEvent::record(WorkflowEventType::ShootStatusChanged, $shoot->case_id, [
+            'shoot' => $shoot->public_id,
+            'from' => $from->key,
+            'to' => $next->key,
+        ]);
+
+        $shot = $backwards ? null : Stage::anchored(StagePipeline::Project, StageAnchor::Shot);
+
+        if ($shot !== null && $from->sort_order < $shot->sort_order && $shot->sort_order <= $next->sort_order && $next->anchor !== StageAnchor::Archived) {
+            WorkflowEvent::record(WorkflowEventType::ShootCompleted, $shoot->case_id, ['shoot' => $shoot->public_id]);
+        }
 
         ShootStatusChanged::dispatch($shoot, $from, $next);
 

@@ -42,25 +42,28 @@ class Invoice extends Model
     protected $fillable = [
         'number', 'issued_at', 'intro', 'outro', 'contact_id', 'case_id', 'template_id', 'pdf_path',
         'sent_at', 'cancelled_at', 'cancellation_kind', 'cancellation_reason',
-        'discount_type', 'discount_value',
+        'discount_type', 'discount_value', 'due_on', 'was_final', 'confirmed_deviation',
     ];
 
     protected function casts(): array
     {
         return [
             'issued_at' => 'immutable_datetime',
+            'due_on' => 'immutable_date',
             'sent_at' => 'immutable_datetime',
             'cancelled_at' => 'immutable_datetime',
             'imported_at' => 'immutable_datetime',
             'tax_lines' => 'array',
             'cancellation_kind' => CancellationKind::class,
             'discount_type' => DiscountType::class,
+            'was_final' => 'boolean',
+            'confirmed_deviation' => 'integer',
         ];
     }
 
     public function installments(): HasMany
     {
-        return $this->hasMany(PaymentInstallment::class)->orderBy('sort_order')->orderBy('id');
+        return $this->hasMany(PaymentInstallment::class)->orderBy('sort_order')->orderBy('id')->chaperone('invoice');
     }
 
     public function views(): HasMany
@@ -129,6 +132,20 @@ class Invoice extends Model
         return (int) $this->installments->sum('paid_amount');
     }
 
+    public function openAmount(): int
+    {
+        return $this->isCancelled() ? 0 : (int) $this->installments
+            ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true))
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+    }
+
+    public function overdueAmount(): int
+    {
+        return $this->isCancelled() ? 0 : (int) $this->installments
+            ->filter(fn (PaymentInstallment $row) => $row->isLate())
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+    }
+
     public function creditedAmount(): int
     {
         return (int) $this->creditNotes->sum('amount');
@@ -145,7 +162,18 @@ class Invoice extends Model
     {
         return $this->installments
             ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true))
-            ->min('due_on');
+            ->map(fn (PaymentInstallment $row) => $this->payableOn($row))
+            ->min();
+    }
+
+    /**
+     * AURIC-341: a rate billed after its date is payable from due_on, never
+     * before the invoice itself. An invoice without due_on predates the rule
+     * and keeps its rates' dates.
+     */
+    public function payableOn(PaymentInstallment $row): ?CarbonInterface
+    {
+        return collect([$row->due_on, $this->due_on])->filter()->max();
     }
 
     /** cancelled | paid | partial | overdue | open */

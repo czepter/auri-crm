@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { router } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
+import { uploadHandlers } from '@/admin/lib/upload'
 import type { PackageItemRow } from '@/admin/lib/packageItem'
-import { moveRow } from '@/admin/lib/rows'
+import { moveRow, rowKey } from '@/admin/lib/rows'
 import PackageItemInsertRow from '@/admin/components/quote/PackageItemInsertRow.vue'
 import PackageItemRowComponent from '@/admin/components/quote/PackageItemRow.vue'
 
@@ -103,8 +105,18 @@ function endDrag() {
 function upload(row: PackageItemRow, file: File) {
   if (!row.id || !props.packageId) return
 
-  router.post(`/pakete/${props.packageId}/positionen/${row.id}/bild`, { image: file }, { preserveScroll: true, forceFormData: true })
+  uploadError.value = null
+  router.post(`/pakete/${props.packageId}/positionen/${row.id}/bild`, { image: file }, {
+    preserveScroll: true,
+    preserveState: true,
+    forceFormData: true,
+    ...uploadHandlers(t, (message) => (uploadError.value = { row, message })),
+    onSuccess: () => Object.assign(row, { hasImage: true, imageVersion: (row.imageVersion ?? 0) + 1 }),
+  })
 }
+
+const { t } = useI18n()
+const uploadError = ref<{ row: PackageItemRow; message: string } | null>(null)
 </script>
 
 <template>
@@ -113,7 +125,7 @@ function upload(row: PackageItemRow, file: File) {
     <div class="flex flex-col gap-2" @dragover="onDragOver($event)" @drop.prevent="onDrop">
       <div
         v-for="row in displayed"
-        :key="row.id ?? `row-${items.indexOf(row)}`"
+        :key="rowKey(row)"
         data-position
         class="rounded-[20px]"
         :class="
@@ -128,6 +140,7 @@ function upload(row: PackageItemRow, file: File) {
         <PackageItemRowComponent
           :package-id="packageId"
           :row="row"
+          :error="uploadError?.row === row ? uploadError.message : undefined"
           :open="isOpen(at(row))"
           @update:open="(value) => setOpen(at(row), value)"
           @remove="remove(at(row))"

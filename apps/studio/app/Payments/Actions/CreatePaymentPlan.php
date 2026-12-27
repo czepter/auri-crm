@@ -3,6 +3,8 @@
 namespace App\Payments\Actions;
 
 use App\Crm\Models\ClientCase;
+use App\Enums\WorkflowEventType;
+use App\Models\WorkflowEvent;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Support\PaymentInstallmentSplitter;
 use App\Quotes\Enums\QuoteStatus;
@@ -38,7 +40,8 @@ use Illuminate\Support\Facades\DB;
  */
 class CreatePaymentPlan
 {
-    public function __invoke(ClientCase $project, int $total, array $dueDates): PaymentPlan
+    /** @param  ?string  $bookingQuote  the quote a booking made this plan from, which RevokeStudioAcceptance may remove again */
+    public function __invoke(ClientCase $project, int $total, array $dueDates, ?string $bookingQuote = null): PaymentPlan
     {
         abort_if($project->paymentPlan()->exists(), 422, 'This project already has a payment plan.');
 
@@ -59,11 +62,11 @@ class CreatePaymentPlan
                 ->map(fn (array $row) => ['amount' => $row['amount'], 'title' => $row['label'], 'note' => $row['note'], 'due_on' => $row['due_on']])
                 ->all();
 
-        return DB::transaction(function () use ($project, $total, $dueDates, $rows) {
+        return DB::transaction(function () use ($project, $quote, $total, $dueDates, $rows, $bookingQuote) {
             $plan = PaymentPlan::create(['case_id' => $project->id, 'total' => $total]);
 
             foreach (array_values($rows) as $index => $row) {
-                $plan->installments()->create([
+                $installment = $plan->installments()->create([
                     'amount' => $row['amount'],
                     // due_on is NOT NULL: a stage without a date takes the one
                     // typed at booking, and past the last of those the last one
@@ -74,13 +77,16 @@ class CreatePaymentPlan
                     'sort_order' => $index,
                     'title' => $row['title'],
                     'note' => $row['note'],
+                    'quote_id' => $quote->id,
                 ]);
+
+                WorkflowEvent::record(WorkflowEventType::InstallmentCreated, $project->id, ['installment' => $installment->public_id]);
             }
 
             AuditLogger::record(
                 event: 'payment_plan.created',
                 actor: auth('staff')->user(),
-                context: ['total' => $total, 'installments' => count($rows)],
+                context: ['total' => $total, 'installments' => count($rows), ...$bookingQuote === null ? [] : ['booking_quote' => $bookingQuote]],
                 subject: $plan->public_id,
                 projectId: $project->id,
             );
