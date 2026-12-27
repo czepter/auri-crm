@@ -64,7 +64,7 @@ class AuditLogController extends Controller
             ->when($filters['bis'] ?? null, fn ($query, $day) => $query
                 ->where('created_at', '<=', Carbon::parse($day, $zone)->endOfDay()))
             ->orderByDesc('created_at')
-            ->orderByDesc('id')
+            ->orderByDesc('public_id')
             ->cursorPaginate(self::PER_PAGE);
 
         $projects = ClientCase::query()->whereIn('id', $logs->pluck('case_id')->filter())->get()->keyBy('id');

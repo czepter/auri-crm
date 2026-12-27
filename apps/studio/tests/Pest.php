@@ -373,14 +373,41 @@ function integerIdPaths(mixed $node, string $path = '$'): array
         return [];
     }
 
+    $decodeCursor = static function (string $encoded): ?array {
+        if ($encoded === '') {
+            return null;
+        }
+
+        $padded = str_pad(strtr($encoded, '-_', '+/'), strlen($encoded) + (4 - strlen($encoded) % 4) % 4, '=');
+        $raw = base64_decode($padded, true);
+        if ($raw === false) {
+            return null;
+        }
+
+        $decoded = json_decode($raw, true);
+
+        return is_array($decoded) ? $decoded : null;
+    };
+
     $found = [];
 
     foreach ($node as $key => $value) {
         $childPath = $path.'.'.$key;
 
         // Only id-shaped keys: a map keyed by public ids (e.g. "…zzeqid") must not match by accident.
-        if (is_string($key) && preg_match('/(^ids?|_ids?|Ids?)$/', $key) && is_int($value)) {
+        if (is_string($key) && preg_match('/(^|\.)ids?$|_ids?$|Ids?$/', $key) && is_int($value)) {
             $found[] = $childPath;
+        }
+
+        if (is_string($value)) {
+            if (is_string($key) && preg_match('/(^|_)cursors?$|Cursors?$/', $key) && ($cursor = $decodeCursor($value)) !== null) {
+                $found = [...$found, ...integerIdPaths($cursor, $childPath)];
+            } elseif (str_contains($value, 'cursor=')) {
+                parse_str((string) parse_url($value, PHP_URL_QUERY), $params);
+                if (is_string($params['cursor'] ?? null) && ($cursor = $decodeCursor($params['cursor'])) !== null) {
+                    $found = [...$found, ...integerIdPaths($cursor, $childPath.'.cursor')];
+                }
+            }
         }
 
         $found = [...$found, ...integerIdPaths($value, $childPath)];

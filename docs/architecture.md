@@ -126,7 +126,7 @@ app/Crm/
 | 9 | `Contracts` | Contracts, signers, signatures, clause catalog |
 | 10 | `Payments` | Payment plans, installments, Stripe |
 | 11 | `Gallery` | Galleries, versions, gates, favorites, comments, delivery |
-| 12 | `Automation` | Rules that fire on events and on date offsets |
+| 12 | `Automation` | Versioned graph workflows, event triggers, wait nodes, runs and drafts |
 | 13 | `Settings` | Studio profile, portal capabilities, document settings |
 | 14 | `Reporting` | Revenue, funnel, cash-flow and shoot reports |
 | 15 | `Privacy` | Studio export and deletion, DSGVO requests, retention |
@@ -143,8 +143,11 @@ may use them. The top-level `Http`, `Policies`, `Providers`, `Templates` and
 `Migration` wire modules together and sit outside the order.
 
 Only genuinely cross-cutting things stay at the top level: `Http/Middleware`,
-`Concerns`, `Support`, `Providers`, `Policies`, `Enums`, and the four models
-that belong to no module (`User`, `Absence`, `StaffInvitation`, `AuditLog`).
+`Concerns`, `Support`, `Providers`, `Policies`, `Enums`, `Data`, `Jobs`,
+`Notifications`, and the models in `app/Models` that belong to no single
+module (`User`, `UserEmailChange`, `UserEmailVerification`, `StaffInvitation`,
+`Absence`, `StudioSettings`, `StudioClosure`, `AuditLog`, `RecentView`,
+`WorkflowEvent`).
 
 Console commands live beside their module too, which is why
 `bootstrap/app.php` names each one explicitly in `withCommands()` — nothing
@@ -172,11 +175,13 @@ is the only identifier that ever leaves the server, and it is the route key.
 The trait also adds `id` to `$hidden`. `NoInternalIdsTest` and `PublicIdTest`
 assert that no internal id reaches a response payload.
 
-**Dormant tenancy** (`App\Concerns\BelongsToTenant`). Every tenant-scoped
+**Dormant tenancy** (`App\Concerns\BelongsToTenant`). Every tenant-owned
 model gets a global `where tenant_id = config('tenancy.tenant_id')` scope and
-has `tenant_id` filled on create. One studio today; the column exists so that
-activating multi-tenancy is a data migration rather than a schema rewrite.
-`TenantSeamTest` holds it.
+has `tenant_id` filled on create. Each deployment runs a single studio per
+stack: `tenant_id` columns and `BelongsToTenant` hold the schema seam, while
+multi-tenant runtime isolation (queues, permissions, validation, caches) is
+deliberately inactive. `TenantSeamTest` holds both the scope and model
+coverage.
 
 **Append-only audit log** (`App\Models\AuditLog`). `UPDATED_AT` is null and
 `updating` throws. The application-level guarantee is backed by DB-level
@@ -186,16 +191,22 @@ privilege revocation — see [studio/docs/database-grants.md](../apps/studio/doc
 
 Everything slow is a queued job on a named queue, supervised by Horizon:
 `default`, `mail`, `render`, `media.ingest`, `media.zip`, each with its own
-timeout in `config/horizon.php`. Two scheduled commands run daily (reaping
-incomplete multipart uploads, sweeping date-offset automation rules), from a
-dedicated scheduler container in a deployment. See
+timeout in `config/horizon.php`. Scheduled commands in `bootstrap/app.php`
+run from a dedicated `scheduler` container in a deployment, covering the
+multipart-upload reaper, inbound mailbox polling, Telegram bundles, and the
+graph workflow engine (waking due wait nodes, recovering leased runs,
+starting yearly and studio workflows, and draining the workflow event outbox,
+replacing the retired `AutomationRule` date-offset sweep). See
 [studio/docs/queue.md](../apps/studio/docs/queue.md).
 
-Object storage is Laravel's `media` and `documents` disks and nothing else — no
-`StorageDriverInterface` over the abstraction Flysystem already provides.
-Nothing in `app/` names a provider; only the Compose files' env values do,
-which is what keeps RustFS (local and deployed) and any hosted
-S3-compatible bucket interchangeable. See
+Object storage sits behind two Flysystem S3 disks ([ADR-0002](adr/0002-getrennte-speicherbereiche.md)):
+`media` (gallery originals, derivatives, ZIP builds, studio exports) and
+`documents` (invoices, credit notes, contracts, imported originals,
+questionnaire files, branding, catalog images) in separate buckets so
+documents and multi-gigabyte galleries have independent volumes and backup
+boundaries. Nothing in `app/` names a storage vendor; only the Compose files'
+environment variables do, keeping self-hosted RustFS and hosted S3-compatible
+buckets interchangeable. See
 [studio/docs/media.md](../apps/studio/docs/media.md).
 
 PDF rendering is Gotenberg over HTTP, called only from the `render` queue,

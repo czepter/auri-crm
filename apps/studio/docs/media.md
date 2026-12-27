@@ -54,8 +54,9 @@ worker four times longer than a legitimate ZIP build needs:
   `UploadPartCopy` (G-10, #59) — that pair's S3-feature-set support varies
   across the providers this disk has to run on unmodified.
 
-Nothing dispatches onto either yet; this story ships the queue seam, not the
-jobs. See `tests/Feature/Queue/MediaQueuesTest.php`.
+`media.ingest` carries `ProcessIngestedAsset`, `CopyGalleryAsset`,
+`PurgeGalleryObjects` and `PurgeWithheldAssets`; `media.zip` carries
+`BuildZip` and `BuildStudioExport`. See `tests/Feature/Queue/MediaQueuesTest.php`.
 
 ## Lifecycle: the multipart-upload reaper
 
@@ -66,9 +67,9 @@ anything left incomplete under the `quarantine/` prefix
 (`ReapIncompleteMultipartUploads::QUARANTINE_PREFIX`) past `--older-than`
 hours (default 24). Scheduled daily in `bootstrap/app.php`'s `withSchedule()`.
 
-No production deploy configuration exists yet to run `schedule:run` from
-(the same gap docs/queue.md flags for the `worker` process); flagged here
-rather than guessed at.
+In a deployment, the dedicated `scheduler` service in
+`docker-compose.coolify.yml` runs `php artisan schedule:work` alongside the
+`horizon` worker service (see [queue.md](queue.md)).
 
 ## Ingest: app-proxied multipart upload (G-02)
 

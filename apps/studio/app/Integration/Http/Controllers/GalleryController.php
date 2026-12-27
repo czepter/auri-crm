@@ -46,7 +46,7 @@ class GalleryController extends Controller
             ->with(['case:id,public_id', 'currentVersion'])
             ->withCount(['assets as asset_count' => fn ($query) => $query->inDraft()])
             ->when($since, fn ($query) => $query->where('updated_at', '>=', $since))
-            ->orderBy('id')
+            ->orderBy('public_id')
             ->cursorPaginate(25);
 
         $next = $paginator->nextCursor();
