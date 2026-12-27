@@ -22,8 +22,6 @@ import { useI18n } from 'vue-i18n'
 import QuoteActions from '@/admin/components/quote/QuoteActions.vue'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
 import PaymentPlanDialog from '@/admin/components/payments/PaymentPlanDialog.vue'
-import TickDateDialog from '@/admin/components/payments/TickDateDialog.vue'
-import { isUndatedTick } from '@/admin/lib/ticks'
 import Empty from '@/ui/page/Empty.vue'
 
 const props = withDefaults(
@@ -333,15 +331,13 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       <Link v-if="installment.invoiceId" class="text-small text-ink-2" :href="`/rechnungen/${installment.invoiceId}`">{{ installment.invoiceNumber }}</Link>
       <Chip v-if="installment.invoiceId && installment.status !== 'cancelled'" :tone="INVOICE_CHIP[installment.invoiceStatus!]">{{ installment.invoiceStatusLabel }}</Chip>
       <Chip v-else :tone="RATE_CHIP[installment.status] ?? 'neutral'">{{ installment.statusLabel }}</Chip>
-      <Chip v-if="isUndatedTick(installment)" tone="warn">{{ $t('payments.tickUndated') }}</Chip>
       <span class="w-[110px] flex-none text-right font-semibold tabular-nums">{{ formatEuros(installment.amount) }}</span>
       <InstallmentPaidDialog
-        v-if="canManagePaymentPlan && !installment.invoiceId && installment.status !== 'cancelled' && installment.remaining > 0 && !isUndatedTick(installment)"
+        v-if="canManagePaymentPlan && !installment.invoiceId && installment.status !== 'cancelled' && installment.remaining > 0"
         :installment-id="installment.id"
         :subject="installment.label"
         :remaining="installment.remaining"
       />
-      <TickDateDialog v-if="canManagePaymentPlan && isUndatedTick(installment)" :installment-id="installment.id" />
     </div>
 
     <div
