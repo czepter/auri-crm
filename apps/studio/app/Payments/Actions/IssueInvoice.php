@@ -43,7 +43,8 @@ use Illuminate\Validation\ValidationException;
  * Idempotent where it can be: rates that already sit together on one invoice
  * return that invoice rather than drawing a second number, which is what makes
  * the button safe to double-click. Two concurrent first calls are settled by
- * the unique index on (tenant_id, number) and the one on the counter table.
+ * reading the rates again under lock: the second one finds them invoiced and is
+ * refused before it draws a number.
  *
  * A paid rate can still be invoiced: transfers arrive before paperwork more
  * often than the other way round.
@@ -212,7 +213,7 @@ class IssueInvoice
 
     /**
      * Locks what the positions bill before looking, so two issues at once
-     * cannot both take it. Always project, quotes, lines, or two issues
+     * cannot both take it. Always project, quotes, lines, rates, or two issues
      * deadlock. A rate without a quote may belong to any accepted one.
      *
      * @param  Collection<int, array<string, mixed>>  $positions
@@ -233,12 +234,41 @@ class IssueInvoice
         $quotes = Quote::query()->whereKey($quoteIds->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $items = QuoteItem::query()->whereKey($positions->pluck('quote_item_id')->filter()->all())
             ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        self::lockRates($rates);
 
         QuoteLines::ensureOpen($positions->map(fn (array $position) => [
             'item' => $items->get($position['quote_item_id'] ?? 0),
             'quote' => $quotes->get($position['time_quote_id'] ?? 0),
             'rate' => $position['installment'] ?? null,
         ])->all());
+    }
+
+    /**
+     * The rates were loaded before the transaction. Each takes the locked row's
+     * state, so what is written from it afterwards is current.
+     *
+     * @param  Collection<int, PaymentInstallment>  $rates
+     */
+    private static function lockRates(Collection $rates): void
+    {
+        $current = PaymentInstallment::query()->whereKey($rates->pluck('id')->all())
+            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+        foreach ($rates as $rate) {
+            $row = $current->get($rate->id);
+
+            $refusal = match (true) {
+                $row === null || $row->isCancelled() => 'payments.cancelledNotIssuable',
+                $row->isInvoiced() => 'payments.alreadyInvoiced',
+                default => null,
+            };
+
+            if ($refusal !== null) {
+                throw ValidationException::withMessages(['items' => __($refusal)]);
+            }
+
+            $rate->setRawAttributes($row->getAttributes(), true);
+        }
     }
 
     /**

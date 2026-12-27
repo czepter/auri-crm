@@ -221,15 +221,15 @@ it('refuses rate and time in the issue itself before drawing a number', function
         ->and(Invoice::count())->toBe(0);
 });
 
-it('locks project, quotes and lines in that order when one rate is issued', function () {
+it('locks project, quotes, lines and rates in that order when one rate is issued', function () {
     $locked = [];
     DB::listen(function ($query) use (&$locked) {
-        if (str_ends_with($query->sql, 'for update') && preg_match('/from "(client_cases|cases|quotes|quote_items)"/', $query->sql, $table)) {
+        if (str_ends_with($query->sql, 'for update') && preg_match('/from "(client_cases|cases|quotes|quote_items|payment_installments)"/', $query->sql, $table)) {
             $locked[] = $table[1];
         }
     });
 
     app(IssueInvoice::class)($this->rate);
 
-    expect($locked)->toBe([$this->quote->case->getTable(), 'quotes', 'quote_items']);
+    expect($locked)->toBe([$this->quote->case->getTable(), 'quotes', 'quote_items', 'payment_installments']);
 });
