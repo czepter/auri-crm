@@ -5,7 +5,7 @@ import SendByMailView from '@/admin/components/templates/SendByMailView.vue'
 import QuoteCard from '@/admin/components/quote/QuoteCard.vue'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
-import { toPlainText } from '@/admin/documents/blocks/serialize'
+import { fromPlainText, toPlainText } from '@/admin/documents/blocks/serialize'
 import type { EditorDocument } from '@/admin/documents/blocks/types'
 import { formatEuros } from '@/lib/money'
 
@@ -31,9 +31,7 @@ const props = defineProps<{
   blocker?: string | null
 }>()
 
-const message: EditorDocument = {
-  blocks: props.message.split('\n\n').map((text) => ({ type: 'paragraph', data: { text } })),
-}
+const message: EditorDocument = fromPlainText(props.message)
 
 const cardOpen = ref(true)
 const sending = ref(false)

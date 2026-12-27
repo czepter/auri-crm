@@ -222,11 +222,32 @@ function serializeBlock(block: EditorBlock, profile: SerializeProfile): string {
   }
 }
 
+const ENTITIES: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&#039;': "'",
+  '&apos;': "'",
+  '&nbsp;': ' ',
+}
+
+export function fromPlainText(text: string): EditorDocument {
+  return {
+    blocks: text.split('\n\n').map((paragraph) => ({ type: 'paragraph', data: { text: escapeText(paragraph) } })),
+  }
+}
+
 // The compose screens post plain text: every client mail body is MailMessage
 // lines, not HTML, so inline markup is stripped rather than serialized.
 export function toPlainText(doc: EditorDocument): string {
   return doc.blocks
-    .map((block) => String(block.data.text ?? '').replace(/<[^>]+>/g, ''))
+    .map((block) =>
+      String(block.data.text ?? '')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&(?:amp|lt|gt|quot|#0?39|apos|nbsp);/g, (entity) => ENTITIES[entity] ?? entity),
+    )
     .filter((line) => line !== '')
     .join('\n\n')
 }

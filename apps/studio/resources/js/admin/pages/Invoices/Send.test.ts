@@ -30,7 +30,7 @@ const settle = async () => {
   await new Promise((resolve) => setTimeout(resolve))
 }
 
-async function mount(sentOn: string | null) {
+async function mount(sentOn: string | null, message = 'Hallo Lena') {
   const root = document.createElement('div')
   document.body.append(root)
   createApp({
@@ -40,7 +40,7 @@ async function mount(sentOn: string | null) {
       sendToken: 'tok-1',
       recipients: [{ name: 'Lena Meier', email: 'lena@example.test' }],
       subject: 'Rechnung RE-2026-0001',
-      message: 'Hallo Lena',
+      message,
       mailHtml: '<p>%%NACHRICHT%%</p>',
     }),
   })
@@ -82,4 +82,13 @@ it('shows already-sent date and requires confirmation before resending', async (
 
   expect(post).toHaveBeenCalledTimes(1)
   expect(post.mock.calls[0][1]).toMatchObject({ resend: true, send_token: 'tok-1' })
+})
+
+it('shows names with & cleanly in mail preview while keeping HTML escaped', async () => {
+  const root = await mount(null, 'Hallo Anna & Ben <script>,\n\nanbei die Rechnung.')
+  const srcdoc = root.querySelector('iframe')?.getAttribute('srcdoc') ?? ''
+
+  expect(srcdoc).toContain('Hallo Anna &amp; Ben &lt;script&gt;,')
+  expect(srcdoc).not.toContain('&amp;amp;')
+  expect(srcdoc).not.toContain('<script>')
 })

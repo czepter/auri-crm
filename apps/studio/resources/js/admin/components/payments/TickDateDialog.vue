@@ -14,6 +14,7 @@ import {
 } from '@/ui/dialog'
 import { DatePicker } from '@/ui/date-picker'
 import { Field } from '@/ui/field'
+import { isPriorYear } from '@/admin/lib/dates'
 
 const props = defineProps<{ installmentId: string; currentDate?: string | null; label?: string }>()
 
@@ -49,6 +50,9 @@ function submit() {
         <form :id="`tick-date-form-${installmentId}`" @submit.prevent="submit">
           <Field v-slot="{ id }" :label="$t('payments.markPaidDate')" :error="form.errors.paid_on">
             <DatePicker :id="id" v-model="form.paid_on" required />
+            <p v-if="isPriorYear(form.paid_on) && !form.errors.paid_on" role="status" class="m-0 text-small text-due">
+              {{ $t('payments.paidOnPriorYear') }}
+            </p>
           </Field>
         </form>
       </DialogBody>

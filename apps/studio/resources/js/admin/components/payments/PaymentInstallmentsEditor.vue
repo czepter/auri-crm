@@ -4,6 +4,7 @@ import { DatePicker } from '@/ui/date-picker'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { Label } from '@/ui/label'
+import { isPriorYear } from '@/admin/lib/dates'
 
 export type PaymentInstallmentRow = {
   id: string | null
@@ -95,6 +96,9 @@ function setStatus(installment: PaymentInstallmentRow, value: unknown) {
           <DatePicker :id="`installment-paid-${index}`" v-model="installment.paidOn" required />
           <p v-if="errors[`installments.${index}.paid_on`]" role="alert" class="m-0 text-small text-destructive">
             {{ errors[`installments.${index}.paid_on`] }}
+          </p>
+          <p v-else-if="isPriorYear(installment.paidOn)" role="status" class="m-0 text-small text-due">
+            {{ $t('payments.paidOnPriorYear') }}
           </p>
         </div>
       </div>

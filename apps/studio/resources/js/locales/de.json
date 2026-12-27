@@ -1621,6 +1621,7 @@
     "markPaidTitle": "Zahlung zu {subject} erfassen",
     "markPaidAmount": "Betrag (€)",
     "markPaidDate": "Bezahlt am",
+    "paidOnPriorYear": "Datum liegt im Vorjahr.",
     "tickUndated": "Ohne Eingangsdatum",
     "tickDateAdd": "Datum nachtragen",
     "tickDateEdit": "Datum ändern",

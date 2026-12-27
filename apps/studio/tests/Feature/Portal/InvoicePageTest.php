@@ -254,3 +254,31 @@ it('does not change Leistungszeitraum on an imported invoice when a payment is r
     expect($before)->toBe('15.09.2026')
         ->and($after)->toBe('15.09.2026');
 });
+
+it('hides Zahlbar bis on paid invoices in Portal and newly rendered PDF while keeping already-sent PDFs untouched', function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, $contact, $invoice] = portalFinalInvoice(frozen: true);
+    $sentPdfPath = $invoice->pdf_path;
+    Storage::disk('documents')->put($sentPdfPath, '%PDF-1.4 original-sent-with-due-date');
+    $invoice->update(['sent_at' => now()]);
+
+    // While unpaid, Portal shows both Fällig am and Zahlbar bis.
+    $unpaidProps = portalInvoicePage($contact, $project, $invoice->fresh())['invoice'];
+    expect(collect($unpaidProps['metaRows'])->pluck(0)->all())->toContain('Fällig am')
+        ->and(collect($unpaidProps['paymentLines'])->contains(fn (string $line) => str_contains($line, 'Zahlbar bis')))->toBeTrue();
+
+    // Mark invoice paid.
+    app(MarkInstallmentPaid::class)($invoice->installments()->sole(), SettledVia::Transfer, '2026-08-20', 'REF-791');
+
+    // Portal page hides Fällig am and Zahlbar bis live, even with a frozen snapshot.
+    $paidProps = portalInvoicePage($contact, $project, $invoice->fresh())['invoice'];
+    expect(collect($paidProps['metaRows'])->pluck(0)->all())->not->toContain('Fällig am')
+        ->and($paidProps['paymentLines'])->toBe([])
+        // Already-sent PDF file stays completely unchanged.
+        ->and(Storage::disk('documents')->get($sentPdfPath))->toBe('%PDF-1.4 original-sent-with-due-date');
+
+    // Newly rendered PDF of a paid invoice omits Fällig am and Zahlbar bis.
+    $freshPdfHtml = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh(['items.installment', 'installments', 'contact', 'case']));
+    expect($freshPdfHtml)->not->toContain('Zahlbar bis')
+        ->and($freshPdfHtml)->not->toContain('Fällig am');
+});

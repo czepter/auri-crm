@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { serialize, stripUnsafeHrefs } from './serialize'
+import { fromPlainText, serialize, stripUnsafeHrefs, toPlainText } from './serialize'
 import type { EditorDocument } from './types'
 
 const doc = (...blocks: EditorDocument['blocks']): EditorDocument => ({ blocks })
@@ -185,5 +185,14 @@ describe('safety and unknown input', () => {
 
     expect(serialize(doc({ type: 'paymentPlan', data: { rows: [{ label: 'Anzahlung', due: chip, amount: '' }] } }), 'print'))
       .toContain('<td>{{ quote.validUntil }}</td>')
+  })
+
+  it('round-trips ampersands and angle brackets between plain text and Editor.js HTML without double-escaping', () => {
+    const encoded = fromPlainText('Hallo Anna & Ben,\n\nA < B')
+
+    expect(encoded.blocks[0].data.text).toBe('Hallo Anna &amp; Ben,')
+    expect(encoded.blocks[1].data.text).toBe('A &lt; B')
+    expect(toPlainText(encoded)).toBe('Hallo Anna & Ben,\n\nA < B')
+    expect(toPlainText(doc({ type: 'paragraph', data: { text: 'Hallo <b>Anna &amp; Ben</b>' } }))).toBe('Hallo Anna & Ben')
   })
 })

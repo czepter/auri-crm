@@ -11,7 +11,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTi
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import DocumentEditor from '@/admin/components/templates/DocumentEditor.vue'
 import { Toaster } from '@/ui/sonner'
-import { toPlainText } from '@/admin/documents/blocks/serialize'
+import { fromPlainText, toPlainText } from '@/admin/documents/blocks/serialize'
 import type { EditorDocument, PaletteEntry } from '@/admin/documents/blocks/types'
 
 // Full-screen compose view for every "per E-Mail senden": recipient, subject
@@ -52,7 +52,7 @@ function useTemplate(id: string) {
   const template = props.templates.find((entry) => entry.id === id)
   if (!template) return
 
-  message.value = { blocks: template.body.split('\n\n').map((text) => ({ type: 'paragraph', data: { text } })) }
+  message.value = fromPlainText(template.body)
   if (template.subject) subject.value = template.subject
   editorKey.value++
 }

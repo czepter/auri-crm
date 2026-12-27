@@ -23,7 +23,7 @@ import { Input } from '@/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { centsToEuros, eurosToCents, formatEuros } from '@/lib/money'
-import { isoDate } from '@/admin/lib/dates'
+import { isoDate, isPriorYear } from '@/admin/lib/dates'
 
 const props = defineProps<{ installmentId: string; subject: string; recipient?: string | null; remaining: number; primary?: boolean; triggerClass?: string; bare?: boolean }>()
 
@@ -78,6 +78,9 @@ function submit() {
 
           <Field v-slot="{ id }" :label="$t('payments.markPaidDate')" :error="form.errors.paid_on">
             <DatePicker :id="id" v-model="form.paid_on" required />
+            <p v-if="isPriorYear(form.paid_on) && !form.errors.paid_on" role="status" class="m-0 text-small text-due">
+              {{ $t('payments.paidOnPriorYear') }}
+            </p>
           </Field>
 
           <Field v-slot="{ id }" :label="$t('payments.markPaidMethod')" :error="form.errors.method">

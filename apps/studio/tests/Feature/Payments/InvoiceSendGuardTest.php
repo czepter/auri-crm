@@ -119,3 +119,26 @@ it('shows sentOn on sendView, requires resend confirmation, and sends only one m
 
     Notification::assertSentToTimes($recipient, InvoiceSent::class, 2);
 });
+
+it('renders contact names with ampersand cleanly in mail preview without regressing HTML escaping', function () {
+    $installment = invoiceablePlan();
+    $installment->plan->case->primaryContact()->update(['name' => 'Anna & Ben <script>']);
+    $invoice = app(IssueInvoice::class)($installment)->fresh();
+
+    $admin = staffMember(StaffRole::Admin);
+
+    $mailPreview = $this->actingAs($admin, 'staff')
+        ->post('/rechnungen/vorschau', [
+            'format' => 'mail',
+            'contact_id' => $invoice->case->primaryContact()->public_id,
+            'case_id' => $invoice->case->public_id,
+            'due_on' => '2026-09-01',
+            'items' => [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 10_000]],
+        ])
+        ->assertOk()
+        ->getContent();
+
+    expect($mailPreview)->toContain('Anna &amp; Ben')
+        ->and($mailPreview)->not->toContain('&amp;amp;')
+        ->and($mailPreview)->not->toContain('<script>');
+});

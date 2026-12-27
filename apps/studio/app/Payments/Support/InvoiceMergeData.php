@@ -78,6 +78,11 @@ class InvoiceMergeData implements MergeDataProvider
         $data['invoice']['description'] = $strip($data['invoice']['description'] ?? '');
         $data['invoice']['lines'] = array_map(fn (array $line) => [...$line, 'title' => $strip($line['title'])], $data['invoice']['lines'] ?? []);
 
+        if ($invoice->isPaid()) {
+            $data['invoice']['dueOn'] = '';
+            $data['invoice']['paymentTerm'] = '';
+        }
+
         return $data;
     }
 
@@ -101,7 +106,9 @@ class InvoiceMergeData implements MergeDataProvider
     {
         $figures = InvoiceFigures::forInvoice($invoice);
         $installments = $invoice->installments;
-        $dueOn = $installments->map(fn (PaymentInstallment $row) => $invoice->payableOn($row))->max()?->format('d.m.Y') ?? '';
+        $dueOn = $invoice->isPaid()
+            ? ''
+            : ($installments->map(fn (PaymentInstallment $row) => $invoice->payableOn($row))->max()?->format('d.m.Y') ?? '');
         $receivedOn = $this->receivedOn($invoice, $installments);
         $servicePeriod = $project === null
             ? $invoice->issued_at->format('d.m.Y')
