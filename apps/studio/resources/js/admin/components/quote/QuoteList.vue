@@ -81,7 +81,7 @@ const total = computed(() => props.payments?.rows.reduce((sum, row) => sum + row
           <span v-if="row.quoteNumber || row.unclear" class="block text-ink-2">
             {{ row.quoteNumber ? $t('quotePayments.quote', { number: row.quoteNumber }) : $t('quotePayments.unclearRate') }}
           </span>
-          <span v-if="payments.plan?.installments[index] && isUndatedTick(payments.plan.installments[index])" class="flex items-center gap-2 text-destructive">
+          <span v-if="payments.plan?.installments[index] && isUndatedTick(payments.plan.installments[index])" class="mt-2 flex flex-wrap items-center gap-2 text-destructive">
             {{ $t('payments.tickUndated') }}
             <TickDateDialog v-if="canManagePaymentPlan" :installment-id="payments.plan.installments[index].id" />
           </span>

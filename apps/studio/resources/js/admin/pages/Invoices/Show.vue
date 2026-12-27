@@ -155,11 +155,13 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
             </section>
 
             <template v-if="invoice.undoablePaymentId || invoice.undatedTickId" #status>
-              <template v-if="invoice.undatedTickId">
-                <Chip tone="warn">{{ $t('payments.tickUndated') }}</Chip>
-                <TickDateDialog :installment-id="invoice.undatedTickId" />
-              </template>
-              <Button v-if="invoice.undoablePaymentId" variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
+              <div class="flex flex-wrap items-center gap-2">
+                <template v-if="invoice.undatedTickId">
+                  <Chip tone="warn">{{ $t('payments.tickUndated') }}</Chip>
+                  <TickDateDialog :installment-id="invoice.undatedTickId" />
+                </template>
+                <Button v-if="invoice.undoablePaymentId" variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
+              </div>
             </template>
 
             <template #subject>

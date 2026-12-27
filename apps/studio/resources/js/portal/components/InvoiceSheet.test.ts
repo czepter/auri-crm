@@ -25,3 +25,14 @@ it('shows the deviation from the quote after its total', async () => {
 it('has no row without one', async () => {
   expect(await render({ ...page, deviation: '' })).not.toContain('Abweichung')
 })
+
+it('renders transfer lines wrappable for narrow screens', async () => {
+  const html = await render({
+    ...page,
+    paymentLines: ['Nach Ablauf des Zahlungsziels tritt Verzug ein (§ 286 Abs. 2 Nr. 1 BGB).', 'IBAN DE89 3704 0044 0532 0130 00'],
+  })
+
+  const transfer = html.slice(html.indexOf('Überweisen'))
+  expect(transfer).toContain('[overflow-wrap:anywhere]')
+  expect(transfer).not.toContain('whitespace-nowrap')
+})

@@ -30,7 +30,7 @@ class PaymentInstallmentController extends Controller
         InvoiceController::authorizeProject($installment->case());
 
         $validated = $request->validate([
-            'paid_on' => ['required', 'date'],
+            'paid_on' => ['required', 'date', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
             'method' => ['required', Rule::enum(SettledVia::class)],
             'reference' => ['nullable', 'string', 'max:255'],
             'amount' => ['nullable', 'integer', 'min:1'],

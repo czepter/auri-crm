@@ -622,3 +622,57 @@ it('allows multiple new rates without public_id in studio and API', function () 
 
     expect($plan->fresh()->installments()->pluck('amount')->all())->toBe([35_700, 30_000, 53_300]);
 });
+
+it('words a future payment date without technical field paths in Studio, API and MCP', function () {
+    [, $plan] = tickPlan();
+    $first = tickRow($plan, 0);
+    $future = '2026-08-21';
+
+    // Studio plan update
+    $studioErrors = tickInPlan($plan, ['paid'], $future)
+        ->assertSessionHasErrors('installments.0.paid_on')
+        ->getSession()->get('errors')->get('installments.0.paid_on');
+
+    expect($studioErrors[0])->toContain('Bezahlt am')
+        ->and($studioErrors[0])->not->toContain('installments.0.paid_on');
+
+    // Studio markPaid
+    $markErrors = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->from('/')
+        ->post("/raten/{$first->public_id}/bezahlt", ['paid_on' => $future, 'method' => 'transfer'])
+        ->assertSessionHasErrors('paid_on')
+        ->getSession()->get('errors')->get('paid_on');
+
+    expect($markErrors[0])->toContain('Bezahlt am')
+        ->and($markErrors[0])->not->toContain('paid_on');
+
+    // API + MCP update_payment_plan
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
+    $payload = [
+        'total' => 119_000,
+        'installments' => [
+            ['public_id' => $first->public_id, 'amount' => 119_000, 'due_on' => '2026-09-01', 'status' => 'paid', 'paid_on' => $future],
+        ],
+    ];
+
+    $apiMessage = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'auric-785-future-api')
+        ->patchJson("/api/payment-plans/{$plan->public_id}", $payload)
+        ->assertUnprocessable()
+        ->json('errors.installments\.0\.paid_on.0')
+        ?? $this->withHeader('Authorization', $bearer)
+            ->withHeader('Idempotency-Key', 'auric-785-future-api-2')
+            ->patchJson("/api/payment-plans/{$plan->public_id}", $payload)
+            ->json('message');
+
+    expect($apiMessage)->toContain('Bezahlt am')
+        ->and($apiMessage)->not->toContain('installments.0.paid_on');
+
+    request()->headers->set('Authorization', $bearer);
+    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'update_payment_plan'));
+
+    CrmServer::tool($tool, ['payment_plan' => $plan->public_id, ...$payload])
+        ->assertHasErrors()
+        ->assertSee('Bezahlt am')
+        ->assertDontSee('installments.0.paid_on');
+});

@@ -102,7 +102,9 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
                     >{{ $t('payments.issueInvoice') }}</button>
                 </InstallmentInvoiceDialog>
             </div>
-            <TickDateDialog v-if="header.canManagePaymentPlan && isUndatedTick(instalment)" class="mt-2" :installment-id="instalment.id" />
+            <div v-if="header.canManagePaymentPlan && isUndatedTick(instalment)" class="mt-2">
+                <TickDateDialog :installment-id="instalment.id" />
+            </div>
         </div>
 
         <SettlePlanDialog

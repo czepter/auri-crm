@@ -19,7 +19,7 @@ export type PaymentInstallmentRow = {
 
 const installments = defineModel<PaymentInstallmentRow[]>({ required: true })
 
-withDefaults(defineProps<{ canAdd?: boolean }>(), { canAdd: true })
+withDefaults(defineProps<{ canAdd?: boolean; errors?: Record<string, string> }>(), { canAdd: true, errors: () => ({}) })
 
 function addRow() {
   installments.value = [
@@ -93,6 +93,9 @@ function setStatus(installment: PaymentInstallmentRow, value: unknown) {
         <div v-if="installment.invoiceNumber === null && installment.status === 'paid' && !installment.wasPaid" class="fld">
           <Label :for="`installment-paid-${index}`">{{ $t('payments.markPaidDate') }}</Label>
           <DatePicker :id="`installment-paid-${index}`" v-model="installment.paidOn" required />
+          <p v-if="errors[`installments.${index}.paid_on`]" role="alert" class="m-0 text-small text-destructive">
+            {{ errors[`installments.${index}.paid_on`] }}
+          </p>
         </div>
       </div>
     </div>
