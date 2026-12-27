@@ -211,7 +211,7 @@ class InvoiceController extends Controller
             'firstInvoice' => ! Invoice::query()->own()->exists(),
             'draft' => $draft === null ? null : [
                 'id' => $draft->public_id,
-                'payload' => $draft->payload,
+                'payload' => InlineHtmlSanitizer::letterPayload($draft->payload),
                 'contact' => $draft->contact === null ? null : ContactSuggestionData::fromModel($draft->contact->loadCount('cases')),
             ],
         ]);
@@ -259,7 +259,7 @@ class InvoiceController extends Controller
     /** @return array{payload: array<string, mixed>, case_id: ?int, contact_id: ?int} */
     private function draftAttributes(Request $request): array
     {
-        $validated = $request->validate($this->rules());
+        $validated = InlineHtmlSanitizer::letterPayload($request->validate($this->rules()));
         $project = $this->case($validated);
         QuoteLines::refuse($validated);
 
@@ -713,7 +713,7 @@ class InvoiceController extends Controller
         return Inertia::render('Invoices/CreditNote', [
             'invoice' => InvoiceDetailData::fromModel($invoice),
             'creditable' => $creditable,
-            'draft' => $invoice->creditNoteDraft?->payload,
+            'draft' => InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload),
             'studioName' => StudioSettings::current()->display_name,
         ]);
     }
@@ -722,13 +722,13 @@ class InvoiceController extends Controller
     {
         self::authorizeProject($invoice->case);
 
-        $validated = $request->validate([
+        $validated = InlineHtmlSanitizer::letterPayload($request->validate([
             ...$this->creditNoteRules(),
             'taken' => ['array'],
             'taken.*' => ['boolean'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
-        ]);
+        ]));
 
         CreditNoteDraft::updateOrCreate(
             ['invoice_id' => $invoice->id],

@@ -3,6 +3,7 @@
 namespace App\Quotes\Data;
 
 use App\Quotes\Enums\QuoteStatus;
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
@@ -176,8 +177,8 @@ class QuoteData extends Data
                 $quote->isImported() => $quote->vatLines(),
                 default => VatLines::fromItems($quote->items, (int) $vat['vat_rate'], $quote->net, $quote->vatTime()),
             },
-            intro: $quote->intro,
-            outro: $quote->outro,
+            intro: InlineHtmlSanitizer::letter($quote->intro),
+            outro: InlineHtmlSanitizer::letter($quote->outro),
             items: $quote->items->map(QuoteItemData::fromModel(...))->all(),
             hourlyRate: $quote->hourly_rate,
             minHours: $quote->min_hours,

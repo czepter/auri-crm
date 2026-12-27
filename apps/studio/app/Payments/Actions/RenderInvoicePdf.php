@@ -5,6 +5,7 @@ namespace App\Payments\Actions;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\DocumentRenderer;
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Models\StudioSettings;
 use App\Payments\Models\CreditNote;
@@ -72,7 +73,11 @@ class RenderInvoicePdf
             InvoiceDocument::forCreditNote($creditNote, $data),
             $data,
             $data['creditNote']['number'] ?? null,
-            MergeFieldResolver::resolve(($creditNote->template ?? $this->currentTemplate(DocumentTemplateType::CreditNote))?->body ?? '', $data, escape: true),
+            MergeFieldResolver::resolve(
+                InlineHtmlSanitizer::document(($creditNote->template ?? $this->currentTemplate(DocumentTemplateType::CreditNote))?->body ?? '', keepMergeHref: true) ?? '',
+                $data,
+                escape: true,
+            ),
             $layoutOverride,
         );
     }

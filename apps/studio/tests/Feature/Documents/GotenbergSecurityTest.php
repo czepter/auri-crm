@@ -1,7 +1,5 @@
 <?php
 
-use App\Documents\Enums\DocumentTemplateType;
-use App\Documents\Support\DocumentRenderer;
 use App\Support\GotenbergClient;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
@@ -100,15 +98,13 @@ it('does not execute scripts inside a contract or template when rendering a PDF'
         $this->markTestSkipped('Gotenberg service not reachable');
     }
 
-    $renderer = app(DocumentRenderer::class);
     $gotenberg = app(GotenbergClient::class);
 
-    $html = $renderer->wrap(
-        DocumentTemplateType::Contract,
-        '<p>Vertragstext</p><div id="slot"></div>'
-            .'<script>document.getElementById("slot").innerHTML=\'<div style="background:#ff0000;width:400px;height:400px">SCRIPT_RAN_MARKER</div>\';</script>',
-        'Vertrag',
-    );
+    // Bypass DocumentRenderer::wrap() so Gotenberg's own JS-disable flag is verified independently of HTML sanitization.
+    $html = '<!doctype html><html lang="de"><head><meta charset="utf-8"></head><body>'
+        .'<p>Vertragstext</p><div id="slot"></div>'
+        .'<script>document.getElementById("slot").innerHTML=\'<div style="background:#ff0000;width:400px;height:400px">SCRIPT_RAN_MARKER</div>\';</script>'
+        .'</body></html>';
 
     $pdf = $gotenberg->htmlToPdf($html);
 
@@ -158,23 +154,20 @@ it('blocks internal addresses and local files when rendering a PDF', function ()
         $this->markTestSkipped('Gotenberg service not reachable');
     }
 
-    $renderer = app(DocumentRenderer::class);
     $gotenberg = app(GotenbergClient::class);
     $frame = 'style="width:400px;height:120px;border:0"';
+    $shell = static fn (string $body): string => '<!doctype html><html lang="de"><head><meta charset="utf-8"></head><body>'.$body.'</body></html>';
 
-    $blankPdf = $gotenberg->htmlToPdf($renderer->wrap(
-        DocumentTemplateType::Contract,
+    // Bypass DocumentRenderer::wrap() so Gotenberg's own OUTBOUND_DENY rule is verified independently of HTML sanitization.
+    $blankPdf = $gotenberg->htmlToPdf($shell(
         "<p>Vertragstext</p><iframe src=\"about:blank\" {$frame}></iframe><iframe src=\"about:blank\" {$frame}></iframe><iframe src=\"about:blank\" {$frame}></iframe>",
-        'Vertrag',
     ));
 
-    $probePdf = $gotenberg->htmlToPdf($renderer->wrap(
-        DocumentTemplateType::Contract,
+    $probePdf = $gotenberg->htmlToPdf($shell(
         '<p>Vertragstext</p>'
             ."<iframe src=\"http://127.0.0.1:3000/health\" {$frame}></iframe>"
             ."<iframe src=\"http://gotenberg:3000/health\" {$frame}></iframe>"
             ."<iframe src=\"file:///etc/passwd\" {$frame}></iframe>",
-        'Vertrag',
     ));
 
     expect($probePdf)->toStartWith('%PDF-')

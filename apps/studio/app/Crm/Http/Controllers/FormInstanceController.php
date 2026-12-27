@@ -107,7 +107,7 @@ class FormInstanceController extends Controller
             'revision' => ['required', 'string'],
             'name' => ['required', 'string', 'max:255'],
             'fields' => ['array'],
-            'fields.*.id' => ['nullable', 'string', 'distinct'],
+            'fields.*.id' => ['nullable', 'string', 'distinct:strict'],
             'fields.*.label' => ['required', 'string', 'max:255'],
             'fields.*.type' => ['required', Rule::enum(FormFieldType::class)],
             'fields.*.required' => ['required', 'boolean'],

@@ -2,6 +2,7 @@
 
 namespace App\Crm\Actions;
 
+use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
 use Illuminate\Support\Collection;
@@ -28,6 +29,7 @@ class SyncFormInstanceFields
             // sortKeys because validated() hands the rows back in rule order, not
             // in list order, once a row carries its own type-dependent options rules.
             $ordered = collect($fields)->sortKeys()->values();
+            $this->assertUniqueIds($ordered);
             $keptIds = $ordered
                 ->map(fn (array $row) => $existing->get($row['id'] ?? '')?->id)
                 ->filter()
@@ -36,6 +38,8 @@ class SyncFormInstanceFields
 
             if ($revision !== null) {
                 $this->assertRevision($locked, $existing->values(), $removed->values(), $revision);
+            } else {
+                $this->assertRemovedUnanswered($removed->values());
             }
 
             // Part of the revision, so written before the lock lets go.
@@ -60,6 +64,13 @@ class SyncFormInstanceFields
                         throw ValidationException::withMessages(["fields.{$index}.type" => __('validation.form_field_type_locked')]);
                     }
 
+                    // API/MCP callers omit options on file/group_photos fields; keep the Studio config.
+                    if ($field->type->value === $row['type']
+                        && in_array($field->type, [FormFieldType::File, FormFieldType::GroupPhotos], true)
+                        && ($row['options'] ?? null) === null) {
+                        unset($attributes['options']);
+                    }
+
                     $field->update($attributes);
                 } else {
                     $locked->fields()->create($attributes);
@@ -71,6 +82,33 @@ class SyncFormInstanceFields
         });
 
         Storage::disk('documents')->delete($paths);
+    }
+
+    /** @param  Collection<int, array<string, mixed>>  $ordered */
+    private function assertUniqueIds(Collection $ordered): void
+    {
+        $seen = [];
+        $errors = [];
+
+        foreach ($ordered as $index => $row) {
+            $id = $row['id'] ?? null;
+
+            if (! is_string($id) || $id === '') {
+                continue;
+            }
+
+            if (isset($seen[$id])) {
+                $first = $seen[$id];
+                $errors["fields.{$first}.id"] = __('validation.distinct', ['attribute' => "fields.{$first}.id"]);
+                $errors["fields.{$index}.id"] = __('validation.distinct', ['attribute' => "fields.{$index}.id"]);
+            } else {
+                $seen[$id] = $index;
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 
     /**
@@ -85,12 +123,24 @@ class SyncFormInstanceFields
             throw ValidationException::withMessages(['revision' => __('validation.form_instance_changed')]);
         }
 
+        $this->assertRemovedUnanswered($removed, $parsed[1], 'revision', 'validation.form_field_answered_since_open');
+    }
+
+    /**
+     * @param  Collection<int, FormInstanceField>  $removed
+     * @param  array<string, mixed>  $seen
+     */
+    private function assertRemovedUnanswered(
+        Collection $removed,
+        array $seen = [],
+        string $key = 'fields',
+        string $message = 'validation.form_field_answered_protected',
+    ): void {
         if ($removed->isEmpty()) {
             return;
         }
 
         $current = FormInstance::answerStamps($removed);
-        $seen = $parsed[1];
 
         foreach ($removed as $field) {
             [$currentVersion, $currentFileId] = $current[$field->public_id] ?? [0, 0];
@@ -99,7 +149,7 @@ class SyncFormInstanceFields
             $seenFileId = is_array($seenStamp) && is_int($seenStamp[1] ?? null) ? $seenStamp[1] : 0;
 
             if ($currentVersion > $seenVersion || $currentFileId > $seenFileId) {
-                throw ValidationException::withMessages(['revision' => __('validation.form_field_answered_since_open')]);
+                throw ValidationException::withMessages([$key => __($message)]);
             }
         }
     }
