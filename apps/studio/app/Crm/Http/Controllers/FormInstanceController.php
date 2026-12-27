@@ -47,7 +47,7 @@ class FormInstanceController extends Controller
             : null;
 
         $instance = $case && $request->filled('fragebogen')
-            ? $case->formInstances()->where('public_id', $request->query('fragebogen'))->with('fields.currentAnswer')->first()
+            ? $case->formInstances()->where('public_id', $request->query('fragebogen'))->with(['fields.currentAnswer', 'fields.files'])->first()
             : null;
 
         return Inertia::render('Forms/Create', [

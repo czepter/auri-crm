@@ -13,7 +13,7 @@ type Row = { id: string | null; label: string; type: string; required: boolean }
 
 const field = (id: string, label: string) => ({
   id, label, type: 'short_text', typeLabel: 'Kurztext', required: false, help: null, options: null,
-  currentAnswer: null, answeredAt: null, groupPhotos: null, fileFormats: null, fileMaxSize: null, fileMultiple: false, files: [],
+  currentAnswer: null as string | null, answeredAt: null as string | null, groupPhotos: null, fileFormats: null, fileMaxSize: null, fileMultiple: false, files: [],
 })
 
 const flush = async () => {
@@ -143,5 +143,23 @@ describe('Fragen erneut speichern', () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(conflict)
     expect(host.querySelector('[role="status"]')?.textContent).toContain(conflict)
     expect(host.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Tab 2')
+  })
+
+  it('confirms before removing an answered question in Forms.vue and names answer and file loss', async () => {
+    const { state, host, click } = mount()
+    state.formInstances[0].fields[0].currentAnswer = 'Oma'
+    state.formInstances[0].fields[0].answeredAt = '2026-12-27T10:00:00+00:00'
+
+    await click(de.formInstances.editQuestions)
+    await click(de.formTemplates.edit)
+    await click(de.common.remove)
+
+    const dialog = document.body.querySelector('[role="alertdialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog!.textContent).toContain('Antwort')
+    expect(dialog!.textContent).toContain('Datei')
+
+    // Field is still present in the form until confirmed.
+    expect(host.querySelector<HTMLInputElement>('#field-label-0')?.value).toBe('Wer kommt?')
   })
 })
