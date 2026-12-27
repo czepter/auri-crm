@@ -179,3 +179,32 @@ it('keeps studio-issued share links working after portal revocation', function (
         ->assertRedirect()->assertSessionHasNoErrors();
     expect($freshForm->fresh()->submitted_at)->not->toBeNull();
 });
+
+it('does not rotate a buyer case share links when a voucher recipient is revoked', function () {
+    $buyer = Contact::factory()->create(['email' => 'kaeufer@beispiel.de']);
+    $recipient = Contact::factory()->create(['email' => 'beschenkt@beispiel.de']);
+    $case = ClientCase::factory()->create(['portal_visible' => true]);
+    $case->attachContact($buyer, CaseContactRole::Primary);
+    $case->attachContact($recipient, \App\Crm\Models\Voucher::RECIPIENT_ROLE);
+
+    $quote = Quote::factory()->for($case, 'case')->create([
+        'status' => QuoteStatus::Sent,
+        'sent_at' => now(),
+        'recipient_contact_id' => $buyer->id,
+    ]);
+    $form = FormInstance::factory()->for($case, 'case')->create(['shared_at' => now()]);
+
+    $buyerQuoteToken = $quote->share_token;
+    $buyerFormToken = $form->share_token;
+
+    $this->actingAs(User::factory()->withMfa()->create(['role' => \App\Enums\StaffRole::Admin]), 'staff')
+        ->post("/kontakte/{$recipient->public_id}/portal-zugang/widerruf")
+        ->assertRedirect();
+
+    expect($quote->fresh()->share_token)->toBe($buyerQuoteToken)
+        ->and($form->fresh()->share_token)->toBe($buyerFormToken);
+
+    useSurface(Surface::PORTAL);
+    $this->get("/angebot/{$buyerQuoteToken}/teilen")->assertOk();
+    $this->get("/fragebogen/{$buyerFormToken}")->assertOk();
+});

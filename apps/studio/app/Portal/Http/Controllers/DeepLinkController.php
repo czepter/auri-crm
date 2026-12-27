@@ -45,7 +45,17 @@ class DeepLinkController extends Controller
         }
 
         if ($link->isInvoiceLinkTooOld()) {
-            return Inertia::location($this->signedInAs($request, $link) ? DeepLinkDestination::path($link) : '/anmelden'.ReturnTo::query(DeepLinkDestination::path($link)));
+            if ($this->signedInAs($request, $link)) {
+                return Inertia::location(DeepLinkDestination::path($link));
+            }
+
+            if (Auth::guard('portal')->check()) {
+                Auth::guard('portal')->logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+
+            return Inertia::location('/anmelden'.ReturnTo::query(DeepLinkDestination::path($link)));
         }
 
         $this->signIn($request, $link);
@@ -151,7 +161,7 @@ class DeepLinkController extends Controller
                 $narrowLinks = $session->get('portal_narrow_links', []);
                 $existing = ClientDeepLink::query()->find($narrowLinks[$key] ?? null);
 
-                if ($existing === null || $existing->expires_at->lt($link->expires_at)) {
+                if ($existing === null || ! $existing->isUsable() || $existing->expires_at->lt($link->expires_at)) {
                     $narrowLinks[$key] = $link->id;
                     $session->put('portal_narrow_links', $narrowLinks);
                 }

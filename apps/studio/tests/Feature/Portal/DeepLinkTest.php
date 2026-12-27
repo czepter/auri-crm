@@ -851,7 +851,6 @@ it('rejects every writing and binding action on a visible portal after the mail 
         ['delete', "/galerien/{$galleryId}/eure-auswahl/listen/{$listId}", []],
         ['post', "/galerien/{$galleryId}/eure-auswahl/listen/herz/bild", ['key' => 'galleries/g/pic.jpg']],
         ['post', "/galerien/{$galleryId}/eure-auswahl/listen/album/senden", []],
-        ['post', "/galerien/{$galleryId}/passwort", ['password' => 'x']],
         ['post', "/galerien/{$galleryId}/download/pin", ['pin' => '1234']],
         ['post', "/galerien/{$galleryId}/download/vorbereiten", ['size' => 'web']],
         ['post', "/galerien/{$galleryId}/download/email", ['email' => 'anna@beispiel.de']],
@@ -1121,4 +1120,117 @@ it('keeps reading and logout working in an expired deep-link session', function 
 
     $this->post('/abmelden')->assertRedirect('/anmelden');
     $this->assertGuest('portal');
+});
+
+it('allows gallery password sign-in when a portal session is revoked or expired on a hidden project', function () {
+    $ctx = fullPortalActions(portalVisible: false);
+    $ctx['gallery']->fresh()->rotateViewPassword('geheim123');
+    $galleryId = $ctx['gallery']->public_id;
+
+    // 1) Revoked portal session can still enter the gallery's guest view password.
+    openLink($ctx['url']);
+    $this->flushHeaders();
+    $ctx['contact']->revokePortalAccess();
+
+    $this->post("/galerien/{$galleryId}/passwort", ['password' => 'geheim123'])
+        ->assertRedirect("/galerien/{$galleryId}");
+    $this->assertGuest('portal');
+    expect($this->get("/galerien/{$galleryId}")->viewData('page')['props']['unlocked'])->toBeTrue();
+
+    // 2) Expired deep-link session on a hidden project can unlock read access with the gallery password, while writes stay blocked.
+    $this->flushSession();
+    app('auth')->forgetGuards();
+    $ctx['contact']->forceFill(['portal_access_revoked_at' => null])->save();
+    $url = app(IssueClientDeepLink::class)($ctx['contact'], $ctx['case'], DeepLinkTarget::Quote)->url;
+    openLink($url);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+
+    expect($this->get("/galerien/{$galleryId}")->viewData('page')['props']['unlocked'])->toBeFalse();
+
+    $this->post("/galerien/{$galleryId}/passwort", ['password' => 'geheim123'])
+        ->assertRedirect("/galerien/{$galleryId}");
+    expect($this->get("/galerien/{$galleryId}")->viewData('page')['props']['unlocked'])->toBeTrue();
+
+    $this->postJson("/galerien/{$galleryId}/kommentar", ['key' => 'galleries/g/pic.jpg', 'body' => 'Nope'])
+        ->assertStatus(403)
+        ->assertJsonPath('redirect', '/link/abgelaufen');
+    expect(AssetComment::count())->toBe(0);
+});
+
+it('allows reaching /anmelden from an expired deep-link session and ends stale sessions on old invoice link redeem', function () {
+    $ctx = fullPortalActions(portalVisible: true);
+    openLink($ctx['url']);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+
+    // Clicking "Anmelden" from /link/abgelaufen must render the login page instead of bouncing via guest:portal.
+    $this->get('/anmelden')->assertOk();
+    $this->assertGuest('portal');
+
+    // Re-open expired session and verify POST /anmelden also works.
+    $freshUrl = app(IssueClientDeepLink::class)($ctx['contact'], $ctx['case'], DeepLinkTarget::Quote)->url;
+    openLink($freshUrl);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+    $this->post('/anmelden', ['email' => $ctx['contact']->email])->assertRedirect();
+    $this->assertGuest('portal');
+
+    // Redeeming a too-old invoice link while holding a deep-link session must end the session so /anmelden opens.
+    $activeProjectUrl = app(IssueClientDeepLink::class)($ctx['contact'], $ctx['case'], DeepLinkTarget::Quote)->url;
+    $invoiceUrl = app(IssueClientDeepLink::class)($ctx['contact'], $ctx['case'], DeepLinkTarget::Invoice, $ctx['invoice']->public_id)->url;
+    openLink($activeProjectUrl);
+    $this->flushHeaders();
+    $this->travel(8)->days();
+
+    $invoicePath = "/projekte/{$ctx['case']->public_id}/zahlungen/{$ctx['invoice']->public_id}";
+    openLink($invoiceUrl)
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', '/anmelden?ziel='.rawurlencode($invoicePath));
+    $this->assertGuest('portal');
+    $this->flushHeaders();
+    $this->get('/anmelden?ziel='.rawurlencode($invoicePath))->assertOk();
+});
+
+it('keeps share links, unsubscribe and re-issued narrow links working and rejects account writes cleanly', function () {
+    $ctx = fullPortalActions(portalVisible: true);
+    $quote = linkedQuote($ctx['case']);
+    $galleryId = $ctx['gallery']->public_id;
+
+    // #6: narrow gallery session does not block unrelated share or unsubscribe links.
+    $galleryUrl = app(IssueClientDeepLink::class)($ctx['contact'], $ctx['case'], DeepLinkTarget::Gallery, $galleryId)->url;
+    openLink($galleryUrl);
+    $this->flushHeaders();
+    $this->get("/angebot/{$quote->share_token}/teilen")->assertOk();
+    $this->get("/abmelden/{$ctx['contact']->public_id}")->assertOk();
+
+    // #8: PATCH /einstellungen from a deep-link session returns Inertia 409 / JSON 401.
+    $this->flushSession();
+    app('auth')->forgetGuards();
+    openLink($ctx['url']);
+    $this->flushHeaders();
+    $this->withHeader('X-Inertia', 'true')
+        ->patch('/einstellungen', ['name' => 'Neu', 'email' => $ctx['contact']->email])
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', '/anmelden?ziel='.rawurlencode('/einstellungen'));
+    $this->assertGuest('portal');
+
+    // #7: revoked narrow link in portal_narrow_links is replaced by a newly issued link with the same expires_at.
+    openLink($ctx['url']);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+    $firstNarrow = app(IssueClientDeepLink::class)($ctx['contact'], $ctx['case'], DeepLinkTarget::Gallery, $galleryId);
+    $firstRow = ClientDeepLink::query()->latest('id')->first();
+    openLink($firstNarrow->url);
+    $firstRow->forceFill(['revoked_at' => now()])->save();
+
+    $secondNarrow = app(IssueClientDeepLink::class)($ctx['contact'], $ctx['case'], DeepLinkTarget::Gallery, $galleryId);
+    $secondRow = ClientDeepLink::query()->latest('id')->first();
+    $secondRow->forceFill(['expires_at' => $firstRow->expires_at])->save();
+    openLink($secondNarrow->url);
+    $this->flushHeaders();
+
+    $this->postJson("/galerien/{$galleryId}/kommentar", ['key' => 'galleries/g/pic.jpg', 'body' => 'Klappt'])
+        ->assertCreated();
+    expect(AssetComment::count())->toBe(1);
 });

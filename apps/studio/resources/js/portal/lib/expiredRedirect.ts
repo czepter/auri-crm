@@ -6,7 +6,7 @@ export async function followRedirect(response: Response): Promise<boolean> {
   try {
     const body = await response.clone().json()
 
-    if (typeof body?.redirect === 'string' && body.redirect.startsWith('/')) {
+    if (typeof body?.redirect === 'string' && /^\/(?!\/)[^\\\x00-\x1F\x7F]*$/.test(body.redirect)) {
       window.location.assign(body.redirect)
       return true
     }

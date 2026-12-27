@@ -34,6 +34,7 @@ class EnsurePortalSessionLifecycle
         'portal.unsubscribe.store',
         'portal.quotes.share.*',
         'portal.questionnaires.share.*',
+        'gallery.password.store',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -64,6 +65,12 @@ class EnsurePortalSessionLifecycle
             return $next($request);
         }
 
+        if ($request->routeIs('portal.login', 'portal.login.request') && $this->deepLinkIsExpired($request)) {
+            $this->endSession($request);
+
+            return $next($request);
+        }
+
         $scope = $request->session()->get('portal_scope_case');
 
         if ($scope !== null) {
@@ -73,7 +80,9 @@ class EnsurePortalSessionLifecycle
             if ($request->routeIs('portal.account.*') && ! $request->routeIs('portal.account.email.confirm')) {
                 $this->endSession($request);
 
-                return redirect('/anmelden'.ReturnTo::query('/einstellungen'));
+                return $request->isMethodSafe()
+                    ? redirect('/anmelden'.ReturnTo::query('/einstellungen'))
+                    : $this->rejectWrite($request, '/anmelden'.ReturnTo::query('/einstellungen'), 401);
             }
 
             if (! $this->withinNarrowScope($request)) {
@@ -112,6 +121,19 @@ class EnsurePortalSessionLifecycle
         }
 
         return $next($request);
+    }
+
+    private function deepLinkIsExpired(Request $request): bool
+    {
+        $id = $request->session()->get('portal_deep_link');
+
+        if ($id === null) {
+            return false;
+        }
+
+        $link = ClientDeepLink::query()->find($id);
+
+        return $link !== null && ($link->expires_at->isPast() || $link->isInvoiceLinkTooOld());
     }
 
     private function refuseExpiredDeepLinkWrite(Request $request): ?Response
@@ -215,7 +237,18 @@ class EnsurePortalSessionLifecycle
             return true;
         }
 
-        if ($request->routeIs('portal.logout', 'portal.deep-link*', 'portal.login*', 'portal.branding.*', 'portal.legal-text', 'portal.impressum')) {
+        if ($request->routeIs(
+            'portal.logout',
+            'portal.deep-link*',
+            'portal.login*',
+            'portal.access.renew',
+            'portal.unsubscribe.*',
+            'portal.quotes.share.*',
+            'portal.questionnaires.share.*',
+            'portal.branding.*',
+            'portal.legal-text',
+            'portal.impressum',
+        )) {
             return true;
         }
 

@@ -32,6 +32,9 @@ describe('followRedirect', () => {
 
     expect(await followRedirect(new Response(JSON.stringify({ redirect: '/link/abgelaufen' }), { status: 500 }))).toBe(false)
     expect(await followRedirect(new Response(JSON.stringify({ redirect: 'https://evil.example' }), { status: 403 }))).toBe(false)
+    expect(await followRedirect(new Response(JSON.stringify({ redirect: '//evil.example' }), { status: 403 }))).toBe(false)
+    expect(await followRedirect(new Response(JSON.stringify({ redirect: '/\\evil.example' }), { status: 403 }))).toBe(false)
+    expect(await followRedirect(new Response(JSON.stringify({ redirect: '/link\n/evil' }), { status: 403 }))).toBe(false)
     expect(await followRedirect(new Response('plain text', { status: 403 }))).toBe(false)
     expect(assign).not.toHaveBeenCalled()
   })
