@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Crm\Models\Contact;
 use App\Integration\Models\ApiToken;
 use App\Portal\Support\ReturnTo;
 use App\Support\AuditLogger;
@@ -54,6 +55,10 @@ class EnsureAudience
         // and unlike a guest token every call it makes is rate limited and
         // audited — here rather than per route, so neither is something a
         // future route author has to remember to wire up.
+        if ($audience === Surface::API && $guard->user() instanceof Contact && $guard->user()->portal_access_revoked_at !== null) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
         if ($audience === Surface::API && $guard->user() instanceof ApiToken) {
             return $this->handleApiToken($guard->user(), $request, $next);
         }

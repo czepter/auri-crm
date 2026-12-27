@@ -22,6 +22,7 @@ import { shareLink } from '@/portal/lib/share'
 import { longPress, hideOnScroll } from '@/portal/lib/gestures'
 import { GRID_WIDTHS, srcSet } from '@/portal/lib/images'
 import { designAttrs, objectPosition, type GalleryDesign } from '@/portal/lib/galleryDesign'
+import { followRedirect } from '@/portal/lib/expiredRedirect'
 import { favoriteSync } from '@/portal/lib/lightbox'
 import { tileStyle } from '@/portal/lib/tile'
 import { Button } from '@/ui/button'
@@ -566,6 +567,8 @@ const syncHeart = favoriteSync(async (key) => {
       },
       body: JSON.stringify({ key }),
     })
+
+    if (await followRedirect(response)) return null
 
     return response.ok ? (await response.json()).favorited : null
   } catch {

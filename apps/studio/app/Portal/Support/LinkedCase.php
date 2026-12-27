@@ -31,7 +31,13 @@ final class LinkedCase
 
         if ($link->expires_at->isPast()) {
             session()->put('portal_renew_link', $link->id);
-            abort(Inertia::location('/link/abgelaufen'));
+            $request = request();
+
+            abort(
+                $request->expectsJson() && ! $request->header('X-Inertia')
+                    ? response()->json(['message' => __('portal.link_dead'), 'redirect' => '/link/abgelaufen'], 403)
+                    : Inertia::location('/link/abgelaufen')
+            );
         }
 
         return $case;

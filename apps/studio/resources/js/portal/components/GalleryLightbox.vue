@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { srcSet, STAGE_WIDTHS } from '@/portal/lib/images'
+import { followRedirect } from '@/portal/lib/expiredRedirect'
 import { albumOf, keyIntent, stepIndex, swipeIntent } from '@/portal/lib/lightbox'
 import { shareLink } from '@/portal/lib/share'
 import { useI18n } from 'vue-i18n'
@@ -93,7 +94,7 @@ async function load() {
 // One CSRF-bearing POST helper; Inertia's router is for page visits, and
 // none of these change the page.
 async function post(path: string, payload: Record<string, string>) {
-  return fetch(base.value + path, {
+  const response = await fetch(base.value + path, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -102,6 +103,10 @@ async function post(path: string, payload: Record<string, string>) {
     },
     body: JSON.stringify(payload),
   })
+
+  await followRedirect(response)
+
+  return response
 }
 
 // The same checkbox set the grid tile opens, so a picture lands on a list
