@@ -62,4 +62,23 @@ describe('Rechnung Storno bei Rate ohne Eingangsdatum', () => {
     const htmlOpen = await renderComponent(Index, { invoices: [openRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
     expect(htmlOpen).toContain('aria-label="Weitere Aktionen"')
   })
+
+  it('hides Storno and Gutschrift for a dated tick without paidAmount and shows Rückgängig instead', async () => {
+    const base = meta.args!.invoice!
+    const amountless = {
+      ...base,
+      undatedTickId: null,
+      undoablePaymentId: 'ra-1',
+      row: { ...base.row, status: 'paid', statusLabel: 'Bezahlt', paidAmount: 0, openAmount: 0, openInstallments: [], hasUndatedTick: false },
+    }
+
+    const htmlShow = await renderComponent(Show, { invoice: amountless, hasCreditNoteDraft: false })
+    expect(htmlShow).not.toContain('Rechnung stornieren')
+    expect(htmlShow).not.toContain('Gutschrift erstellen')
+    expect(htmlShow).toContain('Rückgängig')
+
+    const amountlessRow = { ...base.row, status: 'paid', statusLabel: 'Bezahlt', paidAmount: 0, openAmount: 0, openInstallments: [], hasDocument: false, hasUndatedTick: false }
+    const htmlIndex = await renderComponent(Index, { invoices: [amountlessRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
+    expect(htmlIndex).not.toContain('aria-label="Weitere Aktionen"')
+  })
 })

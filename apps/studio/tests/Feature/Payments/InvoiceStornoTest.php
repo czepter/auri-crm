@@ -180,3 +180,33 @@ it('does not flag a replacement rate as late until it has an invoice again', fun
     expect($replacement->fresh()->isLate())->toBeTrue()
         ->and($replacement->fresh()->overdue_notified_at)->not->toBeNull();
 });
+
+it('refuses Storno on a dated tick without paid_amount without pointing to a rejected Gutschrift', function () {
+    $installment = stornoableInstallment();
+    $installment->update([
+        'status' => PaymentInstallmentStatus::Paid,
+        'paid_on' => '2026-07-01',
+        'paid_amount' => 0,
+        'settled_via' => null,
+    ]);
+    $invoice = $installment->invoice->fresh();
+
+    expect(fn () => app(CancelInvoice::class)($invoice, CancellationKind::Void, 'Fehler'))
+        ->toThrow(ValidationException::class, __('payments.cancelAmountlessUndoRefused'));
+    expect(__('payments.cancelAmountlessUndoRefused'))->not->toContain('Gutschrift')
+        ->and(__('payments.cancelAmountlessUndoRefused'))->toContain('Rückgängig');
+
+    // On a settled plan, Rückgängig is unavailable too, so the message names no unavailable path.
+    $installment->plan->forceFill(['settled_at' => now()])->save();
+    expect(fn () => app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Fehler'))
+        ->toThrow(ValidationException::class, __('payments.cancelAmountlessRefused'));
+    expect(__('payments.cancelAmountlessRefused'))->not->toContain('Gutschrift')
+        ->and(__('payments.cancelAmountlessRefused'))->not->toContain('Rückgängig');
+
+    // Unsettle and take the real path shown in the UI: Rückgängig, then Storno succeeds.
+    $installment->plan->forceFill(['settled_at' => null])->save();
+    app(\App\Payments\Actions\UndoInstallmentPayment::class)($installment->fresh());
+    app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Fehler');
+
+    expect($invoice->fresh()->isCancelled())->toBeTrue();
+});

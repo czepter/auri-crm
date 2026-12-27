@@ -60,8 +60,17 @@ class CancelInvoice
                 throw ValidationException::withMessages(['kind' => __('payments.cancelUndatedRefused')]);
             }
 
-            if ($installments->sum('paid_amount') > 0 || $installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid)) {
+            if ($installments->sum('paid_amount') > 0) {
                 throw ValidationException::withMessages(['kind' => __('payments.cancelPaidRefused')]);
+            }
+
+            if ($installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid)) {
+                $installments->load(['plan', 'invoice.creditNotes']);
+                $undoable = $installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid && UndoInstallmentPayment::allowed($row));
+
+                throw ValidationException::withMessages([
+                    'kind' => __($undoable ? 'payments.cancelAmountlessUndoRefused' : 'payments.cancelAmountlessRefused'),
+                ]);
             }
 
             $invoice->update([

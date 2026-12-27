@@ -13,6 +13,8 @@ return [
     // den Storno — welcher von beiden, sagt der Vertrag.
     'cancelPaidRefused' => 'Bezahlte Rechnung: Gutschrift statt Storno',
     'cancelUndatedRefused' => 'Rate ohne Eingangsdatum: erst „Datum nachtragen“',
+    'cancelAmountlessUndoRefused' => 'Bezahlte Rate ohne Zahlbetrag: erst „Rückgängig“ wählen',
+    'cancelAmountlessRefused' => 'Bezahlte Rate ohne Zahlbetrag lässt sich nicht stornieren',
     'cancelNotInvoiced' => 'Nur eine gestellte Rechnung lässt sich stornieren',
     'cancelledNotIssuable' => 'Stornierte Rate',
     'cancelledNotPayable' => 'Stornierte Rate: keine Zahlung möglich',
