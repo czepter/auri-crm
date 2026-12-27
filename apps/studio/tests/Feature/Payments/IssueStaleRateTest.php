@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\StudioSettings;
 use App\Numbering\Models\NumberCounter;
 use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
@@ -11,8 +12,10 @@ use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\Invoice;
+use App\Payments\Support\InvoiceFigures;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Support\VatLines;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -86,11 +89,23 @@ it('keeps a rate paid that was paid since it was loaded', function (string $entr
 it('bills the amount the rate has now', function (string $entry) {
     $stale = $this->rate->fresh();
     [$first, $last] = $this->plan->installments()->get()->all();
+    // 71.400 ist glatt in 60.000 netto und 19 % teilbar.
     app(UpdatePaymentPlan::class)($this->plan, 100_000, [
-        ['public_id' => $first->public_id, 'amount' => 70_000, 'due_on' => '2027-09-01'],
-        ['public_id' => $last->public_id, 'amount' => 30_000, 'due_on' => '2027-10-01'],
+        ['public_id' => $first->public_id, 'amount' => 71_400, 'due_on' => '2027-09-01'],
+        ['public_id' => $last->public_id, 'amount' => 28_600, 'due_on' => '2027-10-01'],
     ]);
 
-    expect(staleIssue($this, $entry, $stale)->load('installments')->amount())->toBe(70_000)
-        ->and($this->rate->fresh()->amount)->toBe(70_000);
+    $invoice = staleIssue($this, $entry, $stale)->load(['items', 'installments']);
+
+    expect($invoice->items->sole()->unit_price)->toBe(60_000);
+
+    $lines = $invoice->items->map->asQuoteItem();
+    $net = Quote::computeTotals($lines, null, null)['net'];
+    $vat = array_sum(array_column(VatLines::fromItems($lines, StudioSettings::current()->effectiveVatRate(), $net), 'vat'));
+    $printed = InvoiceFigures::forInvoice($invoice);
+
+    expect([$net, $vat, $net + $vat])->toBe([60_000, 11_400, 71_400])
+        ->and([$printed->net, $printed->vat, $printed->gross])->toBe([60_000, 11_400, 71_400])
+        ->and($invoice->amount())->toBe(71_400)
+        ->and($this->rate->fresh()->amount)->toBe(71_400);
 })->with(['invoke', 'positions']);
