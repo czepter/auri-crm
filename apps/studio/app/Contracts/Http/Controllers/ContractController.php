@@ -130,7 +130,7 @@ class ContractController extends Controller
             'version' => $this->nextVersion($case),
             // Der Schnellbau schreibt eine eigene Fassung; ohne ihn bleibt die
             // Vorlage der Wortlaut (Contract::resolvedBody()).
-            'body' => $blocks === null ? null : InlineHtmlSanitizer::document(StarterBlockSerializer::toHtml($blocks)),
+            'body' => $blocks === null ? null : InlineHtmlSanitizer::document(StarterBlockSerializer::toHtml($blocks), keepMergeHref: true),
             'blocks' => $blocks,
         ]);
 
@@ -167,7 +167,7 @@ class ContractController extends Controller
             'blocks.blocks.*.data' => ['nullable', 'array'],
         ]);
 
-        $body = InlineHtmlSanitizer::document($validated['body']) ?? '';
+        $body = InlineHtmlSanitizer::document($validated['body'], keepMergeHref: true) ?? '';
         $blocks = isset($validated['blocks']) && is_array($validated['blocks'])
             ? InlineHtmlSanitizer::blocks($validated['blocks'])
             : null;

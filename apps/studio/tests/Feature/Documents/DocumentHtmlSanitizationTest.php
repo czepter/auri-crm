@@ -7,6 +7,7 @@ use App\Contracts\Models\ContractSignature;
 use App\Documents\Data\DocumentTemplateData;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
+use App\Documents\Support\DocumentBlockCatalog;
 use App\Documents\Support\DocumentRenderer;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Enums\Capability;
@@ -15,6 +16,13 @@ use App\Integration\Mcp\ApiTool;
 use App\Integration\Mcp\CrmServer;
 use App\Integration\Models\ApiToken;
 use App\Models\StudioSettings;
+use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Models\CreditNote;
+use App\Payments\Models\Invoice;
+use App\Payments\Models\InvoiceDraft;
+use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\PaymentPlan;
 use App\Quotes\Actions\DuplicateQuote;
 use App\Quotes\Actions\RenderQuotePdf;
 use App\Quotes\Actions\ReviseQuote;
@@ -416,4 +424,301 @@ it('preserves editor formatting, merge fields, studio logo, and PDF rendering', 
             // Gotenberg unreachable in this environment.
         }
     }
+});
+
+it('sanitizes intro and outro in invoice and credit note drafts across Studio, API, MCP, and legacy reads', function () {
+    $staff = staffMember(StaffRole::Admin);
+    $project = bookedContactProject();
+    $contact = $project->contacts()->sole();
+    $payload = '<p onclick="alert(1)">Text</p><script>alert(1)</script><img src=x onerror=alert(1)>';
+
+    // Studio invoice draft store & update.
+    $this->actingAs($staff, 'staff')
+        ->post('/rechnungen/entwuerfe', [
+            'case_id' => $project->public_id,
+            'intro' => $payload,
+            'outro' => $payload,
+        ])
+        ->assertRedirect();
+
+    $studioDraft = InvoiceDraft::query()->sole();
+    expect($studioDraft->payload['intro'])->toBe('<p>Text</p>')
+        ->and($studioDraft->payload['outro'])->toBe('<p>Text</p>');
+
+    $this->actingAs($staff, 'staff')
+        ->put("/rechnungen/entwuerfe/{$studioDraft->public_id}", [
+            'case_id' => $project->public_id,
+            'intro' => $payload,
+            'outro' => $payload,
+        ])
+        ->assertRedirect();
+
+    $studioDraft->refresh();
+    expect($studioDraft->payload['intro'])->toBe('<p>Text</p>')
+        ->and($studioDraft->payload['outro'])->toBe('<p>Text</p>');
+
+    // Paid invoice for credit-note drafts.
+    $invoice = Invoice::create([
+        'case_id' => $project->id,
+        'contact_id' => $contact->id,
+        'number' => 'RE-2026-0101',
+        'issued_at' => now(),
+    ]);
+    $plan = PaymentPlan::factory()->for($project, 'case')->create(['total' => 10000]);
+    PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'invoice_id' => $invoice->id,
+        'amount' => 10000,
+        'paid_amount' => 10000,
+        'status' => PaymentInstallmentStatus::Paid,
+    ]);
+
+    // Studio credit-note draft save.
+    $this->actingAs($staff, 'staff')
+        ->put("/rechnungen/{$invoice->public_id}/gutschrift/entwurf", [
+            'intro' => $payload,
+            'outro' => $payload,
+            'reason' => 'Korrektur',
+        ])
+        ->assertRedirect();
+
+    $cnDraft = $invoice->creditNoteDraft()->sole();
+    expect($cnDraft->payload['intro'])->toBe('<p>Text</p>')
+        ->and($cnDraft->payload['outro'])->toBe('<p>Text</p>');
+
+    // Legacy unsanitized DB rows must be sanitized on Studio read without rewriting DB.
+    $studioDraft->update(['payload' => [...$studioDraft->payload, 'intro' => $payload, 'outro' => $payload]]);
+    $cnDraft->update(['payload' => [...$cnDraft->payload, 'intro' => $payload, 'outro' => $payload]]);
+
+    $invoicePage = $this->actingAs($staff, 'staff')
+        ->get("/rechnungen/entwuerfe/{$studioDraft->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($invoicePage['draft']['payload']['intro'])->toBe('<p>Text</p>')
+        ->and($invoicePage['draft']['payload']['outro'])->toBe('<p>Text</p>')
+        ->and($studioDraft->fresh()->payload['intro'])->toBe($payload);
+
+    $cnPage = $this->actingAs($staff, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($cnPage['draft']['intro'])->toBe('<p>Text</p>')
+        ->and($cnPage['draft']['outro'])->toBe('<p>Text</p>')
+        ->and($cnDraft->fresh()->payload['intro'])->toBe($payload);
+
+    // API read of legacy drafts + API write of new/updated drafts.
+    useSurface(Surface::API);
+    $token = ApiToken::factory()->withScopes(Capability::ManageContracts)->create();
+
+    $this->withToken(bearerToken($token))
+        ->getJson("/api/invoice-drafts/{$studioDraft->public_id}")
+        ->assertOk()
+        ->assertJsonPath('data.payload.intro', '<p>Text</p>')
+        ->assertJsonPath('data.payload.outro', '<p>Text</p>');
+    expect($studioDraft->fresh()->payload['intro'])->toBe($payload);
+
+    $this->withToken(bearerToken($token))
+        ->getJson("/api/invoices/{$invoice->public_id}/credit-note-draft")
+        ->assertOk()
+        ->assertJsonPath('data.intro', '<p>Text</p>')
+        ->assertJsonPath('data.outro', '<p>Text</p>');
+    expect($cnDraft->fresh()->payload['intro'])->toBe($payload);
+
+    $apiCreated = $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-invoice-draft-xss-1')
+        ->postJson('/api/invoice-drafts', [
+            'case_id' => $project->public_id,
+            'intro' => $payload,
+            'outro' => $payload,
+        ])
+        ->assertCreated();
+    expect($apiCreated->json('data.payload.intro'))->toBe('<p>Text</p>');
+    $apiDraft = InvoiceDraft::findByPublicId($apiCreated->json('data.id'));
+    expect($apiDraft->payload['intro'])->toBe('<p>Text</p>')
+        ->and($apiDraft->payload['outro'])->toBe('<p>Text</p>');
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-invoice-draft-xss-2')
+        ->putJson("/api/invoice-drafts/{$apiDraft->public_id}", [
+            'case_id' => $project->public_id,
+            'intro' => $payload,
+            'outro' => $payload,
+        ])
+        ->assertOk();
+    expect($apiDraft->fresh()->payload['intro'])->toBe('<p>Text</p>');
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-cn-draft-xss-1')
+        ->putJson("/api/invoices/{$invoice->public_id}/credit-note-draft", [
+            'intro' => $payload,
+            'outro' => $payload,
+            'reason' => 'Korrektur',
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.intro', '<p>Text</p>');
+    expect($invoice->creditNoteDraft()->first()->payload['intro'])->toBe('<p>Text</p>');
+
+    // MCP write paths.
+    htmlMcpBearer(Capability::ManageContracts);
+    CrmServer::tool(htmlMcpTool('create_invoice_draft'), [
+        'case_id' => $project->public_id,
+        'intro' => $payload,
+        'outro' => $payload,
+    ])->assertOk();
+    expect(InvoiceDraft::query()->latest('id')->first()->payload['intro'])->toBe('<p>Text</p>');
+
+    CrmServer::tool(htmlMcpTool('update_invoice_draft'), [
+        'draft' => $apiDraft->public_id,
+        'case_id' => $project->public_id,
+        'intro' => $payload,
+        'outro' => $payload,
+    ])->assertOk();
+    expect($apiDraft->fresh()->payload['intro'])->toBe('<p>Text</p>');
+
+    CrmServer::tool(htmlMcpTool('save_credit_note_draft'), [
+        'invoice' => $invoice->public_id,
+        'intro' => $payload,
+        'outro' => $payload,
+        'reason' => 'Korrektur',
+    ])->assertOk();
+    expect($invoice->creditNoteDraft()->first()->payload['intro'])->toBe('<p>Text</p>');
+});
+
+it('excludes the url-only image block from DocumentBlockCatalog', function () {
+    foreach (DocumentTemplateType::cases() as $type) {
+        expect(DocumentBlockCatalog::allows($type, 'image'))->toBeFalse()
+            ->and(collect(DocumentBlockCatalog::paletteFor($type))->pluck('type')->all())->not->toContain('image');
+    }
+});
+
+it('preserves valid merge-field hrefs and strips unsafe resolved merge-field hrefs', function () {
+    $staff = staffMember(StaffRole::Admin);
+    $project = bookedContactProject();
+    $body = '<p><a href="{{ studio.website }}">Web</a></p>';
+
+    $this->actingAs($staff, 'staff')
+        ->post('/dokumentvorlagen', [
+            'name' => 'Linkvorlage',
+            'type' => DocumentTemplateType::Contract->value,
+            'body' => $body,
+        ])
+        ->assertRedirect('/dokumentvorlagen');
+
+    $template = DocumentTemplate::query()->where('name', 'Linkvorlage')->sole();
+    expect($template->body)->toBe($body);
+
+    StudioSettings::query()->update(['website' => 'https://studio.test']);
+    Cache::store('redis')->flush();
+
+    $safePreview = $this->actingAs($staff, 'staff')
+        ->post('/dokumentvorlagen/vorschau', [
+            'type' => DocumentTemplateType::Contract->value,
+            'body' => $body,
+            'project' => $project->public_id,
+        ])
+        ->assertOk()
+        ->getContent();
+    expect($safePreview)->toContain('<a href="https://studio.test">Web</a>');
+
+    // Unsafe resolved value must have its href stripped.
+    StudioSettings::query()->update(['website' => 'javascript:alert(1)']);
+    Cache::store('redis')->flush();
+
+    $unsafePreview = $this->actingAs($staff, 'staff')
+        ->post('/dokumentvorlagen/vorschau', [
+            'type' => DocumentTemplateType::Contract->value,
+            'body' => $body,
+            'project' => $project->public_id,
+        ])
+        ->assertOk()
+        ->getContent();
+    expect($unsafePreview)->toContain('<a>Web</a>')
+        ->and($unsafePreview)->not->toContain('javascript:');
+
+    // Portal contract and legal text output also validate resolved merge-field hrefs.
+    useSurface(Surface::PORTAL);
+    config(['inertia.ssr.enabled' => false]);
+    Storage::fake('documents');
+    Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-ok', 200)]);
+
+    $project->update(['portal_visible' => true]);
+    $contact = $project->contacts()->sole();
+    Contract::factory()->for($project, 'case')->for($template, 'template')->create([
+        'state' => ContractState::Valid,
+        'status' => ContractStatus::Pending,
+        'body' => $body,
+    ]);
+
+    $portalProps = $this->actingAs($contact, 'portal')
+        ->get("/projekte/{$project->public_id}/vertrag")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($portalProps['contract']['html'])->toBe('<p><a>Web</a></p>');
+
+    StudioSettings::query()->update(['website' => 'https://studio.test']);
+    Cache::store('redis')->flush();
+
+    $portalSafeProps = $this->actingAs($contact, 'portal')
+        ->get("/projekte/{$project->public_id}/vertrag")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($portalSafeProps['contract']['html'])->toBe('<p><a href="https://studio.test">Web</a></p>');
+});
+
+it('sanitizes credit-note template prose before layout assembly so unclosed tags cannot swallow the layout', function () {
+    $project = bookedContactProject();
+    $contact = $project->contacts()->sole();
+    $template = DocumentTemplate::factory()->create([
+        'type' => DocumentTemplateType::CreditNote,
+        'body' => '<p>Gutschrift-Text</p><style>unclosed',
+    ]);
+    $invoice = Invoice::create([
+        'case_id' => $project->id,
+        'contact_id' => $contact->id,
+        'number' => 'RE-2026-0102',
+        'issued_at' => now(),
+    ]);
+    $plan = PaymentPlan::factory()->for($project, 'case')->create(['total' => 10000]);
+    PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'invoice_id' => $invoice->id,
+        'amount' => 10000,
+        'paid_amount' => 10000,
+        'status' => PaymentInstallmentStatus::Paid,
+    ]);
+    $creditNote = CreditNote::create([
+        'invoice_id' => $invoice->id,
+        'number' => 'GS-2026-0001',
+        'issued_at' => now(),
+        'template_id' => $template->id,
+        'amount' => 5000,
+        'reason' => 'Teilerstattung',
+    ]);
+
+    $html = app(RenderInvoicePdf::class)->forCreditNote($creditNote);
+
+    expect($html)
+        ->toContain('Gutschrift-Text')
+        ->toContain('Teilerstattung')
+        ->not->toContain('unclosed');
+});
+
+it('scopes template preview project resolution to visible projects', function () {
+    $staff = staffMember(StaffRole::Admin);
+    $project = bookedContactProject();
+    $project->update(['name' => 'Geheimprojekt-X']);
+    $staff->syncPermissions([Capability::ManageContracts->value]);
+
+    // Remove ViewAllCases by switching role to Contributor (no ViewAllCases) while keeping ManageContracts directly.
+    $staff->syncRoles([StaffRole::Contributor->value]);
+    $staff->givePermissionTo(Capability::ManageContracts->value);
+
+    $html = $this->actingAs($staff->fresh(), 'staff')
+        ->post('/dokumentvorlagen/vorschau', [
+            'type' => DocumentTemplateType::Contract->value,
+            'body' => '<p>{{ project.name }}</p>',
+            'project' => $project->public_id,
+        ])
+        ->assertOk()
+        ->getContent();
+
+    expect($html)->not->toContain('Geheimprojekt-X');
 });

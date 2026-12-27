@@ -57,8 +57,8 @@ class FormInstanceController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'fields' => ['array'],
-            'fields.*.id' => ['nullable', 'string', 'distinct'],
+            'fields' => ['present', 'array'],
+            'fields.*.id' => ['nullable', 'string', 'distinct:strict'],
             'fields.*.label' => ['required', 'string', 'max:255'],
             'fields.*.type' => ['required', Rule::enum(FormFieldType::class)],
             'fields.*.required' => ['required', 'boolean'],

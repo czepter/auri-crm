@@ -82,7 +82,7 @@ class ContractController extends Controller
                 // embedded PDF is a blank frame. A signed contract keeps its
                 // stored bytes: the live text may have moved on since.
                 'html' => $contract->signature === null
-                    ? MergeFieldResolver::resolve(InlineHtmlSanitizer::document($contract->resolvedBody()) ?? '', $merge->forCase($found), escape: true)
+                    ? InlineHtmlSanitizer::document(MergeFieldResolver::resolve(InlineHtmlSanitizer::document($contract->resolvedBody(), keepMergeHref: true) ?? '', $merge->forCase($found), escape: true)) ?? ''
                     : null,
                 'signature' => $contract->signature === null ? null : [
                     'typedName' => $contract->signature->typed_name,
@@ -116,7 +116,7 @@ class ContractController extends Controller
 
         $shown = $contract->status === ContractStatus::Rendered && $contract->hasArtifact()
             ? null
-            : MergeFieldResolver::resolve(InlineHtmlSanitizer::document($contract->resolvedBody()) ?? '', $merge->forCase($found), escape: true);
+            : InlineHtmlSanitizer::document(MergeFieldResolver::resolve(InlineHtmlSanitizer::document($contract->resolvedBody(), keepMergeHref: true) ?? '', $merge->forCase($found), escape: true)) ?? '';
 
         $sign($contract, $contact, $validated['typedName'], (string) $request->ip(), $request->userAgent(), $shown);
 

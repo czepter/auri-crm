@@ -41,7 +41,7 @@ class LegalTextController extends Controller
 
         return Inertia::render('Rechtstext', [
             'title' => $template->name,
-            'body' => MergeFieldResolver::resolve(InlineHtmlSanitizer::document($template->body) ?? '', $merge->forStudio(), escape: true),
+            'body' => InlineHtmlSanitizer::document(MergeFieldResolver::resolve(InlineHtmlSanitizer::document($template->body, keepMergeHref: true) ?? '', $merge->forStudio(), escape: true)) ?? '',
             'addressee' => $text === 'widerruf' ? array_values(array_filter([
                 StudioSettings::current()->postalLine(),
                 StudioSettings::current()->portal_contact_email,

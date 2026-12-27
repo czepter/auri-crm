@@ -83,7 +83,7 @@ class RenderQuotePdf
             ->first();
 
         $templateBody = MergeFieldResolver::resolve(
-            InlineHtmlSanitizer::document($template?->body ?? '') ?? '',
+            InlineHtmlSanitizer::document($template?->body ?? '', keepMergeHref: true) ?? '',
             $data,
             escape: true,
         ).$this->letter($quote->intro, $data);

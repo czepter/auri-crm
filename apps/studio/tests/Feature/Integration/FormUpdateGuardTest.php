@@ -321,3 +321,108 @@ it('rejects concurrent MCP removal once an answer transaction commits first', fu
         ->and($instance->fresh()->name)->toBe('Ablauf')
         ->and($removed->fresh()->currentAnswer()->first()?->value)->toBe('Oma');
 });
+
+it('rejects API update_form without a fields key so unanswered fields are never silently deleted', function () {
+    $token = ApiToken::factory()->withScopes(Capability::ManageFormTemplates)->create();
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Alt']);
+    $unanswered = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Frage',
+        'type' => FormFieldType::ShortText,
+        'sort_order' => 0,
+    ]);
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-guard-missing-fields')
+        ->patchJson("/api/forms/{$instance->public_id}", ['name' => 'Neu'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['fields']);
+
+    expect($instance->fresh()->name)->toBe('Alt')
+        ->and($instance->fields()->pluck('id')->all())->toBe([$unanswered->id]);
+});
+
+it('rejects duplicate field ids on API, MCP, and SyncFormInstanceFields directly', function () {
+    $token = ApiToken::factory()->withScopes(Capability::ManageFormTemplates)->create();
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $answered = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Wünsche',
+        'type' => FormFieldType::ShortText,
+        'sort_order' => 0,
+    ]);
+    $answered->answer('Original');
+
+    $duplicateRows = [
+        [...formGuardRow($answered), 'label' => 'Erste'],
+        [...formGuardRow($answered), 'label' => 'Zweite'],
+    ];
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-guard-dup-ids')
+        ->patchJson("/api/forms/{$instance->public_id}", [
+            'name' => 'Geändert',
+            'fields' => $duplicateRows,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['fields.0.id', 'fields.1.id']);
+
+    expect($instance->fresh()->name)->toBe('Ablauf')
+        ->and($answered->fresh()->label)->toBe('Wünsche')
+        ->and($answered->fresh()->currentAnswer()->first()?->value)->toBe('Original');
+
+    formGuardMcpBearer(Capability::ManageFormTemplates);
+    CrmServer::tool(formGuardMcpTool('update_form'), [
+        'form' => $instance->public_id,
+        'name' => 'Geändert',
+        'fields' => $duplicateRows,
+    ])->assertHasErrors()->assertSee('422');
+
+    expect($answered->fresh()->label)->toBe('Wünsche');
+
+    expect(fn () => app(SyncFormInstanceFields::class)($instance->fresh(), $duplicateRows, null, 'Geändert'))
+        ->toThrow(ValidationException::class);
+
+    expect($instance->fresh()->name)->toBe('Ablauf')
+        ->and($answered->fresh()->label)->toBe('Wünsche')
+        ->and($answered->fresh()->currentAnswer()->first()?->value)->toBe('Original');
+});
+
+it('allows multiple new fields with null id alongside an answered field and preserves file/group_photos options on MCP update_form', function () {
+    formGuardMcpBearer(Capability::ManageFormTemplates);
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $answered = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Wünsche',
+        'type' => FormFieldType::ShortText,
+        'sort_order' => 0,
+    ]);
+    $answered->answer('Bleibt');
+    $fileField = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Plan',
+        'type' => FormFieldType::File,
+        'options' => ['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false],
+        'sort_order' => 1,
+    ]);
+    $groupField = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Gruppen',
+        'type' => FormFieldType::GroupPhotos,
+        'options' => ['suggestions' => ['Eltern'], 'minutesPerGroup' => 3],
+        'sort_order' => 2,
+    ]);
+
+    CrmServer::tool(formGuardMcpTool('update_form'), [
+        'form' => $instance->public_id,
+        'name' => 'Erweitert',
+        'fields' => [
+            formGuardRow($answered),
+            formGuardRow($fileField),
+            formGuardRow($groupField),
+            ['id' => null, 'label' => 'Neu 1', 'type' => FormFieldType::ShortText->value, 'required' => false],
+            ['id' => null, 'label' => 'Neu 2', 'type' => FormFieldType::ShortText->value, 'required' => false],
+        ],
+    ])->assertOk();
+
+    expect($instance->fresh()->name)->toBe('Erweitert')
+        ->and($instance->fields()->count())->toBe(5)
+        ->and($answered->fresh()->currentAnswer()->first()?->value)->toBe('Bleibt')
+        ->and($fileField->fresh()->options)->toBe(['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false])
+        ->and($groupField->fresh()->options)->toBe(['suggestions' => ['Eltern'], 'minutesPerGroup' => 3]);
+});

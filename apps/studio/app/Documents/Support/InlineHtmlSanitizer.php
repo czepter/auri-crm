@@ -57,6 +57,11 @@ class InlineHtmlSanitizer
         'em' => ['class', 'style'],
         'u' => ['class', 'style'],
         's' => ['class', 'style'],
+        'mark' => ['class', 'style'],
+        'del' => ['class', 'style'],
+        'ins' => ['class', 'style'],
+        'code' => ['class', 'style'],
+        'pre' => ['class', 'style'],
         'small' => ['class', 'style'],
         'sub' => ['class', 'style'],
         'sup' => ['class', 'style'],
@@ -87,6 +92,9 @@ class InlineHtmlSanitizer
         'figcaption' => ['class', 'style'],
         'hr' => ['class', 'style'],
         'table' => ['class', 'style', 'width', 'cellpadding', 'cellspacing'],
+        'caption' => ['class', 'style'],
+        'colgroup' => ['class', 'style', 'span'],
+        'col' => ['class', 'style', 'span', 'width'],
         'thead' => ['class', 'style'],
         'tbody' => ['class', 'style'],
         'tfoot' => ['class', 'style'],
@@ -97,6 +105,8 @@ class InlineHtmlSanitizer
 
     private const SAFE_HREF = '/^(?:https?:\/\/|mailto:)/i';
 
+    private const MERGE_HREF = '/^\{\{\s*[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)*\s*\}\}$/';
+
     private const ALLOWED_CSS_PROPERTIES = [
         'height', 'min-height', 'max-height',
         'width', 'min-width', 'max-width',
@@ -104,23 +114,27 @@ class InlineHtmlSanitizer
         'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
         'border', 'border-top', 'border-right', 'border-bottom', 'border-left',
         'border-color', 'border-width', 'border-style', 'border-radius',
-        'border-collapse', 'border-spacing',
+        'border-collapse', 'border-spacing', 'table-layout',
         'background', 'background-color',
-        'color', 'text-align', 'vertical-align', 'text-decoration', 'text-transform', 'white-space',
-        'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing',
+        'color', 'text-align', 'text-indent', 'vertical-align', 'text-decoration', 'text-transform', 'white-space', 'word-break',
+        'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing',
+        'list-style-type',
+        'break-after', 'break-before', 'break-inside',
+        'page-break-after', 'page-break-before', 'page-break-inside',
         'display', 'gap', 'justify-content', 'align-items', 'flex',
     ];
 
     // No colons, slashes, backslashes, quotes, `@`, or functions other than numeric rgb()/rgba().
-    private const SAFE_CSS_VALUE = '/^(?:rgba?\(\s*\d{1,3}(?:\s*,\s*\d{1,3}){2}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|[a-zA-Z0-9#%.,+\-\s])+$/';
+    private const SAFE_CSS_VALUE = '/^(?:rgba?\(\s*\d{1,3}(?:\s*,\s*\d{1,3}){2}(?:\s*,\s*(?:0(?:\.\d+)?|1(?:\.0+)?|\.\d+))?\s*\)|[a-zA-Z0-9#%.,+\-\s])+$/';
 
     /**
-     * Dropped whole, subtree included, so machine source (JS, CSS), embedded
-     * frames, forms, head directives, and resource-loading media tags never
-     * survive or leak their text into a document body.
+     * Dropped whole, subtree included, so machine source (JS, CSS), HTML5
+     * RAWTEXT containers, embedded frames, forms, head directives, and
+     * resource-loading media tags never survive or leak their text into a
+     * document body.
      */
     private const DROP_WHOLE = [
-        'script', 'style', 'noscript', 'template', 'title', 'head',
+        'script', 'style', 'noscript', 'noembed', 'noframes', 'template', 'title', 'head',
         'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'param', 'portal',
         'form', 'input', 'button', 'select', 'textarea', 'option', 'optgroup', 'fieldset', 'datalist', 'output',
         'meta', 'link', 'base',
@@ -139,26 +153,53 @@ class InlineHtmlSanitizer
         return $html === null ? null : self::sanitize($html, self::ALLOW + self::LETTER);
     }
 
-    /** Full document HTML: contracts, document templates, legal texts, letterhead and footer. */
-    public static function document(?string $html): ?string
+    /**
+     * Sanitizes `intro` and `outro` inside an invoice or credit-note draft payload.
+     *
+     * @param  array<string, mixed>|null  $payload
+     * @return array<string, mixed>|null
+     */
+    public static function letterPayload(?array $payload): ?array
     {
-        return $html === null ? null : self::sanitize($html, self::DOCUMENT);
+        if ($payload === null) {
+            return null;
+        }
+
+        foreach (['intro', 'outro'] as $key) {
+            if (is_string($payload[$key] ?? null)) {
+                $payload[$key] = self::letter($payload[$key]);
+            }
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Full document HTML: contracts, document templates, legal texts, letterhead and footer.
+     *
+     * Pass $keepMergeHref = true only before MergeFieldResolver runs (storage, editor data,
+     * pre-merge cleaning); rendered output must pass false so resolved URLs are verified.
+     */
+    public static function document(?string $html, bool $keepMergeHref = false): ?string
+    {
+        return $html === null ? null : self::sanitize($html, self::DOCUMENT, $keepMergeHref);
     }
 
     /**
      * Every string leaf in a blocks payload, sanitised. A rawHtml block is
-     * held to the document allow-list rather than skipped.
+     * held to the document allow-list, and legacy image blocks lose their URL
+     * so opening a stored template never loads external or internal addresses.
      *
      * @param  array<mixed>  $blocks
      * @return array<mixed>
      */
     public static function blocks(array $blocks): array
     {
-        return self::walk($blocks, false);
+        return self::walk($blocks, null);
     }
 
     /** @param  array<string, list<string>>  $allow */
-    private static function sanitize(string $html, array $allow): string
+    private static function sanitize(string $html, array $allow, bool $keepMergeHref = false): string
     {
         if (trim($html) === '') {
             return $html;
@@ -175,7 +216,7 @@ class InlineHtmlSanitizer
             return '';
         }
 
-        self::clean($body, $allow);
+        self::clean($body, $allow, $keepMergeHref);
 
         $out = '';
 
@@ -191,27 +232,36 @@ class InlineHtmlSanitizer
      * @param  array<mixed>  $value
      * @return array<mixed>
      */
-    private static function walk(array $value, bool $raw): array
+    private static function walk(array $value, ?string $blockType): array
     {
         $clean = [];
 
         foreach ($value as $key => $item) {
             if (is_array($item)) {
-                $clean[$key] = self::walk($item, $raw || ($item['type'] ?? null) === 'rawHtml');
+                $nestedType = is_string($item['type'] ?? null) ? $item['type'] : $blockType;
+                $clean[$key] = self::walk($item, $nestedType);
 
                 continue;
             }
 
-            $clean[$key] = is_string($item)
-                ? ($raw ? (self::document($item) ?? '') : self::inline($item))
-                : $item;
+            if (! is_string($item)) {
+                $clean[$key] = $item;
+
+                continue;
+            }
+
+            $clean[$key] = match (true) {
+                $blockType === 'image' && $key === 'url' => '',
+                $blockType === 'rawHtml' => self::document($item, keepMergeHref: true) ?? '',
+                default => self::inline($item),
+            };
         }
 
         return $clean;
     }
 
     /** @param  array<string, list<string>>  $allow */
-    private static function clean(Node $node, array $allow): void
+    private static function clean(Node $node, array $allow, bool $keepMergeHref): void
     {
         // Snapshot first: the loop mutates the live child list.
         foreach (iterator_to_array($node->childNodes) as $child) {
@@ -233,7 +283,7 @@ class InlineHtmlSanitizer
                 continue;
             }
 
-            self::clean($child, $allow);
+            self::clean($child, $allow, $keepMergeHref);
 
             if (! array_key_exists($tag, $allow)) {
                 self::unwrap($child);
@@ -250,7 +300,7 @@ class InlineHtmlSanitizer
                     continue;
                 }
 
-                $cleaned = self::cleanAttribute($name, $attribute->value);
+                $cleaned = self::cleanAttribute($name, $attribute->value, $keepMergeHref);
 
                 if ($cleaned === null) {
                     $child->removeAttributeNode($attribute);
@@ -261,27 +311,31 @@ class InlineHtmlSanitizer
         }
     }
 
-    private static function cleanAttribute(string $name, string $value): ?string
+    private static function cleanAttribute(string $name, string $value, bool $keepMergeHref): ?string
     {
         return match ($name) {
-            'href' => self::cleanHref($value),
+            'href' => self::cleanHref($value, $keepMergeHref),
             'style' => self::cleanStyle($value),
             'class' => self::cleanClass($value),
             'data-mf' => preg_match('/^[a-zA-Z0-9_.]+$/', $value) === 1 ? $value : null,
             'width' => preg_match('/^\d{1,4}(?:%|px|pt)?$/', trim($value)) === 1 ? trim($value) : null,
-            'cellpadding', 'cellspacing', 'colspan', 'rowspan' => preg_match('/^\d{1,3}$/', trim($value)) === 1 ? trim($value) : null,
+            'cellpadding', 'cellspacing', 'colspan', 'rowspan', 'span' => preg_match('/^\d{1,3}$/', trim($value)) === 1 ? trim($value) : null,
             'valign' => in_array(strtolower(trim($value)), ['top', 'middle', 'bottom', 'baseline'], true) ? strtolower(trim($value)) : null,
             'align' => in_array(strtolower(trim($value)), ['left', 'center', 'right', 'justify'], true) ? strtolower(trim($value)) : null,
             default => null,
         };
     }
 
-    private static function cleanHref(string $value): ?string
+    private static function cleanHref(string $value, bool $keepMergeHref): ?string
     {
         $trimmed = trim($value);
 
         if ($trimmed === '' || preg_match('/[\x00-\x1f\x7f]/', $trimmed) === 1) {
             return null;
+        }
+
+        if ($keepMergeHref && preg_match(self::MERGE_HREF, $trimmed) === 1) {
+            return $trimmed;
         }
 
         return preg_match(self::SAFE_HREF, $trimmed) === 1 ? $trimmed : null;

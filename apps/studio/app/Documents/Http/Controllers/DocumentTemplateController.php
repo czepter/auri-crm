@@ -88,7 +88,7 @@ class DocumentTemplateController extends Controller
 
         $this->assertBlocksAllowed($request, DocumentTemplateType::from($validated['type']));
 
-        $validated['body'] = InlineHtmlSanitizer::document($validated['body']) ?? '';
+        $validated['body'] = InlineHtmlSanitizer::document($validated['body'], keepMergeHref: true) ?? '';
 
         if (isset($validated['blocks']) && is_array($validated['blocks'])) {
             $validated['blocks'] = InlineHtmlSanitizer::blocks($validated['blocks']);
@@ -192,7 +192,7 @@ class DocumentTemplateController extends Controller
 
         $this->assertBlocksAllowed($request, $documentTemplate->type);
 
-        $validated['body'] = InlineHtmlSanitizer::document($validated['body']) ?? '';
+        $validated['body'] = InlineHtmlSanitizer::document($validated['body'], keepMergeHref: true) ?? '';
 
         if (isset($validated['blocks']) && is_array($validated['blocks'])) {
             $validated['blocks'] = InlineHtmlSanitizer::blocks($validated['blocks']);
@@ -236,10 +236,10 @@ class DocumentTemplateController extends Controller
         $type = DocumentTemplateType::from($validated['type']);
         $project = ($validated['project'] ?? null) === null
             ? null
-            : ClientCase::query()->where('public_id', $validated['project'])->first();
+            : ClientCase::query()->visibleTo($request->user('staff'))->where('public_id', $validated['project'])->first();
 
         $resolved = MergeFieldResolver::resolve(
-            InlineHtmlSanitizer::document($validated['body']) ?? '',
+            InlineHtmlSanitizer::document($validated['body'], keepMergeHref: true) ?? '',
             $project === null
                 ? MergeFieldVocabulary::sample()
                 // Nested, like MergeFieldVocabulary::sample() — the resolver

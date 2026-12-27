@@ -48,7 +48,7 @@ class ContractData extends Data
             statusLabel: $contract->status->label(),
             templateName: $contract->template->name,
             templateVersion: $contract->template->version,
-            body: InlineHtmlSanitizer::document($contract->resolvedBody()) ?? '',
+            body: InlineHtmlSanitizer::document($contract->resolvedBody(), keepMergeHref: true) ?? '',
             blocks: is_array($blocks = $contract->blocks ?? $contract->template->blocks)
                 ? InlineHtmlSanitizer::blocks($blocks)
                 : null,

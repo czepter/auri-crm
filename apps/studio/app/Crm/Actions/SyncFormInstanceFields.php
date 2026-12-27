@@ -2,6 +2,7 @@
 
 namespace App\Crm\Actions;
 
+use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
 use Illuminate\Support\Collection;
@@ -28,6 +29,7 @@ class SyncFormInstanceFields
             // sortKeys because validated() hands the rows back in rule order, not
             // in list order, once a row carries its own type-dependent options rules.
             $ordered = collect($fields)->sortKeys()->values();
+            $this->assertUniqueIds($ordered);
             $keptIds = $ordered
                 ->map(fn (array $row) => $existing->get($row['id'] ?? '')?->id)
                 ->filter()
@@ -62,6 +64,13 @@ class SyncFormInstanceFields
                         throw ValidationException::withMessages(["fields.{$index}.type" => __('validation.form_field_type_locked')]);
                     }
 
+                    // API/MCP callers omit options on file/group_photos fields; keep the Studio config.
+                    if ($field->type->value === $row['type']
+                        && in_array($field->type, [FormFieldType::File, FormFieldType::GroupPhotos], true)
+                        && ($row['options'] ?? null) === null) {
+                        unset($attributes['options']);
+                    }
+
                     $field->update($attributes);
                 } else {
                     $locked->fields()->create($attributes);
@@ -73,6 +82,33 @@ class SyncFormInstanceFields
         });
 
         Storage::disk('documents')->delete($paths);
+    }
+
+    /** @param  Collection<int, array<string, mixed>>  $ordered */
+    private function assertUniqueIds(Collection $ordered): void
+    {
+        $seen = [];
+        $errors = [];
+
+        foreach ($ordered as $index => $row) {
+            $id = $row['id'] ?? null;
+
+            if (! is_string($id) || $id === '') {
+                continue;
+            }
+
+            if (isset($seen[$id])) {
+                $first = $seen[$id];
+                $errors["fields.{$first}.id"] = __('validation.distinct', ['attribute' => "fields.{$first}.id"]);
+                $errors["fields.{$index}.id"] = __('validation.distinct', ['attribute' => "fields.{$index}.id"]);
+            } else {
+                $seen[$id] = $index;
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 
     /**

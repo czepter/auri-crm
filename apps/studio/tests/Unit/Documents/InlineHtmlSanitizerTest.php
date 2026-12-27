@@ -96,3 +96,39 @@ it('preserves editor formatting, safe inline styles, and merge fields in documen
 
     expect(InlineHtmlSanitizer::document($html))->toBe($html);
 });
+
+it('drops HTML5 RAWTEXT tags noembed and noframes whole so their source never leaks as text', function () {
+    $html = 'Hallo <noembed><script>alert(1)</script></noembed><noframes><img src=x onerror=alert(1)></noframes>Welt';
+
+    expect(InlineHtmlSanitizer::inline($html))->toBe('Hallo Welt')
+        ->and(InlineHtmlSanitizer::letter($html))->toBe('Hallo Welt')
+        ->and(InlineHtmlSanitizer::document($html))->toBe('Hallo Welt');
+});
+
+it('clears image block urls in blocks payloads so stored blocks never load remote or internal urls', function () {
+    $blocks = ['blocks' => [
+        ['type' => 'image', 'data' => ['url' => 'http://127.0.0.1:8000/secret?a=1&b=2', 'caption' => '<b>Bild</b><script>x()</script>']],
+    ]];
+
+    $clean = InlineHtmlSanitizer::blocks($blocks);
+
+    expect($clean['blocks'][0]['data']['url'])->toBe('')
+        ->and($clean['blocks'][0]['data']['caption'])->toBe('<b>Bild</b>');
+});
+
+it('preserves benign legacy formatting tags, safe print CSS properties, rgba 1.0, and merge-field hrefs when requested', function () {
+    $html = '<p style="text-indent:12pt;color:rgba(25, 25, 25, 1.0);word-break:break-word;break-inside:avoid;page-break-after:always">'
+        .'<mark>Neu</mark> <del>Alt</del> <ins>Zusatz</ins> <code>§ 1</code></p>'
+        .'<pre>Zeile 1</pre>'
+        .'<ul style="list-style-type:decimal"><li>Eins</li></ul>'
+        .'<table style="table-layout:fixed"><caption>Übersicht</caption><colgroup><col span="2" width="50%"></colgroup><tbody><tr><td>A</td></tr></tbody></table>';
+
+    expect(InlineHtmlSanitizer::document($html))->toBe($html);
+
+    $withMergeHref = '<a href="{{ studio.website }}">Web</a><a href="javascript:{{ studio.website }}">Bad</a>';
+
+    expect(InlineHtmlSanitizer::document($withMergeHref, keepMergeHref: true))
+        ->toBe('<a href="{{ studio.website }}">Web</a><a>Bad</a>')
+        ->and(InlineHtmlSanitizer::document($withMergeHref))
+        ->toBe('<a>Web</a><a>Bad</a>');
+});

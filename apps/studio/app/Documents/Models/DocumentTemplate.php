@@ -121,7 +121,7 @@ class DocumentTemplate extends Model
                 'shoot_kind' => $this->shoot_kind,
                 'name' => $attributes['name'],
                 'subject' => array_key_exists('subject', $attributes) ? $attributes['subject'] : $this->subject,
-                'body' => InlineHtmlSanitizer::document($attributes['body']) ?? '',
+                'body' => InlineHtmlSanitizer::document($attributes['body'], keepMergeHref: true) ?? '',
                 'blocks' => is_array($blocks) ? InlineHtmlSanitizer::blocks($blocks) : $blocks,
                 'is_current' => true,
             ]);
@@ -148,7 +148,7 @@ class DocumentTemplate extends Model
             'shoot_kind' => $attributes['shoot_kind'] ?? null,
             'name' => $attributes['name'],
             'subject' => $attributes['subject'] ?? null,
-            'body' => InlineHtmlSanitizer::document($attributes['body']) ?? '',
+            'body' => InlineHtmlSanitizer::document($attributes['body'], keepMergeHref: true) ?? '',
             'blocks' => is_array($blocks) ? InlineHtmlSanitizer::blocks($blocks) : null,
             'is_current' => true,
         ]);

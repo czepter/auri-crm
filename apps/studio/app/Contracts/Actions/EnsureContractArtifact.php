@@ -59,7 +59,7 @@ class EnsureContractArtifact
     private function render(Contract $contract): Contract
     {
         $resolved = MergeFieldResolver::resolve(
-            InlineHtmlSanitizer::document($contract->resolvedBody()) ?? '',
+            InlineHtmlSanitizer::document($contract->resolvedBody(), keepMergeHref: true) ?? '',
             $this->mergeData->forCase($contract->case),
             escape: true,
         );

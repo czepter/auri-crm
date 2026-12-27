@@ -29,7 +29,7 @@ class DocumentTemplateData extends Data
             id: $template->public_id,
             name: $template->name,
             subject: $template->subject,
-            body: InlineHtmlSanitizer::document($template->body) ?? '',
+            body: InlineHtmlSanitizer::document($template->body, keepMergeHref: true) ?? '',
             blocks: is_array($template->blocks) ? InlineHtmlSanitizer::blocks($template->blocks) : null,
             version: $template->version,
             type: $template->type->value,
