@@ -134,3 +134,17 @@ it('writes one row for a doubled accept', function () {
     expect(QuoteAcceptance::count())->toBe(1);
     Notification::assertSentToTimes($contact, QuoteAcceptanceConfirmation::class, 1);
 });
+
+it('writes one row and sends one confirmation when two callers hold stale Sent quote models', function () {
+    [$contact, , $quote] = acceptableQuote();
+    $tabA = Quote::findOrFail($quote->id);
+    $tabB = Quote::findOrFail($quote->id);
+
+    $accept = app(\App\Quotes\Actions\AcceptQuote::class);
+    $accept($tabA, $contact, '127.0.0.1', signature: 'Anna Beispiel', via: 'sign_in');
+    $accept($tabB, $contact, '127.0.0.2', signature: 'Anna Beispiel', via: 'sign_in');
+
+    expect(QuoteAcceptance::count())->toBe(1)
+        ->and(\App\Models\WorkflowEvent::where('case_id', $quote->case_id)->count())->toBe(1);
+    Notification::assertSentToTimes($contact, QuoteAcceptanceConfirmation::class, 1);
+});

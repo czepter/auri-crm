@@ -2,6 +2,7 @@
 
 namespace App\Quotes\Actions;
 
+use App\Crm\Models\Contact;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\DocumentMergeData;
@@ -26,6 +27,7 @@ use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
 use App\Support\GotenbergClient;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Number;
 
 /**
@@ -52,8 +54,57 @@ class RenderQuotePdf
         return $this->gotenberg->htmlToPdf($this->html($quote));
     }
 
+    /**
+     * @return array{merge_data: array<string, mixed>, template_body: string, layout: ?string, letterhead_html: string, footer_html: string, recipient: array{name: ?string, street: ?string, postcode: ?string, city: ?string}}
+     */
+    public function snapshot(Quote $quote): array
+    {
+        if ($quote->vat_mode === null) {
+            $quote = (clone $quote)->forceFill(Quote::computeVat($quote->net, $quote->items, $quote->vatTime()));
+        }
+
+        if ($quote->recipient_street === null && $quote->recipient_postcode === null && $quote->recipient_city === null) {
+            $contact = $quote->recipientContact ?? $quote->case->primaryContact();
+            $recipient = [
+                'name' => $contact?->name,
+                'street' => $contact?->street,
+                'postcode' => $contact?->postcode,
+                'city' => $contact?->city,
+            ];
+        } else {
+            $recipient = [
+                'name' => $quote->recipientContact?->name,
+                'street' => $quote->recipient_street,
+                'postcode' => $quote->recipient_postcode,
+                'city' => $quote->recipient_city,
+            ];
+        }
+
+        // latestQuote filters by whereNotNull('sent_at'), which has not landed in Postgres yet while sending.
+        $project = (clone $quote->case)->setRelation('latestQuote', $quote);
+        $template = DocumentTemplate::query()
+            ->current()
+            ->ofType(DocumentTemplateType::Quote)
+            ->forShootKind($project->primaryShoot?->kind)
+            ->orderBy('id')
+            ->first();
+        $settings = StudioSettings::current();
+
+        return [
+            'merge_data' => $this->mergeData->forCase($project),
+            'template_body' => $template?->body ?? '',
+            'layout' => $settings->document_layout,
+            'letterhead_html' => $settings->document_letterhead_html ?: $this->logoHtml($settings->logo_path),
+            'footer_html' => $settings->document_footer_html ?? '',
+            'recipient' => $recipient,
+        ];
+    }
+
     public function html(Quote $quote, ?QuoteLayout $layoutOverride = null): string
     {
+        $snapshot = $quote->status !== QuoteStatus::Draft && is_array($quote->pdf_snapshot)
+            ? $quote->pdf_snapshot
+            : null;
         $quote = $quote->asSeenByClient();
 
         if ($quote->vat_mode === null) {
@@ -61,38 +112,78 @@ class RenderQuotePdf
             $quote->forceFill(Quote::computeVat($quote->net, $quote->items, $quote->vatTime()));
         }
 
-        if ($quote->recipient_street === null && $quote->recipient_postcode === null && $quote->recipient_city === null) {
+        if ($snapshot !== null) {
             $quote = clone $quote;
-            $contact = $quote->recipientContact ?? $quote->case->primaryContact();
-            $quote->setRelation('recipientContact', $contact);
+            $recipient = $snapshot['recipient'] ?? [];
+            $quote->setRelation(
+                'recipientContact',
+                ($recipient['name'] ?? null) === null ? null : (new Contact)->forceFill(['name' => $recipient['name']]),
+            );
             $quote->forceFill([
-                'recipient_street' => $contact?->street,
-                'recipient_postcode' => $contact?->postcode,
-                'recipient_city' => $contact?->city,
+                'recipient_street' => $recipient['street'] ?? null,
+                'recipient_postcode' => $recipient['postcode'] ?? null,
+                'recipient_city' => $recipient['city'] ?? null,
             ]);
+            $data = $snapshot['merge_data'] ?? [];
+            $rawTemplateBody = $snapshot['template_body'] ?? '';
+        } else {
+            if ($quote->recipient_street === null && $quote->recipient_postcode === null && $quote->recipient_city === null) {
+                $quote = clone $quote;
+                $contact = $quote->recipientContact ?? $quote->case->primaryContact();
+                $quote->setRelation('recipientContact', $contact);
+                $quote->forceFill([
+                    'recipient_street' => $contact?->street,
+                    'recipient_postcode' => $contact?->postcode,
+                    'recipient_city' => $contact?->city,
+                ]);
+            }
+
+            $project = $quote->case;
+            $data = $this->mergeData->forCase($project);
+
+            $template = DocumentTemplate::query()
+                ->current()
+                ->ofType(DocumentTemplateType::Quote)
+                ->forShootKind($project->primaryShoot?->kind)
+                ->orderBy('id')
+                ->first();
+            $rawTemplateBody = $template?->body ?? '';
         }
 
-        $project = $quote->case;
-        $data = $this->mergeData->forCase($project);
-
-        $template = DocumentTemplate::query()
-            ->current()
-            ->ofType(DocumentTemplateType::Quote)
-            ->forShootKind($project->primaryShoot?->kind)
-            ->orderBy('id')
-            ->first();
-
-        $templateBody = MergeFieldResolver::resolve($template?->body ?? '', $data, escape: true)
+        $templateBody = MergeFieldResolver::resolve($rawTemplateBody, $data, escape: true)
             .$this->letter($quote->intro, $data);
+
+        $layout = $layoutOverride ?? ($snapshot !== null ? QuoteLayout::tryFrom((string) ($snapshot['layout'] ?? '')) : null);
 
         $body = $quote->isConfigurable()
             ? $this->recipient($quote).$templateBody.$this->sliderItems($quote)
-            : $this->layoutRenderer($layoutOverride)->render($quote, $data, $templateBody);
+            : $this->layoutRenderer($layout)->render($quote, $data, $templateBody);
 
         $body .= $this->paymentStages($quote);
         $body .= $this->letter($quote->outro, $data);
 
+        if ($snapshot !== null) {
+            return StudioSettings::withUnsaved([
+                'document_letterhead_html' => $snapshot['letterhead_html'] ?? '',
+                'document_footer_html' => $snapshot['footer_html'] ?? '',
+                'logo_path' => null,
+            ], fn () => $this->renderer->wrap(DocumentTemplateType::Quote, $body, trim('Angebot '.$quote->number)));
+        }
+
         return $this->renderer->wrap(DocumentTemplateType::Quote, $body, trim('Angebot '.$quote->number));
+    }
+
+    private function logoHtml(?string $path): string
+    {
+        $disk = Storage::disk('documents');
+
+        if ($path === null || ! $disk->exists($path)) {
+            return '';
+        }
+
+        $source = 'data:'.$disk->mimeType($path).';base64,'.base64_encode($disk->get($path));
+
+        return '<img class="doc-logo" src="'.$source.'" alt="">';
     }
 
     private function layoutRenderer(?QuoteLayout $override = null): QuoteLayoutRenderer

@@ -62,8 +62,8 @@ final class InvoiceFigures
 
         // Rates alone keep their plan's own split over the quote's rates (#412).
         return $invoice->items->whereNull('payment_installment_id')->isNotEmpty()
-            ? self::forPositions($invoice->items, $invoice->discount_type, $invoice->discount_value)
-            : (self::forFinal($invoice) ?? self::forGross($invoice->amount(), self::acceptedQuote($invoice), self::isSincePaymentsPerQuote($invoice)));
+            ? self::forPositions($invoice->items, $invoice->discount_type, $invoice->discount_value, invoice: $invoice)
+            : (self::forFinal($invoice) ?? self::forGross($invoice->amount(), self::acceptedQuote($invoice), self::isSincePaymentsPerQuote($invoice), $invoice));
     }
 
     /**
@@ -148,11 +148,19 @@ final class InvoiceFigures
      *
      * @param  iterable<InvoiceItem>  $items
      */
-    public static function forPositions(iterable $items, ?DiscountType $discountType, ?int $discountValue, bool $standardVat = false): self
+    public static function forPositions(iterable $items, ?DiscountType $discountType, ?int $discountValue, bool $standardVat = false, ?Invoice $invoice = null): self
     {
         $items = collect($items);
-        $smallBusiness = ! $standardVat && StudioSettings::current()->vat_mode === 'small_business';
-        $defaultRate = $smallBusiness ? 0 : StudioSettings::current()->vat_rate;
+        $frozen = ! $standardVat && $invoice !== null && $invoice->exists && $invoice->vat_mode !== null;
+        $settings = $frozen ? null : StudioSettings::current();
+        $smallBusiness = ! $standardVat && ($frozen ? $invoice->vat_mode : $settings->vat_mode) === 'small_business';
+        $defaultRate = match (true) {
+            $smallBusiness => 0,
+            $frozen => (int) $invoice->vat_rate,
+            $standardVat => (int) $settings->vat_rate,
+            default => $settings->effectiveVatRate(),
+        };
+        $vatNote = $smallBusiness ? ($frozen ? $invoice->vat_note : $settings->vat_note) : null;
 
         [$picked, $free] = $items->partition(fn (InvoiceItem $item) => $item->payment_installment_id !== null);
 
@@ -181,7 +189,7 @@ final class InvoiceFigures
         $net = array_sum(array_column($rates, 'net'));
         $vat = array_sum(array_column($rates, 'vat'));
 
-        return new self($net + $vat, $net, $vat, $rates[0]['rate'] ?? $defaultRate, $smallBusiness ? StudioSettings::current()->vat_note : null, $rates);
+        return new self($net + $vat, $net, $vat, $rates[0]['rate'] ?? $defaultRate, $vatNote, $rates);
     }
 
     /**
@@ -214,15 +222,22 @@ final class InvoiceFigures
         return new self($gross, $net, $gross - $net, $this->rate, $this->vatNote, $rates);
     }
 
-    private static function forGross(int $gross, ?Quote $quote, bool $byLine): self
+    private static function forGross(int $gross, ?Quote $quote, bool $byLine, ?Invoice $invoice = null): self
     {
-        $rate = $quote?->vat_mode === 'small_business'
-            ? 0
-            : ($quote?->vat_rate ?? StudioSettings::current()->effectiveVatRate());
+        $frozen = $quote === null && $invoice !== null && $invoice->exists && $invoice->vat_mode !== null;
+        $settings = $quote === null && ! $frozen ? StudioSettings::current() : null;
 
-        $note = $quote !== null
-            ? $quote->vat_note
-            : (StudioSettings::current()->vat_mode === 'small_business' ? StudioSettings::current()->vat_note : null);
+        $rate = match (true) {
+            $quote !== null => $quote->vat_mode === 'small_business' ? 0 : (int) $quote->vat_rate,
+            $frozen => $invoice->vat_mode === 'small_business' ? 0 : (int) $invoice->vat_rate,
+            default => $settings->effectiveVatRate(),
+        };
+
+        $note = match (true) {
+            $quote !== null => $quote->vat_note,
+            $frozen => $invoice->vat_mode === 'small_business' ? $invoice->vat_note : null,
+            default => $settings->vat_mode === 'small_business' ? $settings->vat_note : null,
+        };
 
         $figures = self::fromGross($gross, (int) $rate, $note);
 

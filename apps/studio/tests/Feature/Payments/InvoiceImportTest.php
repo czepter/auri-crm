@@ -277,7 +277,7 @@ it('attaches the file of a repeat only where none is stored', function () {
     expect($third->file_name)->toBe('rechnung.pdf');
 });
 
-it('does not draw or block an own number', function () {
+it('does not draw a counter on import, and skips past an imported number when issuing an own invoice', function () {
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
     $next = null;
 
@@ -295,8 +295,9 @@ it('does not draw or block an own number', function () {
 
     $own = app(IssueInvoice::class)(invoiceablePlan());
 
-    expect($own->number)->toBe($next)->and($import->number)->toBe($next)->and($own->is($import))->toBeFalse()
-        ->and(Invoice::where('number', $next)->count())->toBe(2);
+    expect($import->number)->toBe($next)
+        ->and($own->number)->not->toBe($next)
+        ->and(Invoice::where('number', $next)->count())->toBe(1);
 });
 
 it('replaces fields, items and payments on update and refuses a total below the credit notes', function () {

@@ -58,12 +58,12 @@ class Quote extends Model
     /** Set by RevokeStudioAcceptance alone: the one way an accepted quote goes back to sent. */
     public bool $revokingAcceptance = false;
 
-    protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'vat_covers_time', 'payments_waived_at', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
+    protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'vat_covers_time', 'payments_waived_at', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths', 'pdf_snapshot'];
 
     // The bearer credential QuoteShareController checks — never worth
     // serialising alongside the rest of the model, the same call
     // HasPublicId's own $hidden makes for the raw id.
-    protected $hidden = ['share_token'];
+    protected $hidden = ['share_token', 'pdf_snapshot'];
 
     // Mirrors every column default in memory (the same reason Project's own
     // $attributes gives for portal_visible): without net and discount_amount
@@ -89,6 +89,7 @@ class Quote extends Model
             'showcase_paths' => 'array',
             'imported_at' => 'immutable_datetime',
             'tax_lines' => 'array',
+            'pdf_snapshot' => 'array',
         ];
     }
 
@@ -145,8 +146,11 @@ class Quote extends Model
             $sliderAcceptance = $quote->isConfigurable() && $quote->status === QuoteStatus::Accepted
                 ? ['discount_amount', 'net', 'vat_amount']
                 : [];
+            $lateSnapshot = $quote->status === QuoteStatus::Accepted && $quote->getRawOriginal('pdf_snapshot') === null
+                ? ['pdf_snapshot']
+                : [];
             $allowed = match (true) {
-                $original === QuoteStatus::Sent->value => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hours', 'total', ...$sliderAcceptance],
+                $original === QuoteStatus::Sent->value => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hours', 'total', ...$sliderAcceptance, ...$lateSnapshot],
                 $original === QuoteStatus::Accepted->value && $quote->revokingAcceptance && $quote->status === QuoteStatus::Sent => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'payments_waived_at', ...AcceptQuote::CONFIGURED],
                 $original === QuoteStatus::Accepted->value => ['payments_waived_at', 'updated_at'],
                 default => [],

@@ -7,11 +7,13 @@ use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Enums\OverdueReason;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\StripeEvent;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -70,31 +72,40 @@ class ProcessStripeWebhookEvent implements ShouldQueue
 
     public function handle(MarkInstallmentPaid $markPaid, DetectOverdueInstallments $overdue): void
     {
-        $type = $this->event['type'] ?? null;
-        $session = $this->event['data']['object'] ?? [];
-        $sessionId = $session['id'] ?? null;
+        DB::transaction(function () use ($markPaid, $overdue) {
+            $eventId = $this->event['id'] ?? null;
+            $record = is_string($eventId)
+                ? StripeEvent::withoutGlobalScope('tenant')->where('stripe_event_id', $eventId)->lockForUpdate()->first()
+                : null;
 
-        if (! is_string($sessionId)) {
-            return;
-        }
-
-        $installment = PaymentInstallment::query()
-            ->where('stripe_checkout_session_id', $sessionId)
-            ->first();
-
-        if ($installment === null) {
-            if (in_array($type, ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed'], true)) {
-                throw new RuntimeException('Stripe-Event '.($this->event['id'] ?? '-')." ohne Rate zur Session {$sessionId}.");
+            if ($record?->processed_at !== null) {
+                return;
             }
 
-            return;
-        }
+            $type = $this->event['type'] ?? null;
+            $session = $this->event['data']['object'] ?? [];
+            $sessionId = $session['id'] ?? null;
 
-        match ($type) {
-            'checkout.session.completed', 'checkout.session.async_payment_succeeded' => $this->handlePaid($installment, $session, $markPaid),
-            'checkout.session.async_payment_failed' => $overdue->markOverdue($installment, OverdueReason::PaymentFailed),
-            default => null,
-        };
+            if (is_string($sessionId)) {
+                $installment = PaymentInstallment::query()
+                    ->where('stripe_checkout_session_id', $sessionId)
+                    ->first();
+
+                if ($installment === null) {
+                    if (in_array($type, ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed'], true)) {
+                        throw new RuntimeException('Stripe-Event '.($eventId ?? '-')." ohne Rate zur Session {$sessionId}.");
+                    }
+                } else {
+                    match ($type) {
+                        'checkout.session.completed', 'checkout.session.async_payment_succeeded' => $this->handlePaid($installment, $session, $markPaid),
+                        'checkout.session.async_payment_failed' => $overdue->markOverdue($installment, OverdueReason::PaymentFailed),
+                        default => null,
+                    };
+                }
+            }
+
+            $record?->update(['processed_at' => now()]);
+        });
     }
 
     /** @param array<string, mixed> $session */

@@ -169,8 +169,9 @@ class InvoiceMergeData implements MergeDataProvider
      */
     private function positionLines(Invoice $invoice, InvoiceFigures $figures): array
     {
-        $smallBusiness = StudioSettings::current()->vat_mode === 'small_business';
-        $defaultRate = StudioSettings::current()->effectiveVatRate();
+        $frozen = $invoice->exists && $invoice->vat_mode !== null;
+        $smallBusiness = ($frozen ? $invoice->vat_mode : StudioSettings::current()->vat_mode) === 'small_business';
+        $defaultRate = $frozen ? (int) $invoice->vat_rate : StudioSettings::current()->effectiveVatRate();
         $free = $invoice->items->whereNull('payment_installment_id')->map(fn (InvoiceItem $item) => $item->asQuoteItem());
         $discount = Quote::computeTotals($free, $invoice->discount_type, $invoice->discount_value)['discount_amount'];
 

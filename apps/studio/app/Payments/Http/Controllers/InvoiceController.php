@@ -116,7 +116,7 @@ class InvoiceController extends Controller
                 'invoiceId' => $draft->invoice->public_id,
                 'updatedOn' => $draft->updated_at->toDateString(),
                 'amount' => $draft->invoice->items->map(fn (InvoiceItem $item, int $index) => ($draft->payload['taken'][$index] ?? true)
-                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null, $draft->invoice->isImported())->gross)
+                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null, $draft->invoice->isImported(), $draft->invoice)->gross)
                     : 0)->sum(),
             ]);
 

@@ -128,7 +128,60 @@ it('refunds through Stripe and stores the refund id', function () {
     expect($note->fresh()->stripe_refund_id)->toBe('re_test_789')
         ->and($fake->requests)->toHaveCount(1)
         ->and($fake->requests[0]['params'])->toBe(['payment_intent' => 'pi_test_456', 'amount' => 50_000])
-        ->and($fake->requests[0]['headers'])->toContain('Idempotency-Key: '.$note->public_id);
+        ->and($fake->requests[0]['headers'])->toContain("Idempotency-Key: credit-note:{$installment->invoice->public_id}:0:50000");
+});
+
+it('reuses the deterministic Stripe idempotency key on retry after a database failure and holds no DB transaction during HTTP', function () {
+    Cache::store('redis')->flush();
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_abc123',
+    ]);
+
+    $installment = creditableInstallment(SettledVia::Stripe, 'pi_test_456');
+    $outerLevel = DB::transactionLevel();
+    $levelsDuringHttp = [];
+
+    $fake = new class($levelsDuringHttp) extends FakeStripeHttpClient
+    {
+        public function __construct(private array &$levels)
+        {
+            parent::__construct([
+                ['status' => 200, 'body' => ['id' => 're_test_789', 'object' => 'refund', 'amount' => 50_000, 'status' => 'succeeded']],
+                ['status' => 200, 'body' => ['id' => 're_test_789', 'object' => 'refund', 'amount' => 50_000, 'status' => 'succeeded']],
+            ]);
+        }
+
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null): array
+        {
+            $this->levels[] = DB::transactionLevel();
+
+            return parent::request($method, $absUrl, $headers, $params, $hasFile, $apiMode, $maxNetworkRetries);
+        }
+    };
+    ApiRequestor::setHttpClient($fake);
+
+    CreditNote::creating(function () {
+        static $failOnce = true;
+        if ($failOnce) {
+            $failOnce = false;
+            throw new RuntimeException('db lost');
+        }
+    });
+
+    expect(fn () => app(IssueCreditNote::class)($installment->invoice, 50_000, 'Teilleistung entfallen'))
+        ->toThrow(RuntimeException::class, 'db lost');
+    expect(CreditNote::count())->toBe(0);
+
+    $note = app(IssueCreditNote::class)($installment->fresh()->invoice, 50_000, 'Teilleistung entfallen');
+
+    $expectedKey = "Idempotency-Key: credit-note:{$installment->invoice->public_id}:0:50000";
+    expect($note->stripe_refund_id)->toBe('re_test_789')
+        ->and($levelsDuringHttp)->toBe([$outerLevel, $outerLevel])
+        ->and($fake->requests)->toHaveCount(2)
+        ->and($fake->requests[0]['headers'])->toContain($expectedKey)
+        ->and($fake->requests[1]['headers'])->toContain($expectedKey);
 });
 
 it('writes no credit note when the Stripe refund fails', function () {

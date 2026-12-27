@@ -183,11 +183,40 @@ it('never dispatches the processing job a second time for a duplicate delivery',
 
     m05Post($payload, $signature);
 
+    expect(StripeEvent::where('stripe_event_id', 'evt_dup_job')->sole())
+        ->processed_at->not->toBeNull()
+        ->payload->toMatchArray(['id' => 'evt_dup_job']);
+
     Queue::fake();
     $response = m05Post($payload, $signature);
 
     $response->assertSuccessful();
     Queue::assertNotPushed(ProcessStripeWebhookEvent::class);
+});
+
+it('re-dispatches an event whose stripe_events row was recorded with processed_at still null', function () {
+    $installment = m05Installment();
+    $event = m05CheckoutSessionEvent($installment->stripe_checkout_session_id, eventId: 'evt_unprocessed');
+    [$payload, $signature] = m05SignedEvent($event);
+
+    Queue::fake();
+    m05Post($payload, $signature)->assertSuccessful();
+    Queue::assertPushedTimes(ProcessStripeWebhookEvent::class, 1);
+
+    $record = StripeEvent::where('stripe_event_id', 'evt_unprocessed')->sole();
+    expect($record->processed_at)->toBeNull()
+        ->and($record->payload)->toMatchArray(['id' => 'evt_unprocessed']);
+
+    m05Post($payload, $signature)->assertSuccessful();
+    Queue::assertPushedTimes(ProcessStripeWebhookEvent::class, 2);
+
+    app()->call([new ProcessStripeWebhookEvent($event), 'handle']);
+
+    expect($record->fresh()->processed_at)->not->toBeNull()
+        ->and($installment->fresh()->status)->toBe(PaymentInstallmentStatus::Paid);
+
+    m05Post($payload, $signature)->assertSuccessful();
+    Queue::assertPushedTimes(ProcessStripeWebhookEvent::class, 2);
 });
 
 // --- checkout.session.completed / async_payment_succeeded → InstallmentPaid --

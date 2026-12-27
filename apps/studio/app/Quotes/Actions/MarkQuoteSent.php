@@ -26,6 +26,7 @@ class MarkQuoteSent
 {
     public function __construct(
         private readonly AdvanceLeadStage $leads,
+        private readonly RenderQuotePdf $pdf,
     ) {}
 
     /** $at: when it went out, for a quote entered after the fact. */
@@ -58,6 +59,7 @@ class MarkQuoteSent
                 'status' => QuoteStatus::Sent,
                 'sent_at' => $at ?? now(),
                 'sent_channel' => $channel,
+                'pdf_snapshot' => $this->pdf->snapshot($quote),
             ]);
 
             AuditLogger::record(

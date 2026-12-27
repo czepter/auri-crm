@@ -207,21 +207,11 @@ it('never hands out the same quote number twice under real concurrent access', f
 
     $numbers = $succeeded->map(fn ($result) => json_decode($result->output(), true)['number']);
 
-    expect($succeeded->count())->toBeGreaterThan(0)
-        ->and($numbers->count())->toBe($numbers->unique()->count());
-
-    // Anything that lost the race failed loudly via the constraint, not
-    // silently — never a duplicate slipping past as a "success" with data
-    // that doesn't match what actually landed.
-    $failed->each(
-        fn ($result) => expect($result->errorOutput())->toContain('quote_number_counters_tenant_id_document_type_year_counter')
-    );
-
-    // The database agrees with what the processes reported: exactly one row
-    // per successful allocation, and every counter value handed back is
-    // actually there.
-    expect(NumberCounter::where('tenant_id', $tenantId)->where('document_type', 'quote')->where('year', $year)->count())
-        ->toBe($succeeded->count());
+    expect($failed->count())->toBe(0)
+        ->and($succeeded->count())->toBe($attempts)
+        ->and($numbers->count())->toBe($numbers->unique()->count())
+        ->and(NumberCounter::where('tenant_id', $tenantId)->where('document_type', 'quote')->where('year', $year)->count())
+        ->toBe($attempts);
 
     purgeCommittedCounters($tenantId, 'quote', $year);
 });
@@ -252,15 +242,59 @@ it('never hands out the same number twice for a second document type under real 
 
     $numbers = $succeeded->map(fn ($result) => json_decode($result->output(), true)['number']);
 
-    expect($succeeded->count())->toBeGreaterThan(0)
-        ->and($numbers->count())->toBe($numbers->unique()->count());
-
-    $failed->each(
-        fn ($result) => expect($result->errorOutput())->toContain('quote_number_counters_tenant_id_document_type_year_counter')
-    );
-
-    expect(NumberCounter::where('tenant_id', $tenantId)->where('document_type', 'credit_note')->where('year', $year)->count())
-        ->toBe($succeeded->count());
+    expect($failed->count())->toBe(0)
+        ->and($succeeded->count())->toBe($attempts)
+        ->and($numbers->count())->toBe($numbers->unique()->count())
+        ->and(NumberCounter::where('tenant_id', $tenantId)->where('document_type', 'credit_note')->where('year', $year)->count())
+        ->toBe($attempts);
 
     purgeCommittedCounters($tenantId, 'credit_note', $year);
+});
+
+it('skips past already-imported invoice, credit-note and quote numbers', function () {
+    $tenantId = config('tenancy.tenant_id');
+
+    DB::table('invoices')->insert([
+        'tenant_id' => $tenantId,
+        'public_id' => 'inv_imp_skip_1',
+        'number' => 'RE-2026-1',
+        'issued_at' => now(),
+        'imported_at' => now(),
+        'tax_lines' => json_encode([['rate' => 1900, 'net' => 10_000, 'vat' => 1_900]]),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $invoiceId = DB::table('invoices')->where('public_id', 'inv_imp_skip_1')->value('id');
+
+    DB::table('credit_notes')->insert([
+        'tenant_id' => $tenantId,
+        'public_id' => 'cn_imp_skip_1',
+        'invoice_id' => $invoiceId,
+        'number' => 'GS-2026-2',
+        'amount' => 1_900,
+        'reason' => 'Import',
+        'issued_at' => now(),
+        'imported_at' => now(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $caseId = \App\Crm\Models\ClientCase::factory()->create()->id;
+    DB::table('quotes')->insert([
+        'tenant_id' => $tenantId,
+        'public_id' => 'qt_imp_skip_1',
+        'case_id' => $caseId,
+        'number' => 'AN-2026-1',
+        'status' => 'accepted',
+        'imported_at' => now(),
+        'tax_lines' => json_encode([['rate' => 1900, 'net' => 10_000, 'vat' => 1_900]]),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $allocator = app(AllocateDocumentNumber::class);
+
+    expect($allocator($tenantId, 2026, DocumentType::Invoice))->toBe(['number' => 'RE-2026-2', 'year' => 2026, 'counter' => 2])
+        ->and($allocator($tenantId, 2026, DocumentType::CreditNote))->toBe(['number' => 'GS-2026-3', 'year' => 2026, 'counter' => 3])
+        ->and($allocator($tenantId, 2026, DocumentType::Quote))->toBe(['number' => 'AN-2026-2', 'year' => 2026, 'counter' => 2]);
 });
