@@ -119,4 +119,29 @@ describe('Fragen erneut speichern', () => {
     expect(alert.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(host.querySelector<HTMLInputElement>('input[maxlength="255"]')!.value).toBe('Meine Fassung')
   })
+
+  it('sends revision when saving answers and shows both alert and field error on conflict', async () => {
+    const { host, click } = mount()
+    const conflict = 'Diese Frage wurde inzwischen anderswo beantwortet. Bitte neu laden.'
+    const sent: any[] = []
+
+    await click(de.formInstances.edit)
+    const textarea = host.querySelector<HTMLTextAreaElement>('textarea')!
+    textarea.value = 'Tab 2'
+    textarea.dispatchEvent(new Event('input'))
+    await flush()
+
+    vi.mocked(router.visit).mockImplementation(((_url: string, options: any) => {
+      sent.push(options.data)
+      void Promise.resolve(options.onError?.({ 'answers.a': conflict, revision: conflict })).then(() => options.onFinish?.({}))
+    }) as never)
+
+    await click(de.common.save)
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0].revision).toBe('r1')
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(conflict)
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(conflict)
+    expect(host.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Tab 2')
+  })
 })

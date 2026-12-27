@@ -31,7 +31,14 @@ try {
     }
 
     if ($mode === 'upload') {
-        $field = FormInstanceField::findOrFail($payload['field_id']);
+        $instance = FormInstance::with('fields')->findOrFail($payload['instance_id']);
+        if (isset($payload['revision'])) {
+            $instance->assertQuestionsRevision($payload['revision']);
+        }
+        $field = $instance->fields->firstWhere('id', $payload['field_id']);
+        if (! $field instanceof FormInstanceField) {
+            throw ValidationException::withMessages(['file' => __('validation.form_questions_changed')]);
+        }
         $tmp = tempnam(sys_get_temp_dir(), 'auri-pdf-');
         file_put_contents($tmp, "%PDF-1.4\n%test\n");
         $uploaded = new UploadedFile($tmp, $payload['filename'], 'application/pdf', null, true);

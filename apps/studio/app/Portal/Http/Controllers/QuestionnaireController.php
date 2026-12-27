@@ -131,9 +131,7 @@ class QuestionnaireController extends Controller
             abort_unless($locked->isShared(), 404);
             abort_if($locked->isClosed(), 403);
 
-            if ($revision !== null) {
-                $locked->assertQuestionsRevision($revision);
-            }
+            $seen = $revision !== null ? $locked->assertQuestionsRevision($revision) : null;
 
             $answerable = $locked->fields
                 ->reject(fn (FormInstanceField $field) => in_array($field->type, [FormFieldType::File, FormFieldType::Section], true))
@@ -155,6 +153,11 @@ class QuestionnaireController extends Controller
                     && FormInstanceField::normaliseGroupPhotos(is_string($raw) ? $raw : null) === null) {
                     throw ValidationException::withMessages(['revision' => __('validation.form_questions_changed')]);
                 }
+            }
+
+            if ($seen !== null) {
+                $written = $answerable->filter(fn (FormInstanceField $field) => array_key_exists($field->public_id, $answers))->values();
+                $locked->assertAnswersUnchanged($written, $seen);
             }
 
             $this->assertRequiredAnswered($locked, $answers);

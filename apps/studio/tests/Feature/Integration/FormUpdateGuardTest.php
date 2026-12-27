@@ -375,3 +375,49 @@ it('rejects API answer cleanly if field was removed or retyped to file before lo
 
     expect($field->answers()->count())->toBe(0);
 })->with(['removed', 'retyped']);
+
+it('rejects API and MCP answer_form_field when the same field was answered since revision was read', function () {
+    $token = formGuardMcpBearer(Capability::ManageFormTemplates);
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $first = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Musik', 'type' => FormFieldType::ShortText, 'sort_order' => 0,
+    ]);
+    $second = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Ort', 'type' => FormFieldType::ShortText, 'sort_order' => 1,
+    ]);
+    $initialRevision = $instance->fresh()->revision();
+
+    // First writer answers $first.
+    $first->answer('Erste Antwort');
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-answer-same-field-conflict')
+        ->postJson("/api/form-fields/{$first->public_id}/answer", [
+            'value' => 'Zweite Antwort',
+            'revision' => $initialRevision,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['revision']);
+
+    CrmServer::tool(formGuardMcpTool('answer_form_field'), [
+        'field' => $first->public_id,
+        'value' => 'Dritte Antwort',
+        'revision' => $initialRevision,
+    ])
+        ->assertHasErrors()
+        ->assertSee('422');
+
+    expect($first->fresh()->currentAnswer?->value)->toBe('Erste Antwort')
+        ->and($first->answers()->count())->toBe(1);
+
+    // Answering a DIFFERENT field with initialRevision succeeds.
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-answer-other-field-ok')
+        ->postJson("/api/form-fields/{$second->public_id}/answer", [
+            'value' => 'Schloss',
+            'revision' => $initialRevision,
+        ])
+        ->assertOk();
+
+    expect($second->fresh()->currentAnswer?->value)->toBe('Schloss');
+});

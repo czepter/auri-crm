@@ -85,6 +85,7 @@ return [
     'form_field_type_locked' => 'Die Frage ist beantwortet, der Typ bleibt.',
     'form_instance_changed' => 'Inzwischen geändert. Bitte erneut öffnen.',
     'form_questions_changed' => 'Die Fragen wurden inzwischen geändert. Bitte neu laden.',
+    'form_answer_changed' => 'Diese Frage wurde inzwischen anderswo beantwortet. Bitte neu laden.',
     'form_field_answered_since_open' => 'Eine entfernte Frage wurde inzwischen beantwortet. Bitte neu laden.',
     'form_field_answered_protected' => 'Beantwortete Fragen können nicht entfernt werden.',
     'contact_merge_unavailable' => 'Kontakt gelöscht oder anonymisiert.',

@@ -4,6 +4,7 @@ namespace App\Crm\Models;
 
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
+use App\Crm\Enums\FormFieldType;
 use Database\Factories\Crm\FormInstanceFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -171,6 +172,45 @@ class FormInstance extends Model
         }
 
         return $parsed[1];
+    }
+
+    /**
+     * Rejects writing to any field whose answer version or file stamp moved
+     * since the caller loaded the form, so a second tab warns instead of
+     * silently overwriting the first.
+     *
+     * @param  Collection<int, FormInstanceField>  $fields
+     * @param  array<string, mixed>  $seen
+     */
+    public function assertAnswersUnchanged(Collection $fields, array $seen): void
+    {
+        if ($fields->isEmpty()) {
+            return;
+        }
+
+        $current = self::answerStamps($fields);
+        $conflicts = [];
+
+        foreach ($fields as $field) {
+            [$currentVersion, $currentFileId] = $current[$field->public_id] ?? [0, 0];
+            $seenStamp = $seen[$field->public_id] ?? [0, 0];
+            $seenVersion = is_array($seenStamp) && is_int($seenStamp[0] ?? null) ? $seenStamp[0] : 0;
+            $seenFileId = is_array($seenStamp) && is_int($seenStamp[1] ?? null) ? $seenStamp[1] : 0;
+
+            $changed = $field->type === FormFieldType::File
+                ? $currentFileId !== $seenFileId
+                : $currentVersion !== $seenVersion;
+
+            if ($changed) {
+                $conflicts["answers.{$field->public_id}"] = __('validation.form_answer_changed');
+            }
+        }
+
+        if ($conflicts !== []) {
+            $conflicts['revision'] = __('validation.form_answer_changed');
+
+            throw ValidationException::withMessages($conflicts);
+        }
     }
 
     protected static function newFactory(): Factory

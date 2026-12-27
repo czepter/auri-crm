@@ -201,7 +201,7 @@ class FormInstanceController extends Controller
                 ->firstOrFail();
 
             if ($revision !== null) {
-                $locked->assertQuestionsRevision($revision);
+                $seen = $locked->assertQuestionsRevision($revision);
 
                 $answerable = $locked->fields
                     ->reject(fn (FormInstanceField $field) => in_array($field->type, [FormFieldType::File, FormFieldType::Section], true))
@@ -220,6 +220,9 @@ class FormInstanceController extends Controller
                         throw ValidationException::withMessages(['revision' => __('validation.form_questions_changed')]);
                     }
                 }
+
+                $written = $answerable->filter(fn (FormInstanceField $field) => array_key_exists($field->public_id, $answers))->values();
+                $locked->assertAnswersUnchanged($written, $seen);
             }
 
             foreach ($locked->fields as $field) {

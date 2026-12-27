@@ -107,9 +107,7 @@ class FormInstanceController extends Controller
 
             $revision = $validated['revision'] ?? null;
 
-            if ($revision !== null) {
-                $locked->assertQuestionsRevision($revision);
-            }
+            $seen = $revision !== null ? $locked->assertQuestionsRevision($revision) : null;
 
             $field = $locked->fields->firstWhere('id', $formInstanceField->id);
 
@@ -123,6 +121,10 @@ class FormInstanceController extends Controller
 
             abort_if($field->type === FormFieldType::File, 422, 'A file field cannot be answered over the api.');
             abort_if($field->type === FormFieldType::Section, 422, 'A section has no answer.');
+
+            if ($seen !== null) {
+                $locked->assertAnswersUnchanged(collect([$field]), $seen);
+            }
 
             $raw = $validated['value'] ?? null;
             $value = $field->type === FormFieldType::GroupPhotos

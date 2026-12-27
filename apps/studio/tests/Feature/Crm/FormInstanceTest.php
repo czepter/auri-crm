@@ -508,3 +508,60 @@ it('refuses studio answer save and file upload when questions changed since edit
         ->and($fileField->files()->count())->toBe(0)
         ->and(Storage::disk('documents')->allFiles())->toBeEmpty();
 });
+
+it('warns the second studio tab instead of overwriting the same text or single-file answer', function () {
+    Storage::fake('documents');
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $first = FormInstanceField::factory()->for($instance, 'formInstance')->create(['label' => 'Musik', 'type' => FormFieldType::ShortText, 'sort_order' => 0]);
+    $second = FormInstanceField::factory()->for($instance, 'formInstance')->create(['label' => 'Ort', 'type' => FormFieldType::ShortText, 'sort_order' => 1]);
+    $fileField = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Plan', 'type' => FormFieldType::File, 'options' => ['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false], 'sort_order' => 2,
+    ]);
+    $staff = staffMember();
+    $initialRevision = $instance->fresh()->revision();
+
+    // Tab 1 answers first field and uploads to file field.
+    $this->actingAs($staff, 'staff')
+        ->patch("/frageboegen/{$instance->public_id}/antworten", [
+            'revision' => $initialRevision,
+            'answers' => [$first->public_id => 'Jazz'],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($staff, 'staff')
+        ->post("/frageboegen-felder/{$fileField->public_id}/datei", [
+            'revision' => $initialRevision,
+            'file' => UploadedFile::fake()->create('eins.pdf', 10, 'application/pdf'),
+        ])
+        ->assertSessionHasNoErrors();
+
+    // Tab 2 with stale revision tries to overwrite first field and file field.
+    $this->actingAs($staff, 'staff')
+        ->patch("/frageboegen/{$instance->public_id}/antworten", [
+            'revision' => $initialRevision,
+            'answers' => [$first->public_id => 'Rock'],
+        ])
+        ->assertSessionHasErrors(["answers.{$first->public_id}", 'revision']);
+
+    $this->actingAs($staff, 'staff')
+        ->post("/frageboegen-felder/{$fileField->public_id}/datei", [
+            'revision' => $initialRevision,
+            'file' => UploadedFile::fake()->create('zwei.pdf', 10, 'application/pdf'),
+        ])
+        ->assertSessionHasErrors(["answers.{$fileField->public_id}", 'revision']);
+
+    expect($first->fresh()->currentAnswer?->value)->toBe('Jazz')
+        ->and($fileField->files()->pluck('name')->all())->toBe(['eins.pdf'])
+        ->and(Storage::disk('documents')->allFiles())->toHaveCount(1);
+
+    // Tab 2 answering a DIFFERENT field with initialRevision still succeeds.
+    $this->actingAs($staff, 'staff')
+        ->patch("/frageboegen/{$instance->public_id}/antworten", [
+            'revision' => $initialRevision,
+            'answers' => [$second->public_id => 'Schloss'],
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($first->fresh()->currentAnswer?->value)->toBe('Jazz')
+        ->and($second->fresh()->currentAnswer?->value)->toBe('Schloss');
+});

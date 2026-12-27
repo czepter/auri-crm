@@ -215,9 +215,7 @@ class FormInstanceField extends Model
                     abort_if($lockedInstance->isClosed(), 403);
                 }
 
-                if ($revision !== null) {
-                    $lockedInstance->assertQuestionsRevision($revision);
-                }
+                $seen = $revision !== null ? $lockedInstance->assertQuestionsRevision($revision) : null;
 
                 $lockedField = $lockedInstance->fields->firstWhere('id', $this->id);
 
@@ -227,6 +225,10 @@ class FormInstanceField extends Model
 
                 if ($lockedField->options !== $this->options) {
                     Validator::make(['file' => $file], ['file' => $lockedField->fileRules()])->validate();
+                }
+
+                if ($seen !== null && ! $lockedField->fileOptions()['multiple']) {
+                    $lockedInstance->assertAnswersUnchanged(collect([$lockedField]), $seen);
                 }
 
                 if (! $lockedField->fileOptions()['multiple']) {

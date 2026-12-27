@@ -100,4 +100,76 @@ describe('Questionnaire.vue conflict and question-change protection', () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('Die Fragen wurden inzwischen geändert')
     expect(host.querySelector<HTMLInputElement>('input[type="text"]')!.value).toBe('Mein Text')
   })
+
+  it('warns the second tab with alert and in-flow per-field error, jumps to the conflicting step, and keeps typed text', async () => {
+    const fields = [
+      textField('q1', 'Frage 1'),
+      textField('q2', 'Frage 2'),
+      textField('q3', 'Frage 3'),
+      textField('q4', 'Frage 4'),
+      textField('q5', 'Frage 5'),
+    ]
+    const { host } = mount(fields, 'rev-1')
+    const conflict = 'Diese Frage wurde inzwischen anderswo beantwortet. Bitte neu laden.'
+
+    // Edit Q1 on step 1, blur it (adds to touched), then advance to step 2.
+    const q1Input = host.querySelector<HTMLInputElement>('input[type="text"]')!
+    q1Input.value = 'Tab 2 Antwort'
+    q1Input.dispatchEvent(new Event('input'))
+    q1Input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    await flush()
+
+    host.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flush()
+
+    // On step 2, submit and receive a conflict error on Q1 from step 1.
+    vi.spyOn(router, 'visit').mockImplementation(((_url: string, options: any) => {
+      void Promise.resolve(options.onError?.({
+        'answers.q1': conflict,
+        revision: conflict,
+      })).then(() => options.onFinish?.({}))
+    }) as never)
+
+    host.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flush()
+
+    const alert = host.querySelector('[role="alert"]')
+    const fieldStatus = host.querySelector('[role="status"]')
+
+    expect(alert?.textContent).toContain(conflict)
+    expect(fieldStatus?.textContent).toContain(conflict)
+    expect(fieldStatus?.className).not.toContain('absolute')
+    expect(host.querySelector<HTMLInputElement>('input[type="text"]')!.value).toBe('Tab 2 Antwort')
+  })
+
+  it('keeps initial answerRevision for text submit after a file upload succeeds', async () => {
+    const { state, host } = mount([textField('q1', 'Erster Tanz'), fileField('f1', 'Ablaufplan')], 'rev-initial')
+    const sent: any[] = []
+
+    vi.spyOn(router, 'post').mockImplementation(((_url: string, _data: any, options: any) => {
+      state.questionnaire.revision = 'rev-after-upload'
+      void Promise.resolve(options?.onSuccess?.({ props: {} }))
+    }) as never)
+
+    vi.spyOn(router, 'visit').mockImplementation(((_url: string, options: any) => {
+      sent.push(options.data)
+      void Promise.resolve(options.onFinish?.({}))
+    }) as never)
+
+    const input = host.querySelector<HTMLInputElement>('input[type="text"]')!
+    input.value = 'Tango'
+    input.dispatchEvent(new Event('input'))
+    await flush()
+
+    const fileInput = host.querySelector<HTMLInputElement>('input[type="file"]')!
+    Object.defineProperty(fileInput, 'files', { value: [new File(['%PDF'], 'plan.pdf', { type: 'application/pdf' })] })
+    fileInput.dispatchEvent(new Event('change'))
+    await flush()
+
+    host.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flush()
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0].revision).toBe('rev-initial')
+  })
 })

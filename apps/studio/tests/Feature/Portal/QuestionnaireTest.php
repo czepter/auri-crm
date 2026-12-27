@@ -318,3 +318,81 @@ it('rejects in-flight attachFile cleanly when studio removed or retyped the file
     expect(Storage::disk('documents')->allFiles())->toBeEmpty()
         ->and($fileField->files()->count())->toBe(0);
 })->with(['removed', 'retyped']);
+
+it('warns the second tab instead of silently overwriting the same text question', function (string $channel) {
+    [$instance, $contact] = sharedQuestionnaire();
+    [$first, $second] = $instance->fields->all();
+    [$url, $portalUser] = questionnaireChannel($channel, $instance, $contact);
+
+    $client = $portalUser ? $this->actingAs($portalUser, 'portal') : $this;
+    $initialRevision = $client->get($url)->assertOk()->viewData('page')['props']['questionnaire']['revision'];
+
+    // Tab 1 answers Q1 and saves.
+    $client->patch($url, [
+        'revision' => $initialRevision,
+        'answers' => [$first->public_id => 'Walzer'],
+    ])->assertSessionHasNoErrors();
+
+    // Tab 2 still holds initialRevision and answers the same Q1.
+    $client->patch($url, [
+        'revision' => $initialRevision,
+        'answers' => [$first->public_id => 'Tango'],
+    ])->assertSessionHasErrors(["answers.{$first->public_id}", 'revision']);
+
+    expect($first->fresh()->currentAnswer?->value)->toBe('Walzer')
+        ->and($first->answers()->count())->toBe(1);
+
+    // Tab 2 answering a DIFFERENT question (Q2) with initialRevision succeeds without overwriting Q1.
+    $client->patch($url, [
+        'revision' => $initialRevision,
+        'answers' => [$second->public_id => 'Jazz'],
+    ])->assertSessionHasNoErrors();
+
+    expect($first->fresh()->currentAnswer?->value)->toBe('Walzer')
+        ->and($second->fresh()->currentAnswer?->value)->toBe('Jazz');
+})->with(['portal', 'shared', 'linked']);
+
+it('warns the second tab instead of silently overwriting a single-file upload', function (string $channel) {
+    Storage::fake('documents');
+    [$instance, $contact, $fileField] = questionnaireWithFileField(['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false]);
+    [$url, $portalUser] = questionnaireChannel($channel, $instance, $contact);
+
+    $client = $portalUser ? $this->actingAs($portalUser, 'portal') : $this;
+    $initialRevision = $client->get($url)->assertOk()->viewData('page')['props']['questionnaire']['revision'];
+
+    $client->post("{$url}/datei", [
+        'field' => $fileField->public_id,
+        'revision' => $initialRevision,
+        'file' => UploadedFile::fake()->create('eins.pdf', 10, 'application/pdf'),
+    ])->assertSessionHasNoErrors();
+
+    $client->post("{$url}/datei", [
+        'field' => $fileField->public_id,
+        'revision' => $initialRevision,
+        'file' => UploadedFile::fake()->create('zwei.pdf', 10, 'application/pdf'),
+    ])->assertSessionHasErrors(["answers.{$fileField->public_id}", 'revision']);
+
+    expect($fileField->files()->pluck('name')->all())->toBe(['eins.pdf'])
+        ->and(Storage::disk('documents')->allFiles())->toHaveCount(1);
+})->with(['portal', 'shared', 'linked']);
+
+it('allows two tabs to upload files to a multi-file question without conflict', function () {
+    Storage::fake('documents');
+    [$instance, $contact, $fileField] = questionnaireWithFileField(['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => true]);
+    $url = "/projekte/{$instance->case->public_id}/fragebogen/{$instance->public_id}";
+    $initialRevision = $this->actingAs($contact, 'portal')->get($url)->assertOk()->viewData('page')['props']['questionnaire']['revision'];
+
+    $this->actingAs($contact, 'portal')->post("{$url}/datei", [
+        'field' => $fileField->public_id,
+        'revision' => $initialRevision,
+        'file' => UploadedFile::fake()->create('eins.pdf', 10, 'application/pdf'),
+    ])->assertSessionHasNoErrors();
+
+    $this->actingAs($contact, 'portal')->post("{$url}/datei", [
+        'field' => $fileField->public_id,
+        'revision' => $initialRevision,
+        'file' => UploadedFile::fake()->create('zwei.pdf', 10, 'application/pdf'),
+    ])->assertSessionHasNoErrors();
+
+    expect($fileField->files()->pluck('name')->all())->toBe(['eins.pdf', 'zwei.pdf']);
+});
