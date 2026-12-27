@@ -715,6 +715,12 @@
     "deleteBody": "Das Angebot und die hochgeladene Datei werden gelöscht. Das lässt sich nicht rückgängig machen.",
     "deleteBodyNoFile": "Das Angebot wird gelöscht. Das lässt sich nicht rückgängig machen."
   },
+  "invoicesSend": {
+    "alreadySent": "Schon versendet am {date}.",
+    "resendTitle": "Rechnung erneut senden",
+    "resendConfirm": "Rechnung {number} wurde schon am {date} versendet. Erneut senden?",
+    "resendSubmit": "Erneut senden"
+  },
   "invoicesOverview": {
     "title": "Rechnungen",
     "create": "Neue Rechnung",

@@ -83,6 +83,10 @@ class PaymentInstallmentController extends Controller
         abort_if($installment->plan === null, 404);
         $this->authorize('managePaymentPlan', $installment->plan->case);
 
+        if ($installment->isInvoiced()) {
+            throw ValidationException::withMessages(['installments' => __('payments.alreadyInvoiced')]);
+        }
+
         $invoice = $issue($installment, auth('staff')->user());
 
         return redirect("/rechnungen/{$invoice->public_id}/versenden");

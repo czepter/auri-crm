@@ -96,7 +96,7 @@ const previewHtml = computed(() =>
 
 function send() {
   // aria-disabled keeps the button focusable, so it does not stop the click itself.
-  if (props.reason) return
+  if (props.processing || props.blocked || props.reason) return
   emit('send', { subject: subject.value, message: message.value })
 }
 </script>
@@ -151,7 +151,7 @@ function send() {
 
         <div class="flex flex-wrap items-center justify-end gap-4 border-t border-border pt-4">
           <p v-if="reason" id="send-reason" class="m-0 text-small text-destructive">{{ reason }}</p>
-          <Button variant="default" type="button" :state="processing ? 'loading' : 'idle'" :disabled="blocked" :aria-disabled="reason ? true : undefined" :aria-describedby="reason ? 'send-reason' : undefined" :class="reason && 'opacity-50'" @click="send">{{ $t('sendMail.submit') }}</Button>
+          <Button variant="default" type="button" :state="processing ? 'loading' : 'idle'" :disabled="blocked || processing" :aria-disabled="reason ? true : undefined" :aria-describedby="reason ? 'send-reason' : undefined" :class="reason && 'opacity-50'" @click="send">{{ $t('sendMail.submit') }}</Button>
         </div>
       </div>
 
