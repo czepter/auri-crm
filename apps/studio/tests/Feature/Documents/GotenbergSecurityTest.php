@@ -5,6 +5,20 @@ use App\Documents\Support\DocumentRenderer;
 use App\Support\GotenbergClient;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
+use PHPUnit\Framework\TestCase;
+
+function runningInCi(): bool
+{
+    foreach (['CI', 'GITHUB_ACTIONS'] as $var) {
+        $value = $_SERVER[$var] ?? $_ENV[$var] ?? getenv($var);
+
+        if (is_string($value) && $value !== '' && strtolower($value) !== 'false' && $value !== '0') {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 function gotenbergReachable(): bool
 {
@@ -19,6 +33,19 @@ function gotenbergReachable(): bool
     } catch (Throwable) {
         return false;
     }
+}
+
+function requireGotenberg(TestCase $test): void
+{
+    if (gotenbergReachable()) {
+        return;
+    }
+
+    if (runningInCi()) {
+        $test->fail('Gotenberg service not reachable in CI');
+    }
+
+    $test->markTestSkipped('Gotenberg service not reachable');
 }
 
 /**
@@ -99,9 +126,7 @@ it('pins Gotenberg to at least 9.17, disables JavaScript and blocks private outb
 ]);
 
 it('does not execute scripts inside a contract or template when rendering a PDF', function () {
-    if (! gotenbergReachable()) {
-        $this->markTestSkipped('Gotenberg service not reachable');
-    }
+    requireGotenberg($this);
 
     $renderer = app(DocumentRenderer::class);
     $gotenberg = app(GotenbergClient::class);
@@ -157,9 +182,7 @@ function diffPixelCount(string $pdfA, string $pdfB): int
 }
 
 it('blocks internal addresses and local files when rendering a PDF', function () {
-    if (! gotenbergReachable()) {
-        $this->markTestSkipped('Gotenberg service not reachable');
-    }
+    requireGotenberg($this);
 
     $renderer = app(DocumentRenderer::class);
     $gotenberg = app(GotenbergClient::class);
