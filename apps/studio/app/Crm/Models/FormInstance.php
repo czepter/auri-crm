@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -78,12 +79,80 @@ class FormInstance extends Model
         return $this->hasMany(FormInstanceField::class)->orderBy('sort_order');
     }
 
-    /** What the question editor writes. A save carrying an older value would undo somebody else's. */
+    /**
+     * What the question editor writes plus each field's answer/file watermark.
+     * Keeping both halves distinct lets rewording survive a concurrent answer
+     * while blocking removal of any field answered since the editor opened.
+     */
     public function revision(): string
     {
-        return sha1(json_encode([$this->name, $this->fields->map(fn (FormInstanceField $field) => [
+        $fields = $this->fields;
+        $stamps = self::answerStamps($fields);
+
+        return self::questionsRevision($this->name, $fields).'.'.rtrim(strtr(base64_encode((string) json_encode($stamps)), '+/', '-_'), '=');
+    }
+
+    /** @param  Collection<int, FormInstanceField>  $fields */
+    public static function questionsRevision(string $name, Collection $fields): string
+    {
+        return sha1((string) json_encode([$name, $fields->map(fn (FormInstanceField $field) => [
             $field->public_id, $field->label, $field->type->value, $field->required, $field->help, $field->options,
-        ])->all()]));
+        ])->values()->all()]));
+    }
+
+    /**
+     * @param  Collection<int, FormInstanceField>  $fields
+     * @return array<string, array{0: int, 1: int}>
+     */
+    public static function answerStamps(Collection $fields): array
+    {
+        if ($fields->isEmpty()) {
+            return [];
+        }
+
+        $ids = $fields->pluck('id');
+        $versions = FormAnswer::query()
+            ->whereIn('form_instance_field_id', $ids)
+            ->selectRaw('form_instance_field_id, max(version) as max_version')
+            ->groupBy('form_instance_field_id')
+            ->pluck('max_version', 'form_instance_field_id');
+        $files = FormInstanceFile::query()
+            ->whereIn('form_instance_field_id', $ids)
+            ->selectRaw('form_instance_field_id, max(id) as max_id')
+            ->groupBy('form_instance_field_id')
+            ->pluck('max_id', 'form_instance_field_id');
+
+        $stamps = [];
+        foreach ($fields as $field) {
+            $version = (int) ($versions[$field->id] ?? 0);
+            $fileId = (int) ($files[$field->id] ?? 0);
+
+            if ($version > 0 || $fileId > 0) {
+                $stamps[$field->public_id] = [$version, $fileId];
+            }
+        }
+
+        return $stamps;
+    }
+
+    /** @return ?array{0: string, 1: array<string, mixed>} */
+    public static function parseRevision(string $revision): ?array
+    {
+        $parts = explode('.', $revision, 2);
+
+        if (count($parts) !== 2) {
+            return null;
+        }
+
+        $decoded = base64_decode(strtr($parts[1], '-_', '+/'), true);
+
+        if ($decoded === false) {
+            return null;
+        }
+
+        $stamps = json_decode($decoded, true);
+
+        return is_array($stamps) ? [$parts[0], $stamps] : null;
     }
 
     protected static function newFactory(): Factory

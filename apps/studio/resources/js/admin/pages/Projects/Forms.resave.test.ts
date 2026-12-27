@@ -114,7 +114,9 @@ describe('Fragen erneut speichern', () => {
     }) as never)
     await click(de.common.save)
 
-    expect(host.textContent).toContain(message)
+    const alert = host.querySelector('[role="alert"]')!
+    expect(alert?.textContent).toContain(message)
+    expect(alert.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(host.querySelector<HTMLInputElement>('input[maxlength="255"]')!.value).toBe('Meine Fassung')
   })
 })

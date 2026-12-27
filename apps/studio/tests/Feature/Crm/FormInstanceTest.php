@@ -155,6 +155,142 @@ it('saves the questions although an answer arrived in the meantime', function ()
         ->and($field->answers()->sole()->value)->toBe('Oma');
 });
 
+it('refuses removing a field that received a text or file answer since the editor opened', function (string $kind) {
+    Storage::fake('documents');
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $removed = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => $kind === 'file' ? 'Ablaufplan' : 'Wer kommt?',
+        'type' => $kind === 'file' ? FormFieldType::File : FormFieldType::ShortText,
+        'options' => $kind === 'file' ? ['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false] : null,
+        'sort_order' => 0,
+    ]);
+    $kept = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Musik',
+        'type' => FormFieldType::ShortText,
+        'sort_order' => 1,
+    ]);
+    $staff = staffMember();
+
+    // Tab 2 opens "Fragen und Freigabe" before any answer exists.
+    $tabTwoRevision = $instance->fresh()->revision();
+
+    // Tab 1 answers the question while Tab 2 is still open.
+    if ($kind === 'file') {
+        $this->actingAs($staff, 'staff')
+            ->post("/frageboegen-felder/{$removed->public_id}/datei", [
+                'file' => UploadedFile::fake()->create('plan.pdf', 10, 'application/pdf'),
+            ])
+            ->assertRedirect();
+    } else {
+        $this->actingAs($staff, 'staff')
+            ->patch("/frageboegen/{$instance->public_id}/antworten", [
+                'answers' => [$removed->public_id => 'Oma'],
+            ])
+            ->assertRedirect();
+    }
+
+    // Tab 2 removes the question and saves with its stale revision.
+    $this->actingAs($staff, 'staff')
+        ->patch("/frageboegen/{$instance->public_id}", [
+            'name' => $instance->name,
+            'revision' => $tabTwoRevision,
+            'fields' => [questionRow($kept)],
+        ])
+        ->assertSessionHasErrors(['revision' => __('validation.form_field_answered_since_open')]);
+
+    expect(FormInstanceField::find($removed->id))->not->toBeNull();
+
+    if ($kind === 'file') {
+        $file = $removed->files()->sole();
+        expect(Storage::disk('documents')->exists($file->path))->toBeTrue();
+    } else {
+        expect($removed->currentAnswer()->first()?->value)->toBe('Oma');
+    }
+})->with(['text', 'file']);
+
+it('refuses removing a field whose answer changed since the editor opened', function () {
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $removed = FormInstanceField::factory()->for($instance, 'formInstance')->create(['type' => FormFieldType::ShortText, 'sort_order' => 0]);
+    $kept = FormInstanceField::factory()->for($instance, 'formInstance')->create(['type' => FormFieldType::ShortText, 'sort_order' => 1]);
+    $removed->answer('Strand');
+    $staff = staffMember();
+
+    $tabTwoRevision = $instance->fresh()->revision();
+
+    $this->actingAs($staff, 'staff')
+        ->patch("/frageboegen/{$instance->public_id}/antworten", ['answers' => [$removed->public_id => 'Wald']])
+        ->assertRedirect();
+
+    $this->actingAs($staff, 'staff')
+        ->patch("/frageboegen/{$instance->public_id}", [
+            'name' => $instance->name,
+            'revision' => $tabTwoRevision,
+            'fields' => [questionRow($kept)],
+        ])
+        ->assertSessionHasErrors(['revision' => __('validation.form_field_answered_since_open')]);
+
+    expect($removed->fresh()->currentAnswer()->first()?->value)->toBe('Wald');
+});
+
+it('allows removing unanswered fields and fields already answered when the editor opened', function () {
+    Storage::fake('documents');
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $unanswered = FormInstanceField::factory()->for($instance, 'formInstance')->create(['type' => FormFieldType::ShortText, 'sort_order' => 0]);
+    $answered = FormInstanceField::factory()->for($instance, 'formInstance')->create(['type' => FormFieldType::ShortText, 'sort_order' => 1]);
+    $answeredFile = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'type' => FormFieldType::File,
+        'options' => ['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false],
+        'sort_order' => 2,
+    ]);
+    $kept = FormInstanceField::factory()->for($instance, 'formInstance')->create(['type' => FormFieldType::ShortText, 'sort_order' => 3]);
+
+    $answered->answer('Schon da');
+    $file = $answeredFile->attachFile(UploadedFile::fake()->create('alt.pdf', 10, 'application/pdf'));
+
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/frageboegen/{$instance->public_id}", [
+            'name' => $instance->name,
+            'revision' => $instance->fresh()->revision(),
+            'fields' => [questionRow($kept)],
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($instance->fields()->pluck('id')->all())->toBe([$kept->id])
+        ->and(FormInstanceField::find($unanswered->id))->toBeNull()
+        ->and(FormInstanceField::find($answered->id))->toBeNull()
+        ->and(Storage::disk('documents')->exists($file->path))->toBeFalse();
+});
+
+it('refuses a concurrent removal once an answer transaction commits first', function () {
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $removed = FormInstanceField::factory()->for($instance, 'formInstance')->create(['type' => FormFieldType::ShortText, 'sort_order' => 0]);
+    $kept = FormInstanceField::factory()->for($instance, 'formInstance')->create(['type' => FormFieldType::ShortText, 'sort_order' => 1]);
+    $stale = $instance->fresh()->revision();
+    $removal = null;
+
+    Event::listen(TransactionCommitted::class, function () use ($instance, $kept, $stale, &$removal) {
+        if ($removal !== null) {
+            return;
+        }
+
+        $removal = 'running';
+
+        try {
+            app(SyncFormInstanceFields::class)($instance->fresh(), [questionRow($kept)], $stale, $instance->name);
+            $removal = 'accepted';
+        } catch (ValidationException) {
+            $removal = 'refused';
+        }
+    });
+
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/frageboegen/{$instance->public_id}/antworten", ['answers' => [$removed->public_id => 'Oma']])
+        ->assertRedirect();
+
+    expect($removal)->toBe('refused')
+        ->and($removed->fresh()->currentAnswer()->first()?->value)->toBe('Oma');
+});
+
 it('lets only one of two saves with the same revision rename the questionnaire', function () {
     $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
     $revision = $instance->revision();

@@ -332,6 +332,12 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
           </template>
 
           <template v-else #edit>
+            <p
+              v-if="Object.keys(editForm(instance.id).errors).length"
+              role="alert"
+              class="mb-4 text-small text-destructive"
+            >{{ Object.values(editForm(instance.id).errors)[0] }}</p>
+
             <Field :id="`edit-${instance.id}`" v-slot="{ id }" class="max-w-[280px]" :label="$t('formInstances.nameField')">
               <Input :id="id" v-model="editForm(instance.id).name" type="text" maxlength="255" />
             </Field>
@@ -362,13 +368,6 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
               />
               <Label variant="inline" :for="`close-${instance.id}`">{{ $t('formInstances.closed') }}</Label>
             </div>
-
-            <!-- Eine Frage ohne Titel weist der Server ab. Ohne diese Zeile
-                 sah das Speichern aus, als täte es nichts. -->
-            <p
-              v-if="Object.keys(editForm(instance.id).errors).length"
-              class="mt-2 text-small  text-destructive"
-            >{{ Object.values(editForm(instance.id).errors)[0] }}</p>
           </template>
         </Card>
       </div>

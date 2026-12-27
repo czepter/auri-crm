@@ -139,7 +139,7 @@ const LONG = ['text', 'name_list', 'group_photos']
               </div>
             </Card>
 
-            <p v-if="Object.keys(form.errors).length" class="text-small text-destructive">{{ Object.values(form.errors)[0] }}</p>
+            <p v-if="Object.keys(form.errors).length" role="alert" class="text-small text-destructive">{{ Object.values(form.errors)[0] }}</p>
 
             <Button class="ml-auto" type="submit" :disabled="form.processing">{{ $t('common.save') }}</Button>
           </form>
