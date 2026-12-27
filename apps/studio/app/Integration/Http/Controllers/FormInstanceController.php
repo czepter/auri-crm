@@ -127,13 +127,18 @@ class FormInstanceController extends Controller
             }
 
             $raw = $validated['value'] ?? null;
+
+            if ($field->type === FormFieldType::GroupPhotos && ! FormInstanceField::isValidGroupPhotosPayload($raw)) {
+                $message = $field->type !== $formInstanceField->type
+                    ? __('validation.form_questions_changed')
+                    : __('validation.form_group_photos_invalid');
+
+                throw ValidationException::withMessages(['value' => $message]);
+            }
+
             $value = $field->type === FormFieldType::GroupPhotos
                 ? FormInstanceField::normaliseGroupPhotos($raw)
                 : $raw;
-
-            if ($field->type === FormFieldType::GroupPhotos && filled($raw) && $value === null) {
-                throw ValidationException::withMessages(['value' => __('validation.form_questions_changed')]);
-            }
 
             $field->answer($value);
 

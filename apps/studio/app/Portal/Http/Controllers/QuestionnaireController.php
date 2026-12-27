@@ -149,8 +149,7 @@ class QuestionnaireController extends Controller
                 }
 
                 if ($field->type === FormFieldType::GroupPhotos
-                    && $this->normalise(is_string($raw) ? $raw : null) !== null
-                    && FormInstanceField::normaliseGroupPhotos(is_string($raw) ? $raw : null) === null) {
+                    && ! FormInstanceField::isValidGroupPhotosPayload(is_string($raw) ? $raw : null)) {
                     throw ValidationException::withMessages(['revision' => __('validation.form_questions_changed')]);
                 }
             }

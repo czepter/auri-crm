@@ -565,3 +565,24 @@ it('warns the second studio tab instead of overwriting the same text or single-f
     expect($first->fresh()->currentAnswer?->value)->toBe('Jazz')
         ->and($second->fresh()->currentAnswer?->value)->toBe('Schloss');
 });
+
+it('allows studio to clear a group_photos answer with empty JSON payload', function () {
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $groupField = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Gruppenfotos',
+        'type' => FormFieldType::GroupPhotos,
+        'options' => ['suggestions' => ['Familie'], 'minutesPerGroup' => 2],
+        'sort_order' => 0,
+    ]);
+    $groupField->answer(json_encode(['people' => [], 'groups' => [['name' => 'Familie', 'members' => []]]]));
+
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/frageboegen/{$instance->public_id}/antworten", [
+            'revision' => $instance->fresh()->revision(),
+            'answers' => [$groupField->public_id => '{"people":[],"groups":[]}'],
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($groupField->fresh()->currentAnswer?->value)->toBeNull()
+        ->and($groupField->answers()->count())->toBe(2);
+});

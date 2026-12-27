@@ -421,3 +421,47 @@ it('rejects API and MCP answer_form_field when the same field was answered since
 
     expect($second->fresh()->currentAnswer?->value)->toBe('Schloss');
 });
+
+it('allows API and MCP to clear a group_photos field with empty JSON and rejects invalid JSON with a format message', function () {
+    $token = formGuardMcpBearer(Capability::ManageFormTemplates);
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $groupField = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Gruppenfotos',
+        'type' => FormFieldType::GroupPhotos,
+        'options' => ['suggestions' => ['Familie'], 'minutesPerGroup' => 2],
+        'sort_order' => 0,
+    ]);
+    $groupField->answer(json_encode(['people' => [], 'groups' => [['name' => 'Familie', 'members' => []]]]));
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-clear-group-photos')
+        ->postJson("/api/form-fields/{$groupField->public_id}/answer", [
+            'value' => '{"people":[],"groups":[]}',
+            'revision' => $instance->fresh()->revision(),
+        ])
+        ->assertOk();
+
+    expect($groupField->fresh()->currentAnswer?->value)->toBeNull();
+
+    $groupField->answer(json_encode(['people' => ['Oma'], 'groups' => []]));
+
+    CrmServer::tool(formGuardMcpTool('answer_form_field'), [
+        'field' => $groupField->public_id,
+        'value' => '{"people":[],"groups":[]}',
+        'revision' => $instance->fresh()->revision(),
+    ])->assertOk();
+
+    expect($groupField->fresh()->currentAnswer?->value)->toBeNull();
+
+    // Malformed non-JSON on an unchanged group_photos field returns a format error, not form_questions_changed.
+    $response = $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-invalid-group-photos')
+        ->postJson("/api/form-fields/{$groupField->public_id}/answer", [
+            'value' => 'kein-json',
+            'revision' => $instance->fresh()->revision(),
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['value']);
+
+    expect($response->json('errors.value.0'))->not->toBe(__('validation.form_questions_changed'));
+});

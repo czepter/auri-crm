@@ -148,6 +148,32 @@ class FormInstanceField extends Model
     }
 
     /**
+     * Distinguishes a valid (including cleared) Gruppenfotos JSON object from
+     * plain text submitted after a field's type changed to group_photos.
+     */
+    public static function isValidGroupPhotosPayload(?string $value): bool
+    {
+        $trimmed = trim((string) $value);
+
+        if ($trimmed === '') {
+            return true;
+        }
+
+        if (! str_starts_with($trimmed, '{')) {
+            return false;
+        }
+
+        $decoded = json_decode($trimmed, true);
+
+        if (json_last_error() !== JSON_ERROR_NONE || ! is_array($decoded)) {
+            return false;
+        }
+
+        return (! array_key_exists('people', $decoded) || is_array($decoded['people']))
+            && (! array_key_exists('groups', $decoded) || is_array($decoded['groups']));
+    }
+
+    /**
      * The upload rules this field's own configuration implies. Both surfaces
      * validate through here, so a format or size the studio never allowed is
      * rejected wherever the file arrives from.

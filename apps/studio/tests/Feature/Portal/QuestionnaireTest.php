@@ -396,3 +396,35 @@ it('allows two tabs to upload files to a multi-file question without conflict', 
 
     expect($fileField->files()->pluck('name')->all())->toBe(['eins.pdf', 'zwei.pdf']);
 });
+
+it('allows clearing a group_photos field with empty JSON while rejecting plain text after type change', function (string $channel) {
+    [$instance, $contact] = sharedQuestionnaire();
+    $instance->fields->first()->answer('Walzer');
+    $groupField = FormInstanceField::factory()->for($instance)->create([
+        'label' => 'Gruppenfotos',
+        'type' => FormFieldType::GroupPhotos,
+        'required' => false,
+        'options' => ['suggestions' => ['Familie'], 'minutesPerGroup' => 2],
+        'sort_order' => 2,
+    ]);
+    $groupField->answer(json_encode(['people' => ['Oma'], 'groups' => [['name' => 'Familie', 'members' => ['Oma']]]]));
+
+    [$url, $portalUser] = questionnaireChannel($channel, $instance->fresh(), $contact);
+    $client = $portalUser ? $this->actingAs($portalUser, 'portal') : $this;
+    $revision = $client->get($url)->assertOk()->viewData('page')['props']['questionnaire']['revision'];
+
+    // Clearing the group_photos field with empty JSON payload must succeed and store null.
+    $client->patch($url, [
+        'revision' => $revision,
+        'answers' => [$groupField->public_id => '{"people":[],"groups":[]}'],
+    ])->assertSessionHasNoErrors();
+
+    expect($groupField->fresh()->currentAnswer?->value)->toBeNull();
+
+    // Non-JSON plain text (e.g. after retyping a text field to group_photos) must still be rejected.
+    $freshRevision = $instance->fresh()->revision();
+    $client->patch($url, [
+        'revision' => $freshRevision,
+        'answers' => [$groupField->public_id => 'Nur normaler Text'],
+    ])->assertSessionHasErrors('revision');
+})->with(['portal', 'shared', 'linked']);
