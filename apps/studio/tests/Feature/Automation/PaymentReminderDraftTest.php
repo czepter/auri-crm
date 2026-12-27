@@ -13,6 +13,7 @@ use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\Shoot;
+use App\Crm\Support\UnsubscribeLink;
 use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Notifications\NotificationService;
@@ -192,7 +193,7 @@ it('delivers quote, contract, invoice and payment reminder after an unsubscribe'
 })->with([
     'the link in a mail' => [function (Contact $contact) {
         useSurface('portal');
-        test()->post("/abmelden/{$contact->public_id}")->assertRedirect();
+        test()->post(UnsubscribeLink::path($contact))->assertRedirect();
     }],
     'a row from before' => [fn (Contact $contact) => app(NotificationPreferences::class)->set($contact, '*', 'mail', false)],
 ]);

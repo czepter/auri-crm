@@ -20,6 +20,7 @@ use App\Gallery\Models\Gallery;
 use App\Integration\Mcp\ApiTool;
 use App\Integration\Mcp\CrmServer;
 use App\Integration\Models\ApiToken;
+use App\Models\AuditLog;
 use App\Models\User;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
@@ -132,6 +133,63 @@ it('keeps the studio quiet for a silent write', function () {
 
     expect(Lead::count())->toBe(1);
     Notification::assertNothingSent();
+});
+
+it('does not leak silent write state into a subsequent loud tool call', function () {
+    User::factory()->create();
+    Notification::fake();
+    mcpBearer(Capability::ManageLeads);
+
+    CrmServer::tool(mcpTool('capture_lead'), [...captureArguments(), 'silent' => true])->assertOk();
+    Notification::assertNothingSent();
+
+    CrmServer::tool(mcpTool('capture_lead'), [
+        ...captureArguments(),
+        'contact_name' => 'Tom Berg',
+        'contact_email' => 'tom@example.test',
+        'project_name' => 'Berg — Portrait',
+        'silent' => false,
+    ])->assertOk();
+
+    expect(Lead::count())->toBe(2);
+    Notification::assertSentTimes(InquiryReceived::class, 1);
+});
+
+it('charges rate limits and audits once per HTTP MCP tool call with the outer client IP and user agent', function () {
+    $token = ApiToken::factory()->withScopes(Capability::ManageLeads)->create(['rate_limit_per_minute' => 1]);
+    $bearer = bearerToken($token);
+    Lead::factory()->for(ClientCase::factory(), 'case')->create(['stage' => LeadStage::New]);
+
+    $payload = [
+        'jsonrpc' => '2.0',
+        'id' => 1,
+        'method' => 'tools/call',
+        'params' => [
+            'name' => 'pipeline_snapshot',
+            'arguments' => (object) [],
+        ],
+    ];
+
+    $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.2'])
+        ->withHeaders([
+            'Authorization' => "Bearer {$bearer}",
+            'X-Forwarded-For' => '203.0.113.77',
+            'User-Agent' => 'Claude-MCP/1.2',
+            'X-Request-Id' => 'req-mcp-outer-1',
+        ])
+        ->postJson('/mcp', $payload)
+        ->assertOk()
+        ->assertHeader('X-Request-Id', 'req-mcp-outer-1');
+
+    $calls = AuditLog::query()->where('event', 'api_token.call')->where('subject', $token->public_id)->get();
+    expect($calls)->toHaveCount(1)
+        ->and($calls[0]->ip_address)->toBe('203.0.113.77')
+        ->and($calls[0]->user_agent)->toBe('Claude-MCP/1.2')
+        ->and($calls[0]->context['route'])->toBe('api.pipeline-snapshot');
+
+    $this->withHeaders(['Authorization' => "Bearer {$bearer}"])
+        ->postJson('/mcp', $payload)
+        ->assertStatus(429);
 });
 
 /**

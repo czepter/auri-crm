@@ -32,6 +32,7 @@ class ScrubSensitiveData
         'recovery_code', 'recovery_codes',
         'token',
         'secret', 'api_key',
+        'pin', 'code', 'guest_pass',
     ];
 
     /** @see RequestIntegration::DEFAULT_SENSITIVE_HEADERS */
@@ -72,11 +73,11 @@ class ScrubSensitiveData
         }
 
         if (isset($request['url']) && is_string($request['url'])) {
-            $request['url'] = $this->scrubSignature($request['url']);
+            $request['url'] = $this->scrubUrl($request['url']);
         }
 
         if (isset($request['query_string']) && is_string($request['query_string'])) {
-            $request['query_string'] = $this->scrubSignature($request['query_string']);
+            $request['query_string'] = $this->scrubQuery($request['query_string']);
         }
 
         if (isset($request['data']) && is_array($request['data'])) {
@@ -97,10 +98,16 @@ class ScrubSensitiveData
         return $headers;
     }
 
-    /** Laravel signed URLs (URL::signedRoute/temporarySignedRoute) carry the proof in `signature`. */
-    private function scrubSignature(string $value): string
+    private function scrubUrl(string $value): string
     {
-        return preg_replace('/([?&])(signature|expires)=[^&]*/i', '$1$2='.self::REDACTED, $value) ?? $value;
+        $scrubbedPath = preg_replace('~(/download(?:-mail)?/)[0-9a-f]{64}(?=/|[?&#]|$)~i', '$1'.self::REDACTED, $value) ?? $value;
+
+        return preg_replace('~([?&])(signature|expires|pass|preview|guest_pass|bestaetigung)=[^&#]*~i', '$1$2='.self::REDACTED, $scrubbedPath) ?? $scrubbedPath;
+    }
+
+    private function scrubQuery(string $value): string
+    {
+        return preg_replace('~(^|[?&])(signature|expires|pass|preview|guest_pass|bestaetigung)=[^&#]*~i', '$1$2='.self::REDACTED, $value) ?? $value;
     }
 
     private function scrubFields(array $data): array

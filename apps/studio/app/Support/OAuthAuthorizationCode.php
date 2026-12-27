@@ -43,7 +43,10 @@ final class OAuthAuthorizationCode
      */
     public static function consume(string $code): ?array
     {
-        return Cache::pull(self::PREFIX.$code);
+        $payload = Cache::lock('lock:'.self::PREFIX.$code, 5)
+            ->get(fn () => Cache::pull(self::PREFIX.$code));
+
+        return is_array($payload) ? $payload : null;
     }
 
     /** RFC 7636 S256: the only method this flow accepts. */

@@ -7,6 +7,7 @@ use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\Task;
+use App\Crm\Support\UnsubscribeLink;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -48,10 +49,7 @@ class TaskDue extends Notification
         }
 
         if ($notifiable instanceof Contact) {
-            $message->line(
-                '[Benachrichtigungen abbestellen]('
-                .config('portal.url')."/abmelden/{$notifiable->public_id}".')'
-            );
+            $message->line('[Benachrichtigungen abbestellen]('.UnsubscribeLink::for($notifiable).')');
         }
 
         return $this->appendStudioMailIdentity($message);

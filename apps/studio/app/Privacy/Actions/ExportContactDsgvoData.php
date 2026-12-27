@@ -8,6 +8,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormAnswer;
+use App\Crm\Models\FormInstance;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
@@ -300,9 +301,6 @@ class ExportContactDsgvoData
             'tasks' => $project->tasks->map(fn ($task) => [
                 'title' => $task->title, 'due_on' => $task->due_on?->toIso8601String(), 'completed_at' => $task->completed_at?->toIso8601String(),
             ])->all(),
-            'notes' => $project->notes->map(fn ($note) => [
-                'body' => $note->body, 'created_at' => $note->created_at?->toIso8601String(),
-            ])->all(),
             'quotes' => $project->quotes->map(fn ($quote) => [
                 'id' => $quote->public_id,
                 'status' => $quote->status?->value,
@@ -324,13 +322,21 @@ class ExportContactDsgvoData
                     'asset_count' => is_array($version->assets) ? count($version->assets) : 0,
                 ])->all(),
             ])->all(),
-            'form_instances' => $project->formInstances->map(fn ($instance) => [
-                'name' => $instance->name,
-                'fields' => $instance->fields->where('type', '!=', FormFieldType::Section)->map(fn ($field) => [
-                    'label' => $field->label,
-                    'answer' => $field->currentAnswer?->value,
-                ])->all(),
-            ])->all(),
+            'form_instances' => $project->formInstances
+                ->filter(fn (FormInstance $instance) => $instance->isShared())
+                ->map(fn (FormInstance $instance) => [
+                    'name' => $instance->name,
+                    'fields' => $instance->fields->where('type', '!=', FormFieldType::Section)->map(function ($field) use ($contact) {
+                        $answer = $field->currentAnswer;
+
+                        return [
+                            'label' => $field->label,
+                            'answer' => $answer !== null && ($answer->contact_id === null || $answer->contact_id === $contact->id)
+                                ? $answer->value
+                                : null,
+                        ];
+                    })->values()->all(),
+                ])->values()->all(),
             'threads' => $project->threads->map(fn (Thread $thread) => $this->thread($thread, $contact))->all(),
         ];
     }

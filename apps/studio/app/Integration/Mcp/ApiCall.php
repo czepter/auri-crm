@@ -2,10 +2,13 @@
 
 namespace App\Integration\Mcp;
 
+use App\Support\RequestId;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Facade;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -36,9 +39,12 @@ class ApiCall
      */
     public function __invoke(string $method, string $path, array $payload = [], array $headers = []): Response
     {
-        $outer = app('request');
-        $bearer = $outer instanceof Request ? $outer->bearerToken() : null;
-        $bearer ??= config('services.mcp.token');
+        $outer = app()->bound('request') ? app('request') : null;
+        $outerRequest = $outer instanceof Request ? $outer : null;
+        $bearer = $outerRequest?->bearerToken() ?? config('services.mcp.token');
+        $previousRequestId = RequestId::current();
+        $forwardedRequestId = $previousRequestId ?? $outerRequest?->headers->get('X-Request-Id');
+        $wasSilent = Context::get('silent_write');
 
         // "true"/"false", not http_build_query's 1/0: the api surface
         // validates its boolean filters as `in:true,false`, because Laravel's
@@ -50,14 +56,35 @@ class ApiCall
             )
             : [];
 
+        $server = ['HTTP_ACCEPT' => 'application/json'];
+
+        if ($outerRequest !== null) {
+            $server['REMOTE_ADDR'] = $outerRequest->server->get('REMOTE_ADDR', '127.0.0.1');
+            $server['HTTP_USER_AGENT'] = (string) $outerRequest->headers->get('User-Agent', '');
+        }
+
         $request = Request::create(
             uri: '/api'.$path.($query === [] ? '' : '?'.http_build_query($query)),
             method: $method,
-            server: ['HTTP_ACCEPT' => 'application/json'],
+            server: $server,
             content: $method === 'GET' ? null : json_encode($payload, JSON_THROW_ON_ERROR),
         );
 
         $request->headers->set('Content-Type', 'application/json');
+
+        if ($outerRequest !== null) {
+            if ($outerRequest->headers->has('X-Forwarded-For')) {
+                $request->headers->set('X-Forwarded-For', (string) $outerRequest->headers->get('X-Forwarded-For'));
+            }
+
+            $outerRequest->headers->has('User-Agent')
+                ? $request->headers->set('User-Agent', (string) $outerRequest->headers->get('User-Agent'))
+                : $request->headers->remove('User-Agent');
+        }
+
+        if ($forwardedRequestId !== null) {
+            $request->headers->set('X-Request-Id', $forwardedRequestId);
+        }
 
         foreach ($headers as $name => $value) {
             $request->headers->set($name, $value);
@@ -67,6 +94,15 @@ class ApiCall
             $request->headers->set('Authorization', 'Bearer '.$bearer);
         }
 
+        if ($outerRequest !== null
+            && $outerRequest->attributes->get('api_token_charged') === true
+            && $outerRequest->bearerToken() === $bearer) {
+            $outerRequest->attributes->remove('api_token_charged');
+            $request->attributes->set('api_token_charged', true);
+        }
+
+        Context::forget('silent_write');
+
         // A guard caches the request it was resolved with, so the api guard
         // has to be dropped on the way in — otherwise the sub-request is
         // authenticated as whoever opened the MCP session rather than by its
@@ -75,10 +111,25 @@ class ApiCall
         Auth::forgetGuards();
 
         try {
-            return $this->kernel->handle($request);
+            $response = $this->kernel->handle($request);
+
+            if ($outerRequest !== null && $request->attributes->get('api_token_audited') === true) {
+                $outerRequest->attributes->set('api_token_audited', true);
+            }
+
+            return $response;
         } finally {
-            app()->instance('request', $outer);
-            Facade::clearResolvedInstance('request');
+            $wasSilent === true ? Context::add('silent_write', true) : Context::forget('silent_write');
+            RequestId::set($previousRequestId);
+            $previousRequestId !== null
+                ? Log::withContext(['request_id' => $previousRequestId])
+                : Log::withoutContext(['request_id']);
+
+            if ($outerRequest !== null) {
+                app()->instance('request', $outerRequest);
+                Facade::clearResolvedInstance('request');
+            }
+
             Auth::forgetGuards();
         }
     }

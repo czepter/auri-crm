@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Models\ClientCase;
 use App\Engagement\Actions\PostMessage;
 use App\Engagement\Actions\SendStaffReply;
 use App\Engagement\Jobs\SendScheduledMessage;
@@ -118,4 +119,19 @@ it('cancels a pending message from the thread screen, and only a pending one', f
 
     expect(Message::find($pending->id))->toBeNull()
         ->and(Message::find($sent->id))->not->toBeNull();
+});
+
+it('answers 404 rather than 422 when cancelling a message belonging to another case', function () {
+    Notification::fake();
+    Bus::fake();
+
+    $thread = scheduledThread();
+    $otherCase = ClientCase::factory()->booked()->create();
+    $sent = app(PostMessage::class)($thread, staffMember(StaffRole::Admin), 'Schon gesendet.');
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->delete("/auftraege/{$otherCase->public_id}/nachrichten/{$sent->public_id}")
+        ->assertNotFound();
+
+    expect(Message::find($sent->id))->not->toBeNull();
 });

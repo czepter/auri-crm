@@ -1,5 +1,7 @@
 <?php
 
+use App\Catalog\Models\Package;
+use App\Catalog\Models\ServiceSuggestion;
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\DeepLinkTarget;
@@ -199,3 +201,34 @@ it('refuses gallery and invoice links once the contact leaves the case', functio
     scopedRedeem($url)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
     $this->assertGuest('portal');
 })->with(['gallery', 'invoice']);
+
+it('refuses service suggestions and new service inquiries inside a project-scoped session', function () {
+    StudioSettings::query()->first()->update(['portal_offers_enabled' => true]);
+    Cache::store('redis')->flush();
+
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $contact = Contact::factory()->create(['email' => fake()->unique()->safeEmail()]);
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $package = Package::factory()->create(['portal_offered' => true, 'portal_requires_date' => false]);
+    ServiceSuggestion::create(['contact_id' => $contact->id, 'package_id' => $package->id, 'note' => 'Persönlicher Vorschlag']);
+
+    $url = app(IssueClientDeepLink::class)($contact, $project, DeepLinkTarget::Quote)->url;
+
+    scopedRedeem($url)->assertStatus(409);
+    expect(session('portal_scope_case'))->toBe($project->public_id)
+        ->and(session('portal_scope_gallery'))->toBeNull()
+        ->and(session('portal_scope_invoice'))->toBeNull();
+
+    $this->get("/leistungen/{$package->public_id}")
+        ->assertRedirect('/anmelden?ziel='.rawurlencode("/leistungen/{$package->public_id}"));
+    $this->assertGuest('portal');
+
+    $url2 = app(IssueClientDeepLink::class)($contact, $project, DeepLinkTarget::Quote)->url;
+    scopedRedeem($url2);
+
+    $this->post("/leistungen/{$package->public_id}/anfragen", ['text' => 'Bitte buchen'])
+        ->assertNotFound();
+    $this->assertGuest('portal');
+    expect(ClientCase::count())->toBe(1);
+});

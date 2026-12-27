@@ -19,6 +19,7 @@ use App\Crm\Enums\ConsentSource;
 use App\Crm\Enums\ConsentStatus;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Support\UnsubscribeLink;
 use App\Models\StudioSettings;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
@@ -129,8 +130,9 @@ it('unsubscribes in one post, stores the objection and stops the yearly runs at 
     $other = consentRun($case, []);
 
     useSurface('portal');
-    $this->post("/abmelden/{$contact->public_id}")->assertRedirect("/abmelden/{$contact->public_id}");
-    $this->post("/abmelden/{$contact->public_id}")->assertRedirect();
+    $path = UnsubscribeLink::path($contact);
+    $this->post($path)->assertRedirect($path);
+    $this->post($path)->assertRedirect();
 
     expect($contact->consents()->count())->toBe(2)
         ->and($contact->consent(ConsentPurpose::Care))
@@ -146,7 +148,7 @@ it('unsubscribes in one post, stores the objection and stops the yearly runs at 
 
 it('puts each recipient their own unsubscribe link where the text asks for it, else at the end', function () {
     $contact = Contact::factory()->create();
-    $link = config('portal.url')."/abmelden/{$contact->public_id}";
+    $link = e(UnsubscribeLink::for($contact));
 
     $inline = (new AutomationReminder('Alles Liebe', "alles Liebe.\n\n{Abmelde-Link}\n\nViele Grüße"))->toMail($contact)->render();
     $appended = (new AutomationReminder('Dein Angebot', 'gilt noch drei Tage.'))->toMail($contact)->render();

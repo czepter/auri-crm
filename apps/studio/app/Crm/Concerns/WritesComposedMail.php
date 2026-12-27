@@ -3,6 +3,7 @@
 namespace App\Crm\Concerns;
 
 use App\Crm\Models\Contact;
+use App\Crm\Support\UnsubscribeLink;
 use Illuminate\Notifications\Messages\MailMessage;
 
 /**
@@ -34,7 +35,7 @@ trait WritesComposedMail
     protected function appendUnsubscribe(MailMessage $message, object $notifiable): MailMessage
     {
         if ($notifiable instanceof Contact) {
-            $message->line('[Benachrichtigungen abbestellen]('.config('portal.url')."/abmelden/{$notifiable->public_id}".')');
+            $message->line('[Benachrichtigungen abbestellen]('.UnsubscribeLink::for($notifiable).')');
         }
 
         return $message;

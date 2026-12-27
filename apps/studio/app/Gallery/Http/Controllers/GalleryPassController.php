@@ -14,8 +14,7 @@ use Illuminate\Http\Request;
  * its own gate screen and keep the guest on the fast viewer the whole way.
  *
  * The same GallerySecretGate the portal's own gate uses — one implementation
- * of "is this the password", so the two cannot drift apart. Only the
- * per-gallery limit applies here: see the $ip note on GallerySecretGate::attempt.
+ * of "is this the password", so the two cannot drift apart.
  *
  * $gallery arrives as a raw slug-or-public_id rather than an implicit-bound
  * model, same reasoning as GalleryPasswordController::store: a 404 from
@@ -50,9 +49,8 @@ class GalleryPassController extends Controller
         // Laravel's TrimStrings leaves every `password` field alone.
         $password = trim($request->validate(['password' => ['required', 'string']])['password']);
 
-        // R44: no IP here, every guest arrives as the SSR container. Keyed on
-        // the resolved id so slug and public_id share one counter.
-        $granted = $gate->attempt(null, $model?->id ?? $gallery, $model === null ? null : $model->checkViewPassword(...), $password);
+        // Keyed on the resolved id so slug and public_id share one counter.
+        $granted = $gate->attempt($request->ip(), (string) ($model?->id ?? $gallery), $model === null ? null : $model->checkViewPassword(...), $password);
 
         if (! $granted || $model === null) {
             return response()->json(['message' => __('gallery.password_wrong')], 422);

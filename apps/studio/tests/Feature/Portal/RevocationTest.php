@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Portal\Models\ClientAccess;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
@@ -103,4 +104,17 @@ it('does not disturb an unrevoked contact sharing the same internal id space', f
 
     $this->actingAs($untouched, 'portal');
     $this->get("/projekte/{$project->public_id}")->assertOk();
+});
+
+it('does not issue or email a magic link to a contact whose portal access was revoked', function () {
+    Notification::fake();
+    $contact = Contact::factory()->create([
+        'email' => 'revoked@example.test',
+        'portal_access_revoked_at' => now(),
+    ]);
+
+    $this->post('/anmelden', ['email' => 'revoked@example.test'])->assertRedirect();
+
+    expect(ClientAccess::where('contact_id', $contact->id)->count())->toBe(0);
+    Notification::assertNothingSent();
 });

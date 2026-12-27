@@ -4,8 +4,10 @@ use App\Crm\Models\ClientCase;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
+use App\Support\OAuthAuthorizationCode;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 
 uses(RefreshDatabase::class);
 
@@ -255,6 +257,24 @@ it('never lets a code be redeemed twice', function () {
 
     $this->postJson('/oauth/token', $payload)->assertOk();
     $this->postJson('/oauth/token', $payload)->assertStatus(400)->assertJson(['error' => 'invalid_grant']);
+});
+
+it('consumes an authorization code atomically under a cache lock', function () {
+    $user = staffMember();
+    [, $challenge] = pkcePair();
+
+    $code = OAuthAuthorizationCode::issue($user, 'studio-mcp', REDIRECT_URI, $challenge, [Capability::ManageContacts->value]);
+    $held = Cache::lock("lock:mcp_oauth_code:{$code}", 5);
+    expect($held->get())->toBeTrue();
+
+    expect(OAuthAuthorizationCode::consume($code))->toBeNull();
+
+    $held->release();
+
+    $consumed = OAuthAuthorizationCode::consume($code);
+    expect($consumed)->toBeArray()
+        ->and($consumed['user_id'])->toBe($user->id)
+        ->and(OAuthAuthorizationCode::consume($code))->toBeNull();
 });
 
 it('refuses the wrong code_verifier', function () {
