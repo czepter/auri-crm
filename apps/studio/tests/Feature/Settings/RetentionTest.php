@@ -7,6 +7,8 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Models\LegacyDocument;
+use App\Engagement\Models\Message;
+use App\Engagement\Models\Thread;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
 use App\Models\AuditLog;
@@ -19,6 +21,7 @@ use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Privacy\Notifications\Studio\RetentionFailed;
 use App\Privacy\Support\RetentionCandidates;
+use App\Quotes\Models\Quote;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -511,9 +514,9 @@ it('leaves nothing half-deleted when the database fails mid-run and catches up o
 
     $contact = inquiry();
     $project = $contact->cases()->sole();
-    $thread = App\Engagement\Models\Thread::factory()->for($project, 'case')->create();
-    App\Engagement\Models\Message::factory()->for($thread)->create(['contact_id' => $contact->id]);
-    App\Quotes\Models\Quote::factory()->for($project, 'case')->create();
+    $thread = Thread::factory()->for($project, 'case')->create();
+    Message::factory()->for($thread)->create(['contact_id' => $contact->id]);
+    Quote::factory()->for($project, 'case')->create();
     $gallery = Gallery::factory()->for($project, 'case')->create();
     $variants = cachedVariants("galleries/{$gallery->tenant_id}/{$gallery->public_id}/originals/a/x.jpg");
 
@@ -530,9 +533,9 @@ it('leaves nothing half-deleted when the database fails mid-run and catches up o
     expect(erased($contact))->toBeFalse()
         ->and($contact->fresh()->retention_applied_at)->toBeNull()
         ->and(Lead::query()->where('case_id', $project->id)->whereNotNull('inquiry_text')->exists())->toBeTrue()
-        ->and(App\Engagement\Models\Thread::query()->where('case_id', $project->id)->exists())->toBeTrue()
-        ->and(App\Engagement\Models\Message::query()->where('thread_id', $thread->id)->exists())->toBeTrue()
-        ->and(App\Quotes\Models\Quote::query()->where('case_id', $project->id)->exists())->toBeTrue()
+        ->and(Thread::query()->where('case_id', $project->id)->exists())->toBeTrue()
+        ->and(Message::query()->where('thread_id', $thread->id)->exists())->toBeTrue()
+        ->and(Quote::query()->where('case_id', $project->id)->exists())->toBeTrue()
         ->and(Gallery::query()->where('case_id', $project->id)->exists())->toBeTrue();
     Storage::disk('media')->assertExists($variants);
 
@@ -543,8 +546,8 @@ it('leaves nothing half-deleted when the database fails mid-run and catches up o
     expect(erased($contact))->toBeTrue()
         ->and($contact->fresh()->retention_applied_at)->not->toBeNull()
         ->and($contact->fresh()->retention_failed_at)->toBeNull()
-        ->and(App\Engagement\Models\Thread::query()->where('case_id', $project->id)->exists())->toBeFalse()
-        ->and(App\Quotes\Models\Quote::query()->where('case_id', $project->id)->exists())->toBeFalse()
+        ->and(Thread::query()->where('case_id', $project->id)->exists())->toBeFalse()
+        ->and(Quote::query()->where('case_id', $project->id)->exists())->toBeFalse()
         ->and(Gallery::query()->where('case_id', $project->id)->exists())->toBeFalse();
     Storage::disk('media')->assertMissing($variants);
 });

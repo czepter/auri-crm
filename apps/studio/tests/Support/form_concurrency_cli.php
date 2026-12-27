@@ -3,7 +3,9 @@
 use App\Crm\Actions\SyncFormInstanceFields;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
+use App\Integration\Http\Controllers\FormInstanceController;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 
@@ -53,9 +55,9 @@ try {
 
     if ($mode === 'answer') {
         $instance = FormInstance::findOrFail($payload['instance_id']);
-        $controller = app(\App\Integration\Http\Controllers\FormInstanceController::class);
+        $controller = app(FormInstanceController::class);
         $field = FormInstanceField::findOrFail($payload['field_id']);
-        $request = \Illuminate\Http\Request::create('/api/form-fields/answer', 'POST', [
+        $request = Request::create('/api/form-fields/answer', 'POST', [
             'value' => $payload['value'],
             'revision' => $payload['revision'] ?? null,
         ]);

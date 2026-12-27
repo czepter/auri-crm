@@ -2,6 +2,7 @@
 
 use App\Enums\StaffRole;
 use App\Models\StudioSettings;
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\SettlePaymentPlan;
@@ -262,7 +263,7 @@ it('uses fresh locked installments inside IssueCreditNote so a concurrently reco
         ]);
         ApiRequestor::setHttpClient($fake);
 
-        $note = app(App\Payments\Actions\IssueCreditNote::class)($staleInvoice, 10_000, 'Teilerstattung');
+        $note = app(IssueCreditNote::class)($staleInvoice, 10_000, 'Teilerstattung');
 
         expect($note->stripe_refund_id)->toBe('re_fresh_1')
             ->and($fake->requests)->toHaveCount(1);

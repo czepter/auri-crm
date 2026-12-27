@@ -4,12 +4,16 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
+use App\Crm\Models\Voucher;
+use App\Enums\StaffRole;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Quotes\Data\QuoteData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
@@ -100,7 +104,7 @@ it('invalidates associated share links when portal access is revoked', function 
     $otherQuoteToken = $otherQuote->share_token;
     $otherFormToken = $otherForm->share_token;
 
-    $this->actingAs(User::factory()->withMfa()->create(['role' => \App\Enums\StaffRole::Admin]), 'staff')
+    $this->actingAs(User::factory()->withMfa()->create(['role' => StaffRole::Admin]), 'staff')
         ->post("/kontakte/{$contact->public_id}/portal-zugang/widerruf")
         ->assertRedirect();
 
@@ -137,8 +141,8 @@ it('invalidates associated share links when portal access is revoked', function 
 });
 
 it('keeps studio-issued share links working after portal revocation', function () {
-    \App\Models\StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
-    \Illuminate\Support\Facades\Notification::fake();
+    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
+    Notification::fake();
 
     $contact = Contact::factory()->create(['email' => 'anna@beispiel.de']);
     $case = ClientCase::factory()->create(['portal_visible' => true]);
@@ -151,7 +155,7 @@ it('keeps studio-issued share links working after portal revocation', function (
     ]);
     $existingForm = FormInstance::factory()->for($case, 'case')->create(['shared_at' => now()]);
 
-    $this->actingAs(User::factory()->withMfa()->create(['role' => \App\Enums\StaffRole::Admin]), 'staff')
+    $this->actingAs(User::factory()->withMfa()->create(['role' => StaffRole::Admin]), 'staff')
         ->post("/kontakte/{$contact->public_id}/portal-zugang/widerruf")
         ->assertRedirect();
 
@@ -185,7 +189,7 @@ it('does not rotate a buyer case share links when a voucher recipient is revoked
     $recipient = Contact::factory()->create(['email' => 'beschenkt@beispiel.de']);
     $case = ClientCase::factory()->create(['portal_visible' => true]);
     $case->attachContact($buyer, CaseContactRole::Primary);
-    $case->attachContact($recipient, \App\Crm\Models\Voucher::RECIPIENT_ROLE);
+    $case->attachContact($recipient, Voucher::RECIPIENT_ROLE);
 
     $quote = Quote::factory()->for($case, 'case')->create([
         'status' => QuoteStatus::Sent,
@@ -197,7 +201,7 @@ it('does not rotate a buyer case share links when a voucher recipient is revoked
     $buyerQuoteToken = $quote->share_token;
     $buyerFormToken = $form->share_token;
 
-    $this->actingAs(User::factory()->withMfa()->create(['role' => \App\Enums\StaffRole::Admin]), 'staff')
+    $this->actingAs(User::factory()->withMfa()->create(['role' => StaffRole::Admin]), 'staff')
         ->post("/kontakte/{$recipient->public_id}/portal-zugang/widerruf")
         ->assertRedirect();
 

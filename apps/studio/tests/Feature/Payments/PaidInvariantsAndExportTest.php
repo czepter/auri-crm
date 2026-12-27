@@ -8,13 +8,13 @@ use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Actions\UpdatePaymentPlan;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Data\PortalPaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\Invoice;
-use App\Payments\Models\PaymentInstallment;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -225,16 +226,16 @@ it('refuses lowering an already-paid unissued rate to 0 EUR in UpdatePaymentPlan
     [$first, $second] = $plan->installments()->orderBy('sort_order')->get()->all();
 
     // Mark first rate paid with valid amount and date.
-    app(\App\Payments\Actions\UpdatePaymentPlan::class)($plan->fresh(), 100_000, [
+    app(UpdatePaymentPlan::class)($plan->fresh(), 100_000, [
         ['public_id' => $first->public_id, 'due_on' => '2026-09-01', 'amount' => 50_000, 'status' => 'paid', 'paid_on' => '2026-08-15'],
         ['public_id' => $second->public_id, 'due_on' => '2026-10-01', 'amount' => 50_000, 'status' => 'scheduled'],
     ]);
 
     // Lowering the paid rate to 0 EUR must be rejected.
-    expect(fn () => app(\App\Payments\Actions\UpdatePaymentPlan::class)($plan->fresh(), 100_000, [
+    expect(fn () => app(UpdatePaymentPlan::class)($plan->fresh(), 100_000, [
         ['public_id' => $first->public_id, 'due_on' => '2026-09-01', 'amount' => 0, 'status' => 'paid', 'paid_on' => '2026-08-15'],
         ['public_id' => $second->public_id, 'due_on' => '2026-10-01', 'amount' => 100_000, 'status' => 'scheduled'],
-    ]))->toThrow(\Illuminate\Validation\ValidationException::class);
+    ]))->toThrow(ValidationException::class);
 
     expect((int) $first->fresh()->amount)->toBe(50_000)
         ->and((int) $first->fresh()->paid_amount)->toBe(50_000);

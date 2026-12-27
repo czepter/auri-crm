@@ -20,6 +20,7 @@ use App\Payments\Enums\SettledVia;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\QuoteLines;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuotePaymentStage;
@@ -325,7 +326,7 @@ it('plans only the open amount across multiple free invoices, mixed VAT rates an
 
     // Quote B's single rate is blocked from issuing as Schlussrechnung while its free invoices stand.
     $rateB = PaymentInstallment::query()->where('quote_id', $b->id)->sole();
-    expect(fn () => app(IssueInvoice::class)($rateB))->toThrow(\Illuminate\Validation\ValidationException::class);
+    expect(fn () => app(IssueInvoice::class)($rateB))->toThrow(ValidationException::class);
 })->with(['standard', 'small_business']);
 
 it('excludes cancelled free invoices and credit notes from billed amount and creates no rate when nothing is open', function () {
@@ -397,6 +398,6 @@ it('allocates a flat amount invoice discount proportionally across quote and non
         ],
     ])->assertSessionHasNoErrors();
 
-    expect(\App\Payments\Support\QuoteLines::billedGross($b->fresh()))->toBe(21_420)
-        ->and(\App\Payments\Support\QuoteLines::openGross($b->fresh()))->toBe(59_500 - 21_420);
+    expect(QuoteLines::billedGross($b->fresh()))->toBe(21_420)
+        ->and(QuoteLines::openGross($b->fresh()))->toBe(59_500 - 21_420);
 });

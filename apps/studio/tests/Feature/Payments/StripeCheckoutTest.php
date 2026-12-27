@@ -19,7 +19,9 @@ use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Stripe\ApiRequestor;
 use Tests\Support\FakeStripeHttpClient;
@@ -407,7 +409,7 @@ it('never puts the Stripe secret key anywhere in the checkout redirect response'
 });
 
 it('records a genuine Stripe checkout session even when paid_amount changed between load and lock, and reports overpayment on an already-paid rate', function () {
-    Illuminate\Support\Facades\Exceptions::fake();
+    Exceptions::fake();
     [, , , $installment] = m04PlanWithInstallment(45_000);
     // Load the installment before a concurrent manual partial payment arrives.
     $stale = $installment->fresh();
@@ -437,7 +439,7 @@ it('records a genuine Stripe checkout session even when paid_amount changed betw
         checkoutSessionId: 'cs_overpay_2',
     );
 
-    Illuminate\Support\Facades\Exceptions::assertReported(fn (RuntimeException $e) => str_contains($e->getMessage(), 'cs_overpay_2'));
+    Exceptions::assertReported(fn (RuntimeException $e) => str_contains($e->getMessage(), 'cs_overpay_2'));
 });
 
 it('scopes stripe_checkout_settlements deduplication per tenant', function () {
@@ -445,7 +447,7 @@ it('scopes stripe_checkout_settlements deduplication per tenant', function () {
     $installment->update(['stripe_checkout_session_id' => 'cs_shared_session']);
 
     // Another tenant already settled the same session_id string.
-    Illuminate\Support\Facades\DB::table('stripe_checkout_settlements')->insert([
+    DB::table('stripe_checkout_settlements')->insert([
         'tenant_id' => '00000000-0000-4000-8000-000000000099',
         'session_id' => 'cs_shared_session',
         'payment_installment_id' => $installment->id,
@@ -455,7 +457,7 @@ it('scopes stripe_checkout_settlements deduplication per tenant', function () {
     $fake = new FakeStripeHttpClient([m04CheckoutSessionResponse(id: 'cs_shared_session', paymentStatus: 'paid', amountTotal: 45_000)]);
     ApiRequestor::setHttpClient($fake);
 
-    app(App\Payments\Actions\ConfirmInstallmentCheckoutSession::class)($installment->fresh(), 'cs_shared_session');
+    app(ConfirmInstallmentCheckoutSession::class)($installment->fresh(), 'cs_shared_session');
 
     expect($installment->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
         ->and((int) $installment->fresh()->paid_amount)->toBe(45_000);

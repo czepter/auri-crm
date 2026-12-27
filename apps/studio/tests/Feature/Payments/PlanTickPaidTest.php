@@ -11,6 +11,7 @@ use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Actions\UpdatePaymentPlan;
 use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Data\InvoiceRowData;
@@ -22,6 +23,7 @@ use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\MergeDataSnapshot;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -706,10 +708,10 @@ it('edits paid_on of a dated tick across settled plan, issued Schlussrechnung, S
 
     // Freeze PDF + snapshot for inv0 (simulating sent/rendered PDF).
     $pdfPath = "invoices/{$inv0->tenant_id}/{$inv0->public_id}.pdf";
-    app(\App\Payments\Actions\RenderInvoicePdf::class)->forInvoice($inv0->fresh(), snapshotPath: $pdfPath);
+    app(RenderInvoicePdf::class)->forInvoice($inv0->fresh(), snapshotPath: $pdfPath);
     Storage::disk('documents')->put($pdfPath, '%PDF-1.4 frozen-777');
     $inv0->update(['pdf_path' => $pdfPath, 'sent_at' => now()]);
-    $frozenSnapshot = Storage::disk('documents')->get(\App\Payments\Support\MergeDataSnapshot::pathFor($pdfPath));
+    $frozenSnapshot = Storage::disk('documents')->get(MergeDataSnapshot::pathFor($pdfPath));
     $frozenPdf = Storage::disk('documents')->get($pdfPath);
     $beforeItems = $inv0->items()->get()->map->only(['title', 'unit_price', 'vat_rate'])->all();
 
@@ -732,7 +734,7 @@ it('edits paid_on of a dated tick across settled plan, issued Schlussrechnung, S
         ->and($inv0->fresh()->number)->toBe($inv0->number)
         ->and($inv0->items()->get()->map->only(['title', 'unit_price', 'vat_rate'])->all())->toBe($beforeItems)
         ->and(Storage::disk('documents')->get($pdfPath))->toBe($frozenPdf)
-        ->and(Storage::disk('documents')->get(\App\Payments\Support\MergeDataSnapshot::pathFor($pdfPath)))->toBe($frozenSnapshot)
+        ->and(Storage::disk('documents')->get(MergeDataSnapshot::pathFor($pdfPath)))->toBe($frozenSnapshot)
         ->and($inv2->was_final)->toBeTrue()
         ->and($r2->fresh()->paid_on->toDateString())->toBe('2026-08-06');
 

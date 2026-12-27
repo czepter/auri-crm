@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\StaffRole;
+use App\Notifications\NotificationService;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Notifications\InvoiceSent;
 use App\Settings\Actions\UpdateStudioSetting;
@@ -153,7 +154,7 @@ it('rolls back sent_at and releases send_token if mail transport fails so a retr
         ->assertOk()
         ->viewData('page')['props']['sendToken'];
 
-    $this->mock(App\Notifications\NotificationService::class)
+    $this->mock(NotificationService::class)
         ->shouldReceive('send')
         ->once()
         ->andThrow(new RuntimeException('SMTP down'));
@@ -169,7 +170,7 @@ it('rolls back sent_at and releases send_token if mail transport fails so a retr
     // Must NOT be marked sent and token must be released so retrying with the same form sends the mail.
     expect($invoice->fresh()->sent_at)->toBeNull();
 
-    $this->mock(App\Notifications\NotificationService::class)
+    $this->mock(NotificationService::class)
         ->shouldReceive('send')
         ->once();
 

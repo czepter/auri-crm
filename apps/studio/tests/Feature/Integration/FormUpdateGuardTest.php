@@ -6,12 +6,14 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
 use App\Enums\Capability;
+use App\Integration\Http\Controllers\FormInstanceController;
 use App\Integration\Mcp\ApiTool;
 use App\Integration\Mcp\CrmServer;
 use App\Integration\Models\ApiToken;
 use App\Support\Surface;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
@@ -472,8 +474,8 @@ it('rejects API answer cleanly if field was removed or retyped to file before lo
 
     app(SyncFormInstanceFields::class)($instance->fresh(), $rows, $instance->fresh()->revision(), $instance->name);
 
-    $controller = app(\App\Integration\Http\Controllers\FormInstanceController::class);
-    $request = \Illuminate\Http\Request::create("/api/form-fields/{$staleField->public_id}/answer", 'POST', ['value' => 'Jazz']);
+    $controller = app(FormInstanceController::class);
+    $request = Request::create("/api/form-fields/{$staleField->public_id}/answer", 'POST', ['value' => 'Jazz']);
 
     expect(fn () => $controller->answer($request, $staleField))
         ->toThrow(ValidationException::class);

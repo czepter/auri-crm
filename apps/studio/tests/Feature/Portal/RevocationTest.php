@@ -4,10 +4,19 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Enums\StaffRole;
+use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryDownloadLink;
+use App\Gallery\Models\GalleryGuest;
+use App\Gallery\Models\GallerySet;
+use App\Media\Enums\ZipBuildSize;
+use App\Media\Enums\ZipBuildStatus;
+use App\Media\Models\Asset;
+use App\Media\Models\ZipBuild;
 use App\Models\User;
 use App\Portal\Models\ClientAccess;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 
 uses(RefreshDatabase::class);
 
@@ -106,7 +115,7 @@ it('does not disturb an unrevoked contact sharing the same internal id space', f
 });
 
 it('invalidates client gallery download links and contact API tokens on portal revocation', function () {
-    \Illuminate\Support\Facades\Bus::fake();
+    Bus::fake();
     $contact = Contact::factory()->create(['email' => 'anna@beispiel.de']);
     $other = Contact::factory()->create(['email' => 'ben@beispiel.de']);
     $project = ClientCase::factory()->create(['portal_visible' => true]);
@@ -114,58 +123,58 @@ it('invalidates client gallery download links and contact API tokens on portal r
     $otherProject = ClientCase::factory()->create(['portal_visible' => true]);
     $otherProject->attachContact($other, CaseContactRole::Primary);
 
-    $gallery = \App\Gallery\Models\Gallery::factory()->for($project, 'case')->create();
-    \App\Media\Models\Asset::factory()->create([
+    $gallery = Gallery::factory()->for($project, 'case')->create();
+    Asset::factory()->create([
         'gallery_id' => $gallery->id,
-        'gallery_set_id' => \App\Gallery\Models\GallerySet::where('gallery_id', $gallery->id)->first()->id,
+        'gallery_set_id' => GallerySet::where('gallery_id', $gallery->id)->first()->id,
         'key' => 'galleries/r/a.jpg',
         'filename' => 'a.jpg',
     ]);
     $gallery->fresh()->publish();
 
-    $otherGallery = \App\Gallery\Models\Gallery::factory()->for($otherProject, 'case')->create();
-    \App\Media\Models\Asset::factory()->create([
+    $otherGallery = Gallery::factory()->for($otherProject, 'case')->create();
+    Asset::factory()->create([
         'gallery_id' => $otherGallery->id,
-        'gallery_set_id' => \App\Gallery\Models\GallerySet::where('gallery_id', $otherGallery->id)->first()->id,
+        'gallery_set_id' => GallerySet::where('gallery_id', $otherGallery->id)->first()->id,
         'key' => 'galleries/r/b.jpg',
         'filename' => 'b.jpg',
     ]);
     $otherGallery->fresh()->publish();
 
-    $clientBuild = \App\Media\Models\ZipBuild::create([
+    $clientBuild = ZipBuild::create([
         'gallery_version_id' => $gallery->fresh()->currentVersion->id,
         'scope' => 'all',
-        'size' => \App\Media\Enums\ZipBuildSize::Web,
-        'status' => \App\Media\Enums\ZipBuildStatus::Ready,
+        'size' => ZipBuildSize::Web,
+        'status' => ZipBuildStatus::Ready,
         'guests' => false,
     ]);
-    $otherBuild = \App\Media\Models\ZipBuild::create([
+    $otherBuild = ZipBuild::create([
         'gallery_version_id' => $otherGallery->fresh()->currentVersion->id,
         'scope' => 'all',
-        'size' => \App\Media\Enums\ZipBuildSize::Web,
-        'status' => \App\Media\Enums\ZipBuildStatus::Ready,
+        'size' => ZipBuildSize::Web,
+        'status' => ZipBuildStatus::Ready,
         'guests' => false,
     ]);
 
-    $clientGuest = \App\Gallery\Models\GalleryGuest::forGallery($gallery, $contact->email);
-    $otherGuest = \App\Gallery\Models\GalleryGuest::forGallery($otherGallery, $other->email);
+    $clientGuest = GalleryGuest::forGallery($gallery, $contact->email);
+    $otherGuest = GalleryGuest::forGallery($otherGallery, $other->email);
     $clientRawToken = bin2hex(random_bytes(32));
     $otherRawToken = bin2hex(random_bytes(32));
 
-    \App\Gallery\Models\GalleryDownloadLink::create([
+    GalleryDownloadLink::create([
         'gallery_id' => $gallery->id,
         'zip_build_id' => $clientBuild->id,
         'gallery_guest_id' => $clientGuest->id,
-        'token_hash' => \App\Gallery\Models\GalleryDownloadLink::hash($clientRawToken),
+        'token_hash' => GalleryDownloadLink::hash($clientRawToken),
         'expires_at' => now()->addDays(7),
         'download_pin_version' => $gallery->download_pin_version,
         'view_password_version' => $gallery->view_password_version,
     ]);
-    \App\Gallery\Models\GalleryDownloadLink::create([
+    GalleryDownloadLink::create([
         'gallery_id' => $otherGallery->id,
         'zip_build_id' => $otherBuild->id,
         'gallery_guest_id' => $otherGuest->id,
-        'token_hash' => \App\Gallery\Models\GalleryDownloadLink::hash($otherRawToken),
+        'token_hash' => GalleryDownloadLink::hash($otherRawToken),
         'expires_at' => now()->addDays(7),
         'download_pin_version' => $otherGallery->download_pin_version,
         'view_password_version' => $otherGallery->view_password_version,
@@ -179,8 +188,8 @@ it('invalidates client gallery download links and contact API tokens on portal r
     $directRevoked->forceFill(['portal_access_revoked_at' => now()])->save();
 
     expect($contact->tokens()->count())->toBe(0)
-        ->and(\App\Gallery\Models\GalleryDownloadLink::forToken($clientRawToken))->toBeNull()
-        ->and(\App\Gallery\Models\GalleryDownloadLink::forToken($otherRawToken))->not->toBeNull();
+        ->and(GalleryDownloadLink::forToken($clientRawToken))->toBeNull()
+        ->and(GalleryDownloadLink::forToken($otherRawToken))->not->toBeNull();
 
     useSurface(Surface::API);
     app('auth')->forgetGuards();

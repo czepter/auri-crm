@@ -16,7 +16,6 @@ use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
-use App\Payments\Actions\UpdatePaymentPlan;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Http\Controllers\InvoiceController as AdminInvoiceController;

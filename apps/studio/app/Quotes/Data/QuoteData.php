@@ -2,8 +2,8 @@
 
 namespace App\Quotes\Data;
 
-use App\Quotes\Enums\QuoteStatus;
 use App\Documents\Support\InlineHtmlSanitizer;
+use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;

@@ -11,6 +11,8 @@ use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Actions\UndoInstallmentPayment;
+use App\Payments\Actions\UpdatePaymentPlan;
 use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Data\PaymentPlanData;
@@ -305,7 +307,7 @@ it('recomputes invoice due_on under lock when a concurrent date change moves due
         $moved = true;
         $other = $plan->installments()->whereKeyNot($installment->id)->firstOrFail();
 
-        app(App\Payments\Actions\UpdatePaymentPlan::class)($plan->fresh(), (int) $plan->total, [
+        app(UpdatePaymentPlan::class)($plan->fresh(), (int) $plan->total, [
             ['public_id' => $installment->public_id, 'amount' => (int) $installment->amount, 'due_on' => $changedDue],
             ['public_id' => $other->public_id, 'amount' => (int) $other->amount, 'due_on' => $other->due_on->format('Y-m-d')],
         ]);
@@ -343,7 +345,7 @@ it('does not fail with 500 when issuing overlaps with payment or undo', function
         if ($concurrentAction === 'pay') {
             app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-08-20', 'REF-PAY', $admin);
         } else {
-            app(App\Payments\Actions\UndoInstallmentPayment::class)($installment->fresh(), $admin);
+            app(UndoInstallmentPayment::class)($installment->fresh(), $admin);
         }
     });
 

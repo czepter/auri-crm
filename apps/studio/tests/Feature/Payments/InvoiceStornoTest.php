@@ -3,8 +3,10 @@
 use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\DetectOverdueInstallments;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -205,7 +207,7 @@ it('refuses Storno on a dated tick without paid_amount without pointing to a rej
 
     // Unsettle and take the real path shown in the UI: Rückgängig, then Storno succeeds.
     $installment->plan->forceFill(['settled_at' => null])->save();
-    app(\App\Payments\Actions\UndoInstallmentPayment::class)($installment->fresh());
+    app(UndoInstallmentPayment::class)($installment->fresh());
     app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Fehler');
 
     expect($invoice->fresh()->isCancelled())->toBeTrue();
@@ -237,7 +239,7 @@ it('requires every amountless paid rate on a multi-rate invoice to be undoable b
 
     // First is undoable (settled_via = null), second is Stripe (not undoable).
     $first->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-07-01', 'paid_amount' => 0, 'settled_via' => null]);
-    $second->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-07-02', 'paid_amount' => 0, 'settled_via' => \App\Payments\Enums\SettledVia::Stripe]);
+    $second->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-07-02', 'paid_amount' => 0, 'settled_via' => SettledVia::Stripe]);
 
     expect(fn () => app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Fehler'))
         ->toThrow(ValidationException::class, __('payments.cancelAmountlessRefused'));
