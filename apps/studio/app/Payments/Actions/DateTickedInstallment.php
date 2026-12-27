@@ -15,14 +15,23 @@ class DateTickedInstallment
         DB::transaction(function () use ($installment, $paidOn, $actor) {
             $current = $installment->newQuery()->lockForUpdate()->findOrFail($installment->id);
 
-            abort_unless($current->isIncompleteTick(), 422);
+            abort_unless($current->isEditableTick(), 422);
 
-            $current->update(['paid_on' => $paidOn, 'paid_amount' => $current->amount]);
+            $from = $current->paid_on?->format('Y-m-d');
+            $update = ['paid_on' => $paidOn];
+
+            if ((int) $current->paid_amount === 0) {
+                $update['paid_amount'] = $current->amount;
+            }
+
+            $current->update($update);
 
             AuditLogger::record(
-                event: 'payment_installment.tick_dated',
+                event: $from === null ? 'payment_installment.tick_dated' : 'payment_installment.paid_on_changed',
                 actor: $actor,
-                context: ['paid_on' => $paidOn, 'amount' => (int) $current->amount],
+                context: $from === null
+                    ? ['paid_on' => $paidOn, 'amount' => (int) $current->paid_amount]
+                    : ['from' => $from, 'to' => $paidOn, 'amount' => (int) $current->paid_amount],
                 subject: $current->public_id,
                 projectId: $current->case()?->id,
             );

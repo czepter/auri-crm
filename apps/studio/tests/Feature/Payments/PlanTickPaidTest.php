@@ -240,7 +240,12 @@ it('takes the date for an undated tick on a settled plan and an issued rate', fu
         expect(exportedRows()[$invoice->number][8])->toBe('14.07.2026')
             ->and(exportedRows()[$invoice->number][12])->toBe('');
     }
-    $this->actingAs($admin, 'staff')->patch($url, ['paid_on' => '2026-07-15'])->assertStatus(422);
+    // AURIC-777: dated tick can also be corrected afterwards, even on a settled plan or issued invoice.
+    $this->actingAs($admin, 'staff')->patch($url, ['paid_on' => '2026-07-15'])->assertSessionHasNoErrors();
+    expect(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-07-15');
+    if ($issued) {
+        expect(exportedRows()[$invoice->number][8])->toBe('15.07.2026');
+    }
 })->with(['not billed' => false, 'billed' => true]);
 
 it('flags an undated tick in the export and leaves the date empty', function () {
@@ -676,3 +681,81 @@ it('words a future payment date without technical field paths in Studio, API and
         ->assertSee('Bezahlt am')
         ->assertDontSee('installments.0.paid_on');
 });
+
+it('edits paid_on of a dated tick across settled plan, issued Schlussrechnung, Storno, Teilzahlung, §19/USt and two quotes without rewriting frozen PDFs or Stripe', function (string $vatMode) {
+    app(UpdateStudioSetting::class)('vat_mode', $vatMode, null);
+    [$project, $plan] = tickPlan();
+    $secondQuote = auric444cQuote($project, $vatMode === 'small_business' ? 53_500 : 50_000, $vatMode === 'small_business' ? 0 : 700);
+    $plan->update(['total' => 172_500]);
+    $extra = $plan->installments()->create(['amount' => 53_500, 'due_on' => '2026-09-01', 'sort_order' => 3, 'quote_id' => $secondQuote->id]);
+    $plan = $plan->fresh('installments');
+
+    // Rate 0: dated tick (issued) -> editable. Rate 1: Stripe payment -> NOT editable.
+    // Rate 2: dated tick Schlussrechnung -> editable. Extra: partial -> NOT editable, and another voided -> NOT editable.
+    tickInPlan($plan, [0 => 'paid', 2 => 'paid'], '2026-08-10')->assertSessionHasNoErrors();
+    $r0 = tickRow($plan, 0);
+    $r1 = tickRow($plan, 1);
+    $r2 = tickRow($plan, 2);
+
+    $inv0 = app(IssueInvoice::class)($r0->fresh())->fresh();
+    $inv1 = app(IssueInvoice::class)($r1->fresh())->fresh();
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-12', 'pi_stripe_777');
+    $inv2 = app(IssueInvoice::class)($r2->fresh())->fresh(); // Schlussrechnung
+    $invExtra = app(IssueInvoice::class)($extra->fresh())->fresh();
+    app(MarkInstallmentPaid::class)($extra->fresh(), SettledVia::Transfer, '2026-08-13', null, amount: 10_000); // Teilzahlung
+
+    // Freeze PDF + snapshot for inv0 (simulating sent/rendered PDF).
+    $pdfPath = "invoices/{$inv0->tenant_id}/{$inv0->public_id}.pdf";
+    app(\App\Payments\Actions\RenderInvoicePdf::class)->forInvoice($inv0->fresh(), snapshotPath: $pdfPath);
+    Storage::disk('documents')->put($pdfPath, '%PDF-1.4 frozen-777');
+    $inv0->update(['pdf_path' => $pdfPath, 'sent_at' => now()]);
+    $frozenSnapshot = Storage::disk('documents')->get(\App\Payments\Support\MergeDataSnapshot::pathFor($pdfPath));
+    $frozenPdf = Storage::disk('documents')->get($pdfPath);
+    $beforeItems = $inv0->items()->get()->map->only(['title', 'unit_price', 'vat_rate'])->all();
+
+    // Settle plan so we verify settled plan still allows editing dated ticks.
+    $plan->forceFill(['settled_at' => now()])->save();
+
+    $admin = staffMember(StaffRole::Admin);
+
+    // Edit paid_on on issued Anzahlung (inv0) and issued Schlussrechnung (inv2).
+    $this->actingAs($admin, 'staff')->patch("/raten/{$r0->public_id}/eingang", ['paid_on' => '2026-08-05'])->assertSessionHasNoErrors();
+    $this->actingAs($admin, 'staff')->patch("/raten/{$r2->public_id}/eingang", ['paid_on' => '2026-08-06'])->assertSessionHasNoErrors();
+
+    // Stripe and Partial payments must be refused.
+    $this->actingAs($admin, 'staff')->patch("/raten/{$r1->public_id}/eingang", ['paid_on' => '2026-08-01'])->assertStatus(422);
+    $this->actingAs($admin, 'staff')->patch("/raten/{$extra->public_id}/eingang", ['paid_on' => '2026-08-01'])->assertStatus(422);
+
+    // Amount, invoice number, tax, positions and frozen PDF/snapshot are unchanged.
+    expect($r0->fresh()->paid_on->toDateString())->toBe('2026-08-05')
+        ->and((int) $r0->fresh()->amount)->toBe(35_700)
+        ->and($inv0->fresh()->number)->toBe($inv0->number)
+        ->and($inv0->items()->get()->map->only(['title', 'unit_price', 'vat_rate'])->all())->toBe($beforeItems)
+        ->and(Storage::disk('documents')->get($pdfPath))->toBe($frozenPdf)
+        ->and(Storage::disk('documents')->get(\App\Payments\Support\MergeDataSnapshot::pathFor($pdfPath)))->toBe($frozenSnapshot)
+        ->and($inv2->was_final)->toBeTrue()
+        ->and($r2->fresh()->paid_on->toDateString())->toBe('2026-08-06');
+
+    // CSV reflects corrected dates.
+    $rows = exportedRows();
+    expect($rows[$inv0->number][8])->toBe('05.08.2026')
+        ->and($rows[$inv2->number][8])->toBe('06.08.2026')
+        ->and($rows[$inv1->number][8])->toBe('12.08.2026');
+
+    // Visible Studio invoice page shows corrected date in settledOn and editableTickPaidOn.
+    $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$inv0->public_id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('invoice.row.settledOn', '2026-08-05')
+            ->where('invoice.editableTickId', $r0->public_id)
+            ->where('invoice.editableTickPaidOn', '2026-08-05'));
+
+    // Visible Studio project page shows corrected paidOn on the settled plan.
+    $this->actingAs($admin, 'staff')
+        ->get("/auftraege/{$project->public_id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('header.paymentPlan.installments.0.paidOn', '2026-08-05')
+            ->where('header.paymentPlan.installments.2.paidOn', '2026-08-06'));
+})->with(['standard', 'small_business']);

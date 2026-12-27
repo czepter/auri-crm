@@ -1041,6 +1041,8 @@ timeline: App.Documents.Data.TimelineEntryData[],
 undoablePaymentId: string | null,
 undatedTickId: string | null,
 portalUrl: string | null,
+editableTickId: string | null,
+editableTickPaidOn: string | null,
 };
 export type InvoiceRowData = {
 id: string,

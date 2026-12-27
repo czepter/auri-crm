@@ -3,7 +3,7 @@ import { Link, router, useForm } from "@inertiajs/vue3"
 import RailHistory from "@/admin/components/crm/RailHistory.vue"
 import SettlePlanDialog from "@/admin/components/payments/SettlePlanDialog.vue"
 import TickDateDialog from '@/admin/components/payments/TickDateDialog.vue'
-import { isUndatedTick } from '@/admin/lib/ticks'
+import { isDatedTick, isUndatedTick } from '@/admin/lib/ticks'
 import InstallmentInvoiceDialog from "@/admin/components/payments/InstallmentInvoiceDialog.vue"
 import { dayWithWeekday as day, shortDate } from "@/admin/lib/dates"
 import { roleLabel } from "@/admin/lib/roles"
@@ -102,8 +102,12 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
                     >{{ $t('payments.issueInvoice') }}</button>
                 </InstallmentInvoiceDialog>
             </div>
-            <div v-if="header.canManagePaymentPlan && isUndatedTick(instalment)" class="mt-2">
-                <TickDateDialog :installment-id="instalment.id" />
+            <div v-if="header.canManagePaymentPlan && (isUndatedTick(instalment) || isDatedTick(instalment))" class="mt-2">
+                <TickDateDialog
+                    :installment-id="instalment.id"
+                    :current-date="instalment.paidOn"
+                    :label="isDatedTick(instalment) ? $t('payments.tickDateEdit') : undefined"
+                />
             </div>
         </div>
 

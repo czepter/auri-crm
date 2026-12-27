@@ -39,6 +39,8 @@ class InvoiceDetailData extends Data
         // Wie in InvoiceSent: config('portal.url') statt route(), die
         // Portal-Route existiert im Admin-Prozess nicht.
         public ?string $portalUrl,
+        public ?string $editableTickId = null,
+        public ?string $editableTickPaidOn = null,
     ) {}
 
     /** @param  list<TimelineEntryData>  $reminders  what Automation knows about this invoice, which Payments may not read itself */
@@ -54,6 +56,10 @@ class InvoiceDetailData extends Data
             ->where('status', QuoteStatus::Accepted)
             ->latest('accepted_at')
             ->first();
+
+        $editableTick = $invoice->isCancelled()
+            ? null
+            : $invoice->installments->first(fn (PaymentInstallment $row) => $row->isEditableTick() && ! $row->isUndatedTick());
 
         return new self(
             row: InvoiceRowData::fromModel($invoice),
@@ -82,6 +88,8 @@ class InvoiceDetailData extends Data
             portalUrl: ! $invoice->isImported() && $invoice->case?->portal_visible
                 ? config('portal.url')."/projekte/{$invoice->case->public_id}/zahlungen/{$invoice->public_id}"
                 : null,
+            editableTickId: $editableTick?->public_id,
+            editableTickPaidOn: $editableTick?->paid_on?->format('Y-m-d'),
         );
     }
 

@@ -308,6 +308,14 @@ class PaymentInstallment extends Model
         return $this->isUndatedTick() || $this->isAmountlessTick();
     }
 
+    /** Plan-ticked paid rate (dated or undated): its payment date can be set or corrected. */
+    public function isEditableTick(): bool
+    {
+        return ! $this->isCancelled()
+            && $this->status === PaymentInstallmentStatus::Paid
+            && $this->settled_via === null;
+    }
+
     /** Paid amount for plan sums, counting legacy paid ticks whose paid_amount was never written. */
     public function effectivePaidAmount(): int
     {

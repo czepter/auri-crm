@@ -1617,6 +1617,7 @@
     "markPaidDate": "Bezahlt am",
     "tickUndated": "Ohne Eingangsdatum",
     "tickDateAdd": "Datum nachtragen",
+    "tickDateEdit": "Datum ändern",
     "markPaidMethod": "Zahlungsart",
     "markPaidMethodStripe": "Stripe",
     "markPaidMethodTransfer": "Überweisung",
