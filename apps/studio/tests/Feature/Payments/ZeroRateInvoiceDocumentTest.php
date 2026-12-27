@@ -8,6 +8,7 @@ use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Support\InvoiceDocument;
+use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -60,9 +61,16 @@ it('shows net and vat rows when a 0 % position is the largest position on a stan
     $creditNote = app(IssueCreditNote::class)($invoice->fresh(), 10_000, 'Korrektur');
     $cnMerge = app(InvoiceMergeData::class)->forInvoice($invoice->fresh(['items.installment', 'installments', 'creditNotes', 'contact']), $creditNote);
     $cnDocument = InvoiceDocument::forCreditNote($creditNote, $cnMerge);
+    $cnFigures = InvoiceFigures::forInvoice($invoice->fresh(['items.installment', 'installments']))->share(10_000);
 
     expect($cnDocument->smallBusiness)->toBeFalse()
-        ->and(array_column($cnDocument->summaryRows(), 0))->toContain('Netto');
+        ->and($cnDocument->summaryRows())->toBe([
+            ['Netto', '−'.DocumentMergeData::money($cnFigures->net), false],
+            ['Umsatzsteuer 0 %', '−'.DocumentMergeData::money($cnFigures->rates[0]['vat']), false],
+            ['Umsatzsteuer 19 %', '−'.DocumentMergeData::money($cnFigures->rates[1]['vat']), false],
+            ['Umsatzsteuer 7 %', '−'.DocumentMergeData::money($cnFigures->rates[2]['vat']), false],
+            ['Gesamtbetrag', '−'.DocumentMergeData::money(10_000), true],
+        ]);
 });
 
 it('does not treat a standard-vat invoice with only a 0 % position as small business', function () {

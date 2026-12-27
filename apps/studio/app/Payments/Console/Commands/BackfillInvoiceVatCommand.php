@@ -9,7 +9,6 @@ use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\MergeDataSnapshot;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
-use App\Quotes\Models\QuoteItem;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
@@ -230,6 +229,21 @@ class BackfillInvoiceVatCommand extends Command
 
                 $defaultRates = [];
                 foreach ($invoice->items->values() as $index => $item) {
+                    if ($item->payment_installment_id !== null) {
+                        $parts = array_map('trim', explode('/', $lineRates[$index]));
+                        $parsedParts = array_map($this->parsePercent(...), $parts);
+
+                        if (in_array(null, $parsedParts, true)) {
+                            return ['state' => 'problem', 'reason' => 'Positions-Steuersatz im Snapshot nicht lesbar'];
+                        }
+
+                        if ($item->vat_rate !== null && (count($parsedParts) !== 1 || $parsedParts[0] !== (int) $item->vat_rate)) {
+                            return ['state' => 'problem', 'reason' => 'Positions-Steuersatz widerspricht Snapshot'];
+                        }
+
+                        continue;
+                    }
+
                     $parsed = $this->parsePercent($lineRates[$index]);
 
                     if ($parsed === null) {
@@ -257,7 +271,7 @@ class BackfillInvoiceVatCommand extends Command
             if ($hasPositiveRate) {
                 $allRates = array_values(array_unique([$rateBp, ...$vatLineRates]));
 
-                if ($invoice->items->contains(fn ($item) => $item->vat_rate === null) && count($allRates) === 1) {
+                if ($invoice->items->whereNull('payment_installment_id')->contains(fn ($item) => $item->vat_rate === null) && count($allRates) === 1) {
                     return ['state' => 'resolved', 'tuple' => ['vat_mode' => 'standard', 'vat_rate' => $rateBp, 'vat_note' => null]];
                 }
 
@@ -268,7 +282,11 @@ class BackfillInvoiceVatCommand extends Command
         }
 
         if ($hasPositiveRate) {
-            return ['state' => 'resolved', 'tuple' => ['vat_mode' => 'standard', 'vat_rate' => $rateBp, 'vat_note' => null]];
+            return [
+                'state' => 'resolved',
+                'tuple' => ['vat_mode' => 'standard', 'vat_rate' => $rateBp, 'vat_note' => null],
+                'observed_rates' => array_values(array_unique([$rateBp, ...$vatLineRates])),
+            ];
         }
 
         return ['state' => 'partial', 'kind' => 'zero_without_mode', 'reason' => '0 % ohne USt-Hinweis im Snapshot (small_business vs. standard 0 % mehrdeutig)'];
@@ -299,21 +317,15 @@ class BackfillInvoiceVatCommand extends Command
     }
 
     /**
-     * @return array{state: 'absent'}|array{state: 'problem', reason: string}|array{state: 'resolved', tuple: array{vat_mode: string, vat_rate: int, vat_note: ?string}}
+     * @return array{state: 'absent'}|array{state: 'problem', reason: string}|array{state: 'resolved', tuple: array{vat_mode: string, vat_rate: int, vat_note: ?string}, allowed_rates: list<int>}
      */
     private function fromQuote(Invoice $invoice, string $tenantId, bool $hasFreePositions): array
     {
-        $quoteItemIds = $invoice->items->pluck('quote_item_id')->filter()->values();
-        $itemQuoteIds = $quoteItemIds->isEmpty()
-            ? collect()
-            : QuoteItem::withoutGlobalScopes()
-                ->where('tenant_id', $tenantId)
-                ->whereIn('id', $quoteItemIds)
-                ->pluck('quote_id');
+        if ($hasFreePositions) {
+            return ['state' => 'absent'];
+        }
 
         $explicitIds = $invoice->installments->pluck('quote_id')
-            ->merge($invoice->items->pluck('time_quote_id'))
-            ->merge($itemQuoteIds)
             ->filter()
             ->unique()
             ->values();
@@ -323,6 +335,7 @@ class BackfillInvoiceVatCommand extends Command
                 ->where('tenant_id', $tenantId)
                 ->whereNull('imported_at')
                 ->whereIn('id', $explicitIds)
+                ->with('items')
                 ->get();
 
             if ($quotes->count() !== $explicitIds->count() || $quotes->contains(fn (Quote $quote) => $quote->vat_mode === null)) {
@@ -332,11 +345,11 @@ class BackfillInvoiceVatCommand extends Command
             $tuples = $quotes->map(fn (Quote $quote) => $this->quoteTuple($quote))->unique()->values();
 
             return $tuples->count() === 1
-                ? ['state' => 'resolved', 'tuple' => $tuples[0]]
+                ? ['state' => 'resolved', 'tuple' => $tuples[0], 'allowed_rates' => $this->quoteAllowedRates($quotes)]
                 : ['state' => 'problem', 'reason' => 'mehrere verknüpfte Angebote mit abweichender USt'];
         }
 
-        if ($hasFreePositions || $invoice->case_id === null) {
+        if ($invoice->case_id === null) {
             return ['state' => 'absent'];
         }
 
@@ -345,6 +358,7 @@ class BackfillInvoiceVatCommand extends Command
             ->whereNull('imported_at')
             ->where('case_id', $invoice->case_id)
             ->where('status', QuoteStatus::Accepted)
+            ->with('items')
             ->get()
             ->filter(fn (Quote $quote) => $quote->accepted_at === null || $quote->accepted_at->lte($invoice->issued_at))
             ->values();
@@ -360,7 +374,7 @@ class BackfillInvoiceVatCommand extends Command
         $tuples = $eligible->map(fn (Quote $quote) => $this->quoteTuple($quote))->unique()->values();
 
         return $tuples->count() === 1
-            ? ['state' => 'resolved', 'tuple' => $tuples[0]]
+            ? ['state' => 'resolved', 'tuple' => $tuples[0], 'allowed_rates' => $this->quoteAllowedRates($eligible)]
             : ['state' => 'problem', 'reason' => 'mehrere angenommene Angebote mit abweichender USt ohne Raten-Zuordnung'];
     }
 
@@ -477,8 +491,12 @@ class BackfillInvoiceVatCommand extends Command
                 continue;
             }
 
+            if ($auditId === null && $rows->contains(fn (AuditLog $row) => $row->created_at->equalTo($at))) {
+                return null;
+            }
+
             $before = $rows->last(fn (AuditLog $row) => $row->created_at->lt($at)
-                || ($row->created_at->equalTo($at) && ($auditId === null || $row->id <= $auditId)));
+                || ($row->created_at->equalTo($at) && $auditId !== null && $row->id <= $auditId));
 
             $values[$key] = $before !== null
                 ? $this->normalizeAuditValue($key, $before->context['new'])
@@ -524,6 +542,16 @@ class BackfillInvoiceVatCommand extends Command
             ];
         }
 
+        if (isset($resolved['snapshot'], $resolved['quote'])
+            && $resolved['snapshot']['vat_mode'] === 'standard'
+            && $resolved['quote']['vat_mode'] === 'standard'
+            && $resolved['snapshot']['vat_note'] === null
+            && $resolved['quote']['vat_note'] === null
+            && isset($snapshot['observed_rates'], $quote['allowed_rates'])
+            && array_diff($snapshot['observed_rates'], $quote['allowed_rates']) === []) {
+            $resolved['snapshot'] = $resolved['quote'];
+        }
+
         $first = reset($resolved);
         foreach ($resolved as $tuple) {
             if ($tuple !== $first) {
@@ -567,6 +595,19 @@ class BackfillInvoiceVatCommand extends Command
         }
 
         return ['ok' => true, 'tuple' => $first, 'sources' => $sources];
+    }
+
+    /**
+     * @param  Collection<int, Quote>  $quotes
+     * @return list<int>
+     */
+    private function quoteAllowedRates(Collection $quotes): array
+    {
+        return $quotes
+            ->flatMap(fn (Quote $quote) => [(int) $quote->vat_rate, ...array_column($quote->vatLines(), 'rate')])
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /** @return array{vat_mode: string, vat_rate: int, vat_note: ?string} */

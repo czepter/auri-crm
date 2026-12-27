@@ -1,5 +1,7 @@
 <?php
 
+use App\Crm\Enums\CaseContactRole;
+use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
 use App\Numbering\Models\NumberRange;
@@ -414,4 +416,161 @@ it('isolates two tenants strictly across settings, audit logs, snapshots and ide
         ])->and(Invoice::withoutGlobalScopes()->findOrFail($crossPathInvoice->id)->vat_mode)->toBeNull()
         ->and($output)->toContain($crossPathInvoice->number)
         ->and($output)->toContain('anderem Mandanten');
+});
+
+it('handles mixed quote rates and never treats picked installment rates as studio default rate in snapshots', function () {
+    $project = bookedContactProject();
+
+    $mixedQuote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft]);
+    $mixedQuote->items()->createMany([
+        ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => null, 'sort_order' => 0],
+        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700, 'sort_order' => 1],
+    ]);
+    $mixedQuote->recalculateTotal();
+    $mixedQuote->refresh()->snapshotVat();
+    $mixedQuote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()->subHour()])->save();
+
+    $plan = PaymentPlan::factory()->for($project, 'case')->create(['total' => $mixedQuote->fresh()->gross()]);
+    $mixedFirst = PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'amount' => 64_850,
+        'due_on' => now()->addDays(14)->toDateString(),
+        'quote_id' => $mixedQuote->id,
+        'sort_order' => 0,
+    ]);
+    PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'amount' => $mixedQuote->fresh()->gross() - 64_850,
+        'due_on' => now()->addDays(30)->toDateString(),
+        'quote_id' => $mixedQuote->id,
+        'sort_order' => 1,
+    ]);
+
+    $mixedCombined = app(IssueInvoice::class)->positions(
+        $project->primaryContact(),
+        $project,
+        [
+            ['title' => '1. Rate', 'installment' => $mixedFirst],
+            ['title' => 'Bearbeitung', 'quantity' => 1, 'unit_price' => 10_000],
+        ],
+        now()->addDays(14)->toDateString(),
+    );
+    freezeSnapshotOnDisk($mixedCombined);
+    clearFrozenInvoiceVat($mixedCombined);
+
+    $sevenProject = ClientCase::factory()->booked()->create();
+    $sevenProject->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+    $sevenQuote = Quote::factory()->for($sevenProject, 'case')->create(['status' => QuoteStatus::Draft]);
+    $sevenQuote->items()->create(['title' => 'Buch', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 700, 'sort_order' => 0]);
+    $sevenQuote->recalculateTotal();
+    $sevenQuote->refresh()->snapshotVat();
+    $sevenQuote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()->subHour()])->save();
+
+    $sevenPlan = PaymentPlan::factory()->for($sevenProject, 'case')->create(['total' => 53_500]);
+    $sevenRate = PaymentInstallment::factory()->for($sevenPlan, 'plan')->create([
+        'amount' => 16_050,
+        'due_on' => now()->addDays(14)->toDateString(),
+        'quote_id' => null,
+        'sort_order' => 0,
+    ]);
+    PaymentInstallment::factory()->for($sevenPlan, 'plan')->create([
+        'amount' => 37_450,
+        'due_on' => now()->addDays(30)->toDateString(),
+        'quote_id' => null,
+        'sort_order' => 1,
+    ]);
+
+    $sevenCombined = app(IssueInvoice::class)->positions(
+        $sevenProject->primaryContact(),
+        $sevenProject,
+        [
+            ['title' => '1. Rate', 'installment' => $sevenRate],
+            ['title' => 'Zusatzbuch', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+        ],
+        now()->addDays(14)->toDateString(),
+    );
+    freezeSnapshotOnDisk($sevenCombined);
+    clearFrozenInvoiceVat($sevenCombined);
+
+    Artisan::call('invoices:backfill-vat', ['--write' => true]);
+
+    expect($mixedCombined->fresh()->only(['vat_mode', 'vat_rate', 'vat_note']))->toBe([
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+        'vat_note' => null,
+    ])->and($sevenCombined->fresh()->vat_mode)->toBeNull()
+        ->and($sevenCombined->fresh()->vat_rate)->toBeNull();
+});
+
+it('reconciles single-7%-line quote installment snapshots and ignores quote vat on free-position invoices', function () {
+    $sevenProject = bookedContactProject();
+    $sevenQuote = Quote::factory()->for($sevenProject, 'case')->create(['status' => QuoteStatus::Draft]);
+    $sevenQuote->items()->create(['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 700, 'sort_order' => 0]);
+    $sevenQuote->recalculateTotal();
+    $sevenQuote->refresh()->snapshotVat();
+    $sevenQuote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()->subHour()])->save();
+
+    $plan = PaymentPlan::factory()->for($sevenProject, 'case')->create(['total' => 53_500]);
+    $rate = PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'amount' => 16_050,
+        'due_on' => now()->addDays(14)->toDateString(),
+        'quote_id' => $sevenQuote->id,
+        'sort_order' => 0,
+    ]);
+    $pureRateInvoice = app(IssueInvoice::class)($rate);
+    freezeSnapshotOnDisk($pureRateInvoice);
+    clearFrozenInvoiceVat($pureRateInvoice);
+
+    $switchedProject = ClientCase::factory()->booked()->create();
+    $switchedProject->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+    $smallBizQuote = Quote::factory()->for($switchedProject, 'case')->create([
+        'status' => QuoteStatus::Accepted,
+        'net' => 30_000,
+        'total' => 30_000,
+        'vat_mode' => 'small_business',
+        'vat_rate' => 0,
+        'vat_note' => '§ 19 UStG',
+        'vat_amount' => 0,
+        'accepted_at' => now()->subDay(),
+    ]);
+    $quoteItem = QuoteItem::factory()->for($smallBizQuote)->create(['title' => 'Shooting', 'quantity' => 1, 'unit_price' => 30_000]);
+
+    $freeQuoteLinked = app(IssueInvoice::class)->positions(
+        $switchedProject->primaryContact(),
+        $switchedProject,
+        [['title' => 'Shooting', 'quantity' => 1, 'unit_price' => 30_000, 'quote_item_id' => $quoteItem->id]],
+        now()->addDays(14)->toDateString(),
+    );
+    freezeSnapshotOnDisk($freeQuoteLinked);
+    clearFrozenInvoiceVat($freeQuoteLinked);
+
+    Artisan::call('invoices:backfill-vat', ['--write' => true]);
+
+    expect($pureRateInvoice->fresh()->only(['vat_mode', 'vat_rate', 'vat_note']))->toBe([
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+        'vat_note' => null,
+    ])->and($freeQuoteLinked->fresh()->only(['vat_mode', 'vat_rate', 'vat_note']))->toBe([
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+        'vat_note' => null,
+    ]);
+});
+
+it('leaves an invoice NULL when a studio_settings change happened in the exact same second without an issue audit row', function () {
+    $this->travelTo('2026-08-20 12:00:00');
+    $project = bookedContactProject();
+    $plan = PaymentPlan::factory()->for($project, 'case')->create(['total' => 50_000]);
+    $installment = PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'amount' => 50_000,
+        'due_on' => '2026-09-03',
+    ]);
+
+    $invoice = app(IssueInvoice::class)($installment);
+    DB::table('audit_logs')->where('event', 'payments.invoice.issued')->delete();
+    app(UpdateStudioSetting::class)('vat_rate', 700, null);
+    clearFrozenInvoiceVat($invoice);
+
+    Artisan::call('invoices:backfill-vat', ['--write' => true]);
+
+    expect($invoice->fresh()->vat_mode)->toBeNull()
+        ->and($invoice->fresh()->vat_rate)->toBeNull();
 });

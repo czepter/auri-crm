@@ -209,6 +209,7 @@ class IssueInvoice
 
                 return ['was_final' => self::ensureFinalComplete($positions)];
             },
+            $free->isEmpty() ? $picked->first()['installment']->acceptedQuote() : null,
         );
     }
 
@@ -340,7 +341,7 @@ class IssueInvoice
     }
 
     /** @param  array<string, mixed>  $attributes */
-    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard): Invoice
+    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard, ?Quote $quote = null): Invoice
     {
         // Ahead of the transaction: a number drawn for a document that cannot
         // be issued would leave a gap in the tenant's invoice sequence.
@@ -357,16 +358,23 @@ class IssueInvoice
             ->orderBy('id')
             ->first();
 
-        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $settings) {
+        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $settings, $quote) {
             $extra = $guard();
-            $vatMode = $settings->vat_mode;
+            $useQuote = $quote !== null && $quote->vat_mode !== null;
+            $vatMode = $useQuote ? $quote->vat_mode : $settings->vat_mode;
+            $vatRate = $useQuote
+                ? ($vatMode === 'small_business' ? 0 : (int) $quote->vat_rate)
+                : $settings->effectiveVatRate();
+            $vatNote = $vatMode === 'small_business'
+                ? ($useQuote ? $quote->vat_note : $settings->vat_note)
+                : null;
 
             $invoice = Invoice::create([
                 ...$attributes,
                 ...$extra,
                 'vat_mode' => $vatMode,
-                'vat_rate' => $settings->effectiveVatRate(),
-                'vat_note' => $vatMode === 'small_business' ? $settings->vat_note : null,
+                'vat_rate' => $vatRate,
+                'vat_note' => $vatNote,
                 'number' => ($this->allocate)(documentType: DocumentType::Invoice)['number'],
                 'template_id' => $template?->id,
             ]);

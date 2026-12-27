@@ -192,29 +192,26 @@ final class InvoiceFigures
 
         $net = array_sum(array_column($rates, 'net'));
         $vat = array_sum(array_column($rates, 'vat'));
+        $isSmallBusiness = $smallBusiness && ! collect($rates)->contains(fn (array $line) => $line['rate'] > 0);
 
-        return new self($net + $vat, $net, $vat, $rates[0]['rate'] ?? $defaultRate, $vatNote, $rates, $smallBusiness);
+        return new self($net + $vat, $net, $vat, $rates[0]['rate'] ?? $defaultRate, $isSmallBusiness ? $vatNote : null, $rates, $isSmallBusiness);
     }
 
     public static function forInstallment(?PaymentInstallment $installment, ?int $itemVatRate, bool $smallBusiness, int $defaultRate, ?Invoice $invoice = null): self
     {
         $gross = (int) $installment?->amount;
 
-        if ($smallBusiness) {
-            return self::fromGross($gross, 0, smallBusiness: true);
-        }
-
         if ($itemVatRate !== null) {
-            return self::fromGross($gross, $itemVatRate);
+            return self::fromGross($gross, $smallBusiness ? 0 : $itemVatRate, smallBusiness: $smallBusiness);
         }
 
         $quote = $installment?->acceptedQuote();
 
-        if ($quote !== null) {
+        if ($quote !== null && $quote->vat_mode !== null) {
             return self::forGross($gross, $quote, $invoice === null || self::isSincePaymentsPerQuote($invoice), $invoice);
         }
 
-        return self::fromGross($gross, $defaultRate);
+        return self::fromGross($gross, $smallBusiness ? 0 : $defaultRate, smallBusiness: $smallBusiness);
     }
 
     /**

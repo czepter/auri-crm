@@ -109,7 +109,7 @@ final class InvoiceDocument
             vat: $invoice['vat'] ?? '',
             gross: $invoice['gross'] ?? '',
             vatNote: $invoice['vatNote'] ?? '',
-            smallBusiness: InvoiceFigures::forInvoice($record)->smallBusiness,
+            smallBusiness: self::isSmallBusiness($invoice, $record),
             sign: '',
             recipient: self::recipient($mergeData),
             paymentLines: $payment,
@@ -148,7 +148,7 @@ final class InvoiceDocument
             vat: $note['vat'] ?? '',
             gross: $note['gross'] ?? '',
             vatNote: $note['vatNote'] ?? '',
-            smallBusiness: InvoiceFigures::forInvoice($creditNote->invoice)->smallBusiness,
+            smallBusiness: self::isSmallBusiness($note, $creditNote->invoice),
             sign: '−',
             recipient: self::recipient($mergeData),
             // § 31 Abs. 5 UStDV: the document has to point at the invoice it
@@ -157,6 +157,7 @@ final class InvoiceDocument
             reference: $invoiceNumber === ''
                 ? null
                 : "Zu Rechnung {$invoiceNumber}".($invoiceDate === '' ? '' : " vom {$invoiceDate}"),
+            vatLines: $note['vatLines'] ?? [],
             intro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($creditNote->intro) ?? '', $mergeData, escape: true),
             outro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($creditNote->outro) ?? '', $mergeData, escape: true),
             reason: trim((string) ($note['reason'] ?? '')),
@@ -228,6 +229,41 @@ final class InvoiceDocument
             ['Steuernummer', $mergeData['studio']['taxNumber'] ?? ''],
             ['USt-IdNr.', $mergeData['studio']['vatId'] ?? ''],
         ];
+    }
+
+    /** @param array<string, mixed> $block */
+    private static function isSmallBusiness(array $block, Invoice $record): bool
+    {
+        if (is_bool($block['smallBusiness'] ?? null)) {
+            return $block['smallBusiness'];
+        }
+
+        if (trim((string) ($block['vatNote'] ?? '')) !== '') {
+            return true;
+        }
+
+        $vatLines = is_array($block['vatLines'] ?? null) ? $block['vatLines'] : [];
+        if ($vatLines !== []) {
+            foreach ($vatLines as $line) {
+                if (preg_match('/^\s*0(?:,0+)?\s*%\s*$/u', (string) ($line['rate'] ?? '')) !== 1) {
+                    return false;
+                }
+            }
+        } elseif (preg_match('/^\s*0(?:,0+)?\s*%\s*$/u', (string) ($block['vatRate'] ?? '')) !== 1) {
+            return false;
+        }
+
+        $lines = is_array($block['lines'] ?? null) ? $block['lines'] : [];
+        if ($lines !== []) {
+            $lineRates = array_values(array_filter(
+                array_map(fn (mixed $line): string => is_array($line) ? trim((string) ($line['vatRate'] ?? '')) : '', $lines),
+                fn (string $rate): bool => $rate !== '',
+            ));
+
+            return $lineRates === [];
+        }
+
+        return InvoiceFigures::forInvoice($record)->smallBusiness;
     }
 
     /** @return list<string> */

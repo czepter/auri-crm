@@ -1,5 +1,6 @@
 <?php
 
+use App\Catalog\Models\Package;
 use App\Enums\Capability;
 use App\Integration\Mcp\ApiTool;
 use App\Integration\Mcp\CrmServer;
@@ -153,4 +154,31 @@ it('keeps existing vat_rate when mcp update_quote sends items without vat_rate a
     ])->assertOk();
 
     expect($quote->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, 1900, 700]);
+});
+
+it('preserves item vat_rate when saving a single quote line as a package via api and mcp', function () {
+    useSurface(Surface::API);
+    $quote = quoteWithVatItems();
+    $album = $quote->items->first();
+
+    $apiPackageId = quoteVatApi('save-item-pkg-api', Capability::ManageQuotes, Capability::ManagePackages)
+        ->postJson("/api/quotes/{$quote->public_id}/save-as-package", [
+            'name' => 'Album einzeln API',
+            'item' => $album->public_id,
+        ])
+        ->assertCreated()
+        ->json('data');
+
+    expect(Package::where('public_id', $apiPackageId)->with('items')->sole()->items->sole()->vat_rate)
+        ->toBe(700);
+
+    quoteVatMcpBearer(Capability::ManageQuotes, Capability::ManagePackages);
+    CrmServer::tool(quoteVatMcpTool('save_quote_as_package'), [
+        'quote' => $quote->public_id,
+        'name' => 'Album einzeln MCP',
+        'item' => $album->public_id,
+    ])->assertOk();
+
+    expect(Package::where('name', 'Album einzeln MCP')->with('items')->sole()->items->sole()->vat_rate)
+        ->toBe(700);
 });
