@@ -1041,6 +1041,8 @@ timeline: App.Documents.Data.TimelineEntryData[],
 undoablePaymentId: string | null,
 undatedTickId: string | null,
 portalUrl: string | null,
+editableTickId: string | null,
+editableTickPaidOn: string | null,
 };
 export type InvoiceRowData = {
 id: string,
@@ -1081,6 +1083,7 @@ imported: boolean,
 fileName: string | null,
 }[],
 hasUndatedTick: boolean,
+hasPaidInstallment: boolean,
 };
 export type PaymentInstallmentData = {
 id: string,
@@ -1191,6 +1194,8 @@ id: string,
 number: string | null,
 gross: number,
 invoiced: boolean,
+billed: number,
+open: number,
 };
 export type QuotePaymentHintData = {
 quoteId: string | null,

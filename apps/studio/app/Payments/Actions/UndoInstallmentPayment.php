@@ -2,6 +2,7 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Models\ClientCase;
 use App\Models\User;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
@@ -30,7 +31,13 @@ class UndoInstallmentPayment
 
     public function __invoke(PaymentInstallment $installment, ?User $actor = null): PaymentInstallment
     {
-        DB::transaction(function () use ($installment, $actor) {
+        $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
+
+        DB::transaction(function () use ($installment, $caseId, $actor) {
+            if ($caseId !== null) {
+                ClientCase::query()->whereKey($caseId)->lockForUpdate()->first();
+            }
+
             $current = $installment->newQuery()->lockForUpdate()->findOrFail($installment->id);
 
             if (! self::allowed($current)) {
@@ -59,7 +66,7 @@ class UndoInstallmentPayment
                 subject: $current->public_id,
                 projectId: $current->case()?->id,
             );
-        });
+        }, 3);
 
         return $installment->fresh();
     }

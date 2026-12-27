@@ -14,6 +14,7 @@
    filled form must still say what each value is. The caption's own type is
    ui/label's `field` variant now; what stays here is where it sits. */
 .fgrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s4) var(--s5); }
+@media (max-width: 640px) { .fgrid { grid-template-columns:minmax(0,1fr); } }
 .fld { display:flex; flex-direction:column; gap:8px; min-width:0; }
 .fld.wide { grid-column:1 / -1; }
 

@@ -85,14 +85,16 @@ final class InvoiceDocument
         $invoice = $mergeData['invoice'] ?? [];
         $studio = $mergeData['studio'] ?? [];
 
-        $payment = array_values(array_filter([
-            $invoice['paymentTerm'] ?? '',
-            self::DEFAULT_NOTICE,
-            $studio['bankHolder'] ?? '',
-            ($studio['bankIban'] ?? '') === '' ? '' : 'IBAN '.$studio['bankIban'],
-            ($studio['bankBic'] ?? '') === '' ? '' : 'BIC '.$studio['bankBic'],
-            ($invoice['number'] ?? '') === '' ? '' : 'Verwendungszweck '.$invoice['number'],
-        ], fn (string $line) => $line !== ''));
+        $payment = $record->isPaid()
+            ? []
+            : array_values(array_filter([
+                $invoice['paymentTerm'] ?? '',
+                self::DEFAULT_NOTICE,
+                $studio['bankHolder'] ?? '',
+                ($studio['bankIban'] ?? '') === '' ? '' : 'IBAN '.$studio['bankIban'],
+                ($studio['bankBic'] ?? '') === '' ? '' : 'BIC '.$studio['bankBic'],
+                ($invoice['number'] ?? '') === '' ? '' : 'Verwendungszweck '.$invoice['number'],
+            ], fn (string $line) => $line !== ''));
 
         return new self(
             title: 'Rechnung',

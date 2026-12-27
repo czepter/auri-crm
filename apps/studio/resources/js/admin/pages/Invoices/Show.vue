@@ -154,12 +154,20 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
               </dl>
             </section>
 
-            <template v-if="invoice.undoablePaymentId || invoice.undatedTickId" #status>
-              <template v-if="invoice.undatedTickId">
-                <Chip tone="warn">{{ $t('payments.tickUndated') }}</Chip>
-                <TickDateDialog :installment-id="invoice.undatedTickId" />
-              </template>
-              <Button v-if="invoice.undoablePaymentId" variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
+            <template v-if="invoice.undoablePaymentId || invoice.undatedTickId || invoice.editableTickId" #status>
+              <div class="flex flex-wrap items-center gap-2">
+                <template v-if="invoice.undatedTickId">
+                  <Chip tone="warn">{{ $t('payments.tickUndated') }}</Chip>
+                  <TickDateDialog :installment-id="invoice.undatedTickId" />
+                </template>
+                <TickDateDialog
+                  v-if="invoice.editableTickId"
+                  :installment-id="invoice.editableTickId"
+                  :current-date="invoice.editableTickPaidOn"
+                  :label="$t('payments.tickDateEdit')"
+                />
+                <Button v-if="invoice.undoablePaymentId" variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
+              </div>
             </template>
 
             <template #subject>
@@ -226,7 +234,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
               <DocumentTimeline :entries="invoice.timeline" />
             </template>
 
-            <template v-if="live && row.paidAmount === 0 && !invoice.undatedTickId" #danger>
+            <template v-if="live && row.status !== 'paid' && row.paidAmount === 0 && !invoice.undatedTickId && !row.hasPaidInstallment" #danger>
               <InstallmentStornoDialog :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
             </template>
           </DocumentLayout>

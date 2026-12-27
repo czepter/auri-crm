@@ -7,9 +7,17 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Enums\StaffRole;
 use App\Payments\Actions\AddQuoteInstallments;
+use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Data\PaymentPlanData;
+use App\Payments\Data\PortalPaymentPlanData;
+use App\Payments\Enums\CancellationKind;
+use App\Payments\Enums\SettledVia;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Enums\QuoteStatus;
@@ -256,4 +264,139 @@ it('removes only the rates without a quote beside another quote\'s own', functio
 
     expect($plan->installments()->pluck('quote_id')->unique()->all())->toBe([$b->id])
         ->and($plan->fresh()->total)->toBe($total);
+});
+
+it('plans only the open amount across multiple free invoices, mixed VAT rates and §19, matching Portal and PDF', function (string $vatMode) {
+    app(UpdateStudioSetting::class)('vat_mode', $vatMode, null);
+    $project = bookedContactProject();
+    $a = auric444cQuote($project, 100_000, $vatMode === 'small_business' ? 0 : 1900);
+    $plan = app(CreatePaymentPlan::class)($project, $a->gross(), ['2026-09-01']);
+
+    // Quote B with 3 items: 100 EUR (19%), 200 EUR (7%), 300 EUR (19%)
+    $b = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft, 'number' => 'AN-770']);
+    $item1 = $b->items()->create(['title' => 'Pos 1', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => $vatMode === 'small_business' ? 0 : 1900, 'sort_order' => 0]);
+    $item2 = $b->items()->create(['title' => 'Pos 2', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => $vatMode === 'small_business' ? 0 : 700, 'sort_order' => 1]);
+    $item3 = $b->items()->create(['title' => 'Pos 3', 'quantity' => 1, 'unit_price' => 30_000, 'vat_rate' => $vatMode === 'small_business' ? 0 : 1900, 'sort_order' => 2]);
+    $b->recalculateTotal();
+    $b->refresh()->snapshotVat();
+    $b->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $gross1 = $vatMode === 'small_business' ? 10_000 : 11_900;
+    $gross2 = $vatMode === 'small_business' ? 20_000 : 21_400;
+    $gross3 = $vatMode === 'small_business' ? 30_000 : 35_700;
+
+    // Two separate free invoices bill Pos 1 and Pos 2.
+    foreach ([$item1, $item2] as $item) {
+        $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post('/rechnungen', [
+            'case_id' => $project->public_id,
+            'contact_id' => $project->primaryContact()->public_id,
+            'due_on' => '2026-12-01',
+            'items' => [[
+                'title' => $item->title,
+                'quantity' => 1,
+                'unit_price' => $item->unit_price,
+                'vat_rate' => $item->vat_rate,
+                'quote_item_id' => $item->public_id,
+            ]],
+        ])->assertSessionHasNoErrors();
+    }
+
+    $data = PaymentPlanData::fromModel($plan->fresh(), hints: true)->toArray();
+    expect($data['offers'])->toHaveCount(1)
+        ->and($data['offers'][0]['billed'])->toBe($gross1 + $gross2)
+        ->and($data['offers'][0]['open'])->toBe($gross3)
+        ->and($data['hints'][0]['amount'])->toBe($gross3);
+
+    auric444aPost("/auftraege/{$project->public_id}/angebote/{$b->public_id}/raten")->assertSessionHasNoErrors();
+
+    expect(auric444aRates($b))->toBe([[$gross3, '2026-09-03']])
+        ->and($plan->fresh()->total)->toBe($a->gross() + $gross3);
+
+    // Portal total equals Quote A + Quote B (no double counting of free invoices).
+    $portal = PortalPaymentPlanData::forCase($project->fresh());
+    expect($portal->total)->toBe($a->gross() + $gross1 + $gross2 + $gross3);
+
+    // Quote A (without free invoices) can still be issued as Schlussrechnung and matches Portal & PDF.
+    $rateA = PaymentInstallment::query()->where('payment_plan_id', $plan->id)->where('quote_id', $a->id)->sole();
+    $invoiceA = app(IssueInvoice::class)($rateA)->fresh();
+    $pdfA = app(RenderInvoicePdf::class)->forInvoice($invoiceA->fresh(['items.installment', 'installments', 'contact', 'case']));
+    expect($invoiceA->amount())->toBe($a->gross())
+        ->and($pdfA)->toContain($vatMode === 'small_business' ? '1.000,00' : '1.190,00');
+
+    // Quote B's single rate is blocked from issuing as Schlussrechnung while its free invoices stand.
+    $rateB = PaymentInstallment::query()->where('quote_id', $b->id)->sole();
+    expect(fn () => app(IssueInvoice::class)($rateB))->toThrow(\Illuminate\Validation\ValidationException::class);
+})->with(['standard', 'small_business']);
+
+it('excludes cancelled free invoices and credit notes from billed amount and creates no rate when nothing is open', function () {
+    $project = bookedContactProject();
+    $a = auric444cQuote($project, 100_000);
+    $plan = app(CreatePaymentPlan::class)($project, 119_000, ['2026-09-01']);
+    $b = auric444cQuote($project, [30_000, 20_000], 700);
+    [$item1, $item2] = $b->items()->orderBy('sort_order')->get()->all();
+
+    $issueFree = function ($item) use ($project) {
+        $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post('/rechnungen', [
+            'case_id' => $project->public_id,
+            'contact_id' => $project->primaryContact()->public_id,
+            'due_on' => '2026-12-01',
+            'items' => [[
+                'title' => $item->title,
+                'quantity' => 1,
+                'unit_price' => $item->unit_price,
+                'vat_rate' => 700,
+                'quote_item_id' => $item->public_id,
+            ]],
+        ])->assertSessionHasNoErrors();
+
+        return Invoice::query()->latest('id')->firstOrFail();
+    };
+
+    $inv1 = $issueFree($item1); // 321,00 €
+    $inv2 = $issueFree($item2); // 214,00 €
+
+    // Nothing open -> no offer, and direct POST creates no rate.
+    expect(PaymentPlanData::fromModel($plan->fresh(), hints: true)->offers)->toBe([]);
+    auric444aPost("/auftraege/{$project->public_id}/angebote/{$b->public_id}/raten")
+        ->assertSessionHasErrors(['quote' => __('payments.quoteNothingOpen')]);
+    expect(auric444aRates($b))->toBe([]);
+
+    // Cancel inv2 (Storno) and partially credit inv1 by 100 € -> billed = 221,00 €, open = 314,00 €.
+    app(CancelInvoice::class)($inv2, CancellationKind::Void, 'Entfällt');
+    app(MarkInstallmentPaid::class)($inv1->installments()->sole(), SettledVia::Transfer, '2026-08-20', null);
+    app(IssueCreditNote::class)($inv1->fresh(), 10_000, 'Nachlass');
+
+    $offer = PaymentPlanData::fromModel($plan->fresh(), hints: true)->offers[0];
+    expect($offer->billed)->toBe(22_100)
+        ->and($offer->open)->toBe(31_400);
+
+    auric444aPost("/auftraege/{$project->public_id}/angebote/{$b->public_id}/raten")->assertSessionHasNoErrors();
+    expect(auric444aRates($b))->toBe([[31_400, '2026-09-03']]);
+});
+
+it('allocates a flat amount invoice discount proportionally across quote and non-quote positions in billedGross', function () {
+    $project = bookedContactProject();
+    $a = auric444cQuote($project, 100_000);
+    app(CreatePaymentPlan::class)($project, $a->gross(), ['2026-09-01']);
+
+    // Quote B has 2 items: Pos 1 (200 € net = 238 € gross), Pos 2 (300 € net = 357 € gross) -> 595 € gross.
+    $b = auric444cQuote($project, [20_000, 30_000], 1900);
+    [$item1] = $b->items()->orderBy('sort_order')->get()->all();
+
+    // Free invoice mixes Quote B's Pos 1 (200 € net) with an extra item (800 € net) = 1.000 € net,
+    // and applies a flat 100 € net discount -> Quote B's share of discount is 20 € (net 180 €, gross 214,20 €).
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post('/rechnungen', [
+        'case_id' => $project->public_id,
+        'contact_id' => $project->primaryContact()->public_id,
+        'due_on' => '2026-12-01',
+        'discount_type' => 'amount',
+        'discount_value' => 10_000,
+        'items' => [
+            ['title' => $item1->title, 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900, 'quote_item_id' => $item1->public_id],
+            ['title' => 'Zusatzleistung', 'quantity' => 1, 'unit_price' => 80_000, 'vat_rate' => 1900],
+        ],
+    ])->assertSessionHasNoErrors();
+
+    expect(\App\Payments\Support\QuoteLines::billedGross($b->fresh()))->toBe(21_420)
+        ->and(\App\Payments\Support\QuoteLines::openGross($b->fresh()))->toBe(59_500 - 21_420);
 });

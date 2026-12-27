@@ -84,7 +84,7 @@ class InvoiceSent extends Notification implements Transactional
     {
         $message = $this->composedMail($this->subject, $this->body);
         $project = $this->invoice->case;
-        $dueOn = $this->invoice->dueOn();
+        $dueOn = $this->invoice->isPaid() ? null : $this->invoice->dueOn();
 
         // What the attachment says, readable without opening it.
         $message->line(sprintf(

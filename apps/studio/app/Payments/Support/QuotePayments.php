@@ -20,7 +20,7 @@ final class QuotePayments
 
         if (! self::unclear($plan, $accepted)) {
             return $open->whereNull('payments_waived_at')
-                ->map(fn (Quote $quote) => new QuotePaymentHintData($quote->public_id, $quote->number, $quote->gross(), false))
+                ->map(fn (Quote $quote) => new QuotePaymentHintData($quote->public_id, $quote->number, QuoteLines::openGross($quote), false))
                 ->values()
                 ->all();
         }
@@ -48,7 +48,15 @@ final class QuotePayments
 
         return self::accepted($plan)
             ->reject(QuoteLines::hasRates(...))
-            ->map(fn (Quote $quote) => new QuoteOfferData($quote->public_id, $quote->number, $quote->gross(), QuoteLines::partlyBilled($quote)))
+            ->map(function (Quote $quote) {
+                $billed = QuoteLines::billedGross($quote);
+                $open = max(0, $quote->gross() - $billed);
+
+                return $open > 0
+                    ? new QuoteOfferData($quote->public_id, $quote->number, $quote->gross(), $billed > 0, $billed, $open)
+                    : null;
+            })
+            ->filter()
             ->values()
             ->all();
     }

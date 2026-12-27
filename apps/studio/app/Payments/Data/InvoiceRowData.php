@@ -46,6 +46,7 @@ class InvoiceRowData extends Data
         public array $openInstallments,
         public array $creditNotes,
         public bool $hasUndatedTick = false,
+        public bool $hasPaidInstallment = false,
     ) {}
 
     /** Days since the earliest rate that is late; null while nothing is. */
@@ -98,6 +99,7 @@ class InvoiceRowData extends Data
                 'fileName' => $note->file_name,
             ])->all(),
             hasUndatedTick: $invoice->installments->contains->isUndatedTick(),
+            hasPaidInstallment: $invoice->installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid),
         );
     }
 }

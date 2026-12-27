@@ -715,6 +715,12 @@
     "deleteBody": "Das Angebot und die hochgeladene Datei werden gelöscht. Das lässt sich nicht rückgängig machen.",
     "deleteBodyNoFile": "Das Angebot wird gelöscht. Das lässt sich nicht rückgängig machen."
   },
+  "invoicesSend": {
+    "alreadySent": "Schon versendet am {date}.",
+    "resendTitle": "Rechnung erneut senden",
+    "resendConfirm": "Rechnung {number} wurde schon am {date} versendet. Erneut senden?",
+    "resendSubmit": "Erneut senden"
+  },
   "invoicesOverview": {
     "title": "Rechnungen",
     "create": "Neue Rechnung",
@@ -1592,7 +1598,7 @@
     "nothingOpen": "Ist nichts mehr offen, wähl „Nicht nötig“.",
     "add": "Raten anlegen",
     "waive": "Nicht nötig",
-    "billed": "Aus Angebot {number} sind schon Positionen über eine Rechnung berechnet. Die Raten decken den ganzen Betrag.",
+    "billed": "Aus Angebot {number} sind {billed} schon berechnet. Die Raten planen nur die offenen {open} ein.",
     "quote": "Angebot {number}",
     "unclearRate": "Zuordnung unklar"
   },
@@ -1615,8 +1621,10 @@
     "markPaidTitle": "Zahlung zu {subject} erfassen",
     "markPaidAmount": "Betrag (€)",
     "markPaidDate": "Bezahlt am",
+    "paidOnPriorYear": "Datum liegt im Vorjahr.",
     "tickUndated": "Ohne Eingangsdatum",
     "tickDateAdd": "Datum nachtragen",
+    "tickDateEdit": "Datum ändern",
     "markPaidMethod": "Zahlungsart",
     "markPaidMethodStripe": "Stripe",
     "markPaidMethodTransfer": "Überweisung",

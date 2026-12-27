@@ -38,21 +38,21 @@ function add() {
       <DialogBody>
         <div class="grid grid-cols-2 gap-6 max-sm:grid-cols-1">
           <RadioGroup v-model="chosen" class="content-start gap-2">
-            <label v-for="candidate in offers" :key="candidate.id" class="flex items-center gap-2 text-small">
-              <RadioGroupItem :value="candidate.id" />
-              <span class="flex-1">{{ $t('quotePayments.quote', { number: candidate.number }) }}</span>
-              <span class="tabular-nums">{{ formatEuros(candidate.gross) }}</span>
+            <label v-for="candidate in offers" :key="candidate.id" class="flex min-w-0 items-center gap-2 text-small">
+              <RadioGroupItem :value="candidate.id" class="shrink-0" />
+              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ $t('quotePayments.quote', { number: candidate.number }) }}</span>
+              <span class="shrink-0 tabular-nums">{{ formatEuros(candidate.open) }}</span>
             </label>
           </RadioGroup>
 
           <div class="flex flex-col gap-2 text-small text-ink-2">
             <div v-for="installment in installments" :key="installment.id" class="flex gap-2">
-              <span class="flex-1">{{ installment.label }}</span>
-              <span class="tabular-nums">{{ formatEuros(installment.amount) }}</span>
+              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ installment.label }}</span>
+              <span class="shrink-0 tabular-nums">{{ formatEuros(installment.amount) }}</span>
             </div>
           </div>
         </div>
-        <p v-if="offer?.invoiced" class="mt-4 mb-0 text-small">{{ $t('quotePayments.billed', { number: offer.number }) }}</p>
+        <p v-if="offer?.invoiced" class="mt-4 mb-0 text-small [overflow-wrap:anywhere]">{{ $t('quotePayments.billed', { number: offer.number, billed: formatEuros(offer.billed), open: formatEuros(offer.open) }) }}</p>
       </DialogBody>
 
       <DialogFooter>

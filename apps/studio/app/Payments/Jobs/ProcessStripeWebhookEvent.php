@@ -120,6 +120,7 @@ class ProcessStripeWebhookEvent implements ShouldQueue
             now('UTC')->toDateString(),
             is_string($paymentIntent) ? $paymentIntent : null,
             amount: (int) $session['amount_total'],
+            checkoutSessionId: $session['id'],
         );
     }
 }

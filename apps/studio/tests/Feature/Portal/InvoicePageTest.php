@@ -3,17 +3,21 @@
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\Shoot;
 use App\Models\StudioSettings;
+use App\Payments\Actions\DateTickedInstallment;
 use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\InvoiceMergeData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
@@ -197,4 +201,131 @@ it('keeps the status live on a frozen invoice once it is paid', function () {
     expect($props['invoice']['statusLabel'])->toBe('Bezahlt')
         ->and($props['payInstallmentId'])->toBeNull()
         ->and(collect($props['invoice']['lines'])->pluck('title')->all())->toBe(['Hochzeitsreportage']);
+});
+
+it('keeps Leistungszeitraum unchanged when paid_on is backfilled after issue without PDF or with a pre-v0.9.5 PDF', function (bool $preSnapshotPdf) {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, $contact, $invoice] = portalIssuedInvoice();
+    Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $rate = $invoice->installments()->sole();
+    $rate->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => null, 'paid_amount' => 0, 'settled_via' => null]);
+
+    if ($preSnapshotPdf) {
+        // Pre-v0.9.5: PDF file exists on disk without a .json snapshot beside it.
+        $path = "invoices/{$invoice->tenant_id}/{$invoice->public_id}.pdf";
+        Storage::disk('documents')->put($path, '%PDF-1.4 pre-0.9.5');
+        $invoice->update(['pdf_path' => $path]);
+    }
+
+    $before = collect(portalInvoicePage($contact, $project, $invoice->fresh())['invoice']['metaRows'])->pluck(1, 0)['Leistungszeitraum'];
+    expect($before)->toBe('15.09.2026');
+
+    // Backfill a payment date lying before issued_at.
+    $this->travelTo('2026-08-25 10:00:00');
+    app(DateTickedInstallment::class)($rate->fresh(), '2026-07-14');
+
+    $after = collect(portalInvoicePage($contact, $project, $invoice->fresh())['invoice']['metaRows'])->pluck(1, 0)['Leistungszeitraum'];
+    $pdfHtml = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh(['items.installment', 'installments', 'contact', 'case']));
+
+    expect($after)->toBe('15.09.2026')
+        ->and($pdfHtml)->toContain('15.09.2026')
+        ->and($pdfHtml)->not->toContain('14.07.2026');
+})->with(['without PDF' => false, 'pre-v0.9.5 PDF without snapshot' => true]);
+
+it('does not change Leistungszeitraum on an imported invoice when a payment is recorded later', function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, $contact] = portalIssuedInvoice();
+    Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+
+    $import = app(ImportInvoice::class)(
+        ['number' => '2026-IMP-781', 'issued_on' => '2026-08-10', 'due_on' => '2026-09-01', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        $project,
+        null,
+    );
+
+    $before = app(InvoiceMergeData::class)->forInvoice($import->fresh())['invoice']['servicePeriod'];
+
+    $this->travelTo('2026-08-25 10:00:00');
+    app(MarkInstallmentPaid::class)($import->installments()->sole(), SettledVia::Transfer, '2026-08-05', null);
+
+    $after = app(InvoiceMergeData::class)->forInvoice($import->fresh())['invoice']['servicePeriod'];
+
+    expect($before)->toBe('15.09.2026')
+        ->and($after)->toBe('15.09.2026');
+});
+
+it('hides Zahlbar bis on paid invoices in Portal and newly rendered PDF while keeping already-sent PDFs untouched', function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, $contact, $invoice] = portalFinalInvoice(frozen: true);
+    $sentPdfPath = $invoice->pdf_path;
+    Storage::disk('documents')->put($sentPdfPath, '%PDF-1.4 original-sent-with-due-date');
+    $invoice->update(['sent_at' => now()]);
+
+    // While unpaid, Portal shows both Fällig am and Zahlbar bis.
+    $unpaidProps = portalInvoicePage($contact, $project, $invoice->fresh())['invoice'];
+    expect(collect($unpaidProps['metaRows'])->pluck(0)->all())->toContain('Fällig am')
+        ->and(collect($unpaidProps['paymentLines'])->contains(fn (string $line) => str_contains($line, 'Zahlbar bis')))->toBeTrue();
+
+    // Mark invoice paid.
+    app(MarkInstallmentPaid::class)($invoice->installments()->sole(), SettledVia::Transfer, '2026-08-20', 'REF-791');
+
+    // Portal page hides Fällig am and Zahlbar bis live, even with a frozen snapshot.
+    $paidProps = portalInvoicePage($contact, $project, $invoice->fresh())['invoice'];
+    expect(collect($paidProps['metaRows'])->pluck(0)->all())->not->toContain('Fällig am')
+        ->and($paidProps['paymentLines'])->toBe([])
+        // Already-sent PDF file stays completely unchanged.
+        ->and(Storage::disk('documents')->get($sentPdfPath))->toBe('%PDF-1.4 original-sent-with-due-date');
+
+    // Newly rendered PDF of a paid invoice omits Fällig am and Zahlbar bis.
+    $freshPdfHtml = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh(['items.installment', 'installments', 'contact', 'case']));
+    expect($freshPdfHtml)->not->toContain('Zahlbar bis')
+        ->and($freshPdfHtml)->not->toContain('Fällig am');
+});
+
+it('keeps Leistungszeitraum unchanged when paid_on_changed moves a post-issue date before issued_at, and preserves pre-issue date on typo fix', function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, $contact, $invoice] = portalIssuedInvoice();
+    Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $rate = $invoice->installments()->sole();
+
+    // Case A: paid_on was after issued_at (no Leistungszeitraum override); editing it to before issued_at must NOT rewrite Leistungszeitraum.
+    $rate->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-08-25', 'paid_amount' => $rate->amount, 'settled_via' => null]);
+    $this->travelTo('2026-08-26 10:00:00');
+    app(DateTickedInstallment::class)($rate->fresh(), '2026-07-14');
+
+    expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])
+        ->toBe('15.09.2026');
+
+    // Case B: rate was paid BEFORE issue (08.08.2026); fixing a typo to 09.08.2026 keeps the at-issue Leistungszeitraum (08.08.2026).
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project2, , $invoice2] = portalIssuedInvoice();
+    Shoot::factory()->for($project2, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $rate2 = $invoice2->installments()->sole();
+    $rate2->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-08-08', 'paid_amount' => $rate2->amount, 'settled_via' => null]);
+
+    $this->travelTo('2026-08-26 10:00:00');
+    app(DateTickedInstallment::class)($rate2->fresh(), '2026-08-09');
+
+    expect(app(InvoiceMergeData::class)->forInvoice($invoice2->fresh())['invoice']['servicePeriod'])
+        ->toBe('08.08.2026');
+});
+
+it('keeps Leistungszeitraum unchanged when an imported invoice is marked paid within the exact same second', function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, $contact] = portalIssuedInvoice();
+    Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+
+    $import = app(ImportInvoice::class)(
+        ['number' => '2026-IMP-SAME-SEC', 'issued_on' => '2026-08-10', 'due_on' => '2026-09-01', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        $project,
+        null,
+    );
+
+    // Same timestamp (no travelTo): must still detect payment happened after import via monotonic audit id.
+    app(MarkInstallmentPaid::class)($import->installments()->sole(), SettledVia::Transfer, '2026-08-05', null);
+
+    expect(app(InvoiceMergeData::class)->forInvoice($import->fresh())['invoice']['servicePeriod'])
+        ->toBe('15.09.2026');
 });

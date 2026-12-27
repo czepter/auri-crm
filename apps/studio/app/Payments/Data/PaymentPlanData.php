@@ -67,7 +67,7 @@ class PaymentPlanData extends Data
 
         // #414: what has arrived, not which rows are done — a part payment
         // reduces what is open by exactly what was booked.
-        $openTotal = $plan->total - $installments->sum('paid_amount');
+        $openTotal = $plan->total - $installments->reject->isCancelled()->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
 
         return new self(
             id: $plan->public_id,
