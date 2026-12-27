@@ -3,17 +3,21 @@
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\Shoot;
 use App\Models\StudioSettings;
+use App\Payments\Actions\DateTickedInstallment;
 use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\InvoiceMergeData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
@@ -197,4 +201,56 @@ it('keeps the status live on a frozen invoice once it is paid', function () {
     expect($props['invoice']['statusLabel'])->toBe('Bezahlt')
         ->and($props['payInstallmentId'])->toBeNull()
         ->and(collect($props['invoice']['lines'])->pluck('title')->all())->toBe(['Hochzeitsreportage']);
+});
+
+it('keeps Leistungszeitraum unchanged when paid_on is backfilled after issue without PDF or with a pre-v0.9.5 PDF', function (bool $preSnapshotPdf) {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, $contact, $invoice] = portalIssuedInvoice();
+    Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $rate = $invoice->installments()->sole();
+    $rate->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => null, 'paid_amount' => 0, 'settled_via' => null]);
+
+    if ($preSnapshotPdf) {
+        // Pre-v0.9.5: PDF file exists on disk without a .json snapshot beside it.
+        $path = "invoices/{$invoice->tenant_id}/{$invoice->public_id}.pdf";
+        Storage::disk('documents')->put($path, '%PDF-1.4 pre-0.9.5');
+        $invoice->update(['pdf_path' => $path]);
+    }
+
+    $before = collect(portalInvoicePage($contact, $project, $invoice->fresh())['invoice']['metaRows'])->pluck(1, 0)['Leistungszeitraum'];
+    expect($before)->toBe('15.09.2026');
+
+    // Backfill a payment date lying before issued_at.
+    $this->travelTo('2026-08-25 10:00:00');
+    app(DateTickedInstallment::class)($rate->fresh(), '2026-07-14');
+
+    $after = collect(portalInvoicePage($contact, $project, $invoice->fresh())['invoice']['metaRows'])->pluck(1, 0)['Leistungszeitraum'];
+    $pdfHtml = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh(['items.installment', 'installments', 'contact', 'case']));
+
+    expect($after)->toBe('15.09.2026')
+        ->and($pdfHtml)->toContain('15.09.2026')
+        ->and($pdfHtml)->not->toContain('14.07.2026');
+})->with(['without PDF' => false, 'pre-v0.9.5 PDF without snapshot' => true]);
+
+it('does not change Leistungszeitraum on an imported invoice when a payment is recorded later', function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, $contact] = portalIssuedInvoice();
+    Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+
+    $import = app(ImportInvoice::class)(
+        ['number' => '2026-IMP-781', 'issued_on' => '2026-08-10', 'due_on' => '2026-09-01', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        $project,
+        null,
+    );
+
+    $before = app(InvoiceMergeData::class)->forInvoice($import->fresh())['invoice']['servicePeriod'];
+
+    $this->travelTo('2026-08-25 10:00:00');
+    app(MarkInstallmentPaid::class)($import->installments()->sole(), SettledVia::Transfer, '2026-08-05', null);
+
+    $after = app(InvoiceMergeData::class)->forInvoice($import->fresh())['invoice']['servicePeriod'];
+
+    expect($before)->toBe('15.09.2026')
+        ->and($after)->toBe('15.09.2026');
 });

@@ -6,6 +6,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Support\CaseMergeData;
 use App\Documents\Contracts\MergeDataProvider;
 use App\Documents\Support\DocumentMergeData;
+use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Models\CreditNote;
@@ -15,6 +16,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Quotes\Support\VatLines;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
@@ -100,11 +102,7 @@ class InvoiceMergeData implements MergeDataProvider
         $figures = InvoiceFigures::forInvoice($invoice);
         $installments = $invoice->installments;
         $dueOn = $installments->map(fn (PaymentInstallment $row) => $invoice->payableOn($row))->max()?->format('d.m.Y') ?? '';
-        // paid_on is only ever written alongside the paid status, by
-        // MarkInstallmentPaid — its presence is the settlement.
-        $receivedOn = $installments->every(fn (PaymentInstallment $row) => $row->paid_on?->lt($invoice->issued_at) ?? false)
-            ? $installments->max('paid_on')
-            : null;
+        $receivedOn = $this->receivedOn($invoice, $installments);
         $servicePeriod = $project === null
             ? $invoice->issued_at->format('d.m.Y')
             : $project->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y') ?? '';
@@ -136,6 +134,50 @@ class InvoiceMergeData implements MergeDataProvider
                 ? $this->finalInvoice($invoice)
                 : $this->positionLines($invoice, $figures)),
         ];
+    }
+
+    /**
+     * A payment date backfilled or recorded after the invoice was issued must
+     * not rewrite its Leistungszeitraum retroactively (AURIC-781).
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     */
+    private function receivedOn(Invoice $invoice, Collection $installments): ?CarbonInterface
+    {
+        if ($installments->isEmpty() || ! $installments->every(fn (PaymentInstallment $row) => $row->paid_on?->lt($invoice->issued_at) ?? false)) {
+            return null;
+        }
+
+        if ($invoice->exists && $this->datedAfterIssue($invoice, $installments)) {
+            return null;
+        }
+
+        return $installments->max('paid_on');
+    }
+
+    /** @param  Collection<int, PaymentInstallment>  $installments */
+    private function datedAfterIssue(Invoice $invoice, Collection $installments): bool
+    {
+        $subjects = $installments->pluck('public_id')->filter()->all();
+
+        if ($subjects === []) {
+            return false;
+        }
+
+        $issuedAuditId = AuditLog::query()
+            ->where('event', 'payments.invoice.issued')
+            ->where('subject', $invoice->public_id)
+            ->value('id');
+
+        return AuditLog::query()
+            ->whereIn('event', ['payment_installment.tick_dated', 'payment_installment.paid'])
+            ->whereIn('subject', $subjects)
+            ->when(
+                $issuedAuditId !== null,
+                fn ($query) => $query->where('id', '>', $issuedAuditId),
+                fn ($query) => $query->where('created_at', '>', $invoice->created_at ?? $invoice->issued_at),
+            )
+            ->exists();
     }
 
     /**
