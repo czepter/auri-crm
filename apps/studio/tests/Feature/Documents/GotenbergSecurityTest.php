@@ -3,6 +3,20 @@
 use App\Support\GotenbergClient;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
+use PHPUnit\Framework\TestCase;
+
+function runningInCi(): bool
+{
+    foreach (['CI', 'GITHUB_ACTIONS'] as $var) {
+        $value = $_SERVER[$var] ?? $_ENV[$var] ?? getenv($var);
+
+        if (is_string($value) && $value !== '' && strtolower($value) !== 'false' && $value !== '0') {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 function gotenbergReachable(): bool
 {
@@ -17,6 +31,19 @@ function gotenbergReachable(): bool
     } catch (Throwable) {
         return false;
     }
+}
+
+function requireGotenberg(TestCase $test): void
+{
+    if (gotenbergReachable()) {
+        return;
+    }
+
+    if (runningInCi()) {
+        $test->fail('Gotenberg service not reachable in CI');
+    }
+
+    $test->markTestSkipped('Gotenberg service not reachable');
 }
 
 /**
@@ -76,27 +103,28 @@ function redPixelCount(string $pdf): int
     }
 }
 
-it('disables JavaScript and blocks private outbound traffic in every Compose file', function (string $file) {
+it('pins Gotenberg to at least 9.17, disables JavaScript and blocks private outbound traffic in every Compose file and CI', function (string $file) {
     $path = dirname(base_path(), 2).'/'.$file;
     $yaml = file_get_contents($path);
 
     expect($yaml)->not->toBeFalse();
-    preg_match('/^  gotenberg:\n((?:    .*\n|\n)*)/m', $yaml, $match);
-    $block = $match[1] ?? '';
+    preg_match('/^([ ]+)gotenberg:\n(\1  image:[^\n]*\n(?:\1  .*\n|\n)*)/m', $yaml, $match);
+    $block = $match[2] ?? '';
 
-    expect($block)
+    expect(preg_match('/^\s+image:\s*gotenberg\/gotenberg:(\d+\.\d+(?:\.\d+)?)\s*$/m', $block, $image))->toBe(1)
+        ->and(version_compare($image[1], '9.17', '>='))->toBeTrue()
+        ->and($block)
         ->toContain('CHROMIUM_DISABLE_JAVASCRIPT: "true"')
         ->toContain('OUTBOUND_DENY: "private"');
 })->with([
     'docker-compose.yml',
     'docker-compose.coolify.yml',
     'docker-compose.coolify.preview.yml',
+    '.github/workflows/ci.yml',
 ]);
 
 it('does not execute scripts inside a contract or template when rendering a PDF', function () {
-    if (! gotenbergReachable()) {
-        $this->markTestSkipped('Gotenberg service not reachable');
-    }
+    requireGotenberg($this);
 
     $gotenberg = app(GotenbergClient::class);
 
@@ -150,9 +178,7 @@ function diffPixelCount(string $pdfA, string $pdfB): int
 }
 
 it('blocks internal addresses and local files when rendering a PDF', function () {
-    if (! gotenbergReachable()) {
-        $this->markTestSkipped('Gotenberg service not reachable');
-    }
+    requireGotenberg($this);
 
     $gotenberg = app(GotenbergClient::class);
     $frame = 'style="width:400px;height:120px;border:0"';

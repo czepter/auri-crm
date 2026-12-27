@@ -378,7 +378,7 @@ services:
       retries: 20
 
   gotenberg:
-    image: gotenberg/gotenberg:9
+    image: gotenberg/gotenberg:9.17.1
     restart: unless-stopped
     environment:
       CHROMIUM_DISABLE_JAVASCRIPT: "true"

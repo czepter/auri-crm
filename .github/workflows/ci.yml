@@ -77,6 +77,9 @@ jobs:
               - 'docker/app/Dockerfile'
             php: &php
               - *ci
+              - 'docker-compose.yml'
+              - 'docker-compose.coolify.yml'
+              - 'docker-compose.coolify.preview.yml'
               - 'apps/studio/app/**'
               - 'apps/studio/bootstrap/**'
               - 'apps/studio/config/**'
@@ -210,6 +213,16 @@ jobs:
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30
+      gotenberg:
+        image: gotenberg/gotenberg:9.17.1
+        env:
+          CHROMIUM_DISABLE_JAVASCRIPT: "true"
+          OUTBOUND_DENY: "private"
+        options: >-
+          --health-cmd "curl --fail http://localhost:3000/health"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -234,6 +247,7 @@ jobs:
           REDIS_HOST: redis
           REDIS_PORT: 6379
           STORAGE_TEST_ENDPOINT: http://rustfs:9000
+          GOTENBERG_URL: http://gotenberg:3000
         run: |
           cp .env.example .env
           php artisan key:generate
