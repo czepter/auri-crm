@@ -7,6 +7,7 @@ import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import ProjectShell from '@/admin/components/crm/ProjectShell.vue'
 import FormFieldsEditor from '@/admin/components/templates/FormFieldsEditor.vue'
 import { perKey, toPayload, toRow } from '@/admin/lib/formFields'
+import { uploadHandlers } from '@/admin/lib/upload'
 import GroupPhotoField from '@/portal/components/GroupPhotoField.vue'
 import Card from '@/ui/page/Card.vue'
 import { Button } from '@/ui/button'
@@ -122,11 +123,13 @@ function shotPlan(field: App.Crm.Data.FormInstanceFieldData): { name: string; me
 function uploadTo(instanceId: string, fieldId: string, file: File) {
   const form = answerForm(instanceId)
   form.clearErrors()
+  const show = (message: string) => form.setError(`answers.${fieldId}` as never, message)
 
   router.post(
     `/frageboegen-felder/${fieldId}/datei`,
     { file, revision: fileRevisions[fieldId] ?? loadedRevision[instanceId] },
     {
+      ...uploadHandlers(t, show),
       preserveScroll: true,
       preserveState: true,
       onSuccess: () => {
@@ -134,25 +137,32 @@ function uploadTo(instanceId: string, fieldId: string, file: File) {
         if (updated) fileRevisions[fieldId] = updated.revision
       },
       onError: (errors) => {
-        for (const [key, value] of Object.entries(errors)) {
-          if (value) form.setError(key as never, value)
-        }
-      },
-      onHttpException: () => {
-        form.setError(`answers.${fieldId}` as never, t('common.uploadMissing'))
-        return false
+        const message = errors[`answers.${fieldId}`] ?? errors.file ?? errors.revision ?? Object.values(errors)[0] ?? t('common.uploadFailed')
+        show(message)
       },
     },
   )
 }
 
 function removeFile(instanceId: string, fieldId: string, fileId: string) {
+  const form = answerForm(instanceId)
+  form.clearErrors()
+  const show = (message: string) => form.setError(`answers.${fieldId}` as never, message)
+
   router.delete(`/fragebogen-dateien/${fileId}`, {
+    ...uploadHandlers(t, show),
     preserveScroll: true,
     preserveState: true,
     onSuccess: () => {
       const updated = props.formInstances.find((i) => i.id === instanceId)
       if (updated) fileRevisions[fieldId] = updated.revision
+    },
+    onError: (errors) => {
+      show(errors.revision ?? Object.values(errors)[0] ?? t('common.deleteFailed'))
+    },
+    onNetworkError: () => {
+      show(t('common.deleteFailed'))
+      return false
     },
   })
 }

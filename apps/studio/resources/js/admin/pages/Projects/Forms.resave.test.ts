@@ -162,4 +162,61 @@ describe('Fragen erneut speichern', () => {
     // Field is still present in the form until confirmed.
     expect(host.querySelector<HTMLInputElement>('#field-label-0')?.value).toBe('Wer kommt?')
   })
+
+  it('maps HTTP and network errors on upload/remove in Forms.vue and shows file/revision errors at the field', async () => {
+    const { state, host, click } = mount()
+    state.formInstances[0].fields.push({
+      id: 'f-file',
+      label: 'Ablaufplan',
+      type: 'file',
+      typeLabel: 'Datei',
+      required: false,
+      help: null,
+      options: null,
+      currentAnswer: null,
+      answeredAt: '2026-12-27T10:00:00+00:00',
+      groupPhotos: null,
+      fileFormats: ['pdf'],
+      fileMaxSize: 5,
+      fileMultiple: false,
+      files: [{ id: 'file-1', name: 'plan.pdf', size: 1000, uploadedAt: '2026-12-27T10:00:00+00:00' }],
+    } as never)
+
+    await click(de.formInstances.edit)
+
+    const upload = async (handler: (options: any) => void) => {
+      vi.spyOn(router, 'post').mockImplementationOnce(((_url: string, _data: any, options: any) => {
+        handler(options)
+      }) as never)
+      const fileInput = host.querySelector<HTMLInputElement>('input[type="file"]')!
+      Object.defineProperty(fileInput, 'files', { value: [new File(['%PDF'], 'neu.pdf', { type: 'application/pdf' })], configurable: true })
+      fileInput.dispatchEvent(new Event('change'))
+      await flush()
+    }
+
+    // 422 under `file` key must appear at the field itself ([role="status"]), not only at the card top.
+    await upload((options) => options.onError?.({ file: 'Ungültiger Dateityp' }))
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('Ungültiger Dateityp')
+
+    // 413 must map to uploadTooLarge, not uploadMissing.
+    let res413: unknown
+    await upload((options) => { res413 = options.onHttpException?.({ status: 413 }) })
+    expect(res413).toBe(false)
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(de.common.uploadTooLarge)
+
+    // Network error must map to uploadFailed and return false.
+    let resNet: unknown
+    await upload((options) => { resNet = options.onNetworkError?.() })
+    expect(resNet).toBe(false)
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(de.common.uploadFailed)
+
+    // removeFile HTTP 404 must be caught cleanly and shown at the field.
+    let resDel: unknown
+    vi.spyOn(router, 'delete').mockImplementationOnce(((_url: string, options: any) => {
+      resDel = options?.onHttpException?.({ status: 404 })
+    }) as never)
+    await click(de.common.remove)
+    expect(resDel).toBe(false)
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(de.common.uploadMissing)
+  })
 })
