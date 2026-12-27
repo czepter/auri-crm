@@ -99,7 +99,7 @@ const props = withDefaults(defineProps<{
     viewed: number
   }
   sets: { id: string; name: string; count: number; sortKey: string; sortDir: string; density: string; access: 'internal' | 'guests'; url: string }[]
-  assets?: { id: string; key: string; setId: string; src: string; filename: string; width: number | null; height: number | null; isCover: boolean; favorites: number; private?: boolean }[]
+  assets?: { id: string; key: string; setId: string; src: string; filename: string; width: number | null; height: number | null; isCover: boolean; favorites: number; published: boolean; private?: boolean }[]
   versions?: { version: number; publishedAt: string | null; assetCount: number }[]
   builds?: { id: string; size: string; status: string; parts: number; bytes: number }[]
   lists?: GalleryListRow[]

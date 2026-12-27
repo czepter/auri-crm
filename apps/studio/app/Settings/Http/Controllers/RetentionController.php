@@ -3,6 +3,7 @@
 namespace App\Settings\Http\Controllers;
 
 use App\Concerns\AuthorizesStaffSettings;
+use App\Crm\Models\Contact;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Privacy\Actions\ApplyRetention;
@@ -51,9 +52,12 @@ class RetentionController extends Controller
         ]);
 
         $months = $this->save($request);
-        $apply($months, $request->user('staff'));
+        $erased = $apply($months, $request->user('staff'));
+        $failed = Contact::query()->whereNotNull('retention_failed_at')->count();
 
-        return back();
+        return $failed === 0
+            ? back()
+            : back()->withErrors(['run' => __('settings.retention_failed', ['failed' => $failed, 'total' => $erased + $failed])]);
     }
 
     private function save(Request $request): ?int

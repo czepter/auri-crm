@@ -12,12 +12,13 @@ import { Button } from '@/ui/button'
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/ui/dialog'
 import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
 import { UNDO_WINDOW_MS } from '@/admin/lib/deferredDelete'
-import { restoreWorkflowVersion } from '@/admin/lib/workflowRestore'
+import { baseIn, undoStandard } from '@/admin/lib/workflowRestore'
 import PlaceholderText from './PlaceholderText.vue'
 
 export type TemplateUpdateData = { current: WorkflowGraph | null; standard: WorkflowGraph; liveVersion: number | null; draftVersion: number | null; nextVersion: number }
 
-const props = defineProps<{ workflowId: string; name: string; update: TemplateUpdateData }>()
+const props = defineProps<{ workflowId: string; name: string; update: TemplateUpdateData; base: string | null }>()
+const emit = defineEmits<{ conflict: [] }>()
 
 const { t } = useI18n()
 const applying = ref(false)
@@ -67,17 +68,19 @@ const columns = computed(() => {
 })
 
 const apply = () =>
-  router.post(`/workflows/${props.workflowId}/standard-uebernehmen`, {}, {
+  router.post(`/workflows/${props.workflowId}/standard-uebernehmen`, { expected_revision: props.base }, {
     preserveScroll: true,
-    preserveState: false,
+    preserveState: 'errors',
     onStart: () => (applying.value = true),
-    onSuccess: () => {
+    onSuccess: (page) => {
       const live = props.update.liveVersion
+      const base = baseIn(page, props.workflowId)
       toast.success(t('automations.applied'), {
         duration: UNDO_WINDOW_MS,
-        action: live === null ? undefined : { label: t('common.undo'), onClick: () => restoreWorkflowVersion(props.workflowId, live, t('workflowEditor.versions.restored', { n: live })) },
+        action: live === null ? undefined : { label: t('common.undo'), onClick: () => undoStandard(props.workflowId, live, base, t('workflowEditor.versions.restored', { n: live })) },
       })
     },
+    onError: (errors) => (errors.revision ? emit('conflict') : toast.error(Object.values(errors)[0] ?? '')),
     onFinish: () => (applying.value = false),
   })
 </script>

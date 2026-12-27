@@ -41,7 +41,7 @@ it('hands a corrected amount back to the plan as a fresh scheduled rate, total u
     expect($plan->total)->toBe(150_000)
         ->and($plan->installments)->toHaveCount(3);
 
-    $replacement = $plan->installments->last();
+    $replacement = $plan->installments->firstWhere('awaits_invoice', true);
 
     expect($replacement->amount)->toBe($amount)
         ->and($replacement->status)->toBe(PaymentInstallmentStatus::Scheduled)

@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Payments\Http\Controllers\InvoiceController as AdminInvoiceController;
 use App\Payments\Models\InvoiceDraft;
+use App\Payments\Support\QuoteLines;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -58,10 +59,12 @@ class InvoiceDraftController extends Controller
     private function attributes(Request $request): array
     {
         $validated = $request->validate(AdminInvoiceController::rules());
+        $project = InvoiceController::project($request, $validated);
+        QuoteLines::refuse($validated);
 
         return [
             'payload' => $validated,
-            'case_id' => InvoiceController::project($request, $validated)?->id,
+            'case_id' => $project?->id,
             'contact_id' => isset($validated['contact_id'])
                 ? Contact::query()->where('public_id', $validated['contact_id'])->firstOrFail()->id
                 : null,

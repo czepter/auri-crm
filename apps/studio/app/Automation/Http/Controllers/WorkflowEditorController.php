@@ -62,7 +62,7 @@ class WorkflowEditorController extends Controller
                 'resettable' => $workflowDefinition->source_template_key !== null,
                 'publishedVersion' => $published?->version,
                 'draftVersion' => $draft?->version,
-                'revision' => $draft?->revision(),
+                'revision' => $workflowDefinition->baseRevision(),
                 'graph' => ($draft ?? $published)?->graph,
                 'update' => $templates->update($workflowDefinition),
             ],
@@ -98,7 +98,8 @@ class WorkflowEditorController extends Controller
         ]);
     }
 
-    public function saveDraft(Request $request, WorkflowDefinition $workflowDefinition, SaveWorkflowDraft $save): RedirectResponse
+    /** The editor sends JSON: the outcome goes back to the tab that saved, a flashed error to whichever tab of the session reloads first. */
+    public function saveDraft(Request $request, WorkflowDefinition $workflowDefinition, SaveWorkflowDraft $save): RedirectResponse|JsonResponse
     {
         $this->authorizeOwner();
 
@@ -110,35 +111,36 @@ class WorkflowEditorController extends Controller
 
         $before = null;
 
-        $saved = DB::transaction(function () use ($workflowDefinition, $input, $save, &$before) {
-            WorkflowDefinition::query()->whereKey($workflowDefinition->getKey())->lockForUpdate()->first();
-
-            if ($this->draft($workflowDefinition)?->revision() !== $input['expected_revision']) {
-                return false;
+        $revision = DB::transaction(function () use ($workflowDefinition, $input, $save, &$before) {
+            if (! $workflowDefinition->lockAtRevision($input['expected_revision'])) {
+                return null;
             }
 
             $before = WorkflowStepChanges::base($workflowDefinition);
-            $save($workflowDefinition, $input['graph']);
 
-            return true;
+            return $save($workflowDefinition, $input['graph'])->fresh()->revision();
         });
 
-        if (! $saved) {
-            return back()->withErrors(['graph' => __('settings.workflow_stale')]);
+        if ($revision === null) {
+            return $request->expectsJson()
+                ? response()->json(['message' => __('settings.workflow_stale')], 409)
+                : back()->withErrors(['revision' => __('settings.workflow_stale')]);
         }
 
         AuditLogger::record(event: 'workflow.draft_saved', actor: auth('staff')->user(), context: WorkflowStepChanges::context($before, $input['graph']), subject: $workflowDefinition->public_id);
 
-        return back();
+        return $request->expectsJson() ? response()->json(['revision' => $revision]) : back();
     }
 
     public function publish(Request $request, WorkflowDefinition $workflowDefinition, PublishWorkflowVersion $publish, ChangeWorkflowMode $change): RedirectResponse
     {
         $this->authorizeOwner();
 
-        $mode = WorkflowMode::from($request->validate([
+        $input = $request->validate([
             'mode' => ['required', Rule::in([WorkflowMode::Draft->value, WorkflowMode::Automatic->value])],
-        ])['mode']);
+            'expected_revision' => ['present', 'nullable', 'string'],
+        ]);
+        $mode = WorkflowMode::from($input['mode']);
 
         if ($mode === WorkflowMode::Automatic && ! config('automation.workflow_auto_send')) {
             return back()->withErrors(['mode' => __('settings.workflow_auto_locked')]);
@@ -148,12 +150,20 @@ class WorkflowEditorController extends Controller
 
         $before = $workflowDefinition->published?->graph;
 
-        $version = DB::transaction(function () use ($workflowDefinition, $publish, $change, $mode, $actor) {
+        $version = DB::transaction(function () use ($workflowDefinition, $publish, $change, $mode, $actor, $input) {
+            if (! $workflowDefinition->lockAtRevision($input['expected_revision'])) {
+                return null;
+            }
+
             $version = $publish($workflowDefinition);
             $change($workflowDefinition, $mode, $actor);
 
             return $version;
         });
+
+        if ($version === null) {
+            return back()->withErrors(['revision' => __('settings.workflow_stale')]);
+        }
 
         AuditLogger::record(event: 'workflow.published', actor: $actor, context: ['version' => $version->version, 'mode' => $mode->value, ...WorkflowStepChanges::context($before, $version->graph)], subject: $workflowDefinition->public_id);
 
@@ -161,15 +171,28 @@ class WorkflowEditorController extends Controller
     }
 
     /** Only the open draft goes; published and archived versions stay. */
-    public function discardDraft(WorkflowDefinition $workflowDefinition): RedirectResponse
+    public function discardDraft(Request $request, WorkflowDefinition $workflowDefinition): RedirectResponse
     {
         $this->authorizeOwner();
 
-        $draft = $this->draft($workflowDefinition);
+        $expected = $request->validate(['expected_revision' => ['present', 'nullable', 'string']])['expected_revision'];
+
+        $draft = DB::transaction(function () use ($workflowDefinition, $expected) {
+            if (! $workflowDefinition->lockAtRevision($expected)) {
+                return false;
+            }
+
+            $draft = $this->draft($workflowDefinition);
+            $draft?->delete();
+
+            return $draft;
+        });
+
+        if ($draft === false) {
+            return back()->withErrors(['revision' => __('settings.workflow_stale')]);
+        }
 
         if ($draft !== null) {
-            $draft->delete();
-
             AuditLogger::record(event: 'workflow.draft_discarded', actor: auth('staff')->user(), context: ['version' => $draft->version], subject: $workflowDefinition->public_id);
         }
 

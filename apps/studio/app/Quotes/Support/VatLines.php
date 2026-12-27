@@ -27,9 +27,10 @@ final class VatLines
      * no rate is quietly rounded away.
      *
      * @param  iterable<QuoteItem>  $items
+     * @param  int  $time  the hours of an hourly quote, which no line carries
      * @return list<array{rate: int, net: int, vat: int}>
      */
-    public static function fromItems(iterable $items, int $defaultRate, int $net): array
+    public static function fromItems(iterable $items, int $defaultRate, int $net, int $time = 0): array
     {
         $bases = [];
 
@@ -42,6 +43,10 @@ final class VatLines
 
             $rate = $item->vat_rate ?? $defaultRate;
             $bases[$rate] = ($bases[$rate] ?? 0) + $base;
+        }
+
+        if ($time > 0) {
+            $bases[$defaultRate] = ($bases[$defaultRate] ?? 0) + $time;
         }
 
         // Nothing charged on any line — an all-inclusive quote, or one with

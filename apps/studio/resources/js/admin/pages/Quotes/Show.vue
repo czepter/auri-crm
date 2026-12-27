@@ -13,6 +13,8 @@ import { Button } from '@/ui/button'
 import DocumentViews from '@/admin/components/DocumentViews.vue'
 import QuoteActions from '@/admin/components/quote/QuoteActions.vue'
 import ImportedQuote from '@/admin/components/quote/ImportedQuote.vue'
+import AddRatesButton from '@/admin/components/payments/AddRatesButton.vue'
+import ChooseQuoteDialog from '@/admin/components/payments/ChooseQuoteDialog.vue'
 import QuoteWorkspace from '@/admin/components/quote/QuoteWorkspace.vue'
 import { useI18n } from 'vue-i18n'
 import { shortDate } from '@/portal/lib/dates'
@@ -28,6 +30,8 @@ const props = defineProps<{
   projectIsBooked: boolean
   canManageQuotes: boolean
   canManagePaymentPlan: boolean
+  rateOffer?: App.Payments.Data.QuoteOfferData | null
+  rateChoice?: App.Payments.Data.PaymentPlanData | null
   quotes: App.Quotes.Data.QuoteData[]
   packages: App.Catalog.Data.PackageData[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
@@ -144,6 +148,11 @@ function when(iso: string) {
               <div class="flex items-baseline justify-between gap-4 tabular-nums">
                 <span class="text-ink-2">{{ $t('quotes.total') }}</span>
                 <span class="text-title font-semibold">{{ formatEuros(gross) }}</span>
+              </div>
+
+              <div v-if="rateOffer" class="mt-4">
+                <ChooseQuoteDialog v-if="rateChoice" :project-id="projectId" :offers="rateChoice.offers" :installments="rateChoice.installments" />
+                <AddRatesButton v-else :project-id="projectId" :offer="rateOffer" />
               </div>
 
               <ul v-if="paymentPlan" class="m-0 mt-4 flex list-none flex-col gap-2 p-0 text-small tabular-nums">

@@ -1,8 +1,11 @@
 <?php
 
+use App\Contracts\Models\Contract;
+use App\Contracts\Models\ContractSignature;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
@@ -28,12 +31,17 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Portal\Models\ClientAccess;
+use App\Privacy\Models\DsgvoRequest;
 use App\Quotes\Actions\ImportQuote;
 use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteAcceptance;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\Connectors\ConnectorInterface;
+use Illuminate\Queue\SyncQueue;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -149,6 +157,8 @@ it('leaves a shared project intact while erasing only this contact\'s fingerprin
     $thread = Thread::factory()->for($project, 'case')->create();
     $ownMessage = Message::factory()->for($thread)->create(['contact_id' => $subject->id, 'author_id' => null]);
     $partnerMessage = Message::factory()->for($thread)->create(['contact_id' => $partner->id, 'author_id' => null]);
+    $quote = Quote::factory()->for($project, 'case')->create();
+    $form = FormInstance::factory()->for($project, 'case')->create();
 
     $this->actingAs($this->owner, 'staff')->post("/kontakte/{$subject->public_id}/dsgvo/loeschen");
 
@@ -201,7 +211,7 @@ it('erases inbound mail by contact and sender address, legacy docs and imported 
     $row(['from_address' => 'Lena@Example.test']);
     $keptMail = $row(['from_address' => 'someone@example.test']);
 
-    $mineDoc = LegacyDocument::factory()->create(['type' => LegacyDocumentType::Contract, 'contact_id' => $contact->id, 'file_path' => 'legacy-documents/t/mine.pdf']);
+    $mineDoc = LegacyDocument::factory()->create(['type' => LegacyDocumentType::Other, 'contact_id' => $contact->id, 'file_path' => 'legacy-documents/t/mine.pdf']);
     $otherDoc = LegacyDocument::factory()->create(['contact_id' => Contact::factory()->create()->id, 'file_path' => 'legacy-documents/t/other.pdf']);
     Storage::disk('documents')->put($mineDoc->file_path, 'x');
     Storage::disk('documents')->put($otherDoc->file_path, 'x');
@@ -251,4 +261,143 @@ it('scrubs deleted-gallery exports on shared projects and removes variants on so
     foreach ($variants as $variant) {
         Storage::disk('media')->assertMissing($variant);
     }
+});
+
+function dsgvoSignedContract(ClientCase $project, Contact $contact): ContractSignature
+{
+    $contract = Contract::factory()->rendered()->for($project, 'case')->create();
+    Storage::disk('documents')->put($contract->artifact_path, 'pdf');
+
+    return ContractSignature::factory()->for($contract)->create(['contact_id' => $contact->id]);
+}
+
+it('keeps a signed contract of a project without a payment plan', function () {
+    $contact = Contact::factory()->create(['name' => 'Lena Meier']);
+    $project = dsgvoErasableProject($contact);
+    $signature = dsgvoSignedContract($project, $contact);
+    $evidence = ['typed_name', 'ip_address', 'user_agent'];
+
+    $this->actingAs($this->owner, 'staff')
+        ->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")
+        ->assertRedirect('/kontakte');
+
+    expect($signature->fresh()?->contract?->case?->name)->toBe('[gelöscht]')
+        ->and($signature->fresh()->only($evidence))->toBe($signature->only($evidence))
+        ->and(Quote::query()->exists())->toBeFalse()
+        ->and($contact->fresh()->dsgvo_erased_at)->not->toBeNull();
+    Storage::disk('documents')->assertExists($signature->contract->artifact_path);
+});
+
+it('keeps a signed contract of a project with a payment plan', function () {
+    $contact = Contact::factory()->create(['name' => 'Lena Meier']);
+    $project = dsgvoErasableProject($contact);
+    PaymentPlan::factory()->for(markBooked($project), 'case')->create();
+    $signature = dsgvoSignedContract($project, $contact);
+
+    $this->actingAs($this->owner, 'staff')
+        ->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")
+        ->assertRedirect('/kontakte');
+
+    expect($signature->fresh()?->contract?->case?->name)->toBe('[gelöscht]')
+        ->and($contact->fresh()->dsgvo_erased_at)->not->toBeNull();
+    Storage::disk('documents')->assertExists($signature->contract->artifact_path);
+});
+
+it('deletes nothing and says so when the erasure fails late', function () {
+    Exceptions::fake();
+    $contact = Contact::factory()->create(['name' => 'Lena Meier', 'email' => 'lena@example.test']);
+    $project = dsgvoErasableProject($contact);
+    Quote::query()->sole()->forceFill(['file_path' => 'quotes/t/angebot.pdf'])->saveQuietly();
+    $field = $project->formInstances()->create(['name' => 'Fragebogen'])
+        ->fields()->create(['label' => 'Vertrag', 'type' => 'file']);
+    $field->files()->create(['path' => 'form-files/x.pdf', 'name' => 'x.pdf', 'mime' => 'application/pdf', 'size' => 3]);
+    LegacyDocument::factory()->create(['type' => LegacyDocumentType::Other, 'contact_id' => $contact->id, 'file_path' => 'legacy-documents/t/mine.pdf']);
+    foreach (['quotes/t/angebot.pdf', 'form-files/x.pdf', 'legacy-documents/t/mine.pdf'] as $path) {
+        Storage::disk('documents')->put($path, 'x');
+    }
+
+    $snapshot = fn () => collect([
+        'contacts', 'cases', 'galleries', 'assets', 'quotes', 'threads', 'messages', 'tasks', 'internal_notes', 'leads',
+        'form_instances', 'form_instance_fields', 'form_instance_files', 'legacy_documents', 'audit_logs',
+    ])->mapWithKeys(fn (string $table) => [$table => DB::table($table)->orderBy('id')->get()->toJson()])->all();
+    $rows = $snapshot();
+    $files = [Storage::disk('documents')->allFiles(), Storage::disk('media')->allFiles()];
+
+    // The contact row is scrubbed last, after projects, files and messages.
+    Contact::updating(fn () => throw new RuntimeException('late failure'));
+
+    $this->actingAs($this->owner, 'staff')
+        ->from("/kontakte/{$contact->public_id}")
+        ->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")
+        ->assertRedirect("/kontakte/{$contact->public_id}")
+        ->assertSessionHasErrors(['erase' => 'Löschen fehlgeschlagen. Es wurde nichts gelöscht.']);
+
+    expect($snapshot())->toBe($rows)
+        ->and([Storage::disk('documents')->allFiles(), Storage::disk('media')->allFiles()])->toBe($files);
+    Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'late failure');
+});
+
+it('finishes an erasure that fails only after its commit', function () {
+    Exceptions::fake();
+    $contact = Contact::factory()->create(['name' => 'Lena Meier']);
+    LegacyDocument::factory()->create(['type' => LegacyDocumentType::Other, 'contact_id' => $contact->id, 'file_path' => 'legacy-documents/t/mine.pdf']);
+    $request = DsgvoRequest::create(['contact_id' => $contact->id, 'kind' => DsgvoRequest::ERASURE]);
+    // The purge of the document is queued after the commit.
+    Queue::extend('kaputt', fn () => new class implements ConnectorInterface
+    {
+        public function connect(array $config)
+        {
+            return new class extends SyncQueue
+            {
+                protected function executeJob($job, $data = '', $queue = null)
+                {
+                    throw new RuntimeException('queue down');
+                }
+            };
+        }
+    });
+    config(['queue.connections.kaputt' => ['driver' => 'kaputt'], 'queue.default' => 'kaputt']);
+
+    $this->actingAs($this->owner, 'staff')
+        ->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")
+        ->assertRedirect('/kontakte')
+        ->assertSessionHasNoErrors();
+
+    expect($contact->fresh()->isDsgvoErased())->toBeTrue()
+        ->and($request->fresh()->handled_at)->not->toBeNull();
+    Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'queue down');
+});
+
+it('keeps the uploaded contracts of a contact and deletes the other uploads with their files', function () {
+    $contact = Contact::factory()->create();
+    $project = dsgvoErasableProject($contact);
+    $mine = collect([LegacyDocumentType::Contract, LegacyDocumentType::Other])->map(fn ($type) => LegacyDocument::factory()->create([
+        'type' => $type, 'contact_id' => $contact->id, 'case_id' => $project->id, 'file_path' => "legacy-documents/t/mine-{$type->value}.pdf",
+    ]));
+    $other = LegacyDocument::factory()->create(['type' => LegacyDocumentType::Other, 'contact_id' => Contact::factory()->create()->id, 'file_path' => 'legacy-documents/t/other.pdf']);
+    foreach ([...$mine, $other] as $document) {
+        Storage::disk('documents')->put($document->file_path, 'x');
+    }
+    $contract = $mine->first();
+
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")->assertRedirect('/kontakte');
+
+    expect(LegacyDocument::orderBy('id')->pluck('id')->all())->toBe([$contract->id, $other->id]);
+    expect(Storage::disk('documents')->allFiles())->toEqualCanonicalizing([$contract->file_path, $other->file_path]);
+    $this->get("/kontakte/{$contact->public_id}")
+        ->assertInertia(fn ($page) => $page->has('uploads', 1)->where('uploads.0.id', $contract->public_id)->where('uploads.0.hasDocument', true));
+    $this->get('/vertraege')
+        ->assertInertia(fn ($page) => $page->has('uploads', 1)->where('uploads.0.id', $contract->public_id));
+});
+
+it('deletes a kept uploaded contract of an erased contact on request', function () {
+    $contact = Contact::factory()->create();
+    $contract = LegacyDocument::factory()->create(['type' => LegacyDocumentType::Contract, 'contact_id' => $contact->id, 'file_path' => 'legacy-documents/t/mine.pdf']);
+    Storage::disk('documents')->put($contract->file_path, 'x');
+    $this->actingAs($this->owner, 'staff')->post("/kontakte/{$contact->public_id}/dsgvo/loeschen");
+
+    $this->delete("/vertraege/dokumente/{$contract->public_id}")->assertRedirect();
+
+    expect(LegacyDocument::query()->exists())->toBeFalse();
+    Storage::disk('documents')->assertMissing($contract->file_path);
 });

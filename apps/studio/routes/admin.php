@@ -613,6 +613,9 @@ Route::middleware('audience:staff')->group(function () {
         Route::post('/workflows/{workflowDefinition}/versionen/{version}/wiederherstellen', [WorkflowTemplateController::class, 'restore'])
             ->whereNumber('version')
             ->name('workflows.restore');
+        Route::post('/workflows/{workflowDefinition}/standard-zuruecknehmen/{version}', [WorkflowTemplateController::class, 'undoStandard'])
+            ->whereNumber('version')
+            ->name('workflows.apply-standard.undo');
         Route::delete('/workflows/{workflowDefinition}', [WorkflowTemplateController::class, 'destroy'])
             ->name('workflows.destroy');
 
@@ -1106,6 +1109,12 @@ Route::middleware('audience:staff')->group(function () {
             ->name('payment-plans.store');
         Route::post('/auftraege/{case}/zahlungsplan/aus-angebot', [PaymentPlanController::class, 'fromQuote'])
             ->name('payment-plans.from-quote');
+        Route::post('/auftraege/{case}/angebote/{quote}/raten', [PaymentPlanController::class, 'addRates'])
+            ->name('payment-plans.add-rates');
+        Route::post('/auftraege/{case}/angebote/{quote}/nicht-noetig', [PaymentPlanController::class, 'waive'])
+            ->name('payment-plans.waive');
+        Route::post('/auftraege/{case}/zahlungen/nicht-noetig', [PaymentPlanController::class, 'waive'])
+            ->name('payment-plans.waive-all');
         Route::patch('/zahlungsplaene/{paymentPlan}', [PaymentPlanController::class, 'update'])
             ->name('payment-plans.update');
 
@@ -1160,6 +1169,7 @@ Route::middleware('audience:staff')->group(function () {
         // already received gets instead.
         Route::post('/rechnungen/{invoice}/storno', [InvoiceController::class, 'cancel'])->name('invoices.cancel');
         Route::post('/rechnungen/{invoice}/gutschrift', [InvoiceController::class, 'creditNote'])->name('invoices.credit-note');
+        Route::post('/rechnungen/{invoice}/abweichung', [InvoiceController::class, 'confirmDeviation'])->name('invoices.confirm-deviation');
         Route::put('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'saveCreditNoteDraft'])->name('invoices.credit-note-draft.save');
         Route::delete('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'destroyCreditNoteDraft'])->name('invoices.credit-note-draft.destroy');
         Route::post('/rechnungen/{invoice}/gutschrift/vorschau', [InvoiceController::class, 'creditNotePreview'])->name('invoices.credit-note.preview');

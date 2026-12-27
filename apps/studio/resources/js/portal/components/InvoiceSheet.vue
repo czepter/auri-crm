@@ -10,6 +10,7 @@ export type InvoicePage = {
   lines: { title: string; quantity: string; unitPrice: string; discount: string; total: string; vatRate: string }[]
   deposits: { title: string; number: string; date: string; net: string; vat: string; gross: string }[]
   totalGross: string
+  deviation?: string
   summaryRows: [string, string, boolean][]
   vatNote: string
   paymentLines: string[]
@@ -50,6 +51,10 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
         <tr :class="[ROW, '[&>td]:border-t [&>td]:border-border [&>td]:pt-3!']">
           <td>{{ $t('portal.invoiceServiceTotal') }}</td>
           <td>{{ invoice.totalGross }}</td>
+        </tr>
+        <tr v-if="invoice.deviation" :class="[ROW, '[&>td]:py-1! [&>td]:text-muted-foreground']">
+          <td>{{ $t('portal.invoiceDeviation') }}</td>
+          <td>{{ invoice.deviation }}</td>
         </tr>
         <template v-if="invoice.deposits.length">
           <tr v-for="deposit in invoice.deposits" :key="deposit.number" :class="[ROW, '[&>td]:py-1! [&>td]:text-muted-foreground']">

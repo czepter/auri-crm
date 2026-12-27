@@ -5,6 +5,7 @@ namespace App\Payments\Models;
 use App\Concerns\BelongsToTenant;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Models\QuoteItem;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -20,7 +21,7 @@ class InvoiceItem extends Model
 
     protected $fillable = [
         'invoice_id', 'title', 'description', 'quantity', 'unit_price',
-        'discount_type', 'discount_value', 'vat_rate', 'payment_installment_id', 'quote_item_id', 'sort_order',
+        'discount_type', 'discount_value', 'vat_rate', 'payment_installment_id', 'quote_item_id', 'time_quote_id', 'sort_order',
     ];
 
     protected function casts(): array
@@ -36,6 +37,14 @@ class InvoiceItem extends Model
     public function installment(): BelongsTo
     {
         return $this->belongsTo(PaymentInstallment::class, 'payment_installment_id');
+    }
+
+    /** The stored line, which may name a quote that is unclear today (AURIC-79). */
+    protected function title(): Attribute
+    {
+        return Attribute::get(fn (?string $title) => $title === null || $this->payment_installment_id === null
+            ? $title
+            : $this->installment?->withoutUnclearQuote($title) ?? $title);
     }
 
     /** The quote's line arithmetic, unsaved: one rounding rule for both documents. */

@@ -3,8 +3,11 @@
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Gallery\Actions\NotifyStudioOfEngagement;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryList;
+use App\Gallery\Models\GalleryListItem;
 use App\Gallery\Models\GallerySet;
 use App\Media\Models\Asset;
 use App\Support\Surface;
@@ -128,4 +131,48 @@ it('leaves the heart as a favorite the studio can count, and takes it back', fun
 
     test()->post("{$base}/listen/herz/bild", ['key' => 'galleries/g/a.jpg']);
     expect(AssetFavorite::query()->count())->toBe(0);
+});
+
+// AURIC-443: a retry of a lost answer must not flip what the first attempt saved.
+it('sets and clears a heart to the state asked for, once each, and tells the studio once', function () {
+    [$gallery, $contact] = clientGallery();
+    $notify = $this->mock(NotifyStudioOfEngagement::class);
+    $notify->shouldReceive('__invoke')->once();
+    $put = fn (bool $on) => test()->actingAs($contact, 'portal')
+        ->postJson("/galerien/{$gallery->public_id}/eure-auswahl/listen/herz/bild", ['key' => 'galleries/g/a.jpg', 'on' => $on])
+        ->assertOk()->assertJson(['on' => $on]);
+    $state = fn () => [GalleryListItem::query()->where('asset_key', 'galleries/g/a.jpg')->count(), AssetFavorite::query()->where('asset_key', 'galleries/g/a.jpg')->count()];
+
+    $put(true);
+    expect($state())->toBe([1, 1]);
+    $put(true);
+    expect($state())->toBe([1, 1]);
+    $put(false);
+    expect($state())->toBe([0, 0]);
+    $put(false);
+    expect($state())->toBe([0, 0]);
+});
+
+it('adds a picture to a named list once however often it is asked', function () {
+    [$gallery, $contact] = clientGallery();
+    test()->actingAs($contact, 'portal')->post("/galerien/{$gallery->public_id}/eure-auswahl/listen", ['name' => 'Eltern']);
+    $list = GalleryList::query()->whereNotNull('name')->sole();
+
+    foreach ([1, 2] as $attempt) {
+        test()->postJson("/galerien/{$gallery->public_id}/eure-auswahl/listen/{$list->public_id}/bild", ['key' => 'galleries/g/b.jpg', 'on' => true])->assertOk();
+    }
+
+    expect($list->items()->pluck('asset_key')->all())->toBe(['galleries/g/b.jpg'])
+        ->and(AssetFavorite::query()->count())->toBe(0);
+});
+
+it('keeps toggling without a state, the heart mark following the list', function () {
+    [$gallery, $contact] = clientGallery();
+    $path = "/galerien/{$gallery->public_id}/eure-auswahl/listen/herz/bild";
+
+    test()->actingAs($contact, 'portal')->post($path, ['key' => 'galleries/g/a.jpg'])->assertRedirect();
+    expect(AssetFavorite::query()->count())->toBe(1);
+    test()->post($path, ['key' => 'galleries/g/a.jpg'])->assertRedirect();
+    expect(GalleryListItem::query()->count())->toBe(0)
+        ->and(AssetFavorite::query()->count())->toBe(0);
 });

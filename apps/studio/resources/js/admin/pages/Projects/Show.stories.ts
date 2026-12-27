@@ -26,6 +26,9 @@ const installment = (id: string, label: string, dueOn: string, amount: number, s
     creditNotes: [],
     invoiceStatus: null,
     invoiceStatusLabel: null,
+    quoteNumber: null,
+    unclear: false,
+    deviation: null,
 })
 
 const paymentPlan: App.Payments.Data.PaymentPlanData = {
@@ -34,6 +37,8 @@ const paymentPlan: App.Payments.Data.PaymentPlanData = {
     openTotal: 329100,
     reference: null,
     settledOn: null,
+    hints: [],
+    offers: [], takesNewRates: true,
     installments: [
         installment('i-1', 'Anzahlung', '2026-03-02', 141000, 'paid', 141000),
         installment('i-2', 'Restbetrag', '2026-09-06', 329100, 'scheduled', 0),

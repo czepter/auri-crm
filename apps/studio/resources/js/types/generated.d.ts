@@ -1109,6 +1109,15 @@ hasDocument: boolean,
 }[],
 invoiceStatus: string | null,
 invoiceStatusLabel: string | null,
+quoteNumber: string | null,
+unclear: boolean,
+deviation: {
+quote: string,
+billed: number,
+gross: number,
+difference: number,
+invoiceId: string | null,
+} | null,
 };
 export type PaymentPlanData = {
 id: string,
@@ -1117,6 +1126,9 @@ openTotal: number,
 reference: string | null,
 settledOn: string | null,
 installments: App.Payments.Data.PaymentInstallmentData[],
+hints: App.Payments.Data.QuotePaymentHintData[],
+offers: App.Payments.Data.QuoteOfferData[],
+takesNewRates: boolean,
 };
 export type PortalInstallmentData = {
 portalState: string,
@@ -1149,6 +1161,15 @@ hasDocument: boolean,
 }[],
 invoiceStatus: string | null,
 invoiceStatusLabel: string | null,
+quoteNumber: string | null,
+unclear: boolean,
+deviation: {
+quote: string,
+billed: number,
+gross: number,
+difference: number,
+invoiceId: string | null,
+} | null,
 };
 export type PortalPaymentPlanData = {
 paidTotal: number,
@@ -1158,6 +1179,21 @@ openTotal: number,
 reference: string | null,
 settledOn: string | null,
 installments: App.Payments.Data.PaymentInstallmentData[],
+hints: App.Payments.Data.QuotePaymentHintData[],
+offers: App.Payments.Data.QuoteOfferData[],
+takesNewRates: boolean,
+};
+export type QuoteOfferData = {
+id: string,
+number: string | null,
+gross: number,
+invoiced: boolean,
+};
+export type QuotePaymentHintData = {
+quoteId: string | null,
+number: string | null,
+amount: number | null,
+timeByHand: boolean,
 };
 }
 namespace Enums {
@@ -1266,6 +1302,7 @@ imported: boolean,
 fileName: string | null,
 timeAmount: number | null,
 acceptedVia: string | null,
+vatCoversTime: boolean,
 };
 export type QuoteItemData = {
 id: string,

@@ -24,6 +24,7 @@ import {
   subtreeSize,
   undo as undoHistory,
   walk,
+  withEmptyTexts,
   type BlockKind,
 } from '@/lib/workflow/edit'
 import type { EdgeName, WorkflowGraph, WorkflowNode } from '@/lib/workflow/graph'
@@ -37,6 +38,7 @@ import Chip from '@/ui/page/Chip.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Toaster } from '@/ui/sonner'
 import { isActive } from '@/admin/lib/workflowList'
+import { xsrfHeader } from '@/admin/lib/multipartUpload'
 import TemplateUpdate, { type TemplateUpdateData } from '@/admin/components/workflow/TemplateUpdate.vue'
 import WorkflowSwitch from '@/admin/components/workflow/WorkflowSwitch.vue'
 import { editorKey } from '@/admin/components/workflow/context'
@@ -74,16 +76,22 @@ const EMPTY: WorkflowGraph = {
   nodes: [{ id: 'start', type: 'trigger', params: { kind: 'event', event: 'inquiry_received', filters: [] } }],
 }
 
-const history = shallowRef(createHistory(props.workflow.graph ? toRaw(props.workflow.graph) : EMPTY))
+const history = shallowRef(createHistory(props.workflow.graph ? withEmptyTexts(toRaw(props.workflow.graph)) : EMPTY))
 const graph = computed(() => history.value.present)
 const savedJson = ref(JSON.stringify(graph.value))
 const dirty = computed(() => JSON.stringify(graph.value) !== savedJson.value)
+// What this tab's graph is based on: the draft revision, else the live one. A props reload (the header switch) may bring a newer
+// revision without its graph, so it moves only together with the graph: on load and on this tab's own save.
+const baseRevision = ref(props.workflow.revision)
+const loadNewerOpen = ref(false)
 const saving = ref(false)
 
 const desktop = useMediaQuery('(min-width: 768px)')
 const canvas = useTemplateRef<InstanceType<typeof WorkflowCanvas>>('canvas')
 const selectedId = ref<string | null>(null)
 const pendingDelete = ref<WorkflowNode | null>(null)
+// Its own flag: the dialog closes before the action's click runs, so closing must not forget the node.
+const deleteOpen = ref(false)
 const confirmClose = ref(false)
 
 const unlocked = ref(false)
@@ -212,7 +220,11 @@ provide(editorKey, {
     commit(replaceNode(graph.value, id, kind))
     if (lost) offerUndo(t('workflowEditor.replaced', { n: lost }))
   },
-  remove: (node: WorkflowNode) => (edgesOf(node).length === 2 ? (pendingDelete.value = node) : doRemove(node)),
+  remove: (node: WorkflowNode) => {
+    if (edgesOf(node).length !== 2) return doRemove(node)
+    pendingDelete.value = node
+    deleteOpen.value = true
+  },
   update: (id: string, params: WorkflowNode['params'], key?: string) => {
     const node = nodeById(graph.value, id)
     if (!node || JSON.stringify(node.params) === JSON.stringify(params)) return
@@ -225,12 +237,6 @@ provide(editorKey, {
   openMail,
 })
 
-const deleteOpen = computed({
-  get: () => pendingDelete.value !== null,
-  set: (open) => {
-    if (!open) pendingDelete.value = null
-  },
-})
 const removedCount = computed(() => (pendingDelete.value ? subtreeSize(graph.value, pendingDelete.value.id) - 1 : 0))
 
 const leave = () => router.visit('/workflows')
@@ -253,21 +259,28 @@ function activate() {
   publishOpen.value = true
 }
 
+const conflict = () =>
+  toast.error(t('workflowEditor.conflict'), { action: { label: t('workflowEditor.loadNewer'), onClick: () => (loadNewerOpen.value = true) } })
+
+const failed = (errors: Record<string, string>) => (errors.revision ? conflict() : toast.error(Object.values(errors)[0] ?? t('workflowEditor.run.failed')))
+
+const loadNewer = () => router.get(`/workflows/${props.workflow.id}`, {}, { preserveScroll: true, preserveState: false })
+
 function publish() {
   const post = () =>
     router.post(
       `/workflows/${props.workflow.id}/veroeffentlichen`,
-      { mode: publishMode.value },
-      { preserveScroll: true, preserveState: 'errors', onError: (bag) => toast.error(Object.values(bag)[0] ?? t('workflowEditor.run.failed')) },
+      { mode: publishMode.value, expected_revision: baseRevision.value },
+      { preserveScroll: true, preserveState: 'errors', onError: failed },
     )
   if (dirty.value) save(post)
   else post()
 }
 
 const duplicate = () => router.post(`/workflows/${props.workflow.id}/duplizieren`, { to_editor: true })
-const resetToStandard = () => router.post(`/workflows/${props.workflow.id}/zuruecksetzen`, {}, { preserveState: false })
+const resetToStandard = () => router.post(`/workflows/${props.workflow.id}/zuruecksetzen`, { expected_revision: baseRevision.value }, { preserveState: 'errors', onError: failed })
 
-const discardDraft = () => router.delete(`/workflows/${props.workflow.id}/entwurf`, { preserveScroll: true, preserveState: false })
+const discardDraft = () => router.delete(`/workflows/${props.workflow.id}/entwurf`, { data: { expected_revision: baseRevision.value }, preserveScroll: true, preserveState: 'errors', onError: failed })
 
 async function runTest(testCase = testResult.value?.case.id) {
   if (errors.value.length) return refuse()
@@ -298,24 +311,32 @@ function openVersions() {
 
 watch(graph, () => (testResult.value = null))
 
-function save(done?: () => void) {
+// The answer to this tab's own request is the only outcome it trusts: a flashed error reaches whichever tab of the session reloads first.
+// Anything but a clear answer leaves base and changes as they are, so the next save conflicts rather than overwrites.
+async function save(done?: () => void) {
   if (hasEmptyNumber(graph.value, errors.value)) return refuse()
   const sent = JSON.stringify(graph.value)
   saving.value = true
-  router.put(
-    `/workflows/${props.workflow.id}/entwurf`,
-    { graph: graph.value as unknown as Record<string, never>, expected_revision: props.workflow.revision },
-    {
-      preserveScroll: true,
-      preserveState: true,
-      onSuccess: () => {
-        savedJson.value = sent
-        done?.()
-      },
-      onError: () => toast.error(t('workflowEditor.conflict')),
-      onFinish: () => (saving.value = false),
-    },
-  )
+  try {
+    const response = await fetch(`/workflows/${props.workflow.id}/entwurf`, {
+      method: 'PUT',
+      headers: { ...xsrfHeader(), 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ graph: graph.value, expected_revision: baseRevision.value }),
+    })
+    if (response.status === 409) return conflict()
+    const body = await response.json()
+    if (response.status === 422) return toast.error(Object.values<string[]>(body.errors ?? {}).flat()[0] ?? body.message)
+    if (!response.ok || typeof body.revision !== 'string') throw new Error(String(response.status))
+    savedJson.value = sent
+    baseRevision.value = body.revision
+    // The reload brings what the header and lists show; graph and base of this tab are set once and stay.
+    if (done) done()
+    else router.reload({ only: ['workflow', 'versions'] })
+  } catch {
+    toast.error(t('workflowEditor.notSaved'))
+  } finally {
+    saving.value = false
+  }
 }
 
 function onKey(event: KeyboardEvent) {
@@ -384,7 +405,7 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
     </header>
 
     <div v-if="workflow.update && !dirty" class="border-b border-rule bg-sunk px-4 py-2">
-      <TemplateUpdate :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" />
+      <TemplateUpdate :workflow-id="workflow.id" :name="workflow.name" :update="workflow.update" :base="baseRevision" @conflict="conflict" />
     </div>
     <p class="sr-only" aria-live="polite">{{ errors.length ? $t('workflowEditor.errors', { n: errors.length }) : '' }}</p>
     <p class="sr-only" aria-live="assertive">{{ announcement }}</p>
@@ -408,11 +429,11 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
         <template #panel>
           <WorkflowPanel v-if="selected" :key="selected.id" :node="selected" />
           <TestRun v-else-if="testResult" :result="testResult" :graph="graph" :cases="studio.testCases" @case="runTest" @close="testResult = null" />
-          <VersionList v-else-if="showVersions" :workflow-id="workflow.id" :versions="versions" @close="showVersions = false" />
+          <VersionList v-else-if="showVersions" :workflow-id="workflow.id" :versions="versions" :base="baseRevision" :dirty="dirty" @error="failed" @close="showVersions = false" />
         </template>
       </WorkflowCanvas>
       <main v-else class="min-w-0 flex-1 overflow-auto bg-sunk">
-        <VersionList v-if="showVersions" :workflow-id="workflow.id" :versions="versions" class="m-4 rounded-[var(--r)] border border-rule bg-background" @close="showVersions = false" />
+        <VersionList v-if="showVersions" :workflow-id="workflow.id" :versions="versions" :base="baseRevision" :dirty="dirty" class="m-4 rounded-[var(--r)] border border-rule bg-background" @error="failed" @close="showVersions = false" />
         <p class="m-0 px-4 pt-4 text-small text-muted-foreground">{{ $t('workflowEditor.mobileHint') }}</p>
         <div class="p-4">
           <ol :aria-label="workflow.name" class="m-0 flex w-full list-none flex-col items-center p-0">
@@ -463,6 +484,19 @@ const GUARDRAILS = ['draft', 'stopOnReply', 'facts', 'consent'] as const
         </AlertDialogBody>
         <AlertDialogFooter>
           <AlertDialogAction class="max-sm:h-11" @click="publish">{{ $t('workflowEditor.publish', { n: nextVersion }) }}</AlertDialogAction>
+          <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+
+    <AlertDialog v-model:open="loadNewerOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ $t('workflowEditor.loadNewerTitle') }}</AlertDialogTitle>
+          <AlertDialogDescription>{{ $t('workflowEditor.loadNewerBody') }}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogAction class="max-sm:h-11" tone="destructive" @click="loadNewer">{{ $t('workflowEditor.loadNewer') }}</AlertDialogAction>
           <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>

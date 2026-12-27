@@ -1,6 +1,7 @@
 <?php
 
 use App\Crm\Actions\IssueClientDeepLink;
+use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Enums\FormFieldType;
@@ -14,6 +15,11 @@ use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Models\User;
+use App\Payments\Actions\CreatePaymentPlan;
+use App\Payments\Data\PaymentPlanData;
+use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\PaymentPlan;
 use App\Portal\Notifications\DeepLinkRenewed;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -433,3 +439,115 @@ it('keeps a gallery or invoice session away from the link pages', function (stri
     $this->withSession([$scope => 'x'])->get($links['angebot'])->assertRedirect();
     $this->assertGuest('portal');
 })->with(['portal_scope_gallery', 'portal_scope_invoice']);
+
+/** @return array{Contact, ClientCase, Quote, Quote, string} A accepted with its rates, one paid; B sent with stages of its own, opened by its mail link */
+function twoQuotesWithRates(): array
+{
+    Notification::fake();
+    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
+    [$contact, $case] = linkedCase(['portal_visible' => false]);
+    markBooked($case);
+    $a = auric444cQuote($case, 100_000, 1900, 'A', ['sent_at' => now()->subDays(10)], [30, 70]);
+    app(CreatePaymentPlan::class)($case, $a->gross(), ['2026-09-01', '2026-10-01']);
+    PaymentInstallment::query()->where('quote_id', $a->id)->orderBy('sort_order')->first()->update(['status' => PaymentInstallmentStatus::Paid]);
+    $b = auric444cQuote($case, 50_000, 1900, 'B', ['sent_at' => now()], [50, 50]);
+    // Past the model: an accepted quote refuses the edit, and B has to be open.
+    Quote::query()->whereKey($b->id)->toBase()->update(['status' => QuoteStatus::Sent, 'accepted_at' => null]);
+
+    return [$contact, $case, $a, $b, app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url];
+}
+
+function ratesOf(Quote $quote): array
+{
+    return PaymentInstallment::query()->where('quote_id', $quote->id)->orderBy('sort_order')->get()
+        ->map(fn (PaymentInstallment $rate) => $rate->only(['id', 'amount', 'due_on', 'status', 'sort_order']))->all();
+}
+
+it('keeps the remaining contact\'s mail links working after somebody else was removed', function () {
+    $links = hiddenLinks();
+    $second = Contact::factory()->create(['email' => 'ben@beispiel.de']);
+    $links['case']->attachContact($second, 'Trauzeuge');
+
+    app(RemoveCaseContact::class)($links['case'], $second);
+
+    foreach (['quote' => 'angebot', 'form' => 'fragebogen'] as $kind => $page) {
+        openLink($links['urls'][$kind])->assertHeader('X-Inertia-Location', $links[$page]);
+        $this->flushHeaders();
+        $this->get($links[$page])->assertOk();
+    }
+});
+
+it('sends an expired link to the renewal page on every route', function () {
+    $links = hiddenLinks();
+    openLink($links['urls']['quote']);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+    $this->withSession(['portal_session_started_at' => now()->timestamp]);
+
+    foreach (linkedRoutes($links) as [$method, $path, $payload]) {
+        $this->{$method}($path, ...($method === 'get' ? [] : [$payload]))->assertRedirect('/link/abgelaufen');
+
+        $link = ClientDeepLink::query()->where('public_id', explode('/', $path)[2])->sole();
+        expect(session('portal_renew_link'))->toBe($link->id);
+    }
+
+    $this->withHeader('X-Inertia', 'true')->post("{$links['angebot']}/annehmen", ['signature' => 'Anna Beispiel'])
+        ->assertStatus(409)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+
+    expect($links['quote']->fresh()->status)->toBe(QuoteStatus::Sent)
+        ->and($links['form']->fresh()->submitted_at)->toBeNull();
+
+    $links['case']->contacts()->detach($links['contact']->id);
+    $this->flushHeaders();
+    $this->flushSession();
+    $this->actingAs($links['contact'], 'portal')->withSession(['portal_session_started_at' => now()->timestamp])
+        ->get($links['angebot'])->assertNotFound();
+});
+
+it('adds no rates on accepting a further quote through its mail link, the studio adds them for that quote alone', function () {
+    [, $case, $a, $b, $url] = twoQuotesWithRates();
+    $plan = $case->paymentPlan()->sole();
+    [$rates, $total] = [ratesOf($a), $plan->total];
+    $path = '/link/'.ClientDeepLink::query()->sole()->public_id.'/angebot';
+
+    openLink($url)->assertHeader('X-Inertia-Location', $path);
+    $this->flushHeaders();
+    $this->from($path)->post("{$path}/annehmen", ['signature' => 'Lena Meier'])->assertRedirect($path)->assertSessionHasNoErrors();
+
+    expect($b->fresh()->status)->toBe(QuoteStatus::Accepted)
+        ->and(ratesOf($b))->toBe([])
+        ->and(PaymentInstallment::query()->count())->toBe(count($rates))
+        ->and(ratesOf($a))->toEqual($rates)
+        ->and($plan->fresh()->total)->toBe($total)
+        ->and(PaymentPlanData::fromModel($plan->fresh(), hints: true)->toArray()['hints'])
+        ->toBe([['quoteId' => $b->public_id, 'number' => $b->number, 'amount' => $b->gross(), 'timeByHand' => false]]);
+
+    useSurface(Surface::ADMIN);
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->from('/')
+        ->post("/auftraege/{$case->public_id}/angebote/{$b->public_id}/raten")->assertRedirect('/')->assertSessionHasNoErrors();
+
+    expect(ratesOf($b))->not->toBe([])
+        ->and(PaymentInstallment::query()->count())->toBe(count($rates) + count(ratesOf($b)))
+        ->and(ratesOf($a))->toEqual($rates);
+});
+
+it('sends the accept of an expired mail link to the renewal page and creates no rates', function () {
+    Notification::fake();
+    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
+    [$contact, $case] = linkedCase(['portal_visible' => false]);
+    $quote = auric444cQuote($case, 100_000, 1900, 'Position', ['sent_at' => now()], [30, 70]);
+    Quote::query()->whereKey($quote->id)->toBase()->update(['status' => QuoteStatus::Sent, 'accepted_at' => null]);
+    $url = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url;
+    $path = '/link/'.ClientDeepLink::query()->sole()->public_id.'/angebot';
+    openLink($url);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+    $this->withSession(['portal_session_started_at' => now()->timestamp]);
+
+    $this->post("{$path}/annehmen", ['signature' => 'Anna Beispiel'])->assertRedirect('/link/abgelaufen');
+
+    expect($quote->fresh()->status)->toBe(QuoteStatus::Sent)
+        ->and($quote->acceptances()->exists())->toBeFalse()
+        ->and(PaymentPlan::query()->where('case_id', $case->id)->exists())->toBeFalse()
+        ->and(PaymentInstallment::query()->exists())->toBeFalse();
+});

@@ -9,6 +9,7 @@ use App\Models\StudioSettings;
 use App\Payments\Enums\OverdueReason;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
+use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
 use Carbon\CarbonImmutable;
@@ -19,6 +20,7 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 
 /**
@@ -41,7 +43,7 @@ class PaymentInstallment extends Model
         'overdue_reason', 'overdue_reminders_sent', 'client_reminders_sent',
         'before_due_reminder_sent_at',
         'stripe_checkout_session_id',
-        'invoice_id', 'cancelled_at', 'awaits_invoice',
+        'invoice_id', 'cancelled_at', 'awaits_invoice', 'quote_id',
     ];
 
     /** payableOn() as an SQL expression. */
@@ -104,6 +106,11 @@ class PaymentInstallment extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(PaymentPlan::class, 'payment_plan_id');
+    }
+
+    public function quote(): BelongsTo
+    {
+        return $this->belongsTo(Quote::class);
     }
 
     /** #480: the document this rate is billed on, if it has been. */
@@ -282,37 +289,95 @@ class PaymentInstallment extends Model
         return in_array($this->portalState(), ['open', 'overdue'], true);
     }
 
+    public function hasRecordedPayment(): bool
+    {
+        return $this->paid_amount > 0 || $this->settled_via !== null || $this->paid_on !== null;
+    }
+
     public function isCancelled(): bool
     {
         return $this->cancelled_at !== null;
     }
 
     /**
-     * #411: the Endrechnung — the last live installment of its plan by
+     * #411: the Endrechnung — the last live installment of its quote's group by
      * sort_order. § 14 Abs. 5 S. 2 UStG binds this one and no other: it shows
-     * the whole supply and deducts the Teilentgelte already taken. A plan with
+     * the whole supply and deducts the Teilentgelte already taken. A group with
      * one installment is an Endrechnung with nothing to deduct. A cancelled
      * row is not in the running for it, the same way it is out of every other
      * sum on the plan.
      */
     public function isFinal(): bool
     {
-        return $this->plan !== null && ($this->live()->last()?->is($this) ?? false);
+        return $this->plan !== null && ($this->groupRows()->last()?->is($this) ?? false);
     }
 
     /**
-     * The accepted quote behind this installment's project, if any — the
-     * source of both the rate (InvoiceFigures) and the lines (#411). A
-     * revision chain (Q-06) leaves at most one row in `accepted`, so this
-     * cannot silently pick between two.
+     * The quote this rate belongs to; without quote_id the project's only
+     * accepted one. Null when several could be meant.
+     */
+    public function assignedQuote(): ?Quote
+    {
+        if ($this->quote_id !== null) {
+            return $this->quote;
+        }
+
+        $accepted = $this->acceptedQuotes()?->limit(2)->get();
+
+        return $accepted?->count() === 1 ? $accepted->first() : null;
+    }
+
+    public function hasUnclearQuote(): bool
+    {
+        return $this->quote_id === null && $this->acceptedQuotes()?->count() > 1;
+    }
+
+    /** AURIC-79: drops „zu Angebot …“ from a rate's line while its quote is unclear. */
+    public function withoutUnclearQuote(string $line): string
+    {
+        if (! $this->hasUnclearQuote()) {
+            return $line;
+        }
+
+        $numbers = $this->plan->case->quotes()->own()->pluck('number')->filter()
+            ->map(fn (string $number) => preg_quote($number, '/'))->implode('|');
+
+        return preg_replace("/, zu Angebot (?:{$numbers})(?=[,;]|$)/u", '', $line);
+    }
+
+    public function quoteGroupKey(): string|int
+    {
+        return $this->quote_id ?? $this->assignedQuote()?->id ?? 'unclear';
+    }
+
+    /**
+     * The live rates of the plan that bill the same quote, in plan order.
+     *
+     * @return Collection<int, self>
+     */
+    public function groupRows(): Collection
+    {
+        $sole = $this->acceptedQuotes()?->limit(2)->pluck('id');
+        $sole = $sole?->count() === 1 ? $sole->first() : null;
+        $quoteId = $this->quote_id ?? $sole;
+
+        return $this->live()->filter(fn (self $row) => ($row->quote_id ?? $sole) === $quoteId)->values();
+    }
+
+    /**
+     * The quote the rate is taxed and listed from. An unclear rate keeps the
+     * latest accepted one.
      */
     public function acceptedQuote(): ?Quote
     {
-        return $this->plan?->case?->quotes()
-            ->own()
-            ->where('status', 'accepted')
-            ->latest('accepted_at')
-            ->first();
+        return $this->quote?->status === QuoteStatus::Accepted
+            ? $this->quote
+            : $this->acceptedQuotes()?->latest('accepted_at')->first();
+    }
+
+    private function acceptedQuotes(): ?HasMany
+    {
+        return $this->plan?->case?->quotes()->own()->where('status', QuoteStatus::Accepted);
     }
 
     /** @return Collection<int, self> */

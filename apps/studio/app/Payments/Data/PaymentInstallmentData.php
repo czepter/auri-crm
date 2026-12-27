@@ -4,6 +4,7 @@ namespace App\Payments\Data;
 
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Support\QuoteDeviation;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -66,6 +67,12 @@ class PaymentInstallmentData extends Data
         public array $creditNotes,
         public ?string $invoiceStatus,
         public ?string $invoiceStatusLabel,
+        public ?string $quoteNumber,
+        // Several accepted quotes and no quote_id: the studio has to check what it bills.
+        public bool $unclear,
+        // The Schlussrate is off its quote and nobody confirmed that yet.
+        /** @var ?array{quote: string, billed: int, gross: int, difference: int, invoiceId: ?string} */
+        public ?array $deviation,
     ) {}
 
     /**
@@ -105,6 +112,9 @@ class PaymentInstallmentData extends Data
             ])->all(),
             invoiceStatus: $installment->invoice?->status(),
             invoiceStatusLabel: $installment->invoice === null ? null : __("payments.invoiceStatus.{$installment->invoice->status()}"),
+            quoteNumber: $installment->assignedQuote()?->number,
+            unclear: $installment->hasUnclearQuote(),
+            deviation: QuoteDeviation::for($installment),
         );
     }
 }

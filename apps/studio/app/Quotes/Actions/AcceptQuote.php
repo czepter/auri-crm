@@ -237,7 +237,7 @@ class AcceptQuote
                 // At the rate frozen at send, never today's setting.
                 'vat_amount' => $quote->vat_mode === 'small_business'
                     ? 0
-                    : collect(VatLines::fromItems($quote->items, (int) $quote->vat_rate, $net))->sum('vat'),
+                    : collect(VatLines::fromItems($quote->items, (int) $quote->vat_rate, $net, $quote->vatTime($hours)))->sum('vat'),
             ],
             'selected' => $selectable
                 ->mapWithKeys(fn (QuoteItem $item) => [$item->id => $item->selected])

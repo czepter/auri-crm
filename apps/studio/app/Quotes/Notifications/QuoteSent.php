@@ -14,6 +14,7 @@ use App\Notifications\Contracts\Transactional;
 use App\Portal\Support\LegalTexts;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Models\Quote;
+use App\Quotes\Support\VatLines;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Number;
@@ -144,12 +145,13 @@ class QuoteSent extends Notification implements Transactional
         }
 
         if ($this->quote->vat_mode === 'standard') {
-            $rate = rtrim(rtrim(number_format($this->quote->vat_rate / 100, 2, ',', '.'), '0'), ',');
+            $message->line('Netto: '.Number::currency($this->quote->net / 100, in: 'EUR', locale: 'de'));
 
-            $message
-                ->line('Netto: '.Number::currency($this->quote->net / 100, in: 'EUR', locale: 'de'))
-                ->line("USt. {$rate} %: ".Number::currency(($this->quote->vat_amount ?? 0) / 100, in: 'EUR', locale: 'de'))
-                ->line('Gesamtbetrag: '.Number::currency($this->quote->gross() / 100, in: 'EUR', locale: 'de'));
+            foreach ($this->quote->vatLines() as $line) {
+                $message->line('USt. '.VatLines::percent($line['rate']).' %: '.Number::currency($line['vat'] / 100, in: 'EUR', locale: 'de'));
+            }
+
+            $message->line('Gesamtbetrag: '.Number::currency($this->quote->gross() / 100, in: 'EUR', locale: 'de'));
         } else {
             $message->line('Gesamtbetrag: '.Number::currency($this->quote->gross() / 100, in: 'EUR', locale: 'de'));
         }

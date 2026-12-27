@@ -52,6 +52,9 @@ const meta = {
   args: {
     rates: { 'p-fuhrmann': [{ id: 'ra-1', label: 'Restzahlung', amount: 29_500, dueOn: '2026-11-22' }] },
     quoteLines: {},
+    quoteNotices: {},
+    quoteGap: {},
+    quoteOffers: {},
     billable: [fuhrmann],
     project: null,
     packages: catalogPackages,

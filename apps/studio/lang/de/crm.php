@@ -7,4 +7,5 @@ return [
     'unsubscribed' => ':name hat E-Mails abbestellt.',
     'alreadyLinked' => ':name ist schon eingetragen.',
     'primaryRole' => 'Diese Rolle hat nur der Hauptkontakt.',
+    'eraseFailed' => 'Löschen fehlgeschlagen. Es wurde nichts gelöscht.',
 ];

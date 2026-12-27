@@ -6,6 +6,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
+use App\Documents\Support\DocumentMergeData;
 use App\Enums\WorkflowEventType;
 use App\Models\StudioSettings;
 use App\Models\User;
@@ -18,6 +19,10 @@ use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
+use App\Payments\Support\QuoteLines;
+use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
@@ -38,7 +43,8 @@ use Illuminate\Validation\ValidationException;
  * Idempotent where it can be: rates that already sit together on one invoice
  * return that invoice rather than drawing a second number, which is what makes
  * the button safe to double-click. Two concurrent first calls are settled by
- * the unique index on (tenant_id, number) and the one on the counter table.
+ * reading the rates again under lock: the second one finds them invoiced and is
+ * refused before it draws a number.
  *
  * A paid rate can still be invoiced: transfers arrive before paperwork more
  * often than the other way round.
@@ -100,7 +106,7 @@ class IssueInvoice
      * $dueOn. An Endrechnung prints the quote's whole Leistung instead of its
      * positions (#411), so it takes no free positions beside it.
      *
-     * @param  list<array{title: string, description?: ?string, quantity?: int, unit_price?: ?int, discount_type?: ?string, discount_value?: ?int, vat_rate?: ?int, installment?: ?PaymentInstallment}>  $positions
+     * @param  list<array{title: string, description?: ?string, quantity?: int, unit_price?: ?int, discount_type?: ?string, discount_value?: ?int, vat_rate?: ?int, installment?: ?PaymentInstallment, quote_item_id?: ?int, time_quote_id?: ?int}>  $positions
      * @param  array{issued_on?: ?string, intro?: ?string, outro?: ?string, discount_type?: ?string, discount_value?: ?int}  $attributes
      */
     public function positions(?Contact $contact, ?ClientCase $project, array $positions, ?string $dueOn, array $attributes = [], ?User $actor = null): Invoice
@@ -126,7 +132,13 @@ class IssueInvoice
             }
         }
 
-        if ($free->isNotEmpty() && $picked->contains(fn (array $position) => $position['installment']->isFinal())) {
+        if ($picked->map(fn (array $position) => $position['installment']->quoteGroupKey())->unique()->count() > 1) {
+            throw ValidationException::withMessages(['items' => __('payments.mixedQuotes')]);
+        }
+
+        $final = $picked->contains(fn (array $position) => $position['installment']->isFinal());
+
+        if ($free->isNotEmpty() && $final) {
             throw ValidationException::withMessages(['items' => __('payments.finalTakesNoPositions')]);
         }
 
@@ -161,6 +173,7 @@ class IssueInvoice
                         'vat_rate' => $position['vat_rate'] ?? null,
                         'payment_installment_id' => $row?->id,
                         'quote_item_id' => $position['quote_item_id'] ?? null,
+                        'time_quote_id' => $position['time_quote_id'] ?? null,
                         'sort_order' => $index,
                     ]);
 
@@ -190,7 +203,97 @@ class IssueInvoice
                 }
             },
             $actor,
+            function () use ($project, $positions) {
+                self::ensureQuotePartsOpen($project, $positions);
+
+                return ['was_final' => self::ensureFinalComplete($positions)];
+            },
         );
+    }
+
+    /**
+     * Locks what the positions bill before looking, so two issues at once
+     * cannot both take it. Always project, quotes, lines, rates, or two issues
+     * deadlock. A rate without a quote may belong to any accepted one.
+     *
+     * @param  Collection<int, array<string, mixed>>  $positions
+     */
+    private static function ensureQuotePartsOpen(?ClientCase $project, Collection $positions): void
+    {
+        if ($project !== null) {
+            ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
+        }
+
+        $rates = $positions->pluck('installment')->filter();
+        $quoteIds = $positions->pluck('time_quote_id')->merge($rates->pluck('quote_id'))->filter()->unique();
+
+        if ($rates->contains('quote_id', null)) {
+            $quoteIds = $quoteIds->merge(Quote::query()->own()->where('case_id', $project?->id)->where('status', QuoteStatus::Accepted)->pluck('id'));
+        }
+
+        $quotes = Quote::query()->whereKey($quoteIds->all())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $items = QuoteItem::query()->whereKey($positions->pluck('quote_item_id')->filter()->all())
+            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        self::lockRates($rates);
+
+        QuoteLines::ensureOpen($positions->map(fn (array $position) => [
+            'item' => $items->get($position['quote_item_id'] ?? 0),
+            'quote' => $quotes->get($position['time_quote_id'] ?? 0),
+            'rate' => $position['installment'] ?? null,
+        ])->all());
+    }
+
+    /**
+     * The rates were loaded before the transaction. Each takes the locked row's
+     * state, so what is written from it afterwards is current.
+     *
+     * @param  Collection<int, PaymentInstallment>  $rates
+     */
+    private static function lockRates(Collection $rates): void
+    {
+        $current = PaymentInstallment::query()->whereKey($rates->pluck('id')->all())
+            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+        foreach ($rates as $rate) {
+            $row = $current->get($rate->id);
+
+            $refusal = match (true) {
+                $row === null || $row->isCancelled() => 'payments.cancelledNotIssuable',
+                $row->isInvoiced() => 'payments.alreadyInvoiced',
+                default => null,
+            };
+
+            if ($refusal !== null) {
+                throw ValidationException::withMessages(['items' => __($refusal)]);
+            }
+
+            $rate->setRawAttributes($row->getAttributes(), true);
+        }
+    }
+
+    /**
+     * The Schlussrechnung deducts what was billed before it, so its quote's
+     * other rates have to be billed first or sit on it. Read after the locks.
+     *
+     * @param  Collection<int, array<string, mixed>>  $positions
+     * @return bool whether this is a Schlussrechnung
+     */
+    private static function ensureFinalComplete(Collection $positions): bool
+    {
+        $ids = $positions->pluck('installment')->filter()->pluck('id');
+        $final = PaymentInstallment::query()->whereKey($ids->all())->get()->filter->isFinal();
+        $open = $final->toBase()
+            ->flatMap(fn (PaymentInstallment $row) => $row->groupRows())
+            ->reject(fn (PaymentInstallment $row) => $row->isInvoiced() || $ids->contains($row->id))
+            ->unique('id');
+
+        if ($open->isNotEmpty()) {
+            throw ValidationException::withMessages(['items' => __('payments.finalNeedsOthers', [
+                'rates' => $open->map(fn (PaymentInstallment $row) => PaymentPlanData::labelForInstallment($row).' über '.DocumentMergeData::money((int) $row->amount))->implode(', '),
+            ])]);
+        }
+
+        return $final->isNotEmpty();
     }
 
     private static function ensureRecipient(?Contact $contact, ?ClientCase $project): void
@@ -236,7 +339,7 @@ class IssueInvoice
     }
 
     /** @param  array<string, mixed>  $attributes */
-    private function issue(array $attributes, \Closure $attach, ?User $actor): Invoice
+    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard): Invoice
     {
         // Ahead of the transaction: a number drawn for a document that cannot
         // be issued would leave a gap in the tenant's invoice sequence.
@@ -252,9 +355,10 @@ class IssueInvoice
             ->orderBy('id')
             ->first();
 
-        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor) {
+        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard) {
             $invoice = Invoice::create([
                 ...$attributes,
+                ...$guard(),
                 'number' => ($this->allocate)(documentType: DocumentType::Invoice)['number'],
                 'template_id' => $template?->id,
             ]);

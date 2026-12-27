@@ -217,6 +217,12 @@ export function insertAfter(graph: WorkflowGraph, parentId: string, edge: EdgeNa
   return { graph: { ...graph, nodes }, id }
 }
 
+const nullToEmpty = (value: unknown): unknown =>
+  value === null ? '' : Array.isArray(value) ? value.map(nullToEmpty) : typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, nullToEmpty(v)])) : value
+
+/** Laravel stores every text left empty as null (ConvertEmptyStringsToNull). No graph field is nullable, so each null was a ''. */
+export const withEmptyTexts = (graph: WorkflowGraph): WorkflowGraph => nullToEmpty(graph) as WorkflowGraph
+
 export function removeNode(graph: WorkflowGraph, id: string): WorkflowGraph {
   const node = nodeById(graph, id)
   const parents = parentsOf(graph, id)

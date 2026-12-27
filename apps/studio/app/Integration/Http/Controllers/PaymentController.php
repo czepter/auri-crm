@@ -3,6 +3,7 @@
 namespace App\Integration\Http\Controllers;
 
 use App\Crm\Models\ClientCase;
+use App\Documents\Support\DocumentMergeData;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Payments\Actions\CreatePaymentPlan;
@@ -60,7 +61,10 @@ class PaymentController extends Controller
             $sum = collect($request->input('installments', []))->sum(fn ($item) => (int) ($item['amount'] ?? 0));
 
             if ($sum !== $total) {
-                $validator->errors()->add('installments', "Installments sum to {$sum}, not the plan total of {$total}.");
+                $validator->errors()->add('installments', __('payments.sumDiffers', [
+                    'sum' => DocumentMergeData::money($sum),
+                    'total' => DocumentMergeData::money($total),
+                ]));
             }
         });
 

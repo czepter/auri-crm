@@ -24,6 +24,8 @@ export type QuoteRow = {
   installmentId?: string
   /** The line of the accepted quote this position bills, so the quote knows what is still open. */
   quoteItemId?: string
+  /** The accepted hourly quote whose time this position bills. */
+  timeQuoteId?: string
 }
 
 /** Ein Kontakt des Projekts, wie ihn die Empfaengerkarte waehlt (§4.4). */
@@ -154,6 +156,7 @@ export type InvoiceItemPayload = {
   vat_rate?: number | null
   installment_id?: string | null
   quote_item_id?: string | null
+  time_quote_id?: string | null
 }
 
 /** The inverse of the `items` buildQuotePayload writes, for an invoice draft posted earlier. */
@@ -171,6 +174,7 @@ export function rowsFromInvoiceItems(items: InvoiceItemPayload[]): QuoteRow[] {
     hasImage: false,
     installmentId: item.installment_id ?? undefined,
     quoteItemId: item.quote_item_id ?? undefined,
+    timeQuoteId: item.time_quote_id ?? undefined,
   }))
 }
 
@@ -263,8 +267,9 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
     vatMode: vat.mode,
     vatRate: vat.rate,
     vatNote: vat.mode === 'small_business' ? vat.note : null,
-    vatAmount: vat.mode === 'small_business' ? 0 : vatLines(chargedItems, vat.rate, total).reduce((sum, line) => sum + line.vat, 0),
-    vatLines: vat.mode === 'standard' ? vatLines(chargedItems, vat.rate, total) : [],
+    vatAmount: vat.mode === 'small_business' ? 0 : vatLines(chargedItems, vat.rate, total, timeTotal).reduce((sum, line) => sum + line.vat, 0),
+    vatLines: vat.mode === 'standard' ? vatLines(chargedItems, vat.rate, total, timeTotal) : [],
+    vatCoversTime: false,
     intro: draft.intro || null,
     outro: draft.outro || null,
     items,

@@ -94,6 +94,7 @@ class QuoteData extends Data
         public ?int $timeAmount = null,
         // Who gave the yes, as quote_acceptances.via; null where none was written.
         public ?string $acceptedVia = null,
+        public bool $vatCoversTime = false,
     ) {}
 
     public static function forPortal(Quote $quote): self
@@ -140,7 +141,7 @@ class QuoteData extends Data
         // same shape from the tenant's current settings instead of nulls.
         $vat = $quote->vat_mode !== null
             ? ['vat_mode' => $quote->vat_mode, 'vat_rate' => $quote->vat_rate, 'vat_note' => $quote->vat_note, 'vat_amount' => $quote->vat_amount]
-            : Quote::computeVat($quote->net);
+            : Quote::computeVat($quote->net, $quote->items, $quote->vatTime());
 
         return new self(
             id: $quote->public_id,
@@ -173,7 +174,7 @@ class QuoteData extends Data
             vatLines: match (true) {
                 $vat['vat_mode'] !== 'standard' => [],
                 $quote->isImported() => $quote->vatLines(),
-                default => VatLines::fromItems($quote->items, (int) $vat['vat_rate'], $quote->net),
+                default => VatLines::fromItems($quote->items, (int) $vat['vat_rate'], $quote->net, $quote->vatTime()),
             },
             intro: $quote->intro,
             outro: $quote->outro,
@@ -205,6 +206,7 @@ class QuoteData extends Data
             imported: $quote->isImported(),
             fileName: $quote->file_name,
             acceptedVia: $quote->status === QuoteStatus::Accepted ? $quote->acceptances()->latest('id')->value('via') : null,
+            vatCoversTime: $quote->vat_covers_time,
         );
     }
 }

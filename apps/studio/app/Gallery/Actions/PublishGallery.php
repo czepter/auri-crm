@@ -6,11 +6,13 @@ use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Support\MailRecipient;
 use App\Enums\WorkflowEventType;
+use App\Gallery\Jobs\PurgeWithheldAssets;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Notifications\GalleryPrereleasePublished;
 use App\Gallery\Notifications\GalleryPublished;
 use App\Gallery\Support\DraftDeviation;
+use App\Gallery\Support\WithheldAssets;
 use App\Models\User;
 use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
@@ -78,7 +80,10 @@ class PublishGallery
             return null;
         }
 
+        $previous = WithheldAssets::published($gallery);
         $version = $gallery->publish();
+
+        PurgeWithheldAssets::dispatchFor($gallery, $gallery->assets()->whereNotNull('removed_from_draft_at')->whereIn('key', $previous)->get());
 
         $gallery->forceFill(['unpublished_at' => null, 'prerelease_at' => null])->save();
 

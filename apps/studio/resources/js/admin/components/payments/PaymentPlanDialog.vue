@@ -30,6 +30,8 @@ function fromPlan() {
       amount: centsToEuros(installment.amount),
       status: installment.status === 'paid' ? 'paid' : 'scheduled',
       invoiceNumber: installment.invoiceNumber,
+      quoteNumber: installment.quoteNumber,
+      unclear: installment.unclear,
     })),
   }
 }
@@ -84,7 +86,7 @@ function submit() {
             </InputGroup>
           </Field>
 
-          <PaymentInstallmentsEditor v-model="form.installments" />
+          <PaymentInstallmentsEditor v-model="form.installments" :can-add="plan.takesNewRates" />
 
           <p v-if="form.errors.installments" class="text-small text-destructive">{{ form.errors.installments }}</p>
         </form>

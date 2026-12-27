@@ -42,7 +42,7 @@ class Invoice extends Model
     protected $fillable = [
         'number', 'issued_at', 'intro', 'outro', 'contact_id', 'case_id', 'template_id', 'pdf_path',
         'sent_at', 'cancelled_at', 'cancellation_kind', 'cancellation_reason',
-        'discount_type', 'discount_value', 'due_on',
+        'discount_type', 'discount_value', 'due_on', 'was_final', 'confirmed_deviation',
     ];
 
     protected function casts(): array
@@ -56,6 +56,8 @@ class Invoice extends Model
             'tax_lines' => 'array',
             'cancellation_kind' => CancellationKind::class,
             'discount_type' => DiscountType::class,
+            'was_final' => 'boolean',
+            'confirmed_deviation' => 'integer',
         ];
     }
 

@@ -35,6 +35,20 @@ class WorkflowDefinition extends Model
         return $this->hasOne(WorkflowVersion::class)->where('status', WorkflowVersionStatus::Published);
     }
 
+    /** What a tab's graph is based on: the draft, else the live version, so a newer publish counts as a change too. */
+    public function baseRevision(): ?string
+    {
+        return ($this->versions()->where('status', WorkflowVersionStatus::Draft)->first() ?? $this->published()->first())?->revision();
+    }
+
+    /** Locks the definition for the rest of the transaction; true while it is still at the revision a tab is based on. */
+    public function lockAtRevision(?string $revision): bool
+    {
+        static::query()->whereKey($this->getKey())->lockForUpdate()->first();
+
+        return $this->baseRevision() === $revision;
+    }
+
     public function runs(): HasMany
     {
         return $this->hasMany(WorkflowRun::class);

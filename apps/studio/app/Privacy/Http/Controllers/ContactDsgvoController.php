@@ -5,11 +5,13 @@ namespace App\Privacy\Http\Controllers;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Task;
 use App\Http\Controllers\Controller;
+use App\Privacy\Actions\ApplyRetention;
 use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Actions\ExportContactDsgvoData;
 use App\Privacy\Models\DsgvoRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
+use Throwable;
 
 /**
  * X-04: DSGVO subject-access export and deletion, as admin actions rather
@@ -33,14 +35,24 @@ class ContactDsgvoController extends Controller
         ]);
     }
 
-    public function erase(Contact $contact, EraseContactDsgvo $erase): RedirectResponse
+    public function erase(Contact $contact, EraseContactDsgvo $erase, ApplyRetention $retention): RedirectResponse
     {
         $this->authorize('eraseDsgvoData', $contact);
 
         abort_if($contact->isDsgvoErased(), 409, 'Dieser Kontakt wurde bereits gelöscht.');
 
-        $erase($contact, auth('staff')->user());
+        try {
+            $erase($contact, auth('staff')->user());
+        } catch (Throwable $e) {
+            report($e);
 
+            // A job queued after the commit can fail once the contact is already erased.
+            if (! $contact->fresh()->isDsgvoErased()) {
+                return back()->withErrors(['erase' => __('crm.eraseFailed')]);
+            }
+        }
+
+        $retention->clearFailure($contact->fresh());
         $this->close($contact, DsgvoRequest::ERASURE);
 
         return redirect('/kontakte');

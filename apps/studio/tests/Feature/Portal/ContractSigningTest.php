@@ -143,3 +143,24 @@ it('tells the studio once when a client signs', function () {
 
     Notification::assertSentToTimes($staff, ContractSigned::class, 1);
 });
+
+it('obeys the signing switch set on the contact over the studio default', function (bool $allowed) {
+    Storage::fake('documents');
+
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    renderedContract($project);
+    $contact = Contact::factory()->create();
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    useSurface(Surface::ADMIN);
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/kontakte/{$contact->public_id}/portal", ['sign_contracts' => $allowed])
+        ->assertSessionHasNoErrors();
+
+    useSurface(Surface::PORTAL);
+    $response = $this->actingAs($contact->fresh(), 'portal')
+        ->post("/projekte/{$project->public_id}/vertrag/unterschreiben", ['typedName' => 'Lena Meier', 'consent' => true]);
+
+    $allowed ? $response->assertRedirect() : $response->assertNotFound();
+    expect(ContractSignature::count())->toBe($allowed ? 1 : 0);
+})->with(['switched off' => false, 'switched on' => true]);

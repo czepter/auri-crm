@@ -24,6 +24,7 @@ import {
   undo,
   waitAs,
   walk,
+  withEmptyTexts,
 } from './edit'
 import type { WorkflowGraph } from './graph'
 import { validate } from './validate'
@@ -321,5 +322,29 @@ describe('firstErrorNodeId', () => {
   it('has nothing to jump to without a node error', () => {
     expect(firstErrorNodeId(buchung(), [{ nodeId: null }])).toBeNull()
     expect(firstErrorNodeId(buchung(), [])).toBeNull()
+  })
+})
+
+describe('withEmptyTexts', () => {
+  it('reads a text the server stored as null as empty, still missing', () => {
+    const stored = {
+      schema_version: 1,
+      nodes: [
+        { id: 'start', type: 'trigger', params: { kind: 'event', event: 'inquiry_received', filters: [] }, next: 'notiz' },
+        { id: 'notiz', type: 'action', params: { kind: 'note', text: null }, next: 'team' },
+        { id: 'team', type: 'action', params: { kind: 'notify_team', text: null }, next: 'aufgabe' },
+        { id: 'aufgabe', type: 'action', params: { kind: 'task', title: null, due_in_days: 0, assignee: null }, next: 'ende' },
+        { id: 'ende', type: 'end', params: {} },
+      ],
+    } as unknown as WorkflowGraph
+    const graph = withEmptyTexts(stored)
+    expect(graph.nodes.map((n) => n.params)).toEqual([
+      stored.nodes[0]!.params,
+      { kind: 'note', text: '' },
+      { kind: 'notify_team', text: '' },
+      { kind: 'task', title: '', due_in_days: 0, assignee: '' },
+      {},
+    ])
+    expect(validate(graph, studio).filter((e) => e.code === 'field_required').map((e) => e.nodeId)).toEqual(['notiz', 'team', 'aufgabe'])
   })
 })

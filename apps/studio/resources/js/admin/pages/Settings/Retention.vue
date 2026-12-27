@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { toast } from 'vue-sonner'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormSection from '@/ui/page/FormSection.vue'
 import FormShell from '@/ui/page/FormShell.vue'
@@ -121,6 +122,12 @@ function run() {
       onSuccess: () => {
         confirming.value = false
         form.reset('current_password')
+      },
+      onError: (errors) => {
+        if (!errors.run) return
+        confirming.value = false
+        form.reset('current_password')
+        toast.error(errors.run)
       },
     })
 }

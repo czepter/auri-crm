@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { usePage } from '@inertiajs/vue3'
 import { X } from 'lucide-vue-next'
 import { Button } from '@/ui/button'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
 import { restoreWorkflowVersion } from '@/admin/lib/workflowRestore'
 import { shortDate } from '@/admin/lib/dates'
 
@@ -15,11 +16,22 @@ export interface VersionRow {
   restoredFrom: number | null
 }
 
-const props = defineProps<{ workflowId: string; versions: VersionRow[] }>()
-defineEmits<{ close: [] }>()
+const props = defineProps<{ workflowId: string; versions: VersionRow[]; base: string | null; dirty: boolean }>()
+const emit = defineEmits<{ close: []; error: [errors: Record<string, string>] }>()
 
 const { t } = useI18n()
 const page = usePage()
+
+const draft = computed(() => props.versions.find((v) => v.status === 'draft')?.version ?? null)
+const next = computed(() => draft.value ?? Math.max(0, ...props.versions.map((v) => v.version)) + 1)
+const restoreText = (n: number) =>
+  [
+    t('workflowEditor.versions.restoreBody', { n, next: next.value }),
+    draft.value === null ? '' : t('workflowEditor.versions.restoreReplaces', { n: draft.value }),
+    props.dirty ? t('workflowEditor.versions.restoreUnsaved') : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
 const line = (row: VersionRow) =>
   [
@@ -50,9 +62,10 @@ const line = (row: VersionRow) =>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{{ $t('workflowEditor.versions.restoreTitle', { n: row.version }) }}</AlertDialogTitle>
+              <AlertDialogDescription>{{ restoreText(row.version) }}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogAction class="max-sm:h-11" @click="restoreWorkflowVersion(props.workflowId, row.version, t('workflowEditor.versions.restored', { n: row.version }))">{{ $t('workflowEditor.versions.restore') }}</AlertDialogAction>
+              <AlertDialogAction class="max-sm:h-11" @click="restoreWorkflowVersion(props.workflowId, row.version, base, t('workflowEditor.versions.restoredDraft', { n: row.version, next }), (errors) => emit('error', errors))">{{ $t('workflowEditor.versions.restore') }}</AlertDialogAction>
               <AlertDialogCancel class="max-sm:h-11">{{ $t('common.cancel') }}</AlertDialogCancel>
             </AlertDialogFooter>
           </AlertDialogContent>

@@ -4,13 +4,18 @@ namespace App\Payments\Data;
 
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\QuotePayments;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
 #[TypeScript]
 class PaymentPlanData extends Data
 {
-    /** @param list<PaymentInstallmentData> $installments */
+    /**
+     * @param  list<PaymentInstallmentData>  $installments
+     * @param  list<QuotePaymentHintData>  $hints
+     * @param  list<QuoteOfferData>  $offers
+     */
     public function __construct(
         public string $id,
         public int $total,
@@ -27,23 +32,37 @@ class PaymentPlanData extends Data
         // action that would move money on the plan.
         public ?string $settledOn,
         public array $installments,
+        // AURIC-444: only filled for the screens that act on them.
+        public array $hints = [],
+        public array $offers = [],
+        public bool $takesNewRates = true,
     ) {}
 
-    public static function fromModel(PaymentPlan $plan): self
+    public static function fromModel(PaymentPlan $plan, bool $hints = false): self
     {
         $installments = $plan->installments;
-        // #408: a cancelled row is paperwork, not a stage of the plan, so it
-        // is not counted — a Storno must not rename the rows around it.
-        $count = $installments->reject->isCancelled()->count();
+        // Each quote's rates are named among themselves, so that rates added
+        // for a second quote rename none of the first's.
+        $labels = [];
 
-        $items = $installments->values()
-            ->map(fn ($installment, int $index) => PaymentInstallmentData::fromModel(
-                $installment,
+        foreach ($installments->groupBy(fn (PaymentInstallment $row) => $row->quoteGroupKey()) as $group) {
+            // #408: a cancelled row is paperwork, not a stage of the plan, so it
+            // is not counted — a Storno must not rename the rows around it.
+            $count = $group->reject->isCancelled()->count();
+            // A cancelled row holds no place, so its replacement is named like it.
+            $place = 0;
+
+            foreach ($group as $row) {
                 // Q-11: the stage's own wording where the quote carried one.
                 // The derivation below only ever produced three words, and a
                 // sentence somebody wrote is not one of them.
-                $installment->title ?? self::labelFor($index, $count),
-            ))
+                $labels[$row->id] = $row->title ?? self::labelFor($place, $count);
+                $place += $row->isCancelled() ? 0 : 1;
+            }
+        }
+
+        $items = $installments->values()
+            ->map(fn (PaymentInstallment $row) => PaymentInstallmentData::fromModel($row, $labels[$row->id]))
             ->all();
 
         // #414: what has arrived, not which rows are done — a part payment
@@ -57,6 +76,9 @@ class PaymentPlanData extends Data
             reference: $plan->reference,
             settledOn: $plan->settled_at?->format('Y-m-d'),
             installments: $items,
+            hints: $hints ? QuotePayments::hints($plan) : [],
+            offers: $hints ? QuotePayments::offers($plan) : [],
+            takesNewRates: $plan->takesNewRates(),
         );
     }
 
@@ -75,10 +97,13 @@ class PaymentPlanData extends Data
             return $installment->invoice?->items->first()?->title ?? (string) $installment->invoice?->number;
         }
 
+        $key = $installment->quoteGroupKey();
         $siblings = $installment->plan->installments()
             ->whereNull('cancelled_at')
-            ->orderBy('sort_order')
+            ->get()
+            ->filter(fn (PaymentInstallment $row) => $row->setRelation('plan', $installment->plan)->quoteGroupKey() === $key)
             ->pluck('id')
+            ->values()
             ->all();
         $index = array_search($installment->id, $siblings, true);
 
@@ -94,7 +119,7 @@ class PaymentPlanData extends Data
     {
         $project = $installment->plan?->case;
         $date = $project?->primaryShoot?->date?->format('d.m.Y');
-        $number = $installment->acceptedQuote()?->number;
+        $number = $installment->hasUnclearQuote() ? null : $installment->acceptedQuote()?->number;
 
         return collect([
             self::labelForInstallment($installment),

@@ -2,6 +2,7 @@
 
 namespace App\Privacy\Console\Commands;
 
+use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
 use App\Privacy\Actions\ApplyRetention;
 use Illuminate\Console\Command;
@@ -15,10 +16,14 @@ class EraseExpiredInquiries extends Command
 
     public function handle(ApplyRetention $apply): int
     {
-        $months = StudioSettings::current()->retention_months;
-        $count = $months === null ? 0 : $apply($months);
+        $count = $apply(StudioSettings::current()->retention_months);
+        $failed = Contact::query()->whereNotNull('retention_failed_at')->count();
 
         $this->info("{$count} bearbeitet.");
+
+        if ($failed > 0) {
+            $this->warn("{$failed} nicht gelöscht.");
+        }
 
         return self::SUCCESS;
     }

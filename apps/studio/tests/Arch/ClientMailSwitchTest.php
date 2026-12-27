@@ -27,6 +27,7 @@ use App\Portal\Notifications\PortalAccessInvitation;
 use App\Portal\Notifications\Studio\QuestionnaireSubmitted;
 use App\Portal\Notifications\TaskDue;
 use App\Privacy\Notifications\Studio\DsgvoRequested;
+use App\Privacy\Notifications\Studio\RetentionFailed;
 use App\Privacy\Notifications\Studio\StudioDeletionCode;
 use App\Privacy\Notifications\Studio\StudioDeletionReminder;
 use App\Privacy\Notifications\StudioExportReady;
@@ -73,6 +74,7 @@ $mayWait = [
     TaskDue::class,
     StudioExportReady::class,
     DsgvoRequested::class,
+    RetentionFailed::class,
     StudioDeletionCode::class,
     StudioDeletionReminder::class,
     QuoteFollowUp::class,

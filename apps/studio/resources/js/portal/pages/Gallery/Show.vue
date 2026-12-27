@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { useElementBounding, useMediaQuery, useWindowSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { router, useForm, usePage } from '@inertiajs/vue3'
 import GalleryGates from '@/portal/components/GalleryGates.vue'
@@ -16,6 +17,7 @@ import { formatEuros } from '@/lib/money'
 import { introPending, introRows, markIntroSeen } from '@/portal/lib/galleryIntro'
 import { ALL, countOf, HIDDEN, selections, visible, withHidden, withPrivate } from '@/portal/lib/gallerySelections'
 import { markSheetSeen, setPrivate, sheetPending, toChange } from '@/portal/lib/privateAssets'
+import { favoriteSelection, listSelection, listSender, privateInChunks, selectionGuard } from '@/portal/lib/selectionActions'
 import { shareLink } from '@/portal/lib/share'
 import { longPress, hideOnScroll } from '@/portal/lib/gestures'
 import { GRID_WIDTHS, srcSet } from '@/portal/lib/images'
@@ -329,48 +331,72 @@ const listPicker = ref(false)
 const toast = ref<{ text: string; undo: string[] | null } | null>(null)
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
+const guard = selectionGuard()
+
 function startSelecting(key?: string) {
   menu.value = null
   selecting.value = true
   selected.value = new Set(key ? [key] : [])
+  guard.forget()
 }
 
 function stopSelecting() {
   selecting.value = false
   listPicker.value = false
   selected.value = new Set()
+  guard.forget()
 }
 
 function toggleSelect(key: string) {
   const next = new Set(selected.value)
   next.has(key) ? next.delete(key) : next.add(key)
   selected.value = next
+  guard.forget()
 }
 
 function selectAll() {
   selected.value = new Set(shown.value.map((a) => a.key))
+  guard.forget()
 }
 
-function showToast(text: string, undo: string[] | null = null) {
+function showToast(text: string, undo: string[] | null = null, ms = 6000) {
   toast.value = { text, undo }
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => (toast.value = null), 6000)
+  toastTimer = setTimeout(() => (toast.value = null), ms)
 }
 
-async function applyPrivate(keys: string[], on: boolean) {
-  const result = await setPrivate(base.value, keys, on)
+// Above whatever holds the bottom edge: the selection bar, else the tab bar.
+const selectionBar = useTemplateRef<HTMLElement>('selectionBar')
+const { top: barTop } = useElementBounding(selectionBar)
+const { height: viewport } = useWindowSize()
+const narrow = useMediaQuery('(max-width: 760px)')
+const toastBottom = computed(() => {
+  if (selecting.value && selectionBar.value) return `${viewport.value - barTop.value + 16}px`
 
-  if (result === null) return showToast(t('gallery.privateFailed'))
+  return props.project && narrow.value ? 'calc(57px + env(safe-area-inset-bottom) + 16px)' : 'calc(env(safe-area-inset-bottom) + 32px)'
+})
 
-  isPrivate.value = new Set(result.private)
-  stopSelecting()
-  router.reload({ only: ['assets', 'hiddenAssets', 'guests'] })
+function applyPrivate(keys: string[], on: boolean) {
+  return guard.run(async () => {
+    const result = await privateInChunks(keys, on, (chunk, state) => setPrivate(base.value, chunk, state))
 
-  if (on && result.changed.length) showToast(t('gallery.privateDone', result.changed.length), result.changed)
+    if (result.private) isPrivate.value = new Set(result.private)
+    router.reload({ only: ['assets', 'hiddenAssets', 'guests'] })
+
+    if (result.message) return showToast(t(result.message))
+
+    stopSelecting()
+
+    if (on && result.changed.length) showToast(t('gallery.privateDone', result.changed.length), result.changed)
+  })
 }
+
+const privateOn = computed(() => guard.kept('private') ?? !allPrivate.value)
 
 function onPrivate() {
-  if (allPrivate.value) return applyPrivate(chosen.value, false)
+  const on = guard.direction('private', () => !allPrivate.value)
+
+  if (!on) return applyPrivate(toChange(chosen.value, isPrivate.value, false), false)
   if (sheetPending()) return void (sheetOpen.value = true)
 
   return applyPrivate(toChange(chosen.value, isPrivate.value, true), true)
@@ -397,26 +423,33 @@ function undoPrivate() {
   if (keys) applyPrivate(keys, false)
 }
 
-// Die Listen-Route kennt nur das einzelne Bild; mehrere gehen nacheinander.
-function toggleAll(list: Pick<List, 'id'>, keys: string[]) {
-  return keys.reduce(
-    (done, key) => done.then(() => new Promise<void>((resolve) => toggle(list, key, { preserveState: true, onFinish: () => resolve() }))),
-    Promise.resolve(),
-  )
+// Each picture is its own request; the hearts and lists then show what the server holds.
+function favoriteSelected() {
+  return guard.run(async () => {
+    const hearts = props.lists?.find((l) => l.name === null)?.keys ?? []
+    const on = guard.direction('favorite', () => !chosen.value.every((key) => hearts.includes(key)))
+    const result = await favoriteSelection(chosen.value, hearts, on, listSender(actions.value, 'herz'))
+
+    router.reload({ only: ['lists', 'album'] })
+
+    if (result.failed.length) return showToast(t(result.message!))
+
+    noteHeart(t(result.message!))
+    stopSelecting()
+  })
 }
 
-async function favoriteSelected() {
-  const hearts = props.lists?.find((l) => l.name === null)?.keys ?? []
-  const allOn = chosen.value.every((key) => hearts.includes(key))
+function addSelectedTo(list: List) {
+  return guard.run(async () => {
+    const send = listSender(actions.value, list.id)
+    const result = await listSelection(chosen.value, list.keys, (key) => send(key, true))
 
-  await toggleAll({ id: 'herz' }, allOn ? chosen.value : chosen.value.filter((key) => !hearts.includes(key)))
-  noteHeart(t(allOn ? 'gallery.favoriteRemoved' : 'gallery.favoriteSaved'))
-  stopSelecting()
-}
+    router.reload({ only: ['lists', 'album'] })
 
-async function addSelectedTo(list: List) {
-  await toggleAll(list, chosen.value.filter((key) => !list.keys.includes(key)))
-  stopSelecting()
+    if (result.message) return showToast(t(result.message))
+
+    stopSelecting()
+  })
 }
 
 // ---- the couple's own half ----
@@ -540,13 +573,8 @@ const syncHeart = favoriteSync(async (key) => {
   }
 })
 
-const heartNote = ref<string | null>(null)
-let heartNoteTimer: ReturnType<typeof setTimeout> | undefined
-
 function noteHeart(text: string) {
-  heartNote.value = text
-  clearTimeout(heartNoteTimer)
-  heartNoteTimer = setTimeout(() => (heartNote.value = null), 2000)
+  showToast(text, null, 2000)
 }
 
 async function heart(key: string) {
@@ -565,6 +593,8 @@ async function heart(key: string) {
       // The heart's note has to outlive the visit: a remount would drop it.
       preserveState: true,
       onSuccess: () => (saved = true),
+      // Inertia's error page would cover the note that says it failed.
+      onHttpException: () => false,
       onFinish: () => {
         const next = new Map(pending.value)
         next.delete(key)
@@ -1037,7 +1067,13 @@ const COVER_INPUT = [
         <button class="min-h-11 min-w-11 cursor-pointer border-0 bg-transparent p-0 text-body font-semibold text-action" type="button" @click="selectAll">{{ $t('gallery.all') }}</button>
       </header>
 
-      <div v-if="selecting" data-tokens class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-[var(--bg)] pb-[env(safe-area-inset-bottom)]">
+      <div
+        v-if="selecting"
+        ref="selectionBar"
+        data-tokens
+        class="fixed inset-x-0 z-30 border-t border-border bg-[var(--bg)]"
+        :class="project ? 'bottom-[calc(57px+env(safe-area-inset-bottom))] min-[761px]:bottom-0 min-[761px]:pb-[env(safe-area-inset-bottom)]' : 'bottom-0 pb-[env(safe-area-inset-bottom)]'"
+      >
         <div v-if="listPicker" class="flex flex-col border-b border-border px-4 py-2">
           <button
             v-for="list in lists?.filter((l) => l.name !== null)"
@@ -1061,7 +1097,7 @@ const COVER_INPUT = [
           </button>
           <button type="button" :disabled="!chosen.length" @click="onPrivate">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z" /></svg>
-            {{ allPrivate ? $t('gallery.makeVisible') : $t('gallery.privateAction') }}
+            {{ privateOn ? $t('gallery.privateAction') : $t('gallery.makeVisible') }}
           </button>
         </div>
       </div>
@@ -1069,23 +1105,16 @@ const COVER_INPUT = [
       <GalleryPrivateSheet v-if="sheetOpen" :count="toChange(chosen, isPrivate, true).length" @confirm="confirmSheet" @cancel="sheetOpen = false" />
 
       <!-- Die Live-Region steht vor ihrem Text; erst dann sagt ein Screenreader ihn an. -->
-      <div role="status" aria-live="polite" data-tokens>
+      <div role="status" aria-live="polite" data-tokens class="pointer-events-none fixed inset-x-0 z-60 flex justify-center px-4" :style="{ bottom: toastBottom }">
         <p
           v-if="toast"
-          class="fixed bottom-24 left-1/2 z-60 m-0 flex -translate-x-1/2 items-center gap-4 rounded-full bg-[rgba(12,10,9,.9)] py-2 pr-2 pl-4 text-small font-semibold whitespace-nowrap text-white"
+          class="pointer-events-auto m-0 flex max-w-[560px] items-center gap-4 rounded-3xl bg-[rgba(12,10,9,.9)] py-2 pl-4 text-small font-semibold text-white"
+          :class="toast.undo ? 'pr-2' : 'pr-4'"
         >
           {{ toast.text }}
-          <button v-if="toast.undo" class="min-h-11 min-w-11 cursor-pointer rounded-full border-0 bg-transparent px-4 text-small font-semibold text-action" type="button" @click="undoPrivate">{{ $t('common.undo') }}</button>
+          <button v-if="toast.undo" class="min-h-11 min-w-11 shrink-0 cursor-pointer rounded-full border-0 bg-transparent px-4 text-small font-semibold text-action" type="button" @click="undoPrivate">{{ $t('common.undo') }}</button>
         </p>
       </div>
-
-      <p
-        v-if="heartNote"
-        role="status"
-        class="fixed bottom-8 left-1/2 z-20 -translate-x-1/2 rounded-full bg-[rgba(12,10,9,.72)] px-4 py-2 text-small font-semibold text-white"
-      >
-        {{ heartNote }}
-      </p>
     </template>
   </div>
 </template>

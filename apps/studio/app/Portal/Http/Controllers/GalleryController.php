@@ -11,6 +11,8 @@ use App\Gallery\Models\GalleryListItem;
 use App\Gallery\Notifications\AssetFavorited;
 use App\Gallery\Support\GalleryVisitor;
 use App\Http\Controllers\Controller;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -76,12 +78,14 @@ class GalleryController extends Controller
     /**
      * Add or remove one picture. The unnamed list is addressed by the string
      * "herz" rather than by an id, so the heart works before the row behind
-     * it exists.
+     * it exists. With "on" the picture ends up in that state, so a retry
+     * after a lost answer cannot flip it back; without it the call toggles.
      */
-    public function toggleItem(Request $request, string $gallery, string $list): RedirectResponse
+    public function toggleItem(Request $request, string $gallery, string $list): RedirectResponse|JsonResponse
     {
         $found = $this->find($gallery);
-        $key = $request->validate(['key' => ['required', 'string']])['key'];
+        $input = $request->validate(['key' => ['required', 'string'], 'on' => ['sometimes', 'boolean']]);
+        $key = $input['key'];
 
         abort_unless($this->hasAsset($found, $key), 404);
 
@@ -94,37 +98,42 @@ class GalleryController extends Controller
         abort_if($target->isLocked(), 409);
 
         $existing = $target->items()->where('asset_key', $key)->first();
+        $on = isset($input['on']) ? (bool) $input['on'] : $existing === null;
 
-        if ($existing !== null) {
-            $existing->delete();
+        if (! $on) {
+            $existing?->delete();
 
             if ($target->name === null) {
                 AssetFavorite::query()->where($this->heartMark($found, $key))->delete();
             }
+        } else {
+            if ($existing === null) {
+                try {
+                    GalleryListItem::create([
+                        'gallery_list_id' => $target->id,
+                        'asset_key' => $key,
+                        'position' => (int) $target->items()->max('position') + 1,
+                    ]);
+                } catch (UniqueConstraintViolationException) {
+                    // A retry raced its first attempt; the row stands.
+                }
+            }
 
-            return back();
-        }
+            // The studio's activity, counts and notification read AssetFavorite;
+            // the heart is a list item only for the client's own screen.
+            if ($target->name === null) {
+                $mark = AssetFavorite::query()->firstOrCreate(
+                    $this->heartMark($found, $key),
+                    ['contact_id' => $target->contact_id],
+                );
 
-        GalleryListItem::create([
-            'gallery_list_id' => $target->id,
-            'asset_key' => $key,
-            'position' => (int) $target->items()->max('position') + 1,
-        ]);
-
-        // The studio's activity, counts and notification read AssetFavorite;
-        // the heart is a list item only for the client's own screen.
-        if ($target->name === null) {
-            $mark = AssetFavorite::query()->firstOrCreate(
-                $this->heartMark($found, $key),
-                ['contact_id' => $target->contact_id],
-            );
-
-            if ($mark->wasRecentlyCreated) {
-                ($this->notifyStudio)(new AssetFavorited($found, $mark));
+                if ($mark->wasRecentlyCreated) {
+                    ($this->notifyStudio)(new AssetFavorited($found, $mark));
+                }
             }
         }
 
-        return back();
+        return $request->expectsJson() ? response()->json(['on' => $on]) : back();
     }
 
     /** AURIC-134: the album selection goes to the studio. Over the limit is allowed; the studio sorts out extra pages. */

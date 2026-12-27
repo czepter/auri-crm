@@ -108,6 +108,10 @@ trait RendersInvoiceParts
     {
         $rows = $this->spanningRow($columns, 'Gesamtbetrag der Leistung', $document->totalGross);
 
+        if ($document->deviation !== '') {
+            $rows .= $this->spanningRow($columns, 'Abweichung vom Angebot', $document->deviation);
+        }
+
         if ($document->deposits === []) {
             return $rows;
         }

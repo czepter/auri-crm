@@ -62,7 +62,7 @@ class CreatePaymentPlan
                 ->map(fn (array $row) => ['amount' => $row['amount'], 'title' => $row['label'], 'note' => $row['note'], 'due_on' => $row['due_on']])
                 ->all();
 
-        return DB::transaction(function () use ($project, $total, $dueDates, $rows, $bookingQuote) {
+        return DB::transaction(function () use ($project, $quote, $total, $dueDates, $rows, $bookingQuote) {
             $plan = PaymentPlan::create(['case_id' => $project->id, 'total' => $total]);
 
             foreach (array_values($rows) as $index => $row) {
@@ -77,6 +77,7 @@ class CreatePaymentPlan
                     'sort_order' => $index,
                     'title' => $row['title'],
                     'note' => $row['note'],
+                    'quote_id' => $quote->id,
                 ]);
 
                 WorkflowEvent::record(WorkflowEventType::InstallmentCreated, $project->id, ['installment' => $installment->public_id]);

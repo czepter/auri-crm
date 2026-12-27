@@ -4,6 +4,7 @@ import {
   AlertDialog,
   AlertDialogCancel,
   AlertDialogContent,
+  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
@@ -30,6 +31,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 interface AssetRow extends Photo {
   key: string
   setId: string
+  published: boolean
 }
 
 interface SetRow {
@@ -160,6 +162,7 @@ watch(sections, (next) => {
 })
 
 const removeOpen = ref(false)
+const publishedSelected = computed(() => props.assets.filter((asset) => asset.published && selection.value.selected.has(asset.id)).length)
 let opener: HTMLElement | null = null
 
 function askRemove(from: HTMLElement) {
@@ -246,7 +249,7 @@ let controller: AbortController | null = null
 let working = false
 let gone = false
 let sequence = 0
-const review = ref<{ files: File[]; setId: string; duplicates: { filename: string; size: number; assetId: string }[] } | null>(null)
+const review = ref<{ files: File[]; setId: string; duplicates: { filename: string; size: number; assetId: string; published: boolean }[] } | null>(null)
 const precheck = ref<{ files: File[]; setId: string; cause?: string } | null>(null)
 
 function keyOf(file: File): string {
@@ -719,6 +722,7 @@ onUnmounted(() => {
       <AlertDialogContent @close-auto-focus.prevent="focusBack">
         <AlertDialogHeader>
           <AlertDialogTitle>{{ $t('galleryRecord.removeImages', selection.selected.size) }}</AlertDialogTitle>
+          <AlertDialogDescription v-if="publishedSelected > 0">{{ $t('galleryRecord.removeImagesPublished', publishedSelected) }}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <Button type="button" tone="destructive" @click="remove">{{ $t('common.delete') }}</Button>
