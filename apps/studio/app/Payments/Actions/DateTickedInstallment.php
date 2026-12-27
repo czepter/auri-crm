@@ -2,6 +2,7 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Models\ClientCase;
 use App\Models\User;
 use App\Payments\Models\PaymentInstallment;
 use App\Support\AuditLogger;
@@ -12,7 +13,13 @@ class DateTickedInstallment
 {
     public function __invoke(PaymentInstallment $installment, string $paidOn, ?User $actor = null): void
     {
-        DB::transaction(function () use ($installment, $paidOn, $actor) {
+        $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
+
+        DB::transaction(function () use ($installment, $caseId, $paidOn, $actor) {
+            if ($caseId !== null) {
+                ClientCase::query()->whereKey($caseId)->lockForUpdate()->first();
+            }
+
             $current = $installment->newQuery()->lockForUpdate()->findOrFail($installment->id);
 
             abort_unless($current->isEditableTick(), 422);
@@ -35,6 +42,6 @@ class DateTickedInstallment
                 subject: $current->public_id,
                 projectId: $current->case()?->id,
             );
-        });
+        }, 3);
     }
 }

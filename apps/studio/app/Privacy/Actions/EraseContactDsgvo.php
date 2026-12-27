@@ -353,9 +353,10 @@ class EraseContactDsgvo
     private function deleteGalleries(ClientCase $project): void
     {
         $galleries = Gallery::where('case_id', $project->id);
+        $ids = $galleries->pluck('public_id')->all();
 
-        RecordVisit::forget($galleries->pluck('public_id')->all());
         $galleries->delete();
+        DB::afterCommit(fn () => RecordVisit::forget($ids));
     }
 
     /** The original stays as the record to keep; its name may carry the person's. */

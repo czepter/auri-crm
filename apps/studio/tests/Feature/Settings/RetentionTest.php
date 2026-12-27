@@ -502,3 +502,49 @@ it('counts a contact as erased when the erasure fails only after its commit', fu
 
     Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'queue down');
 });
+
+it('leaves nothing half-deleted when the database fails mid-run and catches up on the next run', function () {
+    Exceptions::fake();
+    Storage::fake('media');
+    Storage::fake('documents');
+    retentionMonths(12, new RetentionPolicyData(name: true, text: true, messages: true, offers: true, galleries: true, order: false));
+
+    $contact = inquiry();
+    $project = $contact->cases()->sole();
+    $thread = App\Engagement\Models\Thread::factory()->for($project, 'case')->create();
+    App\Engagement\Models\Message::factory()->for($thread)->create(['contact_id' => $contact->id]);
+    App\Quotes\Models\Quote::factory()->for($project, 'case')->create();
+    $gallery = Gallery::factory()->for($project, 'case')->create();
+    $variants = cachedVariants("galleries/{$gallery->tenant_id}/{$gallery->public_id}/originals/a/x.jpg");
+
+    $dbDown = true;
+    Contact::updating(function (Contact $updated) use ($contact, &$dbDown) {
+        if ($dbDown && $updated->is($contact)) {
+            throw queryFailure($contact->name);
+        }
+    });
+
+    $this->artisan('retention:erase')->expectsOutputToContain('0 bearbeitet.')->assertSuccessful();
+
+    // Rollback kept every child record and storage file intact — nothing half-deleted.
+    expect(erased($contact))->toBeFalse()
+        ->and($contact->fresh()->retention_applied_at)->toBeNull()
+        ->and(Lead::query()->where('case_id', $project->id)->whereNotNull('inquiry_text')->exists())->toBeTrue()
+        ->and(App\Engagement\Models\Thread::query()->where('case_id', $project->id)->exists())->toBeTrue()
+        ->and(App\Engagement\Models\Message::query()->where('thread_id', $thread->id)->exists())->toBeTrue()
+        ->and(App\Quotes\Models\Quote::query()->where('case_id', $project->id)->exists())->toBeTrue()
+        ->and(Gallery::query()->where('case_id', $project->id)->exists())->toBeTrue();
+    Storage::disk('media')->assertExists($variants);
+
+    // Once the database is back, the next run catches up completely.
+    $dbDown = false;
+    $this->artisan('retention:erase')->expectsOutput('1 bearbeitet.')->doesntExpectOutputToContain('nicht gelöscht')->assertSuccessful();
+
+    expect(erased($contact))->toBeTrue()
+        ->and($contact->fresh()->retention_applied_at)->not->toBeNull()
+        ->and($contact->fresh()->retention_failed_at)->toBeNull()
+        ->and(App\Engagement\Models\Thread::query()->where('case_id', $project->id)->exists())->toBeFalse()
+        ->and(App\Quotes\Models\Quote::query()->where('case_id', $project->id)->exists())->toBeFalse()
+        ->and(Gallery::query()->where('case_id', $project->id)->exists())->toBeFalse();
+    Storage::disk('media')->assertMissing($variants);
+});

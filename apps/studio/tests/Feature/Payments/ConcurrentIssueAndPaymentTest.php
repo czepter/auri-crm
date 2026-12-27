@@ -286,3 +286,81 @@ it('keeps Studio, Portal and PDF consistent across Storno, §19/USt and two quot
             ->where('invoice.status', 'partial')
             ->where('invoice.statusLabel', 'Teilzahlung'));
 })->with(['standard', 'small_business']);
+
+it('recomputes invoice due_on under lock when a concurrent date change moves due_on across issued_at', function (string $initialDue, string $changedDue, string $expectedPayable) {
+    $this->travelTo('2026-08-20 10:00:00');
+    app(UpdateStudioSetting::class)('payment_term_days', 14, null);
+
+    $installment = invoiceablePlan();
+    $installment->update(['due_on' => $initialDue]);
+    $installment->refresh();
+    $plan = $installment->plan;
+    $moved = false;
+
+    // Fires after IssueInvoice::positions() loaded the rate, before DB::transaction() acquires lockRates().
+    DB::beforeExecuting(function (string $query) use ($plan, $installment, $changedDue, &$moved) {
+        if ($moved || ! str_contains($query, 'document_templates')) {
+            return;
+        }
+        $moved = true;
+        $other = $plan->installments()->whereKeyNot($installment->id)->firstOrFail();
+
+        app(App\Payments\Actions\UpdatePaymentPlan::class)($plan->fresh(), (int) $plan->total, [
+            ['public_id' => $installment->public_id, 'amount' => (int) $installment->amount, 'due_on' => $changedDue],
+            ['public_id' => $other->public_id, 'amount' => (int) $other->amount, 'due_on' => $other->due_on->format('Y-m-d')],
+        ]);
+    });
+
+    $invoice = app(IssueInvoice::class)($installment)->fresh();
+
+    $fresh = $installment->fresh('invoice');
+    expect($moved)->toBeTrue()
+        ->and($fresh->due_on->toDateString())->toBe($changedDue)
+        ->and($fresh->payableOn()->toDateString())->toBe($expectedPayable)
+        ->and($invoice->payableOn($fresh)->toDateString())->toBe($expectedPayable);
+})->with([
+    'future moved to past gets payment term from issue date' => ['2026-09-20', '2026-08-01', '2026-09-03'],
+    'past moved to future keeps the new future due date' => ['2026-08-01', '2026-09-25', '2026-09-25'],
+]);
+
+it('does not fail with 500 when issuing overlaps with payment or undo', function (string $concurrentAction) {
+    $this->travelTo('2026-08-20 10:00:00');
+    $admin = staffMember(StaffRole::Admin);
+    $installment = invoiceablePlan();
+
+    if ($concurrentAction === 'undo') {
+        app(MarkInstallmentPaid::class)($installment, SettledVia::Transfer, '2026-08-19', 'REF-UNDO', $admin);
+        $installment->refresh();
+    }
+
+    $overlapped = false;
+    DB::beforeExecuting(function (string $query) use ($installment, $admin, $concurrentAction, &$overlapped) {
+        if ($overlapped || ! str_contains($query, 'document_templates')) {
+            return;
+        }
+        $overlapped = true;
+
+        if ($concurrentAction === 'pay') {
+            app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-08-20', 'REF-PAY', $admin);
+        } else {
+            app(App\Payments\Actions\UndoInstallmentPayment::class)($installment->fresh(), $admin);
+        }
+    });
+
+    $response = $this->actingAs($admin, 'staff')
+        ->post("/raten/{$installment->public_id}/rechnung");
+
+    expect($overlapped)->toBeTrue()
+        ->and($response->status())->toBe(302);
+
+    $fresh = $installment->fresh();
+    expect($fresh->invoice_id)->not->toBeNull();
+
+    if ($concurrentAction === 'pay') {
+        expect($fresh->status)->toBe(PaymentInstallmentStatus::Paid)
+            ->and((int) $fresh->paid_amount)->toBe((int) $fresh->amount);
+    } else {
+        expect($fresh->status)->toBe(PaymentInstallmentStatus::Invoiced)
+            ->and((int) $fresh->paid_amount)->toBe(0);
+    }
+})->with(['pay', 'undo']);

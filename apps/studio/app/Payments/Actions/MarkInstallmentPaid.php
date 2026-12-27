@@ -2,6 +2,7 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Models\ClientCase;
 use App\Enums\WorkflowEventType;
 use App\Models\User;
 use App\Models\WorkflowEvent;
@@ -43,7 +44,14 @@ class MarkInstallmentPaid
         ?int $amount = null,
         ?string $checkoutSessionId = null,
     ): PaymentInstallment {
-        $result = DB::transaction(function () use ($installment, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId) {
+        $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
+
+        $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId) {
+            // IssueInvoice's order: project before rate, so audit/outbox FKs on cases cannot deadlock.
+            if ($caseId !== null) {
+                ClientCase::query()->whereKey($caseId)->lockForUpdate()->first();
+            }
+
             $current = $installment->newQuery()->lockForUpdate()->find($installment->id);
 
             if ($current === null) {
@@ -135,7 +143,7 @@ class MarkInstallmentPaid
             }
 
             return ['recorded' => true, 'status' => $status];
-        });
+        }, 3);
 
         $installment = $installment->fresh();
 

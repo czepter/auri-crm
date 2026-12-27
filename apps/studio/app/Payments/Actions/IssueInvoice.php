@@ -147,14 +147,13 @@ class IssueInvoice
         }
 
         $issuedAt = self::issuedAt(Arr::pull($attributes, 'issued_on'));
-        $invoiceDueOn = self::dueOn($issuedAt, $picked->pluck('installment'), $dueOn);
 
-        if (($free->isNotEmpty() || $invoiceDueOn !== null) && filled($dueOn) && Carbon::parse($dueOn)->toDateString() < $issuedAt->toDateString()) {
+        if ($free->isNotEmpty() && filled($dueOn) && Carbon::parse($dueOn)->toDateString() < $issuedAt->toDateString()) {
             throw ValidationException::withMessages(['due_on' => __('payments.dueBeforeIssued')]);
         }
 
         return $this->issue(
-            ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $invoiceDueOn ?? $issuedAt->toDateString(), ...$attributes],
+            ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $issuedAt->toDateString(), ...$attributes],
             function (Invoice $invoice) use ($positions, $dueOn) {
                 $defaultRate = StudioSettings::current()->vat_mode === 'small_business' ? 0 : StudioSettings::current()->effectiveVatRate();
 
@@ -203,10 +202,19 @@ class IssueInvoice
                 }
             },
             $actor,
-            function () use ($project, $positions) {
+            function () use ($project, $positions, $picked, $free, $issuedAt, $dueOn) {
                 self::ensureQuotePartsOpen($project, $positions);
 
-                return ['was_final' => self::ensureFinalComplete($positions)];
+                $invoiceDueOn = self::dueOn($issuedAt, $picked->pluck('installment'), $dueOn);
+
+                if (($free->isNotEmpty() || $invoiceDueOn !== null) && filled($dueOn) && Carbon::parse($dueOn)->toDateString() < $issuedAt->toDateString()) {
+                    throw ValidationException::withMessages(['due_on' => __('payments.dueBeforeIssued')]);
+                }
+
+                return [
+                    'due_on' => $invoiceDueOn ?? $issuedAt->toDateString(),
+                    'was_final' => self::ensureFinalComplete($positions),
+                ];
             },
         );
     }
@@ -374,7 +382,7 @@ class IssueInvoice
             );
 
             return $invoice;
-        });
+        }, 3);
 
         if ($template !== null) {
             RenderInvoiceJob::dispatch($invoice);
