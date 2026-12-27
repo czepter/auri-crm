@@ -137,10 +137,27 @@ class UpdatePaymentPlan
 
     /**
      * @param  Collection<string, PaymentInstallment>  $existing
-     * @param  list<array{public_id?: ?string, status?: ?string}>  $installments
+     * @param  list<array{public_id?: ?string, status?: ?string, paid_on?: ?string}>  $installments
      */
     private function refuse(PaymentPlan $plan, Collection $existing, array $installments): void
     {
+        $seen = [];
+        foreach (array_values($installments) as $index => $item) {
+            $id = $item['public_id'] ?? null;
+
+            if (! is_string($id) || $id === '') {
+                continue;
+            }
+
+            if (isset($seen[$id])) {
+                throw ValidationException::withMessages([
+                    "installments.{$index}.public_id" => __('validation.distinct', ['attribute' => "installments.{$index}.public_id"]),
+                ]);
+            }
+
+            $seen[$id] = true;
+        }
+
         $payload = collect($installments)->keyBy(fn (array $row) => $row['public_id'] ?? '');
 
         $adds = collect($installments)->contains(fn (array $row) => ! $existing->has($row['public_id'] ?? ''));
