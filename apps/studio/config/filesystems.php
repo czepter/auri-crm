@@ -7,6 +7,7 @@ $s3 = [
     'region' => env('AWS_DEFAULT_REGION'),
     'bucket' => env('AWS_BUCKET'),
     'url' => env('AWS_URL'),
+    'temporary_url' => env('AWS_TEMPORARY_URL'),
     'endpoint' => env('AWS_ENDPOINT'),
     'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
 
@@ -58,7 +59,7 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],
@@ -82,6 +83,7 @@ return [
                 'key' => env('DOCUMENTS_ACCESS_KEY_ID'),
                 'secret' => env('DOCUMENTS_SECRET_ACCESS_KEY'),
                 'url' => null,
+                'temporary_url' => null,
             ],
             // ADR-0002: reads fall back to the old copies until storage:move-documents has run.
             'documents' => [

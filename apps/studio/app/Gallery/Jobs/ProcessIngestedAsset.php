@@ -22,7 +22,10 @@ class ProcessIngestedAsset implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public function __construct(public readonly MultipartUpload $multipartUpload) {}
+    public function __construct(public readonly MultipartUpload $multipartUpload)
+    {
+        $this->onQueue('media.ingest');
+    }
 
     public function handle(IngestCompletedUpload $ingest): void
     {

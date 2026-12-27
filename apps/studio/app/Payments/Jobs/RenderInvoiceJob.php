@@ -27,7 +27,10 @@ class RenderInvoiceJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public function __construct(public readonly Invoice $invoice) {}
+    public function __construct(public readonly Invoice $invoice)
+    {
+        $this->onQueue('render');
+    }
 
     public function handle(GotenbergClient $gotenberg, RenderInvoicePdf $render): void
     {

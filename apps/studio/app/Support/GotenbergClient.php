@@ -26,6 +26,8 @@ class GotenbergClient
         // Gotenberg defaults to US Letter; the @page rule in the document sets
         // the margins and wins through preferCssPageSize.
         return Http::asMultipart()
+            ->connectTimeout(5)
+            ->timeout(60)
             ->attach('files', $html, 'index.html')
             ->attach('paperWidth', '8.27')
             ->attach('paperHeight', '11.7')

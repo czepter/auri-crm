@@ -23,7 +23,10 @@ class RenderCreditNoteJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public function __construct(public readonly CreditNote $creditNote) {}
+    public function __construct(public readonly CreditNote $creditNote)
+    {
+        $this->onQueue('render');
+    }
 
     public function handle(GotenbergClient $gotenberg, RenderInvoicePdf $render): void
     {

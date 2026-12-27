@@ -29,6 +29,7 @@ services:
       # except the values, the same way DB_HOST above says "postgres" without
       # the app knowing what Postgres is.
       AWS_ENDPOINT: http://rustfs:9000
+      AWS_TEMPORARY_URL: http://localhost:${RUSTFS_PORT:-9000}
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: studio
       AWS_SECRET_ACCESS_KEY: studio-media-secret
@@ -128,6 +129,7 @@ services:
       DB_PASSWORD: studio
       REDIS_HOST: redis
       AWS_ENDPOINT: http://rustfs:9000
+      AWS_TEMPORARY_URL: http://localhost:${RUSTFS_PORT:-9000}
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       AWS_ACCESS_KEY_ID: studio
       AWS_SECRET_ACCESS_KEY: studio-media-secret

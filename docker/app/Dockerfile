@@ -32,8 +32,17 @@ RUN install-php-extensions pdo_pgsql bcmath gd intl exif pcntl opcache zip \
 # AVIF rung of the derivative ladder fails "Unsupported compression" while the
 # WebP rung beside it succeeds.
 RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        gnupg \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+        | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
         libvips-tools \
         libheif-plugin-aomenc \
+        postgresql-client-19 \
     && rm -rf /var/lib/apt/lists/*
 
 # ---------------------------------------------------------------- ci
@@ -53,12 +62,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
     && printf 'memory_limit=-1\n' > "$PHP_INI_DIR/conf.d/zz-memory-limit.ini" \
     && apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl gnupg git unzip \
-    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-        | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
-    && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" \
-        > /etc/apt/sources.list.d/pgdg.list \
-    && apt-get update && apt-get install -y --no-install-recommends postgresql-client-18 \
+        git unzip \
     && npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium \
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/* /root/.npm

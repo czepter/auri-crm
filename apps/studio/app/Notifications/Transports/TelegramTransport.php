@@ -57,6 +57,6 @@ class TelegramTransport implements Transport
             return;
         }
 
-        SendTelegramMessage::dispatch($notifiable->telegram_chat_id, $message->html());
+        SendTelegramMessage::dispatch($notifiable->telegram_chat_id, $message->html())->afterCommit();
     }
 }

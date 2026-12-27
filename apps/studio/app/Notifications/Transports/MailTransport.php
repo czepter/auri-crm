@@ -29,6 +29,6 @@ class MailTransport implements Transport
 
     public function send(mixed $notifiable, Notification $notification): void
     {
-        SendMailNotification::dispatch($notifiable, $notification);
+        SendMailNotification::dispatch($notifiable, $notification)->afterCommit();
     }
 }

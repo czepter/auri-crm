@@ -99,9 +99,9 @@ return [
     'waits' => [
         'redis:default' => 60,
         'redis:mail' => 60,
-        'redis:render' => 120,
+        'redis-long:render' => 120,
         'redis:media.ingest' => 30,
-        'redis:media.zip' => 300,
+        'redis-long:media.zip' => 300,
     ],
 
     /*
@@ -242,7 +242,7 @@ return [
         // because rendering is the workload most likely to legitimately need
         // it.
         'supervisor-render' => [
-            'connection' => 'redis',
+            'connection' => 'redis-long',
             'queue' => ['render'],
             'balance' => 'auto',
             'autoScalingStrategy' => 'time',
@@ -282,7 +282,7 @@ return [
         // retried by whoever asked for it, not silently re-run by Horizon
         // against a bucket state that may have moved on.
         'supervisor-media-zip' => [
-            'connection' => 'redis',
+            'connection' => 'redis-long',
             'queue' => ['media.zip'],
             'balance' => 'auto',
             'autoScalingStrategy' => 'time',

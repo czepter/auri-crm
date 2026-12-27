@@ -12,17 +12,10 @@ case "${APP_KEY:-}" in
     *) APP_KEY="base64:${APP_KEY}"; export APP_KEY ;;
 esac
 
-# No `php artisan config:cache` here, and it is not an oversight: config/sentry.php
-# holds `new ScrubSensitiveData` (F-11's before_send hook), and the cache is a
-# var_export of the config array — an object in it fails the command outright
-# with "the value at sentry.before_send is non-serializable". Caching would also
-# have had to happen here rather than at build time, since Coolify injects every
-# secret at container start.
-#
-# ponytail: config is parsed per request instead, which opcache makes cheap
-# enough to not be the thing to fix first. To get the cache back, before_send
-# has to become something var_export can write — a static method reference
-# rather than an instance — which is a change to F-11's code and its tests.
+if [ "${APP_ENV:-}" = "production" ] && [ -f artisan ]; then
+    php artisan config:cache
+    php artisan view:cache
+fi
 
 # The base image rewrote docker-php-entrypoint's `php` into `frankenphp run`, so
 # this hands the server its flags unchanged and still execs `php artisan ...`

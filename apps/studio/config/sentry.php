@@ -83,7 +83,7 @@ return [
     // every event before it leaves the process. Proven directly against a
     // constructed payload in tests/Feature/Observability/
     // ScrubSensitiveDataTest.php — not just inspected.
-    'before_send' => new ScrubSensitiveData,
+    'before_send' => [ScrubSensitiveData::class, 'beforeSend'],
 
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#ignore_exceptions
     // 'ignore_exceptions' => [],

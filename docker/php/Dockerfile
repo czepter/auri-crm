@@ -36,7 +36,7 @@ COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 # named it and BuildGalleryZipTest passed there while `new ZipArchive` fatalled
 # in this image.
 #
-# The client is pinned to the server's own major (postgresql-client-18, from
+# The client is pinned to the server's own major (postgresql-client-19, from
 # PGDG rather than Debian's 17) because pg_dump refuses a newer server
 # outright — "server version mismatch", which is db:cutover-snapshot (X-03)
 # failing before it writes a byte, not a warning.
@@ -59,7 +59,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libwebp-dev \
         libavif-dev \
         libzip-dev \
-        postgresql-client-18 \
+        postgresql-client-19 \
         libvips-tools \
         libheif-plugin-aomenc \
         # mail:build (App\Notifications\Console\Commands\BuildMailTemplatesCommand)

@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: [main, dev]
   pull_request:
     branches: [main, dev]
 
@@ -15,13 +17,14 @@ permissions:
   packages: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # Enforces docs/branching.md rules 2 and 4. Deliberately has no `needs`, so
   # it reports a verdict even while the test jobs are still running.
   branch-rules:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Check the pull request base and head branches
@@ -81,6 +84,7 @@ jobs:
               - 'apps/studio/bootstrap/**'
               - 'apps/studio/config/**'
               - 'apps/studio/database/**'
+              - 'apps/studio/lang/**'
               - 'apps/studio/routes/**'
               - 'apps/studio/tests/**'
               - 'apps/studio/composer.json'
@@ -90,7 +94,11 @@ jobs:
               - 'apps/studio/.env.example'
               - 'apps/studio/resources/js/types/generated.d.ts'
               - 'apps/studio/resources/mail/**'
-              - 'apps/studio/resources/views/vendor/mail/**'
+              - 'apps/studio/resources/views/**'
+              - 'apps/studio/resources/workflows/**'
+              - 'apps/studio/resources/workflow/**'
+              - 'apps/studio/resources/help/**'
+              - 'docker/app/**'
               # G-01: the committed OpenAPI document is derived from the api
               # surface's routes, so a hand-edit here — without the route
               # change that should have produced it — needs the same
@@ -178,7 +186,7 @@ jobs:
       options: --user ${{ needs.ci-image.outputs.user }}
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_DB: studio_test
           POSTGRES_USER: studio
@@ -193,7 +201,7 @@ jobs:
       # to a completely fresh one through the redis cache store, which means
       # nothing unless a real Redis sits behind it.
       redis:
-        image: redis:7-alpine
+        image: redis:8-alpine
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 2s
@@ -316,7 +324,7 @@ jobs:
       options: --user ${{ needs.ci-image.outputs.user }}
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_DB: studio_test
           POSTGRES_USER: studio
@@ -332,7 +340,7 @@ jobs:
       # job never had one, so that call had nowhere to connect and crashed
       # the webServer command it seeds for.
       redis:
-        image: redis:7-alpine
+        image: redis:8-alpine
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 2s
