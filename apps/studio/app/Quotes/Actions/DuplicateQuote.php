@@ -60,7 +60,7 @@ class DuplicateQuote
             $quote->items()->createMany(
                 $source->items->map(fn ($item) => $item->only([
                     'title', 'description', 'quantity', 'unit_price', 'sort_order',
-                    'discount_type', 'discount_value', 'selectable', 'selected', 'outcome', 'image_path',
+                    'discount_type', 'discount_value', 'vat_rate', 'selectable', 'selected', 'outcome', 'image_path',
                 ]))->all()
             );
 

@@ -165,7 +165,7 @@ class UpdateQuote
                 'sort_order' => $index,
                 'discount_type' => $item['discount_type'] ?? null,
                 'discount_value' => $item['discount_value'] ?? null,
-                'vat_rate' => $item['vat_rate'] ?? null,
+                'vat_rate' => array_key_exists('vat_rate', $item) ? $item['vat_rate'] : $line->vat_rate,
                 'selectable' => $item['selectable'] ?? false,
                 'selected' => $item['selected'] ?? false,
                 'outcome' => $item['outcome'] ?? null,
