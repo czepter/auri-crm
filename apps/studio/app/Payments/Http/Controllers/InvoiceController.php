@@ -666,11 +666,13 @@ class InvoiceController extends Controller
         $resend = (bool) ($validated['resend'] ?? false);
         $token = $validated['send_token'] ?? null;
 
-        if ($token !== null && ! Cache::add("invoice-send-token:{$invoice->id}:{$token}", true, now()->addMinutes(10))) {
+        $tokenKey = $token === null ? null : "invoice-send-token:{$invoice->id}:{$token}";
+
+        if ($tokenKey !== null && ! Cache::add($tokenKey, true, now()->addMinutes(10))) {
             return redirect('/rechnungen');
         }
 
-        $allowed = DB::transaction(function () use ($invoice, $resend) {
+        $result = DB::transaction(function () use ($invoice, $resend) {
             $locked = Invoice::query()->lockForUpdate()->findOrFail($invoice->id);
 
             if ($locked->sent_at !== null && ! $resend) {
@@ -679,18 +681,36 @@ class InvoiceController extends Controller
 
             if ($locked->sent_at === null) {
                 $locked->update(['sent_at' => now()]);
+
+                return 'first';
             }
 
-            return true;
+            return 'resend';
         });
 
-        if ($allowed !== true) {
-            return back()->withErrors(['resend' => __('payments.alreadySentConfirm', ['date' => $allowed])]);
+        if (! in_array($result, ['first', 'resend'], true)) {
+            if ($tokenKey !== null) {
+                Cache::forget($tokenKey);
+            }
+
+            return back()->withErrors(['resend' => __('payments.alreadySentConfirm', ['date' => $result])]);
         }
 
-        $link = $invoice->case === null ? null : $issueLink($contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id);
+        try {
+            $link = $invoice->case === null ? null : $issueLink($contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id);
 
-        $notifications->send($contact, new InvoiceSent($invoice->fresh(), $validated['subject'], $validated['message'] ?? null, $link));
+            $notifications->send($contact, new InvoiceSent($invoice->fresh(), $validated['subject'], $validated['message'] ?? null, $link));
+        } catch (\Throwable $e) {
+            if ($tokenKey !== null) {
+                Cache::forget($tokenKey);
+            }
+
+            if ($result === 'first') {
+                Invoice::query()->whereKey($invoice->id)->update(['sent_at' => null]);
+            }
+
+            throw $e;
+        }
 
         AuditLogger::record(
             event: 'payments.invoice.sent',

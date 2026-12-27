@@ -50,7 +50,7 @@ const euros = (rows: App.Payments.Data.InvoiceRowData[], key: 'openAmount' | 'ov
 const openRows = computed(() => props.invoices.filter((invoice) => OPEN.includes(invoice.status)))
 const lateRows = computed(() => props.invoices.filter((invoice) => invoice.status === 'overdue'))
 const paidRows = computed(() => props.invoices.filter((invoice) => invoice.status === 'paid' && invoice.issuedOn.startsWith(String(new Date().getFullYear()))))
-const paidTotal = computed(() => formatEuros(paidRows.value.reduce((sum, row) => sum + row.paidAmount, 0)))
+const paidTotal = computed(() => formatEuros(paidRows.value.reduce((sum, row) => sum + Math.max(row.paidAmount, row.amount), 0)))
 
 const dialog = ref<string | null>(null)
 const bind = (kind: string, id: string) => ({ open: dialog.value === `${kind}:${id}`, 'onUpdate:open': (open: boolean) => (dialog.value = open ? `${kind}:${id}` : null) })

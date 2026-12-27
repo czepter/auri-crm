@@ -97,10 +97,9 @@ class InvoiceExportController extends Controller
 
     private function note(Invoice $invoice): string
     {
-        return match (true) {
-            $invoice->installments->contains->isUndatedTick() => __('payments.tickUndated'),
-            $invoice->installments->contains->isAmountlessTick() => __('payments.tickAmountless'),
-            default => '',
-        };
+        return collect([
+            $invoice->installments->contains->isUndatedTick() ? __('payments.tickUndated') : null,
+            $invoice->installments->contains(fn ($row) => ! $row->isUndatedTick() && $row->isAmountlessTick()) ? __('payments.tickAmountless') : null,
+        ])->filter()->implode(', ');
     }
 }

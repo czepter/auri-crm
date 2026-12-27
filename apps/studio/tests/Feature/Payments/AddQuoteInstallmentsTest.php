@@ -373,3 +373,30 @@ it('excludes cancelled free invoices and credit notes from billed amount and cre
     auric444aPost("/auftraege/{$project->public_id}/angebote/{$b->public_id}/raten")->assertSessionHasNoErrors();
     expect(auric444aRates($b))->toBe([[31_400, '2026-09-03']]);
 });
+
+it('allocates a flat amount invoice discount proportionally across quote and non-quote positions in billedGross', function () {
+    $project = bookedContactProject();
+    $a = auric444cQuote($project, 100_000);
+    app(CreatePaymentPlan::class)($project, $a->gross(), ['2026-09-01']);
+
+    // Quote B has 2 items: Pos 1 (200 € net = 238 € gross), Pos 2 (300 € net = 357 € gross) -> 595 € gross.
+    $b = auric444cQuote($project, [20_000, 30_000], 1900);
+    [$item1] = $b->items()->orderBy('sort_order')->get()->all();
+
+    // Free invoice mixes Quote B's Pos 1 (200 € net) with an extra item (800 € net) = 1.000 € net,
+    // and applies a flat 100 € net discount -> Quote B's share of discount is 20 € (net 180 €, gross 214,20 €).
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post('/rechnungen', [
+        'case_id' => $project->public_id,
+        'contact_id' => $project->primaryContact()->public_id,
+        'due_on' => '2026-12-01',
+        'discount_type' => 'amount',
+        'discount_value' => 10_000,
+        'items' => [
+            ['title' => $item1->title, 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900, 'quote_item_id' => $item1->public_id],
+            ['title' => 'Zusatzleistung', 'quantity' => 1, 'unit_price' => 80_000, 'vat_rate' => 1900],
+        ],
+    ])->assertSessionHasNoErrors();
+
+    expect(\App\Payments\Support\QuoteLines::billedGross($b->fresh()))->toBe(21_420)
+        ->and(\App\Payments\Support\QuoteLines::openGross($b->fresh()))->toBe(59_500 - 21_420);
+});

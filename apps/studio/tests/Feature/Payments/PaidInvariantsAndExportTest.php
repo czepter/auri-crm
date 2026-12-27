@@ -217,3 +217,47 @@ it('aborts the CSV export completely with a visible error naming the failing inv
         ->assertRedirect('/rechnungen')
         ->assertSessionHasErrors(['export' => __('payments.exportFailed', ['number' => 'RE-2026-BROKEN'])]);
 });
+
+it('refuses lowering an already-paid unissued rate to 0 EUR in UpdatePaymentPlan', function () {
+    $project = bookedContactProject();
+    auric444cQuote($project, 100_000);
+    $plan = app(CreatePaymentPlan::class)($project, 100_000, ['2026-09-01', '2026-10-01']);
+    [$first, $second] = $plan->installments()->orderBy('sort_order')->get()->all();
+
+    // Mark first rate paid with valid amount and date.
+    app(\App\Payments\Actions\UpdatePaymentPlan::class)($plan->fresh(), 100_000, [
+        ['public_id' => $first->public_id, 'due_on' => '2026-09-01', 'amount' => 50_000, 'status' => 'paid', 'paid_on' => '2026-08-15'],
+        ['public_id' => $second->public_id, 'due_on' => '2026-10-01', 'amount' => 50_000, 'status' => 'scheduled'],
+    ]);
+
+    // Lowering the paid rate to 0 EUR must be rejected.
+    expect(fn () => app(\App\Payments\Actions\UpdatePaymentPlan::class)($plan->fresh(), 100_000, [
+        ['public_id' => $first->public_id, 'due_on' => '2026-09-01', 'amount' => 0, 'status' => 'paid', 'paid_on' => '2026-08-15'],
+        ['public_id' => $second->public_id, 'due_on' => '2026-10-01', 'amount' => 100_000, 'status' => 'scheduled'],
+    ]))->toThrow(\Illuminate\Validation\ValidationException::class);
+
+    expect((int) $first->fresh()->amount)->toBe(50_000)
+        ->and((int) $first->fresh()->paid_amount)->toBe(50_000);
+});
+
+it('lists both notes in CSV export when a multi-rate invoice has an undated and an amountless tick', function () {
+    $project = bookedContactProject();
+    auric444cQuote($project, 100_000);
+    $plan = app(CreatePaymentPlan::class)($project, 100_000, ['2026-09-01', '2026-10-01']);
+    [$first, $second] = $plan->installments()->orderBy('sort_order')->get()->all();
+
+    $first->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => null, 'paid_amount' => 50_000, 'settled_via' => null]);
+    $second->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-07-10', 'paid_amount' => 0, 'settled_via' => null]);
+    $invoice = app(IssueInvoice::class)(collect([$first->fresh(), $second->fresh()]))->fresh();
+
+    $csv = $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->get('/einstellungen/rechnungen/export?jahr=2026')
+        ->assertOk()
+        ->streamedContent();
+
+    $rows = collect(explode("\n", trim(substr($csv, 3))))->skip(1)
+        ->map(fn (string $line) => str_getcsv($line, ';', '"', '\\'))->keyBy(0)->all();
+
+    expect($rows[$invoice->number][12])
+        ->toBe(__('payments.tickUndated').', '.__('payments.tickAmountless'));
+});

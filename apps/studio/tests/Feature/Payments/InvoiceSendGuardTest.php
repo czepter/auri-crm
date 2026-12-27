@@ -142,3 +142,44 @@ it('renders contact names with ampersand cleanly in mail preview without regress
         ->and($mailPreview)->not->toContain('&amp;amp;')
         ->and($mailPreview)->not->toContain('<script>');
 });
+
+it('rolls back sent_at and releases send_token if mail transport fails so a retry still sends the mail', function () {
+    $installment = invoiceablePlan();
+    $invoice = app(IssueInvoice::class)($installment)->fresh();
+    $admin = staffMember(StaffRole::Admin);
+
+    $token = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}/versenden")
+        ->assertOk()
+        ->viewData('page')['props']['sendToken'];
+
+    $this->mock(App\Notifications\NotificationService::class)
+        ->shouldReceive('send')
+        ->once()
+        ->andThrow(new RuntimeException('SMTP down'));
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/versenden", [
+            'subject' => 'Rechnung',
+            'message' => 'Hallo',
+            'send_token' => $token,
+        ])
+        ->assertStatus(500);
+
+    // Must NOT be marked sent and token must be released so retrying with the same form sends the mail.
+    expect($invoice->fresh()->sent_at)->toBeNull();
+
+    $this->mock(App\Notifications\NotificationService::class)
+        ->shouldReceive('send')
+        ->once();
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/versenden", [
+            'subject' => 'Rechnung',
+            'message' => 'Hallo',
+            'send_token' => $token,
+        ])
+        ->assertRedirect('/rechnungen');
+
+    expect($invoice->fresh()->sent_at)->not->toBeNull();
+});

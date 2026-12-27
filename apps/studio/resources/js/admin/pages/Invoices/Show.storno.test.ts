@@ -106,4 +106,23 @@ describe('Rechnung Storno bei Rate ohne Eingangsdatum', () => {
     const htmlCancellable = await renderComponent(Index, { invoices: [cancellableIndexRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
     expect(htmlCancellable).toContain('aria-label="Weitere Aktionen"')
   })
+
+  it('counts paid legacy ticks with paidAmount 0 in the Index paidTotal KPI', async () => {
+    const base = meta.args!.invoice!
+    const year = new Date().getFullYear()
+    const legacyPaidRow = {
+      ...base.row,
+      issuedOn: `${year}-05-10`,
+      amount: 40_000,
+      paidAmount: 0,
+      openAmount: 0,
+      status: 'paid',
+      statusLabel: 'Bezahlt',
+      openInstallments: [],
+      hasUndatedTick: true,
+      hasPaidInstallment: true,
+    }
+    const html = await renderComponent(Index, { invoices: [legacyPaidRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
+    expect(html).toContain('400,00\u00A0€')
+  })
 })
