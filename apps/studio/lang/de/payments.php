@@ -20,6 +20,8 @@ return [
     'quoteItemNotChosen' => 'Diese Position wurde im Angebot nicht gewählt.',
     'quoteItemBilled' => 'Diese Position ist schon berechnet.',
     'quoteTimeBilled' => 'Der Zeitpreis ist schon berechnet.',
+    'quoteTimeTwice' => 'Der Zeitpreis steht schon auf dieser Rechnung.',
+    'quoteTimeBesideRate' => 'Rate und Zeitpreis gehen nicht zusammen auf eine Rechnung. Die Zeit kann in der Rate schon enthalten sein.',
     'quoteHasRates' => 'Für dieses Angebot gibt es schon Raten.',
     'planSettled' => 'Der Zahlungsplan ist abgeschlossen.',
     'invoiceOnePlan' => 'Raten eines Zahlungsplans wählen',

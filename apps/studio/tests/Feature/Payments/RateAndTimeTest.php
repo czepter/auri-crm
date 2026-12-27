@@ -4,8 +4,10 @@ use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
 use App\Numbering\Models\NumberCounter;
+use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Enums\CancellationKind;
 use App\Payments\Http\Controllers\InvoiceController;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceDraft;
@@ -83,8 +85,12 @@ function auric444aApi($test): void
 
 function auric444aRefusal(): array
 {
-    return ['items.1.time_quote_id' => ['Der Zeitpreis ist schon berechnet.']];
+    return ['items.1.time_quote_id' => [AURIC444A_BESIDE_RATE]];
 }
+
+const AURIC444A_BILLED = 'Der Zeitpreis ist schon berechnet.';
+const AURIC444A_TWICE = 'Der Zeitpreis steht schon auf dieser Rechnung.';
+const AURIC444A_BESIDE_RATE = 'Rate und Zeitpreis gehen nicht zusammen auf eine Rechnung. Die Zeit kann in der Rate schon enthalten sein.';
 
 dataset('auric444a blocking rates', ['own', 'none']);
 
@@ -120,6 +126,39 @@ it('refuses rate and time over the API', function (string $owner, string $path) 
     expect(Invoice::count())->toBe(0)->and(InvoiceDraft::count())->toBe(0);
 })->with('auric444a blocking rates')->with(['/api/invoices', '/api/invoice-drafts']);
 
+it('names why the time is refused', function (?string $earlier, array $lines, array $errors, string $path) {
+    $body = auric444aBody($this->quote, $this->rate);
+    [$rate, $time] = $body['items'];
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+
+    if ($earlier !== null) {
+        $this->post('/rechnungen', [...$body, 'items' => [$time]])->assertSessionHasNoErrors();
+
+        if ($earlier === 'cancelled') {
+            app(CancelInvoice::class)(Invoice::sole(), CancellationKind::Void, 'Test');
+        }
+    }
+
+    $invoices = Invoice::count();
+    $body['items'] = array_map(fn (string $line) => $line === 'rate' ? $rate : $time, $lines);
+
+    if (str_starts_with($path, '/api/')) {
+        auric444aApi($this);
+    }
+
+    $this->postJson($path, $body)->assertStatus(422)->assertJsonPath('errors', $errors);
+
+    expect(Invoice::count())->toBe($invoices)->and(InvoiceDraft::count())->toBe(0);
+})->with([
+    'billed' => ['issued', ['time'], ['items.0.time_quote_id' => [AURIC444A_BILLED]]],
+    'twice' => [null, ['time', 'time'], ['items.1.time_quote_id' => [AURIC444A_TWICE]]],
+    'billed and twice' => ['issued', ['time', 'time'], ['items.0.time_quote_id' => [AURIC444A_BILLED], 'items.1.time_quote_id' => [AURIC444A_BILLED]]],
+    'billed and beside a rate' => ['issued', ['rate', 'time'], ['items.1.time_quote_id' => [AURIC444A_BILLED]]],
+    'twice and beside a rate' => [null, ['rate', 'time', 'time'], ['items.1.time_quote_id' => [AURIC444A_BESIDE_RATE], 'items.2.time_quote_id' => [AURIC444A_TWICE]]],
+    'twice after a Storno' => ['cancelled', ['time', 'time'], ['items.1.time_quote_id' => [AURIC444A_TWICE]]],
+    'beside a rate after a Storno' => ['cancelled', ['rate', 'time'], ['items.1.time_quote_id' => [AURIC444A_BESIDE_RATE]]],
+])->with(['/rechnungen', '/rechnungen/entwuerfe', '/api/invoices', '/api/invoice-drafts']);
+
 it('takes the time beside a rate of another quote in the studio', function () {
     auric444aAssign($this->rate, $this->quote, 'other');
 
@@ -142,7 +181,7 @@ it('refuses rate and time in the issue itself before drawing a number', function
     $counter = NumberCounter::query()->max('counter');
 
     expect(fn () => app(IssueInvoice::class)->positions($this->quote->case->primaryContact(), $this->quote->case, $positions, '2026-12-01'))
-        ->toThrow(ValidationException::class, 'Der Zeitpreis ist schon berechnet.')
+        ->toThrow(ValidationException::class, AURIC444A_BESIDE_RATE)
         ->and(NumberCounter::query()->max('counter'))->toBe($counter)
         ->and(Invoice::count())->toBe(0);
 });

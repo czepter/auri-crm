@@ -289,8 +289,15 @@ final class QuoteLines
                 $rateBeside = $rates->contains(fn (PaymentInstallment $rate) => $rate->quote_id === $quote->id
                     || ($rate->quote_id === null && $rate->plan?->case_id === $quote->case_id));
 
-                if (isset($seenQuotes[$quote->id]) || $rateBeside || self::timeBilled($quote)) {
-                    $errors["items.{$index}.time_quote_id"] = __('payments.quoteTimeBilled');
+                $refusal = match (true) {
+                    self::timeBilled($quote) => 'payments.quoteTimeBilled',
+                    isset($seenQuotes[$quote->id]) => 'payments.quoteTimeTwice',
+                    $rateBeside => 'payments.quoteTimeBesideRate',
+                    default => null,
+                };
+
+                if ($refusal !== null) {
+                    $errors["items.{$index}.time_quote_id"] = __($refusal);
                 }
 
                 $seenQuotes[$quote->id] = true;
