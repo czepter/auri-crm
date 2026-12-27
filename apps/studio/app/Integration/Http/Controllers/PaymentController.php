@@ -52,6 +52,7 @@ class PaymentController extends Controller
             'installments.*.due_on' => ['required', 'date'],
             'installments.*.amount' => ['required', 'integer', 'min:0'],
             'installments.*.status' => ['required', 'in:scheduled,paid'],
+            /** Required when status is paid (YYYY-MM-DD, never in the future). */
             'installments.*.paid_on' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
         ]);
 
@@ -67,6 +68,12 @@ class PaymentController extends Controller
                     'sum' => DocumentMergeData::money($sum),
                     'total' => DocumentMergeData::money($total),
                 ]));
+            }
+
+            foreach ($request->input('installments', []) as $index => $item) {
+                if (($item['status'] ?? null) === 'paid' && blank($item['paid_on'] ?? null)) {
+                    $validator->errors()->add("installments.{$index}.paid_on", __('validation.required', ['attribute' => __('payments.paidOn')]));
+                }
             }
         });
 

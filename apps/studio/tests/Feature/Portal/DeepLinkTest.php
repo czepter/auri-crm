@@ -14,10 +14,14 @@ use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\Voucher;
 use App\Enums\StaffRole;
+use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GallerySet;
+use App\Media\Models\Asset;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Actions\CreatePaymentPlan;
+use App\Payments\Actions\IssueInvoice;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
@@ -29,6 +33,7 @@ use App\Quotes\Models\QuoteItem;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -671,3 +676,57 @@ it('writes nothing on a shown project for somebody removed or revoked', function
 
     untouched($links);
 })->with(['removed', 'links revoked', 'access revoked']);
+
+it('does not revive an expired project session through a gallery or invoice link', function (string $narrowKind) {
+    Bus::fake();
+    $links = shownLinks();
+    StudioSettings::query()->first()->update(['portal_payment_status_enabled' => true, 'tax_number' => '22/123/45678']);
+    Cache::store('redis')->flush();
+
+    $gallery = Gallery::factory()->for($links['case'], 'case')->create();
+    Asset::factory()->create([
+        'gallery_id' => $gallery->id,
+        'gallery_set_id' => GallerySet::where('gallery_id', $gallery->id)->first()->id,
+        'key' => 'galleries/g/a.jpg', 'filename' => 'a.jpg',
+    ]);
+    $gallery->fresh()->publish();
+
+    $plan = PaymentPlan::factory()->for($links['case'], 'case')->create(['total' => 100_000]);
+    $installment = PaymentInstallment::factory()->for($plan, 'plan')->create(['amount' => 100_000, 'due_on' => now()->addDays(90)->toDateString()]);
+    $invoice = app(IssueInvoice::class)($installment)->fresh();
+
+    openLink($links['url']);
+    $expiredLink = ClientDeepLink::query()->sole();
+    $this->flushHeaders();
+    $this->travel(70)->days();
+
+    $narrowUrl = $narrowKind === 'gallery'
+        ? app(IssueClientDeepLink::class)($links['contact'], $links['case'], DeepLinkTarget::Gallery, $gallery->public_id)->url
+        : app(IssueClientDeepLink::class)($links['contact'], $links['case'], DeepLinkTarget::Invoice, $invoice->public_id)->url;
+    $narrowPath = $narrowKind === 'gallery'
+        ? "/galerien/{$gallery->public_id}"
+        : "/projekte/{$links['case']->public_id}/zahlungen/{$invoice->public_id}";
+
+    openLink($narrowUrl)->assertStatus(409)->assertHeader('X-Inertia-Location', $narrowPath);
+    $this->flushHeaders();
+
+    $this->get($narrowPath)->assertOk();
+
+    foreach ($links['writes'] as [$method, $path, $payload]) {
+        $this->{$method}($path, $payload)->assertRedirect('/link/abgelaufen');
+    }
+
+    expect(session('portal_renew_link'))->toBe($expiredLink->id);
+
+    $this->withHeader('X-Inertia', 'true')
+        ->post($links['writes'][4][1], $links['writes'][4][2])
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+
+    $this->withHeader('X-Inertia', 'true')->get('/link/abgelaufen')
+        ->assertOk()
+        ->assertJsonPath('component', 'DeepLinkExpired')
+        ->assertJsonPath('props.maskedEmail', 'an…@beispiel.de');
+
+    untouched($links);
+})->with(['gallery', 'invoice']);

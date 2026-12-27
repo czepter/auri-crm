@@ -226,7 +226,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
               <DocumentTimeline :entries="invoice.timeline" />
             </template>
 
-            <template v-if="live && row.paidAmount === 0" #danger>
+            <template v-if="live && row.paidAmount === 0 && !invoice.undatedTickId" #danger>
               <InstallmentStornoDialog :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
             </template>
           </DocumentLayout>

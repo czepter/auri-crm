@@ -34,6 +34,7 @@ const meta = {
         fileName: null,
         openInstallments: [{ id: 'ra-1', remaining: 29_500 }],
         creditNotes: [],
+        hasUndatedTick: false,
       },
       recipient: 'Marie Fuhrmann',
       quoteId: 'q-3',

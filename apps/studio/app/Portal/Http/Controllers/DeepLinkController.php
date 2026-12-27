@@ -127,13 +127,24 @@ class DeepLinkController extends Controller
 
         // A sign-in the client already holds is worth more than the scoped one this link would give.
         $scope = $session->get('portal_scope_case');
+        $gallery = $session->get('portal_scope_gallery');
+        $invoice = $session->get('portal_scope_invoice');
+        $narrowSession = $gallery !== null || $invoice !== null;
+        $narrowLink = in_array($link->target, [DeepLinkTarget::Gallery, DeepLinkTarget::Invoice], true);
+        $sameTarget = match (true) {
+            ! $narrowSession => true,
+            $gallery !== null => $link->target === DeepLinkTarget::Gallery && $link->target_id === $gallery,
+            default => $link->target === DeepLinkTarget::Invoice && $link->target_id === $invoice,
+        };
         $keep = $guard->id() === $link->contact_id
             && $session->get('portal_preview') !== true
-            && ($scope === null || $scope === $link->case->public_id);
+            && ($scope === null || ($scope === $link->case->public_id && $sameTarget));
 
         if ($keep) {
-            // Otherwise the renewed link leaves the session on the one that ran out.
-            if (ClientDeepLink::query()->find($session->get('portal_deep_link'))?->expires_at->lt($link->expires_at)) {
+            // A narrow gallery or invoice link must not extend a broader project session.
+            $mayRefresh = $narrowSession || ! $narrowLink;
+
+            if ($mayRefresh && ClientDeepLink::query()->find($session->get('portal_deep_link'))?->expires_at->lt($link->expires_at)) {
                 $session->put('portal_deep_link', $link->id);
             }
 

@@ -10298,7 +10298,8 @@
                                                         "string",
                                                         "null"
                                                     ],
-                                                    "format": "date"
+                                                    "format": "date",
+                                                    "description": "Required when status is paid (YYYY-MM-DD, never in the future)."
                                                 }
                                             },
                                             "required": [

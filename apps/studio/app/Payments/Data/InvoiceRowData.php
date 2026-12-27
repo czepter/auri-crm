@@ -45,6 +45,7 @@ class InvoiceRowData extends Data
         public ?string $fileName,
         public array $openInstallments,
         public array $creditNotes,
+        public bool $hasUndatedTick = false,
     ) {}
 
     /** Days since the earliest rate that is late; null while nothing is. */
@@ -96,6 +97,7 @@ class InvoiceRowData extends Data
                 'imported' => $note->isImported(),
                 'fileName' => $note->file_name,
             ])->all(),
+            hasUndatedTick: $invoice->installments->contains->isUndatedTick(),
         );
     }
 }

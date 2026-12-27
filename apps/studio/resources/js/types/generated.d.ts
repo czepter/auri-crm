@@ -1080,6 +1080,7 @@ hasDocument: boolean,
 imported: boolean,
 fileName: string | null,
 }[],
+hasUndatedTick: boolean,
 };
 export type PaymentInstallmentData = {
 id: string,

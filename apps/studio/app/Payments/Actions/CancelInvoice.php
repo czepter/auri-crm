@@ -40,6 +40,10 @@ class CancelInvoice
             throw ValidationException::withMessages(['kind' => __('payments.cancelNotInvoiced')]);
         }
 
+        if ($invoice->installments->contains->isUndatedTick()) {
+            throw ValidationException::withMessages(['kind' => __('payments.cancelUndatedRefused')]);
+        }
+
         if ($invoice->paidAmount() > 0) {
             throw ValidationException::withMessages(['kind' => __('payments.cancelPaidRefused')]);
         }
@@ -52,7 +56,11 @@ class CancelInvoice
                 ->lockForUpdate()
                 ->get();
 
-            if ($installments->sum('paid_amount') > 0) {
+            if ($installments->contains->isUndatedTick()) {
+                throw ValidationException::withMessages(['kind' => __('payments.cancelUndatedRefused')]);
+            }
+
+            if ($installments->sum('paid_amount') > 0 || $installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid)) {
                 throw ValidationException::withMessages(['kind' => __('payments.cancelPaidRefused')]);
             }
 

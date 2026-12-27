@@ -199,3 +199,24 @@ it('refuses gallery and invoice links once the contact leaves the case', functio
     scopedRedeem($url)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
     $this->assertGuest('portal');
 })->with(['gallery', 'invoice']);
+
+it('switches cleanly from a gallery session to an invoice link on the same project', function () {
+    [$project, $invoice, $contact, $invoiceUrl] = invoiceLink();
+    $gallery = Gallery::factory()->for($project, 'case')->create();
+    Asset::factory()->create([
+        'gallery_id' => $gallery->id,
+        'gallery_set_id' => GallerySet::where('gallery_id', $gallery->id)->first()->id,
+        'key' => 'galleries/g/switch.jpg', 'filename' => 'switch.jpg',
+    ]);
+    $gallery->fresh()->publish();
+    $galleryUrl = app(IssueClientDeepLink::class)($contact, $project, DeepLinkTarget::Gallery, $gallery->public_id)->url;
+
+    scopedRedeem($galleryUrl)->assertStatus(409)->assertHeader('X-Inertia-Location', "/galerien/{$gallery->public_id}");
+    $this->get("/galerien/{$gallery->public_id}")->assertOk();
+
+    $invoicePath = "/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}";
+    scopedRedeem($invoiceUrl)->assertStatus(409)->assertHeader('X-Inertia-Location', $invoicePath);
+    $this->get($invoicePath)->assertOk();
+    expect(session('portal_scope_gallery'))->toBeNull()
+        ->and(session('portal_scope_invoice'))->toBe($invoice->public_id);
+});

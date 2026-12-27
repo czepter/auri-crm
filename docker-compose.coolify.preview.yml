@@ -539,6 +539,8 @@ services:
     image: gotenberg/gotenberg:9
     restart: unless-stopped
     environment:
+      CHROMIUM_DISABLE_JAVASCRIPT: "true"
+      OUTBOUND_DENY: "private"
       CHROMIUM_MAX_CONCURRENCY: "2"
       CHROMIUM_MAX_QUEUE_SIZE: "8"
       CHROMIUM_RESTART_AFTER: "10"

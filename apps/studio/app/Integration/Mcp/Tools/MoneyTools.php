@@ -44,7 +44,7 @@ final class MoneyTools
                         'due_on' => $schema->string()->description('YYYY-MM-DD')->required(),
                         'amount' => $schema->integer()->min(0)->description('Cents')->required(),
                         'status' => $schema->string()->enum(['scheduled', 'paid'])->required(),
-                        'paid_on' => $schema->string()->description('YYYY-MM-DD, never in the future. Day the money of a paid installment arrived; empty without it.')->nullable(),
+                        'paid_on' => $schema->string()->description('YYYY-MM-DD, never in the future. Required when status is paid; empty when scheduled.')->nullable(),
                     ]))->min(1)->required(),
                 ],
                 annotations: ToolDefinition::OVERWRITES,

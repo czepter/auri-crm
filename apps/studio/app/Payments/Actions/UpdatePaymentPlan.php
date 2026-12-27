@@ -163,5 +163,19 @@ class UpdatePaymentPlan
         if ($losesPayment) {
             throw ValidationException::withMessages(['installments' => __('payments.paidRateKept')]);
         }
+
+        foreach (array_values($installments) as $index => $item) {
+            if (($item['status'] ?? null) !== PaymentInstallmentStatus::Paid->value || filled($item['paid_on'] ?? null)) {
+                continue;
+            }
+
+            $row = $existing->get($item['public_id'] ?? '');
+
+            if ($row === null || (! $row->isInvoiced() && $row->status === PaymentInstallmentStatus::Scheduled && $row->settled_via === null)) {
+                throw ValidationException::withMessages([
+                    "installments.{$index}.paid_on" => __('validation.required', ['attribute' => __('payments.paidOn')]),
+                ]);
+            }
+        }
     }
 }
