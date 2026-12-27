@@ -90,3 +90,43 @@ it('accepts a recovery code once and then invalidates it', function () {
     expect($user->fresh()->mfa_recovery_codes)->toBe([]);
     expect(AuditLog::where('event', 'staff.mfa.recovery_code_used')->count())->toBe(1);
 });
+
+it('throttles MFA guesses per pending user even when the attacker rotates IPs', function () {
+    $secret = (new Google2FA)->generateSecretKey();
+    $user = User::factory()->withMfa()->create(['mfa_secret' => $secret]);
+
+    $this->post('/login', ['email' => $user->email, 'password' => 'password']);
+
+    foreach (range(1, 5) as $i) {
+        $this->withServerVariables(['REMOTE_ADDR' => "10.8.0.{$i}"])
+            ->from('/auth/mfa')
+            ->post('/auth/mfa', ['code' => '000000'])
+            ->assertSessionHasErrors('code');
+    }
+
+    $this->withServerVariables(['REMOTE_ADDR' => '10.8.0.99'])
+        ->from('/auth/mfa')
+        ->post('/auth/mfa', ['code' => (new Google2FA)->getCurrentOtp($secret)])
+        ->assertSessionHasErrors('code');
+
+    expect(session('errors')->first('code'))->toStartWith('Zu viele Anmeldeversuche.');
+    $this->assertGuest('staff');
+});
+
+it('rejects replaying an already-used TOTP code within its window', function () {
+    $secret = (new Google2FA)->generateSecretKey();
+    $user = User::factory()->withMfa()->create(['mfa_secret' => $secret]);
+    $otp = (new Google2FA)->getCurrentOtp($secret);
+
+    $this->post('/login', ['email' => $user->email, 'password' => 'password'])->assertRedirect('/auth/mfa');
+    $this->post('/auth/mfa', ['code' => $otp])->assertRedirect('/');
+    $this->assertAuthenticatedAs($user, 'staff');
+
+    $this->post('/logout')->assertRedirect('/login');
+
+    $this->post('/login', ['email' => $user->email, 'password' => 'password'])->assertRedirect('/auth/mfa');
+    $this->from('/auth/mfa')
+        ->post('/auth/mfa', ['code' => $otp])
+        ->assertSessionHasErrors(['code' => __('auth.mfa_invalid')]);
+    $this->assertGuest('staff');
+});

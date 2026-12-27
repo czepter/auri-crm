@@ -49,7 +49,7 @@ class GalleryDownloadOfferController extends Controller
         // Eigener Zähler: ein Erfolg am Ansichtspasswort, das jeder Gast kennt,
         // setzte sonst den der PIN zurück.
         if ($gallery->requiresDownloadPin()
-            && ! $gate->attempt(null, 'pin:'.$gallery->id, $gallery->checkDownloadPin(...), (string) $validated['pin'])) {
+            && ! $gate->attempt($request->ip(), 'pin:'.$gallery->id, $gallery->checkDownloadPin(...), (string) $validated['pin'])) {
             return response()->json(['message' => __('gallery.pin_wrong'), 'errors' => ['pin' => [__('gallery.pin_wrong')]]], 422);
         }
 

@@ -67,7 +67,7 @@ class EnsurePortalSessionLifecycle
                 return redirect('/anmelden'.ReturnTo::query('/einstellungen'));
             }
 
-            if (! $this->withinNarrowScope($request)) {
+            if ($request->routeIs('portal.services.*') || ! $this->withinNarrowScope($request)) {
                 $this->endSession($request);
 
                 abort_unless($request->isMethod('GET'), 404);

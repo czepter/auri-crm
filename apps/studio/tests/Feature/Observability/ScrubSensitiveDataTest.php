@@ -92,3 +92,46 @@ it('redacts the user email set on the event', function () {
 
     expect($scrubbed->getUser()->getEmail())->toBe('[Filtered]');
 });
+
+it('redacts gallery pass query parameters, download tokens in paths and pin/code/guest_pass body fields', function () {
+    $tokenA = str_repeat('a', 64);
+    $tokenB = str_repeat('b', 64);
+
+    $event = Event::createEvent();
+    $event->setRequest([
+        'url' => "https://studio.test/api/galleries/g1/download-mail/{$tokenA}?pass=view-secret&preview=prev-secret&guest_pass=guest-secret&bestaetigung=confirm-secret",
+        'query_string' => 'pass=view-secret&preview=prev-secret&guest_pass=guest-secret&bestaetigung=confirm-secret',
+        'data' => [
+            'pin' => '4821',
+            'code' => '654321',
+            'guest_pass' => 'guest.token.sig',
+            'size' => 'original',
+        ],
+    ]);
+
+    $scrubbed = (new ScrubSensitiveData)($event)->getRequest();
+
+    expect($scrubbed['url'])
+        ->toContain('/download-mail/[Filtered]?')
+        ->not->toContain($tokenA)
+        ->not->toContain('view-secret')
+        ->not->toContain('prev-secret')
+        ->not->toContain('guest-secret')
+        ->not->toContain('confirm-secret')
+        ->and($scrubbed['query_string'])
+        ->toBe('pass=[Filtered]&preview=[Filtered]&guest_pass=[Filtered]&bestaetigung=[Filtered]')
+        ->and($scrubbed['data'])->toBe([
+            'pin' => '[Filtered]',
+            'code' => '[Filtered]',
+            'guest_pass' => '[Filtered]',
+            'size' => 'original',
+        ]);
+
+    $portalDownload = Event::createEvent();
+    $portalDownload->setRequest([
+        'url' => "https://galerie.studio.test/p/hochzeit/download/{$tokenB}",
+    ]);
+
+    expect((new ScrubSensitiveData)($portalDownload)->getRequest()['url'])
+        ->toBe('https://galerie.studio.test/p/hochzeit/download/[Filtered]');
+});

@@ -4,6 +4,7 @@ namespace App\Automation\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Models\Contact;
+use App\Crm\Support\UnsubscribeLink;
 use App\Gallery\Support\GalleryMailImage;
 use App\Models\StudioSettings;
 use App\Notifications\Contracts\ReachesTelegram;
@@ -78,7 +79,7 @@ class AutomationReminder extends Notification implements ReachesTelegram
 
     protected function unsubscribeUrl(object $notifiable): ?string
     {
-        return $notifiable instanceof Contact ? config('portal.url')."/abmelden/{$notifiable->public_id}" : null;
+        return $notifiable instanceof Contact ? UnsubscribeLink::for($notifiable) : null;
     }
 
     protected function studioReplyTo(StudioSettings $settings): ?string

@@ -7,6 +7,8 @@ use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\InternalNote;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
+use App\Engagement\Enums\InboundMessageState;
+use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Thread;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
@@ -100,4 +102,37 @@ it('refuses a staff token whose owner was downgraded at the inline contact and w
 
     expect(Contact::count())->toBe(0)
         ->and($lead->fresh()->stage->key)->toBe(LeadStage::QuoteAccepted->value);
+});
+
+it('attaches an unthreaded inbound message through a staff OAuth token without crashing on null thread', function () {
+    $manager = staffMember(StaffRole::Manager);
+    $managerBearer = 'Bearer '.$manager->createToken('mcp', [Capability::ManageMessages->value])->plainTextToken;
+    [, $contributorBearer] = contributorToken([Capability::ManageMessages->value]);
+
+    $project = ClientCase::factory()->create();
+    $contact = Contact::factory()->create(['email' => 'lena@example.test']);
+    $thread = Thread::factory()->for($project, 'case')->create();
+    $thread->participants()->create(['contact_id' => $contact->id]);
+
+    $inbound = InboundMessage::query()->create([
+        'from_address' => 'lena@example.test',
+        'to_address' => 'inbox@studio.test',
+        'body' => 'Noch eine Frage.',
+        'state' => InboundMessageState::Triage,
+        'thread_id' => null,
+    ]);
+
+    $this->withHeader('Authorization', $contributorBearer)
+        ->withHeader('Idempotency-Key', 'attach-denied')
+        ->postJson("/api/inbox/messages/{$inbound->public_id}/attach", ['thread' => $thread->public_id])
+        ->assertForbidden();
+
+    app('auth')->forgetGuards();
+
+    $this->withHeader('Authorization', $managerBearer)
+        ->withHeader('Idempotency-Key', 'attach-allowed')
+        ->postJson("/api/inbox/messages/{$inbound->public_id}/attach", ['thread' => $thread->public_id])
+        ->assertCreated();
+
+    expect($inbound->fresh()->thread_id)->toBe($thread->id);
 });

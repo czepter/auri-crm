@@ -67,32 +67,38 @@ class EnsureAudience
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        $key = "api-token:{$token->public_id}";
+        if ($request->attributes->get('api_token_charged') !== true) {
+            $key = "api-token:{$token->public_id}";
 
-        if (RateLimiter::tooManyAttempts($key, $token->rate_limit_per_minute)) {
-            AuditLogger::record(
-                event: 'api_token.rate_limited',
-                context: ['route' => (string) $request->route()?->getName(), 'method' => $request->method()],
-                subject: $token->public_id,
-            );
+            if (RateLimiter::tooManyAttempts($key, $token->rate_limit_per_minute)) {
+                AuditLogger::record(
+                    event: 'api_token.rate_limited',
+                    context: ['route' => (string) $request->route()?->getName(), 'method' => $request->method()],
+                    subject: $token->public_id,
+                );
 
-            return response()->json(['message' => 'Too Many Requests.'], 429)
-                ->header('Retry-After', (string) RateLimiter::availableIn($key));
+                return response()->json(['message' => 'Too Many Requests.'], 429)
+                    ->header('Retry-After', (string) RateLimiter::availableIn($key));
+            }
+
+            RateLimiter::hit($key, 60);
+            $request->attributes->set('api_token_charged', true);
         }
-
-        RateLimiter::hit($key, 60);
 
         $response = $next($request);
 
-        AuditLogger::record(
-            event: 'api_token.call',
-            context: [
-                'route' => (string) $request->route()?->getName(),
-                'method' => $request->method(),
-                'status' => $response->getStatusCode(),
-            ],
-            subject: $token->public_id,
-        );
+        if ($request->attributes->get('api_token_audited') !== true) {
+            AuditLogger::record(
+                event: 'api_token.call',
+                context: [
+                    'route' => (string) $request->route()?->getName(),
+                    'method' => $request->method(),
+                    'status' => $response->getStatusCode(),
+                ],
+                subject: $token->public_id,
+            );
+            $request->attributes->set('api_token_audited', true);
+        }
 
         return $response;
     }

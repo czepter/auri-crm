@@ -51,7 +51,7 @@ class GalleryImageDownloadController extends Controller
             abort_if($gallery->requiresVerifiedEmail() && $this->guest($request, $version) === null, 403);
 
             if ($gallery->requiresDownloadPin()
-                && ! $gate->attempt(null, 'pin:'.$gallery->id, $gallery->checkDownloadPin(...), (string) $request->input('pin'))) {
+                && ! $gate->attempt($request->ip(), 'pin:'.$gallery->id, $gallery->checkDownloadPin(...), (string) $request->input('pin'))) {
                 return response()->json(['message' => __('gallery.pin_wrong'), 'errors' => ['pin' => [__('gallery.pin_wrong')]]], 422);
             }
         }

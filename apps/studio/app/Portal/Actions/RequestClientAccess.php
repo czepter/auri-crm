@@ -65,7 +65,11 @@ class RequestClientAccess
         // used, which is the point.
         $token = bin2hex(random_bytes(32));
 
-        $contact = Contact::query()->whereNotNull('email')->where('email', $email)->first();
+        $contact = Contact::query()
+            ->whereNotNull('email')
+            ->whereNull('portal_access_revoked_at')
+            ->where('email', $email)
+            ->first();
 
         if ($contact !== null && $withinLimits) {
             $this->issue($contact, $token, $ip, $returnTo);

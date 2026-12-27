@@ -7,7 +7,10 @@ use Illuminate\Support\Facades\RateLimiter;
 
 uses(RefreshDatabase::class);
 
-beforeEach(fn () => RateLimiter::clear('staff-login|127.0.0.1'));
+beforeEach(function () {
+    RateLimiter::clear('staff-login|127.0.0.1');
+    RateLimiter::clear('staff-login-account|owner@studio.test');
+});
 
 it('signs in a user without mfa and sends an mfa user to the challenge without a session', function () {
     $plain = User::factory()->create(['email' => 'plain@studio.test', 'password' => 'correct-horse']);
@@ -72,4 +75,23 @@ it('audits logins and signout without storing the password', function () {
     $this->assertGuest('staff');
     expect(AuditLog::orderBy('id')->pluck('event')->all())->toBe(['staff.login.failed', 'staff.login.succeeded', 'staff.logout'])
         ->and(AuditLog::all()->pluck('context')->flatten()->all())->not->toContain('correct-horse');
+});
+
+it('throttles repeated failures against one account across rotating IPs', function () {
+    User::factory()->create(['email' => 'owner@studio.test', 'password' => 'correct-horse']);
+
+    foreach (range(1, 5) as $i) {
+        $this->withServerVariables(['REMOTE_ADDR' => "10.9.0.{$i}"])
+            ->from('/login')
+            ->post('/login', ['email' => 'Owner@Studio.test', 'password' => 'nope'])
+            ->assertSessionHasErrors('email');
+    }
+
+    $this->withServerVariables(['REMOTE_ADDR' => '10.9.0.99'])
+        ->from('/login')
+        ->post('/login', ['email' => 'owner@studio.test', 'password' => 'correct-horse'])
+        ->assertSessionHasErrors('email');
+
+    expect(session('errors')->first('email'))->toStartWith('Zu viele Anmeldeversuche.');
+    $this->assertGuest('staff');
 });

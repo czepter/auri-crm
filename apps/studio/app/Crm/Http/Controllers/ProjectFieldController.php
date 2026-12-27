@@ -35,6 +35,7 @@ class ProjectFieldController extends Controller
     public function update(Request $request, ProjectType $projectType, ProjectField $projectField): RedirectResponse
     {
         $this->authorize('update', $projectType);
+        abort_unless($projectField->project_type_id === $projectType->id, 404);
 
         // No key here, for the reason StageController::update gives: the
         // stored values hang on it, and a rename is a rename of the label.
@@ -74,6 +75,7 @@ class ProjectFieldController extends Controller
     public function destroy(ProjectType $projectType, ProjectField $projectField): RedirectResponse
     {
         $this->authorize('update', $projectType);
+        abort_unless($projectField->project_type_id === $projectType->id, 404);
 
         $standing = $projectField->standingValues();
 

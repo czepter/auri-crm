@@ -7,10 +7,12 @@ use App\Crm\Enums\ConsentPurpose;
 use App\Crm\Enums\ConsentSource;
 use App\Crm\Enums\ConsentStatus;
 use App\Crm\Models\Contact;
+use App\Crm\Support\UnsubscribeLink;
 use App\Http\Controllers\Controller;
 use App\Notifications\Support\NotificationPreferences;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,19 +31,23 @@ use Inertia\Response;
  */
 class UnsubscribeController extends Controller
 {
-    public function show(Contact $contact, NotificationPreferences $preferences): Response
+    public function show(Request $request, Contact $contact, NotificationPreferences $preferences): Response
     {
+        abort_unless(UnsubscribeLink::valid($contact, $request->query('signature')), 403);
+
         return Inertia::render('Unsubscribe', [
-            'contact' => $contact->public_id,
+            'contact' => "{$contact->public_id}?signature=".UnsubscribeLink::token($contact),
             'unsubscribed' => $preferences->unsubscribed($contact),
         ]);
     }
 
-    public function store(Contact $contact, NotificationPreferences $preferences, StopRecurringWorkflows $stopRecurring): RedirectResponse
+    public function store(Request $request, Contact $contact, NotificationPreferences $preferences, StopRecurringWorkflows $stopRecurring): RedirectResponse
     {
+        abort_unless(UnsubscribeLink::valid($contact, $request->query('signature')), 403);
+
         // The page posts on its own when opened; a second visit records nothing twice.
         if ($preferences->unsubscribed($contact)) {
-            return redirect("/abmelden/{$contact->public_id}");
+            return redirect(UnsubscribeLink::path($contact));
         }
 
         $preferences->set($contact, '*', 'mail', false);
@@ -64,6 +70,6 @@ class UnsubscribeController extends Controller
             subject: $contact->public_id,
         );
 
-        return redirect("/abmelden/{$contact->public_id}");
+        return redirect(UnsubscribeLink::path($contact));
     }
 }

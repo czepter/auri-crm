@@ -76,8 +76,8 @@ class ThreadController extends Controller
     {
         $this->authorize('manageMessages', $case);
 
+        abort_if($message->thread?->case_id !== $case->id, 404);
         abort_if($message->scheduled_for === null || $message->delivery_state !== null, 422);
-        abort_if($message->thread->case_id !== $case->id, 404);
 
         $message->delete();
 

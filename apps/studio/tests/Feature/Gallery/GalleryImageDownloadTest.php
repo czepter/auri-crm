@@ -76,6 +76,26 @@ it('wants the download pin when the gallery has one', function () {
     downloadImage($gallery, ['pin' => '4711'])->assertOk();
 });
 
+it('throttles wrong image download pins per IP without locking out a clean IP', function () {
+    $gallery = galleryWithOriginal();
+    $gallery->rotateDownloadPin('4711');
+    $url = "/api/galleries/{$gallery->public_id}/download/bild";
+
+    foreach (range(1, 30) as $ignored) {
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.21'])
+            ->postJson($url, ['key' => 'galleries/t/a/original.jpg', 'pin' => '0000'])
+            ->assertStatus(422);
+    }
+
+    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.21'])
+        ->postJson($url, ['key' => 'galleries/t/a/original.jpg', 'pin' => '4711'])
+        ->assertStatus(422);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.22'])
+        ->postJson($url, ['key' => 'galleries/t/a/original.jpg', 'pin' => '4711'])
+        ->assertOk();
+});
+
 it('wants a confirmed guest when the gallery verifies addresses', function () {
     $gallery = galleryWithOriginal();
     $gallery->forceFill(['requires_verified_email' => true])->save();

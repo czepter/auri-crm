@@ -4,6 +4,9 @@ use App\Crm\Actions\MergeContacts;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\FormInstance;
+use App\Crm\Models\FormInstanceField;
+use App\Crm\Models\InternalNote;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
@@ -79,6 +82,43 @@ it("never leaks another contact's own words from a shared project", function () 
     $bodies = collect($data['projects'][0]['threads'][0]['messages'])->pluck('body');
 
     expect($bodies)->toContain('Meine Nachricht')->not->toContain('Toms Geheimnis');
+});
+
+it('excludes internal notes, unshared checklists and another contact\'s questionnaire answers', function () {
+    $subject = Contact::factory()->create(['name' => 'Lena Meier']);
+    $partner = Contact::factory()->create(['name' => 'Tom Kowalski']);
+    $project = ClientCase::factory()->create();
+    $project->attachContact($subject, CaseContactRole::Primary);
+    $project->attachContact($partner, CaseContactRole::Partner);
+
+    InternalNote::factory()->for($project, 'case')->create(['body' => 'Interne Studionotiz']);
+
+    $internalChecklist = FormInstance::factory()->for($project, 'case')->create(['name' => 'Interne Checkliste', 'shared_at' => null]);
+    FormInstanceField::factory()->for($internalChecklist, 'formInstance')->create(['label' => 'SD-Karte geprüft'])->answer('Ja');
+
+    $sharedForm = FormInstance::factory()->for($project, 'case')->create(['name' => 'Ablaufplan', 'shared_at' => now()]);
+    FormInstanceField::factory()->for($sharedForm, 'formInstance')->create(['label' => 'Lenas Wunsch', 'sort_order' => 0])->answer('Walzer', $subject);
+    FormInstanceField::factory()->for($sharedForm, 'formInstance')->create(['label' => 'Toms Überraschung', 'sort_order' => 1])->answer('Feuerwerk', $partner);
+
+    $json = $this->actingAs($this->owner, 'staff')
+        ->get("/kontakte/{$subject->public_id}/dsgvo/export")
+        ->assertOk()
+        ->getContent();
+
+    $data = json_decode($json, true);
+    $exportedProject = $data['projects'][0];
+
+    expect($exportedProject)->not->toHaveKey('notes')
+        ->and($json)->not->toContain('Interne Studionotiz')
+        ->and($json)->not->toContain('Interne Checkliste')
+        ->and($json)->not->toContain('Feuerwerk')
+        ->and($exportedProject['form_instances'])->toBe([[
+            'name' => 'Ablaufplan',
+            'fields' => [
+                ['label' => 'Lenas Wunsch', 'answer' => 'Walzer'],
+                ['label' => 'Toms Überraschung', 'answer' => null],
+            ],
+        ]]);
 });
 
 it('refuses every role but the owner', function (StaffRole $role) {

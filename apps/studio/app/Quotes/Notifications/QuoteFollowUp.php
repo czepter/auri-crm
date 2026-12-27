@@ -6,6 +6,7 @@ use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Support\MailRecipient;
+use App\Crm\Support\UnsubscribeLink;
 use App\Documents\Support\MailDefaults;
 use App\Models\StudioSettings;
 use App\Quotes\Models\Quote;
@@ -79,7 +80,7 @@ class QuoteFollowUp extends Notification
         }
 
         if ($notifiable instanceof Contact) {
-            $message->line('[Benachrichtigungen abbestellen]('.config('portal.url')."/abmelden/{$notifiable->public_id}".')');
+            $message->line('[Benachrichtigungen abbestellen]('.UnsubscribeLink::for($notifiable).')');
         }
 
         return $this->appendStudioMailIdentity($message);

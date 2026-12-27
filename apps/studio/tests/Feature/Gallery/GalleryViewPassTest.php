@@ -144,16 +144,22 @@ it('refuses a guest pass as a view pass', function () {
     test()->getJson("/api/galleries/{$gallery->public_id}?pass={$guestPass}")->assertNotFound();
 });
 
-// R44: every guest reaches the api as the SSR container, so one IP's misses
-// must not lock the correct password of a real gallery.
-it('keeps a real gallery open after ten wrong passwords for made-up ids from one IP', function () {
+it('throttles repeated wrong passwords from one IP without locking out a clean IP', function () {
     $gallery = gatedGallery();
 
-    foreach (range(1, 10) as $i) {
-        test()->postJson("/api/galleries/ghost-{$i}/passwort", ['password' => 'falsch'])->assertStatus(422);
+    foreach (range(1, 30) as $i) {
+        test()->withServerVariables(['REMOTE_ADDR' => '198.51.100.9'])
+            ->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'falsch'])
+            ->assertStatus(422);
     }
 
-    test()->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])->assertOk();
+    test()->withServerVariables(['REMOTE_ADDR' => '198.51.100.9'])
+        ->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])
+        ->assertStatus(422);
+
+    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.5'])
+        ->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])
+        ->assertOk();
 });
 
 it('counts address and public_id of one gallery against the same limit', function () {

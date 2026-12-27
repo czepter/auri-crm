@@ -42,15 +42,18 @@ class SessionController extends Controller
         ]);
 
         $remember = (bool) ($credentials['remember'] ?? false);
+        $email = mb_strtolower(trim($credentials['email']));
 
-        $key = 'staff-login|'.$request->ip();
+        $ipKey = 'staff-login|'.$request->ip();
+        $accountKey = 'staff-login-account|'.$email;
 
-        if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
+        if (RateLimiter::tooManyAttempts($ipKey, self::MAX_ATTEMPTS)
+            || RateLimiter::tooManyAttempts($accountKey, self::MAX_ATTEMPTS)) {
             AuditLogger::record('staff.login.throttled', null, ['email' => $credentials['email']]);
 
             throw ValidationException::withMessages([
                 'email' => __('auth.throttle', [
-                    'seconds' => RateLimiter::availableIn($key),
+                    'seconds' => max(RateLimiter::availableIn($ipKey), RateLimiter::availableIn($accountKey)),
                 ]),
             ]);
         }
@@ -65,7 +68,8 @@ class SessionController extends Controller
         );
 
         if (! $user || ! $passwordMatches) {
-            RateLimiter::hit($key, self::DECAY_SECONDS);
+            RateLimiter::hit($ipKey, self::DECAY_SECONDS);
+            RateLimiter::hit($accountKey, self::DECAY_SECONDS);
             AuditLogger::record('staff.login.failed', null, ['email' => $credentials['email']]);
 
             // auth.failed, not a literal: the sentence is identical for an
@@ -77,7 +81,8 @@ class SessionController extends Controller
             ]);
         }
 
-        RateLimiter::clear($key);
+        RateLimiter::clear($ipKey);
+        RateLimiter::clear($accountKey);
 
         if ($user->hasConfirmedMfa()) {
             $request->session()->put('mfa.pending_user_id', $user->id);

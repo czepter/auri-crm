@@ -85,6 +85,26 @@ it('wants the pin when the gallery has one', function () {
     $this->postJson($url, ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '4711'])->assertStatus(202);
 });
 
+it('throttles wrong download pins per IP without letting one IP lock out another guest', function () {
+    Queue::fake();
+    $gallery = downloadableGallery('4711')->gallery;
+    $url = "/api/galleries/{$gallery->public_id}/download/link";
+
+    foreach (range(1, 30) as $ignored) {
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.11'])
+            ->postJson($url, ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '0000'])
+            ->assertStatus(422);
+    }
+
+    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.11'])
+        ->postJson($url, ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '4711'])
+        ->assertStatus(422);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.12'])
+        ->postJson($url, ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '4711'])
+        ->assertStatus(202);
+});
+
 it('refuses a size the gallery does not offer', function () {
     Queue::fake();
     $gallery = downloadableGallery()->gallery;
