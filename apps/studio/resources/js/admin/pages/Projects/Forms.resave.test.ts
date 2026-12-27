@@ -100,4 +100,21 @@ describe('Fragen erneut speichern', () => {
     expect(sent[0].fields.map((row) => [row.id, row.label])).toEqual([['a', 'Wer kommt alles?'], ['b', 'Neu von anderswo']])
     expect(sent[0].revision).toBe('r9')
   })
+
+  it('shows a refused save and keeps what was typed', async () => {
+    const { host, click } = mount()
+    const message = 'Inzwischen geändert. Bitte erneut öffnen.'
+
+    await click(de.formInstances.editQuestions)
+    const name = host.querySelector<HTMLInputElement>('input[maxlength="255"]')!
+    name.value = 'Meine Fassung'
+    name.dispatchEvent(new Event('input'))
+    vi.mocked(router.visit).mockImplementation(((_url: string, options: any) => {
+      void Promise.resolve(options.onError?.({ revision: message })).then(() => options.onFinish?.({}))
+    }) as never)
+    await click(de.common.save)
+
+    expect(host.textContent).toContain(message)
+    expect(host.querySelector<HTMLInputElement>('input[maxlength="255"]')!.value).toBe('Meine Fassung')
+  })
 })
