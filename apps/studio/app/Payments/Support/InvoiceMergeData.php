@@ -165,13 +165,13 @@ class InvoiceMergeData implements MergeDataProvider
                 return $row->paid_on;
             }
 
-            if ($event->event === 'payment_installment.paid_on_changed') {
-                $from = $event->context['from'] ?? null;
+            $from = match ($event->event) {
+                'payment_installment.paid_on_changed' => $event->context['from'] ?? null,
+                'payment_installment.payment_undone' => $event->context['paid_on'] ?? null,
+                default => null,
+            };
 
-                return is_string($from) && $from !== '' ? CarbonImmutable::parse($from) : null;
-            }
-
-            return null;
+            return is_string($from) && $from !== '' ? CarbonImmutable::parse($from) : null;
         });
 
         if (! $atIssue->every(fn (?CarbonInterface $date) => $date !== null && $date->lt($invoice->issued_at))) {
@@ -193,21 +193,32 @@ class InvoiceMergeData implements MergeDataProvider
             return collect();
         }
 
+        $events = AuditLog::query()
+            ->whereIn('event', [
+                'payment_installment.tick_dated',
+                'payment_installment.paid',
+                'payment_installment.paid_on_changed',
+                'payment_installment.payment_undone',
+            ])
+            ->whereIn('subject', $subjects)
+            ->orderBy('id')
+            ->get();
+
+        if ($events->isEmpty()) {
+            return collect();
+        }
+
         $issuedAuditId = AuditLog::query()
             ->whereIn('event', ['payments.invoice.issued', 'payments.invoice.imported'])
             ->where('subject', $invoice->public_id)
             ->value('id');
 
-        return AuditLog::query()
-            ->whereIn('event', ['payment_installment.tick_dated', 'payment_installment.paid', 'payment_installment.paid_on_changed'])
-            ->whereIn('subject', $subjects)
-            ->when(
-                $issuedAuditId !== null,
-                fn ($query) => $query->where('id', '>', $issuedAuditId),
-                fn ($query) => $query->where('created_at', '>', $invoice->created_at ?? $invoice->issued_at),
-            )
-            ->orderBy('id')
-            ->get()
+        $cutoff = $invoice->created_at ?? $invoice->issued_at;
+
+        return $events
+            ->filter(fn (AuditLog $log) => $issuedAuditId !== null
+                ? $log->id > $issuedAuditId
+                : $log->created_at->gt($cutoff))
             ->unique('subject')
             ->keyBy('subject');
     }
