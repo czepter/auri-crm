@@ -10,6 +10,7 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Events\InstallmentPaid;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\StripeCheckoutSettlement;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -72,21 +73,8 @@ class MarkInstallmentPaid
                 return ['recorded' => false, 'status' => $current->status];
             }
 
-            if ($current->status === PaymentInstallmentStatus::Paid) {
-                return ['recorded' => false, 'status' => $current->status];
-            }
-
-            // Webhook and success redirect race for the same rate; another payment arrived between load and lock.
-            if ((int) $current->paid_amount !== (int) $installment->paid_amount) {
-                if ($method !== SettledVia::Stripe) {
-                    throw ValidationException::withMessages(['amount' => __('payments.paymentChanged')]);
-                }
-
-                return ['recorded' => false, 'status' => $current->status];
-            }
-
             if ($checkoutSessionId !== null) {
-                $claimed = DB::table('stripe_checkout_settlements')->insertOrIgnore([
+                $claimed = StripeCheckoutSettlement::query()->insertOrIgnore([
                     'tenant_id' => $current->tenant_id,
                     'session_id' => $checkoutSessionId,
                     'payment_installment_id' => $current->id,
@@ -96,6 +84,23 @@ class MarkInstallmentPaid
                 if ($claimed === 0) {
                     return ['recorded' => false, 'status' => $current->status];
                 }
+            }
+
+            if ($current->status === PaymentInstallmentStatus::Paid) {
+                if ($method === SettledVia::Stripe && $checkoutSessionId !== null) {
+                    $this->reportOverpaid($current, $amount, $checkoutSessionId);
+                }
+
+                return ['recorded' => false, 'status' => $current->status];
+            }
+
+            // For non-session calls (manual / legacy), guard against another payment arriving between load and lock.
+            if ($checkoutSessionId === null && (int) $current->paid_amount !== (int) $installment->paid_amount) {
+                if ($method !== SettledVia::Stripe) {
+                    throw ValidationException::withMessages(['amount' => __('payments.paymentChanged')]);
+                }
+
+                return ['recorded' => false, 'status' => $current->status];
             }
 
             $booked = $amount ?? $current->remaining();
@@ -160,6 +165,16 @@ class MarkInstallmentPaid
             'Zahlung für stornierte Rate %s eingegangen (Session %s, Betrag %s).',
             $installment->public_id,
             $installment->stripe_checkout_session_id ?? '-',
+            $amount ?? $installment->remaining(),
+        )));
+    }
+
+    private function reportOverpaid(PaymentInstallment $installment, ?int $amount, string $sessionId): void
+    {
+        report(new RuntimeException(sprintf(
+            'Stripe-Zahlung für bereits bezahlte Rate %s eingegangen (Session %s, Betrag %s).',
+            $installment->public_id,
+            $sessionId,
             $amount ?? $installment->remaining(),
         )));
     }

@@ -5,8 +5,8 @@ namespace App\Payments\Actions;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Support\PaymentSettings;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Stripe\StripeClient;
 
@@ -60,7 +60,7 @@ class ConfirmInstallmentCheckoutSession
             return $installment;
         }
 
-        if (DB::table('stripe_checkout_settlements')->where('session_id', $sessionId)->exists()) {
+        if (StripeCheckoutSettlement::query()->where('session_id', $sessionId)->exists()) {
             return $installment;
         }
 

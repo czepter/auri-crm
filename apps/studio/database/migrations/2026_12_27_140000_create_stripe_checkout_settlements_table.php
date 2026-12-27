@@ -11,9 +11,11 @@ return new class extends Migration
         Schema::create('stripe_checkout_settlements', function (Blueprint $table) {
             $table->id();
             $table->tenantId();
-            $table->string('session_id')->unique();
+            $table->string('session_id');
             $table->foreignId('payment_installment_id')->constrained('payment_installments')->cascadeOnDelete();
             $table->timestampTz('created_at')->useCurrent();
+
+            $table->unique(['tenant_id', 'session_id']);
         });
     }
 
