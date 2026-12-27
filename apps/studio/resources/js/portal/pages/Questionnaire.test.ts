@@ -172,4 +172,88 @@ describe('Questionnaire.vue conflict and question-change protection', () => {
     expect(sent).toHaveLength(1)
     expect(sent[0].revision).toBe('rev-initial')
   })
+
+  it('handles HTTP and network errors on submit, upload and removeFile while preserving typed answers', async () => {
+    const fileWithItem: Field = {
+      ...fileField('f1', 'Ablaufplan'),
+      files: [{ id: 'file-1', name: 'plan.pdf', size: 1024, uploadedAt: '2026-12-27T10:00:00+00:00' }],
+    }
+    const { host } = mount([textField('q1', 'Erster Tanz'), fileWithItem], 'rev-initial')
+
+    const input = host.querySelector<HTMLInputElement>('input[type="text"]')!
+    input.value = 'Walzer'
+    input.dispatchEvent(new Event('input'))
+    await flush()
+
+    // Submit hits 403 (closed in the meantime) -> returns false and shows alert.
+    let submitResult: unknown
+    vi.spyOn(router, 'visit').mockImplementation(((_url: string, options: any) => {
+      submitResult = options.onHttpException?.({ status: 403 })
+      void Promise.resolve(options.onFinish?.({}))
+    }) as never)
+    host.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flush()
+
+    expect(submitResult).toBe(false)
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(de.common.uploadForbidden)
+    expect(host.querySelector<HTMLInputElement>('input[type="text"]')!.value).toBe('Walzer')
+
+    // Upload hits 413 -> returns false and shows field + form alert.
+    let uploadResult: unknown
+    vi.spyOn(router, 'post').mockImplementation(((_url: string, _data: any, options: any) => {
+      uploadResult = options?.onHttpException?.({ status: 413 })
+    }) as never)
+    const fileInput = host.querySelector<HTMLInputElement>('input[type="file"]')!
+    Object.defineProperty(fileInput, 'files', { value: [new File(['%PDF'], 'big.pdf', { type: 'application/pdf' })] })
+    fileInput.dispatchEvent(new Event('change'))
+    await flush()
+
+    expect(uploadResult).toBe(false)
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(de.common.uploadTooLarge)
+    expect(host.querySelector<HTMLInputElement>('input[type="text"]')!.value).toBe('Walzer')
+
+    // removeFile sends revision and handles network error cleanly.
+    let deleteResult: unknown
+    const deleteSpy = vi.spyOn(router, 'delete').mockImplementation(((_url: string, options: any) => {
+      deleteResult = options?.onNetworkError?.()
+    }) as never)
+    const removeBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === de.common.remove)!
+    removeBtn.click()
+    await flush()
+
+    expect(deleteSpy).toHaveBeenCalledTimes(1)
+    expect((deleteSpy.mock.calls[0][1] as Record<string, any>).data?.revision).toBe('rev-initial')
+    expect(deleteResult).toBe(false)
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(de.common.deleteFailed)
+    expect(host.querySelector<HTMLInputElement>('input[type="text"]')!.value).toBe('Walzer')
+  })
+
+  it('clamps step within bounds if pages shrink after a prop update', async () => {
+    const { state, host } = mount([
+      textField('q1', 'Frage 1'),
+      textField('q2', 'Frage 2'),
+      textField('q3', 'Frage 3'),
+      textField('q4', 'Frage 4'),
+      textField('q5', 'Frage 5'),
+    ], 'rev-1')
+
+    // Advance to step 2 (index 1).
+    host.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flush()
+    expect(host.textContent).toContain('2 / 2')
+
+    // Studio removes fields so only 1 page remains.
+    state.questionnaire.fields = [textField('q1', 'Frage 1')]
+    await flush()
+
+    // Submitting must not throw TypeError from out-of-bounds step.
+    const visitSpy = vi.spyOn(router, 'visit').mockImplementation(((_url: string, options: any) => {
+      void Promise.resolve(options.onFinish?.({}))
+    }) as never)
+    expect(() => {
+      host.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    }).not.toThrow()
+    await flush()
+    expect(visitSpy).toHaveBeenCalledTimes(1)
+  })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import GroupPhotoField from '@/portal/components/GroupPhotoField.vue'
@@ -50,6 +50,21 @@ const form = useForm<{ answers: Record<string, string> }>({
   answers: { ...loaded.value },
 })
 
+const HTTP_ERROR_KEYS: Record<number, string> = {
+  403: 'common.uploadForbidden',
+  404: 'common.uploadMissing',
+  413: 'common.uploadTooLarge',
+}
+
+function httpMessage(status: number | undefined, fallback: string): string {
+  return t(HTTP_ERROR_KEYS[status ?? 0] ?? fallback)
+}
+
+function setFieldFailure(fieldId: string, message: string) {
+  uploadFieldErrors[fieldId] = message
+  uploadError.value = message
+}
+
 // A file goes up on its own rather than with the form's one submit: bytes are
 // not something anybody retypes when the rest of the page fails validation.
 function upload(fieldId: string, file: File) {
@@ -70,6 +85,14 @@ function upload(fieldId: string, file: File) {
         if (message) uploadFieldErrors[fieldId] = message
         uploadError.value = errors.revision ?? message ?? null
       },
+      onHttpException: (response) => {
+        setFieldFailure(fieldId, httpMessage(response?.status, 'common.uploadFailed'))
+        return false
+      },
+      onNetworkError: () => {
+        setFieldFailure(fieldId, t('common.uploadFailed'))
+        return false
+      },
     },
   )
 }
@@ -79,10 +102,23 @@ function removeFile(fieldId: string, fileId: string) {
   delete uploadFieldErrors[fieldId]
 
   router.delete(`${props.baseUrl}/datei/${fileId}`, {
+    data: { revision: fileRevisions[fieldId] ?? answerRevision.value },
     preserveScroll: true,
     preserveState: true,
     onSuccess: () => {
       fileRevisions[fieldId] = props.questionnaire.revision
+    },
+    onError: (errors) => {
+      const message = errors.revision ?? Object.values(errors)[0] ?? t('common.deleteFailed')
+      setFieldFailure(fieldId, message)
+    },
+    onHttpException: (response) => {
+      setFieldFailure(fieldId, httpMessage(response?.status, 'common.deleteFailed'))
+      return false
+    },
+    onNetworkError: () => {
+      setFieldFailure(fieldId, t('common.deleteFailed'))
+      return false
     },
   })
 }
@@ -98,8 +134,15 @@ function shotNames(field: Field): string {
 const pages = computed(() => steps(props.questionnaire.fields))
 const step = ref(0)
 const direction = ref(1)
-const last = computed(() => step.value === pages.value.length - 1)
+const last = computed(() => step.value >= pages.value.length - 1)
 const touched = reactive(new Set<string>())
+
+watch(
+  () => pages.value.length,
+  (len) => {
+    step.value = Math.min(step.value, Math.max(0, len - 1))
+  },
+)
 
 function goTo(index: number) {
   if (index === step.value) return
@@ -109,7 +152,7 @@ function goTo(index: number) {
 }
 
 function blocked(index: number) {
-  const missing = pages.value[index].filter((f) => unanswered(f, form.answers))
+  const missing = (pages.value[index] ?? []).filter((f) => unanswered(f, form.answers))
   missing.forEach((f) => touched.add(f.id))
 
   return missing.length > 0
@@ -146,6 +189,14 @@ function submit() {
       onError: () => {
         const failed = pages.value.findIndex((page) => page.some((f) => serverError(f.id)))
         if (failed !== -1) goTo(failed)
+      },
+      onHttpException: (response) => {
+        uploadError.value = httpMessage(response?.status, 'common.savingError')
+        return false
+      },
+      onNetworkError: () => {
+        uploadError.value = t('common.savingError')
+        return false
       },
     })
 }

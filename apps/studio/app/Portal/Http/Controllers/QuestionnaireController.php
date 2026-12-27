@@ -284,29 +284,35 @@ class QuestionnaireController extends Controller
     }
 
     /** Scoped through the questionnaire, so a file id from another booking is a 404 and not a delete. */
-    public function destroyFile(string $case, string $questionnaire, string $file): RedirectResponse
+    public function destroyFile(Request $request, string $case, string $questionnaire, string $file): RedirectResponse
     {
-        return $this->remove($this->find($case, $questionnaire), auth('portal')->user(), $file);
+        return $this->remove($request, $this->find($case, $questionnaire), auth('portal')->user(), $file);
     }
 
-    public function destroySharedFile(string $token, string $file): RedirectResponse
+    public function destroySharedFile(Request $request, string $token, string $file): RedirectResponse
     {
-        return $this->remove($this->findShared($token), null, $file);
+        return $this->remove($request, $this->findShared($token), null, $file);
     }
 
-    public function destroyLinkedFile(ClientDeepLink $link, string $file): RedirectResponse
+    public function destroyLinkedFile(Request $request, ClientDeepLink $link, string $file): RedirectResponse
     {
-        return $this->remove($this->findLinked($link), auth('portal')->user(), $file);
+        return $this->remove($request, $this->findLinked($link), auth('portal')->user(), $file);
     }
 
-    private function remove(FormInstance $instance, ?Contact $contact, string $file): RedirectResponse
+    private function remove(Request $request, FormInstance $instance, ?Contact $contact, string $file): RedirectResponse
     {
         abort_if($instance->isClosed(), 403);
 
-        [$name, $path] = DB::transaction(function () use ($instance, $file) {
+        $revision = $request->validate(['revision' => ['nullable', 'string']])['revision'] ?? null;
+
+        [$name, $path] = DB::transaction(function () use ($instance, $file, $revision) {
             $locked = FormInstance::query()->whereKey($instance->id)->with('fields')->lockForUpdate()->firstOrFail();
             abort_unless($locked->isShared(), 404);
             abort_if($locked->isClosed(), 403);
+
+            if ($revision !== null) {
+                $locked->assertQuestionsRevision($revision);
+            }
 
             $row = FormInstanceFile::query()
                 ->where('public_id', $file)

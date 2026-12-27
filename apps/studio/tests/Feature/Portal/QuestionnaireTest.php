@@ -428,3 +428,31 @@ it('allows clearing a group_photos field with empty JSON while rejecting plain t
         'answers' => [$groupField->public_id => 'Nur normaler Text'],
     ])->assertSessionHasErrors('revision');
 })->with(['portal', 'shared', 'linked']);
+
+it('refuses removing a file when studio changed questions since revision was read', function (string $channel) {
+    Storage::fake('documents');
+    [$instance, $contact, $fileField] = questionnaireWithFileField();
+    $file = $fileField->attachFile(UploadedFile::fake()->create('plan.pdf', 10, 'application/pdf'), $contact);
+    [$url, $portalUser] = questionnaireChannel($channel, $instance->fresh(), $contact);
+
+    $client = $portalUser ? $this->actingAs($portalUser, 'portal') : $this;
+    $staleRevision = $client->get($url)->assertOk()->viewData('page')['props']['questionnaire']['revision'];
+
+    // Studio renames the questionnaire while client still has the old page open.
+    $rows = $instance->fresh()->fields->map(fn (FormInstanceField $f) => [
+        'id' => $f->public_id,
+        'label' => $f->label,
+        'type' => $f->type->value,
+        'required' => $f->required,
+        'help' => $f->help,
+        'options' => $f->options,
+    ])->all();
+    app(SyncFormInstanceFields::class)($instance->fresh(), $rows, $staleRevision, 'Umbenannt');
+
+    $client->delete("{$url}/datei/{$file->public_id}", [
+        'revision' => $staleRevision,
+    ])->assertSessionHasErrors('revision');
+
+    expect($fileField->files()->count())->toBe(1)
+        ->and(Storage::disk('documents')->exists($file->path))->toBeTrue();
+})->with(['portal', 'shared', 'linked']);
