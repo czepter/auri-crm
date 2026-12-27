@@ -56,6 +56,7 @@ return [
     // #418: die Gründe, die auf Storno und Gutschrift landen, wenn der Plan
     // als Ganzes abgewickelt wird.
     'settleAlreadySettled' => 'Der Zahlungsplan ist abgewickelt',
+    'settleUndated' => 'Erst „Datum nachtragen“: :rates',
     'settleVoidReason' => 'Shooting abgesagt, Zahlungsplan abgewickelt',
     'settleCreditReason' => 'Shooting abgesagt, Anzahlung erstattet',
 

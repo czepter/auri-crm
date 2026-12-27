@@ -2,13 +2,16 @@
 
 namespace App\Payments\Actions;
 
+use App\Documents\Support\DocumentMergeData;
 use App\Models\User;
+use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -62,8 +65,11 @@ class SettlePaymentPlan
         return DB::transaction(function () use ($plan, $decisions, $actor) {
             $recorded = [];
             $dropped = [];
+            $installments = $plan->installments()->orderBy('sort_order')->get();
 
-            foreach ($plan->installments()->orderBy('sort_order')->get() as $installment) {
+            $this->refuseUndatedTicks($installments);
+
+            foreach ($installments as $installment) {
                 if ($installment->isCancelled()) {
                     continue;
                 }
@@ -94,6 +100,26 @@ class SettlePaymentPlan
 
             return $plan->fresh();
         });
+    }
+
+    /**
+     * An undated tick can carry no amount, and would be dropped as open.
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     */
+    private function refuseUndatedTicks(Collection $installments): void
+    {
+        $undated = $installments->filter->isUndatedTick();
+
+        if ($undated->isEmpty()) {
+            return;
+        }
+
+        $rates = $undated->map(fn (PaymentInstallment $row) => PaymentPlanData::labelForInstallment($row)
+            .' '.DocumentMergeData::money($row->amount)
+            .($row->invoice === null ? '' : " ({$row->invoice->number})"));
+
+        throw ValidationException::withMessages(['plan' => __('payments.settleUndated', ['rates' => $rates->implode(', ')])]);
     }
 
     /**

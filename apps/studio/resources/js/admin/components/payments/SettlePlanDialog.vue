@@ -104,7 +104,7 @@ function submit() {
             <span v-else class="w-[130px] flex-none text-small text-ink-2">{{ $t(`payments.${outcome(row)}`) }}</span>
           </div>
 
-          <p v-if="form.errors.decisions" class="text-small text-destructive">{{ form.errors.decisions }}</p>
+          <p v-if="Object.keys(form.errors).length" class="text-small text-destructive">{{ Object.values(form.errors)[0] }}</p>
         </form>
       </DialogBody>
 
