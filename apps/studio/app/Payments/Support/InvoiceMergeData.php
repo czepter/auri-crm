@@ -63,6 +63,23 @@ class InvoiceMergeData implements MergeDataProvider
     }
 
     /**
+     * AURIC-79: frozen print data as a screen shows it. The stored file and
+     * its snapshot stay as issued.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public static function forScreen(array $data, Invoice $invoice): array
+    {
+        $strip = fn (string $line) => $invoice->installments->reduce(fn (string $line, PaymentInstallment $rate) => $rate->withoutUnclearQuote($line), $line);
+
+        $data['invoice']['description'] = $strip($data['invoice']['description'] ?? '');
+        $data['invoice']['lines'] = array_map(fn (array $line) => [...$line, 'title' => $strip($line['title'])], $data['invoice']['lines'] ?? []);
+
+        return $data;
+    }
+
+    /**
      * The §14 UStG particulars.
      *
      * The Leistungszeitraum is the primary shoot's date rather than the

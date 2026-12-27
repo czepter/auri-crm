@@ -332,6 +332,19 @@ class PaymentInstallment extends Model
         return $this->quote_id === null && $this->acceptedQuotes()?->count() > 1;
     }
 
+    /** AURIC-79: drops „zu Angebot …“ from a rate's line while its quote is unclear. */
+    public function withoutUnclearQuote(string $line): string
+    {
+        if (! $this->hasUnclearQuote()) {
+            return $line;
+        }
+
+        $numbers = $this->plan->case->quotes()->own()->pluck('number')->filter()
+            ->map(fn (string $number) => preg_quote($number, '/'))->implode('|');
+
+        return preg_replace("/, zu Angebot (?:{$numbers})(?=[,;]|$)/u", '', $line);
+    }
+
     public function quoteGroupKey(): string|int
     {
         return $this->quote_id ?? $this->assignedQuote()?->id ?? 'unclear';

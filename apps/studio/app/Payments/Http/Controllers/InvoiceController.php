@@ -597,7 +597,7 @@ class InvoiceController extends Controller
         $path = $invoice->pdf_path;
         $frozen = $path !== null && Storage::disk('documents')->exists(MergeDataSnapshot::pathFor($path));
 
-        return response($render->forInvoice($invoice, snapshotPath: $frozen ? $path : null), 200, ['Content-Type' => 'text/html']);
+        return response($render->forInvoice($invoice, snapshotPath: $frozen ? $path : null, screen: true), 200, ['Content-Type' => 'text/html']);
     }
 
     /**

@@ -119,7 +119,7 @@ class PaymentPlanData extends Data
     {
         $project = $installment->plan?->case;
         $date = $project?->primaryShoot?->date?->format('d.m.Y');
-        $number = $installment->acceptedQuote()?->number;
+        $number = $installment->hasUnclearQuote() ? null : $installment->acceptedQuote()?->number;
 
         return collect([
             self::labelForInstallment($installment),
