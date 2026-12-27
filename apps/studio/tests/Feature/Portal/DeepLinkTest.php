@@ -1,5 +1,6 @@
 <?php
 
+use App\Contracts\Models\ContractSignature;
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Enums\CaseContactRole;
@@ -28,6 +29,7 @@ use App\Quotes\Models\QuoteItem;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -558,9 +560,11 @@ function shownLinks(): array
 {
     Storage::fake('documents');
     Notification::fake();
-    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
+    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true, 'portal_sign_contracts_enabled' => true]);
+    Cache::store('redis')->flush();
 
     [$contact, $case] = linkedCase(['portal_visible' => true]);
+    renderedContract($case);
     $quote = linkedQuote($case);
     $form = FormInstance::factory()->for($case, 'case')->create(['shared_at' => now()]);
     $text = FormInstanceField::factory()->for($form)->create(['type' => FormFieldType::ShortText]);
@@ -577,6 +581,7 @@ function shownLinks(): array
             ['patch', "{$base}/fragebogen/{$form->public_id}", ['answers' => [$text->public_id => 'Oma']]],
             ['post', "{$base}/fragebogen/{$form->public_id}/datei", ['field' => $upload->public_id, 'file' => UploadedFile::fake()->create('neu.pdf', 5, 'application/pdf')]],
             ['delete', "{$base}/fragebogen/{$form->public_id}/datei/{$file->public_id}", []],
+            ['post', "{$base}/vertrag/unterschreiben", ['typedName' => 'Anna Beispiel', 'consent' => true]],
         ],
     ];
 }
@@ -586,6 +591,7 @@ function untouched(array $links): void
     expect($links['quote']->fresh()->status)->toBe(QuoteStatus::Sent)
         ->and($links['text']->answers()->count())->toBe(0)
         ->and($links['form']->fresh()->submitted_at)->toBeNull()
+        ->and(ContractSignature::query()->count())->toBe(0)
         ->and(FormInstanceFile::query()->pluck('name')->all())->toBe(['plan.pdf']);
 }
 
@@ -641,9 +647,11 @@ it('accepts and saves through a valid link on a shown project', function () {
 
     $this->patch($links['writes'][1][1], $links['writes'][1][2])->assertSessionHasNoErrors();
     $this->post($links['writes'][0][1], $links['writes'][0][2])->assertSessionHasNoErrors();
+    $this->post($links['writes'][4][1], $links['writes'][4][2])->assertSessionHasNoErrors();
 
     expect($links['quote']->fresh()->status)->toBe(QuoteStatus::Accepted)
-        ->and($links['text']->answers()->sole()->value)->toBe('Oma');
+        ->and($links['text']->answers()->sole()->value)->toBe('Oma')
+        ->and(ContractSignature::query()->count())->toBe(1);
 });
 
 it('writes nothing on a shown project for somebody removed or revoked', function (string $reason) {

@@ -23,12 +23,13 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EnsurePortalSessionLifecycle
 {
-    /** Accepting and saving on a project the portal shows; the link routes ask LinkedCase. */
+    /** Accepting, saving and signing on a project the portal shows; the link routes ask LinkedCase. */
     private const WRITES_NEEDING_A_LIVE_LINK = [
         'portal.quotes.accept',
         'portal.questionnaires.update',
         'portal.questionnaire.upload',
         'portal.questionnaire.file.destroy',
+        'portal.contracts.sign',
     ];
 
     public function handle(Request $request, Closure $next): Response
