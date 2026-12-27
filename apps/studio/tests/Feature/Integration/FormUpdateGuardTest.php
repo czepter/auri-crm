@@ -465,3 +465,91 @@ it('allows API and MCP to clear a group_photos field with empty JSON and rejects
 
     expect($response->json('errors.value.0'))->not->toBe(__('validation.form_questions_changed'));
 });
+
+it('declares revision in MCP form output schemas and update_form input schema', function () {
+    $formTools = ['list_forms', 'create_form', 'update_form', 'share_form', 'close_form', 'answer_form_field'];
+
+    foreach ($formTools as $name) {
+        $tool = formGuardMcpTool($name);
+        $array = $tool->toArray();
+        $output = $array['outputSchema'] ?? [];
+        $formProps = $name === 'list_forms'
+            ? ($output['properties']['forms']['items']['properties'] ?? [])
+            : ($output['properties']['form']['properties'] ?? []);
+
+        expect($formProps)->toHaveKey('revision')
+            ->and($formProps['revision']['type'] ?? null)->toBe('string');
+    }
+
+    $updateInput = formGuardMcpTool('update_form')->toArray()['inputSchema']['properties'] ?? [];
+    expect($updateInput)->toHaveKey('revision');
+});
+
+it('rejects stale revision on API and MCP update_form while still protecting already-answered fields', function () {
+    $token = formGuardMcpBearer(Capability::ManageFormTemplates);
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $answered = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Musik', 'type' => FormFieldType::ShortText, 'sort_order' => 0,
+    ]);
+    $answered->answer('Jazz');
+    $unanswered = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Notiz', 'type' => FormFieldType::ShortText, 'sort_order' => 1,
+    ]);
+
+    $staleRevision = $instance->fresh()->revision();
+
+    // Studio renames the form and adds an unanswered question.
+    app(SyncFormInstanceFields::class)($instance->fresh(), [
+        formGuardRow($answered),
+        formGuardRow($unanswered),
+        ['id' => null, 'label' => 'Studio-Frage', 'type' => FormFieldType::ShortText->value, 'required' => false, 'options' => null],
+    ], $staleRevision, 'Studio-Titel');
+
+    // API update_form with stale revision must be rejected (422) and keep Studio's edits.
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-update-stale-revision')
+        ->patchJson("/api/forms/{$instance->public_id}", [
+            'name' => 'API-Titel',
+            'revision' => $staleRevision,
+            'fields' => [formGuardRow($answered), formGuardRow($unanswered)],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['revision']);
+
+    // MCP update_form with stale revision must also be rejected.
+    CrmServer::tool(formGuardMcpTool('update_form'), [
+        'form' => $instance->public_id,
+        'name' => 'MCP-Titel',
+        'revision' => $staleRevision,
+        'fields' => [formGuardRow($answered), formGuardRow($unanswered)],
+    ])
+        ->assertHasErrors()
+        ->assertSee('422');
+
+    expect($instance->fresh()->name)->toBe('Studio-Titel')
+        ->and($instance->fields()->count())->toBe(3);
+
+    // Even with a FRESH revision, API/MCP update_form must STILL refuse removing an already-answered field.
+    $freshRevision = $instance->fresh()->revision();
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-update-fresh-remove-answered')
+        ->patchJson("/api/forms/{$instance->public_id}", [
+            'name' => 'Versuch',
+            'revision' => $freshRevision,
+            'fields' => [formGuardRow($unanswered)],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['fields']);
+
+    // With a fresh revision and keeping answered fields, update succeeds.
+    CrmServer::tool(formGuardMcpTool('update_form'), [
+        'form' => $instance->public_id,
+        'name' => 'MCP-Neu',
+        'revision' => $freshRevision,
+        'fields' => [formGuardRow($answered), formGuardRow($unanswered)],
+    ])->assertOk();
+
+    expect($instance->fresh()->name)->toBe('MCP-Neu')
+        ->and($instance->fields()->count())->toBe(2);
+});

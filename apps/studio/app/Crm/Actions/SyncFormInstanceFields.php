@@ -18,11 +18,16 @@ use Illuminate\Validation\ValidationException;
 class SyncFormInstanceFields
 {
     /** @param  list<array<string, mixed>>  $fields */
-    public function __invoke(FormInstance $instance, array $fields, ?string $revision = null, ?string $name = null): void
-    {
+    public function __invoke(
+        FormInstance $instance,
+        array $fields,
+        ?string $revision = null,
+        ?string $name = null,
+        bool $protectAllAnswered = false,
+    ): void {
         $paths = [];
 
-        DB::transaction(function () use ($instance, $fields, $revision, $name, &$paths) {
+        DB::transaction(function () use ($instance, $fields, $revision, $name, $protectAllAnswered, &$paths) {
             $locked = FormInstance::query()->lockForUpdate()->findOrFail($instance->id);
             $existing = $locked->fields()->get()->keyBy('public_id');
             // sortKeys because validated() hands the rows back in rule order, not
@@ -35,7 +40,7 @@ class SyncFormInstanceFields
             $removed = $existing->reject(fn (FormInstanceField $field) => in_array($field->id, $keptIds, true));
 
             if ($revision !== null) {
-                $this->assertRevision($locked, $existing->values(), $removed->values(), $revision);
+                $this->assertRevision($locked, $existing->values(), $removed->values(), $revision, $protectAllAnswered);
             } else {
                 $this->assertRemovedUnanswered($removed->values());
             }
@@ -79,12 +84,23 @@ class SyncFormInstanceFields
      * @param  Collection<int, FormInstanceField>  $existing
      * @param  Collection<int, FormInstanceField>  $removed
      */
-    private function assertRevision(FormInstance $locked, Collection $existing, Collection $removed, string $revision): void
-    {
+    private function assertRevision(
+        FormInstance $locked,
+        Collection $existing,
+        Collection $removed,
+        string $revision,
+        bool $protectAllAnswered = false,
+    ): void {
         $parsed = FormInstance::parseRevision($revision);
 
         if ($parsed === null || $parsed[0] !== FormInstance::questionsRevision($locked->name, $existing)) {
             throw ValidationException::withMessages(['revision' => __('validation.form_instance_changed')]);
+        }
+
+        if ($protectAllAnswered) {
+            $this->assertRemovedUnanswered($removed);
+
+            return;
         }
 
         $this->assertRemovedUnanswered($removed, $parsed[1], 'revision', 'validation.form_field_answered_since_open');

@@ -215,6 +215,7 @@ final class StudioOpsTools
                 schema: fn (JsonSchema $schema) => [
                     'form' => $schema->string()->description('The form instance public id')->required(),
                     'name' => $schema->string()->required(),
+                    'revision' => $schema->string()->nullable()->description('The form revision from list_forms. When sent, rejects the update if questions changed since.'),
                     'fields' => $schema->array()->items($schema->object([
                         'id' => $schema->string()->nullable()->description('The field public id from list_forms. Send it to keep the field and its answers; a field without one is created new. Leaving out an unanswered field deletes it; leaving out an answered field is rejected.'),
                         'label' => $schema->string()->required(),
@@ -483,6 +484,7 @@ final class StudioOpsTools
                 ])),
             ])),
             'shareUrl' => $schema->string()->nullable()->description('Direct link for the client, no login needed; null until the form is shared.'),
+            'revision' => $schema->string(),
         ]);
     }
 }

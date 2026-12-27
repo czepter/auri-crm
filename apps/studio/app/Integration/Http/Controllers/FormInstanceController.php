@@ -58,6 +58,7 @@ class FormInstanceController extends Controller
     public function update(Request $request, FormInstance $formInstance, SyncFormInstanceFields $sync): JsonResponse
     {
         $validated = $request->validate([
+            'revision' => ['nullable', 'string'],
             'name' => ['required', 'string', 'max:255'],
             'fields' => ['array'],
             'fields.*.id' => ['nullable', 'string', 'distinct'],
@@ -68,7 +69,7 @@ class FormInstanceController extends Controller
             ...$this->optionRules($request),
         ]);
 
-        $sync($formInstance, $validated['fields'] ?? [], name: $validated['name']);
+        $sync($formInstance, $validated['fields'] ?? [], $validated['revision'] ?? null, $validated['name'], protectAllAnswered: true);
 
         return response()->json(['data' => FormInstanceData::fromModel($formInstance->fresh(['fields.currentAnswer', 'fields.files']))]);
     }
