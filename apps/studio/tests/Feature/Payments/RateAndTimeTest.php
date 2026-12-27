@@ -92,6 +92,8 @@ const AURIC444A_BILLED = 'Der Zeitpreis ist schon berechnet.';
 const AURIC444A_TWICE = 'Der Zeitpreis steht schon auf dieser Rechnung.';
 const AURIC444A_BESIDE_RATE = 'Rate und Zeitpreis gehen nicht zusammen auf eine Rechnung. Die Zeit kann in der Rate schon enthalten sein.';
 
+const AURIC444A_AFTER_RATE = 'Eine Rate ist schon gestellt. Die Zeit kann darin schon enthalten sein.';
+
 dataset('auric444a blocking rates', ['own', 'none']);
 
 it('refuses rate and time on one invoice in the studio', function (string $owner, string $path) {
@@ -157,6 +159,39 @@ it('names why the time is refused', function (?string $earlier, array $lines, ar
     'twice and beside a rate' => [null, ['rate', 'time', 'time'], ['items.1.time_quote_id' => [AURIC444A_BESIDE_RATE], 'items.2.time_quote_id' => [AURIC444A_TWICE]]],
     'twice after a Storno' => ['cancelled', ['time', 'time'], ['items.1.time_quote_id' => [AURIC444A_TWICE]]],
     'beside a rate after a Storno' => ['cancelled', ['rate', 'time'], ['items.1.time_quote_id' => [AURIC444A_BESIDE_RATE]]],
+])->with(['/rechnungen', '/rechnungen/entwuerfe', '/api/invoices', '/api/invoice-drafts']);
+
+it('names why the time is refused after a rate was issued', function (bool $secondQuote, bool $timeBilled, array $lines, array $errors, string $path) {
+    if ($secondQuote) {
+        auric444aAssign($this->rate, $this->quote, 'none');
+        Quote::factory()->create(['case_id' => $this->quote->case_id, 'status' => QuoteStatus::Accepted, 'accepted_at' => now()->subDay(), ...Quote::computeVat(0)]);
+    }
+
+    if ($timeBilled) {
+        $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+            ->post('/rechnungen', [...auric444aBody($this->quote, $this->rate), 'items' => [auric444aBody($this->quote, $this->rate)['items'][1]]])
+            ->assertSessionHasNoErrors();
+    }
+
+    app(IssueInvoice::class)($this->rate->fresh());
+    $invoices = Invoice::count();
+    $open = $this->rate->plan->installments()->whereNull('invoice_id')->firstOrFail();
+    [$rate, $time] = auric444aBody($this->quote, $open)['items'];
+    $body = [...auric444aBody($this->quote, $open), 'items' => array_map(fn (string $line) => $line === 'rate' ? $rate : $time, $lines)];
+
+    str_starts_with($path, '/api/')
+        ? auric444aApi($this)
+        : $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+
+    $this->postJson($path, $body)->assertStatus(422)->assertJsonPath('errors', $errors);
+
+    expect(Invoice::count())->toBe($invoices)->and(InvoiceDraft::count())->toBe(0);
+})->with([
+    'another open rate without a quote, two accepted quotes' => [true, false, ['rate', 'time'], ['items.1.time_quote_id' => [AURIC444A_BESIDE_RATE]]],
+    'another open rate of the only quote' => [false, false, ['rate', 'time'], ['items.1.time_quote_id' => [AURIC444A_BESIDE_RATE]]],
+    'twice' => [false, false, ['time', 'time'], ['items.0.time_quote_id' => [AURIC444A_AFTER_RATE], 'items.1.time_quote_id' => [AURIC444A_TWICE]]],
+    'alone' => [false, false, ['time'], ['items.0.time_quote_id' => [AURIC444A_AFTER_RATE]]],
+    'time billed and a rate issued' => [false, true, ['time'], ['items.0.time_quote_id' => [AURIC444A_BILLED]]],
 ])->with(['/rechnungen', '/rechnungen/entwuerfe', '/api/invoices', '/api/invoice-drafts']);
 
 it('takes the time beside a rate of another quote in the studio', function () {

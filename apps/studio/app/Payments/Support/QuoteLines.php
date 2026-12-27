@@ -290,9 +290,10 @@ final class QuoteLines
                     || ($rate->quote_id === null && $rate->plan?->case_id === $quote->case_id));
 
                 $refusal = match (true) {
-                    self::timeBilled($quote) => 'payments.quoteTimeBilled',
+                    self::timeInvoiced($quote) => 'payments.quoteTimeBilled',
                     isset($seenQuotes[$quote->id]) => 'payments.quoteTimeTwice',
                     $rateBeside => 'payments.quoteTimeBesideRate',
+                    self::timeBilled($quote) => 'payments.quoteTimeAfterRate',
                     default => null,
                 };
 
