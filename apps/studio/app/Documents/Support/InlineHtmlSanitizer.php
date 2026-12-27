@@ -2,27 +2,23 @@
 
 namespace App\Documents\Support;
 
-use DOMDocument;
-use DOMElement;
-use DOMNode;
+use Dom\Element;
+use Dom\HTMLDocument;
+use Dom\Node;
+use Dom\Text;
 
 /**
- * The write-path half of the editor's inline-HTML allow-list. Editor.js
- * applies each tool's `sanitize` config when it saves inside a live browser
- * editor — which means a `blocks` payload POSTed straight at the controller
- * never meets it. Without this, such a payload is stored verbatim and then
- * re-injected as live HTML into the next staff member's contenteditable when
- * they open the template.
+ * Server-side HTML allow-list for inline editor markup, quote/invoice letter
+ * prose, and full document/template/contract HTML.
  *
- * The mirror of this list lives in
- * resources/js/admin/documents/blocks/sanitizeInline.ts, which defends the
- * read path. Keep the two in sync; this one is the one that holds.
- *
- * DOM-based rather than regex-based: an allow-list over parsed nodes is the
- * only kind that survives nested and malformed markup.
+ * Parses through PHP's native WHATWG HTML5 parser (\Dom\HTMLDocument) so
+ * nested, malformed, entity-encoded and foreign-namespace (SVG/MathML) markup
+ * cannot slip past the allow-list.
  */
 class InlineHtmlSanitizer
 {
+    private const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+
     /** tag => allowed attributes. Mirrors DOCUMENT_INLINE in sanitizeInline.ts. */
     private const ALLOW = [
         'b' => [],
@@ -53,17 +49,84 @@ class InlineHtmlSanitizer
         'hr' => ['class'],
     ];
 
-    private const SAFE_SCHEME = '/^(https?:|mailto:)/i';
+    /** Full document/template/contract/letterhead markup emitted by the block editor and legacy templates. */
+    private const DOCUMENT = [
+        'b' => ['class', 'style'],
+        'strong' => ['class', 'style'],
+        'i' => ['class', 'style'],
+        'em' => ['class', 'style'],
+        'u' => ['class', 'style'],
+        's' => ['class', 'style'],
+        'small' => ['class', 'style'],
+        'sub' => ['class', 'style'],
+        'sup' => ['class', 'style'],
+        'br' => [],
+        'a' => ['href', 'class', 'style'],
+        'span' => ['class', 'data-mf', 'style'],
+        'p' => ['class', 'style'],
+        'div' => ['class', 'style'],
+        'section' => ['class', 'style'],
+        'header' => ['class', 'style'],
+        'footer' => ['class', 'style'],
+        'address' => ['class', 'style'],
+        'h1' => ['class', 'style'],
+        'h2' => ['class', 'style'],
+        'h3' => ['class', 'style'],
+        'h4' => ['class', 'style'],
+        'h5' => ['class', 'style'],
+        'h6' => ['class', 'style'],
+        'ul' => ['class', 'style'],
+        'ol' => ['class', 'style'],
+        'li' => ['class', 'style'],
+        'dl' => ['class', 'style'],
+        'dt' => ['class', 'style'],
+        'dd' => ['class', 'style'],
+        'blockquote' => ['class', 'style'],
+        'cite' => ['class', 'style'],
+        'figure' => ['class', 'style'],
+        'figcaption' => ['class', 'style'],
+        'hr' => ['class', 'style'],
+        'table' => ['class', 'style', 'width', 'cellpadding', 'cellspacing'],
+        'thead' => ['class', 'style'],
+        'tbody' => ['class', 'style'],
+        'tfoot' => ['class', 'style'],
+        'tr' => ['class', 'style'],
+        'th' => ['class', 'style', 'width', 'valign', 'align', 'colspan', 'rowspan'],
+        'td' => ['class', 'style', 'width', 'valign', 'align', 'colspan', 'rowspan'],
+    ];
+
+    private const SAFE_HREF = '/^(?:https?:\/\/|mailto:)/i';
+
+    private const ALLOWED_CSS_PROPERTIES = [
+        'height', 'min-height', 'max-height',
+        'width', 'min-width', 'max-width',
+        'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+        'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+        'border', 'border-top', 'border-right', 'border-bottom', 'border-left',
+        'border-color', 'border-width', 'border-style', 'border-radius',
+        'border-collapse', 'border-spacing',
+        'background', 'background-color',
+        'color', 'text-align', 'vertical-align', 'text-decoration', 'text-transform', 'white-space',
+        'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing',
+        'display', 'gap', 'justify-content', 'align-items', 'flex',
+    ];
+
+    // No colons, slashes, backslashes, quotes, `@`, or functions other than numeric rgb()/rgba().
+    private const SAFE_CSS_VALUE = '/^(?:rgba?\(\s*\d{1,3}(?:\s*,\s*\d{1,3}){2}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|[a-zA-Z0-9#%.,+\-\s])+$/';
 
     /**
-     * Dropped whole, not unwrapped, unlike every other disallowed tag. A
-     * template body becomes a PDF or an email a client reads: unwrapping
-     * would dump machine source (JS, CSS) into that body as visible prose,
-     * which is a defect the author may not notice before sending — whereas
-     * a <div> or similar wraps the author's own text, which unwrapping
-     * rightly preserves.
+     * Dropped whole, subtree included, so machine source (JS, CSS), embedded
+     * frames, forms, head directives, and resource-loading media tags never
+     * survive or leak their text into a document body.
      */
-    private const DROP_WHOLE = ['script', 'style', 'img', 'iframe', 'object', 'embed'];
+    private const DROP_WHOLE = [
+        'script', 'style', 'noscript', 'template', 'title', 'head',
+        'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'param', 'portal',
+        'form', 'input', 'button', 'select', 'textarea', 'option', 'optgroup', 'fieldset', 'datalist', 'output',
+        'meta', 'link', 'base',
+        'img', 'picture', 'source', 'video', 'audio', 'track', 'canvas', 'map', 'area', 'svg', 'math',
+        'xmp', 'plaintext',
+    ];
 
     public static function inline(string $html): string
     {
@@ -76,6 +139,24 @@ class InlineHtmlSanitizer
         return $html === null ? null : self::sanitize($html, self::ALLOW + self::LETTER);
     }
 
+    /** Full document HTML: contracts, document templates, legal texts, letterhead and footer. */
+    public static function document(?string $html): ?string
+    {
+        return $html === null ? null : self::sanitize($html, self::DOCUMENT);
+    }
+
+    /**
+     * Every string leaf in a blocks payload, sanitised. A rawHtml block is
+     * held to the document allow-list rather than skipped.
+     *
+     * @param  array<mixed>  $blocks
+     * @return array<mixed>
+     */
+    public static function blocks(array $blocks): array
+    {
+        return self::walk($blocks, false);
+    }
+
     /** @param  array<string, list<string>>  $allow */
     private static function sanitize(string $html, array $allow): string
     {
@@ -83,20 +164,12 @@ class InlineHtmlSanitizer
             return $html;
         }
 
-        $document = new DOMDocument;
-
-        // The XML prolog is what stops DOMDocument reading UTF-8 as Latin-1 and
-        // turning "Grüße" into mojibake.
-        $loaded = @$document->loadHTML(
-            '<?xml encoding="utf-8" ?><body>'.$html.'</body>',
-            LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD
+        $document = HTMLDocument::createFromString(
+            '<!doctype html><html><head><meta charset="utf-8"></head><body>'.$html.'</body></html>',
+            LIBXML_NOERROR,
         );
 
-        if ($loaded === false) {
-            return '';
-        }
-
-        $body = $document->getElementsByTagName('body')->item(0);
+        $body = $document->body;
 
         if ($body === null) {
             return '';
@@ -107,24 +180,11 @@ class InlineHtmlSanitizer
         $out = '';
 
         foreach ($body->childNodes as $child) {
-            $out .= $document->saveHTML($child);
+            $out .= $document->saveHtml($child);
         }
 
-        return $out;
-    }
-
-    /**
-     * Every string leaf in a blocks payload, sanitised. A rawHtml block is
-     * skipped: it holds a pre-block-editor body, which is the same
-     * staff-authored HTML the old textarea accepted, and no tool renders it
-     * into the editor's DOM.
-     *
-     * @param  array<mixed>  $blocks
-     * @return array<mixed>
-     */
-    public static function blocks(array $blocks): array
-    {
-        return self::walk($blocks, false);
+        // Dom\HTMLDocument serializes U+00A0 (e.g. Number::currency()) as &nbsp;.
+        return str_replace('&nbsp;', "\u{00A0}", $out);
     }
 
     /**
@@ -142,30 +202,38 @@ class InlineHtmlSanitizer
                 continue;
             }
 
-            $clean[$key] = is_string($item) && ! $raw ? self::inline($item) : $item;
+            $clean[$key] = is_string($item)
+                ? ($raw ? (self::document($item) ?? '') : self::inline($item))
+                : $item;
         }
 
         return $clean;
     }
 
     /** @param  array<string, list<string>>  $allow */
-    private static function clean(DOMNode $node, array $allow): void
+    private static function clean(Node $node, array $allow): void
     {
         // Snapshot first: the loop mutates the live child list.
         foreach (iterator_to_array($node->childNodes) as $child) {
-            if (! $child instanceof DOMElement) {
+            if ($child instanceof Text) {
                 continue;
             }
 
-            self::clean($child, $allow);
-
-            $tag = strtolower($child->tagName);
-
-            if (in_array($tag, self::DROP_WHOLE, true)) {
+            if (! $child instanceof Element) {
                 $child->parentNode?->removeChild($child);
 
                 continue;
             }
+
+            $tag = strtolower($child->localName);
+
+            if ($child->namespaceURI !== self::HTML_NAMESPACE || in_array($tag, self::DROP_WHOLE, true)) {
+                $child->parentNode?->removeChild($child);
+
+                continue;
+            }
+
+            self::clean($child, $allow);
 
             if (! array_key_exists($tag, $allow)) {
                 self::unwrap($child);
@@ -174,19 +242,91 @@ class InlineHtmlSanitizer
             }
 
             foreach (iterator_to_array($child->attributes) as $attribute) {
-                if (! in_array($attribute->name, $allow[$tag], true)) {
-                    $child->removeAttribute($attribute->name);
-                }
-            }
+                $name = strtolower($attribute->name);
 
-            if ($tag === 'a' && preg_match(self::SAFE_SCHEME, $child->getAttribute('href')) !== 1) {
-                $child->removeAttribute('href');
+                if (! in_array($name, $allow[$tag], true)) {
+                    $child->removeAttributeNode($attribute);
+
+                    continue;
+                }
+
+                $cleaned = self::cleanAttribute($name, $attribute->value);
+
+                if ($cleaned === null) {
+                    $child->removeAttributeNode($attribute);
+                } elseif ($cleaned !== $attribute->value) {
+                    $child->setAttribute($name, $cleaned);
+                }
             }
         }
     }
 
+    private static function cleanAttribute(string $name, string $value): ?string
+    {
+        return match ($name) {
+            'href' => self::cleanHref($value),
+            'style' => self::cleanStyle($value),
+            'class' => self::cleanClass($value),
+            'data-mf' => preg_match('/^[a-zA-Z0-9_.]+$/', $value) === 1 ? $value : null,
+            'width' => preg_match('/^\d{1,4}(?:%|px|pt)?$/', trim($value)) === 1 ? trim($value) : null,
+            'cellpadding', 'cellspacing', 'colspan', 'rowspan' => preg_match('/^\d{1,3}$/', trim($value)) === 1 ? trim($value) : null,
+            'valign' => in_array(strtolower(trim($value)), ['top', 'middle', 'bottom', 'baseline'], true) ? strtolower(trim($value)) : null,
+            'align' => in_array(strtolower(trim($value)), ['left', 'center', 'right', 'justify'], true) ? strtolower(trim($value)) : null,
+            default => null,
+        };
+    }
+
+    private static function cleanHref(string $value): ?string
+    {
+        $trimmed = trim($value);
+
+        if ($trimmed === '' || preg_match('/[\x00-\x1f\x7f]/', $trimmed) === 1) {
+            return null;
+        }
+
+        return preg_match(self::SAFE_HREF, $trimmed) === 1 ? $trimmed : null;
+    }
+
+    private static function cleanStyle(string $value): ?string
+    {
+        $kept = [];
+
+        foreach (explode(';', $value) as $declaration) {
+            $parts = explode(':', $declaration, 2);
+
+            if (count($parts) !== 2) {
+                continue;
+            }
+
+            $property = strtolower(trim($parts[0]));
+            $propValue = trim($parts[1]);
+
+            if ($propValue === '' || ! in_array($property, self::ALLOWED_CSS_PROPERTIES, true)) {
+                continue;
+            }
+
+            if (preg_match(self::SAFE_CSS_VALUE, $propValue) !== 1) {
+                continue;
+            }
+
+            $kept[] = "{$property}:{$propValue}";
+        }
+
+        return $kept === [] ? null : implode(';', $kept);
+    }
+
+    private static function cleanClass(string $value): ?string
+    {
+        $tokens = array_values(array_filter(
+            preg_split('/\s+/', trim($value)) ?: [],
+            static fn (string $token): bool => preg_match('/^[a-zA-Z0-9_-]+$/', $token) === 1,
+        ));
+
+        return $tokens === [] ? null : implode(' ', $tokens);
+    }
+
     /** Keeps the author's text, drops the tag around it. */
-    private static function unwrap(DOMElement $element): void
+    private static function unwrap(Element $element): void
     {
         $parent = $element->parentNode;
 

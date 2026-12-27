@@ -82,8 +82,11 @@ class RenderQuotePdf
             ->orderBy('id')
             ->first();
 
-        $templateBody = MergeFieldResolver::resolve($template?->body ?? '', $data, escape: true)
-            .$this->letter($quote->intro, $data);
+        $templateBody = MergeFieldResolver::resolve(
+            InlineHtmlSanitizer::document($template?->body ?? '') ?? '',
+            $data,
+            escape: true,
+        ).$this->letter($quote->intro, $data);
 
         $body = $quote->isConfigurable()
             ? $this->recipient($quote).$templateBody.$this->sliderItems($quote)

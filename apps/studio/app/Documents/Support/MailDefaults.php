@@ -31,7 +31,7 @@ final class MailDefaults
 
         return [
             'subject' => filled($template->subject) ? MergeFieldResolver::resolve($template->subject, $data) : null,
-            'message' => PlainTextBody::fromHtml(MergeFieldResolver::resolve($template->body, $data)),
+            'message' => PlainTextBody::fromHtml(MergeFieldResolver::resolve(InlineHtmlSanitizer::document($template->body) ?? '', $data)),
         ];
     }
 }

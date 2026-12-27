@@ -2,6 +2,7 @@
 
 namespace App\Settings\Actions;
 
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Support\AuditLogger;
@@ -10,6 +11,8 @@ class UpdateStudioSetting
 {
     /** Text that goes out in mails: the audit row names the setting, never its wording. */
     public const WORDING = ['care_mail_notice'];
+
+    private const HTML_KEYS = ['document_letterhead_html', 'document_footer_html'];
 
     /**
      * Writes one column, busts the cache both processes read through, and
@@ -25,6 +28,10 @@ class UpdateStudioSetting
      */
     public function __invoke(string $key, mixed $value, ?User $actor = null, array $context = []): void
     {
+        if (in_array($key, self::HTML_KEYS, true) && is_string($value)) {
+            $value = InlineHtmlSanitizer::document($value);
+        }
+
         $row = StudioSettings::query()->firstOrFail();
         $old = $row->{$key};
 

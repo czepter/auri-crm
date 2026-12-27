@@ -2,6 +2,7 @@
 
 namespace App\Settings\Data;
 
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Models\StudioSettings;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
@@ -105,8 +106,8 @@ class StudioSettingsData extends Data
             documentLayout: StudioSettings::current()->document_layout,
             remindersEnabled: (bool) StudioSettings::current()->payments_reminders_enabled,
             clientRegister: StudioSettings::current()->client_register,
-            documentLetterheadHtml: StudioSettings::current()->document_letterhead_html,
-            documentFooterHtml: StudioSettings::current()->document_footer_html,
+            documentLetterheadHtml: InlineHtmlSanitizer::document(StudioSettings::current()->document_letterhead_html),
+            documentFooterHtml: InlineHtmlSanitizer::document(StudioSettings::current()->document_footer_html),
             timezone: StudioSettings::current()->localTimezone(),
             workingDays: StudioSettings::current()->workingDays(),
             mailFromName: StudioSettings::current()->mailFromName(),

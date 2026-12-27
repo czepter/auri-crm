@@ -14,7 +14,6 @@ use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MailDefaults;
 use App\Documents\Support\MergeFieldResolver;
 use App\Documents\Support\MergeFieldVocabulary;
-use App\Documents\Support\SafeHtml;
 use App\Documents\Support\StarterTemplateCatalog;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
@@ -75,11 +74,7 @@ class DocumentTemplateController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'subject' => ['nullable', 'string', 'max:255'],
-            'body' => ['required', 'string', 'max:100000', function (string $attribute, mixed $value, \Closure $fail) {
-                if (SafeHtml::hasUnsafeHref((string) $value)) {
-                    $fail('Links dürfen nur auf http, https oder mailto zeigen.');
-                }
-            }],
+            'body' => ['required', 'string', 'max:100000'],
             'type' => ['required', Rule::enum(DocumentTemplateType::class)],
             'shoot_kind' => ['nullable', 'string', 'max:255'],
             'blocks' => ['nullable', 'array'],
@@ -92,6 +87,8 @@ class DocumentTemplateController extends Controller
         ]);
 
         $this->assertBlocksAllowed($request, DocumentTemplateType::from($validated['type']));
+
+        $validated['body'] = InlineHtmlSanitizer::document($validated['body']) ?? '';
 
         if (isset($validated['blocks']) && is_array($validated['blocks'])) {
             $validated['blocks'] = InlineHtmlSanitizer::blocks($validated['blocks']);
@@ -184,11 +181,7 @@ class DocumentTemplateController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'subject' => ['nullable', 'string', 'max:255'],
-            'body' => ['required', 'string', 'max:100000', function (string $attribute, mixed $value, \Closure $fail) {
-                if (SafeHtml::hasUnsafeHref((string) $value)) {
-                    $fail('Links dürfen nur auf http, https oder mailto zeigen.');
-                }
-            }],
+            'body' => ['required', 'string', 'max:100000'],
             'blocks' => ['nullable', 'array'],
             'blocks.blocks' => ['nullable', 'array'],
             'blocks.blocks.*.type' => ['required_with:blocks.blocks', 'string'],
@@ -198,6 +191,8 @@ class DocumentTemplateController extends Controller
         ]);
 
         $this->assertBlocksAllowed($request, $documentTemplate->type);
+
+        $validated['body'] = InlineHtmlSanitizer::document($validated['body']) ?? '';
 
         if (isset($validated['blocks']) && is_array($validated['blocks'])) {
             $validated['blocks'] = InlineHtmlSanitizer::blocks($validated['blocks']);
@@ -244,12 +239,13 @@ class DocumentTemplateController extends Controller
             : ClientCase::query()->where('public_id', $validated['project'])->first();
 
         $resolved = MergeFieldResolver::resolve(
-            $validated['body'],
+            InlineHtmlSanitizer::document($validated['body']) ?? '',
             $project === null
                 ? MergeFieldVocabulary::sample()
                 // Nested, like MergeFieldVocabulary::sample() — the resolver
                 // walks the path, it does not look up a dotted key.
                 : app(DocumentMergeData::class)->forCase($project),
+            escape: true,
         );
         $html = $renderer->wrap($type, $resolved);
 

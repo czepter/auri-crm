@@ -3,6 +3,7 @@
 namespace App\Documents\Data;
 
 use App\Documents\Models\DocumentTemplate;
+use App\Documents\Support\InlineHtmlSanitizer;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -28,8 +29,8 @@ class DocumentTemplateData extends Data
             id: $template->public_id,
             name: $template->name,
             subject: $template->subject,
-            body: $template->body,
-            blocks: $template->blocks,
+            body: InlineHtmlSanitizer::document($template->body) ?? '',
+            blocks: is_array($template->blocks) ? InlineHtmlSanitizer::blocks($template->blocks) : null,
             version: $template->version,
             type: $template->type->value,
             typeLabel: $template->type->label(),

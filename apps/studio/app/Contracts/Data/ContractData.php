@@ -4,6 +4,7 @@ namespace App\Contracts\Data;
 
 use App\Contracts\Models\Contract;
 use App\Crm\Enums\CaseContactRole;
+use App\Documents\Support\InlineHtmlSanitizer;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -47,8 +48,10 @@ class ContractData extends Data
             statusLabel: $contract->status->label(),
             templateName: $contract->template->name,
             templateVersion: $contract->template->version,
-            body: $contract->resolvedBody(),
-            blocks: $contract->blocks ?? $contract->template->blocks,
+            body: InlineHtmlSanitizer::document($contract->resolvedBody()) ?? '',
+            blocks: is_array($blocks = $contract->blocks ?? $contract->template->blocks)
+                ? InlineHtmlSanitizer::blocks($blocks)
+                : null,
             renderedAt: $contract->rendered_at?->toIso8601String(),
             sentAt: $contract->sent_at?->toIso8601String(),
             downloadUrl: $contract->hasArtifact() ? $downloadUrl : null,

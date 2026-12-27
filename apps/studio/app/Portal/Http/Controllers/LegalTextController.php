@@ -5,6 +5,7 @@ namespace App\Portal\Http\Controllers;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\DocumentMergeData;
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
@@ -40,7 +41,7 @@ class LegalTextController extends Controller
 
         return Inertia::render('Rechtstext', [
             'title' => $template->name,
-            'body' => MergeFieldResolver::resolve($template->body, $merge->forStudio()),
+            'body' => MergeFieldResolver::resolve(InlineHtmlSanitizer::document($template->body) ?? '', $merge->forStudio(), escape: true),
             'addressee' => $text === 'widerruf' ? array_values(array_filter([
                 StudioSettings::current()->postalLine(),
                 StudioSettings::current()->portal_contact_email,

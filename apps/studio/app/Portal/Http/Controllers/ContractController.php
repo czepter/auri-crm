@@ -6,6 +6,7 @@ use App\Contracts\Actions\SignContract;
 use App\Contracts\Enums\ContractStatus;
 use App\Contracts\Jobs\RenderContractJob;
 use App\Documents\Support\DocumentMergeData;
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Enums\ContractMode;
 use App\Http\Controllers\Controller;
@@ -81,7 +82,7 @@ class ContractController extends Controller
                 // embedded PDF is a blank frame. A signed contract keeps its
                 // stored bytes: the live text may have moved on since.
                 'html' => $contract->signature === null
-                    ? MergeFieldResolver::resolve($contract->resolvedBody(), $merge->forCase($found), escape: true)
+                    ? MergeFieldResolver::resolve(InlineHtmlSanitizer::document($contract->resolvedBody()) ?? '', $merge->forCase($found), escape: true)
                     : null,
                 'signature' => $contract->signature === null ? null : [
                     'typedName' => $contract->signature->typed_name,
@@ -115,7 +116,7 @@ class ContractController extends Controller
 
         $shown = $contract->status === ContractStatus::Rendered && $contract->hasArtifact()
             ? null
-            : MergeFieldResolver::resolve($contract->resolvedBody(), $merge->forCase($found), escape: true);
+            : MergeFieldResolver::resolve(InlineHtmlSanitizer::document($contract->resolvedBody()) ?? '', $merge->forCase($found), escape: true);
 
         $sign($contract, $contact, $validated['typedName'], (string) $request->ip(), $request->userAgent(), $shown);
 

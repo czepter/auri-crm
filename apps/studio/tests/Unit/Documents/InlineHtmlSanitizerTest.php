@@ -51,9 +51,48 @@ it('sanitises every string leaf in a blocks payload', function () {
         ->and($clean['blocks'][1]['data']['right'])->toBe('rechts');
 });
 
-it('leaves a legacy rawHtml block alone, since it is a pre-editor body by definition', function () {
-    $blocks = ['blocks' => [['type' => 'rawHtml', 'data' => ['html' => '<div class="alt"><p>Alt</p></div>']]]];
+it('sanitizes rawHtml blocks with the document allowlist while keeping benign legacy markup', function () {
+    $blocks = ['blocks' => [['type' => 'rawHtml', 'data' => [
+        'html' => '<div class="alt"><p onclick="x()">Alt</p><script>alert(1)</script><iframe src="http://127.0.0.1"></iframe></div>',
+    ]]]];
 
     expect(InlineHtmlSanitizer::blocks($blocks)['blocks'][0]['data']['html'])
         ->toBe('<div class="alt"><p>Alt</p></div>');
+});
+
+it('strips scripts, events, unsafe schemes, loading tags, forms, head tags, and CSS URLs in document html', function () {
+    $html = '<p onclick="x()">Text</p>'
+        .'<script>alert(1)</script>'
+        .'<style>body{background:url(http://127.0.0.1/a)}</style>'
+        .'<iframe src="http://127.0.0.1"></iframe>'
+        .'<object data="https://evil.test/a"></object>'
+        .'<embed src="https://evil.test/a">'
+        .'<form action="https://evil.test"><input name="x"><button>Send</button></form>'
+        .'<meta http-equiv="refresh" content="0;url=https://evil.test">'
+        .'<link rel="stylesheet" href="https://evil.test/a.css">'
+        .'<base href="https://evil.test/">'
+        .'<img src="https://evil.test/a.png" onerror="alert(1)">'
+        .'<svg onload="alert(1)"><image href="https://evil.test/x.svg"></image></svg>'
+        .'<video src="https://evil.test/v.mp4"></video>'
+        .'<audio src="https://evil.test/a.mp3"></audio>'
+        .'<a href="javascript:alert(1)">js</a>'
+        .'<a href="&#106;avascript:alert(1)">enc</a>'
+        .'<a href="data:text/html,<script>alert(1)</script>">data</a>'
+        .'<a href="https://studio.test">ok</a>'
+        .'<div style="background:url(https://evil.test/bg.png);color:#191919">box</div>'
+        .'<div style="background:\75rl(http://127.0.0.1/x)">esc</div>';
+
+    $clean = InlineHtmlSanitizer::document($html);
+
+    expect($clean)
+        ->toBe('<p>Text</p><a>js</a><a>enc</a><a>data</a><a href="https://studio.test">ok</a><div style="color:#191919">box</div><div>esc</div>');
+});
+
+it('preserves editor formatting, safe inline styles, and merge fields in document html', function () {
+    $html = '<section class="doc-clause"><h3>Leistung</h3><p>{{ contact.name }} &amp; <b>{{ studio.name }}</b></p></section>'
+        .'<div style="padding:12px 16px;border-left:3px solid #1C6870;background:#E7F1F2">Hinweis</div>'
+        .'<div style="height:48px"></div>'
+        .'<table class="doc-table"><thead><tr><th class="doc-num">Betrag</th></tr></thead><tbody><tr><td class="doc-num">100 €</td></tr></tbody></table>';
+
+    expect(InlineHtmlSanitizer::document($html))->toBe($html);
 });
