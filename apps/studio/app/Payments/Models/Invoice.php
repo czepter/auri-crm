@@ -157,6 +157,14 @@ class Invoice extends Model
             && $this->installments->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid);
     }
 
+    /** The day the last money arrived; null unless paid in full with every date known. */
+    public function settledOn(): ?CarbonInterface
+    {
+        return $this->isPaid() && $this->installments->every(fn (PaymentInstallment $row) => $row->paid_on !== null)
+            ? $this->installments->max('paid_on')
+            : null;
+    }
+
     /** The earliest date still owed, or null once nothing is. */
     public function dueOn(): ?CarbonInterface
     {

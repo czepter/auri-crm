@@ -73,7 +73,7 @@ class InvoiceRowData extends Data
             status: $invoice->status(),
             statusLabel: __("payments.invoiceStatus.{$invoice->status()}"),
             overdueDays: self::overdueDays($invoice),
-            settledOn: $invoice->isPaid() ? $invoice->installments->max('paid_on')?->format('Y-m-d') : null,
+            settledOn: $invoice->settledOn()?->format('Y-m-d'),
             cancelledOn: $invoice->cancelled_at?->format('Y-m-d'),
             sentOn: $invoice->sent_at?->format('Y-m-d'),
             viewedOn: $invoice->views->where('counts', true)->min('viewed_at')?->format('Y-m-d'),

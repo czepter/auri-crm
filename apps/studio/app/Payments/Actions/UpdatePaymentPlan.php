@@ -4,6 +4,7 @@ namespace App\Payments\Actions;
 
 use App\Crm\Models\ClientCase;
 use App\Enums\WorkflowEventType;
+use App\Models\StudioSettings;
 use App\Models\WorkflowEvent;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
@@ -69,6 +70,9 @@ class UpdatePaymentPlan
                         'status' => $payload['status'] ?? PaymentInstallmentStatus::Scheduled->value,
                         'sort_order' => $index,
                         'quote_id' => $sharedQuoteId,
+                        ...(($payload['status'] ?? null) === PaymentInstallmentStatus::Paid->value
+                            ? ['paid_amount' => $payload['amount'], 'paid_on' => $this->today()]
+                            : []),
                     ]);
 
                     WorkflowEvent::record(WorkflowEventType::InstallmentCreated, $plan->case_id, ['installment' => $installment->public_id]);
@@ -85,6 +89,7 @@ class UpdatePaymentPlan
                             ? $row->status->value
                             : ($payload['status'] ?? $row->status->value),
                         'sort_order' => $index,
+                        ...$this->mark($row, $payload),
                     ]);
             }
 
@@ -107,6 +112,35 @@ class UpdatePaymentPlan
     }
 
     /**
+     * Amount and date of a tick in the plan. settled_via stays empty, which
+     * keeps it apart from a payment that was recorded or came through Stripe.
+     * A rate ticked before these were written gets neither after the fact.
+     *
+     * @param  array{amount: int, status?: ?string}  $payload
+     * @return array{paid_amount?: int, paid_on?: ?string}
+     */
+    private function mark(PaymentInstallment $row, array $payload): array
+    {
+        if ($row->status === PaymentInstallmentStatus::Partial || $row->settled_via !== null) {
+            return [];
+        }
+
+        $paid = ($payload['status'] ?? $row->status->value) === PaymentInstallmentStatus::Paid->value;
+
+        return match (true) {
+            ! $paid => $row->status === PaymentInstallmentStatus::Paid ? ['paid_amount' => 0, 'paid_on' => null] : [],
+            $row->status !== PaymentInstallmentStatus::Paid => ['paid_amount' => $payload['amount'], 'paid_on' => $this->today()],
+            $row->paid_on !== null => ['paid_amount' => $payload['amount']],
+            default => [],
+        };
+    }
+
+    private function today(): string
+    {
+        return now(StudioSettings::current()->localTimezone())->toDateString();
+    }
+
+    /**
      * @param  Collection<string, PaymentInstallment>  $existing
      * @param  list<array{public_id?: ?string, status?: ?string}>  $installments
      */
@@ -121,7 +155,7 @@ class UpdatePaymentPlan
         }
 
         $losesPayment = $existing->contains(function (PaymentInstallment $row) use ($payload) {
-            if (! $row->hasRecordedPayment() || $row->isInvoiced()) {
+            if (! $row->hasRecordedPayment() || $row->isInvoiced() || ($row->status === PaymentInstallmentStatus::Paid && $row->settled_via === null)) {
                 return false;
             }
 

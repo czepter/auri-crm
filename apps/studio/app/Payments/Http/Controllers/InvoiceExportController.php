@@ -71,7 +71,7 @@ class InvoiceExportController extends Controller
             $figures->ratePercentage(),
             StudioRecords::euro($figures->vat),
             StudioRecords::euro($figures->gross),
-            $invoice->isPaid() ? $invoice->installments->max('paid_on')->format('d.m.Y') : '',
+            $invoice->settledOn()?->format('d.m.Y') ?? '',
             __("payments.invoiceStatus.{$invoice->status()}"),
             $credited === 0 ? '' : StudioRecords::euro($credited),
             $invoice->isImported() ? 'ja' : '',
