@@ -42,6 +42,7 @@ use App\Models\StudioSettings;
 use App\Notifications\Console\Commands\BuildMailTemplatesCommand;
 use App\Notifications\Console\Commands\SendTelegramBundlesCommand;
 use App\Notifications\Console\Commands\SetTelegramWebhookCommand;
+use App\Payments\Console\Commands\BackfillInvoiceVatCommand;
 use App\Payments\Console\Commands\DetectOverdueInstallmentsCommand;
 use App\Portal\Support\ReturnTo;
 use App\Privacy\Console\Commands\DeleteDueStudio;
@@ -74,6 +75,7 @@ return Application::configure(basePath: dirname(__DIR__))
     // Commands, which this codebase has never used — so each has to be named
     // here explicitly; nothing in that directory is auto-discovered.
     ->withCommands([
+        BackfillInvoiceVatCommand::class,
         DetectOverdueInstallmentsCommand::class,
         ExpireQuotesCommand::class,
         ReapIncompleteMultipartUploads::class,
