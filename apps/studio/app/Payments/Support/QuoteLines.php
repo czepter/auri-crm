@@ -245,8 +245,9 @@ final class QuoteLines
                 $credit = $invoice->creditedAmount();
             } else {
                 $freeItems = $invoice->items->whereNull('payment_installment_id');
+                $freeGross = (int) $invoice->installments->whereNull('payment_plan_id')->sum('amount');
                 $allStandard = InvoiceFigures::forPositions($freeItems, $invoice->discount_type, $invoice->discount_value, standardVat: true);
-                $invoiceSmallBusiness = $invoiceGross === $allStandard->net && $allStandard->vat > 0
+                $invoiceSmallBusiness = $freeGross === $allStandard->net && $allStandard->vat > 0
                     ? true
                     : ($smallBusiness && $allStandard->vat === 0);
 
