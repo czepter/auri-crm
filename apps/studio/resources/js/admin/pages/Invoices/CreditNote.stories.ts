@@ -63,6 +63,8 @@ const meta = {
       timeline: [{ kind: 'created', on: '2026-11-02', detail: null, amount: null, count: null, href: null, next: false, id: null }],
       undoablePaymentId: null,
       undatedTickId: null,
+      editableTickId: null,
+      editableTickPaidOn: null,
       portalUrl: null,
     },
     creditable: 68_500,

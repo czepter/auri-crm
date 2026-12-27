@@ -4,6 +4,7 @@
  * ein Überweisungseingang fast immer auslöst. Bleibt er darunter, geht die
  * Rate auf `partial` und der Rest steht beim nächsten Mal hier.
  */
+import { computed } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import { Button } from '@/ui/button'
 import {
@@ -34,6 +35,7 @@ const form = useForm({
   method: 'transfer',
   reference: '',
 })
+const installmentError = computed(() => (form.errors as Record<string, string | undefined>).installment)
 
 function submit() {
   form
@@ -100,7 +102,7 @@ function submit() {
             <Input :id="id" v-model="form.reference" type="text" />
           </Field>
 
-          <p v-if="form.errors.installment" class="text-small text-destructive">{{ form.errors.installment }}</p>
+          <p v-if="installmentError" class="text-small text-destructive">{{ installmentError }}</p>
         </form>
       </DialogBody>
 
