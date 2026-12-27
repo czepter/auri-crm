@@ -132,6 +132,11 @@ class DeepLinkController extends Controller
             && ($scope === null || $scope === $link->case->public_id);
 
         if ($keep) {
+            // Otherwise the renewed link leaves the session on the one that ran out.
+            if (ClientDeepLink::query()->find($session->get('portal_deep_link'))?->expires_at->lt($link->expires_at)) {
+                $session->put('portal_deep_link', $link->id);
+            }
+
             return;
         }
 

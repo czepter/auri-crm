@@ -1,5 +1,6 @@
 <?php
 
+use App\Contracts\Models\ContractSignature;
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Enums\CaseContactRole;
@@ -10,6 +11,7 @@ use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
+use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\Voucher;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
@@ -27,6 +29,7 @@ use App\Quotes\Models\QuoteItem;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -551,3 +554,120 @@ it('sends the accept of an expired mail link to the renewal page and creates no 
         ->and(PaymentPlan::query()->where('case_id', $case->id)->exists())->toBeFalse()
         ->and(PaymentInstallment::query()->exists())->toBeFalse();
 });
+
+/** A shown project with an open quote and a shared questionnaire, opened through a mail link. */
+function shownLinks(): array
+{
+    Storage::fake('documents');
+    Notification::fake();
+    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true, 'portal_sign_contracts_enabled' => true]);
+    Cache::store('redis')->flush();
+
+    [$contact, $case] = linkedCase(['portal_visible' => true]);
+    renderedContract($case);
+    $quote = linkedQuote($case);
+    $form = FormInstance::factory()->for($case, 'case')->create(['shared_at' => now()]);
+    $text = FormInstanceField::factory()->for($form)->create(['type' => FormFieldType::ShortText]);
+    $upload = FormInstanceField::factory()->for($form)->create(['type' => FormFieldType::File, 'options' => ['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => true]]);
+    $file = $upload->attachFile(UploadedFile::fake()->create('plan.pdf', 5, 'application/pdf'));
+
+    $url = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url;
+    $base = "/projekte/{$case->public_id}";
+
+    return [
+        'contact' => $contact, 'case' => $case, 'quote' => $quote, 'form' => $form, 'text' => $text, 'url' => $url,
+        'writes' => [
+            ['post', "{$base}/angebot/annehmen", ['signature' => 'Anna Beispiel']],
+            ['patch', "{$base}/fragebogen/{$form->public_id}", ['answers' => [$text->public_id => 'Oma']]],
+            ['post', "{$base}/fragebogen/{$form->public_id}/datei", ['field' => $upload->public_id, 'file' => UploadedFile::fake()->create('neu.pdf', 5, 'application/pdf')]],
+            ['delete', "{$base}/fragebogen/{$form->public_id}/datei/{$file->public_id}", []],
+            ['post', "{$base}/vertrag/unterschreiben", ['typedName' => 'Anna Beispiel', 'consent' => true]],
+        ],
+    ];
+}
+
+function untouched(array $links): void
+{
+    expect($links['quote']->fresh()->status)->toBe(QuoteStatus::Sent)
+        ->and($links['text']->answers()->count())->toBe(0)
+        ->and($links['form']->fresh()->submitted_at)->toBeNull()
+        ->and(ContractSignature::query()->count())->toBe(0)
+        ->and(FormInstanceFile::query()->pluck('name')->all())->toBe(['plan.pdf']);
+}
+
+it('writes nothing on a shown project once the link ran out under the open page', function () {
+    $links = shownLinks();
+    openLink($links['url']);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+
+    foreach ($links['writes'] as [$method, $path, $payload]) {
+        $this->{$method}($path, $payload)->assertRedirect('/link/abgelaufen');
+    }
+
+    expect(session('portal_renew_link'))->toBe(ClientDeepLink::query()->sole()->id);
+    $this->withHeader('X-Inertia', 'true')->post($links['writes'][0][1], $links['writes'][0][2])
+        ->assertStatus(409)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+    untouched($links);
+});
+
+it('writes again once the renewed link was opened in the same browser', function () {
+    $links = shownLinks();
+    openLink($links['url']);
+    $this->travel(70)->days();
+    $this->flushHeaders();
+    $this->post($links['writes'][0][1], $links['writes'][0][2])->assertRedirect('/link/abgelaufen');
+    $this->post('/link/neu')->assertRedirect('/link/abgelaufen');
+
+    openLink(renewedUrl($links['contact']));
+    $this->flushHeaders();
+    $this->patch($links['writes'][1][1], $links['writes'][1][2])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect($links['text']->answers()->count())->toBe(1);
+});
+
+it('does not hold an expired link against somebody signed in themselves', function () {
+    $links = shownLinks();
+    $this->actingAs($links['contact'], 'portal')->withSession(['portal_session_started_at' => now()->timestamp]);
+    openLink($links['url']);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+
+    $this->patch($links['writes'][1][1], $links['writes'][1][2])->assertSessionHasNoErrors();
+    $this->post($links['writes'][0][1], $links['writes'][0][2])->assertSessionHasNoErrors();
+
+    expect($links['quote']->fresh()->status)->toBe(QuoteStatus::Accepted)
+        ->and($links['text']->answers()->count())->toBe(1);
+});
+
+it('accepts and saves through a valid link on a shown project', function () {
+    $links = shownLinks();
+    openLink($links['url']);
+    $this->flushHeaders();
+
+    $this->patch($links['writes'][1][1], $links['writes'][1][2])->assertSessionHasNoErrors();
+    $this->post($links['writes'][0][1], $links['writes'][0][2])->assertSessionHasNoErrors();
+    $this->post($links['writes'][4][1], $links['writes'][4][2])->assertSessionHasNoErrors();
+
+    expect($links['quote']->fresh()->status)->toBe(QuoteStatus::Accepted)
+        ->and($links['text']->answers()->sole()->value)->toBe('Oma')
+        ->and(ContractSignature::query()->count())->toBe(1);
+});
+
+it('writes nothing on a shown project for somebody removed or revoked', function (string $reason) {
+    $links = shownLinks();
+    openLink($links['url']);
+    $this->flushHeaders();
+
+    match ($reason) {
+        'removed' => $links['case']->contacts()->detach($links['contact']->id),
+        'links revoked' => ClientDeepLink::query()->update(['revoked_at' => now()]),
+        'access revoked' => $links['contact']->forceFill(['portal_access_revoked_at' => now()])->save(),
+    };
+
+    foreach ($links['writes'] as [$method, $path, $payload]) {
+        expect($this->{$method}($path, $payload)->status())->toBeIn([302, 303, 401, 404]);
+    }
+
+    untouched($links);
+})->with(['removed', 'links revoked', 'access revoked']);

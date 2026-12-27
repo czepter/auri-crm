@@ -47,15 +47,27 @@ function start(template: string) {
 }
 
 const form = useForm({
-  name: props.instance?.name ?? '',
-  fields: (props.instance?.fields ?? []).map(toRow),
+  name: '',
+  fields: [] as ReturnType<typeof toRow>[],
+  revision: '',
 })
+
+// Not tied to the revision: a refused save brings a newer copy too, and that must not replace what was typed.
+function follow(instance: App.Crm.Data.FormInstanceData | null) {
+  if (!instance) return
+  Object.assign(form, { name: instance.name, fields: instance.fields.map(toRow), revision: instance.revision })
+  form.defaults()
+}
+
+watch(() => props.instance?.id, () => follow(props.instance), { immediate: true })
 
 function save() {
   if (props.instance) {
     form
-      .transform((data) => ({ name: data.name, fields: data.fields.map(toPayload) }))
-      .patch(`/frageboegen/${props.instance.id}`)
+      .transform((data) => ({ name: data.name, fields: data.fields.map(toPayload), revision: data.revision }))
+      .patch(`/frageboegen/${props.instance.id}`, {
+        onSuccess: (page) => follow(page.props.instance as App.Crm.Data.FormInstanceData),
+      })
   }
 }
 
@@ -126,6 +138,8 @@ const LONG = ['text', 'name_list', 'group_photos']
                 </Button>
               </div>
             </Card>
+
+            <p v-if="Object.keys(form.errors).length" class="text-small text-destructive">{{ Object.values(form.errors)[0] }}</p>
 
             <Button class="ml-auto" type="submit" :disabled="form.processing">{{ $t('common.save') }}</Button>
           </form>

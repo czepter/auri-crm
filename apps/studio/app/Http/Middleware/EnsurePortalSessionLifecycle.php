@@ -13,6 +13,7 @@ use Carbon\Carbon;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -22,6 +23,15 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EnsurePortalSessionLifecycle
 {
+    /** Accepting, saving and signing on a project the portal shows; the link routes ask LinkedCase. */
+    private const WRITES_NEEDING_A_LIVE_LINK = [
+        'portal.quotes.accept',
+        'portal.questionnaires.update',
+        'portal.questionnaire.upload',
+        'portal.questionnaire.file.destroy',
+        'portal.contracts.sign',
+    ];
+
     public function handle(Request $request, Closure $next): Response
     {
         if (Surface::current() !== Surface::PORTAL) {
@@ -72,6 +82,17 @@ class EnsurePortalSessionLifecycle
             }
         }
 
+        // Only a session a mail link opened carries the id; a real sign-in drops it.
+        if ($request->routeIs(...self::WRITES_NEEDING_A_LIVE_LINK)) {
+            $link = ClientDeepLink::query()->find($request->session()->get('portal_deep_link'));
+
+            if ($link?->expires_at->isPast()) {
+                $request->session()->put('portal_renew_link', $link->id);
+
+                return Inertia::location('/link/abgelaufen');
+            }
+        }
+
         // P-09 (#228): a preview session reads and nothing else. A studio
         // owner looking at what a client sees must not be able to accept a
         // quote as them, and one check here beats the
@@ -95,7 +116,7 @@ class EnsurePortalSessionLifecycle
     /**
      * A deep-link session follows its link: revoked by the studio or sent to
      * an address the contact no longer has, it ends on the next click. Time
-     * running out does not end a session already open.
+     * running out does not end a session already open, it only stops writes.
      */
     private function deepLinkWasEnded(Request $request): bool
     {

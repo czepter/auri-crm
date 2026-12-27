@@ -5,6 +5,7 @@ namespace App\Integration\Http\Controllers;
 use App\Crm\Models\ClientCase;
 use App\Documents\Support\DocumentMergeData;
 use App\Http\Controllers\Controller;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
@@ -51,6 +52,7 @@ class PaymentController extends Controller
             'installments.*.due_on' => ['required', 'date'],
             'installments.*.amount' => ['required', 'integer', 'min:0'],
             'installments.*.status' => ['required', 'in:scheduled,paid'],
+            'installments.*.paid_on' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
         ]);
 
         // Same friendly 422 as PaymentPlanController::update() — the

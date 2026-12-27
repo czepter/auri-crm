@@ -5,11 +5,13 @@ namespace App\Payments\Http\Controllers;
 use App\Crm\Models\ClientCase;
 use App\Documents\Support\DocumentMergeData;
 use App\Http\Controllers\Controller;
+use App\Models\StudioSettings;
 use App\Payments\Actions\AddQuoteInstallments;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\CreatePaymentPlanFromQuote;
 use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Actions\UpdatePaymentPlan;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -95,6 +97,7 @@ class PaymentPlanController extends Controller
             // An issued row keeps the status it has, so the form has none to
             // send for it; 'invoiced' is never a submission, only an issue.
             'installments.*.status' => ['nullable', 'in:scheduled,paid'],
+            'installments.*.paid_on' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
         ]);
 
         // A friendly 422 rather than the database's own QueryException — the
@@ -116,6 +119,15 @@ class PaymentPlanController extends Controller
                     'sum' => DocumentMergeData::money($sum),
                     'total' => DocumentMergeData::money($total),
                 ]));
+            }
+
+            // A new tick names the day the money arrived.
+            $ticked = $paymentPlan->installments()->where('status', PaymentInstallmentStatus::Paid)->pluck('public_id');
+
+            foreach ($request->input('installments', []) as $index => $item) {
+                if (($item['status'] ?? null) === 'paid' && blank($item['paid_on'] ?? null) && ! $ticked->contains($item['public_id'] ?? null)) {
+                    $validator->errors()->add("installments.{$index}.paid_on", __('validation.required', ['attribute' => __('payments.paidOn')]));
+                }
             }
         });
 

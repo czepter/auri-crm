@@ -1128,6 +1128,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('payment-installments.mark-paid');
         Route::delete('/raten/{installment}/bezahlt', [PaymentInstallmentController::class, 'undoPaid'])
             ->name('payment-installments.undo-paid');
+        Route::patch('/raten/{installment}/eingang', [PaymentInstallmentController::class, 'dateTick'])
+            ->name('payment-installments.date-tick');
 
         // M-06's "Fällig stellen" for one rate on its own invoice.
         Route::post('/raten/{installment}/rechnung', [PaymentInstallmentController::class, 'issueInvoice'])

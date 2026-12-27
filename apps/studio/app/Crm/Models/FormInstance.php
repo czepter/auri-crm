@@ -78,6 +78,14 @@ class FormInstance extends Model
         return $this->hasMany(FormInstanceField::class)->orderBy('sort_order');
     }
 
+    /** What the question editor writes. A save carrying an older value would undo somebody else's. */
+    public function revision(): string
+    {
+        return sha1(json_encode([$this->name, $this->fields->map(fn (FormInstanceField $field) => [
+            $field->public_id, $field->label, $field->type->value, $field->required, $field->help, $field->options,
+        ])->all()]));
+    }
+
     protected static function newFactory(): Factory
     {
         return FormInstanceFactory::new();

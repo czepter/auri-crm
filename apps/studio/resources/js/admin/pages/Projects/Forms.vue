@@ -80,14 +80,25 @@ const editForm = perKey((instanceId) => {
   return useForm({
     name: instance.name,
     fields: instance.fields.map(toRow),
+    revision: instance.revision,
   })
 })
+
+// Reseeded on every open: new fields carry their ids by now, and somebody else may have saved.
+function openQuestions(instance: App.Crm.Data.FormInstanceData) {
+  const form = editForm(instance.id)
+  Object.assign(form, { name: instance.name, fields: instance.fields.map(toRow), revision: instance.revision })
+  form.defaults()
+  form.clearErrors()
+  setMode(instance.id, 'questions')
+}
 
 function save(instanceId: string) {
   editForm(instanceId)
     .transform((data) => ({
       name: data.name,
       fields: data.fields.map(toPayload),
+      revision: data.revision,
     }))
     .patch(`/frageboegen/${instanceId}`, {
       preserveScroll: true,
@@ -175,7 +186,6 @@ function saveAnswers(instanceId: string) {
 }
 
 function cancel(instanceId: string) {
-  if (mode[instanceId] === 'questions') editForm(instanceId).reset()
   setMode(instanceId, undefined)
 }
 
@@ -235,7 +245,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
             </Chip>
             <Chip v-if="instance.closedAt" tone="info">{{ $t('formInstances.closed') }}</Chip>
             <template v-if="header.canManageForms && !mode[instance.id]">
-              <Button :id="`questions-${instance.id}`" variant="ghost" type="button" @click.stop="setMode(instance.id, 'questions')">
+              <Button :id="`questions-${instance.id}`" variant="ghost" type="button" @click.stop="openQuestions(instance)">
                 {{ $t('formInstances.editQuestions') }}
               </Button>
               <Button

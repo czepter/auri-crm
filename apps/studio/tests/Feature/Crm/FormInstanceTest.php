@@ -1,6 +1,7 @@
 <?php
 
 use App\Crm\Actions\SeedFormInstanceFromTemplate;
+use App\Crm\Actions\SyncFormInstanceFields;
 use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\FormField;
@@ -10,9 +11,12 @@ use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\FormTemplate;
 use App\Enums\StaffRole;
 use App\Models\User;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -76,6 +80,7 @@ it('keeps surviving field answers and files while purging removed field files on
 
     $this->actingAs(staffMember(), 'staff')->patch("/frageboegen/{$instance->public_id}", [
         'name' => $instance->name,
+        'revision' => $instance->revision(),
         'fields' => [
             ['id' => $text->public_id, 'label' => 'Wer kommt alles?', 'type' => 'short_text', 'required' => false, 'options' => null],
             ['id' => $keptUpload->public_id, 'label' => 'Plan', 'type' => 'file', 'required' => false, 'options' => ['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false]],
@@ -89,6 +94,96 @@ it('keeps surviving field answers and files while purging removed field files on
         ->and(Storage::disk('documents')->exists($removedFile->path))->toBeFalse();
 });
 
+function questionRow(FormInstanceField $field, ?string $label = null): array
+{
+    return ['id' => $field->public_id, 'label' => $label ?? $field->label, 'type' => $field->type->value, 'required' => false, 'options' => $field->options];
+}
+
+it('keeps answers and files across repeated saves of the questions', function () {
+    Storage::fake('documents');
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create();
+    $staff = staffMember();
+    $save = fn (array $rows) => $this->actingAs($staff, 'staff')->patch("/frageboegen/{$instance->public_id}", [
+        'name' => $instance->name, 'revision' => $instance->fresh()->revision(), 'fields' => $rows,
+    ])->assertSessionHasNoErrors();
+
+    $save([['id' => null, 'label' => 'Plan', 'type' => 'file', 'required' => false, 'options' => ['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false]]]);
+    $field = $instance->fields()->sole();
+    $file = $field->attachFile(UploadedFile::fake()->create('ablauf.pdf', 10, 'application/pdf'));
+    $field->answer('Oma');
+
+    $save([questionRow($field, 'Ablaufplan')]);
+    $save([questionRow($field, 'Ablaufplan')]);
+
+    expect($instance->fields()->sole()->id)->toBe($field->id)
+        ->and($field->answers()->sole()->value)->toBe('Oma')
+        ->and(Storage::disk('documents')->exists($file->path))->toBeTrue();
+});
+
+it('refuses a save of the questions that would overwrite a newer one', function (string $change) {
+    Storage::fake('documents');
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $field = FormInstanceField::factory()->for($instance, 'formInstance')->create(['label' => 'Wer kommt?', 'type' => FormFieldType::ShortText]);
+    $stale = $instance->revision();
+    $rows = [questionRow($field)];
+
+    match ($change) {
+        'renamed' => $instance->update(['name' => 'Anders']),
+        'reworded' => $field->update(['label' => 'Wer kommt alles?']),
+        'added' => FormInstanceField::factory()->for($instance, 'formInstance')->create(['sort_order' => 1]),
+    };
+    $before = [$instance->fresh()->name, $instance->fields()->pluck('label')->all()];
+
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/frageboegen/{$instance->public_id}", ['name' => 'Ablauf', 'revision' => $stale, 'fields' => $rows])
+        ->assertSessionHasErrors('revision');
+
+    expect([$instance->fresh()->name, $instance->fields()->pluck('label')->all()])->toBe($before);
+})->with(['renamed', 'reworded', 'added']);
+
+it('saves the questions although an answer arrived in the meantime', function () {
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create();
+    $field = FormInstanceField::factory()->for($instance, 'formInstance')->create(['type' => FormFieldType::ShortText]);
+    $revision = $instance->revision();
+    $field->answer('Oma');
+
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/frageboegen/{$instance->public_id}", ['name' => $instance->name, 'revision' => $revision, 'fields' => [questionRow($field, 'Neu')]])
+        ->assertSessionHasNoErrors();
+
+    expect($field->fresh()->label)->toBe('Neu')
+        ->and($field->answers()->sole()->value)->toBe('Oma');
+});
+
+it('lets only one of two saves with the same revision rename the questionnaire', function () {
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $revision = $instance->revision();
+    $second = null;
+
+    // The second save arrives the moment the first one lets go of its lock.
+    Event::listen(TransactionCommitted::class, function () use ($instance, $revision, &$second) {
+        if ($second !== null) {
+            return;
+        }
+
+        $second = 'running';
+
+        try {
+            app(SyncFormInstanceFields::class)($instance->fresh(), [], $revision);
+            $second = 'accepted';
+        } catch (ValidationException) {
+            $second = 'refused';
+        }
+    });
+
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/frageboegen/{$instance->public_id}", ['name' => 'Erster', 'revision' => $revision, 'fields' => []])
+        ->assertSessionHasNoErrors();
+
+    expect($second)->toBe('refused')
+        ->and($instance->fresh()->name)->toBe('Erster');
+});
+
 it('rejects a type change on an answered field and rejects duplicate field ids', function () {
     $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create();
     $field = FormInstanceField::factory()->for($instance, 'formInstance')->create(['type' => FormFieldType::ShortText]);
@@ -96,12 +191,13 @@ it('rejects a type change on an answered field and rejects duplicate field ids',
 
     $this->actingAs(staffMember(), 'staff')->patch("/frageboegen/{$instance->public_id}", [
         'name' => $instance->name,
+        'revision' => $instance->revision(),
         'fields' => [['id' => $field->public_id, 'label' => 'Frage', 'type' => 'text', 'required' => false, 'options' => null]],
     ])->assertInvalid(['fields.0.type']);
 
     $row = ['id' => $field->public_id, 'label' => 'Frage', 'type' => 'short_text', 'required' => false, 'options' => null];
     $this->actingAs(staffMember(), 'staff')
-        ->patch("/frageboegen/{$instance->public_id}", ['name' => $instance->name, 'fields' => [$row, $row]])
+        ->patch("/frageboegen/{$instance->public_id}", ['name' => $instance->name, 'revision' => $instance->revision(), 'fields' => [$row, $row]])
         ->assertInvalid(['fields.0.id']);
 
     expect($field->fresh()->type)->toBe(FormFieldType::ShortText);
@@ -113,6 +209,7 @@ it('never lets a field id of another instance modify this one', function () {
 
     $this->actingAs(staffMember(), 'staff')->patch("/frageboegen/{$instance->public_id}", [
         'name' => $instance->name,
+        'revision' => $instance->revision(),
         'fields' => [['id' => $foreign->public_id, 'label' => 'Eigen', 'type' => 'short_text', 'required' => false, 'options' => null]],
     ])->assertRedirect();
 
@@ -197,6 +294,7 @@ it('enforces allowed file format and max size on uploads and blocks disallowed f
     $this->actingAs(staffMember(), 'staff')
         ->patch("/frageboegen/{$field->formInstance->public_id}", [
             'name' => 'Ablauf',
+            'revision' => $field->formInstance->revision(),
             'fields' => [
                 ['label' => 'Ablaufplan', 'type' => 'file', 'required' => true, 'options' => ['formats' => ['exe'], 'maxSize' => 10, 'multiple' => false]],
             ],

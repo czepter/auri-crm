@@ -27,6 +27,7 @@ const ablauf: App.Crm.Data.FormInstanceData = {
     sharedAt: '2026-08-12T09:00:00+02:00',
     closedAt: null,
     shareUrl: null,
+    revision: 'r1',
     fields: [
         feld({
             id: 'ff-1',
@@ -62,6 +63,7 @@ const buch: App.Crm.Data.FormInstanceData = {
     sharedAt: null,
     closedAt: null,
     shareUrl: null,
+    revision: 'r1',
     fields: [
         feld({ id: 'ff-4', label: 'Einbandfarbe', type: 'short_text', typeLabel: 'Kurzantwort' }),
         feld({ id: 'ff-5', label: 'Widmung auf Seite 1', type: 'text', typeLabel: 'Freitext' }),

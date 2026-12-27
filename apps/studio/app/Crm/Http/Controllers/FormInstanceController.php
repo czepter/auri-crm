@@ -104,6 +104,7 @@ class FormInstanceController extends Controller
         $this->authorize('manageForms', $formInstance->case);
 
         $validated = $request->validate([
+            'revision' => ['required', 'string'],
             'name' => ['required', 'string', 'max:255'],
             'fields' => ['array'],
             'fields.*.id' => ['nullable', 'string', 'distinct'],
@@ -114,9 +115,7 @@ class FormInstanceController extends Controller
             ...$this->optionRules($request),
         ]);
 
-        $sync($formInstance, $validated['fields']);
-
-        $formInstance->update(['name' => $validated['name']]);
+        $sync($formInstance, $validated['fields'], $validated['revision'], $validated['name']);
 
         AuditLogger::record(
             event: 'form_instance.updated',

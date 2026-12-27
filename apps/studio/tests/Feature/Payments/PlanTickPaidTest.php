@@ -1,0 +1,291 @@
+<?php
+
+use App\Crm\Models\ClientCase;
+use App\Documents\Support\DocumentMergeData;
+use App\Enums\StaffRole;
+use App\Payments\Actions\CancelInvoice;
+use App\Payments\Actions\CreatePaymentPlan;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Data\InvoiceDetailData;
+use App\Payments\Data\InvoiceRowData;
+use App\Payments\Data\PaymentPlanData;
+use App\Payments\Data\PortalPaymentPlanData;
+use App\Payments\Enums\CancellationKind;
+use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Enums\SettledVia;
+use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\InvoiceMergeData;
+use App\Settings\Actions\UpdateStudioSetting;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    Storage::fake('documents');
+    Bus::fake();
+    Notification::fake();
+    app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
+});
+
+/** @return array{ClientCase, PaymentPlan} 1.190,00 € in 357,00 / 357,00 / 476,00 */
+function tickPlan(): array
+{
+    $project = bookedContactProject();
+    $quote = auric444cQuote($project, 100_000);
+    $plan = app(CreatePaymentPlan::class)($project, 119_000, array_fill(0, 3, '2026-09-01'));
+
+    foreach ($plan->installments()->get() as $index => $row) {
+        $row->update(['amount' => [35_700, 35_700, 47_600][$index], 'quote_id' => $quote->id]);
+    }
+
+    return [$project, $plan->fresh()];
+}
+
+function tickRow(PaymentPlan $plan, int $position): PaymentInstallment
+{
+    return $plan->installments()->get()[$position];
+}
+
+/** The dialog's save with the given positions ticked or unticked. */
+function tickInPlan(PaymentPlan $plan, array $statuses, ?string $paidOn = '2026-08-20')
+{
+    $rows = $plan->installments()->get()->map(fn (PaymentInstallment $row, int $index) => [
+        'public_id' => $row->public_id,
+        'amount' => (int) $row->amount,
+        'due_on' => $row->due_on->toDateString(),
+        'status' => $row->isInvoiced() ? null : ($statuses[$index] ?? ($row->status === PaymentInstallmentStatus::Paid ? 'paid' : 'scheduled')),
+        'paid_on' => ($statuses[$index] ?? null) === 'paid' ? $paidOn : null,
+    ]);
+
+    return test()->actingAs(staffMember(StaffRole::Admin), 'staff')->from('/')
+        ->patch("/zahlungsplaene/{$plan->public_id}", ['total' => $plan->total, 'installments' => $rows->all()]);
+}
+
+/** @return array<string, list<string>> the year's export by invoice number */
+function exportedRows(): array
+{
+    $csv = test()->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->get('/einstellungen/rechnungen/export?jahr=2026')->assertOk()->streamedContent();
+
+    return collect(explode("\n", trim(substr($csv, 3))))->skip(1)
+        ->map(fn (string $line) => str_getcsv($line, ';', '"', '\\'))->keyBy(0)->all();
+}
+
+function paidSums(ClientCase $project): array
+{
+    $plan = $project->paymentPlan()->sole()->load('installments');
+    $portal = PortalPaymentPlanData::forCase($project->fresh());
+
+    return [
+        'studioPaid' => $plan->total - PaymentPlanData::fromModel($plan)->openTotal,
+        'portalPaid' => $portal->paidTotal,
+    ];
+}
+
+it('saves status, amount and date of a ticked rate together', function (string $vatMode) {
+    [$project, $plan] = tickPlan();
+    app(UpdateStudioSetting::class)('vat_mode', $vatMode, null);
+
+    tickInPlan($plan, ['paid'])->assertSessionHasNoErrors();
+
+    $row = tickRow($plan, 0);
+    expect([$row->status, $row->paid_amount, $row->paid_on->toDateString(), $row->settled_via])
+        ->toBe([PaymentInstallmentStatus::Paid, 35_700, '2026-08-20', null])
+        ->and(paidSums($project))->toBe(['studioPaid' => 35_700, 'portalPaid' => 35_700]);
+
+    $invoice = app(IssueInvoice::class)(tickRow($plan, 0))->fresh();
+
+    expect(exportedRows()[$invoice->number][8])->toBe('20.08.2026')
+        ->and(InvoiceRowData::fromModel($invoice)->paidAmount)->toBe(35_700)
+        ->and(app(InvoiceMergeData::class)->forInvoice($invoice)['invoice']['servicePeriod'])->toBe('20.08.2026');
+})->with(['standard', 'small_business']);
+
+it('exports every invoice when a rate was ticked before dates were stored, and leaves the date empty', function () {
+    [, $plan] = tickPlan();
+    tickRow($plan, 0)->update(['status' => PaymentInstallmentStatus::Paid]);
+    $legacy = app(IssueInvoice::class)(tickRow($plan, 0))->fresh();
+    $open = app(IssueInvoice::class)(tickRow($plan, 1))->fresh();
+
+    tickInPlan($plan, [])->assertSessionHasNoErrors();
+    $rows = exportedRows();
+
+    expect(array_keys($rows))->toBe([$legacy->number, $open->number])
+        ->and($rows[$legacy->number][8])->toBe('')
+        ->and(tickRow($plan, 0)->paid_on)->toBeNull();
+});
+
+it('takes its own tick back and leaves recorded and Stripe payments alone', function (SettledVia $method) {
+    [$project, $plan] = tickPlan();
+    app(MarkInstallmentPaid::class)(tickRow($plan, 0), $method, '2026-08-10', 'ref-1');
+    tickInPlan($plan, [1 => 'paid'])->assertSessionHasNoErrors();
+
+    tickInPlan($plan, [1 => 'scheduled'])->assertSessionHasNoErrors();
+    expect(tickRow($plan, 1)->only(['paid_amount', 'paid_on']))->toBe(['paid_amount' => 0, 'paid_on' => null])
+        ->and(paidSums($project)['studioPaid'])->toBe(35_700);
+
+    tickInPlan($plan, [0 => 'scheduled'])->assertSessionHasErrors('installments');
+    expect(tickRow($plan, 0)->only(['paid_amount', 'settled_via', 'payment_reference']))
+        ->toBe(['paid_amount' => 35_700, 'settled_via' => $method, 'payment_reference' => 'ref-1']);
+})->with([SettledVia::Transfer, SettledVia::Manual, SettledVia::Stripe]);
+
+it('keeps a part payment as it is when the plan is saved', function () {
+    [$project, $plan] = tickPlan();
+    app(MarkInstallmentPaid::class)(tickRow($plan, 0), SettledVia::Transfer, '2026-08-10', null, amount: 10_000);
+
+    tickInPlan($plan, ['paid'])->assertSessionHasNoErrors();
+
+    expect(tickRow($plan, 0)->status)->toBe(PaymentInstallmentStatus::Partial)
+        ->and(tickRow($plan, 0)->paid_amount)->toBe(10_000)
+        ->and(paidSums($project)['studioPaid'])->toBe(10_000);
+});
+
+it('counts ticked deposits on the Schlussrechnung', function () {
+    [$project, $plan] = tickPlan();
+    tickInPlan($plan, ['paid', 'paid'])->assertSessionHasNoErrors();
+
+    app(IssueInvoice::class)(tickRow($plan, 0));
+    app(IssueInvoice::class)(tickRow($plan, 1));
+    $final = app(IssueInvoice::class)(tickRow($plan, 2))->fresh();
+    tickInPlan($plan, [])->assertSessionHasNoErrors();
+
+    expect($final->was_final)->toBeTrue()
+        ->and(paidSums($project))->toBe(['studioPaid' => 71_400, 'portalPaid' => 71_400])
+        ->and(exportedRows())->toHaveCount(3);
+});
+
+it('refuses the Storno of a ticked invoice until the tick is taken back', function () {
+    [, $plan] = tickPlan();
+    tickInPlan($plan, ['paid'])->assertSessionHasNoErrors();
+    $invoice = app(IssueInvoice::class)(tickRow($plan, 0))->fresh();
+
+    expect(fn () => app(CancelInvoice::class)($invoice, CancellationKind::Void, 'Fehler'))
+        ->toThrow(ValidationException::class);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->delete('/raten/'.tickRow($plan, 0)->public_id.'/bezahlt')->assertSessionHasNoErrors();
+    app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Fehler');
+
+    expect(exportedRows())->toHaveKey($invoice->number)
+        ->and(exportedRows()[$invoice->number][8])->toBe('');
+});
+
+it('ticks only the rate of the quote it belongs to with two accepted quotes', function () {
+    [$project, $plan] = tickPlan();
+    $second = auric444cQuote($project, 50_000, 700);
+    $plan->update(['total' => 172_500]);
+    $plan->installments()->create(['amount' => 53_500, 'due_on' => '2026-09-01', 'sort_order' => 3, 'quote_id' => $second->id]);
+    $plan = $plan->fresh();
+
+    tickInPlan($plan, [3 => 'paid'])->assertSessionHasNoErrors();
+    $invoice = app(IssueInvoice::class)(tickRow($plan, 3))->fresh();
+
+    expect(paidSums($project))->toBe(['studioPaid' => 53_500, 'portalPaid' => 53_500])
+        ->and($plan->installments()->where('paid_amount', '>', 0)->pluck('quote_id')->all())->toBe([$second->id])
+        ->and(exportedRows()[$invoice->number][8])->toBe('20.08.2026');
+});
+
+it('gives a rate ticked without a date its amount and date when the tick is set again', function (int $stored) {
+    [$project, $plan] = tickPlan();
+    tickRow($plan, 0)->update(['status' => PaymentInstallmentStatus::Paid, 'paid_amount' => $stored]);
+
+    tickInPlan($plan, ['scheduled'])->assertSessionHasNoErrors();
+    expect(tickRow($plan, 0)->only(['paid_amount', 'paid_on']))->toBe(['paid_amount' => 0, 'paid_on' => null]);
+
+    tickInPlan($plan, ['paid'])->assertSessionHasNoErrors();
+
+    expect(tickRow($plan, 0)->paid_amount)->toBe(35_700)
+        ->and(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-08-20')
+        ->and(paidSums($project)['studioPaid'])->toBe(35_700);
+})->with(['ticked after the backfill' => 0, 'backfilled with the full amount' => 35_700]);
+
+it('takes the date of a new tick from the form and never assumes today', function () {
+    [, $plan] = tickPlan();
+
+    tickInPlan($plan, ['paid'], null)->assertSessionHasErrors('installments.0.paid_on');
+    tickInPlan($plan, ['paid'], '2026-08-21')->assertSessionHasErrors('installments.0.paid_on');
+    expect(tickRow($plan, 0)->status)->toBe(PaymentInstallmentStatus::Scheduled);
+
+    tickInPlan($plan, ['paid'], '2026-08-03')->assertSessionHasNoErrors();
+    expect(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-08-03');
+});
+
+it('takes the date for an undated tick on a settled plan and an issued rate', function (bool $issued) {
+    [$project, $plan] = tickPlan();
+    tickRow($plan, 0)->update(['status' => PaymentInstallmentStatus::Paid, 'paid_amount' => 35_700]);
+    $invoice = $issued ? app(IssueInvoice::class)(tickRow($plan, 0))->fresh() : null;
+    // Settled before an undated tick held the settlement back.
+    $plan->forceFill(['settled_at' => now()])->save();
+    $url = '/raten/'.tickRow($plan, 0)->public_id.'/eingang';
+    $admin = staffMember(StaffRole::Admin);
+
+    $this->actingAs($admin, 'staff')->from('/')->patch($url, ['paid_on' => '2026-08-21'])->assertSessionHasErrors('paid_on');
+    $this->actingAs($admin, 'staff')->from('/')->patch($url, ['paid_on' => '2026-07-14'])->assertSessionHasNoErrors();
+
+    expect(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-07-14')
+        ->and(tickRow($plan, 0)->paid_amount)->toBe(35_700)
+        ->and(paidSums($project)['studioPaid'])->toBe(35_700);
+    if ($issued) {
+        expect(exportedRows()[$invoice->number][8])->toBe('14.07.2026')
+            ->and(exportedRows()[$invoice->number][12])->toBe('');
+    }
+    $this->actingAs($admin, 'staff')->patch($url, ['paid_on' => '2026-07-15'])->assertStatus(422);
+})->with(['not billed' => false, 'billed' => true]);
+
+it('flags an undated tick in the export and leaves the date empty', function () {
+    [, $plan] = tickPlan();
+    tickRow($plan, 0)->update(['status' => PaymentInstallmentStatus::Paid]);
+    $legacy = app(IssueInvoice::class)(tickRow($plan, 0))->fresh();
+    $open = app(IssueInvoice::class)(tickRow($plan, 1))->fresh();
+
+    $rows = exportedRows();
+
+    expect([$rows[$legacy->number][8], $rows[$legacy->number][12]])->toBe(['', 'Ohne Eingangsdatum'])
+        ->and($rows[$open->number][12])->toBe('')
+        ->and(InvoiceDetailData::fromModel($legacy)->undatedTickId)->toBe(tickRow($plan, 0)->public_id);
+});
+
+it('keeps a recorded payment out of the date form', function () {
+    [, $plan] = tickPlan();
+    app(MarkInstallmentPaid::class)(tickRow($plan, 0), SettledVia::Transfer, '2026-08-10', null);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch('/raten/'.tickRow($plan, 0)->public_id.'/eingang', ['paid_on' => '2026-07-14'])->assertStatus(422);
+
+    expect(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-08-10');
+});
+
+it('refuses to settle a plan with undated ticks and keeps every rate once they are dated', function (int $stored) {
+    [$project, $plan] = tickPlan();
+    foreach ([0, 1] as $position) {
+        tickRow($plan, $position)->update(['status' => PaymentInstallmentStatus::Paid, 'paid_amount' => $stored]);
+    }
+    $invoice = app(IssueInvoice::class)(tickRow($plan, 0))->fresh();
+    $admin = staffMember(StaffRole::Admin);
+    $settle = fn () => $this->actingAs($admin, 'staff')->from('/')->post("/zahlungsplaene/{$plan->public_id}/abwickeln");
+
+    $amount = DocumentMergeData::money(35_700);
+    $settle()->assertSessionHasErrors([
+        'plan' => "Erst „Datum nachtragen“: Anzahlung {$amount} ({$invoice->number}), 2. Rate {$amount}",
+    ]);
+
+    expect($plan->installments()->pluck('status')->all())->toBe([PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Scheduled])
+        ->and($invoice->fresh()->isCancelled())->toBeFalse()
+        ->and($plan->fresh()->settled_at)->toBeNull();
+
+    foreach ([0, 1] as $position) {
+        $this->actingAs($admin, 'staff')->patch('/raten/'.tickRow($plan, $position)->public_id.'/eingang', ['paid_on' => '2026-07-14'])->assertSessionHasNoErrors();
+    }
+
+    $settle()->assertSessionHasNoErrors();
+
+    expect($plan->installments()->pluck('status')->all())->toBe([PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Paid])
+        ->and($invoice->fresh()->isCancelled())->toBeFalse()
+        ->and($plan->fresh()->settled_at)->not->toBeNull()
+        ->and(paidSums($project)['studioPaid'])->toBe(71_400);
+})->with(['ticked after the backfill' => 0, 'backfilled with the full amount' => 35_700]);

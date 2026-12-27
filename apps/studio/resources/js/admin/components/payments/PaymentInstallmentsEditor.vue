@@ -10,6 +10,8 @@ export type PaymentInstallmentRow = {
   dueOn: string
   amount: string
   status: 'scheduled' | 'paid'
+  paidOn?: string
+  wasPaid?: boolean
   invoiceNumber: string | null
   quoteNumber?: string | null
   unclear?: boolean
@@ -87,6 +89,10 @@ function setStatus(installment: PaymentInstallmentRow, value: unknown) {
               <SelectItem value="paid">{{ $t('payments.statusPaid') }}</SelectItem>
             </SelectContent>
           </Select>
+        </div>
+        <div v-if="installment.invoiceNumber === null && installment.status === 'paid' && !installment.wasPaid" class="fld">
+          <Label :for="`installment-paid-${index}`">{{ $t('payments.markPaidDate') }}</Label>
+          <DatePicker :id="`installment-paid-${index}`" v-model="installment.paidOn" required />
         </div>
       </div>
     </div>

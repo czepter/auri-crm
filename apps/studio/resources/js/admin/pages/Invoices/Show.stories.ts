@@ -46,6 +46,7 @@ const meta = {
       taxLines: [{ rate: 0, net: 29_500, vat: 0 }],
       timeline: [{ kind: 'created', on: '2026-11-16', detail: null, amount: null, count: null, href: null, next: false, id: null }],
       undoablePaymentId: null,
+      undatedTickId: null,
       portalUrl: null,
     },
   },

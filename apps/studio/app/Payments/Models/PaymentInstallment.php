@@ -289,6 +289,12 @@ class PaymentInstallment extends Model
         return in_array($this->portalState(), ['open', 'overdue'], true);
     }
 
+    /** Ticked in the plan without the day the money arrived. */
+    public function isUndatedTick(): bool
+    {
+        return $this->status === PaymentInstallmentStatus::Paid && $this->settled_via === null && $this->paid_on === null;
+    }
+
     public function hasRecordedPayment(): bool
     {
         return $this->paid_amount > 0 || $this->settled_via !== null || $this->paid_on !== null;

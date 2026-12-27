@@ -10,6 +10,7 @@ import Chip from '@/ui/page/Chip.vue'
 import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
+import TickDateDialog from '@/admin/components/payments/TickDateDialog.vue'
 import InstallmentStornoDialog from '@/admin/components/payments/InstallmentStornoDialog.vue'
 import CreditNoteImportDialog from '@/admin/components/payments/CreditNoteImportDialog.vue'
 import { formatEuros, formatPercent } from '@/lib/money'
@@ -153,8 +154,12 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
               </dl>
             </section>
 
-            <template v-if="invoice.undoablePaymentId" #status>
-              <Button variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
+            <template v-if="invoice.undoablePaymentId || invoice.undatedTickId" #status>
+              <template v-if="invoice.undatedTickId">
+                <Chip tone="warn">{{ $t('payments.tickUndated') }}</Chip>
+                <TickDateDialog :installment-id="invoice.undatedTickId" />
+              </template>
+              <Button v-if="invoice.undoablePaymentId" variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
             </template>
 
             <template #subject>
