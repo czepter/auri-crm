@@ -2,6 +2,7 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Models\ClientCase;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Models\User;
@@ -50,6 +51,8 @@ class IssueCreditNote
         ?string $intro = null,
         ?string $outro = null,
         ?string $idempotencyKey = null,
+        ?string $settlementKey = null,
+        ?PaymentInstallment $refundInstallment = null,
     ): CreditNote {
         if ($invoice->isCancelled() || $invoice->paidAmount() === 0) {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
@@ -69,9 +72,23 @@ class IssueCreditNote
             ->orderBy('id')
             ->first();
 
-        $creditNote = DB::transaction(function () use ($invoice, $amount, $reason, $issuedOn, $intro, $outro, $template, $actor, $idempotencyKey) {
+        $creditNote = DB::transaction(function () use ($invoice, $amount, $reason, $issuedOn, $intro, $outro, $template, $actor, $idempotencyKey, $settlementKey, $refundInstallment) {
+            if ($invoice->case_id !== null) {
+                ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
+            }
+
             $locked = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
-            $remaining = (int) $locked->installments()->sum('paid_amount') - (int) $locked->creditNotes()->sum('amount');
+
+            if ($settlementKey !== null) {
+                $existing = CreditNote::query()->where('settlement_key', $settlementKey)->first();
+
+                if ($existing !== null) {
+                    return $existing;
+                }
+            }
+
+            $installments = $locked->installments()->orderBy('id')->lockForUpdate()->get();
+            $remaining = (int) $installments->sum('paid_amount') - (int) $locked->creditNotes()->sum('amount');
 
             if ($amount > $remaining) {
                 throw ValidationException::withMessages([
@@ -81,7 +98,7 @@ class IssueCreditNote
 
             $number = ($this->allocate)(documentType: DocumentType::CreditNote)['number'];
 
-            $creditNote = $invoice->creditNotes()->create([
+            $creditNote = $locked->creditNotes()->create([
                 'number' => $number,
                 'issued_at' => $issuedOn === null ? now() : now()->setDateFrom($issuedOn),
                 'amount' => $amount,
@@ -89,11 +106,13 @@ class IssueCreditNote
                 'intro' => $intro,
                 'outro' => $outro,
                 'template_id' => $template?->id,
+                'settlement_key' => $settlementKey,
             ]);
 
-            $stripe = $invoice->installments->first(fn (PaymentInstallment $row) => $row->settled_via === SettledVia::Stripe);
+            $stripe = ($refundInstallment === null ? null : $installments->firstWhere('id', $refundInstallment->id))
+                ?? $installments->first(fn (PaymentInstallment $row) => $row->settled_via === SettledVia::Stripe);
 
-            if ($stripe !== null) {
+            if ($stripe?->settled_via === SettledVia::Stripe) {
                 $creditNote->update(['stripe_refund_id' => $this->refund($stripe, $creditNote, $amount, $idempotencyKey)]);
             }
 
@@ -102,16 +121,16 @@ class IssueCreditNote
                 actor: $actor,
                 context: [
                     'number' => $number,
-                    'invoice_number' => $invoice->number,
+                    'invoice_number' => $locked->number,
                     'amount' => $amount,
                     'reason' => $reason,
                 ],
                 subject: $creditNote->public_id,
-                projectId: $invoice->case_id,
+                projectId: $locked->case_id,
             );
 
             return $creditNote;
-        });
+        }, 3);
 
         if ($template !== null) {
             RenderCreditNoteJob::dispatch($creditNote);
