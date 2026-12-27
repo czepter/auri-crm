@@ -17,7 +17,7 @@ export type NavEntry = {
 
 export type NavCounts = {
     unread?: number
-    drafts?: number
+    drafts?: number | null
     leads?: number
     projects?: number
 }

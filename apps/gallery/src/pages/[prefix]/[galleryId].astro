@@ -112,6 +112,13 @@ let downloadResult: DownloadLinkResult | null = null
 let downloadEmail = ''
 let downloadSize = ''
 
+function cleanRedirectUrl(): string {
+  const query = new URLSearchParams(Astro.url.searchParams)
+  query.delete('bestaetigung')
+
+  return query.size > 0 ? `${basePath}?${query}` : basePath
+}
+
 function rememberGuest(identity: { name: string; email: string; pass: string }) {
   const options = {
     path: basePath,
@@ -174,8 +181,25 @@ if (Astro.request.method === 'POST') {
     } else {
       rememberGuest(identity)
 
-      return Astro.redirect(`${basePath}${Astro.url.search}`, 303)
+      return Astro.redirect(cleanRedirectUrl(), 303)
     }
+  } else if (intent === 'bestaetigen_link') {
+    const identity = await confirmGuest(
+      apiBase,
+      ref,
+      requestId,
+      {
+        token: String(form.get('token') ?? ''),
+        anonymousId: String(form.get('anonym') ?? ''),
+      },
+      pass,
+    )
+
+    if (identity !== null) {
+      rememberGuest(identity)
+    }
+
+    return Astro.redirect(cleanRedirectUrl(), 303)
   } else if (intent === 'herunterladen') {
     downloadEmail = String(form.get('download_email') ?? '')
     downloadSize = String(form.get('size') ?? '')
@@ -237,16 +261,8 @@ if (Astro.request.method === 'POST') {
 // this page never special-cases "invalid preview token" itself.
 // Derselbe Vorgang über den Link aus der Mail — für den, der sie auf dem
 // Gerät liest, auf dem er auch die Galerie offen hat.
-const confirmToken = Astro.url.searchParams.get('bestaetigung')
-
-// Auch mit Gastpass: er kann abgelaufen sein, und dann ist dieser Link der Weg zurück.
-if (confirmToken !== null) {
-  const identity = await confirmGuest(apiBase, ref, requestId, { token: confirmToken }, pass)
-
-  if (identity !== null) {
-    rememberGuest(identity)
-  }
-}
+const rawConfirmToken = Astro.request.method === 'GET' ? Astro.url.searchParams.get('bestaetigung') : null
+const confirmToken = rawConfirmToken ? rawConfirmToken : null
 
 const previewToken = Astro.url.searchParams.get('preview')
 const readPath = `/api/galleries/${ref}${previewToken ? `?preview=${encodeURIComponent(previewToken)}` : ''}`
@@ -429,6 +445,30 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
               )}
             </div>
           </div>
+        </section>
+      ) : confirmToken !== null && gallery ? (
+        <section class="gate">
+          <div class="lock">
+            <h1 class="display">{gallery.title}</h1>
+
+            <div>
+              <form method="POST">
+                <input type="hidden" name="absicht" value="bestaetigen_link" />
+                <input type="hidden" name="token" value={confirmToken} />
+                <input type="hidden" name="anonym" data-anonymous-id value="" />
+
+                <button class="btn" type="submit">
+                  Anmeldung bestätigen
+                  <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                </button>
+              </form>
+            </div>
+          </div>
+          <script is:inline>
+            document.querySelectorAll('[data-anonymous-id]').forEach((field) => {
+              field.value = localStorage.getItem('gallery_guest_id') ?? ''
+            })
+          </script>
         </section>
       ) : gallery && !picked.missing ? (
         <>

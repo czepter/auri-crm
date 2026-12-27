@@ -1,7 +1,7 @@
 import { createApp, h, type DefineComponent } from 'vue'
 import { createInertiaApp, usePage } from '@inertiajs/vue3'
 import { createI18n } from 'vue-i18n'
-import de from '../locales/de.json'
+import { portalFormal, portalMessages } from './locale'
 import { mercure } from '../lib/mercureLive'
 import '../../css/app.css'
 // The client's own gallery is served by this surface and is the one screen
@@ -13,7 +13,7 @@ const i18n = createI18n({
   legacy: false,
   locale: 'de',
   fallbackLocale: 'de',
-  messages: { de },
+  messages: { de: portalMessages },
   // Same rule the admin entrypoint carries: loud in dev, harmless in production.
   missing: (_locale, key) => {
     if (import.meta.env.DEV) {
@@ -47,7 +47,7 @@ createInertiaApp({
   setup({ el, App, props, plugin }) {
     // #439: the portal set says "ihr"; a formal studio overlays the Sie strings.
     if (props.initialPage.props.clientRegister === 'formal') {
-      i18n.global.mergeLocaleMessage('de', { portal: de.portalFormal })
+      i18n.global.mergeLocaleMessage('de', { portal: portalFormal })
     }
 
     createApp({ render: () => h(App, props) })

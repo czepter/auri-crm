@@ -11,8 +11,8 @@ use App\Media\Models\Asset;
 use App\Media\Support\ImageVariant;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class GalleryAssetController extends Controller
 {
@@ -127,7 +127,7 @@ class GalleryAssetController extends Controller
      * never changes for a given checksum — so the browser's own cache may
      * still keep them forever.
      */
-    public function preview(Request $request, Gallery $gallery, Asset $asset): Response
+    public function preview(Request $request, Gallery $gallery, Asset $asset): StreamedResponse
     {
         $this->authorize('manageMedia', $gallery);
 
@@ -139,8 +139,7 @@ class GalleryAssetController extends Controller
 
         abort_unless(ImageVariant::isAllowed($width, $format), 422);
 
-        return response(ImageVariant::deliver($asset->key, $width, $format), 200, [
-            'Content-Type' => ImageVariant::mimeType($format),
+        return ImageVariant::response($asset->key, $width, $format, headers: [
             'Cache-Control' => 'private, max-age=31536000, immutable',
         ]);
     }

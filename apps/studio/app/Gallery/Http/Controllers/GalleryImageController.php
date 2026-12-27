@@ -9,7 +9,7 @@ use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
 use App\Media\Support\ImageVariant;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * G-08: the only way an image's bytes leave the `media` disk — the browser
@@ -27,7 +27,7 @@ use Illuminate\Http\Response;
  */
 class GalleryImageController extends Controller
 {
-    public function __invoke(Request $request, GalleryVersion $galleryVersion, string $key): Response
+    public function __invoke(Request $request, GalleryVersion $galleryVersion, string $key): StreamedResponse
     {
         $width = (int) $request->query('w');
         $format = (string) $request->query('fmt');
@@ -43,8 +43,7 @@ class GalleryImageController extends Controller
         abort_if(WithheldAssets::keys($gallery, [$key]) !== [], 404);
         $watermark = GalleryWatermark::for($gallery);
 
-        return response(ImageVariant::deliver($key, $width, $format, $watermark), 200, [
-            'Content-Type' => ImageVariant::mimeType($format),
+        return ImageVariant::response($key, $width, $format, $watermark, [
             // Never purged, never invalidated — publishing a new version
             // changes which GalleryVersion a gallery's currentVersion
             // points at (see GalleryReadController), it never rewrites this
