@@ -52,13 +52,14 @@ function tickRow(PaymentPlan $plan, int $position): PaymentInstallment
 }
 
 /** The dialog's save with the given positions ticked or unticked. */
-function tickInPlan(PaymentPlan $plan, array $statuses)
+function tickInPlan(PaymentPlan $plan, array $statuses, ?string $paidOn = '2026-08-20')
 {
     $rows = $plan->installments()->get()->map(fn (PaymentInstallment $row, int $index) => [
         'public_id' => $row->public_id,
         'amount' => (int) $row->amount,
         'due_on' => $row->due_on->toDateString(),
         'status' => $row->isInvoiced() ? null : ($statuses[$index] ?? ($row->status === PaymentInstallmentStatus::Paid ? 'paid' : 'scheduled')),
+        'paid_on' => ($statuses[$index] ?? null) === 'paid' ? $paidOn : null,
     ]);
 
     return test()->actingAs(staffMember(StaffRole::Admin), 'staff')->from('/')
@@ -200,3 +201,14 @@ it('gives a rate ticked without a date its amount and date when the tick is set 
         ->and(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-08-20')
         ->and(paidSums($project)['studioPaid'])->toBe(35_700);
 })->with(['ticked after the backfill' => 0, 'backfilled with the full amount' => 35_700]);
+
+it('takes the date of a new tick from the form and never assumes today', function () {
+    [, $plan] = tickPlan();
+
+    tickInPlan($plan, ['paid'], null)->assertSessionHasErrors('installments.0.paid_on');
+    tickInPlan($plan, ['paid'], '2026-08-21')->assertSessionHasErrors('installments.0.paid_on');
+    expect(tickRow($plan, 0)->status)->toBe(PaymentInstallmentStatus::Scheduled);
+
+    tickInPlan($plan, ['paid'], '2026-08-03')->assertSessionHasNoErrors();
+    expect(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-08-03');
+});

@@ -27,6 +27,8 @@ return [
     'planSettled' => 'Der Zahlungsplan ist abgeschlossen.',
     'invoiceOnePlan' => 'Raten eines Zahlungsplans wählen',
     'newRateNeedsQuote' => 'Neue Raten legst du am Angebot über „Raten anlegen“ an.',
+    'paidOn' => 'Bezahlt am',
+    'tickUndated' => 'Ohne Eingangsdatum',
     'paidRateKept' => 'Eine Rate mit erfasster Zahlung kannst du nicht entfernen oder zurücksetzen.',
     'sumDiffers' => 'Deine Raten ergeben :sum, der Gesamtbetrag ist :total.',
     'finalTakesNoPositions' => 'Endrechnung ohne weitere Positionen',

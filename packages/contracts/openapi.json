@@ -10292,6 +10292,13 @@
                                                         "scheduled",
                                                         "paid"
                                                     ]
+                                                },
+                                                "paid_on": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "format": "date"
                                                 }
                                             },
                                             "required": [
