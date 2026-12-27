@@ -271,9 +271,13 @@ final class StudioOpsTools
                 schema: fn (JsonSchema $schema) => [
                     'field' => $schema->string()->description('The form field public id')->required(),
                     'value' => $schema->string()->nullable(),
+                    'revision' => $schema->string()->nullable()->description('The form revision from list_forms. When sent, rejects the write if questions or this field\'s answer changed since.'),
                 ],
                 silent: false,
-                payload: fn (array $arguments) => array_filter(['value' => $arguments['value'] ?? null], fn ($value) => $value !== null),
+                payload: fn (array $arguments) => array_filter([
+                    'value' => $arguments['value'] ?? null,
+                    'revision' => $arguments['revision'] ?? null,
+                ], fn ($value) => $value !== null),
                 structure: fn (array $body) => ['form' => $body['data']],
                 outputSchema: fn (JsonSchema $schema) => ['form' => self::form($schema)],
             ),

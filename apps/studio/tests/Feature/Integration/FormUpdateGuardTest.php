@@ -321,3 +321,57 @@ it('rejects concurrent MCP removal once an answer transaction commits first', fu
         ->and($instance->fresh()->name)->toBe('Ablauf')
         ->and($removed->fresh()->currentAnswer()->first()?->value)->toBe('Oma');
 });
+
+it('rejects API and MCP answer_form_field when questions changed since revision was read', function () {
+    $token = formGuardMcpBearer(Capability::ManageFormTemplates);
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $field = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Musik', 'type' => FormFieldType::ShortText, 'sort_order' => 0,
+    ]);
+    $staleRevision = $instance->fresh()->revision();
+
+    app(SyncFormInstanceFields::class)($instance->fresh(), [
+        ['id' => $field->public_id, 'label' => 'Musikwünsche', 'type' => FormFieldType::ShortText->value, 'required' => false, 'options' => null],
+    ], $staleRevision, $instance->name);
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-answer-stale-questions')
+        ->postJson("/api/form-fields/{$field->public_id}/answer", [
+            'value' => 'Jazz',
+            'revision' => $staleRevision,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['revision']);
+
+    CrmServer::tool(formGuardMcpTool('answer_form_field'), [
+        'field' => $field->public_id,
+        'value' => 'Jazz',
+        'revision' => $staleRevision,
+    ])
+        ->assertHasErrors()
+        ->assertSee('422');
+
+    expect($field->fresh()->currentAnswer)->toBeNull();
+});
+
+it('rejects API answer cleanly if field was removed or retyped to file before lock', function (string $mutation) {
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $field = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Musik', 'type' => FormFieldType::ShortText, 'sort_order' => 0,
+    ]);
+    $staleField = FormInstanceField::findOrFail($field->id);
+
+    $rows = $mutation === 'removed'
+        ? []
+        : [['id' => $field->public_id, 'label' => 'Plan', 'type' => FormFieldType::File->value, 'required' => false, 'options' => ['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false]]];
+
+    app(SyncFormInstanceFields::class)($instance->fresh(), $rows, $instance->fresh()->revision(), $instance->name);
+
+    $controller = app(\App\Integration\Http\Controllers\FormInstanceController::class);
+    $request = \Illuminate\Http\Request::create("/api/form-fields/{$staleField->public_id}/answer", 'POST', ['value' => 'Jazz']);
+
+    expect(fn () => $controller->answer($request, $staleField))
+        ->toThrow(ValidationException::class);
+
+    expect($field->answers()->count())->toBe(0);
+})->with(['removed', 'retyped']);

@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * E-02: a project's own questionnaire. Seeded from a FormTemplate
@@ -153,6 +154,23 @@ class FormInstance extends Model
         $stamps = json_decode($decoded, true);
 
         return is_array($stamps) ? [$parts[0], $stamps] : null;
+    }
+
+    /**
+     * Verifies the question structure has not moved since the caller loaded it,
+     * returning the answer watermarks carried in the same revision token.
+     *
+     * @return array<string, mixed>
+     */
+    public function assertQuestionsRevision(string $revision): array
+    {
+        $parsed = self::parseRevision($revision);
+
+        if ($parsed === null || $parsed[0] !== self::questionsRevision($this->name, $this->fields)) {
+            throw ValidationException::withMessages(['revision' => __('validation.form_questions_changed')]);
+        }
+
+        return $parsed[1];
     }
 
     protected static function newFactory(): Factory

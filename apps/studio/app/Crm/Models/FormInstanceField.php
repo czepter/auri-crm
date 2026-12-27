@@ -16,6 +16,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Visus\Cuid2\Cuid2;
 
 /**
@@ -178,8 +180,12 @@ class FormInstanceField extends Model
      * Stores one uploaded file against this field. A single-file field keeps
      * exactly one: the new upload replaces what was there, bytes and all.
      */
-    public function attachFile(UploadedFile $file, Contact|User|null $actor = null): FormInstanceFile
-    {
+    public function attachFile(
+        UploadedFile $file,
+        Contact|User|null $actor = null,
+        ?string $revision = null,
+        bool $requirePortalOpen = false,
+    ): FormInstanceFile {
         // Guessed from the bytes, not from the name the client sent — that
         // name is echoed back to a browser and never trusted as a path.
         $key = (string) new Cuid2;
@@ -193,16 +199,43 @@ class FormInstanceField extends Model
         $replacedPaths = [];
 
         try {
-            $created = DB::transaction(function () use ($file, $actor, $path, &$replacedPaths) {
-                FormInstance::query()->whereKey($this->form_instance_id)->lockForUpdate()->first();
+            $created = DB::transaction(function () use ($file, $actor, $revision, $requirePortalOpen, $path, &$replacedPaths) {
+                $lockedInstance = FormInstance::query()
+                    ->whereKey($this->form_instance_id)
+                    ->with(['fields.files'])
+                    ->lockForUpdate()
+                    ->first();
 
-                if (! $this->fileOptions()['multiple']) {
-                    $old = $this->files()->get();
-                    $replacedPaths = $old->pluck('path')->all();
-                    $this->files()->whereIn('id', $old->pluck('id'))->delete();
+                if (! $lockedInstance instanceof FormInstance) {
+                    throw ValidationException::withMessages(['file' => __('validation.form_questions_changed')]);
                 }
 
-                return $this->files()->create([
+                if ($requirePortalOpen) {
+                    abort_unless($lockedInstance->isShared(), 404);
+                    abort_if($lockedInstance->isClosed(), 403);
+                }
+
+                if ($revision !== null) {
+                    $lockedInstance->assertQuestionsRevision($revision);
+                }
+
+                $lockedField = $lockedInstance->fields->firstWhere('id', $this->id);
+
+                if (! $lockedField instanceof self || $lockedField->type !== FormFieldType::File) {
+                    throw ValidationException::withMessages(['file' => __('validation.form_questions_changed')]);
+                }
+
+                if ($lockedField->options !== $this->options) {
+                    Validator::make(['file' => $file], ['file' => $lockedField->fileRules()])->validate();
+                }
+
+                if (! $lockedField->fileOptions()['multiple']) {
+                    $old = $lockedField->files()->get();
+                    $replacedPaths = $old->pluck('path')->all();
+                    $lockedField->files()->whereIn('id', $old->pluck('id'))->delete();
+                }
+
+                return $lockedField->files()->create([
                     'path' => $path,
                     'name' => $file->getClientOriginalName(),
                     'mime' => $file->getMimeType(),

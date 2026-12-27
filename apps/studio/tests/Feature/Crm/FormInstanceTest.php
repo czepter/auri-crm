@@ -474,3 +474,37 @@ it('replaces single-file uploads, keeps multiple uploads, downloads from documen
     expect($single->files()->count())->toBe(0)
         ->and(Storage::disk('documents')->exists($surviving->path))->toBeFalse();
 });
+
+it('refuses studio answer save and file upload when questions changed since editor opened', function () {
+    Storage::fake('documents');
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $text = FormInstanceField::factory()->for($instance, 'formInstance')->create(['label' => 'Musik', 'type' => FormFieldType::ShortText, 'sort_order' => 0]);
+    $fileField = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Plan', 'type' => FormFieldType::File, 'options' => ['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false], 'sort_order' => 1,
+    ]);
+    $staleRevision = $instance->fresh()->revision();
+
+    // Another studio tab changes the questions.
+    app(SyncFormInstanceFields::class)($instance->fresh(), [
+        questionRow($text, 'Musikwünsche'),
+        questionRow($fileField, 'Ablaufplan'),
+    ], $staleRevision, $instance->name);
+
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/frageboegen/{$instance->public_id}/antworten", [
+            'revision' => $staleRevision,
+            'answers' => [$text->public_id => 'Jazz'],
+        ])
+        ->assertSessionHasErrors('revision');
+
+    $this->actingAs(staffMember(), 'staff')
+        ->post("/frageboegen-felder/{$fileField->public_id}/datei", [
+            'revision' => $staleRevision,
+            'file' => UploadedFile::fake()->create('plan.pdf', 10, 'application/pdf'),
+        ])
+        ->assertSessionHasErrors('revision');
+
+    expect($text->fresh()->currentAnswer)->toBeNull()
+        ->and($fileField->files()->count())->toBe(0)
+        ->and(Storage::disk('documents')->allFiles())->toBeEmpty();
+});

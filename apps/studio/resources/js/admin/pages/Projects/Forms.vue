@@ -119,12 +119,42 @@ function shotPlan(field: App.Crm.Data.FormInstanceFieldData): { name: string; me
   }
 }
 
-function uploadTo(fieldId: string, file: File) {
-  router.post(`/frageboegen-felder/${fieldId}/datei`, { file }, { preserveScroll: true })
+function uploadTo(instanceId: string, fieldId: string, file: File) {
+  const form = answerForm(instanceId)
+  form.clearErrors()
+
+  router.post(
+    `/frageboegen-felder/${fieldId}/datei`,
+    { file, revision: fileRevisions[fieldId] ?? loadedRevision[instanceId] },
+    {
+      preserveScroll: true,
+      preserveState: true,
+      onSuccess: () => {
+        const updated = props.formInstances.find((i) => i.id === instanceId)
+        if (updated) fileRevisions[fieldId] = updated.revision
+      },
+      onError: (errors) => {
+        for (const [key, value] of Object.entries(errors)) {
+          if (value) form.setError(key as never, value)
+        }
+      },
+      onHttpException: () => {
+        form.setError(`answers.${fieldId}` as never, t('common.uploadMissing'))
+        return false
+      },
+    },
+  )
 }
 
-function removeFile(fileId: string) {
-  router.delete(`/fragebogen-dateien/${fileId}`, { preserveScroll: true })
+function removeFile(instanceId: string, fieldId: string, fileId: string) {
+  router.delete(`/fragebogen-dateien/${fileId}`, {
+    preserveScroll: true,
+    preserveState: true,
+    onSuccess: () => {
+      const updated = props.formInstances.find((i) => i.id === instanceId)
+      if (updated) fileRevisions[fieldId] = updated.revision
+    },
+  })
 }
 
 function accept(field: App.Crm.Data.FormInstanceFieldData): string {
@@ -141,6 +171,8 @@ function isAnswered(field: App.Crm.Data.FormInstanceFieldData): boolean {
 const answerForm = perKey(() => useForm({ answers: {} as Record<string, string> }))
 
 const loaded: Record<string, Record<string, string>> = {}
+const loadedRevision: Record<string, string> = {}
+const fileRevisions = reactive<Record<string, string>>({})
 
 // Reloaded on every open: the client may have answered in the portal meanwhile.
 function openAnswers(instance: App.Crm.Data.FormInstanceData) {
@@ -149,11 +181,19 @@ function openAnswers(instance: App.Crm.Data.FormInstanceData) {
       .filter((field) => field.type !== 'section' && field.type !== 'file')
       .map((field) => [field.id, field.currentAnswer ?? '']),
   )
+  loadedRevision[instance.id] = instance.revision
+  for (const field of instance.fields) {
+    if (field.type === 'file') fileRevisions[field.id] = instance.revision
+  }
 
   const form = answerForm(instance.id)
   form.answers = { ...loaded[instance.id] }
   form.clearErrors()
   setMode(instance.id, 'answers')
+}
+
+function answerError(instanceId: string, fieldId: string): string | undefined {
+  return (answerForm(instanceId).errors as Record<string, string | undefined>)[`answers.${fieldId}`]
 }
 
 function saveAnswers(instanceId: string) {
@@ -176,7 +216,7 @@ function saveAnswers(instanceId: string) {
   }
 
   form
-    .transform(() => ({ answers: changed }))
+    .transform(() => ({ answers: changed, revision: loadedRevision[instanceId] }))
     .patch(`/frageboegen/${instanceId}/antworten`, {
       preserveScroll: true,
       onSuccess: () => setMode(instanceId, undefined),
@@ -297,7 +337,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
             <p
               v-if="Object.keys(answerForm(instance.id).errors).length"
               role="alert"
-              class="mb-4 text-small text-destructive"
+              class="mb-4 text-small text-destructive break-words"
             >{{ Object.values(answerForm(instance.id).errors)[0] }}</p>
             <div :id="`edit-${instance.id}`" class="grid grid-cols-2 gap-x-4 gap-y-4 max-[640px]:grid-cols-1">
               <template v-for="field in instance.fields" :key="field.id">
@@ -309,11 +349,11 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                   <template v-if="field.type === 'file'">
                     <div v-for="file in field.files" :key="file.id" class="flex items-center gap-2 text-body ">
                       <a class="underline underline-offset-2" :href="`/fragebogen-dateien/${file.id}`">{{ file.name }}</a>
-                      <Button variant="ghost" class="text-small" type="button" @click="removeFile(file.id)">
+                      <Button variant="ghost" class="text-small" type="button" @click="removeFile(instance.id, field.id, file.id)">
                         {{ $t('common.remove') }}
                       </Button>
                     </div>
-                    <DropArea :id="id" :accept="accept(field)" @files="uploadTo(field.id, $event[0])">
+                    <DropArea :id="id" :accept="accept(field)" @files="uploadTo(instance.id, field.id, $event[0])">
                       <span class="text-body">{{ $t('common.drop') }}</span>
                     </DropArea>
                   </template>
@@ -326,6 +366,10 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                   />
 
                   <Textarea v-else :id="id" v-model="answerForm(instance.id).answers[field.id]" rows="2" />
+
+                  <p v-if="answerError(instance.id, field.id)" role="status" class="mt-2 text-small text-destructive break-words">
+                    {{ answerError(instance.id, field.id) }}
+                  </p>
                 </Field>
               </template>
             </div>
