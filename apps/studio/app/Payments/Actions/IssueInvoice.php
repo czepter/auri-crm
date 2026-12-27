@@ -301,6 +301,36 @@ class IssueInvoice
             ])]);
         }
 
+        foreach ($final as $rate) {
+            $quote = $rate->assignedQuote() ?? $rate->acceptedQuote();
+
+            if ($quote === null) {
+                continue;
+            }
+
+            $freeInvoices = QuoteLines::freeInvoiceBilling($quote)->pluck('invoice');
+
+            if ($freeInvoices->isEmpty()) {
+                continue;
+            }
+
+            $numbers = $freeInvoices->pluck('number')->implode(', ');
+            $allCancellable = $freeInvoices->every(fn (Invoice $inv) => ! $inv->isCancelled()
+                && $inv->paidAmount() === 0
+                && ! $inv->installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid || $row->isUndatedTick()));
+            $hasEarlierPlanInvoice = $rate->groupRows()
+                ->reject(fn (PaymentInstallment $row) => $ids->contains($row->id))
+                ->contains(fn (PaymentInstallment $row) => $row->isInvoiced());
+
+            $key = match (true) {
+                $allCancellable => 'payments.finalBlockedFreeInvoiceCancel',
+                ! $hasEarlierPlanInvoice => 'payments.finalBlockedFreeInvoiceNew',
+                default => 'payments.finalBlockedFreeInvoiceManual',
+            };
+
+            throw ValidationException::withMessages(['items' => __($key, ['numbers' => $numbers])]);
+        }
+
         return $final->isNotEmpty();
     }
 

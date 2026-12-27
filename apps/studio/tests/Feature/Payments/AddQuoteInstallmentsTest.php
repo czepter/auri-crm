@@ -316,12 +316,16 @@ it('plans only the open amount across multiple free invoices, mixed VAT rates an
     $portal = PortalPaymentPlanData::forCase($project->fresh());
     expect($portal->total)->toBe($a->gross() + $gross1 + $gross2 + $gross3);
 
-    // Issued rate PDF matches the open gross.
-    $rate = PaymentInstallment::query()->where('quote_id', $b->id)->sole();
-    $invoice = app(IssueInvoice::class)($rate)->fresh();
-    $pdfHtml = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh(['items.installment', 'installments', 'contact', 'case']));
-    expect($invoice->amount())->toBe($gross3)
-        ->and($pdfHtml)->toContain($vatMode === 'small_business' ? '300,00' : '357,00');
+    // Quote A (without free invoices) can still be issued as Schlussrechnung and matches Portal & PDF.
+    $rateA = PaymentInstallment::query()->where('payment_plan_id', $plan->id)->where('quote_id', $a->id)->sole();
+    $invoiceA = app(IssueInvoice::class)($rateA)->fresh();
+    $pdfA = app(RenderInvoicePdf::class)->forInvoice($invoiceA->fresh(['items.installment', 'installments', 'contact', 'case']));
+    expect($invoiceA->amount())->toBe($a->gross())
+        ->and($pdfA)->toContain($vatMode === 'small_business' ? '1.000,00' : '1.190,00');
+
+    // Quote B's single rate is blocked from issuing as Schlussrechnung while its free invoices stand.
+    $rateB = PaymentInstallment::query()->where('quote_id', $b->id)->sole();
+    expect(fn () => app(IssueInvoice::class)($rateB))->toThrow(\Illuminate\Validation\ValidationException::class);
 })->with(['standard', 'small_business']);
 
 it('excludes cancelled free invoices and credit notes from billed amount and creates no rate when nothing is open', function () {

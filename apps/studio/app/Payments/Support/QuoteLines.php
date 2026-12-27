@@ -206,10 +206,12 @@ final class QuoteLines
     }
 
     /**
-     * Gross already billed for this quote on standing free invoices, net of credit notes.
-     * Cancelled invoices and credited amounts do not count as billed.
+     * Standing free invoices that currently bill any positive gross of this quote
+     * (net of credit notes). Cancelled, imported and fully credited invoices do not count.
+     *
+     * @return Collection<int, array{invoice: Invoice, billed: int}>
      */
-    public static function billedGross(Quote $quote): int
+    public static function freeInvoiceBilling(Quote $quote): Collection
     {
         $itemIds = $quote->items->pluck('id')->all();
 
@@ -220,10 +222,11 @@ final class QuoteLines
                 ->when($itemIds !== [], fn (Builder $query) => $query->whereIn('quote_item_id', $itemIds))
                 ->when($itemIds !== [], fn (Builder $query) => $query->orWhere('time_quote_id', $quote->id), fn (Builder $query) => $query->where('time_quote_id', $quote->id)))
             ->with(['items', 'installments', 'creditNotes'])
+            ->orderBy('id')
             ->get();
 
         $smallBusiness = $quote->vat_mode === 'small_business';
-        $billed = 0;
+        $result = collect();
 
         foreach ($invoices as $invoice) {
             $matching = $invoice->items->filter(fn (InvoiceItem $item) => ($item->quote_item_id !== null && in_array($item->quote_item_id, $itemIds, true))
@@ -252,10 +255,23 @@ final class QuoteLines
                     : 0;
             }
 
-            $billed += max(0, $share - $credit);
+            $netBilled = max(0, $share - $credit);
+
+            if ($netBilled > 0) {
+                $result->push(['invoice' => $invoice, 'billed' => $netBilled]);
+            }
         }
 
-        return min($quote->gross(), $billed);
+        return $result;
+    }
+
+    /**
+     * Gross already billed for this quote on standing free invoices, net of credit notes.
+     * Cancelled invoices and credited amounts do not count as billed.
+     */
+    public static function billedGross(Quote $quote): int
+    {
+        return min($quote->gross(), (int) self::freeInvoiceBilling($quote)->sum('billed'));
     }
 
     public static function openGross(Quote $quote): int
