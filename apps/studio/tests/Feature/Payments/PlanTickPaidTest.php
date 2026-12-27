@@ -186,3 +186,17 @@ it('ticks only the rate of the quote it belongs to with two accepted quotes', fu
         ->and($plan->installments()->where('paid_amount', '>', 0)->pluck('quote_id')->all())->toBe([$second->id])
         ->and(exportedRows()[$invoice->number][8])->toBe('20.08.2026');
 });
+
+it('gives a rate ticked without a date its amount and date when the tick is set again', function (int $stored) {
+    [$project, $plan] = tickPlan();
+    tickRow($plan, 0)->update(['status' => PaymentInstallmentStatus::Paid, 'paid_amount' => $stored]);
+
+    tickInPlan($plan, ['scheduled'])->assertSessionHasNoErrors();
+    expect(tickRow($plan, 0)->only(['paid_amount', 'paid_on']))->toBe(['paid_amount' => 0, 'paid_on' => null]);
+
+    tickInPlan($plan, ['paid'])->assertSessionHasNoErrors();
+
+    expect(tickRow($plan, 0)->paid_amount)->toBe(35_700)
+        ->and(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-08-20')
+        ->and(paidSums($project)['studioPaid'])->toBe(35_700);
+})->with(['ticked after the backfill' => 0, 'backfilled with the full amount' => 35_700]);
