@@ -21,6 +21,7 @@ class FormInstanceData extends Data
         public ?string $closedAt,
         public array $fields,
         public ?string $shareUrl,
+        public string $revision,
     ) {}
 
     public static function fromModel(FormInstance $instance): self
@@ -34,6 +35,7 @@ class FormInstanceData extends Data
             closedAt: $instance->closed_at?->toIso8601String(),
             fields: $instance->fields->map(FormInstanceFieldData::fromModel(...))->all(),
             shareUrl: $instance->isShared() ? config('portal.url')."/fragebogen/{$instance->share_token}" : null,
+            revision: $instance->revision(),
         );
     }
 }

@@ -17,13 +17,20 @@ use Illuminate\Validation\ValidationException;
 class SyncFormInstanceFields
 {
     /** @param  list<array<string, mixed>>  $fields */
-    public function __invoke(FormInstance $instance, array $fields): void
+    public function __invoke(FormInstance $instance, array $fields, ?string $revision = null): void
     {
-        $existing = $instance->fields()->get()->keyBy('public_id');
-        $kept = [];
         $paths = [];
 
-        DB::transaction(function () use ($instance, $fields, $existing, &$kept, &$paths) {
+        DB::transaction(function () use ($instance, $fields, $revision, &$paths) {
+            $locked = FormInstance::query()->lockForUpdate()->findOrFail($instance->id);
+
+            if ($revision !== null && $locked->revision() !== $revision) {
+                throw ValidationException::withMessages(['revision' => __('validation.form_instance_changed')]);
+            }
+
+            $existing = $instance->fields()->get()->keyBy('public_id');
+            $kept = [];
+
             // sortKeys because validated() hands the rows back in rule order, not
             // in list order, once a row carries its own type-dependent options rules.
             foreach (collect($fields)->sortKeys()->values() as $index => $row) {

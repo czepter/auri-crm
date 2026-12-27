@@ -1,0 +1,103 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createApp, defineComponent, h, nextTick, reactive } from 'vue'
+import { createI18n } from 'vue-i18n'
+import { router } from '@inertiajs/vue3'
+import de from '@/locales/de.json'
+import Forms from './Forms.vue'
+
+vi.mock('@/admin/layouts/AdminLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('@/admin/components/crm/ProjectShell.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+
+type Row = { id: string | null; label: string; type: string; required: boolean }
+
+const field = (id: string, label: string) => ({
+  id, label, type: 'short_text', typeLabel: 'Kurztext', required: false, help: null, options: null,
+  currentAnswer: null, answeredAt: null, groupPhotos: null, fileFormats: null, fileMaxSize: null, fileMultiple: false, files: [],
+})
+
+const flush = async () => {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve))
+    await nextTick()
+  }
+}
+
+function mount() {
+  const state = reactive({
+    header: { id: 'p1', isBooked: true, canManageForms: true },
+    formTemplates: [],
+    fieldTypes: [{ value: 'short_text', label: 'Kurztext' }],
+    formInstances: [{
+      id: 'f1', name: 'Ablauf', revision: 'r1', sharedAt: null, closedAt: null, shareUrl: null,
+      fields: [field('a', 'Wer kommt?')],
+    }],
+  })
+  const sent: { name: string; revision: string; fields: Row[] }[] = []
+
+  // Stands in for the server: a row without an id becomes a new field, and the redirect refreshes the props.
+  vi.spyOn(router, 'visit').mockImplementation(((_url: string, options: any) => {
+    const data = JSON.parse(JSON.stringify(options.data))
+    sent.push(data)
+    const instance = state.formInstances[0]
+    instance.fields = data.fields.map((row: Row, i: number) => field(row.id ?? `server-${sent.length}-${i}`, row.label))
+    instance.revision = `r${sent.length + 1}`
+    void Promise.resolve(options.onSuccess?.({ props: {} })).then(() => options.onFinish?.({}))
+  }) as never)
+
+  const host = document.body.appendChild(document.createElement('div'))
+  const app = createApp(defineComponent({ render: () => h(Forms as never, state as never) }))
+  app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+  app.mount(host)
+
+  const click = async (text: string) => {
+    const target = [...host.querySelectorAll<HTMLElement>('button, a')].find((el) => el.textContent?.trim() === text)
+    if (!target) throw new Error(`no control "${text}"`)
+    target.click()
+    await flush()
+  }
+
+  return { state, sent, host, click }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  document.body.innerHTML = ''
+})
+
+describe('Fragen erneut speichern', () => {
+  it('sends the id of a field added by the previous save', async () => {
+    const { state, sent, host, click } = mount()
+
+    await click(de.formInstances.editQuestions)
+    await click('Kurztext')
+    const label = host.querySelector<HTMLInputElement>('#field-label-1')!
+    label.value = 'Wo wird gefeiert?'
+    label.dispatchEvent(new Event('input'))
+    await click(de.common.save)
+
+    const added = state.formInstances[0].fields[1].id
+
+    await click(de.formInstances.editQuestions)
+    await click(de.common.save)
+
+    expect(sent).toHaveLength(2)
+    expect(sent[1].fields.map((row) => row.id)).toEqual(['a', added])
+  })
+
+  it('opens on what was saved elsewhere in the meantime, with its revision', async () => {
+    const { state, sent, click } = mount()
+
+    await click(de.formInstances.editQuestions)
+    await click(de.common.cancel)
+
+    state.formInstances[0].fields = [field('a', 'Wer kommt alles?'), field('b', 'Neu von anderswo')]
+    state.formInstances[0].revision = 'r9'
+
+    await click(de.formInstances.editQuestions)
+    await click(de.common.save)
+
+    expect(sent[0].fields.map((row) => [row.id, row.label])).toEqual([['a', 'Wer kommt alles?'], ['b', 'Neu von anderswo']])
+    expect(sent[0].revision).toBe('r9')
+  })
+})

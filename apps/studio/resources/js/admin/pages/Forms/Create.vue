@@ -47,14 +47,26 @@ function start(template: string) {
 }
 
 const form = useForm({
-  name: props.instance?.name ?? '',
-  fields: (props.instance?.fields ?? []).map(toRow),
+  name: '',
+  fields: [] as ReturnType<typeof toRow>[],
+  revision: '',
 })
+
+// The page stays mounted across the redirects, so the form follows every newer copy.
+watch(
+  () => props.instance?.revision,
+  () => {
+    if (!props.instance) return
+    Object.assign(form, { name: props.instance.name, fields: props.instance.fields.map(toRow), revision: props.instance.revision })
+    form.defaults()
+  },
+  { immediate: true },
+)
 
 function save() {
   if (props.instance) {
     form
-      .transform((data) => ({ name: data.name, fields: data.fields.map(toPayload) }))
+      .transform((data) => ({ name: data.name, fields: data.fields.map(toPayload), revision: data.revision }))
       .patch(`/frageboegen/${props.instance.id}`)
   }
 }
