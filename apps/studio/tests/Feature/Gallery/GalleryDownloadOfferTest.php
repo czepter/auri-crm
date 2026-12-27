@@ -85,23 +85,23 @@ it('wants the pin when the gallery has one', function () {
     $this->postJson($url, ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '4711'])->assertStatus(202);
 });
 
-it('throttles wrong download pins per IP without letting one IP lock out another guest', function () {
+it('does not let wrong download pins on one gallery lock out another gallery behind the shared SSR IP', function () {
     Queue::fake();
-    $gallery = downloadableGallery('4711')->gallery;
-    $url = "/api/galleries/{$gallery->public_id}/download/link";
+    $galleryA = downloadableGallery('4711')->gallery;
+    $galleryB = downloadableGallery('4711')->gallery;
 
     foreach (range(1, 30) as $ignored) {
-        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.11'])
-            ->postJson($url, ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '0000'])
+        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.5'])
+            ->postJson("/api/galleries/{$galleryA->public_id}/download/link", ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '0000'])
             ->assertStatus(422);
     }
 
-    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.11'])
-        ->postJson($url, ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '4711'])
+    $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.5'])
+        ->postJson("/api/galleries/{$galleryA->public_id}/download/link", ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '4711'])
         ->assertStatus(422);
 
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.12'])
-        ->postJson($url, ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '4711'])
+    $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.5'])
+        ->postJson("/api/galleries/{$galleryB->public_id}/download/link", ['email' => 'anna@example.test', 'size' => 'web', 'pin' => '4711'])
         ->assertStatus(202);
 });
 

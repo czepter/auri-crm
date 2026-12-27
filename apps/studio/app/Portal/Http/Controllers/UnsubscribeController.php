@@ -31,8 +31,12 @@ use Inertia\Response;
  */
 class UnsubscribeController extends Controller
 {
-    public function show(Request $request, Contact $contact, NotificationPreferences $preferences): Response
+    public function show(Request $request, Contact $contact, NotificationPreferences $preferences): Response|RedirectResponse
     {
+        if (! $request->filled('signature')) {
+            return redirect('/einstellungen?bereich=post');
+        }
+
         abort_unless(UnsubscribeLink::valid($contact, $request->query('signature')), 403);
 
         return Inertia::render('Unsubscribe', [

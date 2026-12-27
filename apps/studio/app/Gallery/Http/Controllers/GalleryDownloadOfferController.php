@@ -46,10 +46,9 @@ class GalleryDownloadOfferController extends Controller
             'pin' => [Rule::requiredIf($gallery->requiresDownloadPin()), 'nullable', 'string'],
         ]);
 
-        // Eigener Zähler: ein Erfolg am Ansichtspasswort, das jeder Gast kennt,
-        // setzte sonst den der PIN zurück.
+        // Eigener Zähler ohne IP: requestDownloadLink läuft über den Astro-SSR-Container.
         if ($gallery->requiresDownloadPin()
-            && ! $gate->attempt($request->ip(), 'pin:'.$gallery->id, $gallery->checkDownloadPin(...), (string) $validated['pin'])) {
+            && ! $gate->attempt(null, 'pin:'.$gallery->id, $gallery->checkDownloadPin(...), (string) $validated['pin'])) {
             return response()->json(['message' => __('gallery.pin_wrong'), 'errors' => ['pin' => [__('gallery.pin_wrong')]]], 422);
         }
 

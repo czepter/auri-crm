@@ -49,7 +49,9 @@ const NAV = [
   { key: 'datenschutz', label: 'portal.privacyTitle' },
 ] as const
 
-const pane = ref<(typeof NAV)[number]['key']>('daten')
+type Pane = (typeof NAV)[number]['key']
+const initialPane = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('bereich') : null
+const pane = ref<Pane>(NAV.some((item) => item.key === initialPane) ? (initialPane as Pane) : 'daten')
 
 const ROW = 'flex items-center gap-6 border-b border-border py-6'
 </script>

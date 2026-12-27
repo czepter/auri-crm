@@ -49,8 +49,8 @@ class GalleryPassController extends Controller
         // Laravel's TrimStrings leaves every `password` field alone.
         $password = trim($request->validate(['password' => ['required', 'string']])['password']);
 
-        // Keyed on the resolved id so slug and public_id share one counter.
-        $granted = $gate->attempt($request->ip(), (string) ($model?->id ?? $gallery), $model === null ? null : $model->checkViewPassword(...), $password);
+        // No IP key: apps/gallery calls this from SSR, so every guest shares the container IP.
+        $granted = $gate->attempt(null, (string) ($model?->id ?? $gallery), $model === null ? null : $model->checkViewPassword(...), $password);
 
         if (! $granted || $model === null) {
             return response()->json(['message' => __('gallery.password_wrong')], 422);

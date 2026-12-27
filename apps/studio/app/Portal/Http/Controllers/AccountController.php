@@ -2,6 +2,7 @@
 
 namespace App\Portal\Http\Controllers;
 
+use App\Automation\Actions\StopRecurringWorkflows;
 use App\Crm\Actions\CreateTask;
 use App\Crm\Actions\NotifyStudio;
 use App\Crm\Actions\UpdateContact;
@@ -192,13 +193,17 @@ class AccountController extends Controller
      * the session rather than off a public_id in a URL — the /abmelden route
      * keeps its own credential for the mail footer that links to it.
      */
-    public function updateSubscription(Request $request, NotificationPreferences $preferences): RedirectResponse
+    public function updateSubscription(Request $request, NotificationPreferences $preferences, StopRecurringWorkflows $stopRecurring): RedirectResponse
     {
         $contact = auth('portal')->user();
 
         $subscribed = $request->validate(['subscribed' => ['required', 'boolean']])['subscribed'];
 
         $preferences->set($contact, '*', 'mail', $subscribed);
+
+        if (! $subscribed) {
+            $stopRecurring($contact);
+        }
 
         AuditLogger::record(
             $subscribed ? 'notification_preference.subscribed' : 'notification_preference.unsubscribed',

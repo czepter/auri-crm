@@ -12,6 +12,8 @@ export const ACCOUNTS = {
   mfa: { email: 'e2e-mfa@studio.test', password: 'correct-horse' },
   /** Not enrolled — signs straight in to the dashboard; MFA is opt-in. */
   basic: { email: 'e2e-basic@studio.test', password: 'correct-horse' },
+  /** Dedicated session account for parallel admin specs so login.spec.ts and TOTP replay windows never collide. */
+  staff: { email: 'e2e-staff@studio.test', password: 'correct-horse' },
 } as const
 
 /** Fills the login form and submits it. Asserts nothing about where it lands. */
@@ -25,12 +27,7 @@ export async function submitLogin(
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click()
 }
 
-/**
- * Signs in all the way to the dashboard, through the MFA challenge. Every spec
- * that needs an authenticated page starts here rather than repeating the flow —
- * three copies of it is how the German retrofit would have missed one.
- */
-export async function signIn(page: Page): Promise<void> {
+export async function signInWithMfa(page: Page): Promise<void> {
   await submitLogin(page, ACCOUNTS.mfa)
 
   await expect(page).toHaveURL('/auth/mfa')
@@ -41,6 +38,12 @@ export async function signIn(page: Page): Promise<void> {
   // tippen statt füllen — die letzte Ziffer schickt ab.
   await page.locator('#code').click()
   await page.keyboard.type(authenticator.generate(MFA_SECRET))
+
+  await expect(page).toHaveURL('/')
+}
+
+export async function signIn(page: Page): Promise<void> {
+  await submitLogin(page, ACCOUNTS.staff)
 
   await expect(page).toHaveURL('/')
 }

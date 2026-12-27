@@ -113,7 +113,8 @@ it('throttles MFA guesses per pending user even when the attacker rotates IPs', 
     $this->assertGuest('staff');
 });
 
-it('rejects replaying an already-used TOTP code within its window', function () {
+it('rejects replaying an already-used TOTP code within its window even when app.e2e_now is configured', function () {
+    config(['app.e2e_now' => '2026-09-15T10:00:00Z']);
     $secret = (new Google2FA)->generateSecretKey();
     $user = User::factory()->withMfa()->create(['mfa_secret' => $secret]);
     $otp = (new Google2FA)->getCurrentOtp($secret);

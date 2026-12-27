@@ -103,6 +103,15 @@ class E2eSeeder extends Seeder
         );
 
         User::updateOrCreate(
+            ['email' => 'e2e-staff@studio.test'],
+            [
+                'name' => 'E2E Staff',
+                'password' => 'correct-horse',
+                'role' => StaffRole::Admin,
+            ],
+        );
+
+        User::updateOrCreate(
             ['email' => 'e2e-mfa@studio.test'],
             [
                 'name' => 'E2E MFA',

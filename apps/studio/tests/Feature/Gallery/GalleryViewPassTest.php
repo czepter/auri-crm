@@ -144,21 +144,22 @@ it('refuses a guest pass as a view pass', function () {
     test()->getJson("/api/galleries/{$gallery->public_id}?pass={$guestPass}")->assertNotFound();
 });
 
-it('throttles repeated wrong passwords from one IP without locking out a clean IP', function () {
-    $gallery = gatedGallery();
+it('does not let wrong passwords on one gallery lock out another gallery behind the shared SSR IP', function () {
+    $galleryA = gatedGallery();
+    $galleryB = gatedGallery();
 
-    foreach (range(1, 30) as $i) {
-        test()->withServerVariables(['REMOTE_ADDR' => '198.51.100.9'])
-            ->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'falsch'])
+    foreach (range(1, 30) as $ignored) {
+        test()->withServerVariables(['REMOTE_ADDR' => '172.18.0.5'])
+            ->postJson("/api/galleries/{$galleryA->public_id}/passwort", ['password' => 'falsch'])
             ->assertStatus(422);
     }
 
-    test()->withServerVariables(['REMOTE_ADDR' => '198.51.100.9'])
-        ->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])
+    test()->withServerVariables(['REMOTE_ADDR' => '172.18.0.5'])
+        ->postJson("/api/galleries/{$galleryA->public_id}/passwort", ['password' => 'basthorst2026'])
         ->assertStatus(422);
 
-    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.5'])
-        ->postJson("/api/galleries/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])
+    test()->withServerVariables(['REMOTE_ADDR' => '172.18.0.5'])
+        ->postJson("/api/galleries/{$galleryB->public_id}/passwort", ['password' => 'basthorst2026'])
         ->assertOk();
 });
 
