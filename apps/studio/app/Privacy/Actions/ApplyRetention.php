@@ -42,9 +42,14 @@ class ApplyRetention
                 ($this->erase)($contact, $actor, $policy);
             } catch (Throwable $e) {
                 $this->report($e, $contact);
-                $this->recordFailure($contact);
+                // A job queued after the commit can fail once the contact is already erased.
+                $contact->refresh();
 
-                return;
+                if (! $contact->isDsgvoErased()) {
+                    $this->recordFailure($contact);
+
+                    return;
+                }
             }
 
             $count++;

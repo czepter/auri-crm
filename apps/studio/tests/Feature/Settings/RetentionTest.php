@@ -14,6 +14,7 @@ use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\Models\InAppNotification;
 use App\Payments\Models\Invoice;
+use App\Privacy\Actions\ApplyRetention;
 use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Privacy\Notifications\Studio\RetentionFailed;
@@ -468,4 +469,23 @@ it('counts a contact as erased when only the cleanup after its erasure fails', f
         ->and($contact->fresh()->retention_failed_at)->toBeNull()
         ->and(retentionNotices($owner)->count())->toBe(0);
     Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'stamp failed');
+});
+
+it('counts a contact as erased when the erasure fails only after its commit', function () {
+    Exceptions::fake();
+    User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    retentionMonths(12);
+    $contact = inquiry();
+    // Runs after the commit, where a queued purge job would fail.
+    Contact::updating(fn (Contact $updated) => $updated->is($contact) && $updated->isDirty('name')
+        ? DB::afterCommit(fn () => throw new RuntimeException('queue down'))
+        : null);
+
+    expect(app(ApplyRetention::class)(12))->toBe(1)
+        ->and(erased($contact))->toBeTrue()
+        ->and($contact->fresh()->retention_failed_at)->toBeNull()
+        ->and($contact->fresh()->retention_applied_at)->not->toBeNull()
+        ->and(DB::table('in_app_notifications')->where('type', RetentionFailed::class)->count())->toBe(0);
+
+    Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'queue down');
 });
