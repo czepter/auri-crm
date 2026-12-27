@@ -16,6 +16,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Quotes\Support\VatLines;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -144,47 +145,71 @@ class InvoiceMergeData implements MergeDataProvider
     }
 
     /**
-     * A payment date backfilled or recorded after the invoice was issued must
-     * not rewrite its Leistungszeitraum retroactively (AURIC-781).
+     * A payment date backfilled, recorded or edited after the invoice was issued
+     * must not rewrite its Leistungszeitraum retroactively (AURIC-781).
      *
      * @param  Collection<int, PaymentInstallment>  $installments
      */
     private function receivedOn(Invoice $invoice, Collection $installments): ?CarbonInterface
     {
-        if ($installments->isEmpty() || ! $installments->every(fn (PaymentInstallment $row) => $row->paid_on?->lt($invoice->issued_at) ?? false)) {
+        if ($installments->isEmpty()) {
             return null;
         }
 
-        if ($invoice->exists && $this->datedAfterIssue($invoice, $installments)) {
+        $earliestPostIssue = $invoice->exists ? $this->earliestPostIssueDateEvents($invoice, $installments) : collect();
+
+        $atIssue = $installments->map(function (PaymentInstallment $row) use ($earliestPostIssue): ?CarbonInterface {
+            $event = $earliestPostIssue->get($row->public_id);
+
+            if ($event === null) {
+                return $row->paid_on;
+            }
+
+            if ($event->event === 'payment_installment.paid_on_changed') {
+                $from = $event->context['from'] ?? null;
+
+                return is_string($from) && $from !== '' ? CarbonImmutable::parse($from) : null;
+            }
+
+            return null;
+        });
+
+        if (! $atIssue->every(fn (?CarbonInterface $date) => $date !== null && $date->lt($invoice->issued_at))) {
             return null;
         }
 
-        return $installments->max('paid_on');
+        return $atIssue->max();
     }
 
-    /** @param  Collection<int, PaymentInstallment>  $installments */
-    private function datedAfterIssue(Invoice $invoice, Collection $installments): bool
+    /**
+     * @param  Collection<int, PaymentInstallment>  $installments
+     * @return Collection<string, AuditLog>
+     */
+    private function earliestPostIssueDateEvents(Invoice $invoice, Collection $installments): Collection
     {
         $subjects = $installments->pluck('public_id')->filter()->all();
 
         if ($subjects === []) {
-            return false;
+            return collect();
         }
 
         $issuedAuditId = AuditLog::query()
-            ->where('event', 'payments.invoice.issued')
+            ->whereIn('event', ['payments.invoice.issued', 'payments.invoice.imported'])
             ->where('subject', $invoice->public_id)
             ->value('id');
 
         return AuditLog::query()
-            ->whereIn('event', ['payment_installment.tick_dated', 'payment_installment.paid'])
+            ->whereIn('event', ['payment_installment.tick_dated', 'payment_installment.paid', 'payment_installment.paid_on_changed'])
             ->whereIn('subject', $subjects)
             ->when(
                 $issuedAuditId !== null,
                 fn ($query) => $query->where('id', '>', $issuedAuditId),
                 fn ($query) => $query->where('created_at', '>', $invoice->created_at ?? $invoice->issued_at),
             )
-            ->exists();
+            ->orderBy('id')
+            ->get()
+            ->unique('subject')
+            ->keyBy('subject');
     }
 
     /**

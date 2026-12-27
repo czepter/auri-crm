@@ -282,3 +282,50 @@ it('hides Zahlbar bis on paid invoices in Portal and newly rendered PDF while ke
     expect($freshPdfHtml)->not->toContain('Zahlbar bis')
         ->and($freshPdfHtml)->not->toContain('Fällig am');
 });
+
+it('keeps Leistungszeitraum unchanged when paid_on_changed moves a post-issue date before issued_at, and preserves pre-issue date on typo fix', function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, $contact, $invoice] = portalIssuedInvoice();
+    Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $rate = $invoice->installments()->sole();
+
+    // Case A: paid_on was after issued_at (no Leistungszeitraum override); editing it to before issued_at must NOT rewrite Leistungszeitraum.
+    $rate->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-08-25', 'paid_amount' => $rate->amount, 'settled_via' => null]);
+    $this->travelTo('2026-08-26 10:00:00');
+    app(DateTickedInstallment::class)($rate->fresh(), '2026-07-14');
+
+    expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])
+        ->toBe('15.09.2026');
+
+    // Case B: rate was paid BEFORE issue (08.08.2026); fixing a typo to 09.08.2026 keeps the at-issue Leistungszeitraum (08.08.2026).
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project2, , $invoice2] = portalIssuedInvoice();
+    Shoot::factory()->for($project2, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $rate2 = $invoice2->installments()->sole();
+    $rate2->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-08-08', 'paid_amount' => $rate2->amount, 'settled_via' => null]);
+
+    $this->travelTo('2026-08-26 10:00:00');
+    app(DateTickedInstallment::class)($rate2->fresh(), '2026-08-09');
+
+    expect(app(InvoiceMergeData::class)->forInvoice($invoice2->fresh())['invoice']['servicePeriod'])
+        ->toBe('08.08.2026');
+});
+
+it('keeps Leistungszeitraum unchanged when an imported invoice is marked paid within the exact same second', function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, $contact] = portalIssuedInvoice();
+    Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+
+    $import = app(ImportInvoice::class)(
+        ['number' => '2026-IMP-SAME-SEC', 'issued_on' => '2026-08-10', 'due_on' => '2026-09-01', 'total' => 119_000, 'vat_rate' => 1900],
+        $contact,
+        $project,
+        null,
+    );
+
+    // Same timestamp (no travelTo): must still detect payment happened after import via monotonic audit id.
+    app(MarkInstallmentPaid::class)($import->installments()->sole(), SettledVia::Transfer, '2026-08-05', null);
+
+    expect(app(InvoiceMergeData::class)->forInvoice($import->fresh())['invoice']['servicePeriod'])
+        ->toBe('15.09.2026');
+});
