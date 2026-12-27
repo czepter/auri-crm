@@ -66,11 +66,9 @@ class FormInstanceController extends Controller
             ...$this->optionRules($request),
         ]);
 
-        $formInstance->update(['name' => $validated['name']]);
+        $sync($formInstance, $validated['fields'] ?? [], name: $validated['name']);
 
-        $sync($formInstance, $validated['fields']);
-
-        return response()->json(['data' => FormInstanceData::fromModel($formInstance->load('fields.currentAnswer'))]);
+        return response()->json(['data' => FormInstanceData::fromModel($formInstance->fresh(['fields.currentAnswer', 'fields.files']))]);
     }
 
     public function share(Request $request, FormInstance $formInstance): JsonResponse

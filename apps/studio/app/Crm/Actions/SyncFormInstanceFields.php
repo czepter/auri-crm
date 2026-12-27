@@ -36,6 +36,8 @@ class SyncFormInstanceFields
 
             if ($revision !== null) {
                 $this->assertRevision($locked, $existing->values(), $removed->values(), $revision);
+            } else {
+                $this->assertRemovedUnanswered($removed->values());
             }
 
             // Part of the revision, so written before the lock lets go.
@@ -85,12 +87,24 @@ class SyncFormInstanceFields
             throw ValidationException::withMessages(['revision' => __('validation.form_instance_changed')]);
         }
 
+        $this->assertRemovedUnanswered($removed, $parsed[1], 'revision', 'validation.form_field_answered_since_open');
+    }
+
+    /**
+     * @param  Collection<int, FormInstanceField>  $removed
+     * @param  array<string, mixed>  $seen
+     */
+    private function assertRemovedUnanswered(
+        Collection $removed,
+        array $seen = [],
+        string $key = 'fields',
+        string $message = 'validation.form_field_answered_protected',
+    ): void {
         if ($removed->isEmpty()) {
             return;
         }
 
         $current = FormInstance::answerStamps($removed);
-        $seen = $parsed[1];
 
         foreach ($removed as $field) {
             [$currentVersion, $currentFileId] = $current[$field->public_id] ?? [0, 0];
@@ -99,7 +113,7 @@ class SyncFormInstanceFields
             $seenFileId = is_array($seenStamp) && is_int($seenStamp[1] ?? null) ? $seenStamp[1] : 0;
 
             if ($currentVersion > $seenVersion || $currentFileId > $seenFileId) {
-                throw ValidationException::withMessages(['revision' => __('validation.form_field_answered_since_open')]);
+                throw ValidationException::withMessages([$key => __($message)]);
             }
         }
     }
