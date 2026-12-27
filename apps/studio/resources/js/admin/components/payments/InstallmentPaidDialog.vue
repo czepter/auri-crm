@@ -96,6 +96,8 @@ function submit() {
           <Field v-slot="{ id }" :label="$t('payments.markPaidReference')" :error="form.errors.reference">
             <Input :id="id" v-model="form.reference" type="text" />
           </Field>
+
+          <p v-if="form.errors.installment" class="text-small text-destructive">{{ form.errors.installment }}</p>
         </form>
       </DialogBody>
 

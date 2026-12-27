@@ -182,15 +182,21 @@ class UpdatePaymentPlan
         }
 
         foreach (array_values($installments) as $index => $item) {
-            if (($item['status'] ?? null) !== PaymentInstallmentStatus::Paid->value || filled($item['paid_on'] ?? null)) {
+            if (($item['status'] ?? null) !== PaymentInstallmentStatus::Paid->value) {
                 continue;
             }
 
             $row = $existing->get($item['public_id'] ?? '');
 
-            if ($row === null || $row->status !== PaymentInstallmentStatus::Paid) {
+            if (! filled($item['paid_on'] ?? null) && ($row === null || $row->status !== PaymentInstallmentStatus::Paid)) {
                 throw ValidationException::withMessages([
                     "installments.{$index}.paid_on" => __('validation.required', ['attribute' => __('payments.paidOn')]),
+                ]);
+            }
+
+            if ($row !== null && $row->isInvoiced() && $row->status !== PaymentInstallmentStatus::Paid) {
+                throw ValidationException::withMessages([
+                    "installments.{$index}.status" => __('payments.invoicedRateNotTickable'),
                 ]);
             }
         }
