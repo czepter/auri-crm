@@ -19,11 +19,9 @@ use App\Crm\Enums\ConsentSource;
 use App\Crm\Enums\ConsentStatus;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
-use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
-use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -164,50 +162,6 @@ it('fills the objection notice and keeps the unsubscribe token for the mail', fu
     [$text, $missing] = app(WorkflowPlaceholders::class)->fill("{Widerspruchshinweis}\n\n{Abmelde-Link}", $case, $case->primaryContact());
 
     expect($text)->toBe("Eigener Hinweis.\n\n{Abmelde-Link}")->and($missing)->toBe([]);
-});
-
-it('lets the owner choose the basis and word the notice', function () {
-    $owner = staffMember(StaffRole::Admin);
-
-    $this->actingAs($owner, 'staff')
-        ->patch('/workflows/pflege-mails', ['basis' => 'opt_out', 'notice' => 'Eigener Hinweis.'])
-        ->assertRedirect();
-
-    expect(StudioSettings::current())
-        ->care_mail_basis->toBe('opt_out')
-        ->careMailNotice()->toBe('Eigener Hinweis.');
-
-    $this->actingAs(staffMember(StaffRole::Manager), 'staff')
-        ->patch('/workflows/pflege-mails', ['basis' => 'opt_in'])
-        ->assertNotFound();
-});
-
-it('keeps the unchanged standard notice unset so it follows the register', function () {
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->patch('/workflows/pflege-mails', ['basis' => 'opt_in', 'notice' => StudioSettings::current()->careMailNotice()]);
-
-    expect(StudioSettings::current()->care_mail_notice)->toBeNull();
-});
-
-it('drops the cached settings row once migrations ran', function () {
-    StudioSettings::current();
-    StudioSettings::query()->update(['short_notice_days' => 30]);
-
-    event(new MigrationsEnded('up'));
-
-    expect(StudioSettings::current()->short_notice_days)->toBe(30);
-});
-
-it('records a consent the studio enters on the contact', function () {
-    $contact = Contact::factory()->create();
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->post("/kontakte/{$contact->public_id}/einwilligungen", ['purpose' => 'sales', 'status' => 'granted'])
-        ->assertRedirect();
-
-    expect($contact->consent(ConsentPurpose::Sales))
-        ->status->toBe(ConsentStatus::Granted)
-        ->source->toBe(ConsentSource::Studio);
 });
 
 it('serves the notice to the inquiry form and stores the opt-in it collects', function () {

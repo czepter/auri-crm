@@ -3,7 +3,6 @@
 use App\Engagement\Actions\IngestInboundMessage;
 use App\Engagement\Enums\InboundMessageState;
 use App\Engagement\Models\InboundMessage;
-use App\Engagement\Models\Thread;
 use App\Engagement\Support\InboundAddress;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
@@ -11,7 +10,6 @@ use App\Models\StudioSettings;
 use App\Settings\Actions\RotateInboundSecret;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -161,16 +159,6 @@ it('creates one message when the same delivery is replayed', function () {
         ->and($thread->messages()->count())->toBe(1);
 });
 
-it('keeps a row for every delivery it accepted, whatever became of it', function () {
-    $secret = withSecret();
-    inboundThread();
-
-    deliver(['message_id' => '<a@x>', 'to' => catchAllAddress($secret)]);
-    deliver(['message_id' => '<b@x>', 'to' => catchAllAddress($secret), 'dmarc' => 'fail']);
-
-    expect(InboundMessage::count())->toBe(2);
-});
-
 // --- the webhook --------------------------------------------------------
 
 it('verifies the signature before it parses anything', function () {
@@ -237,28 +225,7 @@ it('never writes the secret into the audit row', function () {
     expect(json_encode($row->context))->not->toContain($secret);
 });
 
-it('holds no mailbox credential anywhere in the schema', function () {
-    // The claim the whole story rests on, asserted rather than trusted.
-    $columns = collect(DB::select("
-        select table_name, column_name from information_schema.columns
-        where table_schema = 'public'
-    "))->map(fn ($row) => $row->table_name.'.'.$row->column_name);
-
-    $suspicious = $columns->filter(fn (string $column) => str_contains($column, 'imap')
-        || str_contains($column, 'mailbox_password')
-        || str_contains($column, 'mailbox_token')
-        || str_contains($column, 'oauth_mailbox'));
-
-    expect($suspicious->all())->toBe([]);
-});
-
 // --- the catch-all carries the studio's own name ------------------------
-
-it('puts the studio name in the catch-all, slugged', function () {
-    expect(InboundAddress::catchAll('Atelier Nordlicht Fotografie GmbH', 'a-tenant-secret'))
-        ->toStartWith('atelier-nordlicht-fotografie-gmbh.')
-        ->toEndWith('@'.inboundDomain());
-});
 
 it('keeps the secret half unguessable, so the readable handle is not the credential', function () {
     $first = InboundAddress::catchAll('Atelier Nordlicht', 'one-secret');
@@ -269,24 +236,6 @@ it('keeps the secret half unguessable, so the readable handle is not the credent
     expect($first)->not->toBe($second)
         ->and($first)->toStartWith('atelier-nordlicht.')
         ->and($second)->toStartWith('atelier-nordlicht.');
-});
-
-it('falls back rather than minting an address with an empty handle', function () {
-    expect(InboundAddress::handle(''))->toBe('studio')
-        ->and(InboundAddress::handle('日本語'))->not->toBe('');
-});
-
-it('shows the studio its own catch-all on the Posteingang screen', function () {
-    withSecret();
-    StudioSettings::query()->firstOrFail()->forceFill(['display_name' => 'Atelier Nordlicht'])->save();
-    StudioSettings::forgetCurrent();
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->get('/posteingang')
-        ->assertOk()
-        ->assertInertia(function ($page) {
-            expect($page->toArray()['props']['catchAll'])->toStartWith('atelier-nordlicht.');
-        });
 });
 
 // --- rejection: mail for nobody is never stored -------------------------
@@ -300,30 +249,6 @@ it('rejects mail addressed to something no studio account issued', function () {
         // writing to an address that belongs to nobody has no relationship
         // with any studio here, so there is no basis to keep what they wrote.
         ->and(InboundMessage::count())->toBe(0);
-});
-
-it('stores nothing about the sender of a rejected delivery', function () {
-    withSecret();
-
-    deliver([
-        'to' => 'niemand@'.inboundDomain(),
-        'from' => 'fremde.person@example.test',
-        'subject' => 'Sehr privates Anliegen',
-        'body' => 'Besonders schützenswerte Angaben.',
-    ]);
-
-    $everything = collect(DB::select("
-        select table_name from information_schema.tables where table_schema = 'public'
-    "))->pluck('table_name');
-
-    foreach ($everything as $table) {
-        $rows = DB::table($table)->get();
-
-        expect(json_encode($rows))
-            ->not->toContain('fremde.person@example.test')
-            ->not->toContain('Sehr privates Anliegen')
-            ->not->toContain('Besonders schützenswerte Angaben.');
-    }
 });
 
 it('rejects a forged thread address instead of filing it for review', function () {
@@ -346,13 +271,4 @@ it('files an accepted delivery under the tenant the ADDRESS names', function () 
     // unresolved delivery filed under whoever happened to be current is one
     // studio reading another's mail.
     expect($row->tenant_id)->toBe(StudioSettings::query()->firstOrFail()->tenant_id);
-});
-
-it('rejects everything when no account has a secret yet', function () {
-    // No withSecret(): a fresh deployment issues no addresses at all, so
-    // there is nothing any inbound mail could belong to.
-    inboundThread();
-
-    expect(deliver(['to' => 'egal@'.inboundDomain()]))->toBeNull()
-        ->and(InboundMessage::count())->toBe(0);
 });

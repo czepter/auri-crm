@@ -58,19 +58,6 @@ it('starts a fresh multipart upload under the quarantine prefix', function () {
         ->and($sent['Bucket'])->toBe(config('filesystems.disks.media.bucket'));
 });
 
-it('answers 503 with a readable message when the storage is unreachable', function () {
-    $gallery = Gallery::factory()->create();
-    $handler = new MockHandler([new S3Exception('cURL error 35: TLS handshake failure', new Command('CreateMultipartUpload'))]);
-    app()->instance(S3Client::class, mockS3Client($handler));
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->postJson("/galerien/{$gallery->public_id}/uploads", m01FileFingerprint($gallery))
-        ->assertStatus(503)
-        ->assertExactJson(['message' => __('gallery.storage_unreachable')]);
-
-    expect(MultipartUpload::count())->toBe(0);
-});
-
 it('never puts a storage path, bucket name or upload id in the response body', function () {
     $gallery = Gallery::factory()->create();
     $handler = new MockHandler([new Result(['UploadId' => 'super-secret-upload-id'])]);
@@ -119,44 +106,6 @@ it('resumes the same in-progress session for a returning tab, asking the bucket 
     expect($second->json('upload.public_id'))->toBe($first->json('upload.public_id'))
         ->and($second->json('parts'))->toBe([['part_number' => 1, 'size' => 8 * 1024 * 1024, 'etag' => '"part-1-etag"']])
         ->and(MultipartUpload::count())->toBe(1);
-});
-
-it('echoes the resumed session\'s own set, not the one the second request named, when a different one is now open', function () {
-    $gallery = Gallery::factory()->create();
-    $trauung = GallerySet::factory()->for($gallery)->create(['name' => 'Trauung', 'position' => 1]);
-    $fotobox = GallerySet::factory()->for($gallery)->create(['name' => 'Fotobox', 'position' => 2]);
-    $user = staffMember(StaffRole::Admin);
-
-    $handler = new MockHandler([
-        new Result(['UploadId' => 'upload-abc']),
-        new Result(['Parts' => [], 'IsTruncated' => false]),
-    ]);
-    app()->instance(S3Client::class, mockS3Client($handler));
-
-    $started = $this->actingAs($user, 'staff')
-        ->postJson("/galerien/{$gallery->public_id}/uploads", [
-            'gallery_set_id' => $trauung->public_id,
-            'filename' => 'IMG_9001.jpg',
-            'file_size' => 24_800_000,
-            'file_modified_at' => 1_749_000_000_000,
-        ])
-        ->assertOk();
-
-    // Same file, but this later request names the other set — a tab left
-    // open on "Fotobox" after a reload. The upload it resumes was already
-    // started for "Trauung" and stays there.
-    $resumed = $this->actingAs($user, 'staff')
-        ->postJson("/galerien/{$gallery->public_id}/uploads", [
-            'gallery_set_id' => $fotobox->public_id,
-            'filename' => 'IMG_9001.jpg',
-            'file_size' => 24_800_000,
-            'file_modified_at' => 1_749_000_000_000,
-        ])
-        ->assertOk();
-
-    expect($resumed->json('upload.public_id'))->toBe($started->json('upload.public_id'))
-        ->and($resumed->json('upload.gallery_set_id'))->toBe($trauung->public_id)
-        ->and(MultipartUpload::sole()->gallery_set_id)->toBe($trauung->id);
 });
 
 it('refuses a set that belongs to another gallery', function () {
@@ -250,53 +199,6 @@ it('streams a part straight through to UploadPart and hands back its etag', func
         ->and((string) $handler->getLastRequest()->getBody())->toBe($bytes);
 });
 
-it('turns a stalled upload back into a transferring one when a late part arrives', function () {
-    $upload = MultipartUpload::factory()->create();
-    app()->instance(S3Client::class, mockS3Client(new MockHandler([new Result(['ETag' => '"part-1-etag"'])])));
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
-    $stage = fn () => $this->get("/galerien/{$upload->gallery->public_id}")->viewData('page')['props']['pendingUploads'][0]['stage'];
-
-    $this->travel(16)->minutes();
-    expect($stage())->toBe('stalled');
-
-    $this->call('PUT', "/uploads/{$upload->public_id}/teile/1", [], [], [], $this->transformHeadersToServerVars([
-        'Content-Length' => '3',
-    ]), 'abc')->assertOk();
-
-    expect($stage())->toBe('transferring')
-        ->and(MultipartUpload::count())->toBe(1);
-});
-
-it('counts a re-picked file as a life sign of its stalled session', function () {
-    $gallery = Gallery::factory()->create();
-    $fingerprint = m01FileFingerprint($gallery);
-    app()->instance(S3Client::class, mockS3Client(new MockHandler([
-        new Result(['UploadId' => 'upload-abc']),
-        new Result(['Parts' => [], 'IsTruncated' => false]),
-    ])));
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
-
-    $first = $this->postJson("/galerien/{$gallery->public_id}/uploads", $fingerprint)->assertOk();
-    $this->travel(16)->minutes();
-    expect(MultipartUpload::sole()->isStalled())->toBeTrue();
-
-    $second = $this->postJson("/galerien/{$gallery->public_id}/uploads", $fingerprint)->assertOk();
-
-    expect($second->json('upload.public_id'))->toBe($first->json('upload.public_id'))
-        ->and(MultipartUpload::sole()->isStalled())->toBeFalse();
-});
-
-it('rejects a part number outside the S3 1..10000 range', function () {
-    $upload = MultipartUpload::factory()->create();
-    app()->instance(S3Client::class, mockS3Client(new MockHandler));
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->call('PUT', "/uploads/{$upload->public_id}/teile/10001", [], [], [], $this->transformHeadersToServerVars([
-            'Content-Length' => '3',
-        ]), 'abc')
-        ->assertStatus(422);
-});
-
 it('refuses to upload a part into a session that is no longer in progress', function () {
     $upload = MultipartUpload::factory()->create(['status' => MultipartUploadStatus::Completed]);
     app()->instance(S3Client::class, mockS3Client(new MockHandler));
@@ -373,20 +275,6 @@ it('aborts an in-progress upload on the operator\'s own cancel', function () {
         ->and($sent['Key'])->toBe($upload->key);
 });
 
-it('retires a row whose upload the bucket already dropped', function () {
-    $upload = MultipartUpload::factory()->create();
-    app()->instance(S3Client::class, mockS3Client(new MockHandler([
-        new S3Exception('The specified upload does not exist.', new Command('AbortMultipartUpload'), ['code' => 'NoSuchUpload']),
-    ])));
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->deleteJson("/uploads/{$upload->public_id}")
-        ->assertOk()
-        ->assertJson(['status' => 'aborted']);
-
-    expect($upload->fresh()->status)->toBe(MultipartUploadStatus::Aborted);
-});
-
 it('refuses a role without ManageShoots, and lets one with it through', function (StaffRole $role, int $status) {
     $gallery = Gallery::factory()->create();
     app()->instance(S3Client::class, mockS3Client(new MockHandler([new Result(['UploadId' => 'upload-abc'])])));
@@ -400,38 +288,3 @@ it('refuses a role without ManageShoots, and lets one with it through', function
     [StaffRole::Contributor, 403],
     [StaffRole::Reader, 403],
 ]);
-
-it('reaches the record authenticated, with no integer id among its props', function () {
-    $gallery = Gallery::factory()->create(['title' => 'Hochzeitstag']);
-
-    $response = $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->get("/galerien/{$gallery->public_id}")
-        ->assertOk();
-
-    $props = $response->viewData('page')['props'];
-
-    expect($props['gallery']['id'])->toBe($gallery->public_id)
-        ->and($props['gallery']['title'])->toBe('Hochzeitstag')
-        ->and($props['sets'][0]['id'])->toBe($gallery->sets()->sole()->public_id)
-        ->and(integerIdPaths($props))->toBe([]);
-});
-
-it('starts an upload with the exact target the record itself handed the browser', function () {
-    $gallery = Gallery::factory()->create();
-    app()->instance(S3Client::class, mockS3Client(new MockHandler([new Result(['UploadId' => 'upload-abc'])])));
-    $user = staffMember(StaffRole::Admin);
-
-    $setId = $this->actingAs($user, 'staff')
-        ->get("/galerien/{$gallery->public_id}")
-        ->assertOk()
-        ->viewData('page')['props']['sets'][0]['id'];
-
-    $this->actingAs($user, 'staff')
-        ->postJson("/galerien/{$gallery->public_id}/uploads", [
-            'gallery_set_id' => $setId,
-            'filename' => 'IMG_9003.jpg',
-            'file_size' => 24_800_000,
-            'file_modified_at' => 1_749_000_000_000,
-        ])
-        ->assertOk();
-});

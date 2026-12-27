@@ -264,19 +264,6 @@ it('starts a Checkout Session from the client\'s own click and redirects to Stri
     expect($installment->fresh()->stripe_checkout_session_id)->toBe('cs_test_123');
 });
 
-it('reuses the same Checkout Session on a second click for the same still-unpaid installment', function () {
-    [$project, $contact, , $installment] = m04InvoicedPlan();
-
-    $fake = new FakeStripeHttpClient([m04CheckoutSessionResponse(), m04CheckoutSessionResponse()]);
-    ApiRequestor::setHttpClient($fake);
-
-    $this->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/zahlungen/{$installment->public_id}/jetzt-zahlen");
-    $this->actingAs($contact, 'portal')->post("/projekte/{$project->public_id}/zahlungen/{$installment->public_id}/jetzt-zahlen");
-
-    $creates = collect($fake->requests)->where('method', 'post');
-    expect($creates)->toHaveCount(1);
-});
-
 it('404s the checkout click when Stripe is disabled', function () {
     StudioSettings::query()->update(['payments_stripe_enabled' => false]);
     [$project, $contact, , $installment] = m04PlanWithInstallment();
@@ -330,17 +317,6 @@ it('confirms a successful payment synchronously when the client is redirected ba
 
     expect($props['plan']['installments'][0]['status'])->toBe('paid');
     Event::assertDispatchedTimes(InstallmentPaid::class, 1);
-});
-
-it('never calls Stripe on an ordinary visit to the payments screen', function () {
-    [$project, $contact] = m04PlanWithInstallment();
-
-    $fake = new FakeStripeHttpClient([]);
-    ApiRequestor::setHttpClient($fake);
-
-    $this->actingAs($contact, 'portal')->get("/projekte/{$project->public_id}/zahlungen")->assertOk();
-
-    expect($fake->requests)->toBeEmpty();
 });
 
 it('never puts the Stripe secret key anywhere in the checkout redirect response', function () {

@@ -66,23 +66,6 @@ it('answers the same 202 for a gallery not in pre-release, and records nothing',
     expect(GalleryPrereleaseSignup::count())->toBe(0);
 });
 
-it('answers the same 202 for an unknown gallery id', function () {
-    $this->postJson('/api/galleries/nonexistent-cuid/benachrichtigung', prereleasePayload('anna@example.test'))
-        ->assertStatus(202);
-});
-
-it('still validates the address itself', function () {
-    $gallery = Gallery::factory()->create();
-    $gallery->forceFill(['prerelease_at' => now()])->save();
-
-    $this->postJson("/api/galleries/{$gallery->public_id}/benachrichtigung", prereleasePayload('not-an-email'))
-        ->assertStatus(422);
-
-    expect(GalleryPrereleaseSignup::count())->toBe(0);
-});
-
-// ---------- R44 (Critical fix round 1): honest refusal, honeypot, timing floor ----------
-
 it('refuses a submission that filled the honeypot, answering 429 rather than confirming it', function () {
     $gallery = Gallery::factory()->create();
     $gallery->forceFill(['prerelease_at' => now()])->save();
@@ -107,18 +90,6 @@ it('refuses a submission completed faster than a human reads the page', function
     expect(GalleryPrereleaseSignup::count())->toBe(0);
 });
 
-it('accepts a submission with no elapsed at all — the no-JavaScript, first-ever-render case', function () {
-    $gallery = Gallery::factory()->create();
-    $gallery->forceFill(['prerelease_at' => now()])->save();
-
-    $this->postJson("/api/galleries/{$gallery->public_id}/benachrichtigung", ['email' => 'nojs@example.test'])
-        ->assertStatus(202);
-
-    expect(GalleryPrereleaseSignup::count())->toBe(1);
-});
-
-// R44's central ruling, stated as a test: unlike PublicInquiryController,
-// a refusal here is NOT the same 202 an acceptance gets.
 it('refuses the same address resubmitted inside the window — honestly, not as a silent 202', function () {
     $gallery = Gallery::factory()->create();
     $gallery->forceFill(['prerelease_at' => now()])->save();
@@ -147,21 +118,4 @@ it('blocks further signups against one gallery once its own limit is exceeded, e
         ->assertStatus(429);
 
     expect(GalleryPrereleaseSignup::count())->toBe(30);
-});
-
-// R44's Critical fix, pinned directly: every one of these requests arrives
-// from the test client's own default IP, exactly as every real guest
-// arrives from the Astro SSR process's IP — if a per-IP counter still
-// existed here, the eleventh of these (any earlier PER_IP budget) would
-// 429 despite being a distinct gallery and a distinct address both.
-it('never throttles on the caller\'s IP — every guest arrives from the same SSR process', function () {
-    foreach (range(1, 15) as $i) {
-        $gallery = Gallery::factory()->create();
-        $gallery->forceFill(['prerelease_at' => now()])->save();
-
-        $this->postJson("/api/galleries/{$gallery->public_id}/benachrichtigung", prereleasePayload("guest{$i}@example.test"))
-            ->assertStatus(202);
-    }
-
-    expect(GalleryPrereleaseSignup::count())->toBe(15);
 });

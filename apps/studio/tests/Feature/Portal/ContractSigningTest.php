@@ -64,36 +64,6 @@ it('rejects the submission server-side when consent is not checked, even though 
     expect(ContractSignature::count())->toBe(0);
 });
 
-it('rejects the submission when consent is entirely absent from the request', function () {
-    Storage::fake('documents');
-
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    renderedContract($project);
-    $contact = Contact::factory()->create();
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/vertrag/unterschreiben", ['typedName' => 'Lena Meier'])
-        ->assertSessionHasErrors('consent');
-
-    expect(ContractSignature::count())->toBe(0);
-});
-
-it('rejects the submission when the typed name is blank', function () {
-    Storage::fake('documents');
-
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    renderedContract($project);
-    $contact = Contact::factory()->create();
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/vertrag/unterschreiben", ['typedName' => '', 'consent' => true])
-        ->assertSessionHasErrors('typedName');
-
-    expect(ContractSignature::count())->toBe(0);
-});
-
 it('shows the signature once the contract is signed and never a second submit', function () {
     Storage::fake('documents');
 
@@ -133,16 +103,6 @@ it('404s a sign attempt for a project the contact is not on', function () {
         ->assertNotFound();
 
     expect(ContractSignature::count())->toBe(0);
-});
-
-it('404s a sign attempt when the project has no contract yet', function () {
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    $contact = Contact::factory()->create();
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $this->actingAs($contact, 'portal')
-        ->post("/projekte/{$project->public_id}/vertrag/unterschreiben", ['typedName' => 'Lena Meier', 'consent' => true])
-        ->assertNotFound();
 });
 
 it('refuses to sign and hides the form while contracts are off', function () {

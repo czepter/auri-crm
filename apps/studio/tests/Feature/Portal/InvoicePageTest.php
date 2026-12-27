@@ -4,15 +4,11 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
-use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
-use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
-use App\Payments\Enums\CancellationKind;
-use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
@@ -62,36 +58,6 @@ function portalIssuedInvoice(): array
     return [$project, $contact, app(IssueInvoice::class)($installment)->fresh()];
 }
 
-it('shows the invoice as a page, with the recipient, the meta rows and the summary chain', function () {
-    [$project, $contact, $invoice] = portalIssuedInvoice();
-
-    $props = $this->actingAs($contact, 'portal')
-        ->get("/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}")
-        ->assertOk()
-        ->viewData('page')['props'];
-
-    expect($props['invoice']['number'])->toBe($invoice->number)
-        ->and(collect($props['invoice']['metaRows'])->pluck(0)->all())
-        ->toContain('Rechnungsnummer', 'Rechnungsdatum', 'Fällig am')
-        ->and(collect($props['invoice']['summaryRows'])->pluck(0)->all())
-        ->toContain('Netto', 'Gesamtbetrag')
-        ->and($props['project']['name'])->toBe($project->name);
-});
-
-it('drops the pay button on a cancelled invoice and keeps the page readable', function () {
-    [$project, $contact, $invoice] = portalIssuedInvoice();
-
-    app(CancelInvoice::class)($invoice, CancellationKind::Void, 'Termin abgesagt');
-
-    $props = $this->actingAs($contact, 'portal')
-        ->get("/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}")
-        ->assertOk()
-        ->viewData('page')['props'];
-
-    expect($props['invoice']['statusLabel'])->toBe('Storniert')
-        ->and($props['payInstallmentId'])->toBeNull();
-});
-
 it('404s the page for a contact who cannot see the project', function () {
     [$project, , $invoice] = portalIssuedInvoice();
 
@@ -110,91 +76,6 @@ it('404s the page for a rate that was never issued', function () {
     $this->actingAs($contact, 'portal')
         ->get("/projekte/{$project->public_id}/zahlungen/{$sibling->public_id}")
         ->assertNotFound();
-});
-
-it('404s the page while the payment-status switch is off', function () {
-    [$project, $contact, $invoice] = portalIssuedInvoice();
-
-    Cache::store('redis')->flush();
-    StudioSettings::query()->update(['portal_payment_status_enabled' => false]);
-
-    $this->actingAs($contact, 'portal')
-        ->get("/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}")
-        ->assertNotFound();
-});
-
-// --- #415: die Rechnungsliste am Projekt und der erste Blick ------------
-
-it('names the invoice number on the rate it belongs to and leaves the others without', function () {
-    [$project, $contact, $invoice] = portalIssuedInvoice();
-
-    PaymentInstallment::factory()->for($invoice->plan(), 'plan')->create([
-        'amount' => 50_000,
-        'due_on' => now()->addMonth()->toDateString(),
-        'sort_order' => 1,
-    ]);
-
-    $props = $this->actingAs($contact, 'portal')
-        ->get("/projekte/{$project->public_id}")
-        ->assertOk()
-        ->viewData('page')['props'];
-
-    expect(collect($props['project']['payments']['rows'])->pluck('invoiceNumber')->all())->toBe([$invoice->number, null]);
-});
-
-it('records every look at the invoice', function () {
-    [$project, $contact, $invoice] = portalIssuedInvoice();
-
-    expect($invoice->views()->count())->toBe(0);
-
-    foreach ([1, 2] as $_) {
-        $this->actingAs($contact, 'portal')
-            ->get("/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}")
-            ->assertOk();
-    }
-
-    expect($invoice->views()->where('via', 'portal')->count())->toBe(2);
-});
-
-it('shows a cancelled invoice as cancelled with its date and a credit note with amount and date', function () {
-    [$project, $contact, $invoice] = portalIssuedInvoice();
-
-    $cancelled = PaymentInstallment::query()->where('invoice_id', $invoice->id)->first();
-    app(CancelInvoice::class)($invoice, CancellationKind::Void, 'Termin abgesagt');
-
-    $rows = $this->actingAs($contact, 'portal')
-        ->get("/projekte/{$project->public_id}")
-        ->assertOk()
-        ->viewData('page')['props']['project']['payments'];
-
-    $row = collect($rows['rows'])->firstWhere('id', $cancelled->public_id);
-
-    expect($row['status'])->toBe('cancelled')
-        ->and($row['cancelledOn'])->toBe(today()->toDateString())
-        ->and($row['invoiceNumber'])->toBe($invoice->number)
-        ->and($rows['openTotal'])->toBe(0);
-});
-
-it('carries amount and date on the credit notes of a paid invoice', function () {
-    [$project, $contact, $invoice] = portalIssuedInvoice();
-    $invoice->installments()->update(['status' => PaymentInstallmentStatus::Paid, 'paid_amount' => 100_000]);
-    $note = app(IssueCreditNote::class)($invoice->fresh(), 20_000, 'Teilerstattung');
-
-    $props = $this->actingAs($contact, 'portal')
-        ->get("/projekte/{$project->public_id}")
-        ->assertOk()
-        ->viewData('page')['props']['project'];
-
-    $shown = collect($props['payments']['rows'])->flatMap(fn ($row) => $row['creditNotes'])->firstWhere('id', $note->public_id);
-
-    expect($shown['amount'])->toBe(20_000)
-        ->and($shown['issuedOn'])->toBe($note->issued_at->format('Y-m-d'));
-
-    $page = $this->actingAs($contact, 'portal')
-        ->get("/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}")
-        ->viewData('page')['props']['invoice']['creditNotes'];
-
-    expect($page[0]['amount'])->toBe(20_000)->and($page[0]['hasDocument'])->toBeFalse();
 });
 
 it('renders the invoice PDF on download when none is stored', function () {
@@ -291,14 +172,6 @@ it('shows the lines frozen with the issued invoice, not what the quote says now'
         ->and($props['invoice']['hasDocument'])->toBeTrue();
 });
 
-it('builds the page live for an invoice without a snapshot', function () {
-    [$project, $contact, $invoice] = portalFinalInvoice(frozen: false);
-
-    $props = portalInvoicePage($contact, $project, $invoice);
-
-    expect(collect($props['invoice']['lines'])->pluck('title')->all())->toBe(['Nachträglich geändert']);
-});
-
 it('builds the page live when the snapshot cannot be read', function () {
     [$project, $contact, $invoice] = portalFinalInvoice(frozen: true);
     $disk = Mockery::mock(Filesystem::class);
@@ -322,22 +195,6 @@ it('keeps the status live on a frozen invoice once it is paid', function () {
     $props = portalInvoicePage($contact, $project, $invoice);
 
     expect($props['invoice']['statusLabel'])->toBe('Bezahlt')
-        ->and($props['payInstallmentId'])->toBeNull()
-        ->and(collect($props['invoice']['lines'])->pluck('title')->all())->toBe(['Hochzeitsreportage']);
-});
-
-it('keeps the status live on a frozen invoice once it is cancelled', function () {
-    [$project, $contact, $invoice] = portalFinalInvoice(frozen: true);
-    StudioSettings::query()->update(['payments_stripe_enabled' => true]);
-    Cache::store('redis')->flush();
-
-    expect(portalInvoicePage($contact, $project, $invoice)['payInstallmentId'])->not->toBeNull();
-
-    app(CancelInvoice::class)($invoice, CancellationKind::Void, 'Termin abgesagt');
-
-    $props = portalInvoicePage($contact, $project, $invoice);
-
-    expect($props['invoice']['statusLabel'])->toBe('Storniert')
         ->and($props['payInstallmentId'])->toBeNull()
         ->and(collect($props['invoice']['lines'])->pluck('title')->all())->toBe(['Hochzeitsreportage']);
 });

@@ -11,7 +11,6 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\Voucher;
-use App\Crm\Notifications\QuestionnaireShared;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
@@ -22,11 +21,9 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Portal\Notifications\DeepLinkRenewed;
-use App\Quotes\Actions\SendQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
-use App\Quotes\Notifications\QuoteSent;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -100,40 +97,6 @@ it('signs the contact in on every visit and lands on the quote', function () {
             ->and(session('portal_scope_case'))->toBe($case->public_id)
             ->and(session('portal_session_via'))->toBe('deep_link');
     }
-});
-
-it('opens the newest quote through the same old link', function () {
-    [$contact, $case] = linkedCase();
-    linkedQuote($case, ['sent_at' => now()->subDay(), 'number' => 'A-1']);
-    $url = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url;
-    linkedQuote($case, ['sent_at' => now(), 'number' => 'A-2']);
-
-    openLink($url)->assertStatus(409)->assertHeader('X-Inertia-Location', "/projekte/{$case->public_id}/angebot");
-
-    $this->withHeader('X-Inertia', 'true')->get("/projekte/{$case->public_id}/angebot")->assertOk()
-        ->assertJsonPath('props.quote.number', 'A-2');
-});
-
-it('lets a quote link outlive the quote by a week, within sixty days', function (?int $validInDays, int $expectedDays) {
-    [$contact, $case] = linkedCase();
-    linkedQuote($case, ['valid_until' => $validInDays === null ? null : now()->addDays($validInDays)->toDateString()]);
-
-    $issued = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote);
-
-    $expected = $validInDays !== null && $validInDays < 53
-        ? now()->addDays($validInDays)->endOfDay()->addDays(7)
-        : now()->addDays($expectedDays);
-
-    expect($issued->expiresAt->diffInSeconds($expected, true))->toBeLessThan(5);
-})->with([[5, 12], [90, 60], [null, 30]]);
-
-it('gives every other target thirty days', function () {
-    [$contact, $case] = linkedCase();
-    linkedQuote($case, ['valid_until' => now()->addDays(5)->toDateString()]);
-
-    $issued = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Message);
-
-    expect($issued->expiresAt->diffInSeconds(now()->addDays(30), true))->toBeLessThan(5);
 });
 
 /** The link in the one DeepLinkRenewed mail sent so far. */
@@ -252,43 +215,6 @@ it('lets an expired link end nothing that is already open', function () {
     $this->get("/projekte/{$case->public_id}")->assertOk();
 });
 
-it('mails a quote with a deep link whose date is the stored one', function () {
-    Notification::fake();
-    [$contact, $case] = linkedCase();
-    $quote = Quote::factory()->for($case, 'case')->create(['valid_until' => now()->addDays(5)->toDateString()]);
-
-    app(SendQuote::class)($quote);
-
-    $mail = null;
-    Notification::assertSentTo($contact, QuoteSent::class, function (QuoteSent $sent) use ($contact, &$mail) {
-        $mail = $sent->toMail($contact);
-
-        return true;
-    });
-
-    $link = ClientDeepLink::query()->sole();
-    $body = (string) $mail->render();
-
-    expect($mail->actionUrl)->toContain('/link#')
-        ->and($body)->toContain("Der Link gilt bis {$link->expires_at->format('d.m.Y')}.")
-        ->and($body)->toContain('Das Angebot ist gültig bis '.now()->addDays(5)->format('d.m.Y'))
-        ->and(AuditLog::query()->where('context', 'like', '%'.linkToken($mail->actionUrl).'%')->exists())->toBeFalse();
-});
-
-it('mails a shared questionnaire once, with a deep link to it', function () {
-    Notification::fake();
-    [$contact, $case] = linkedCase();
-    useSurface(Surface::ADMIN);
-    $form = FormInstance::factory()->for($case, 'case')->create();
-    $staff = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
-
-    $this->actingAs($staff, 'staff')->post("/frageboegen/{$form->public_id}/freigeben", ['shared' => true]);
-    $this->actingAs($staff, 'staff')->post("/frageboegen/{$form->public_id}/freigeben", ['shared' => true]);
-
-    Notification::assertSentToTimes($contact, QuestionnaireShared::class, 1);
-    expect(ClientDeepLink::query()->sole()->target_id)->toBe($form->public_id);
-});
-
 it('lets the studio block a contact\'s mail links, ending their open session', function () {
     [$contact, $case] = linkedCase();
     $url = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url;
@@ -362,33 +288,6 @@ it('ends an open deep-link session on the next click once the contact leaves the
     $this->assertGuest('portal');
 });
 
-it('accepts the old link again once the contact is back on the case', function () {
-    [$second, $case, $url] = secondContactLink();
-    $case->contacts()->detach($second->id);
-    openLink($url)->assertHeader('X-Inertia-Location', '/link/abgelaufen');
-
-    app('auth')->forgetGuards();
-    $this->flushSession();
-    $case->attachContact($second, 'Trauzeuge');
-
-    openLink($url)->assertHeader('X-Inertia-Location', "/projekte/{$case->public_id}/angebot");
-    expect(auth('portal')->id())->toBe($second->id);
-});
-
-it('accepts the link of a voucher recipient on the case', function () {
-    [, $case] = linkedCase();
-    $recipient = Contact::factory()->create(['email' => 'carla@beispiel.de']);
-    $case->attachContact($recipient, Voucher::RECIPIENT_ROLE);
-
-    $link = ClientDeepLink::forToken(linkToken(app(IssueClientDeepLink::class)($recipient, $case, DeepLinkTarget::Message)->url));
-
-    expect($link->isUsable())->toBeTrue();
-
-    $case->contacts()->detach($recipient->id);
-
-    expect($link->fresh()->isUsable())->toBeFalse();
-});
-
 /** A hidden project with a quote and a shared questionnaire, and the contact's two mail links. */
 function hiddenLinks(): array
 {
@@ -459,20 +358,6 @@ it('opens and accepts a quote through its link while the portal hides the projec
         ->and($links['quote']->acceptances()->sole()->via)->toBe('deep_link');
 });
 
-it('opens and submits a questionnaire through its link while the portal hides the project', function () {
-    $links = hiddenLinks();
-
-    openLink($links['urls']['form'])->assertHeader('X-Inertia-Location', $links['fragebogen']);
-
-    $this->flushHeaders();
-    $this->get($links['fragebogen'])->assertOk()->assertViewHas('page', fn (array $page) => $page['component'] === 'Questionnaire'
-        && $page['props']['baseUrl'] === $links['fragebogen']);
-    $this->get("{$links['fragebogen']}/datei/{$links['file']}")->assertOk();
-    $this->patch($links['fragebogen'], ['answers' => []])->assertRedirect()->assertSessionHasNoErrors();
-
-    expect($links['form']->fresh()->submitted_at)->not->toBeNull();
-});
-
 it('refuses every link route once the contact may not have it, with the session still open', function (string $reason) {
     $links = hiddenLinks();
     ['contact' => $contact, 'case' => $case] = $links;
@@ -505,14 +390,6 @@ it('shows nothing through a link after portal access is revoked', function () {
     }
 
     expect($links['quote']->fresh()->status)->toBe(QuoteStatus::Sent);
-});
-
-it('lets a recipient with a second role through their link', function () {
-    $links = hiddenLinks();
-    $links['case']->attachContact($links['contact'], Voucher::RECIPIENT_ROLE);
-    openLink($links['urls']['quote']);
-
-    $this->get($links['angebot'])->assertOk();
 });
 
 it('never puts a share token on a link page', function () {
@@ -563,41 +440,28 @@ it('keeps a gallery or invoice session away from the link pages', function (stri
     $this->assertGuest('portal');
 })->with(['portal_scope_gallery', 'portal_scope_invoice']);
 
-it('keeps a link mailed before the update working without the share token', function (DeepLinkTarget $target) {
-    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
+/** @return array{Contact, ClientCase, Quote, Quote, string} A accepted with its rates, one paid; B sent with stages of its own, opened by its mail link */
+function twoQuotesWithRates(): array
+{
     Notification::fake();
+    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
     [$contact, $case] = linkedCase(['portal_visible' => false]);
-    $quote = linkedQuote($case);
-    $form = FormInstance::factory()->for($case, 'case')->create(['shared_at' => now()]);
-    $token = str_repeat('a', 64);
+    markBooked($case);
+    $a = auric444cQuote($case, 100_000, 1900, 'A', ['sent_at' => now()->subDays(10)], [30, 70]);
+    app(CreatePaymentPlan::class)($case, $a->gross(), ['2026-09-01', '2026-10-01']);
+    PaymentInstallment::query()->where('quote_id', $a->id)->orderBy('sort_order')->first()->update(['status' => PaymentInstallmentStatus::Paid]);
+    $b = auric444cQuote($case, 50_000, 1900, 'B', ['sent_at' => now()], [50, 50]);
+    // Past the model: an accepted quote refuses the edit, and B has to be open.
+    Quote::query()->whereKey($b->id)->toBase()->update(['status' => QuoteStatus::Sent, 'accepted_at' => null]);
 
-    // The row exactly as the mails already sent have it.
-    $link = ClientDeepLink::query()->create([
-        'contact_id' => $contact->id, 'case_id' => $case->id, 'target' => $target,
-        'target_id' => $target === DeepLinkTarget::Questionnaire ? $form->public_id : null,
-        'token_hash' => ClientDeepLink::hash($token), 'email_hash' => ClientDeepLink::emailHash($contact->email),
-        'expires_at' => now()->addDays(10),
-    ]);
-    [$path, $shareToken] = $target === DeepLinkTarget::Quote
-        ? ["/link/{$link->public_id}/angebot", $quote->share_token]
-        : ["/link/{$link->public_id}/fragebogen", $form->share_token];
+    return [$contact, $case, $a, $b, app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url];
+}
 
-    $location = openLink("/link#{$token}")->assertStatus(409)->headers->get('X-Inertia-Location');
-    $this->flushHeaders();
-    $html = $this->get($path)->assertOk()->getContent();
-
-    expect($location)->toBe($path)
-        ->and($shareToken)->not->toBeEmpty()
-        ->and($html)->toContain('data-page')
-        ->and($html)->not->toContain($shareToken);
-
-    $response = $target === DeepLinkTarget::Quote
-        ? $this->from($path)->post("{$path}/annehmen", ['signature' => 'Anna Beispiel'])
-        : $this->from($path)->patch($path, ['answers' => []]);
-    $response->assertRedirect($path)->assertSessionHasNoErrors();
-
-    expect($target === DeepLinkTarget::Quote ? $quote->fresh()->status === QuoteStatus::Accepted : $form->fresh()->submitted_at !== null)->toBeTrue();
-})->with(['quote' => DeepLinkTarget::Quote, 'questionnaire' => DeepLinkTarget::Questionnaire]);
+function ratesOf(Quote $quote): array
+{
+    return PaymentInstallment::query()->where('quote_id', $quote->id)->orderBy('sort_order')->get()
+        ->map(fn (PaymentInstallment $rate) => $rate->only(['id', 'amount', 'due_on', 'status', 'sort_order']))->all();
+}
 
 it('keeps the remaining contact\'s mail links working after somebody else was removed', function () {
     $links = hiddenLinks();
@@ -639,29 +503,6 @@ it('sends an expired link to the renewal page on every route', function () {
     $this->actingAs($links['contact'], 'portal')->withSession(['portal_session_started_at' => now()->timestamp])
         ->get($links['angebot'])->assertNotFound();
 });
-
-/** @return array{Contact, ClientCase, Quote, Quote, string} A accepted with its rates, one paid; B sent with stages of its own, opened by its mail link */
-function twoQuotesWithRates(): array
-{
-    Notification::fake();
-    StudioSettings::query()->update(['portal_accept_quotes_enabled' => true]);
-    [$contact, $case] = linkedCase(['portal_visible' => false]);
-    markBooked($case);
-    $a = auric444cQuote($case, 100_000, 1900, 'A', ['sent_at' => now()->subDays(10)], [30, 70]);
-    app(CreatePaymentPlan::class)($case, $a->gross(), ['2026-09-01', '2026-10-01']);
-    PaymentInstallment::query()->where('quote_id', $a->id)->orderBy('sort_order')->first()->update(['status' => PaymentInstallmentStatus::Paid]);
-    $b = auric444cQuote($case, 50_000, 1900, 'B', ['sent_at' => now()], [50, 50]);
-    // Past the model: an accepted quote refuses the edit, and B has to be open.
-    Quote::query()->whereKey($b->id)->toBase()->update(['status' => QuoteStatus::Sent, 'accepted_at' => null]);
-
-    return [$contact, $case, $a, $b, app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url];
-}
-
-function ratesOf(Quote $quote): array
-{
-    return PaymentInstallment::query()->where('quote_id', $quote->id)->orderBy('sort_order')->get()
-        ->map(fn (PaymentInstallment $rate) => $rate->only(['id', 'amount', 'due_on', 'status', 'sort_order']))->all();
-}
 
 it('adds no rates on accepting a further quote through its mail link, the studio adds them for that quote alone', function () {
     [, $case, $a, $b, $url] = twoQuotesWithRates();

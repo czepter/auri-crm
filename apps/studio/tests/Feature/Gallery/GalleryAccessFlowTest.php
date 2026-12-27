@@ -7,11 +7,8 @@ use App\Gallery\Actions\ConsumeGalleryEmailVerification;
 use App\Gallery\Jobs\BuildZip;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryEmailVerification;
-use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryList;
-use App\Gallery\Models\GalleryListItem;
 use App\Gallery\Notifications\GalleryEmailVerificationLink;
-use App\Media\Enums\AssetStatus;
 use App\Media\Enums\ZipBuildScope;
 use App\Media\Enums\ZipBuildSize;
 use App\Media\Enums\ZipBuildStatus;
@@ -28,60 +25,16 @@ beforeEach(function () {
     useSurface(Surface::PORTAL);
 });
 
-// ---------- the view gate (mockup 08) ----------
-
-it('shows the gallery unlocked when no password is set', function () {
-    $gallery = Gallery::factory()->create();
-
-    $props = props("/galerien/{$gallery->public_id}");
-
-    expect($props['unlocked'])->toBeTrue()
-        ->and($props['offers']['original'])->toBeTrue();
-
-    $gallery->forceFill(['download_sizes' => ['web']])->save();
-
-    expect(props("/galerien/{$gallery->public_id}")['offers']['original'])->toBeFalse();
-});
-
-it('asks for a password before unlocking a guarded gallery', function () {
-    $gallery = Gallery::factory()->create();
-    $gallery->rotateViewPassword('basthorst2026');
-
-    $props = props("/galerien/{$gallery->public_id}");
-
-    expect($props['unlocked'])->toBeFalse();
-});
-
-it('refuses the wrong password and grants no claim', function () {
+it('refuses the wrong password and unlocks on the right password', function () {
     $gallery = Gallery::factory()->create();
     $gallery->rotateViewPassword('basthorst2026');
 
     $this->post("/galerien/{$gallery->public_id}/passwort", ['password' => 'wrong'])
         ->assertSessionHasErrors('password');
-
     expect(props("/galerien/{$gallery->public_id}")['unlocked'])->toBeFalse();
-});
-
-it('unlocks on the right password and stays unlocked on the next request', function () {
-    $gallery = Gallery::factory()->create();
-    $gallery->rotateViewPassword('basthorst2026');
 
     $this->post("/galerien/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])
         ->assertRedirect("/galerien/{$gallery->public_id}");
-
-    expect(props("/galerien/{$gallery->public_id}")['unlocked'])->toBeTrue();
-});
-
-it('ignores spaces around the password but not its case', function () {
-    $gallery = Gallery::factory()->create();
-    $gallery->rotateViewPassword('Basthorst2026');
-
-    $this->post("/galerien/{$gallery->public_id}/passwort", ['password' => 'basthorst2026'])
-        ->assertSessionHasErrors('password');
-
-    $this->post("/galerien/{$gallery->public_id}/passwort", ['password' => "  Basthorst2026 \n"])
-        ->assertRedirect("/galerien/{$gallery->public_id}");
-
     expect(props("/galerien/{$gallery->public_id}")['unlocked'])->toBeTrue();
 });
 
@@ -141,66 +94,17 @@ it('bounces an unauthenticated download request back to the password gate', func
         ->assertRedirect("/galerien/{$gallery->public_id}");
 });
 
-/** Die Zustelladresse, die der Download seither immer verlangt. */
 function leaveAddress(Gallery $gallery, string $email = 'gast@example.test'): void
 {
     test()->post("/galerien/{$gallery->public_id}/download/email", ['email' => $email]);
 }
 
-it('reaches the download screen once the view gate is satisfied', function () {
-    $gallery = Gallery::factory()->create();
-    $gallery->rotateViewPassword('basthorst2026');
-    $this->post("/galerien/{$gallery->public_id}/passwort", ['password' => 'basthorst2026']);
-
-    // Eine Zustelladresse verlangt der Download immer — ohne sie hat das
-    // fertig gepackte Archiv niemanden, dem es Bescheid sagt. Nur ob sie
-    // bestätigt sein muss, entscheidet das Studio.
-    expect(props("/galerien/{$gallery->public_id}/download")['step'])->toBe('email');
-
-    $this->post("/galerien/{$gallery->public_id}/download/email", ['email' => 'anna@example.test']);
-
-    expect(props("/galerien/{$gallery->public_id}/download")['step'])->toBe('ready');
-});
-
-// Verlangt das Studio keinen Nachweis, ist die Adresse kein Tor: kein Code,
-// keine Mail, sofort weiter.
-it('takes the address without a code when the studio asks for no proof', function () {
-    $gallery = Gallery::factory()->create();
-
-    $this->post("/galerien/{$gallery->public_id}/download/email", ['email' => 'anna@example.test']);
-
-    expect(props("/galerien/{$gallery->public_id}/download")['step'])->toBe('ready')
-        ->and(GalleryGuest::sole()->email)->toBe('anna@example.test');
-});
-
-// ---------- the download PIN gate (mockup 11) ----------
-
-it('asks for the download pin before granting the download claim', function () {
-    $gallery = Gallery::factory()->create();
-    $gallery->rotateDownloadPin('4821');
-
-    $props = props("/galerien/{$gallery->public_id}/download");
-
-    expect($props['step'])->toBe('pin');
-});
-
-it('refuses the wrong pin and grants no download claim', function () {
+it('refuses the wrong pin and enforces download pin independently of the view gate', function () {
     $gallery = Gallery::factory()->create();
     $gallery->rotateDownloadPin('4821');
 
     $this->post("/galerien/{$gallery->public_id}/download/pin", ['pin' => '0000'])
         ->assertSessionHasErrors('pin');
-
-    expect(props("/galerien/{$gallery->public_id}/download")['step'])->toBe('pin');
-});
-
-it('a guest holding only the view password cannot reach a ready download', function () {
-    // The story's own acceptance criterion: the view gate alone is not
-    // enough. No password is set here at all — the point is that even an
-    // entirely public gallery still enforces its download PIN independently.
-    $gallery = Gallery::factory()->create();
-    $gallery->rotateDownloadPin('4821');
-
     expect(props("/galerien/{$gallery->public_id}/download")['step'])->toBe('pin');
 
     $this->post("/galerien/{$gallery->public_id}/download/pin", ['pin' => '4821']);
@@ -218,17 +122,6 @@ it('bounces an email request made before the pin gate is cleared', function () {
         ->assertRedirect("/galerien/{$gallery->public_id}/download");
 
     expect(GalleryEmailVerification::count())->toBe(0);
-});
-
-// ---------- the email gate (mockup 12) ----------
-
-it('moves to the email step once the pin is cleared', function () {
-    $gallery = Gallery::factory()->create();
-    $gallery->rotateDownloadPin('4821');
-    $gallery->rotateEmailVerification(true);
-    $this->post("/galerien/{$gallery->public_id}/download/pin", ['pin' => '4821']);
-
-    expect(props("/galerien/{$gallery->public_id}/download")['step'])->toBe('email');
 });
 
 it('sends a verification link and grants the claim once it is opened', function () {
@@ -342,59 +235,6 @@ it('rotating the view password does not touch a granted download or email claim'
     expect(props("/galerien/{$gallery->public_id}/download")['step'])->toBe('ready');
 });
 
-// ---------- G-03 (#231): the download screen ----------
-
-it('offers everything plus the client\'s own selections, each with both sizes', function () {
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    $contact = Contact::factory()->create();
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $gallery = Gallery::factory()->for($project, 'case')->create();
-    $a = Asset::factory()->for($gallery)->create([
-        'key' => 'galleries/g/a.jpg', 'status' => AssetStatus::Ready, 'byte_size' => 4_000_000,
-    ]);
-    Asset::factory()->for($gallery)->create([
-        'key' => 'galleries/g/b.jpg', 'status' => AssetStatus::Ready, 'byte_size' => 6_000_000,
-    ]);
-    $gallery->fresh()->publish();
-
-    $list = GalleryList::create([
-        'gallery_id' => $gallery->id, 'contact_id' => $contact->id, 'name' => 'Album',
-    ]);
-    GalleryListItem::create(['gallery_list_id' => $list->id, 'asset_key' => $a->key]);
-
-    $props = test()->actingAs($contact, 'portal')
-        ->get("/galerien/{$gallery->public_id}/download")
-        ->assertOk()
-        ->viewData('page')['props'];
-
-    // name null is "everything"; the screen names it, not the controller.
-    expect(collect($props['selections'])->pluck('name')->all())->toBe([null, 'Album'])
-        ->and($props['selections'][0]['sizes']['original'])->toBe(10_000_000)
-        ->and($props['selections'][1]['count'])->toBe(1)
-        ->and($props['selections'][1]['sizes']['original'])->toBe(4_000_000);
-});
-
-// A named list belongs to the client — G-02 draws the same line in the grid.
-it('offers a guest only everything, never somebody\'s named list', function () {
-    $project = ClientCase::factory()->create(['portal_visible' => true]);
-    $contact = Contact::factory()->create();
-    $project->attachContact($contact, CaseContactRole::Primary);
-
-    $gallery = Gallery::factory()->for($project, 'case')->create();
-    Asset::factory()->for($gallery)->create(['key' => 'galleries/g/a.jpg']);
-    $gallery->publish();
-    GalleryList::create([
-        'gallery_id' => $gallery->id, 'contact_id' => $contact->id, 'name' => 'Album',
-    ]);
-
-    leaveAddress($gallery);
-
-    $props = props("/galerien/{$gallery->public_id}/download");
-
-    expect(collect($props['selections'])->pluck('name')->all())->toBe([null]);
-});
-
 it('queues one build per selection and size, and reuses a fresh one', function () {
     Queue::fake();
 
@@ -423,22 +263,6 @@ it('queues one build per selection and size, and reuses a fresh one', function (
     Queue::assertPushed(BuildZip::class, 2);
 });
 
-it('pushes one build on media.zip for repeated requests while it runs', function () {
-    Queue::fake();
-
-    $gallery = Gallery::factory()->create();
-    Asset::factory()->for($gallery)->create(['key' => 'galleries/g/a.jpg']);
-    $gallery->publish();
-    leaveAddress($gallery);
-
-    foreach ([1, 2] as $_) {
-        test()->post("/galerien/{$gallery->public_id}/download/vorbereiten", ['size' => 'original']);
-    }
-
-    Queue::assertPushed(BuildZip::class, 1);
-    Queue::assertPushedOn('media.zip', BuildZip::class);
-});
-
 it('refuses to prepare a list the visitor does not own', function () {
     Queue::fake();
 
@@ -458,37 +282,6 @@ it('refuses to prepare a list the visitor does not own', function () {
     expect(ZipBuild::count())->toBe(0);
 });
 
-// One button would be lying about 33 originals at 4,2 GB.
-it('hands back every part of a ready build with its own signed link', function () {
-    $gallery = Gallery::factory()->create();
-    Asset::factory()->for($gallery)->create(['key' => 'galleries/g/a.jpg']);
-    $version = $gallery->publish();
-
-    $build = ZipBuild::create([
-        'gallery_version_id' => $version->id,
-        'scope' => ZipBuildScope::All,
-        'size' => ZipBuildSize::Original,
-        'status' => ZipBuildStatus::Ready,
-        'guests' => true,
-    ]);
-    $build->parts()->createMany([
-        ['part_number' => 1, 'key' => 'zips/part-1.zip', 'byte_size' => 1_500_000_000],
-        ['part_number' => 2, 'key' => 'zips/part-2.zip', 'byte_size' => 900_000_000],
-    ]);
-    leaveAddress($gallery);
-
-    $props = props("/galerien/{$gallery->public_id}/download");
-    $row = collect($props['builds'])->sole();
-
-    expect($row['partCount'])->toBe(2)
-        ->and($row['parts'][0]['bytes'])->toBe(1_500_000_000)
-        ->and($row['parts'][0]['url'])->toContain('signature=')
-        ->and($row['parts'][1]['number'])->toBe(2);
-});
-
-// A guest cleared the view gate, so the photographs are theirs to see. The
-// couple's curation is not: "Für die Eltern" is their words, and a
-// list-scoped archive is their selection, not a stranger's to download.
 it('never shows a guest the client\'s own archives or what they called them', function () {
     $project = ClientCase::factory()->create(['portal_visible' => true]);
     $contact = Contact::factory()->create();

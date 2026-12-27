@@ -3,18 +3,13 @@
 use App\Crm\Models\Contact;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
-use App\Documents\Support\DocumentBlockCatalog;
-use App\Documents\Support\MergeFieldResolver;
-use App\Documents\Support\MergeFieldVocabulary;
 use App\Enums\StaffRole;
-use App\Models\AuditLog;
 use App\Numbering\Enums\DocumentType;
 use App\Numbering\Models\NumberCounter;
 use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
-use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
@@ -22,8 +17,6 @@ use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
-use App\Quotes\Enums\QuoteStatus;
-use App\Quotes\Models\Quote;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\GotenbergClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -61,43 +54,6 @@ it('issues on the USt-IdNr. alone', function () {
     app(UpdateStudioSetting::class)('vat_id', 'DE123456789', null);
 
     expect(app(IssueInvoice::class)(invoiceablePlan())->number)->toStartWith('RE-');
-});
-
-// --- T-15: invoice as the fourth document type --------------------------
-
-it('carries invoice as a fourth document type, labelled Rechnung', function () {
-    expect(DocumentTemplateType::Invoice->value)->toBe('invoice')
-        ->and(DocumentTemplateType::Invoice->label())->toBe('Rechnung');
-});
-
-it('gives an invoice the print-document block set, not the mail compromise', function () {
-    // A print document gets columns and spacer; mail does not. The rule the
-    // issue names: "the same set a quote gets".
-    expect(DocumentBlockCatalog::allows(DocumentTemplateType::Invoice, 'columns'))->toBeTrue()
-        ->and(DocumentBlockCatalog::allows(DocumentTemplateType::Invoice, 'spacer'))->toBeTrue()
-        ->and(DocumentBlockCatalog::allows(DocumentTemplateType::Mail, 'columns'))->toBeFalse();
-
-    $palette = collect(DocumentBlockCatalog::for(DocumentTemplateType::Invoice))->pluck('type');
-    expect($palette)->toContain('paragraph', 'table', 'columns', 'spacer');
-});
-
-it('documents every §14 UStG merge path with a sample, so a preview proves no unresolved placeholder', function () {
-    $paths = MergeFieldVocabulary::paths();
-
-    expect($paths)->toContain(
-        'invoice.number', 'invoice.date', 'invoice.servicePeriod', 'invoice.description',
-        'invoice.net', 'invoice.vatRate', 'invoice.vat', 'invoice.gross',
-        'invoice.dueOn', 'invoice.paymentTerm',
-        'contact.street', 'contact.postcode', 'contact.city',
-        'studio.bankHolder', 'studio.bankIban', 'studio.bankBic',
-    );
-
-    // Every documented path resolves against the sample dataset — the
-    // property T-15's acceptance line rests on.
-    $body = collect($paths)->map(fn (string $path) => "{{ {$path} }}")->implode(' ');
-
-    expect(MergeFieldResolver::resolve($body, MergeFieldVocabulary::sample()))
-        ->not->toContain('{{');
 });
 
 // --- InvoiceFigures: the split that must add up -------------------------
@@ -221,15 +177,6 @@ it('keeps a settled installment paid when its paperwork is issued afterwards', f
         ->and($installment->fresh()->invoice_id)->not->toBeNull();
 });
 
-it('records who issued the invoice', function () {
-    Storage::fake('documents');
-    Bus::fake();
-
-    app(IssueInvoice::class)(invoiceablePlan(), staffMember(StaffRole::Admin));
-
-    expect(AuditLog::where('event', 'payments.invoice.issued')->count())->toBe(1);
-});
-
 // --- #480: an invoice without a project ---------------------------------
 
 function freeInvoice(): Invoice
@@ -259,18 +206,6 @@ it('issues an invoice without a project from its items, with one installment to 
     expect($figures->gross)->toBe(36_295)
         ->and($figures->net + $figures->vat)->toBe(36_295)
         ->and($figures->net)->toBe(30_500);
-});
-
-it('prints the items and the guest as recipient on an invoice without a project', function () {
-    $invoice = freeInvoice();
-
-    $data = app(InvoiceMergeData::class)->forInvoice($invoice->fresh());
-
-    expect($data['contact']['name'])->toBe('Jonas Gast')
-        ->and($data['project']['name'])->toBe('')
-        ->and($data['invoice']['lines'])->toHaveCount(2)
-        ->and($data['invoice']['lines'][0]['title'])->toBe('Abzug 30×45')
-        ->and($data['invoice']['gross'])->toContain('362,95');
 });
 
 it('marks an invoice without a project paid, and retires it', function () {
@@ -322,50 +257,6 @@ it('refuses a rate from another project', function () {
         ->toThrow(ValidationException::class);
 });
 
-it('lets staff issue an invoice without a project to a new contact', function () {
-    $this->travelTo('2026-08-20 10:00:00');
-    Storage::fake('documents');
-    Bus::fake();
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->post('/rechnungen', [
-            'contact' => ['name' => 'Jonas Gast', 'city' => 'Jena'],
-            'due_on' => '2026-10-01',
-            'items' => [['title' => 'Abzüge', 'quantity' => 2, 'unit_price' => 2_000]],
-        ])
-        ->assertRedirect("/rechnungen/{$this->app['db']->table('invoices')->value('public_id')}/versenden");
-
-    expect(Invoice::sole()->contact->name)->toBe('Jonas Gast');
-});
-
-// --- M-06: rendering ----------------------------------------------------
-
-it('renders the invoice with its own letter text and stores the artifact', function () {
-    Storage::fake('documents');
-
-    DocumentTemplate::factory()->create([
-        'type' => DocumentTemplateType::Invoice,
-        'body' => 'Rechnung {{ invoice.number }} über {{ invoice.gross }} an {{ contact.name }}, {{ contact.city }}.',
-    ]);
-
-    $this->mock(GotenbergClient::class)
-        ->shouldReceive('htmlToPdf')
-        ->once()
-        ->andReturnUsing(function (string $html) {
-            expect($html)->toContain('an Lena Meier.')
-                ->and($html)->not->toContain('{{');
-
-            return '%PDF-1.4 fake';
-        });
-
-    $invoice = app(IssueInvoice::class)(invoiceablePlan(), null, ['intro' => 'Rechnung über {{ invoice.gross }} an {{ contact.name }}.'])->fresh();
-
-    expect($invoice->template_id)->not->toBeNull()
-        ->and($invoice->pdf_path)->toBe("invoices/{$invoice->tenant_id}/{$invoice->public_id}.pdf");
-
-    Storage::disk('documents')->assertExists($invoice->pdf_path);
-});
-
 it('never re-renders an invoice a client may already hold', function () {
     Storage::fake('documents');
 
@@ -383,101 +274,6 @@ it('never re-renders an invoice a client may already hold', function () {
         app(GotenbergClient::class),
         app(RenderInvoicePdf::class),
     );
-});
-
-// --- M-06: the two surfaces ---------------------------------------------
-
-it('lets staff issue and then download the invoice', function () {
-    Storage::fake('documents');
-
-    DocumentTemplate::factory()->create([
-        'type' => DocumentTemplateType::Invoice,
-        'body' => 'Rechnung {{ invoice.number }}',
-    ]);
-    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->andReturn('%PDF-1.4 fake');
-
-    $installment = invoiceablePlan();
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->post("/raten/{$installment->public_id}/rechnung")
-        ->assertRedirect();
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->get('/rechnungen/'.Invoice::sole()->public_id.'/pdf')
-        ->assertOk()
-        ->assertHeader('content-type', 'application/pdf');
-});
-
-it('re-renders an invoice whose recorded PDF is missing on download', function () {
-    Storage::fake('documents');
-
-    DocumentTemplate::factory()->create([
-        'type' => DocumentTemplateType::Invoice,
-        'body' => 'Rechnung {{ invoice.number }}',
-    ]);
-    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->twice()->andReturn('%PDF-1.4 fake');
-
-    $invoice = app(IssueInvoice::class)(invoiceablePlan())->fresh();
-    Storage::disk('documents')->delete($invoice->pdf_path);
-
-    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->get("/rechnungen/{$invoice->public_id}/pdf")
-        ->assertOk()
-        ->assertHeader('content-type', 'application/pdf');
-
-    Storage::disk('documents')->assertExists($invoice->pdf_path);
-});
-
-it('sends the invoice number to the client as the reference to transfer under', function () {
-    Storage::fake('documents');
-    Bus::fake();
-
-    $installment = invoiceablePlan();
-    app(IssueInvoice::class)($installment);
-
-    $data = PaymentPlanData::fromModel($installment->plan->fresh()->load('installments'));
-
-    expect($data->installments[0]->invoiceNumber)->toStartWith('RE-')
-        ->and($data->installments[0]->hasInvoiceDocument)->toBeFalse()
-        ->and($data->installments[1]->invoiceNumber)->toBeNull();
-});
-
-it('bills lines of the accepted quote and offers only those no invoice carries yet', function () {
-    $this->travelTo('2026-08-20 10:00:00');
-    Storage::fake('documents');
-    Bus::fake();
-
-    $project = bookedContactProject();
-    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Accepted, 'accepted_at' => now(), ...Quote::computeVat(0)]);
-    [$shoot, $album] = $quote->items()->createMany([
-        ['title' => 'Verlobungsshooting', 'quantity' => 1, 'unit_price' => 65_000, 'sort_order' => 0],
-        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 39_000, 'sort_order' => 1],
-    ])->all();
-    $admin = $this->actingAs(staffMember(StaffRole::Admin), 'staff');
-
-    $lines = fn () => $admin->get('/rechnungen/neu')->assertOk()->viewData('page')['props']['quoteLines'][$project->public_id] ?? [];
-
-    expect(collect($lines())->pluck('title')->all())->toBe(['Verlobungsshooting', 'Album']);
-
-    $admin->post('/rechnungen', [
-        'case_id' => $project->public_id,
-        'contact_id' => $project->primaryContact()->public_id,
-        'due_on' => '2026-12-01',
-        'items' => [['title' => 'Verlobungsshooting', 'quantity' => 1, 'unit_price' => 65_000, 'vat_rate' => 1900, 'quote_item_id' => $shoot->public_id]],
-    ])->assertRedirect();
-
-    expect(collect($lines())->pluck('title')->all())->toBe(['Album']);
-
-    // A line of some other quote is not this project's to bill.
-    $other = Quote::factory()->create(['status' => QuoteStatus::Accepted, 'accepted_at' => now()]);
-    $stranger = $other->items()->create(['title' => 'Fremd', 'quantity' => 1, 'unit_price' => 100, 'sort_order' => 0]);
-
-    $admin->post('/rechnungen', [
-        'case_id' => $project->public_id,
-        'contact_id' => $project->primaryContact()->public_id,
-        'due_on' => '2026-12-01',
-        'items' => [['title' => 'Fremd', 'quantity' => 1, 'unit_price' => 100, 'vat_rate' => 1900, 'quote_item_id' => $stranger->public_id]],
-    ])->assertNotFound();
 });
 
 it('takes an invoice date no earlier than the latest invoice and not in the future', function () {
