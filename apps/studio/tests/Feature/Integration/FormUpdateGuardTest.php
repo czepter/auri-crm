@@ -426,3 +426,235 @@ it('allows multiple new fields with null id alongside an answered field and pres
         ->and($fileField->fresh()->options)->toBe(['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false])
         ->and($groupField->fresh()->options)->toBe(['suggestions' => ['Eltern'], 'minutesPerGroup' => 3]);
 });
+
+it('rejects API and MCP answer_form_field when questions changed since revision was read', function () {
+    $token = formGuardMcpBearer(Capability::ManageFormTemplates);
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $field = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Musik', 'type' => FormFieldType::ShortText, 'sort_order' => 0,
+    ]);
+    $staleRevision = $instance->fresh()->revision();
+
+    app(SyncFormInstanceFields::class)($instance->fresh(), [
+        ['id' => $field->public_id, 'label' => 'Musikwünsche', 'type' => FormFieldType::ShortText->value, 'required' => false, 'options' => null],
+    ], $staleRevision, $instance->name);
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-answer-stale-questions')
+        ->postJson("/api/form-fields/{$field->public_id}/answer", [
+            'value' => 'Jazz',
+            'revision' => $staleRevision,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['revision']);
+
+    CrmServer::tool(formGuardMcpTool('answer_form_field'), [
+        'field' => $field->public_id,
+        'value' => 'Jazz',
+        'revision' => $staleRevision,
+    ])
+        ->assertHasErrors()
+        ->assertSee('422');
+
+    expect($field->fresh()->currentAnswer)->toBeNull();
+});
+
+it('rejects API answer cleanly if field was removed or retyped to file before lock', function (string $mutation) {
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $field = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Musik', 'type' => FormFieldType::ShortText, 'sort_order' => 0,
+    ]);
+    $staleField = FormInstanceField::findOrFail($field->id);
+
+    $rows = $mutation === 'removed'
+        ? []
+        : [['id' => $field->public_id, 'label' => 'Plan', 'type' => FormFieldType::File->value, 'required' => false, 'options' => ['formats' => ['pdf'], 'maxSize' => 5, 'multiple' => false]]];
+
+    app(SyncFormInstanceFields::class)($instance->fresh(), $rows, $instance->fresh()->revision(), $instance->name);
+
+    $controller = app(\App\Integration\Http\Controllers\FormInstanceController::class);
+    $request = \Illuminate\Http\Request::create("/api/form-fields/{$staleField->public_id}/answer", 'POST', ['value' => 'Jazz']);
+
+    expect(fn () => $controller->answer($request, $staleField))
+        ->toThrow(ValidationException::class);
+
+    expect($field->answers()->count())->toBe(0);
+})->with(['removed', 'retyped']);
+
+it('rejects API and MCP answer_form_field when the same field was answered since revision was read', function () {
+    $token = formGuardMcpBearer(Capability::ManageFormTemplates);
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $first = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Musik', 'type' => FormFieldType::ShortText, 'sort_order' => 0,
+    ]);
+    $second = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Ort', 'type' => FormFieldType::ShortText, 'sort_order' => 1,
+    ]);
+    $initialRevision = $instance->fresh()->revision();
+
+    // First writer answers $first.
+    $first->answer('Erste Antwort');
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-answer-same-field-conflict')
+        ->postJson("/api/form-fields/{$first->public_id}/answer", [
+            'value' => 'Zweite Antwort',
+            'revision' => $initialRevision,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['revision']);
+
+    CrmServer::tool(formGuardMcpTool('answer_form_field'), [
+        'field' => $first->public_id,
+        'value' => 'Dritte Antwort',
+        'revision' => $initialRevision,
+    ])
+        ->assertHasErrors()
+        ->assertSee('422');
+
+    expect($first->fresh()->currentAnswer?->value)->toBe('Erste Antwort')
+        ->and($first->answers()->count())->toBe(1);
+
+    // Answering a DIFFERENT field with initialRevision succeeds.
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-answer-other-field-ok')
+        ->postJson("/api/form-fields/{$second->public_id}/answer", [
+            'value' => 'Schloss',
+            'revision' => $initialRevision,
+        ])
+        ->assertOk();
+
+    expect($second->fresh()->currentAnswer?->value)->toBe('Schloss');
+});
+
+it('allows API and MCP to clear a group_photos field with empty JSON and rejects invalid JSON with a format message', function () {
+    $token = formGuardMcpBearer(Capability::ManageFormTemplates);
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $groupField = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Gruppenfotos',
+        'type' => FormFieldType::GroupPhotos,
+        'options' => ['suggestions' => ['Familie'], 'minutesPerGroup' => 2],
+        'sort_order' => 0,
+    ]);
+    $groupField->answer(json_encode(['people' => [], 'groups' => [['name' => 'Familie', 'members' => []]]]));
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-clear-group-photos')
+        ->postJson("/api/form-fields/{$groupField->public_id}/answer", [
+            'value' => '{"people":[],"groups":[]}',
+            'revision' => $instance->fresh()->revision(),
+        ])
+        ->assertOk();
+
+    expect($groupField->fresh()->currentAnswer?->value)->toBeNull();
+
+    $groupField->answer(json_encode(['people' => ['Oma'], 'groups' => []]));
+
+    CrmServer::tool(formGuardMcpTool('answer_form_field'), [
+        'field' => $groupField->public_id,
+        'value' => '{"people":[],"groups":[]}',
+        'revision' => $instance->fresh()->revision(),
+    ])->assertOk();
+
+    expect($groupField->fresh()->currentAnswer?->value)->toBeNull();
+
+    // Malformed non-JSON on an unchanged group_photos field returns a format error, not form_questions_changed.
+    $response = $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-invalid-group-photos')
+        ->postJson("/api/form-fields/{$groupField->public_id}/answer", [
+            'value' => 'kein-json',
+            'revision' => $instance->fresh()->revision(),
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['value']);
+
+    expect($response->json('errors.value.0'))->not->toBe(__('validation.form_questions_changed'));
+});
+
+it('declares revision in MCP form output schemas and update_form input schema', function () {
+    $formTools = ['list_forms', 'create_form', 'update_form', 'share_form', 'close_form', 'answer_form_field'];
+
+    foreach ($formTools as $name) {
+        $tool = formGuardMcpTool($name);
+        $array = $tool->toArray();
+        $output = $array['outputSchema'] ?? [];
+        $formProps = $name === 'list_forms'
+            ? ($output['properties']['forms']['items']['properties'] ?? [])
+            : ($output['properties']['form']['properties'] ?? []);
+
+        expect($formProps)->toHaveKey('revision')
+            ->and($formProps['revision']['type'] ?? null)->toBe('string');
+    }
+
+    $updateInput = formGuardMcpTool('update_form')->toArray()['inputSchema']['properties'] ?? [];
+    expect($updateInput)->toHaveKey('revision');
+});
+
+it('rejects stale revision on API and MCP update_form while still protecting already-answered fields', function () {
+    $token = formGuardMcpBearer(Capability::ManageFormTemplates);
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $answered = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Musik', 'type' => FormFieldType::ShortText, 'sort_order' => 0,
+    ]);
+    $answered->answer('Jazz');
+    $unanswered = FormInstanceField::factory()->for($instance, 'formInstance')->create([
+        'label' => 'Notiz', 'type' => FormFieldType::ShortText, 'sort_order' => 1,
+    ]);
+
+    $staleRevision = $instance->fresh()->revision();
+
+    // Studio renames the form and adds an unanswered question.
+    app(SyncFormInstanceFields::class)($instance->fresh(), [
+        formGuardRow($answered),
+        formGuardRow($unanswered),
+        ['id' => null, 'label' => 'Studio-Frage', 'type' => FormFieldType::ShortText->value, 'required' => false, 'options' => null],
+    ], $staleRevision, 'Studio-Titel');
+
+    // API update_form with stale revision must be rejected (422) and keep Studio's edits.
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-update-stale-revision')
+        ->patchJson("/api/forms/{$instance->public_id}", [
+            'name' => 'API-Titel',
+            'revision' => $staleRevision,
+            'fields' => [formGuardRow($answered), formGuardRow($unanswered)],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['revision']);
+
+    // MCP update_form with stale revision must also be rejected.
+    CrmServer::tool(formGuardMcpTool('update_form'), [
+        'form' => $instance->public_id,
+        'name' => 'MCP-Titel',
+        'revision' => $staleRevision,
+        'fields' => [formGuardRow($answered), formGuardRow($unanswered)],
+    ])
+        ->assertHasErrors()
+        ->assertSee('422');
+
+    expect($instance->fresh()->name)->toBe('Studio-Titel')
+        ->and($instance->fields()->count())->toBe(3);
+
+    // Even with a FRESH revision, API/MCP update_form must STILL refuse removing an already-answered field.
+    $freshRevision = $instance->fresh()->revision();
+
+    $this->withToken(bearerToken($token))
+        ->withHeader('Idempotency-Key', 'api-update-fresh-remove-answered')
+        ->patchJson("/api/forms/{$instance->public_id}", [
+            'name' => 'Versuch',
+            'revision' => $freshRevision,
+            'fields' => [formGuardRow($unanswered)],
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['fields']);
+
+    // With a fresh revision and keeping answered fields, update succeeds.
+    CrmServer::tool(formGuardMcpTool('update_form'), [
+        'form' => $instance->public_id,
+        'name' => 'MCP-Neu',
+        'revision' => $freshRevision,
+        'fields' => [formGuardRow($answered), formGuardRow($unanswered)],
+    ])->assertOk();
+
+    expect($instance->fresh()->name)->toBe('MCP-Neu')
+        ->and($instance->fields()->count())->toBe(2);
+});

@@ -4,6 +4,7 @@ namespace App\Crm\Models;
 
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
+use App\Crm\Enums\FormFieldType;
 use Database\Factories\Crm\FormInstanceFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * E-02: a project's own questionnaire. Seeded from a FormTemplate
@@ -102,7 +104,7 @@ class FormInstance extends Model
 
     /**
      * @param  Collection<int, FormInstanceField>  $fields
-     * @return array<string, array{0: int, 1: int}>
+     * @return array<string, array{0: int, 1: ?string}>
      */
     public static function answerStamps(Collection $fields): array
     {
@@ -118,17 +120,18 @@ class FormInstance extends Model
             ->pluck('max_version', 'form_instance_field_id');
         $files = FormInstanceFile::query()
             ->whereIn('form_instance_field_id', $ids)
-            ->selectRaw('form_instance_field_id, max(id) as max_id')
-            ->groupBy('form_instance_field_id')
-            ->pluck('max_id', 'form_instance_field_id');
+            ->orderByDesc('id')
+            ->get(['form_instance_field_id', 'public_id'])
+            ->unique('form_instance_field_id')
+            ->pluck('public_id', 'form_instance_field_id');
 
         $stamps = [];
         foreach ($fields as $field) {
             $version = (int) ($versions[$field->id] ?? 0);
-            $fileId = (int) ($files[$field->id] ?? 0);
+            $filePublicId = $files[$field->id] ?? null;
 
-            if ($version > 0 || $fileId > 0) {
-                $stamps[$field->public_id] = [$version, $fileId];
+            if ($version > 0 || $filePublicId !== null) {
+                $stamps[$field->public_id] = [$version, $filePublicId];
             }
         }
 
@@ -153,6 +156,62 @@ class FormInstance extends Model
         $stamps = json_decode($decoded, true);
 
         return is_array($stamps) ? [$parts[0], $stamps] : null;
+    }
+
+    /**
+     * Verifies the question structure has not moved since the caller loaded it,
+     * returning the answer watermarks carried in the same revision token.
+     *
+     * @return array<string, mixed>
+     */
+    public function assertQuestionsRevision(string $revision): array
+    {
+        $parsed = self::parseRevision($revision);
+
+        if ($parsed === null || $parsed[0] !== self::questionsRevision($this->name, $this->fields)) {
+            throw ValidationException::withMessages(['revision' => __('validation.form_questions_changed')]);
+        }
+
+        return $parsed[1];
+    }
+
+    /**
+     * Rejects writing to any field whose answer version or file stamp moved
+     * since the caller loaded the form, so a second tab warns instead of
+     * silently overwriting the first.
+     *
+     * @param  Collection<int, FormInstanceField>  $fields
+     * @param  array<string, mixed>  $seen
+     */
+    public function assertAnswersUnchanged(Collection $fields, array $seen): void
+    {
+        if ($fields->isEmpty()) {
+            return;
+        }
+
+        $current = self::answerStamps($fields);
+        $conflicts = [];
+
+        foreach ($fields as $field) {
+            [$currentVersion, $currentFileId] = $current[$field->public_id] ?? [0, null];
+            $seenStamp = $seen[$field->public_id] ?? [0, null];
+            $seenVersion = is_array($seenStamp) && is_int($seenStamp[0] ?? null) ? $seenStamp[0] : 0;
+            $seenFileId = is_array($seenStamp) && is_string($seenStamp[1] ?? null) ? $seenStamp[1] : null;
+
+            $changed = $field->type === FormFieldType::File
+                ? $currentFileId !== $seenFileId
+                : $currentVersion !== $seenVersion;
+
+            if ($changed) {
+                $conflicts["answers.{$field->public_id}"] = __('validation.form_answer_changed');
+            }
+        }
+
+        if ($conflicts !== []) {
+            $conflicts['revision'] = __('validation.form_answer_changed');
+
+            throw ValidationException::withMessages($conflicts);
+        }
     }
 
     protected static function newFactory(): Factory

@@ -62,7 +62,9 @@ function parse(json: string): { people: string[]; groups: Shot[] } {
 }
 
 function push() {
-  value.value = JSON.stringify({ people: people.value, groups: shots.value })
+  value.value = people.value.length || shots.value.length
+    ? JSON.stringify({ people: people.value, groups: shots.value })
+    : ''
 }
 
 function addPerson() {

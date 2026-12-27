@@ -3084,6 +3084,12 @@
                             "schema": {
                                 "type": "object",
                                 "properties": {
+                                    "revision": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
                                     "name": {
                                         "type": "string",
                                         "maxLength": 255
@@ -3317,6 +3323,12 @@
                                             "null"
                                         ],
                                         "maxLength": 20000
+                                    },
+                                    "revision": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     }
                                 }
                             }

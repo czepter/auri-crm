@@ -2257,7 +2257,9 @@
     "sharedAt": "Seit {date} für Kunden freigegeben",
     "progress": "{answered} von {total} beantwortet",
     "complete": "Vollständig",
-    "open": "offen"
+    "open": "offen",
+    "removeAnsweredTitle": "Frage „{label}“ entfernen?",
+    "removeAnsweredBody": "Antwort und Datei dieser Frage gehen beim Speichern verloren."
   },
   "portalSettings": {
     "title": "Portal",

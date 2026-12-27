@@ -488,7 +488,7 @@ class CaseController extends Controller
         return Inertia::render('Projects/Forms', [
             'header' => LiveUpdate::live($this->header($case)),
             'formInstances' => LiveUpdate::live(FormInstanceData::collect(
-                $case->formInstances()->with('fields.currentAnswer')->get()
+                $case->formInstances()->with(['fields.currentAnswer', 'fields.files'])->get()
             )),
             'formTemplates' => LiveUpdate::live(FormTemplate::active()->orderBy('name')->get()
                 ->map(fn (FormTemplate $template) => ['value' => $template->public_id, 'label' => $template->name])
