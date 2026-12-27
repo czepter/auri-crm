@@ -171,7 +171,7 @@ class UpdatePaymentPlan
 
             $row = $existing->get($item['public_id'] ?? '');
 
-            if ($row === null || (! $row->isInvoiced() && $row->status === PaymentInstallmentStatus::Scheduled && $row->settled_via === null)) {
+            if ($row === null || $row->status !== PaymentInstallmentStatus::Paid) {
                 throw ValidationException::withMessages([
                     "installments.{$index}.paid_on" => __('validation.required', ['attribute' => __('payments.paidOn')]),
                 ]);

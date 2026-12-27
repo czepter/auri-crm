@@ -15,6 +15,7 @@ use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\Voucher;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GallerySet;
 use App\Media\Models\Asset;
 use App\Models\AuditLog;
@@ -711,6 +712,13 @@ it('does not revive an expired project session through a gallery or invoice link
     $this->flushHeaders();
 
     $this->get($narrowPath)->assertOk();
+
+    if ($narrowKind === 'gallery') {
+        $this->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/herz/bild", ['key' => 'galleries/g/a.jpg'])->assertRedirect();
+        expect(GalleryList::query()->where('contact_id', $links['contact']->id)->count())->toBe(1);
+    } else {
+        $this->get("/projekte/{$links['case']->public_id}/zahlungen")->assertOk();
+    }
 
     foreach ($links['writes'] as [$method, $path, $payload]) {
         $this->{$method}($path, $payload)->assertRedirect('/link/abgelaufen');

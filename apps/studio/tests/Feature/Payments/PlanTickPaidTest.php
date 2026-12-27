@@ -416,3 +416,93 @@ it('refuses a new paid tick without a date over API and MCP and keeps undated le
         ->assertOk()
         ->assertSee('"paidOn":null');
 });
+
+it('keeps an existing undated tick unchanged when editing another rate over API and MCP', function (bool $invoiced) {
+    [, $plan] = tickPlan();
+    $legacy = tickRow($plan, 0);
+    $second = tickRow($plan, 1);
+    $third = tickRow($plan, 2);
+    $legacy->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => null, 'paid_amount' => 0, 'settled_via' => null]);
+
+    if ($invoiced) {
+        app(IssueInvoice::class)($legacy->fresh());
+    }
+
+    useSurface(Surface::API);
+    $token = ApiToken::factory()->withScopes(Capability::ManageContracts)->create();
+    $bearer = 'Bearer '.bearerToken($token);
+
+    $rows = fn (string $secondDue) => [
+        ['public_id' => $legacy->public_id, 'amount' => 35_700, 'due_on' => '2026-09-01', 'status' => 'paid', 'paid_on' => null],
+        ['public_id' => $second->public_id, 'amount' => 35_700, 'due_on' => $secondDue, 'status' => 'scheduled', 'paid_on' => null],
+        ['public_id' => $third->public_id, 'amount' => 47_600, 'due_on' => '2026-09-01', 'status' => 'scheduled', 'paid_on' => null],
+    ];
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'keep-legacy-api-'.($invoiced ? 'inv' : 'plan'))
+        ->patchJson("/api/payment-plans/{$plan->public_id}", [
+            'total' => 119_000,
+            'installments' => $rows('2026-10-15'),
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.installments.0.status', 'paid')
+        ->assertJsonPath('data.installments.0.paidOn', null)
+        ->assertJsonPath('data.installments.1.dueOn', '2026-10-15');
+
+    expect($legacy->fresh()->paid_on)->toBeNull()
+        ->and($second->fresh()->due_on->toDateString())->toBe('2026-10-15');
+
+    request()->headers->set('Authorization', $bearer);
+    $updateTool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'update_payment_plan'));
+
+    CrmServer::tool($updateTool, [
+        'payment_plan' => $plan->public_id,
+        'total' => 119_000,
+        'installments' => $rows('2026-11-01'),
+    ])->assertOk();
+
+    expect($legacy->fresh()->paid_on)->toBeNull()
+        ->and($second->fresh()->due_on->toDateString())->toBe('2026-11-01');
+})->with(['not invoiced' => false, 'invoiced' => true]);
+
+it('refuses ticking an open invoiced rate without a date in action, API and MCP', function () {
+    [, $plan] = tickPlan();
+    $first = tickRow($plan, 0);
+    $second = tickRow($plan, 1);
+    $third = tickRow($plan, 2);
+    app(IssueInvoice::class)($first->fresh());
+
+    $payload = [
+        ['public_id' => $first->public_id, 'amount' => 35_700, 'due_on' => '2026-09-01', 'status' => 'paid', 'paid_on' => null],
+        ['public_id' => $second->public_id, 'amount' => 35_700, 'due_on' => '2026-09-01', 'status' => 'scheduled', 'paid_on' => null],
+        ['public_id' => $third->public_id, 'amount' => 47_600, 'due_on' => '2026-09-01', 'status' => 'scheduled', 'paid_on' => null],
+    ];
+
+    expect(fn () => app(UpdatePaymentPlan::class)($plan->fresh(), 119_000, $payload))
+        ->toThrow(ValidationException::class);
+
+    useSurface(Surface::API);
+    $token = ApiToken::factory()->withScopes(Capability::ManageContracts)->create();
+    $bearer = 'Bearer '.bearerToken($token);
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'tick-invoiced-open-no-date')
+        ->patchJson("/api/payment-plans/{$plan->public_id}", [
+            'total' => 119_000,
+            'installments' => $payload,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['installments.0.paid_on' => __('validation.required', ['attribute' => __('payments.paidOn')])]);
+
+    request()->headers->set('Authorization', $bearer);
+    $updateTool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'update_payment_plan'));
+
+    CrmServer::tool($updateTool, [
+        'payment_plan' => $plan->public_id,
+        'total' => 119_000,
+        'installments' => $payload,
+    ])->assertHasErrors()->assertSee(__('payments.paidOn'));
+
+    expect($first->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced)
+        ->and($first->fresh()->paid_on)->toBeNull();
+});
