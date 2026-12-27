@@ -90,6 +90,7 @@ return [
     'package.updated' => 'Paket geändert',
     'payment_installment.paid' => 'Rate bezahlt',
     'payment_installment.payment_undone' => 'Zahlung zurückgenommen',
+    'payment_installment.tick_dated' => 'Eingangsdatum nachgetragen',
     'payment_plan.created' => 'Zahlungsplan angelegt',
     'payment_plan.deleted' => 'Zahlungsplan gelöscht',
     'payment_plan.extended' => 'Raten angelegt',

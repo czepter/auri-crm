@@ -35,6 +35,7 @@ class InvoiceDetailData extends Data
         public array $taxLines,
         public array $timeline,
         public ?string $undoablePaymentId,
+        public ?string $undatedTickId,
         // Wie in InvoiceSent: config('portal.url') statt route(), die
         // Portal-Route existiert im Admin-Prozess nicht.
         public ?string $portalUrl,
@@ -77,6 +78,7 @@ class InvoiceDetailData extends Data
             taxLines: $figures->rates,
             timeline: self::timeline($invoice, $reminders),
             undoablePaymentId: self::undoable($invoice),
+            undatedTickId: $invoice->installments->first->isUndatedTick()?->public_id,
             portalUrl: ! $invoice->isImported() && $invoice->case?->portal_visible
                 ? config('portal.url')."/projekte/{$invoice->case->public_id}/zahlungen/{$invoice->public_id}"
                 : null,

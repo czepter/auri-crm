@@ -25,7 +25,7 @@ class InvoiceExportController extends Controller
 
     private const COLUMNS = [
         'Nummer', 'Datum', 'Kunde', 'Projekt', 'Netto', 'Steuersatz', 'Steuer',
-        'Brutto', 'bezahlt am', 'Status', 'Gutschriften', 'Importiert',
+        'Brutto', 'bezahlt am', 'Status', 'Gutschriften', 'Importiert', 'Hinweis',
     ];
 
     public function __invoke(Request $request): StreamedResponse
@@ -75,6 +75,7 @@ class InvoiceExportController extends Controller
             __("payments.invoiceStatus.{$invoice->status()}"),
             $credited === 0 ? '' : StudioRecords::euro($credited),
             $invoice->isImported() ? 'ja' : '',
+            $invoice->installments->contains->isUndatedTick() ? __('payments.tickUndated') : '',
         ];
     }
 }

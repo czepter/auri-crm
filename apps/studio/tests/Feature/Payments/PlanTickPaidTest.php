@@ -6,6 +6,8 @@ use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\SettlePaymentPlan;
+use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Data\PortalPaymentPlanData;
@@ -211,4 +213,48 @@ it('takes the date of a new tick from the form and never assumes today', functio
 
     tickInPlan($plan, ['paid'], '2026-08-03')->assertSessionHasNoErrors();
     expect(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-08-03');
+});
+
+it('takes the date for an undated tick on a settled plan and an issued rate', function (bool $issued) {
+    [$project, $plan] = tickPlan();
+    tickRow($plan, 0)->update(['status' => PaymentInstallmentStatus::Paid, 'paid_amount' => 35_700]);
+    $invoice = $issued ? app(IssueInvoice::class)(tickRow($plan, 0))->fresh() : null;
+    app(SettlePaymentPlan::class)($plan->fresh());
+    $url = '/raten/'.tickRow($plan, 0)->public_id.'/eingang';
+    $admin = staffMember(StaffRole::Admin);
+
+    $this->actingAs($admin, 'staff')->from('/')->patch($url, ['paid_on' => '2026-08-21'])->assertSessionHasErrors('paid_on');
+    $this->actingAs($admin, 'staff')->from('/')->patch($url, ['paid_on' => '2026-07-14'])->assertSessionHasNoErrors();
+
+    expect(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-07-14')
+        ->and(tickRow($plan, 0)->paid_amount)->toBe(35_700)
+        ->and(paidSums($project)['studioPaid'])->toBe(35_700);
+    if ($issued) {
+        expect(exportedRows()[$invoice->number][8])->toBe('14.07.2026')
+            ->and(exportedRows()[$invoice->number][12])->toBe('');
+    }
+    $this->actingAs($admin, 'staff')->patch($url, ['paid_on' => '2026-07-15'])->assertStatus(422);
+})->with(['not billed' => false, 'billed' => true]);
+
+it('flags an undated tick in the export and leaves the date empty', function () {
+    [, $plan] = tickPlan();
+    tickRow($plan, 0)->update(['status' => PaymentInstallmentStatus::Paid]);
+    $legacy = app(IssueInvoice::class)(tickRow($plan, 0))->fresh();
+    $open = app(IssueInvoice::class)(tickRow($plan, 1))->fresh();
+
+    $rows = exportedRows();
+
+    expect([$rows[$legacy->number][8], $rows[$legacy->number][12]])->toBe(['', 'Ohne Eingangsdatum'])
+        ->and($rows[$open->number][12])->toBe('')
+        ->and(InvoiceDetailData::fromModel($legacy)->undatedTickId)->toBe(tickRow($plan, 0)->public_id);
+});
+
+it('keeps a recorded payment out of the date form', function () {
+    [, $plan] = tickPlan();
+    app(MarkInstallmentPaid::class)(tickRow($plan, 0), SettledVia::Transfer, '2026-08-10', null);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch('/raten/'.tickRow($plan, 0)->public_id.'/eingang', ['paid_on' => '2026-07-14'])->assertStatus(422);
+
+    expect(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-08-10');
 });

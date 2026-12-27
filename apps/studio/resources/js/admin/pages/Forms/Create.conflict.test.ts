@@ -54,7 +54,7 @@ function mount() {
   const host = document.body.appendChild(document.createElement('div'))
   const app = createApp(defineComponent({ render: () => h(Create as never, state as never) }))
   app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
-  app.config.globalProperties.$page = { props: {} }
+  app.config.globalProperties.$page = { props: {} } as never
   app.mount(host)
 
   const name = () => host.querySelector<HTMLInputElement>('input[maxlength="255"]')!

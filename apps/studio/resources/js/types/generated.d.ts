@@ -1039,6 +1039,7 @@ vat: number,
 }[],
 timeline: App.Documents.Data.TimelineEntryData[],
 undoablePaymentId: string | null,
+undatedTickId: string | null,
 portalUrl: string | null,
 };
 export type InvoiceRowData = {

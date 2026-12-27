@@ -1615,6 +1615,8 @@
     "markPaidTitle": "Zahlung zu {subject} erfassen",
     "markPaidAmount": "Betrag (€)",
     "markPaidDate": "Bezahlt am",
+    "tickUndated": "Ohne Eingangsdatum",
+    "tickDateAdd": "Datum nachtragen",
     "markPaidMethod": "Zahlungsart",
     "markPaidMethodStripe": "Stripe",
     "markPaidMethodTransfer": "Überweisung",
