@@ -47,6 +47,7 @@ final class InvoiceFigures
          * @var list<array{rate: int, net: int, vat: int}>
          */
         public readonly array $rates,
+        public readonly bool $smallBusiness = false,
     ) {}
 
     /**
@@ -62,8 +63,8 @@ final class InvoiceFigures
 
         // Rates alone keep their plan's own split over the quote's rates (#412).
         return $invoice->items->whereNull('payment_installment_id')->isNotEmpty()
-            ? self::forPositions($invoice->items, $invoice->discount_type, $invoice->discount_value)
-            : (self::forFinal($invoice) ?? self::forGross($invoice->amount(), self::acceptedQuote($invoice), self::isSincePaymentsPerQuote($invoice)));
+            ? self::forPositions($invoice->items, $invoice->discount_type, $invoice->discount_value, invoice: $invoice)
+            : (self::forFinal($invoice) ?? self::forGross($invoice->amount(), self::acceptedQuote($invoice), self::isSincePaymentsPerQuote($invoice), $invoice));
     }
 
     /**
@@ -148,11 +149,19 @@ final class InvoiceFigures
      *
      * @param  iterable<InvoiceItem>  $items
      */
-    public static function forPositions(iterable $items, ?DiscountType $discountType, ?int $discountValue, bool $standardVat = false): self
+    public static function forPositions(iterable $items, ?DiscountType $discountType, ?int $discountValue, bool $standardVat = false, ?Invoice $invoice = null): self
     {
         $items = collect($items);
-        $smallBusiness = ! $standardVat && StudioSettings::current()->vat_mode === 'small_business';
-        $defaultRate = $smallBusiness ? 0 : StudioSettings::current()->vat_rate;
+        $frozen = ! $standardVat && $invoice !== null && $invoice->exists && $invoice->vat_mode !== null;
+        $settings = $frozen ? null : StudioSettings::current();
+        $smallBusiness = ! $standardVat && ($frozen ? $invoice->vat_mode : $settings->vat_mode) === 'small_business';
+        $defaultRate = match (true) {
+            $smallBusiness => 0,
+            $frozen => (int) $invoice->vat_rate,
+            $standardVat => (int) $settings->vat_rate,
+            default => $settings->effectiveVatRate(),
+        };
+        $vatNote = $smallBusiness ? ($frozen ? $invoice->vat_note : $settings->vat_note) : null;
 
         [$picked, $free] = $items->partition(fn (InvoiceItem $item) => $item->payment_installment_id !== null);
 
@@ -161,14 +170,17 @@ final class InvoiceFigures
         if ($free->isNotEmpty()) {
             $quoteItems = $free->map(fn (InvoiceItem $item) => $item->asQuoteItem());
             $net = Quote::computeTotals($quoteItems, $discountType, $discountValue)['net'];
-            $lines = $smallBusiness
-                ? [['rate' => 0, 'net' => $net, 'vat' => 0]]
-                : VatLines::fromItems($quoteItems, $defaultRate, $net);
+            if ($net !== 0 || $picked->isEmpty()) {
+                $lines = $smallBusiness
+                    ? [['rate' => 0, 'net' => $net, 'vat' => 0]]
+                    : VatLines::fromItems($quoteItems, $defaultRate, $net);
+            }
         }
 
         foreach ($picked as $item) {
-            $line = self::fromGross((int) $item->installment?->amount, $smallBusiness ? 0 : (int) ($item->vat_rate ?? $defaultRate));
-            $lines[] = ['rate' => $line->rate, 'net' => $line->net, 'vat' => $line->vat];
+            foreach (self::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $invoice)->rates as $line) {
+                $lines[] = $line;
+            }
         }
 
         $rates = collect($lines)
@@ -181,7 +193,28 @@ final class InvoiceFigures
         $net = array_sum(array_column($rates, 'net'));
         $vat = array_sum(array_column($rates, 'vat'));
 
-        return new self($net + $vat, $net, $vat, $rates[0]['rate'] ?? $defaultRate, $smallBusiness ? StudioSettings::current()->vat_note : null, $rates);
+        return new self($net + $vat, $net, $vat, $rates[0]['rate'] ?? $defaultRate, $vatNote, $rates, $smallBusiness);
+    }
+
+    public static function forInstallment(?PaymentInstallment $installment, ?int $itemVatRate, bool $smallBusiness, int $defaultRate, ?Invoice $invoice = null): self
+    {
+        $gross = (int) $installment?->amount;
+
+        if ($smallBusiness) {
+            return self::fromGross($gross, 0, smallBusiness: true);
+        }
+
+        if ($itemVatRate !== null) {
+            return self::fromGross($gross, $itemVatRate);
+        }
+
+        $quote = $installment?->acceptedQuote();
+
+        if ($quote !== null) {
+            return self::forGross($gross, $quote, $invoice === null || self::isSincePaymentsPerQuote($invoice), $invoice);
+        }
+
+        return self::fromGross($gross, $defaultRate);
     }
 
     /**
@@ -201,7 +234,7 @@ final class InvoiceFigures
     public function share(int $gross): self
     {
         if (count($this->rates) < 2) {
-            return self::fromGross($gross, $this->rate, $this->vatNote);
+            return self::fromGross($gross, $this->rate, $this->vatNote, $this->smallBusiness);
         }
 
         $rates = [];
@@ -211,28 +244,42 @@ final class InvoiceFigures
         }
         $net = array_sum(array_column($rates, 'net'));
 
-        return new self($gross, $net, $gross - $net, $this->rate, $this->vatNote, $rates);
+        return new self($gross, $net, $gross - $net, $this->rate, $this->vatNote, $rates, $this->smallBusiness);
     }
 
-    private static function forGross(int $gross, ?Quote $quote, bool $byLine): self
+    private static function forGross(int $gross, ?Quote $quote, bool $byLine, ?Invoice $invoice = null): self
     {
-        $rate = $quote?->vat_mode === 'small_business'
-            ? 0
-            : ($quote?->vat_rate ?? StudioSettings::current()->effectiveVatRate());
+        $frozen = $quote === null && $invoice !== null && $invoice->exists && $invoice->vat_mode !== null;
+        $settings = $quote === null && ! $frozen ? StudioSettings::current() : null;
 
-        $note = $quote !== null
-            ? $quote->vat_note
-            : (StudioSettings::current()->vat_mode === 'small_business' ? StudioSettings::current()->vat_note : null);
+        $smallBusiness = match (true) {
+            $quote !== null => $quote->vat_mode === 'small_business',
+            $frozen => $invoice->vat_mode === 'small_business',
+            default => $settings->vat_mode === 'small_business',
+        };
 
-        $figures = self::fromGross($gross, (int) $rate, $note);
+        $rate = match (true) {
+            $smallBusiness => 0,
+            $quote !== null => (int) $quote->vat_rate,
+            $frozen => (int) $invoice->vat_rate,
+            default => $settings->effectiveVatRate(),
+        };
+
+        $note = match (true) {
+            $quote !== null => $quote->vat_note,
+            $frozen => $smallBusiness ? $invoice->vat_note : null,
+            default => $smallBusiness ? $settings->vat_note : null,
+        };
+
+        $figures = self::fromGross($gross, $rate, $note, $smallBusiness);
 
         // The Kleinunternehmer case short-circuits: there is one rate, it is
         // zero, and § 19 forbids showing it at all.
-        $quoteLines = $rate === 0 ? [] : ($quote?->vatLines() ?? []);
+        $quoteLines = $smallBusiness ? [] : ($quote?->vatLines() ?? []);
 
         // A quote whose only line rate is not its own is taxed at the line's.
         if (count($quoteLines) === 1 && $byLine) {
-            return self::fromGross($gross, $quoteLines[0]['rate'], $note);
+            return self::fromGross($gross, $quoteLines[0]['rate'], $note, $smallBusiness);
         }
 
         return count($quoteLines) < 2 ? $figures : $figures->splitOver($quoteLines);
@@ -247,11 +294,11 @@ final class InvoiceFigures
             ->first();
     }
 
-    public static function fromGross(int $gross, int $rate, ?string $vatNote = null): self
+    public static function fromGross(int $gross, int $rate, ?string $vatNote = null, bool $smallBusiness = false): self
     {
         $line = VatLines::fromGross($gross, $rate);
 
-        return new self($gross, $line['net'], $line['vat'], $rate, $vatNote, [$line]);
+        return new self($gross, $line['net'], $line['vat'], $rate, $vatNote, [$line], $smallBusiness);
     }
 
     /**
@@ -272,7 +319,7 @@ final class InvoiceFigures
 
         $net = array_sum(array_column($rates, 'net'));
 
-        return new self($this->gross, $net, $this->gross - $net, $this->rate, $this->vatNote, $rates);
+        return new self($this->gross, $net, $this->gross - $net, $this->rate, $this->vatNote, $rates, $this->smallBusiness);
     }
 
     /** The rate as a printable percentage — 1900 basis points reads as "19 %". */

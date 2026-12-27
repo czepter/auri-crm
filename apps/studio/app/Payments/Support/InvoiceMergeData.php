@@ -169,20 +169,23 @@ class InvoiceMergeData implements MergeDataProvider
      */
     private function positionLines(Invoice $invoice, InvoiceFigures $figures): array
     {
-        $smallBusiness = StudioSettings::current()->vat_mode === 'small_business';
-        $defaultRate = StudioSettings::current()->effectiveVatRate();
+        $frozen = $invoice->exists && $invoice->vat_mode !== null;
+        $smallBusiness = ($frozen ? $invoice->vat_mode : StudioSettings::current()->vat_mode) === 'small_business';
+        $defaultRate = $frozen ? (int) $invoice->vat_rate : StudioSettings::current()->effectiveVatRate();
         $free = $invoice->items->whereNull('payment_installment_id')->map(fn (InvoiceItem $item) => $item->asQuoteItem());
         $discount = Quote::computeTotals($free, $invoice->discount_type, $invoice->discount_value)['discount_amount'];
 
-        $lines = $invoice->items->map(function (InvoiceItem $item) use ($smallBusiness, $defaultRate) {
-            $rate = (int) ($item->vat_rate ?? $defaultRate);
-
+        $lines = $invoice->items->map(function (InvoiceItem $item) use ($invoice, $smallBusiness, $defaultRate) {
             if ($item->payment_installment_id !== null) {
-                $net = InvoiceFigures::fromGross((int) $item->installment?->amount, $smallBusiness ? 0 : $rate)->net;
+                $picked = InvoiceFigures::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $invoice);
+                $rateLabel = $smallBusiness
+                    ? ''
+                    : implode(' / ', array_map(fn (array $line) => VatLines::percent($line['rate']).' %', $picked->rates));
 
-                return ['title' => $item->title, 'description' => (string) $item->description, 'quantity' => '1', 'unitPrice' => DocumentMergeData::money($net), 'discount' => '', 'total' => DocumentMergeData::money($net), 'vatRate' => $smallBusiness ? '' : VatLines::percent($rate).' %'];
+                return ['title' => $item->title, 'description' => (string) $item->description, 'quantity' => '1', 'unitPrice' => DocumentMergeData::money($picked->net), 'discount' => '', 'total' => DocumentMergeData::money($picked->net), 'vatRate' => $rateLabel];
             }
 
+            $rate = (int) ($item->vat_rate ?? $defaultRate);
             $line = $item->asQuoteItem();
 
             return [

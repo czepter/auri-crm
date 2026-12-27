@@ -69,7 +69,7 @@ class InvoiceDetailData extends Data
                 // What the line costs the client, for a Gutschrift that takes lines back.
                 'gross' => $item->installment !== null
                     ? (int) $item->installment->amount
-                    : InvoiceFigures::forPositions(collect([$item]), null, null, $invoice->isImported())->gross,
+                    : InvoiceFigures::forPositions(collect([$item]), null, null, $invoice->isImported(), $invoice)->gross,
             ])->all(),
             net: $figures->net,
             vat: $figures->vat,

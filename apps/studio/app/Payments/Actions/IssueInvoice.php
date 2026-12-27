@@ -156,7 +156,8 @@ class IssueInvoice
         return $this->issue(
             ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $invoiceDueOn ?? $issuedAt->toDateString(), ...$attributes],
             function (Invoice $invoice) use ($positions, $dueOn) {
-                $defaultRate = StudioSettings::current()->vat_mode === 'small_business' ? 0 : StudioSettings::current()->effectiveVatRate();
+                $smallBusiness = $invoice->vat_mode === 'small_business';
+                $defaultRate = $smallBusiness ? 0 : ($invoice->vat_rate ?? StudioSettings::current()->effectiveVatRate());
 
                 foreach ($positions as $index => $position) {
                     $row = $position['installment'] ?? null;
@@ -167,7 +168,7 @@ class IssueInvoice
                         'quantity' => $row === null ? ($position['quantity'] ?? 1) : 1,
                         'unit_price' => $row === null
                             ? ($position['unit_price'] ?? 0)
-                            : InvoiceFigures::fromGross((int) $row->amount, (int) ($position['vat_rate'] ?? $defaultRate))->net,
+                            : InvoiceFigures::forInstallment($row, $position['vat_rate'] ?? null, $smallBusiness, $defaultRate, $invoice)->net,
                         'discount_type' => $row === null ? ($position['discount_type'] ?? null) : null,
                         'discount_value' => $row === null ? ($position['discount_value'] ?? null) : null,
                         'vat_rate' => $position['vat_rate'] ?? null,
@@ -192,7 +193,7 @@ class IssueInvoice
                 if ($free->isNotEmpty()) {
                     $installment = PaymentInstallment::create([
                         'invoice_id' => $invoice->id,
-                        'amount' => InvoiceFigures::forPositions($free, $invoice->discount_type, $invoice->discount_value)->gross,
+                        'amount' => InvoiceFigures::forPositions($free, $invoice->discount_type, $invoice->discount_value, invoice: $invoice)->gross,
                         'due_on' => $dueOn,
                         'status' => PaymentInstallmentStatus::Invoiced,
                     ]);
@@ -343,7 +344,8 @@ class IssueInvoice
     {
         // Ahead of the transaction: a number drawn for a document that cannot
         // be issued would leave a gap in the tenant's invoice sequence.
-        $studio = StudioSettings::current()->profile();
+        $settings = StudioSettings::current();
+        $studio = $settings->profile();
 
         if (blank($studio['tax_number']) && blank($studio['vat_id'])) {
             throw ValidationException::withMessages(['invoice' => __('payments.taxIdentifierMissing')]);
@@ -355,10 +357,16 @@ class IssueInvoice
             ->orderBy('id')
             ->first();
 
-        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard) {
+        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $settings) {
+            $extra = $guard();
+            $vatMode = $settings->vat_mode;
+
             $invoice = Invoice::create([
                 ...$attributes,
-                ...$guard(),
+                ...$extra,
+                'vat_mode' => $vatMode,
+                'vat_rate' => $settings->effectiveVatRate(),
+                'vat_note' => $vatMode === 'small_business' ? $settings->vat_note : null,
                 'number' => ($this->allocate)(documentType: DocumentType::Invoice)['number'],
                 'template_id' => $template?->id,
             ]);

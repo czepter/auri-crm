@@ -109,7 +109,7 @@ final class InvoiceDocument
             vat: $invoice['vat'] ?? '',
             gross: $invoice['gross'] ?? '',
             vatNote: $invoice['vatNote'] ?? '',
-            smallBusiness: InvoiceFigures::forInvoice($record)->rate === 0,
+            smallBusiness: InvoiceFigures::forInvoice($record)->smallBusiness,
             sign: '',
             recipient: self::recipient($mergeData),
             paymentLines: $payment,
@@ -148,7 +148,7 @@ final class InvoiceDocument
             vat: $note['vat'] ?? '',
             gross: $note['gross'] ?? '',
             vatNote: $note['vatNote'] ?? '',
-            smallBusiness: InvoiceFigures::forInvoice($creditNote->invoice)->rate === 0,
+            smallBusiness: InvoiceFigures::forInvoice($creditNote->invoice)->smallBusiness,
             sign: '−',
             recipient: self::recipient($mergeData),
             // § 31 Abs. 5 UStDV: the document has to point at the invoice it

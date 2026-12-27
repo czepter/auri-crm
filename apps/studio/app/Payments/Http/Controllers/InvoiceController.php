@@ -116,7 +116,7 @@ class InvoiceController extends Controller
                 'invoiceId' => $draft->invoice->public_id,
                 'updatedOn' => $draft->updated_at->toDateString(),
                 'amount' => $draft->invoice->items->map(fn (InvoiceItem $item, int $index) => ($draft->payload['taken'][$index] ?? true)
-                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null, $draft->invoice->isImported())->gross)
+                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null, $draft->invoice->isImported(), $draft->invoice)->gross)
                     : 0)->sum(),
             ]);
 
@@ -484,7 +484,7 @@ class InvoiceController extends Controller
     public static function positions(array $validated, bool $strict): array
     {
         $ids = collect($validated['items'] ?? [])->pluck('installment_id')->filter();
-        $rows = PaymentInstallment::query()->whereIn('public_id', $ids)->with('plan.case')->get()->keyBy('public_id');
+        $rows = PaymentInstallment::query()->whereIn('public_id', $ids)->with(['plan.case', 'quote'])->get()->keyBy('public_id');
 
         abort_if($strict && $rows->count() !== $ids->unique()->count(), 404);
 
