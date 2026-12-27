@@ -5384,19 +5384,19 @@
                     "200": {
                         "description": "",
                         "content": {
-                            "application/json": {
+                            "text/html": {
                                 "schema": {
                                     "type": "string"
                                 }
                             }
                         },
                         "headers": {
-                            "Cache-Control": {
+                            "Transfer-Encoding": {
+                                "required": true,
                                 "schema": {
                                     "type": "string",
                                     "enum": [
-                                        "public, max-age=31536000, immutable",
-                                        "private, max-age=300"
+                                        "chunked"
                                     ]
                                 }
                             }

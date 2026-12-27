@@ -8,6 +8,8 @@ use App\Crm\Models\Contact;
 use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Models\User;
+use App\Models\WorkflowEvent;
+use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Actions\ReviseQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -140,11 +142,11 @@ it('writes one row and sends one confirmation when two callers hold stale Sent q
     $tabA = Quote::findOrFail($quote->id);
     $tabB = Quote::findOrFail($quote->id);
 
-    $accept = app(\App\Quotes\Actions\AcceptQuote::class);
+    $accept = app(AcceptQuote::class);
     $accept($tabA, $contact, '127.0.0.1', signature: 'Anna Beispiel', via: 'sign_in');
     $accept($tabB, $contact, '127.0.0.2', signature: 'Anna Beispiel', via: 'sign_in');
 
     expect(QuoteAcceptance::count())->toBe(1)
-        ->and(\App\Models\WorkflowEvent::where('case_id', $quote->case_id)->count())->toBe(1);
+        ->and(WorkflowEvent::where('case_id', $quote->case_id)->count())->toBe(1);
     Notification::assertSentToTimes($contact, QuoteAcceptanceConfirmation::class, 1);
 });

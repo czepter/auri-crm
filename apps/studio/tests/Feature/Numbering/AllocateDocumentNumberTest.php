@@ -1,5 +1,6 @@
 <?php
 
+use App\Crm\Models\ClientCase;
 use App\Numbering\Actions\AllocateDocumentNumber;
 use App\Numbering\Enums\DocumentType;
 use App\Numbering\Models\NumberCounter;
@@ -279,7 +280,7 @@ it('skips past already-imported invoice, credit-note and quote numbers', functio
         'updated_at' => now(),
     ]);
 
-    $caseId = \App\Crm\Models\ClientCase::factory()->create()->id;
+    $caseId = ClientCase::factory()->create()->id;
     DB::table('quotes')->insert([
         'tenant_id' => $tenantId,
         'public_id' => 'qt_imp_skip_1',
