@@ -7,8 +7,10 @@ use App\Http\Controllers\Controller;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
 use App\Settings\Support\StudioRecords;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * #416: the list the Steuerberater asks for. One row per issued invoice of
@@ -28,7 +30,7 @@ class InvoiceExportController extends Controller
         'Brutto', 'bezahlt am', 'Status', 'Gutschriften', 'Importiert', 'Hinweis',
     ];
 
-    public function __invoke(Request $request): StreamedResponse
+    public function __invoke(Request $request): StreamedResponse|RedirectResponse
     {
         $this->authorizeSettings();
 
@@ -42,14 +44,28 @@ class InvoiceExportController extends Controller
             ->orderBy('number')
             ->get();
 
-        return response()->streamDownload(function () use ($invoices) {
+        $rows = [];
+
+        foreach ($invoices as $invoice) {
+            try {
+                $rows[] = $this->row($invoice);
+            } catch (Throwable $e) {
+                report($e);
+
+                return redirect()->back(fallback: '/rechnungen')->withErrors([
+                    'export' => __('payments.exportFailed', ['number' => $invoice->number]),
+                ]);
+            }
+        }
+
+        return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
 
             fwrite($out, "\u{FEFF}");
             fputcsv($out, self::COLUMNS, ';');
 
-            foreach ($invoices as $invoice) {
-                fputcsv($out, $this->row($invoice), ';');
+            foreach ($rows as $row) {
+                fputcsv($out, $row, ';');
             }
 
             fclose($out);
@@ -75,7 +91,16 @@ class InvoiceExportController extends Controller
             __("payments.invoiceStatus.{$invoice->status()}"),
             $credited === 0 ? '' : StudioRecords::euro($credited),
             $invoice->isImported() ? 'ja' : '',
-            $invoice->installments->contains->isUndatedTick() ? __('payments.tickUndated') : '',
+            $this->note($invoice),
         ];
+    }
+
+    private function note(Invoice $invoice): string
+    {
+        return match (true) {
+            $invoice->installments->contains->isUndatedTick() => __('payments.tickUndated'),
+            $invoice->installments->contains->isAmountlessTick() => __('payments.tickAmountless'),
+            default => '',
+        };
     }
 }

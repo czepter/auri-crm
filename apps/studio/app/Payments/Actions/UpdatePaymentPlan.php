@@ -194,6 +194,12 @@ class UpdatePaymentPlan
                 ]);
             }
 
+            if (($row === null || $row->status !== PaymentInstallmentStatus::Paid) && (int) ($item['amount'] ?? 0) < 1) {
+                throw ValidationException::withMessages([
+                    "installments.{$index}.amount" => __('payments.paidAmountRequired'),
+                ]);
+            }
+
             if ($row !== null && $row->isInvoiced() && $row->status !== PaymentInstallmentStatus::Paid) {
                 throw ValidationException::withMessages([
                     "installments.{$index}.status" => __('payments.invoicedRateNotTickable'),

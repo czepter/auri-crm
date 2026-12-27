@@ -39,7 +39,9 @@ const query = ref('')
 const OPEN = ['open', 'partial', 'overdue']
 const matches = (value: string, status: string) => value === 'all' || (value === 'open' ? OPEN.includes(status) : status === value)
 const FILTERS = ['all', 'drafts', 'open', 'paid', 'cancelled', 'credits']
-const requested = new URLSearchParams(usePage().url.split('?')[1]).get('filter') ?? ''
+const page = usePage()
+const exportError = computed(() => (page.props.errors as Record<string, string> | undefined)?.export ?? null)
+const requested = new URLSearchParams(page.url.split('?')[1]).get('filter') ?? ''
 const filter = ref(FILTERS.includes(requested) ? requested : 'all')
 
 const filters = computed(() => FILTERS.map((value) => ({ value, label: t(`invoicesOverview.${value}`) })))
@@ -118,6 +120,10 @@ const shown = computed(() =>
             </template>
           </div>
         </PageHead>
+
+        <p v-if="exportError" role="alert" class="mx-6 mt-4 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-small text-destructive">
+          {{ exportError }}
+        </p>
 
         <template v-if="invoices.length || drafts.length">
           <dl class="m-0 mx-6 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">

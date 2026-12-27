@@ -77,6 +77,17 @@ class MarkInstallmentPaid
             }
 
             $booked = $amount ?? $current->remaining();
+
+            if ($method !== SettledVia::Stripe) {
+                if (trim($paidOn) === '') {
+                    throw ValidationException::withMessages(['paid_on' => __('validation.required', ['attribute' => __('payments.paidOn')])]);
+                }
+
+                if ($booked < 1) {
+                    throw ValidationException::withMessages(['amount' => __('payments.paidAmountRequired')]);
+                }
+            }
+
             $paidAmount = (int) $current->paid_amount + $booked;
             $status = $paidAmount >= (int) $current->amount
                 ? PaymentInstallmentStatus::Paid

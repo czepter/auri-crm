@@ -15,7 +15,7 @@ class DateTickedInstallment
         DB::transaction(function () use ($installment, $paidOn, $actor) {
             $current = $installment->newQuery()->lockForUpdate()->findOrFail($installment->id);
 
-            abort_unless($current->isUndatedTick(), 422);
+            abort_unless($current->isIncompleteTick(), 422);
 
             $current->update(['paid_on' => $paidOn, 'paid_amount' => $current->amount]);
 
