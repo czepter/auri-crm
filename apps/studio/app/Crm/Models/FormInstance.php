@@ -104,7 +104,7 @@ class FormInstance extends Model
 
     /**
      * @param  Collection<int, FormInstanceField>  $fields
-     * @return array<string, array{0: int, 1: int}>
+     * @return array<string, array{0: int, 1: ?string}>
      */
     public static function answerStamps(Collection $fields): array
     {
@@ -120,17 +120,18 @@ class FormInstance extends Model
             ->pluck('max_version', 'form_instance_field_id');
         $files = FormInstanceFile::query()
             ->whereIn('form_instance_field_id', $ids)
-            ->selectRaw('form_instance_field_id, max(id) as max_id')
-            ->groupBy('form_instance_field_id')
-            ->pluck('max_id', 'form_instance_field_id');
+            ->orderByDesc('id')
+            ->get(['form_instance_field_id', 'public_id'])
+            ->unique('form_instance_field_id')
+            ->pluck('public_id', 'form_instance_field_id');
 
         $stamps = [];
         foreach ($fields as $field) {
             $version = (int) ($versions[$field->id] ?? 0);
-            $fileId = (int) ($files[$field->id] ?? 0);
+            $filePublicId = $files[$field->id] ?? null;
 
-            if ($version > 0 || $fileId > 0) {
-                $stamps[$field->public_id] = [$version, $fileId];
+            if ($version > 0 || $filePublicId !== null) {
+                $stamps[$field->public_id] = [$version, $filePublicId];
             }
         }
 
@@ -192,10 +193,10 @@ class FormInstance extends Model
         $conflicts = [];
 
         foreach ($fields as $field) {
-            [$currentVersion, $currentFileId] = $current[$field->public_id] ?? [0, 0];
-            $seenStamp = $seen[$field->public_id] ?? [0, 0];
+            [$currentVersion, $currentFileId] = $current[$field->public_id] ?? [0, null];
+            $seenStamp = $seen[$field->public_id] ?? [0, null];
             $seenVersion = is_array($seenStamp) && is_int($seenStamp[0] ?? null) ? $seenStamp[0] : 0;
-            $seenFileId = is_array($seenStamp) && is_int($seenStamp[1] ?? null) ? $seenStamp[1] : 0;
+            $seenFileId = is_array($seenStamp) && is_string($seenStamp[1] ?? null) ? $seenStamp[1] : null;
 
             $changed = $field->type === FormFieldType::File
                 ? $currentFileId !== $seenFileId

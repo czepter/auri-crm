@@ -456,3 +456,20 @@ it('refuses removing a file when studio changed questions since revision was rea
     expect($fileField->files()->count())->toBe(1)
         ->and(Storage::disk('documents')->exists($file->path))->toBeTrue();
 })->with(['portal', 'shared', 'linked']);
+
+it('never leaks internal integer file ids in the questionnaire revision token', function () {
+    Storage::fake('documents');
+    [$instance, $contact, $fileField] = questionnaireWithFileField();
+    $file = $fileField->attachFile(UploadedFile::fake()->create('plan.pdf', 10, 'application/pdf'), $contact);
+
+    $revision = $this->get("/fragebogen/{$instance->share_token}")
+        ->assertOk()
+        ->viewData('page')['props']['questionnaire']['revision'];
+
+    [, $stamps] = FormInstance::parseRevision($revision);
+    $fileMarker = $stamps[$fileField->public_id][1] ?? null;
+
+    expect($fileMarker)->toBe($file->public_id)
+        ->and($fileMarker)->not->toBe($file->id)
+        ->and(is_int($fileMarker))->toBeFalse();
+});

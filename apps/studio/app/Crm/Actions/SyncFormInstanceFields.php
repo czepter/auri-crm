@@ -123,12 +123,12 @@ class SyncFormInstanceFields
         $current = FormInstance::answerStamps($removed);
 
         foreach ($removed as $field) {
-            [$currentVersion, $currentFileId] = $current[$field->public_id] ?? [0, 0];
-            $seenStamp = $seen[$field->public_id] ?? [0, 0];
+            [$currentVersion, $currentFileId] = $current[$field->public_id] ?? [0, null];
+            $seenStamp = $seen[$field->public_id] ?? [0, null];
             $seenVersion = is_array($seenStamp) && is_int($seenStamp[0] ?? null) ? $seenStamp[0] : 0;
-            $seenFileId = is_array($seenStamp) && is_int($seenStamp[1] ?? null) ? $seenStamp[1] : 0;
+            $seenFileId = is_array($seenStamp) && is_string($seenStamp[1] ?? null) ? $seenStamp[1] : null;
 
-            if ($currentVersion > $seenVersion || $currentFileId > $seenFileId) {
+            if ($currentVersion > $seenVersion || ($currentFileId !== null && $currentFileId !== $seenFileId)) {
                 throw ValidationException::withMessages([$key => __($message)]);
             }
         }
