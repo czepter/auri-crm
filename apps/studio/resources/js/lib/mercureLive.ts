@@ -1,4 +1,4 @@
-import { router, type LiveChannel, type LiveTransport } from '@inertiajs/core'
+import type { LiveChannel, LiveTransport } from '@inertiajs/core'
 
 type Source = {
   source: EventSource | null
@@ -17,16 +17,22 @@ function parse(data: string): unknown {
   }
 }
 
+function refreshSessionCookie({ onSuccess, onError }: { onSuccess: () => void; onError: () => void }): void {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    onError()
+    return
+  }
+
+  // Plain fetch rather than router.reload(): refreshing the HttpOnly Mercure
+  // cookie must not cancel an in-flight Inertia visit or emit X-Inertia-Partial-Data.
+  fetch(window.location.href, { method: 'GET', credentials: 'same-origin' })
+    .then((response) => (response.ok ? onSuccess() : onError()))
+    .catch(() => onError())
+}
+
 export function mercure(
   hub: () => string | null,
-  reload: (callbacks: { onSuccess: () => void; onError: () => void }) => void = ({ onSuccess, onError }) =>
-    router.reload({
-      only: ['live'],
-      preserveErrors: true,
-      onSuccess,
-      onError,
-      onCancel: onError,
-    }),
+  reload: (callbacks: { onSuccess: () => void; onError: () => void }) => void = refreshSessionCookie,
 ): LiveTransport {
   const sources = new Map<string, Source>()
   const status = new Set<(connected: boolean) => void>()

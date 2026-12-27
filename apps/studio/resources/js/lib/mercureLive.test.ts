@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { router } from '@inertiajs/core'
 import { mercure } from './mercureLive'
 
 class FakeEventSource {
@@ -116,11 +115,9 @@ it('reports connection changes from open and error', async () => {
   expect(status.mock.calls).toEqual([[false], [true]])
 })
 
-it('recovers a CLOSED source after backoff via Inertia partial reload and re-opens it', async () => {
+it('recovers a CLOSED source after backoff via background cookie refresh without cancelling Inertia visits', async () => {
   vi.useFakeTimers()
-  const reloadSpy = vi.spyOn(router, 'reload').mockImplementation((options) => {
-    options?.onSuccess?.({} as never)
-  })
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 200 }))
 
   const transport = mercure(() => '/hub')
   const status = vi.fn()
@@ -133,10 +130,10 @@ it('recovers a CLOSED source after backoff via Inertia partial reload and re-ope
   FakeEventSource.opened[0].close()
   FakeEventSource.opened[0].emit('error')
 
-  expect(reloadSpy).not.toHaveBeenCalled()
-  vi.advanceTimersByTime(1_000)
+  expect(fetchSpy).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1_000)
 
-  expect(reloadSpy).toHaveBeenCalledWith(expect.objectContaining({ only: ['live'], preserveErrors: true }))
+  expect(fetchSpy).toHaveBeenCalledWith(window.location.href, { method: 'GET', credentials: 'same-origin' })
   expect(FakeEventSource.opened).toHaveLength(2)
 
   FakeEventSource.opened[1].emit('open')

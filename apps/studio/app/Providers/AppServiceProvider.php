@@ -78,6 +78,7 @@ use App\Staff\Listeners\NotifyStudioOfDomainEvent;
 use App\Staff\Listeners\WithholdClientMail;
 use App\Support\DraftImprover;
 use App\Support\PersonalAccessToken;
+use App\Support\PublicSigningS3Adapter;
 use App\Support\Surface;
 use Aws\S3\S3Client;
 use Dedoc\Scramble\Scramble;
@@ -89,6 +90,7 @@ use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Events\NotificationSending;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
@@ -170,6 +172,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $this->registerS3Disk();
         $this->registerDocumentsDisk();
 
         // By address, not by `throttle:10,1`: that keys on the bearer's
@@ -397,6 +400,32 @@ class AppServiceProvider extends ServiceProvider
         // factory state like withMfa() into a no-op that fails a test three tasks
         // later. Outside production, make it throw at the point of the mistake.
         Model::preventSilentlyDiscardingAttributes(! $this->app->isProduction());
+    }
+
+    private function registerS3Disk(): void
+    {
+        Storage::extend('s3', function ($app, array $config) {
+            $publicEndpoint = $config['temporary_url'] ?? null;
+            $base = Arr::except($config, ['temporary_url']);
+
+            if (blank($publicEndpoint)) {
+                return Storage::createS3Driver($base);
+            }
+
+            $internal = Storage::createS3Driver($base);
+            $signingClient = Storage::createS3Driver([
+                ...$base,
+                'endpoint' => $publicEndpoint,
+            ])->getClient();
+
+            return new PublicSigningS3Adapter(
+                $internal->getDriver(),
+                $internal->getAdapter(),
+                $internal->getConfig(),
+                $internal->getClient(),
+                $signingClient,
+            );
+        });
     }
 
     private function registerDocumentsDisk(): void

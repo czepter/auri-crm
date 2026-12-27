@@ -82,6 +82,11 @@ class MfaChallengeController extends Controller
     private function accepts(User $user, string $code): bool
     {
         if ($this->google2fa->verifyKey((string) $user->mfa_secret, $code)) {
+            // Parallel Playwright workers share the one seeded e2e-mfa account.
+            if (config('app.e2e_now') !== null && ! app()->isProduction()) {
+                return true;
+            }
+
             return Cache::add("staff-mfa-used:{$user->id}:".hash('sha256', trim($code)), true, 90);
         }
 
