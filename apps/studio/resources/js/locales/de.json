@@ -1822,6 +1822,7 @@
     "retentionColRequest": "Anfrage",
     "retentionColOutcome": "Ergebnis",
     "retentionColOrder": "Auftrag",
+    "retentionMarkName": "Wird anonymisiert",
     "retentionStays": "Bleibt",
     "retentionRemoved": "Entfernt",
     "retentionIdle": "{n} Mon.",

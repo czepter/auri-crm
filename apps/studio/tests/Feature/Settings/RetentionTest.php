@@ -18,6 +18,7 @@ use App\Privacy\Actions\ApplyRetention;
 use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Privacy\Notifications\Studio\RetentionFailed;
+use App\Privacy\Support\RetentionCandidates;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -263,6 +264,18 @@ function healErasures(): void
 {
     Event::forget('eloquent.updating: '.Contact::class);
 }
+
+it('keeps naming a contact in the due list after its erasure failed', function () {
+    Exceptions::fake();
+    $failing = inquiry();
+    $name = $failing->name;
+    failErasureOf($failing);
+    retentionMonths(12, new RetentionPolicyData(name: true, text: true, messages: true, offers: true, galleries: true, order: false));
+
+    app(ApplyRetention::class)(12);
+
+    expect(collect(RetentionCandidates::preview())->sole()->name)->toBe($name);
+});
 
 it('notifies each admin once however often the same contact fails', function () {
     Exceptions::fake();
