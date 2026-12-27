@@ -41,8 +41,9 @@ class MarkInstallmentPaid
         ?string $reference,
         ?User $actor = null,
         ?int $amount = null,
+        ?string $checkoutSessionId = null,
     ): PaymentInstallment {
-        $result = DB::transaction(function () use ($installment, $method, $paidOn, $reference, $actor, $amount) {
+        $result = DB::transaction(function () use ($installment, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId) {
             $current = $installment->newQuery()->lockForUpdate()->find($installment->id);
 
             if ($current === null) {
@@ -74,6 +75,19 @@ class MarkInstallmentPaid
                 }
 
                 return ['recorded' => false, 'status' => $current->status];
+            }
+
+            if ($checkoutSessionId !== null) {
+                $claimed = DB::table('stripe_checkout_settlements')->insertOrIgnore([
+                    'tenant_id' => $current->tenant_id,
+                    'session_id' => $checkoutSessionId,
+                    'payment_installment_id' => $current->id,
+                    'created_at' => now(),
+                ]);
+
+                if ($claimed === 0) {
+                    return ['recorded' => false, 'status' => $current->status];
+                }
             }
 
             $booked = $amount ?? $current->remaining();

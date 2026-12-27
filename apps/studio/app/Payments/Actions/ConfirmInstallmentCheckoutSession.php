@@ -6,6 +6,7 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\PaymentSettings;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Stripe\StripeClient;
 
@@ -59,6 +60,10 @@ class ConfirmInstallmentCheckoutSession
             return $installment;
         }
 
+        if (DB::table('stripe_checkout_settlements')->where('session_id', $sessionId)->exists()) {
+            return $installment;
+        }
+
         $client = new StripeClient(PaymentSettings::activeStripeSecretKey());
         $session = $client->checkout->sessions->retrieve($sessionId);
 
@@ -80,6 +85,7 @@ class ConfirmInstallmentCheckoutSession
             now('UTC')->toDateString(),
             is_string($paymentIntent) ? $paymentIntent : null,
             amount: (int) $session->amount_total,
+            checkoutSessionId: $sessionId,
         );
     }
 }
