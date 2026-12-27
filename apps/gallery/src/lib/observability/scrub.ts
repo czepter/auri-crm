@@ -30,7 +30,19 @@ const SENSITIVE_HEADERS = [
 ]
 
 /** Body-field names redacted wherever they appear, recursively, in request data. */
-const SENSITIVE_FIELDS = ['password', 'gallery_password', 'pin', 'gallery_pin', 'guest_token', 'service_key']
+const SENSITIVE_FIELDS = [
+  'password',
+  'gallery_password',
+  'pin',
+  'gallery_pin',
+  'guest_token',
+  'guest_pass',
+  'service_key',
+  'code',
+  'email',
+  'gast_email',
+  'download_email',
+]
 
 /**
  * Generic over the event type (rather than pinned to Sentry's `ErrorEvent`,
@@ -40,7 +52,7 @@ const SENSITIVE_FIELDS = ['password', 'gallery_password', 'pin', 'gallery_pin', 
  * from Sentry.init itself, where the inferred type is `ErrorEvent` — without
  * a cast at either call site.
  */
-export function scrubEvent<T extends { request?: RequestEventData; extra?: Extras }>(event: T): T {
+export function scrubEvent<T extends { request?: RequestEventData; extra?: Extras; exception?: { values?: Array<{ value?: string }> } }>(event: T): T {
   const request = event.request
 
   if (request) {
@@ -59,6 +71,15 @@ export function scrubEvent<T extends { request?: RequestEventData; extra?: Extra
 
   if (event.extra) {
     event.extra = scrubFields(event.extra as Record<string, unknown>)
+  }
+
+  if (event.exception?.values) {
+    event.exception = {
+      ...event.exception,
+      values: event.exception.values.map((entry) =>
+        typeof entry.value === 'string' ? { ...entry, value: scrubSignedUrl(entry.value) } : entry,
+      ),
+    }
   }
 
   return event
@@ -80,20 +101,23 @@ function scrubHeaders(headers: Record<string, string>): Record<string, string> {
  */
 function scrubSignedUrl(value: string): string {
   return value
-    .replace(/([?&])(signature|expires)=[^&]*/gi, `$1$2=${REDACTED}`)
-    .replace(/(\/download(?:-mail)?\/)[0-9a-f]{64}(?=[/?#]|$)/gi, `$1${REDACTED}`)
+    .replace(/(^|[?&])(signature|expires|pass|preview|guest_pass|bestaetigung)=[^&#\s]*/gi, `$1$2=${REDACTED}`)
+    .replace(/(\/download(?:-mail)?\/)[0-9a-f]{64}(?=[/?#\s]|$)/gi, `$1${REDACTED}`)
+}
+
+function scrubValue(value: unknown): unknown {
+  if (typeof value === 'string') return scrubSignedUrl(value)
+  if (Array.isArray(value)) return value.map(scrubValue)
+  if (value !== null && typeof value === 'object') return scrubFields(value as Record<string, unknown>)
+
+  return value
 }
 
 function scrubFields(data: Record<string, unknown>): Record<string, unknown> {
   const scrubbed: Record<string, unknown> = {}
 
   for (const [key, value] of Object.entries(data)) {
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      scrubbed[key] = scrubFields(value as Record<string, unknown>)
-      continue
-    }
-
-    scrubbed[key] = SENSITIVE_FIELDS.includes(key.toLowerCase()) ? REDACTED : value
+    scrubbed[key] = SENSITIVE_FIELDS.includes(key.toLowerCase()) ? REDACTED : scrubValue(value)
   }
 
   return scrubbed

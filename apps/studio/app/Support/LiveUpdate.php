@@ -28,6 +28,27 @@ class LiveUpdate
     /** The SSE event name; Inertia's live props listen for it. */
     public const EVENT = 'changed';
 
+    /** @var list<string> */
+    public const COOKIES = [
+        '__Secure-mercure_access_token',
+        'mercure_access_token',
+        'mercure_portal_access_token',
+    ];
+
+    public static function forgetCookies(): void
+    {
+        foreach (self::COOKIES as $name) {
+            Cookie::queue(cookie(
+                $name,
+                '',
+                -2628000,
+                '/.well-known/mercure',
+                secure: str_starts_with($name, '__Secure-') ? true : null,
+                sameSite: 'lax',
+            ));
+        }
+    }
+
     public static function publish(): void
     {
         self::post(config('services.mercure.url'), self::topic());

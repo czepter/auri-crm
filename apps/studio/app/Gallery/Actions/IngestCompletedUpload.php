@@ -261,24 +261,20 @@ class IngestCompletedUpload
             throw new \RuntimeException("Unable to decode {$pngPath} for blurhash encoding.");
         }
 
-        try {
-            $width = imagesx($image);
-            $height = imagesy($image);
-            $pixels = [];
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $pixels = [];
 
-            for ($y = 0; $y < $height; $y++) {
-                $row = [];
-                for ($x = 0; $x < $width; $x++) {
-                    $rgb = imagecolorat($image, $x, $y);
-                    $row[] = [($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF];
-                }
-                $pixels[] = $row;
+        for ($y = 0; $y < $height; $y++) {
+            $row = [];
+            for ($x = 0; $x < $width; $x++) {
+                $rgb = imagecolorat($image, $x, $y);
+                $row[] = [($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF];
             }
-
-            return $pixels;
-        } finally {
-            imagedestroy($image);
+            $pixels[] = $row;
         }
+
+        return $pixels;
     }
 
     /**

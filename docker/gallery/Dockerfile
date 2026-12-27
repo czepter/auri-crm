@@ -57,11 +57,7 @@ EXPOSE 4321
 
 USER node
 
-# Any HTTP response means the SSR process is alive, which is all a health check
-# can honestly assert here: the only route this app has is /g/:galleryId, so
-# every probe path 404s and a status-checking probe would report a healthy
-# server as down forever.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=6 \
-    CMD node -e "fetch('http://127.0.0.1:4321/').then(()=>process.exit(0),()=>process.exit(1))"
+    CMD node -e "fetch('http://127.0.0.1:4321/up').then(r=>r.ok?process.exit(0):process.exit(1),()=>process.exit(1))"
 
 CMD ["node", "apps/gallery/dist/server/entry.mjs"]

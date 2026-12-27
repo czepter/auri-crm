@@ -3,8 +3,10 @@
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GallerySet;
 use App\Media\Models\Asset;
+use App\Models\User;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -71,7 +73,7 @@ it('streams a resized webp variant with an immutable cache header', function () 
         ->toContain('immutable')
         ->toContain('max-age=31536000');
 
-    $decoded = getimagesizefromstring($response->getContent());
+    $decoded = getimagesizefromstring($response->streamedContent());
     expect($decoded[0])->toBe(200); // the 200x100 source is narrower than the 400 requested — never upscaled
 });
 
@@ -106,14 +108,54 @@ it('encodes a width and format once and serves the stored bytes after that', fun
     $version = publishedVersionWithAsset();
     $url = "/api/gallery-versions/{$version->public_id}/images/galleries/g1/a.jpg?w=400&fmt=webp";
 
-    $first = $this->get($url)->assertOk()->getContent();
+    $first = $this->get($url)->assertOk()->streamedContent();
 
     Storage::disk('media')->assertExists('variants/400/webp/galleries/g1/a.jpg.webp');
 
     // Nothing left to decode: a second answer can only come from the store.
     Storage::disk('media')->delete('galleries/g1/a.jpg');
 
-    expect($this->get($url)->assertOk()->getContent())->toBe($first);
+    expect($this->get($url)->assertOk()->streamedContent())->toBe($first);
+});
+
+it('serves precomputed unwatermarked derivatives directly without re-encoding or downloading the original', function () {
+    Storage::fake('media');
+    $gallery = Gallery::factory()->create();
+    $set = GallerySet::where('gallery_id', $gallery->id)->first();
+    $key = 'galleries/g1/originals/a.jpg';
+    $asset = Asset::factory()->create([
+        'gallery_id' => $gallery->id,
+        'gallery_set_id' => $set->id,
+        'key' => $key,
+        'filename' => 'a.jpg',
+        'width' => 4000,
+        'height' => 3000,
+    ]);
+
+    foreach ([[800, 'webp', 'precomputed-800-webp'], [2560, 'avif', 'precomputed-2560-avif']] as [$w, $fmt, $bytes]) {
+        $dKey = "galleries/g1/derivatives/{$asset->public_id}/{$w}.{$fmt}";
+        Storage::disk('media')->put($dKey, $bytes);
+        $asset->derivatives()->create(['width' => $w, 'format' => $fmt, 'key' => $dKey, 'bytes' => strlen($bytes)]);
+    }
+
+    $version = $gallery->fresh()->publish();
+    Process::fake();
+
+    $guestWebp = $this->get("/api/gallery-versions/{$version->public_id}/images/{$key}?w=800&fmt=webp")->assertOk();
+    expect($guestWebp->streamedContent())->toBe('precomputed-800-webp');
+
+    $guestAvif2400 = $this->get("/api/gallery-versions/{$version->public_id}/images/{$key}?w=2400&fmt=avif")->assertOk();
+    expect($guestAvif2400->streamedContent())->toBe('precomputed-2560-avif');
+
+    useSurface(Surface::ADMIN);
+    $staff = User::factory()->withMfa()->create();
+    $preview = $this->actingAs($staff, 'staff')
+        ->get("/galerien/{$gallery->public_id}/bilder/{$asset->public_id}/vorschau?w=2400&fmt=avif")
+        ->assertOk();
+    expect($preview->streamedContent())->toBe('precomputed-2560-avif')
+        ->and(Storage::disk('media')->allFiles('variants'))->toBe([]);
+
+    Process::assertNothingRan();
 });
 
 it('caches an image variant in the media area', function () {

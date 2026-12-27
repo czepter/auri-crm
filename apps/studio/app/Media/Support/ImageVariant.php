@@ -2,13 +2,17 @@
 
 namespace App\Media\Support;
 
+use App\Media\Enums\AssetStatus;
+use App\Media\Models\AssetDerivative;
 use Closure;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use League\Flysystem\UnableToReadFile;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * G-08: the widths and formats the gallery grid is allowed to ask for, plus
@@ -145,22 +149,79 @@ class ImageVariant
      */
     public static function deliver(string $key, int $width, string $format, ?Watermark $watermark = null): string
     {
+        [$stream, $bytes] = self::resolve($key, $width, $format, $watermark);
+
+        if ($bytes !== null) {
+            return $bytes;
+        }
+
+        try {
+            return (string) stream_get_contents($stream);
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    /** @param  array<string, string>  $headers */
+    public static function response(string $key, int $width, string $format, ?Watermark $watermark = null, array $headers = []): StreamedResponse
+    {
+        [$stream, $bytes] = self::resolve($key, $width, $format, $watermark);
+
+        return response()->stream(function () use ($stream, $bytes) {
+            if ($stream !== null) {
+                try {
+                    fpassthru($stream);
+                } finally {
+                    fclose($stream);
+                }
+
+                return;
+            }
+
+            echo $bytes;
+        }, 200, [
+            'Content-Type' => self::mimeType($format),
+            ...$headers,
+        ]);
+    }
+
+    /** @return array{0: resource|null, 1: string|null} */
+    private static function resolve(string $key, int $width, string $format, ?Watermark $watermark): array
+    {
+        /** @var FilesystemAdapter $disk */
         $disk = Storage::disk('media');
+
+        if ($watermark === null && in_array($format, ['avif', 'webp'], true)) {
+            $precomputed = self::precomputedStream($disk, $key, $width, $format);
+
+            if ($precomputed !== null) {
+                return [$precomputed, null];
+            }
+        }
+
         $cached = $watermark === null
             ? "variants/{$width}/{$format}/{$key}.{$format}"
             : "variants/{$width}/{$format}/{$watermark->key()}/{$key}.{$format}";
 
-        if ($disk->exists($cached)) {
-            return $disk->get($cached);
+        $hit = self::openStream($disk, $cached);
+
+        if ($hit !== null) {
+            return [$hit, null];
         }
 
-        abort_unless($disk->exists($key), 404);
+        $remote = self::openStream($disk, $key);
+        abort_if($remote === null, 404);
 
         $original = tempnam(sys_get_temp_dir(), 'original-');
 
         try {
-            stream_copy_to_stream($disk->readStream($key), $local = fopen($original, 'wb'));
-            fclose($local);
+            $local = fopen($original, 'wb');
+            try {
+                stream_copy_to_stream($remote, $local);
+            } finally {
+                fclose($remote);
+                fclose($local);
+            }
             $variant = self::fromFile($original, $width, $format, $watermark);
         } finally {
             unlink($original);
@@ -168,7 +229,39 @@ class ImageVariant
 
         $disk->put($cached, $variant);
 
-        return $variant;
+        return [null, $variant];
+    }
+
+    /** @return resource|null */
+    private static function precomputedStream(FilesystemAdapter $disk, string $key, int $width, string $format)
+    {
+        $widths = $width === 2400 ? [2400, 2560] : [$width];
+
+        $derivativeKey = AssetDerivative::query()
+            ->join('assets', 'assets.id', '=', 'asset_derivatives.asset_id')
+            ->where('assets.tenant_id', config('tenancy.tenant_id'))
+            ->where('assets.key', $key)
+            ->where('assets.status', AssetStatus::Ready->value)
+            ->where('asset_derivatives.format', $format)
+            ->where(fn ($query) => $query->whereIn('asset_derivatives.width', $widths)
+                ->orWhere(fn ($clamped) => $clamped->where('assets.width', '<=', $width)
+                    ->whereColumn('asset_derivatives.width', 'assets.width')))
+            ->orderByDesc('asset_derivatives.width')
+            ->value('asset_derivatives.key');
+
+        return is_string($derivativeKey) ? self::openStream($disk, $derivativeKey) : null;
+    }
+
+    /** @return resource|null */
+    private static function openStream(FilesystemAdapter $disk, string $path)
+    {
+        try {
+            $stream = $disk->readStream($path);
+
+            return is_resource($stream) ? $stream : null;
+        } catch (UnableToReadFile) {
+            return null;
+        }
     }
 
     /**

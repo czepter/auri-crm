@@ -1,10 +1,13 @@
-import type { LiveChannel, LiveTransport } from '@inertiajs/core'
+import { router, type LiveChannel, type LiveTransport } from '@inertiajs/core'
 
 type Source = {
   source: EventSource | null
   handlers: Map<string, Set<(payload: unknown) => void>>
   attached: WeakMap<EventSource, Set<string>>
 }
+
+const INITIAL_BACKOFF_MS = 1_000
+const MAX_BACKOFF_MS = 30_000
 
 function parse(data: string): unknown {
   try {
@@ -14,11 +17,85 @@ function parse(data: string): unknown {
   }
 }
 
-export function mercure(hub: () => string | null): LiveTransport {
+export function mercure(
+  hub: () => string | null,
+  reload: (callbacks: { onSuccess: () => void; onError: () => void }) => void = ({ onSuccess, onError }) =>
+    router.reload({
+      only: ['live'],
+      preserveErrors: true,
+      onSuccess,
+      onError,
+      onCancel: onError,
+    }),
+): LiveTransport {
   const sources = new Map<string, Source>()
   const status = new Set<(connected: boolean) => void>()
+  let backoff = INITIAL_BACKOFF_MS
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let recovering = false
+  let listeningVisibility = false
 
   const notify = (connected: boolean) => status.forEach((callback) => callback(connected))
+  const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  const hasClosed = () => [...sources.values()].some((record) => record.source !== null && record.source.readyState === EventSource.CLOSED)
+
+  function clearRetry() {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer)
+      retryTimer = null
+    }
+  }
+
+  function onVisibilityChange() {
+    if (!isHidden() && hasClosed()) {
+      recover()
+    }
+  }
+
+  function syncVisibilityListener() {
+    if (typeof document === 'undefined') return
+
+    if (sources.size > 0 && !listeningVisibility) {
+      document.addEventListener('visibilitychange', onVisibilityChange)
+      listeningVisibility = true
+    } else if (sources.size === 0 && listeningVisibility) {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      listeningVisibility = false
+    }
+  }
+
+  function scheduleRecovery() {
+    if (retryTimer !== null || recovering || !hasClosed() || isHidden()) return
+
+    const delay = backoff
+    backoff = Math.min(backoff * 2, MAX_BACKOFF_MS)
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      if (!isHidden()) recover()
+    }, delay)
+  }
+
+  function recover() {
+    if (recovering || !hasClosed() || isHidden()) return
+
+    clearRetry()
+    recovering = true
+
+    reload({
+      onSuccess: () => {
+        recovering = false
+        sources.forEach((record, name) => {
+          if (record.source === null || record.source.readyState === EventSource.CLOSED) {
+            open(name, record)
+          }
+        })
+      },
+      onError: () => {
+        recovering = false
+        scheduleRecovery()
+      },
+    })
+  }
 
   // Event types are attached lazily: a source opened for one event gets the
   // next one added to it, not a second connection.
@@ -40,16 +117,29 @@ export function mercure(hub: () => string | null): LiveTransport {
   function open(name: string, record: Source) {
     if (sources.get(name) !== record) return
 
-    // A closed source is one the hub refused, usually over an expired cookie;
-    // the visit that got us here has just refreshed it.
     if (record.source === null || record.source.readyState === EventSource.CLOSED) {
       const url = hub()
 
-      if (url === null) return
+      if (url === null) {
+        record.source = null
+        return
+      }
 
-      record.source = new EventSource(`${url}?match=${encodeURIComponent(name)}`, { withCredentials: true })
-      record.source.addEventListener('open', () => notify(true))
-      record.source.addEventListener('error', () => notify(false))
+      const source = new EventSource(`${url}?match=${encodeURIComponent(name)}`, { withCredentials: true })
+      record.source = source
+      source.addEventListener('open', () => {
+        if (record.source !== source) return
+        backoff = INITIAL_BACKOFF_MS
+        if (!hasClosed()) clearRetry()
+        notify(true)
+      })
+      source.addEventListener('error', () => {
+        if (record.source !== source) return
+        notify(false)
+        if (source.readyState === EventSource.CLOSED) {
+          scheduleRecovery()
+        }
+      })
     }
 
     attach(record, record.source)
@@ -60,6 +150,7 @@ export function mercure(hub: () => string | null): LiveTransport {
       const name = channel.name
       const record = sources.get(name) ?? { source: null, handlers: new Map(), attached: new WeakMap() }
       sources.set(name, record)
+      syncVisibilityListener()
 
       const handlers = record.handlers.get(event) ?? new Set()
       handlers.add(handler)
@@ -75,7 +166,10 @@ export function mercure(hub: () => string | null): LiveTransport {
 
         if (record.handlers.size === 0) {
           record.source?.close()
+          record.source = null
           sources.delete(name)
+          if (!hasClosed()) clearRetry()
+          syncVisibilityListener()
         }
       }
     },

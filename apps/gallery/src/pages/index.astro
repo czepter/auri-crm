@@ -2,7 +2,7 @@
 import { callApi } from '../lib/apiClient'
 import { designAttrs } from '../lib/design'
 import {
-  filterRow, homeCoverSrc, homeCoverSrcSet, homeResponse, moreHref, objectPositionOf, tileDate, tileLoading,
+  filterRow, homeCoverSrc, homeCoverSrcSet, homeResponse, moreHref, objectPositionOf, studioWebsite, tileDate, tileLoading,
   type HomeOverview, type HomePayload,
 } from '../lib/home'
 import '../styles/app.css'
@@ -30,7 +30,8 @@ const home = payload as HomeOverview
 const page = Math.max(1, Number.parseInt(Astro.url.searchParams.get('seite') ?? '1', 10) || 1)
 const filters = filterRow(home)
 const next = moreHref(home, page)
-const host = home.studio.website ? new URL(home.studio.website.includes('://') ? home.studio.website : `https://${home.studio.website}`).host : null
+const website = studioWebsite(home.studio.website)
+const websiteHref = website?.href ?? null
 const FORMATS = ['avif', 'webp'] as const
 const SIZES = '(min-width: 1280px) 33vw, (min-width: 640px) 50vw, 100vw'
 ---
@@ -102,7 +103,7 @@ const SIZES = '(min-width: 1280px) 33vw, (min-width: 640px) 50vw, 100vw'
           <a href={home.studio.impressum}>Impressum</a>
           {home.studio.datenschutz && <a href={home.studio.datenschutz}>Datenschutz</a>}
         </nav>
-        {host && <a href={home.studio.website!}>{host}</a>}
+        {websiteHref && website && <a href={websiteHref}>{website.host}</a>}
       </footer>
     </div>
 

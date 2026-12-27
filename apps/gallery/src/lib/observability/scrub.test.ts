@@ -95,12 +95,48 @@ describe('scrubEvent', () => {
   })
 
   it('redacts sensitive fields carried in extra context too', () => {
-    const event = { extra: { guest_token: 'secret-guest-token', gallery_id: 'gal_abc' } }
+    const event = {
+      extra: {
+        guest_token: 'secret-guest-token',
+        guest_pass: 'guest.a.b.1.sig',
+        code: '482193',
+        email: 'anna@example.test',
+        gast_email: 'gast@example.test',
+        download_email: 'dl@example.test',
+        path: `/api/galleries/a~b?preview=prev-secret&pass=pass-secret&guest_pass=gp-secret&bestaetigung=confirm-secret`,
+        downloadPath: `/api/galleries/a~b/download-mail/${'f'.repeat(64)}`,
+        gallery_id: 'gal_abc',
+      },
+    }
 
     const extra = scrubEvent(event).extra as Record<string, unknown>
 
     expect(extra.guest_token).toBe('[Filtered]')
+    expect(extra.guest_pass).toBe('[Filtered]')
+    expect(extra.code).toBe('[Filtered]')
+    expect(extra.email).toBe('[Filtered]')
+    expect(extra.gast_email).toBe('[Filtered]')
+    expect(extra.download_email).toBe('[Filtered]')
+    expect(extra.path).toBe('/api/galleries/a~b?preview=[Filtered]&pass=[Filtered]&guest_pass=[Filtered]&bestaetigung=[Filtered]')
+    expect(extra.downloadPath).toBe('/api/galleries/a~b/download-mail/[Filtered]')
     expect(extra.gallery_id).toBe('gal_abc')
+  })
+
+  it('scrubs query tokens and download tokens out of exception messages', () => {
+    const token = 'b'.repeat(64)
+    const event = {
+      exception: {
+        values: [
+          { value: `api /api/galleries/a~b?preview=prev-tok&bestaetigung=conf-tok&pass=pass-tok&guest_pass=gp-tok responded 500` },
+          { value: `api /api/galleries/a~b/download-mail/${token} responded 502` },
+        ],
+      },
+    }
+
+    const values = scrubEvent(event).exception?.values
+
+    expect(values?.[0]?.value).toBe('api /api/galleries/a~b?preview=[Filtered]&bestaetigung=[Filtered]&pass=[Filtered]&guest_pass=[Filtered] responded 500')
+    expect(values?.[1]?.value).toBe('api /api/galleries/a~b/download-mail/[Filtered] responded 502')
   })
 
   it('leaves an event with no request or extra data untouched', () => {

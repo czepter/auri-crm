@@ -102,3 +102,17 @@ export function filterRow(overview: Pick<HomeOverview, 'categories' | 'category'
     ...overview.categories.map((c) => ({ href: `/?kategorie=${encodeURIComponent(c.slug)}`, label: c.name, current: overview.category === c.slug })),
   ]
 }
+
+export function studioWebsite(raw: string | null): { href: string; host: string } | null {
+  const trimmed = raw?.trim()
+  if (!trimmed) return null
+
+  try {
+    const url = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`)
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !url.host) return null
+
+    return { href: url.href, host: url.host }
+  } catch {
+    return null
+  }
+}

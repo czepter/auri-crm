@@ -20,9 +20,11 @@ use App\Support\LiveUpdate;
 use App\Support\RecordVisit;
 use App\Support\Surface;
 use App\Templates\Http\Controllers\TemplateHubController;
+use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Middleware;
+use Symfony\Component\HttpFoundation\Response;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -35,9 +37,25 @@ class HandleInertiaRequests extends Middleware
         return 'app-'.Surface::current();
     }
 
+    public function handle(Request $request, Closure $next): Response
+    {
+        $wasAuthenticated = $request->user('staff') !== null || $request->user('portal') !== null;
+
+        $response = parent::handle($request, $next);
+
+        $isAuthenticated = auth('staff')->check() || auth('portal')->check();
+
+        if (! $isAuthenticated && ($wasAuthenticated || array_any(LiveUpdate::COOKIES, $request->hasCookie(...)))) {
+            LiveUpdate::forgetCookies();
+        }
+
+        return $response;
+    }
+
     public function share(Request $request): array
     {
-        $user = $request->user('staff');
+        $isAdmin = Surface::current() === Surface::ADMIN;
+        $user = $isAdmin ? $request->user('staff') : null;
 
         return [
             ...parent::share($request),
@@ -52,7 +70,7 @@ class HandleInertiaRequests extends Middleware
             ],
             // Where the settings menu points outside the settings: the stage
             // overlay and the template hub, each behind its own gate.
-            'settingsLinks' => fn () => $user === null ? null : [
+            'settingsLinks' => $user === null ? null : fn () => [
                 'stages' => Gate::forUser($user)->allows('viewAny', Stage::class),
                 'templates' => app(TemplateHubController::class)->allowedKinds() !== [],
             ],
@@ -64,7 +82,7 @@ class HandleInertiaRequests extends Middleware
             // until onboarding names the studio.
             'brand' => fn () => StudioSettings::current()->display_name ?? config('app.name'),
             // Workflow times read on the studio's clock, whatever zone the browser sits in.
-            'studioTimezone' => fn () => $user === null ? null : StudioSettings::current()->localTimezone(),
+            'studioTimezone' => $user === null ? null : fn () => StudioSettings::current()->localTimezone(),
             // P-09 (#228): whether this is a studio member looking at what a
             // client sees. Every portal screen wears the banner, so it is
             // shared rather than passed per page.
@@ -73,7 +91,7 @@ class HandleInertiaRequests extends Middleware
             'soloStudio' => $user === null ? false : $this->live(fn () => User::soloStudio()),
             // #480: what the letter fields of quotes and invoices offer —
             // DocumentBlockCatalog's text blocks and every merge field.
-            'letterEditor' => fn () => $user === null ? null : [
+            'letterEditor' => $user === null ? null : fn () => [
                 'palette' => DocumentBlockCatalog::letter(),
                 'mergeFields' => collect(MergeFieldVocabulary::samples())
                     ->map(fn (string $sample, string $path) => ['path' => $path, 'sample' => $sample])
