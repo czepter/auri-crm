@@ -78,21 +78,24 @@ function redPixelCount(string $pdf): int
     }
 }
 
-it('disables JavaScript and blocks private outbound traffic in every Compose file', function (string $file) {
+it('pins Gotenberg to at least 9.17, disables JavaScript and blocks private outbound traffic in every Compose file and CI', function (string $file) {
     $path = dirname(base_path(), 2).'/'.$file;
     $yaml = file_get_contents($path);
 
     expect($yaml)->not->toBeFalse();
-    preg_match('/^  gotenberg:\n((?:    .*\n|\n)*)/m', $yaml, $match);
-    $block = $match[1] ?? '';
+    preg_match('/^([ ]+)gotenberg:\n(\1  image:[^\n]*\n(?:\1  .*\n|\n)*)/m', $yaml, $match);
+    $block = $match[2] ?? '';
 
-    expect($block)
+    expect(preg_match('/^\s+image:\s*gotenberg\/gotenberg:(\d+\.\d+(?:\.\d+)?)\s*$/m', $block, $image))->toBe(1)
+        ->and(version_compare($image[1], '9.17', '>='))->toBeTrue()
+        ->and($block)
         ->toContain('CHROMIUM_DISABLE_JAVASCRIPT: "true"')
         ->toContain('OUTBOUND_DENY: "private"');
 })->with([
     'docker-compose.yml',
     'docker-compose.coolify.yml',
     'docker-compose.coolify.preview.yml',
+    '.github/workflows/ci.yml',
 ]);
 
 it('does not execute scripts inside a contract or template when rendering a PDF', function () {

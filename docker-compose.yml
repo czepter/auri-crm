@@ -309,7 +309,7 @@ services:
   # for how the app finds it, and app/Contracts/Support/GotenbergClient.php
   # for the one place that calls it.
   gotenberg:
-    image: gotenberg/gotenberg:9
+    image: gotenberg/gotenberg:9.17.1
     environment:
       CHROMIUM_DISABLE_JAVASCRIPT: "true"
       OUTBOUND_DENY: "private"
