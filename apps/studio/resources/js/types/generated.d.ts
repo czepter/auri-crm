@@ -1083,6 +1083,7 @@ imported: boolean,
 fileName: string | null,
 }[],
 hasUndatedTick: boolean,
+hasPaidInstallment: boolean,
 };
 export type PaymentInstallmentData = {
 id: string,

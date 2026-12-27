@@ -210,3 +210,35 @@ it('refuses Storno on a dated tick without paid_amount without pointing to a rej
 
     expect($invoice->fresh()->isCancelled())->toBeTrue();
 });
+
+it('refuses a stale second Storno under lock without duplicating replacement rates or decrementing plan total twice', function () {
+    $installment = stornoableInstallment();
+    $plan = $installment->plan;
+    $stale = $installment->invoice->fresh(['installments']);
+
+    app(CancelInvoice::class)($installment->invoice->fresh(), CancellationKind::Correction, 'Erster Storno');
+    $countAfterFirst = $plan->installments()->count();
+    $totalAfterFirst = (int) $plan->fresh()->total;
+
+    expect(fn () => app(CancelInvoice::class)($stale, CancellationKind::Correction, 'Zweiter Storno'))
+        ->toThrow(ValidationException::class, __('payments.cancelNotInvoiced'));
+
+    expect($plan->installments()->count())->toBe($countAfterFirst)
+        ->and((int) $plan->fresh()->total)->toBe($totalAfterFirst);
+});
+
+it('requires every amountless paid rate on a multi-rate invoice to be undoable before recommending Rückgängig', function () {
+    Storage::fake('documents');
+    Bus::fake();
+
+    $rates = invoiceablePlan()->plan->installments()->orderBy('sort_order')->get();
+    $invoice = app(IssueInvoice::class)($rates);
+    [$first, $second] = $rates->map->fresh()->all();
+
+    // First is undoable (settled_via = null), second is Stripe (not undoable).
+    $first->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-07-01', 'paid_amount' => 0, 'settled_via' => null]);
+    $second->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-07-02', 'paid_amount' => 0, 'settled_via' => \App\Payments\Enums\SettledVia::Stripe]);
+
+    expect(fn () => app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Fehler'))
+        ->toThrow(ValidationException::class, __('payments.cancelAmountlessRefused'));
+});

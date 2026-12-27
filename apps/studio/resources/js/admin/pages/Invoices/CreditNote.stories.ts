@@ -47,6 +47,7 @@ const meta = {
         openInstallments: [],
         creditNotes: [],
         hasUndatedTick: false,
+        hasPaidInstallment: false,
       },
       recipient: 'Marie Fuhrmann',
       quoteId: 'q-3',

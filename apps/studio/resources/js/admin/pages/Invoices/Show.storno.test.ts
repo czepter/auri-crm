@@ -81,4 +81,29 @@ describe('Rechnung Storno bei Rate ohne Eingangsdatum', () => {
     const htmlIndex = await renderComponent(Index, { invoices: [amountlessRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
     expect(htmlIndex).not.toContain('aria-label="Weitere Aktionen"')
   })
+
+  it('hides Storno on Show and Index for a multi-rate open invoice carrying a dated amountless paid rate', async () => {
+    const base = meta.args!.invoice!
+    const multiRateRow = {
+      ...base.row,
+      status: 'open',
+      statusLabel: 'Offen',
+      paidAmount: 0,
+      hasDocument: false,
+      hasUndatedTick: false,
+      hasPaidInstallment: true,
+    }
+    const multiRate = { ...base, undatedTickId: null, row: multiRateRow }
+
+    const htmlShow = await renderComponent(Show, { invoice: multiRate, hasCreditNoteDraft: false })
+    expect(htmlShow).not.toContain('Rechnung stornieren')
+
+    const multiRateIndexRow = { ...multiRateRow, openInstallments: [] }
+    const htmlIndex = await renderComponent(Index, { invoices: [multiRateIndexRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
+    expect(htmlIndex).not.toContain('aria-label="Weitere Aktionen"')
+
+    const cancellableIndexRow = { ...multiRateIndexRow, hasPaidInstallment: false }
+    const htmlCancellable = await renderComponent(Index, { invoices: [cancellableIndexRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
+    expect(htmlCancellable).toContain('aria-label="Weitere Aktionen"')
+  })
 })
