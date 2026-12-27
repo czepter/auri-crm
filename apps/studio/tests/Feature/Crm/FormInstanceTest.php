@@ -1,6 +1,7 @@
 <?php
 
 use App\Crm\Actions\SeedFormInstanceFromTemplate;
+use App\Crm\Actions\SyncFormInstanceFields;
 use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\FormField;
@@ -10,9 +11,12 @@ use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\FormTemplate;
 use App\Enums\StaffRole;
 use App\Models\User;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -149,6 +153,35 @@ it('saves the questions although an answer arrived in the meantime', function ()
 
     expect($field->fresh()->label)->toBe('Neu')
         ->and($field->answers()->sole()->value)->toBe('Oma');
+});
+
+it('lets only one of two saves with the same revision rename the questionnaire', function () {
+    $instance = FormInstance::factory()->for(ClientCase::factory()->create(), 'case')->create(['name' => 'Ablauf']);
+    $revision = $instance->revision();
+    $second = null;
+
+    // The second save arrives the moment the first one lets go of its lock.
+    Event::listen(TransactionCommitted::class, function () use ($instance, $revision, &$second) {
+        if ($second !== null) {
+            return;
+        }
+
+        $second = 'running';
+
+        try {
+            app(SyncFormInstanceFields::class)($instance->fresh(), [], $revision);
+            $second = 'accepted';
+        } catch (ValidationException) {
+            $second = 'refused';
+        }
+    });
+
+    $this->actingAs(staffMember(), 'staff')
+        ->patch("/frageboegen/{$instance->public_id}", ['name' => 'Erster', 'revision' => $revision, 'fields' => []])
+        ->assertSessionHasNoErrors();
+
+    expect($second)->toBe('refused')
+        ->and($instance->fresh()->name)->toBe('Erster');
 });
 
 it('rejects a type change on an answered field and rejects duplicate field ids', function () {

@@ -17,15 +17,20 @@ use Illuminate\Validation\ValidationException;
 class SyncFormInstanceFields
 {
     /** @param  list<array<string, mixed>>  $fields */
-    public function __invoke(FormInstance $instance, array $fields, ?string $revision = null): void
+    public function __invoke(FormInstance $instance, array $fields, ?string $revision = null, ?string $name = null): void
     {
         $paths = [];
 
-        DB::transaction(function () use ($instance, $fields, $revision, &$paths) {
+        DB::transaction(function () use ($instance, $fields, $revision, $name, &$paths) {
             $locked = FormInstance::query()->lockForUpdate()->findOrFail($instance->id);
 
             if ($revision !== null && $locked->revision() !== $revision) {
                 throw ValidationException::withMessages(['revision' => __('validation.form_instance_changed')]);
+            }
+
+            // Part of the revision, so written before the lock lets go.
+            if ($name !== null) {
+                $instance->update(['name' => $name]);
             }
 
             $existing = $instance->fields()->get()->keyBy('public_id');
