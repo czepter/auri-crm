@@ -84,6 +84,7 @@ return [
     'unique' => ':attribute ist bereits vergeben.',
     'form_field_type_locked' => 'Die Frage ist beantwortet, der Typ bleibt.',
     'form_instance_changed' => 'Inzwischen geändert. Bitte erneut öffnen.',
+    'form_field_answered_since_open' => 'Eine entfernte Frage wurde inzwischen beantwortet. Bitte neu laden.',
     'contact_merge_unavailable' => 'Kontakt gelöscht oder anonymisiert.',
 
     'custom' => [

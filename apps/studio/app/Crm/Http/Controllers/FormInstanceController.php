@@ -189,6 +189,8 @@ class FormInstanceController extends Controller
         ], [], ['answers.*' => 'Antwort'])['answers'];
 
         DB::transaction(function () use ($formInstance, $answers) {
+            FormInstance::query()->whereKey($formInstance->id)->lockForUpdate()->first();
+
             foreach ($formInstance->load('fields.currentAnswer')->fields as $field) {
                 if (in_array($field->type, [FormFieldType::File, FormFieldType::Section], true)
                     || ! array_key_exists($field->public_id, $answers)) {

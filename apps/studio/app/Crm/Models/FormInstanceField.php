@@ -180,10 +180,6 @@ class FormInstanceField extends Model
      */
     public function attachFile(UploadedFile $file, Contact|User|null $actor = null): FormInstanceFile
     {
-        if (! $this->fileOptions()['multiple']) {
-            $this->files()->get()->each->purge();
-        }
-
         // Guessed from the bytes, not from the name the client sent — that
         // name is echoed back to a browser and never trusted as a path.
         $key = (string) new Cuid2;
@@ -194,17 +190,39 @@ class FormInstanceField extends Model
             $key.'.'.$file->extension(),
         );
 
-        return $this->files()->create([
-            'path' => $path,
-            'name' => $file->getClientOriginalName(),
-            'mime' => $file->getMimeType(),
-            'size' => $file->getSize(),
-            ...match (true) {
-                $actor instanceof Contact => ['contact_id' => $actor->id],
-                $actor instanceof User => ['author_id' => $actor->id],
-                default => [],
-            },
-        ]);
+        $replacedPaths = [];
+
+        try {
+            $created = DB::transaction(function () use ($file, $actor, $path, &$replacedPaths) {
+                FormInstance::query()->whereKey($this->form_instance_id)->lockForUpdate()->first();
+
+                if (! $this->fileOptions()['multiple']) {
+                    $old = $this->files()->get();
+                    $replacedPaths = $old->pluck('path')->all();
+                    $this->files()->whereIn('id', $old->pluck('id'))->delete();
+                }
+
+                return $this->files()->create([
+                    'path' => $path,
+                    'name' => $file->getClientOriginalName(),
+                    'mime' => $file->getMimeType(),
+                    'size' => $file->getSize(),
+                    ...match (true) {
+                        $actor instanceof Contact => ['contact_id' => $actor->id],
+                        $actor instanceof User => ['author_id' => $actor->id],
+                        default => [],
+                    },
+                ]);
+            });
+        } catch (\Throwable $e) {
+            Storage::disk('documents')->delete($path);
+
+            throw $e;
+        }
+
+        Storage::disk('documents')->delete($replacedPaths);
+
+        return $created;
     }
 
     /** The latest answer version, or null before this field has ever been answered. */
@@ -226,6 +244,7 @@ class FormInstanceField extends Model
     public function answer(?string $value, Contact|User|null $actor = null): FormAnswer
     {
         return DB::transaction(function () use ($value, $actor) {
+            FormInstance::query()->whereKey($this->form_instance_id)->lockForUpdate()->first();
             $next = 1 + (int) $this->answers()->max('version');
 
             return $this->answers()->create([

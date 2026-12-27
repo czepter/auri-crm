@@ -119,6 +119,8 @@ class QuestionnaireController extends Controller
         $this->assertRequiredAnswered($instance, $answers);
 
         $changed = DB::transaction(function () use ($instance, $answers, $contact) {
+            FormInstance::query()->whereKey($instance->id)->lockForUpdate()->first();
+            $instance->load(self::WITH);
             $changed = 0;
 
             foreach ($instance->fields as $field) {

@@ -4,6 +4,7 @@ namespace App\Crm\Actions;
 
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -23,22 +24,26 @@ class SyncFormInstanceFields
 
         DB::transaction(function () use ($instance, $fields, $revision, $name, &$paths) {
             $locked = FormInstance::query()->lockForUpdate()->findOrFail($instance->id);
+            $existing = $locked->fields()->get()->keyBy('public_id');
+            // sortKeys because validated() hands the rows back in rule order, not
+            // in list order, once a row carries its own type-dependent options rules.
+            $ordered = collect($fields)->sortKeys()->values();
+            $keptIds = $ordered
+                ->map(fn (array $row) => $existing->get($row['id'] ?? '')?->id)
+                ->filter()
+                ->all();
+            $removed = $existing->reject(fn (FormInstanceField $field) => in_array($field->id, $keptIds, true));
 
-            if ($revision !== null && $locked->revision() !== $revision) {
-                throw ValidationException::withMessages(['revision' => __('validation.form_instance_changed')]);
+            if ($revision !== null) {
+                $this->assertRevision($locked, $existing->values(), $removed->values(), $revision);
             }
 
             // Part of the revision, so written before the lock lets go.
             if ($name !== null) {
-                $instance->update(['name' => $name]);
+                $locked->update(['name' => $name]);
             }
 
-            $existing = $instance->fields()->get()->keyBy('public_id');
-            $kept = [];
-
-            // sortKeys because validated() hands the rows back in rule order, not
-            // in list order, once a row carries its own type-dependent options rules.
-            foreach (collect($fields)->sortKeys()->values() as $index => $row) {
+            foreach ($ordered as $index => $row) {
                 $attributes = [
                     'label' => $row['label'],
                     'type' => $row['type'],
@@ -56,17 +61,46 @@ class SyncFormInstanceFields
                     }
 
                     $field->update($attributes);
-                    $kept[] = $field->id;
                 } else {
-                    $instance->fields()->create($attributes);
+                    $locked->fields()->create($attributes);
                 }
             }
 
-            $removed = $existing->reject(fn (FormInstanceField $field) => in_array($field->id, $kept, true));
             $paths = $removed->flatMap(fn (FormInstanceField $field) => $field->files()->pluck('path'))->all();
-            $instance->fields()->whereIn('id', $removed->pluck('id'))->delete();
+            $locked->fields()->whereIn('id', $removed->pluck('id'))->delete();
         });
 
         Storage::disk('documents')->delete($paths);
+    }
+
+    /**
+     * @param  Collection<int, FormInstanceField>  $existing
+     * @param  Collection<int, FormInstanceField>  $removed
+     */
+    private function assertRevision(FormInstance $locked, Collection $existing, Collection $removed, string $revision): void
+    {
+        $parsed = FormInstance::parseRevision($revision);
+
+        if ($parsed === null || $parsed[0] !== FormInstance::questionsRevision($locked->name, $existing)) {
+            throw ValidationException::withMessages(['revision' => __('validation.form_instance_changed')]);
+        }
+
+        if ($removed->isEmpty()) {
+            return;
+        }
+
+        $current = FormInstance::answerStamps($removed);
+        $seen = $parsed[1];
+
+        foreach ($removed as $field) {
+            [$currentVersion, $currentFileId] = $current[$field->public_id] ?? [0, 0];
+            $seenStamp = $seen[$field->public_id] ?? [0, 0];
+            $seenVersion = is_array($seenStamp) && is_int($seenStamp[0] ?? null) ? $seenStamp[0] : 0;
+            $seenFileId = is_array($seenStamp) && is_int($seenStamp[1] ?? null) ? $seenStamp[1] : 0;
+
+            if ($currentVersion > $seenVersion || $currentFileId > $seenFileId) {
+                throw ValidationException::withMessages(['revision' => __('validation.form_field_answered_since_open')]);
+            }
+        }
     }
 }
