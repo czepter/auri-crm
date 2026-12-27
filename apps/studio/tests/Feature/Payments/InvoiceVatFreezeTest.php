@@ -279,3 +279,52 @@ it('enforces database check constraints on invoices vat_mode and vat_rate', func
     expect(fn () => DB::table('invoices')->where('id', $invoice->id)->update(['vat_rate' => 10_001]))
         ->toThrow(QueryException::class);
 });
+
+it('keeps smallBusiness true on a legacy § 19 Endrechnung snapshot without vat_note or smallBusiness key', function () {
+    app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
+    app(UpdateStudioSetting::class)('vat_note', '', null);
+
+    $project = bookedContactProject();
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft]);
+    $quote->items()->create(['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 40_000, 'sort_order' => 0]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $plan = PaymentPlan::factory()->for($project, 'case')->create(['total' => 40_000]);
+    $finalRate = PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'amount' => 40_000,
+        'due_on' => now()->addDays(14)->toDateString(),
+        'quote_id' => $quote->id,
+    ]);
+
+    $invoice = app(IssueInvoice::class)($finalRate)->fresh(['items.installment', 'installments.plan', 'installments.quote', 'case', 'contact']);
+    $path = "invoices/{$invoice->tenant_id}/{$invoice->public_id}.pdf";
+    $snap = app(InvoiceMergeData::class)->forInvoice($invoice);
+    unset($snap['invoice']['smallBusiness']);
+    $snap['invoice']['vatNote'] = '';
+    Storage::disk('documents')->put(MergeDataSnapshot::pathFor($path), json_encode($snap));
+    DB::table('invoices')->where('id', $invoice->id)->update(['vat_mode' => null, 'vat_rate' => null, 'vat_note' => null, 'pdf_path' => $path]);
+
+    app(UpdateStudioSetting::class)('vat_mode', 'standard', null);
+    app(UpdateStudioSetting::class)('vat_rate', 1900, null);
+
+    $fresh = $invoice->fresh(['items.installment', 'installments.plan', 'installments.quote', 'case', 'contact']);
+    $document = InvoiceDocument::forInvoice($fresh, $snap);
+    $html = app(RenderInvoicePdf::class)->forInvoice($fresh, snapshotPath: $path);
+
+    expect($snap['invoice']['lines'][0]['vatRate'])->toBe('0 %')
+        ->and($document->smallBusiness)->toBeTrue()
+        ->and($document->summaryRows())->toBe([['Gesamtbetrag', DocumentMergeData::money(40_000), true]])
+        ->and($html)->not->toContain('Umsatzsteuer 0 %')
+        ->and($html)->not->toContain('Netto');
+});
+
+it('handles empty positions in IssueInvoice::positions without crashing on picked first', function () {
+    $contact = Contact::factory()->create();
+
+    $invoice = app(IssueInvoice::class)->positions($contact, null, [], null);
+
+    expect($invoice->exists)->toBeTrue()
+        ->and($invoice->items)->toBeEmpty();
+});

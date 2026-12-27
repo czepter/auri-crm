@@ -254,7 +254,7 @@ final class InvoiceDocument
         }
 
         $lines = is_array($block['lines'] ?? null) ? $block['lines'] : [];
-        if ($lines !== []) {
+        if ($lines !== [] && $record->items->whereNull('payment_installment_id')->isNotEmpty()) {
             $lineRates = array_values(array_filter(
                 array_map(fn (mixed $line): string => is_array($line) ? trim((string) ($line['vatRate'] ?? '')) : '', $lines),
                 fn (string $rate): bool => $rate !== '',

@@ -209,7 +209,7 @@ class IssueInvoice
 
                 return ['was_final' => self::ensureFinalComplete($positions)];
             },
-            $free->isEmpty() ? $picked->first()['installment']->acceptedQuote() : null,
+            $free->isEmpty() ? ($picked->first()['installment'] ?? null)?->acceptedQuote() : null,
         );
     }
 
