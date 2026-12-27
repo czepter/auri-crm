@@ -62,44 +62,93 @@ class SettlePaymentPlan
             throw ValidationException::withMessages(['plan' => __('payments.settleAlreadySettled')]);
         }
 
-        return DB::transaction(function () use ($plan, $decisions, $actor) {
-            $recorded = [];
-            $dropped = [];
-            $installments = $plan->installments()->orderBy('sort_order')->get();
+        $installments = $plan->installments()->with('invoice.creditNotes')->orderBy('sort_order')->get();
+        $this->refuseUndatedTicks($installments);
+        $this->validateCredits($installments, $decisions);
 
+        // Credit notes run in their own committed transactions before the plan closes,
+        // so a later Stripe failure never rolls back an earlier refund's record.
+        $recorded = [];
+
+        foreach ($installments as $installment) {
+            if ($installment->isCancelled() || (int) $installment->paid_amount === 0) {
+                continue;
+            }
+
+            $recorded[$installment->public_id] = $this->settlePaid($plan, $installment, $decisions[$installment->public_id] ?? [], $actor);
+        }
+
+        return DB::transaction(function () use ($plan, $recorded, $actor) {
+            $locked = PaymentPlan::query()->lockForUpdate()->findOrFail($plan->id);
+
+            if ($locked->isSettled()) {
+                throw ValidationException::withMessages(['plan' => __('payments.settleAlreadySettled')]);
+            }
+
+            $dropped = [];
+            $installments = $locked->installments()->orderBy('sort_order')->get();
             $this->refuseUndatedTicks($installments);
 
             foreach ($installments as $installment) {
-                if ($installment->isCancelled()) {
+                if ($installment->isCancelled() || (int) $installment->paid_amount > 0) {
                     continue;
                 }
 
-                if ((int) $installment->paid_amount === 0) {
-                    $dropped[] = $installment->quote_id;
-                }
-
-                $recorded[$installment->public_id] = (int) $installment->paid_amount > 0
-                    ? $this->settlePaid($installment, $decisions[$installment->public_id] ?? [], $actor)
-                    : $this->dropOpen($installment, $actor);
+                $dropped[] = $installment->quote_id;
+                $recorded[$installment->public_id] = $this->dropOpen($installment, $actor);
             }
 
             // These quotes had their rates; without the marker they would ask for new ones.
             Quote::query()->whereKey(array_filter($dropped))->get()->each->update(['payments_waived_at' => now()]);
 
-            $live = (int) $plan->installments()->whereNull('cancelled_at')->sum('amount');
+            $live = (int) $locked->installments()->whereNull('cancelled_at')->sum('amount');
 
-            $plan->forceFill(['total' => $live, 'settled_at' => now()])->save();
+            $locked->forceFill(['total' => $live, 'settled_at' => now()])->save();
 
             AuditLogger::record(
                 event: 'payment_plan.settled',
                 actor: $actor,
                 context: ['total' => $live, 'decisions' => $recorded],
-                subject: $plan->public_id,
-                projectId: $plan->case_id,
+                subject: $locked->public_id,
+                projectId: $locked->case_id,
             );
 
-            return $plan->fresh();
+            return $locked->fresh();
         });
+    }
+
+    /**
+     * @param  Collection<int, PaymentInstallment>  $installments
+     * @param  array<string, array{action?: string, amount?: int|null}>  $decisions
+     */
+    private function validateCredits(Collection $installments, array $decisions): void
+    {
+        $reason = __('payments.settleCreditReason');
+
+        foreach ($installments as $installment) {
+            if ($installment->isCancelled() || (int) $installment->paid_amount === 0 || $installment->invoice === null) {
+                continue;
+            }
+
+            $decision = $decisions[$installment->public_id] ?? [];
+
+            if (($decision['action'] ?? 'keep') !== 'credit') {
+                continue;
+            }
+
+            if ($installment->invoice->creditNotes->contains('reason', $reason)) {
+                continue;
+            }
+
+            $amount = (int) ($decision['amount'] ?? $installment->paid_amount);
+            $remaining = $installment->invoice->paidAmount() - (int) $installment->invoice->creditNotes()->sum('amount');
+
+            if ($amount < 1 || $amount > $remaining) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
+                ]);
+            }
+        }
     }
 
     /**
@@ -126,17 +175,26 @@ class SettlePaymentPlan
      * @param  array{action?: string, amount?: int|null}  $decision
      * @return array<string, mixed>
      */
-    private function settlePaid(PaymentInstallment $installment, array $decision, ?User $actor): array
+    private function settlePaid(PaymentPlan $plan, PaymentInstallment $installment, array $decision, ?User $actor): array
     {
         if (($decision['action'] ?? 'keep') !== 'credit' || $installment->invoice === null) {
             return ['action' => 'keep', 'amount' => (int) $installment->paid_amount];
         }
 
+        $reason = __('payments.settleCreditReason');
+        $existing = $installment->invoice->creditNotes()->where('reason', $reason)->first();
+
+        if ($existing !== null) {
+            return ['action' => 'credit', 'amount' => (int) $existing->amount, 'number' => $existing->number];
+        }
+
+        $amount = (int) ($decision['amount'] ?? $installment->paid_amount);
         $note = ($this->issueCreditNote)(
             $installment->invoice,
-            (int) ($decision['amount'] ?? $installment->paid_amount),
-            __('payments.settleCreditReason'),
+            $amount,
+            $reason,
             $actor,
+            idempotencyKey: "settle:{$plan->public_id}:{$installment->public_id}:{$amount}",
         );
 
         return ['action' => 'credit', 'amount' => (int) $note->amount, 'number' => $note->number];

@@ -49,6 +49,7 @@ class IssueCreditNote
         ?string $issuedOn = null,
         ?string $intro = null,
         ?string $outro = null,
+        ?string $idempotencyKey = null,
     ): CreditNote {
         if ($invoice->isCancelled() || $invoice->paidAmount() === 0) {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
@@ -68,7 +69,7 @@ class IssueCreditNote
             ->orderBy('id')
             ->first();
 
-        $creditNote = DB::transaction(function () use ($invoice, $amount, $reason, $issuedOn, $intro, $outro, $template, $actor) {
+        $creditNote = DB::transaction(function () use ($invoice, $amount, $reason, $issuedOn, $intro, $outro, $template, $actor, $idempotencyKey) {
             $locked = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
             $remaining = (int) $locked->installments()->sum('paid_amount') - (int) $locked->creditNotes()->sum('amount');
 
@@ -93,7 +94,7 @@ class IssueCreditNote
             $stripe = $invoice->installments->first(fn (PaymentInstallment $row) => $row->settled_via === SettledVia::Stripe);
 
             if ($stripe !== null) {
-                $creditNote->update(['stripe_refund_id' => $this->refund($stripe, $creditNote, $amount)]);
+                $creditNote->update(['stripe_refund_id' => $this->refund($stripe, $creditNote, $amount, $idempotencyKey)]);
             }
 
             AuditLogger::record(
@@ -131,7 +132,7 @@ class IssueCreditNote
      * several Stripe-paid rates refunds against the first; Stripe refuses an
      * amount larger than that one payment.
      */
-    private function refund(PaymentInstallment $installment, CreditNote $creditNote, int $amount): string
+    private function refund(PaymentInstallment $installment, CreditNote $creditNote, int $amount, ?string $idempotencyKey = null): string
     {
         $intent = $installment->payment_reference;
 
@@ -143,7 +144,7 @@ class IssueCreditNote
             'payment_intent' => $intent,
             'amount' => $amount,
         ], [
-            'idempotency_key' => $creditNote->public_id,
+            'idempotency_key' => $idempotencyKey ?? $creditNote->public_id,
         ]);
 
         return $refund->id;

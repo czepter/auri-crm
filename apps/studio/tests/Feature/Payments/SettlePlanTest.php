@@ -1,19 +1,25 @@
 <?php
 
 use App\Enums\StaffRole;
+use App\Models\StudioSettings;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Stripe\ApiRequestor;
+use Stripe\Exception\CardException;
+use Tests\Support\FakeStripeHttpClient;
 
 uses(RefreshDatabase::class);
 
@@ -95,4 +101,69 @@ it('refuses a second settlement', function () {
 
     expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), []))
         ->toThrow(ValidationException::class);
+});
+
+it('keeps the first Stripe credit note when the second fails and never double-refunds on retry', function () {
+    Cache::store('redis')->flush();
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_abc123',
+    ]);
+
+    try {
+        $installment = invoiceablePlan();
+        $plan = $installment->plan;
+        $plan->installments()->whereKeyNot($installment->id)->delete();
+        $plan->forceFill(['total' => 100_000])->save();
+
+        $first = $installment;
+        $first->forceFill(['amount' => 50_000, 'sort_order' => 0])->save();
+        $second = $plan->installments()->create([
+            'amount' => 50_000,
+            'due_on' => '2026-10-01',
+            'sort_order' => 1,
+        ]);
+
+        app(IssueInvoice::class)($first);
+        app(MarkInstallmentPaid::class)($first->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_first_1');
+        app(IssueInvoice::class)($second);
+        app(MarkInstallmentPaid::class)($second->fresh(), SettledVia::Stripe, '2026-09-03', 'pi_second_2');
+
+        $decisions = [
+            $first->public_id => ['action' => 'credit', 'amount' => 20_000],
+            $second->public_id => ['action' => 'credit', 'amount' => 30_000],
+        ];
+
+        $firstRun = new FakeStripeHttpClient([
+            ['status' => 200, 'body' => ['id' => 're_first_1', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+            ['status' => 402, 'body' => ['error' => ['type' => 'card_error', 'message' => 'Temporary refund error']]],
+        ]);
+        ApiRequestor::setHttpClient($firstRun);
+
+        expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), $decisions, staffMember(StaffRole::Admin)))
+            ->toThrow(CardException::class);
+
+        // First refund succeeded at Stripe, so its credit note and number MUST survive.
+        $kept = CreditNote::query()->where('invoice_id', $first->fresh()->invoice_id)->first();
+        expect($kept)->not->toBeNull()
+            ->and($kept->stripe_refund_id)->toBe('re_first_1')
+            ->and($kept->amount)->toBe(20_000)
+            ->and($plan->fresh()->settled_at)->toBeNull();
+
+        // Retry with the same decisions: first rate must NOT be refunded again.
+        $retry = new FakeStripeHttpClient([
+            ['status' => 200, 'body' => ['id' => 're_second_2', 'object' => 'refund', 'amount' => 30_000, 'status' => 'succeeded']],
+        ]);
+        ApiRequestor::setHttpClient($retry);
+
+        app(SettlePaymentPlan::class)($plan->fresh(), $decisions, staffMember(StaffRole::Admin));
+
+        expect($retry->requests)->toHaveCount(1)
+            ->and($retry->requests[0]['params']['payment_intent'])->toBe('pi_second_2')
+            ->and(CreditNote::count())->toBe(2)
+            ->and($plan->fresh()->settled_at)->not->toBeNull();
+    } finally {
+        ApiRequestor::setHttpClient(null);
+    }
 });
