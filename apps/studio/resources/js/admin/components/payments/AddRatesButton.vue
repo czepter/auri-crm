@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { router } from '@inertiajs/vue3'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
+import { formatEuros } from '@/lib/money'
 
 const props = defineProps<{ projectId: string; offer: App.Payments.Data.QuoteOfferData }>()
 
@@ -21,7 +22,7 @@ function add() {
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>{{ $t('quotePayments.add') }}</AlertDialogTitle>
-        <AlertDialogDescription>{{ $t('quotePayments.billed', { number: offer.number }) }}</AlertDialogDescription>
+        <AlertDialogDescription class="[overflow-wrap:anywhere]">{{ $t('quotePayments.billed', { number: offer.number, billed: formatEuros(offer.billed), open: formatEuros(offer.open) }) }}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
         <Button type="button" @click="add">{{ $t('quotePayments.add') }}</Button>

@@ -22,7 +22,7 @@ const settle = async () => {
   await new Promise((resolve) => setTimeout(resolve))
 }
 
-const offer = (id: string, number: string, gross: number, invoiced = false) => ({ id, number, gross, invoiced })
+const offer = (id: string, number: string, gross: number, invoiced = false, billed = 0, open = gross) => ({ id, number, gross, invoiced, billed, open })
 const hint = (quoteId: string | null, extra = {}) => ({ quoteId, number: quoteId && 'AN-2', amount: quoteId ? 53_500 : null, timeByHand: false, ...extra })
 
 async function mount(plan: Record<string, unknown>) {
@@ -57,14 +57,16 @@ it('names the quote without rates and adds them', async () => {
   expect(post).toHaveBeenCalledWith('/auftraege/p-7/angebote/q-2/raten')
 })
 
-it('asks first when positions are already billed', async () => {
-  const root = await mount({ hints: [hint('q-2')], offers: [offer('q-2', 'AN-2', 53_500, true)] })
+it('asks first when positions are already billed and names billed and open amounts', async () => {
+  const root = await mount({ hints: [hint('q-2', { amount: 21_400 })], offers: [offer('q-2', 'AN-2', 53_500, true, 32_100, 21_400)] })
+
+  expect(root.textContent).toContain('Für Angebot AN-2 über 214,00\u00a0€ gibt es noch keine Raten.')
 
   await click(button('Raten anlegen', root))
 
   expect(post).not.toHaveBeenCalled()
   const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')!
-  expect(dialog.textContent).toContain('Aus Angebot AN-2 sind schon Positionen über eine Rechnung berechnet. Die Raten decken den ganzen Betrag.')
+  expect(dialog.textContent).toContain('Aus Angebot AN-2 sind 321,00\u00a0€ schon berechnet. Die Raten planen nur die offenen 214,00\u00a0€ ein.')
 
   await click(button('Raten anlegen', dialog))
 

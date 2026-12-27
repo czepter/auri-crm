@@ -28,6 +28,7 @@ return [
     'quoteTimeTwice' => 'Der Zeitpreis steht schon auf dieser Rechnung.',
     'quoteTimeBesideRate' => 'Rate und Zeitpreis gehen nicht zusammen auf eine Rechnung. Die Zeit kann in der Rate schon enthalten sein.',
     'quoteHasRates' => 'Für dieses Angebot gibt es schon Raten.',
+    'quoteNothingOpen' => 'Für dieses Angebot ist kein Betrag mehr offen.',
     'planSettled' => 'Der Zahlungsplan ist abgeschlossen.',
     'invoiceOnePlan' => 'Raten eines Zahlungsplans wählen',
     'newRateNeedsQuote' => 'Neue Raten legst du am Angebot über „Raten anlegen“ an.',

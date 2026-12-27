@@ -1191,6 +1191,8 @@ id: string,
 number: string | null,
 gross: number,
 invoiced: boolean,
+billed: number,
+open: number,
 };
 export type QuotePaymentHintData = {
 quoteId: string | null,
