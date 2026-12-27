@@ -26,6 +26,7 @@ use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -321,10 +322,12 @@ class IssueInvoice
             $hasEarlierPlanInvoice = $rate->groupRows()
                 ->reject(fn (PaymentInstallment $row) => $ids->contains($row->id))
                 ->contains(fn (PaymentInstallment $row) => $row->isInvoiced());
+            $hasUnbilledLines = ! $hasEarlierPlanInvoice
+                && (QuoteLines::unbilled(new EloquentCollection([$quote->loadMissing('items')]))->first()?->isNotEmpty() ?? false);
 
             $key = match (true) {
                 $allCancellable => 'payments.finalBlockedFreeInvoiceCancel',
-                ! $hasEarlierPlanInvoice => 'payments.finalBlockedFreeInvoiceNew',
+                $hasUnbilledLines => 'payments.finalBlockedFreeInvoiceNew',
                 default => 'payments.finalBlockedFreeInvoiceManual',
             };
 

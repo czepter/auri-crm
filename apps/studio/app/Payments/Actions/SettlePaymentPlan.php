@@ -13,6 +13,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -61,69 +62,73 @@ class SettlePaymentPlan
      */
     public function __invoke(PaymentPlan $plan, array $decisions = [], ?User $actor = null): PaymentPlan
     {
-        return Cache::lock("settle-payment-plan:{$plan->id}", 60)->block(10, function () use ($plan, $decisions, $actor) {
-            $plan = PaymentPlan::query()->findOrFail($plan->id);
+        try {
+            return Cache::lock("settle-payment-plan:{$plan->id}", 60)->block(10, function () use ($plan, $decisions, $actor) {
+                $plan = PaymentPlan::query()->findOrFail($plan->id);
 
-            if ($plan->isSettled()) {
-                throw ValidationException::withMessages(['plan' => __('payments.settleAlreadySettled')]);
-            }
-
-            $installments = $plan->installments()->with('invoice.creditNotes')->orderBy('sort_order')->get();
-            $this->refuseUndatedTicks($installments);
-            $this->validateCredits($plan, $installments, $decisions);
-
-            // Credit notes run in their own committed transactions before the plan closes,
-            // so a later Stripe failure never rolls back an earlier refund's record.
-            $recorded = [];
-
-            foreach ($installments as $installment) {
-                if ($installment->isCancelled() || (int) $installment->paid_amount === 0) {
-                    continue;
-                }
-
-                $recorded[$installment->public_id] = $this->settlePaid($plan, $installment, $decisions[$installment->public_id] ?? [], $actor);
-            }
-
-            return DB::transaction(function () use ($plan, $recorded, $actor) {
-                ClientCase::query()->whereKey($plan->case_id)->lockForUpdate()->first();
-                Quote::query()->where('case_id', $plan->case_id)->orderBy('id')->lockForUpdate()->get();
-                $locked = PaymentPlan::query()->lockForUpdate()->findOrFail($plan->id);
-
-                if ($locked->isSettled()) {
+                if ($plan->isSettled()) {
                     throw ValidationException::withMessages(['plan' => __('payments.settleAlreadySettled')]);
                 }
 
-                $dropped = [];
-                $installments = $locked->installments()->orderBy('id')->lockForUpdate()->get()->sortBy('sort_order')->values();
+                $installments = $plan->installments()->with('invoice.creditNotes')->orderBy('sort_order')->get();
                 $this->refuseUndatedTicks($installments);
+                $this->validateCredits($plan, $installments, $decisions);
+
+                // Credit notes run in their own committed transactions before the plan closes,
+                // so a later Stripe failure never rolls back an earlier refund's record.
+                $recorded = [];
 
                 foreach ($installments as $installment) {
-                    if ($installment->isCancelled() || (int) $installment->paid_amount > 0) {
+                    if ($installment->isCancelled() || (int) $installment->paid_amount === 0) {
                         continue;
                     }
 
-                    $dropped[] = $installment->quote_id;
-                    $recorded[$installment->public_id] = $this->dropOpen($installment, $actor);
+                    $recorded[$installment->public_id] = $this->settlePaid($plan, $installment, $decisions[$installment->public_id] ?? [], $actor);
                 }
 
-                // These quotes had their rates; without the marker they would ask for new ones.
-                Quote::query()->whereKey(array_filter($dropped))->get()->each->update(['payments_waived_at' => now()]);
+                return DB::transaction(function () use ($plan, $recorded, $actor) {
+                    ClientCase::query()->whereKey($plan->case_id)->lockForUpdate()->first();
+                    Quote::query()->where('case_id', $plan->case_id)->orderBy('id')->lockForUpdate()->get();
+                    $locked = PaymentPlan::query()->lockForUpdate()->findOrFail($plan->id);
 
-                $live = (int) $locked->installments()->whereNull('cancelled_at')->sum('amount');
+                    if ($locked->isSettled()) {
+                        throw ValidationException::withMessages(['plan' => __('payments.settleAlreadySettled')]);
+                    }
 
-                $locked->forceFill(['total' => $live, 'settled_at' => now()])->save();
+                    $dropped = [];
+                    $installments = $locked->installments()->orderBy('id')->lockForUpdate()->get()->sortBy('sort_order')->values();
+                    $this->refuseUndatedTicks($installments);
 
-                AuditLogger::record(
-                    event: 'payment_plan.settled',
-                    actor: $actor,
-                    context: ['total' => $live, 'decisions' => $recorded],
-                    subject: $locked->public_id,
-                    projectId: $locked->case_id,
-                );
+                    foreach ($installments as $installment) {
+                        if ($installment->isCancelled() || (int) $installment->paid_amount > 0) {
+                            continue;
+                        }
 
-                return $locked->fresh();
-            }, 3);
-        });
+                        $dropped[] = $installment->quote_id;
+                        $recorded[$installment->public_id] = $this->dropOpen($installment, $actor);
+                    }
+
+                    // These quotes had their rates; without the marker they would ask for new ones.
+                    Quote::query()->whereKey(array_filter($dropped))->get()->each->update(['payments_waived_at' => now()]);
+
+                    $live = (int) $locked->installments()->whereNull('cancelled_at')->sum('amount');
+
+                    $locked->forceFill(['total' => $live, 'settled_at' => now()])->save();
+
+                    AuditLogger::record(
+                        event: 'payment_plan.settled',
+                        actor: $actor,
+                        context: ['total' => $live, 'decisions' => $recorded],
+                        subject: $locked->public_id,
+                        projectId: $locked->case_id,
+                    );
+
+                    return $locked->fresh();
+                }, 3);
+            });
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['plan' => __('payments.settleInProgress')]);
+        }
     }
 
     /**

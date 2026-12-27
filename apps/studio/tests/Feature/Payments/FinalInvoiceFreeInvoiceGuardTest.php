@@ -277,3 +277,120 @@ it('keeps normal Schlussrechnungen possible: with allowed deviation, with unrela
     $unblocked = app(IssueInvoice::class)($final2->fresh(), $admin)->fresh();
     expect($unblocked->was_final)->toBeTrue();
 });
+
+it('does not recommend Neue Rechnung when no unbilled quote lines exist (partial credit note or rateUnknown slider)', function () {
+    // Case A: all items of Quote B billed on a paid free invoice with a partial credit note -> unbilled() is empty.
+    $project = ClientCase::factory()->create();
+    $contact = Contact::factory()->create(['email' => fake()->unique()->safeEmail()]);
+    $project->attachContact($contact, CaseContactRole::Primary);
+    markBooked($project);
+
+    $firstQuote = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft, 'number' => 'AN-770-U1']);
+    $firstQuote->items()->create(['title' => 'Basis', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900, 'sort_order' => 0]);
+    $firstQuote->recalculateTotal();
+    $firstQuote->refresh()->snapshotVat();
+    $firstQuote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $quote = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft, 'number' => 'AN-770-U2']);
+    $onlyItem = $quote->items()->create(['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900, 'sort_order' => 0]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $freeInvoice = app(IssueInvoice::class)->positions(
+        $contact,
+        $project,
+        AdminInvoiceController::positions([
+            'case_id' => $project->public_id,
+            'items' => [[
+                'title' => $onlyItem->title,
+                'quantity' => 1,
+                'unit_price' => 100_000,
+                'vat_rate' => 1900,
+                'quote_item_id' => $onlyItem->public_id,
+            ]],
+        ], strict: true),
+        '2026-09-01',
+    )->fresh();
+
+    $admin = staffMember(StaffRole::Admin);
+    app(MarkInstallmentPaid::class)($freeInvoice->installments()->sole(), SettledVia::Transfer, '2026-08-20', 'REF-FULL', $admin);
+    app(IssueCreditNote::class)($freeInvoice->fresh(), 20_000, 'Teilgutschrift', $admin);
+
+    $plan = app(CreatePaymentPlan::class)($project, $firstQuote->gross(), ['2026-09-01']);
+    $plan->installments()->update(['quote_id' => $firstQuote->id]);
+    app(AddQuoteInstallments::class)($project, $quote, null);
+    $final = PaymentInstallment::query()->where('quote_id', $quote->id)->sole();
+
+    $invoicesBefore = Invoice::query()->count();
+    $nextBefore = nextInvoiceSequence();
+
+    $this->actingAs($admin, 'staff')
+        ->from('/')
+        ->post("/raten/{$final->public_id}/rechnung")
+        ->assertSessionHasErrors(['items' => __('payments.finalBlockedFreeInvoiceManual', ['numbers' => $freeInvoice->number])]);
+
+    expect(__('payments.finalBlockedFreeInvoiceManual', ['numbers' => $freeInvoice->number]))
+        ->toContain($freeInvoice->number)
+        ->not->toContain('Neue Rechnung')
+        ->not->toContain('Storniere')
+        ->and(Invoice::query()->count())->toBe($invoicesBefore)
+        ->and(nextInvoiceSequence())->toBe($nextBefore);
+
+    // Case B: slider quote B with items on paid free invoice, time still open, plus an issued legacy rate without quote_id (belonging to quote A -> rateUnknown).
+    $project2 = ClientCase::factory()->create();
+    $contact2 = Contact::factory()->create(['email' => fake()->unique()->safeEmail()]);
+    $project2->attachContact($contact2, CaseContactRole::Primary);
+    markBooked($project2);
+
+    $quoteA = Quote::factory()->create(['case_id' => $project2->id, 'status' => QuoteStatus::Draft, 'number' => 'AN-770-OLD']);
+    $quoteA->items()->create(['title' => 'Basis', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900, 'sort_order' => 0]);
+    $quoteA->recalculateTotal();
+    $quoteA->refresh()->snapshotVat();
+    $quoteA->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $sliderQuote = Quote::factory()->create([
+        'case_id' => $project2->id,
+        'status' => QuoteStatus::Draft,
+        'number' => 'AN-770-SLIDER',
+        'pricing_mode' => 'choice',
+        'hourly_rate' => 10_000,
+        'min_hours' => 2,
+        'max_hours' => 6,
+        'hours' => 4,
+    ]);
+    $sliderItem = $sliderQuote->items()->create(['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 1900, 'sort_order' => 0]);
+    $sliderQuote->recalculateTotal();
+    $sliderQuote->refresh()->snapshotVat();
+    $sliderQuote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    // Legacy plan rate without quote_id, already issued -> triggers rateUnknown for sliderQuote.
+    $plan2 = app(CreatePaymentPlan::class)($project2, 10_000, ['2026-09-01']);
+    $plan2->installments()->update(['quote_id' => null]);
+    app(IssueInvoice::class)($plan2->installments()->sole(), $admin);
+
+    $freeSlider = app(IssueInvoice::class)->positions(
+        $contact2,
+        $project2,
+        AdminInvoiceController::positions([
+            'case_id' => $project2->public_id,
+            'items' => [[
+                'title' => $sliderItem->title,
+                'quantity' => 1,
+                'unit_price' => 50_000,
+                'vat_rate' => 1900,
+                'quote_item_id' => $sliderItem->public_id,
+            ]],
+        ], strict: true),
+        '2026-09-01',
+    )->fresh();
+    app(MarkInstallmentPaid::class)($freeSlider->installments()->sole(), SettledVia::Transfer, '2026-08-20', 'REF-SLIDER', $admin);
+
+    app(AddQuoteInstallments::class)($project2, $sliderQuote, null);
+    $finalSlider = PaymentInstallment::query()->where('quote_id', $sliderQuote->id)->sole();
+
+    $this->actingAs($admin, 'staff')
+        ->from('/')
+        ->post("/raten/{$finalSlider->public_id}/rechnung")
+        ->assertSessionHasErrors(['items' => __('payments.finalBlockedFreeInvoiceManual', ['numbers' => $freeSlider->number])]);
+});

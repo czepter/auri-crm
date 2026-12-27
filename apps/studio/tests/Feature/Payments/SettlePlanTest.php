@@ -270,3 +270,28 @@ it('uses fresh locked installments inside IssueCreditNote so a concurrently reco
         ApiRequestor::setHttpClient(null);
     }
 });
+
+it('returns existing credit note idempotently for a repeated settlementKey even when remaining is 0', function () {
+    $installment = invoiceablePlan();
+    $invoice = app(IssueInvoice::class)($installment)->fresh();
+    app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-09-01', 'UEB-IDEM');
+
+    $key = 'settle:plan-test:rate-test';
+    $first = app(App\Payments\Actions\IssueCreditNote::class)($invoice->fresh(), $invoice->amount(), 'Abwicklung', settlementKey: $key);
+    $second = app(App\Payments\Actions\IssueCreditNote::class)($invoice->fresh(), $invoice->amount(), 'Abwicklung', settlementKey: $key);
+
+    expect($second->id)->toBe($first->id)
+        ->and(CreditNote::count())->toBe(1);
+});
+
+it('turns a SettlePaymentPlan cache lock timeout into a ValidationException instead of 500', function () {
+    $installment = invoiceablePlan();
+    $plan = $installment->plan->fresh();
+
+    $lock = Mockery::mock(\Illuminate\Contracts\Cache\Lock::class);
+    $lock->shouldReceive('block')->once()->andThrow(new \Illuminate\Contracts\Cache\LockTimeoutException);
+    Cache::shouldReceive('lock')->with("settle-payment-plan:{$plan->id}", 60)->once()->andReturn($lock);
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan, [], staffMember(StaffRole::Admin)))
+        ->toThrow(ValidationException::class, __('payments.settleInProgress'));
+});
