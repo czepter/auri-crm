@@ -16,6 +16,7 @@ use App\Crm\Models\Task;
 use App\Engagement\Actions\CloseSettledThreads;
 use App\Enums\WorkflowEventType;
 use App\Models\WorkflowEvent;
+use Throwable;
 
 /**
  * Hands one outbox event to the engine: it wakes the runs of its case
@@ -36,6 +37,7 @@ class DeliverWorkflowEvent
         private readonly StopFollowUps $stopFollowUps,
         private readonly WorkflowConditions $conditions,
         private readonly CloseSettledThreads $closeThreads,
+        private readonly CountWorkflowFailure $failures,
     ) {}
 
     public function __invoke(WorkflowEvent $event): void
@@ -140,28 +142,70 @@ class DeliverWorkflowEvent
             ->unique('workflow_definition_id');
 
         foreach ($versions as $version) {
-            $node = collect($version->graph['nodes'])->firstWhere('type', 'trigger');
+            $node = null;
+            $run = null;
 
-            // A filter that cannot be answered starts nothing, the same way a branch stops instead of guessing.
-            if ($this->conditions->holds('all', $node['params']['filters'], $case) !== true) {
-                continue;
-            }
+            try {
+                $node = collect($version->graph['nodes'] ?? [])->firstWhere('type', 'trigger');
+                $params = is_array($node['params'] ?? null) || ($node['params'] ?? null) instanceof \stdClass
+                    ? (array) $node['params']
+                    : [];
 
-            $run = WorkflowRun::query()->createOrFirst(
-                [
-                    'workflow_definition_id' => $version->workflow_definition_id,
-                    'case_id' => $case->id,
-                    'dedupe_key' => $event->public_id,
-                ],
-                [
-                    'workflow_version_id' => $version->id,
-                    'status' => WorkflowRunStatus::Running,
-                    'current_node_id' => $node['id'],
-                ],
-            );
+                // A filter that cannot be answered starts nothing, the same way a branch stops instead of guessing.
+                if ($this->conditions->holds('all', $params['filters'], $case) !== true) {
+                    continue;
+                }
 
-            if ($run->wasRecentlyCreated) {
-                ($this->advance)($run);
+                $run = WorkflowRun::query()->createOrFirst(
+                    [
+                        'workflow_definition_id' => $version->workflow_definition_id,
+                        'case_id' => $case->id,
+                        'dedupe_key' => $event->public_id,
+                    ],
+                    [
+                        'workflow_version_id' => $version->id,
+                        'status' => WorkflowRunStatus::Running,
+                        'current_node_id' => $node['id'],
+                    ],
+                );
+
+                if ($run->wasRecentlyCreated) {
+                    ($this->advance)($run);
+                }
+            } catch (Throwable $e) {
+                report($e);
+
+                $nodeId = is_array($node) && is_string($node['id'] ?? null) && $node['id'] !== ''
+                    ? $node['id']
+                    : 'trigger';
+
+                $run ??= WorkflowRun::query()->createOrFirst(
+                    [
+                        'workflow_definition_id' => $version->workflow_definition_id,
+                        'case_id' => $case->id,
+                        'dedupe_key' => $event->public_id,
+                    ],
+                    [
+                        'workflow_version_id' => $version->id,
+                        'status' => WorkflowRunStatus::Failed,
+                        'current_node_id' => $nodeId,
+                    ],
+                );
+
+                if ($run->status !== WorkflowRunStatus::Failed) {
+                    $run->update([
+                        'status' => WorkflowRunStatus::Failed,
+                        'effect_node_id' => null,
+                        'lease_owner' => null,
+                        'leased_until' => null,
+                    ]);
+                }
+
+                if (! $run->logs()->where('result', WorkflowStepResult::Failed)->exists()) {
+                    $run->log($run->current_node_id ?: $nodeId, WorkflowStepResult::Failed, WorkflowReason::StepFailed);
+                }
+
+                $this->failures->failed($run);
             }
         }
     }

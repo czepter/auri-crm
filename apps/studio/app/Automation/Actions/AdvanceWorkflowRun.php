@@ -103,6 +103,12 @@ class AdvanceWorkflowRun
             $this->guarded($run, $owner)->update(['effect_node_id' => null]);
 
             return $run->refresh();
+        } catch (Throwable $e) {
+            report($e);
+            $nodeId = $run->fresh()?->current_node_id ?? $run->current_node_id;
+            $this->fail($run, $owner, $nodeId, WorkflowReason::StepFailed);
+
+            return $run->refresh();
         }
 
         $this->guarded($run, $owner)->update(['lease_owner' => null, 'leased_until' => null]);

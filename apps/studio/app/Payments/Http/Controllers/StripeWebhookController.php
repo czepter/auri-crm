@@ -59,13 +59,18 @@ class StripeWebhookController extends Controller
             return response('', Response::HTTP_BAD_REQUEST);
         }
 
-        if (! $this->recordOnce($event)) {
-            // Already seen — Stripe's own redelivery, or a race with one.
-            // Still 2xx: the whole point is that this is not a failure.
+        $payload = $event->toArray();
+        $record = $this->recordOrFetch($event, $payload);
+
+        if ($record->processed_at !== null) {
             return response('', Response::HTTP_NO_CONTENT);
         }
 
-        ProcessStripeWebhookEvent::dispatch($event->toArray())->onQueue('default');
+        if ($record->payload === null) {
+            $record->update(['payload' => $payload]);
+        }
+
+        ProcessStripeWebhookEvent::dispatch($record->payload ?? $payload)->onQueue('default');
 
         return response('', Response::HTTP_NO_CONTENT);
     }
@@ -91,8 +96,8 @@ class StripeWebhookController extends Controller
         }
     }
 
-    /** True the first time this event ID is seen; false for a duplicate. */
-    private function recordOnce(Event $event): bool
+    /** @param  array<string, mixed>  $payload */
+    private function recordOrFetch(Event $event, array $payload): StripeEvent
     {
         try {
             // DB::transaction(), not a bare create(): Postgres marks a whole
@@ -103,23 +108,16 @@ class StripeWebhookController extends Controller
             // test) unless it runs inside its own SAVEPOINT. Laravel's
             // transaction() issues exactly that savepoint automatically
             // whenever it is called while already inside a transaction.
-            DB::transaction(function () use ($event) {
-                StripeEvent::query()->create([
-                    'stripe_event_id' => $event->id,
-                    'type' => $event->type,
-                ]);
-            });
-
-            return true;
+            return DB::transaction(fn () => StripeEvent::query()->create([
+                'stripe_event_id' => $event->id,
+                'type' => $event->type,
+                'payload' => $payload,
+            ]));
         } catch (QueryException $e) {
-            // 23505: Postgres's unique_violation SQLSTATE — the only failure
-            // mode a duplicate stripe_event_id can produce here, since every
-            // other column is a well-formed value straight off a Stripe SDK
-            // object. Anything else (a real connectivity or schema problem)
-            // is left to propagate rather than silently treated as "already
-            // seen", which would drop a genuinely new event on the floor.
             if ($e->getCode() === '23505') {
-                return false;
+                return StripeEvent::withoutGlobalScope('tenant')
+                    ->where('stripe_event_id', $event->id)
+                    ->firstOrFail();
             }
 
             throw $e;

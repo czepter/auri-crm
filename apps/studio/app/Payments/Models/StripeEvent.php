@@ -18,5 +18,13 @@ class StripeEvent extends Model
     use BelongsToTenant;
     use HasPublicId;
 
-    protected $fillable = ['stripe_event_id', 'type'];
+    protected $fillable = ['stripe_event_id', 'type', 'payload', 'processed_at'];
+
+    protected function casts(): array
+    {
+        return [
+            'payload' => 'array',
+            'processed_at' => 'immutable_datetime',
+        ];
+    }
 }

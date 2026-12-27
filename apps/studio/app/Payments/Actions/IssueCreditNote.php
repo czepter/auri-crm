@@ -14,6 +14,7 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\PaymentSettings;
 use App\Support\AuditLogger;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Stripe\StripeClient;
@@ -68,9 +69,9 @@ class IssueCreditNote
             ->orderBy('id')
             ->first();
 
-        $creditNote = DB::transaction(function () use ($invoice, $amount, $reason, $issuedOn, $intro, $outro, $template, $actor) {
-            $locked = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
-            $remaining = (int) $locked->installments()->sum('paid_amount') - (int) $locked->creditNotes()->sum('amount');
+        $creditNote = Cache::store('redis')->lock("credit-note:{$invoice->public_id}", 30)->block(10, function () use ($invoice, $amount, $reason, $issuedOn, $intro, $outro, $template, $actor) {
+            $credited = (int) $invoice->creditNotes()->sum('amount');
+            $remaining = (int) $invoice->installments()->sum('paid_amount') - $credited;
 
             if ($amount > $remaining) {
                 throw ValidationException::withMessages([
@@ -78,38 +79,49 @@ class IssueCreditNote
                 ]);
             }
 
-            $number = ($this->allocate)(documentType: DocumentType::CreditNote)['number'];
+            $stripe = $invoice->installments()->where('settled_via', SettledVia::Stripe->value)->first();
+            $refundId = $stripe === null
+                ? null
+                : $this->refund($stripe, "credit-note:{$invoice->public_id}:{$credited}:{$amount}", $amount);
 
-            $creditNote = $invoice->creditNotes()->create([
-                'number' => $number,
-                'issued_at' => $issuedOn === null ? now() : now()->setDateFrom($issuedOn),
-                'amount' => $amount,
-                'reason' => $reason,
-                'intro' => $intro,
-                'outro' => $outro,
-                'template_id' => $template?->id,
-            ]);
+            return DB::transaction(function () use ($invoice, $amount, $reason, $issuedOn, $intro, $outro, $template, $actor, $refundId) {
+                $locked = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+                $remaining = (int) $locked->installments()->sum('paid_amount') - (int) $locked->creditNotes()->sum('amount');
 
-            $stripe = $invoice->installments->first(fn (PaymentInstallment $row) => $row->settled_via === SettledVia::Stripe);
+                if ($amount > $remaining) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
+                    ]);
+                }
 
-            if ($stripe !== null) {
-                $creditNote->update(['stripe_refund_id' => $this->refund($stripe, $creditNote, $amount)]);
-            }
+                $number = ($this->allocate)(documentType: DocumentType::CreditNote)['number'];
 
-            AuditLogger::record(
-                event: 'payments.credit_note.issued',
-                actor: $actor,
-                context: [
+                $creditNote = $invoice->creditNotes()->create([
                     'number' => $number,
-                    'invoice_number' => $invoice->number,
+                    'issued_at' => $issuedOn === null ? now() : now()->setDateFrom($issuedOn),
                     'amount' => $amount,
                     'reason' => $reason,
-                ],
-                subject: $creditNote->public_id,
-                projectId: $invoice->case_id,
-            );
+                    'intro' => $intro,
+                    'outro' => $outro,
+                    'template_id' => $template?->id,
+                    'stripe_refund_id' => $refundId,
+                ]);
 
-            return $creditNote;
+                AuditLogger::record(
+                    event: 'payments.credit_note.issued',
+                    actor: $actor,
+                    context: [
+                        'number' => $number,
+                        'invoice_number' => $invoice->number,
+                        'amount' => $amount,
+                        'reason' => $reason,
+                    ],
+                    subject: $creditNote->public_id,
+                    projectId: $invoice->case_id,
+                );
+
+                return $creditNote;
+            });
         });
 
         if ($template !== null) {
@@ -131,7 +143,7 @@ class IssueCreditNote
      * several Stripe-paid rates refunds against the first; Stripe refuses an
      * amount larger than that one payment.
      */
-    private function refund(PaymentInstallment $installment, CreditNote $creditNote, int $amount): string
+    private function refund(PaymentInstallment $installment, string $idempotencyKey, int $amount): string
     {
         $intent = $installment->payment_reference;
 
@@ -143,7 +155,7 @@ class IssueCreditNote
             'payment_intent' => $intent,
             'amount' => $amount,
         ], [
-            'idempotency_key' => $creditNote->public_id,
+            'idempotency_key' => $idempotencyKey,
         ]);
 
         return $refund->id;

@@ -53,6 +53,7 @@ class AcceptQuote
         private readonly NotifyStudio $notifyStudio,
         private readonly AdvanceLeadStage $leads,
         private readonly NotificationService $notifications,
+        private readonly RenderQuotePdf $pdf,
     ) {}
 
     /**
@@ -77,50 +78,60 @@ class AcceptQuote
     ): Quote {
         abort_if($quote->isImported(), 404);
 
-        if ($quote->status === QuoteStatus::Accepted) {
-            return $quote;
-        }
+        [$transitioned, $accepted] = DB::transaction(function () use ($quote, $contact, $ip, $hours, $selectedItemIds, $at, $signature, $userAgent, $via, $actor) {
+            $locked = Quote::query()
+                ->with(['items', 'case.lead', 'predecessor'])
+                ->whereKey($quote->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        if ($quote->status === QuoteStatus::Superseded) {
-            throw ValidationException::withMessages(['quote' => __('portal.quote_superseded')]);
-        }
+            abort_if($locked->isImported(), 404);
 
-        $expired = $quote->valid_until !== null && $quote->valid_until->copy()->endOfDay()->lt($at ?? now());
+            if ($locked->status === QuoteStatus::Accepted) {
+                return [false, $locked];
+            }
 
-        if ($quote->status !== QuoteStatus::Sent || $expired) {
-            throw ValidationException::withMessages(['quote' => __('portal.quote_not_valid')]);
-        }
+            if ($locked->status === QuoteStatus::Superseded) {
+                throw ValidationException::withMessages(['quote' => __('portal.quote_superseded')]);
+            }
 
-        // What RevokeStudioAcceptance puts back; read before configuration() flips `selected`.
-        $before = $via === 'staff' ? ['before' => [
-            ...$quote->only(self::CONFIGURED),
-            'selected' => $quote->items->where('selectable', true)->pluck('selected', 'public_id')->all(),
-        ]] : [];
+            $expired = $locked->valid_until !== null && $locked->valid_until->copy()->endOfDay()->lt($at ?? now());
 
-        $configuration = $quote->isConfigurable()
-            ? $this->configuration($quote, $hours, $selectedItemIds)
-            : [];
+            if ($locked->status !== QuoteStatus::Sent || $expired) {
+                throw ValidationException::withMessages(['quote' => __('portal.quote_not_valid')]);
+            }
 
-        DB::transaction(function () use ($quote, $contact, $ip, $configuration, $at, $signature, $userAgent, $via, $before, $actor) {
+            // What RevokeStudioAcceptance puts back; read before configuration() flips `selected`.
+            $before = $via === 'staff' ? ['before' => [
+                ...$locked->only(self::CONFIGURED),
+                'selected' => $locked->items->where('selectable', true)->pluck('selected', 'public_id')->all(),
+            ]] : [];
+
+            $configuration = $locked->isConfigurable()
+                ? $this->configuration($locked, $hours, $selectedItemIds)
+                : [];
+
             $acceptedAt = $at ?? now();
+            $snapshot = $locked->pdf_snapshot === null ? ['pdf_snapshot' => $this->pdf->snapshot($locked)] : [];
 
-            $quote->update([
+            $locked->update([
                 'status' => QuoteStatus::Accepted,
                 'accepted_at' => $acceptedAt,
                 'accepted_ip' => $ip,
                 'accepted_by_contact_id' => $contact->id,
                 ...$configuration['quote'] ?? [],
+                ...$snapshot,
             ]);
 
             QuoteAcceptance::create([
-                'quote_id' => $quote->id,
+                'quote_id' => $locked->id,
                 'contact_id' => $contact->id,
                 'accepted_at' => $acceptedAt,
                 'ip' => $ip,
                 'user_agent' => $userAgent === null ? null : Str::limit($userAgent, 512, ''),
                 'signature_name' => $signature,
-                'quote_number' => (string) $quote->number,
-                'revision' => $this->revision($quote),
+                'quote_number' => (string) $locked->number,
+                'revision' => $this->revision($locked),
                 'via' => $via,
             ]);
 
@@ -136,18 +147,24 @@ class AcceptQuote
             AuditLogger::record(
                 event: 'quote.accepted',
                 actor: $actor,
-                context: ['project' => $quote->case->public_id, 'contact' => $contact->public_id, 'number' => $quote->number, 'via' => $via, ...$before],
-                subject: $quote->public_id,
-                projectId: $quote->case_id,
+                context: ['project' => $locked->case->public_id, 'contact' => $contact->public_id, 'number' => $locked->number, 'via' => $via, ...$before],
+                subject: $locked->public_id,
+                projectId: $locked->case_id,
                 occurredAt: $at,
             );
 
-            $this->leads->reach($quote->case->lead, StageAnchor::QuoteAccepted, at: $at);
+            $this->leads->reach($locked->case->lead, StageAnchor::QuoteAccepted, at: $at);
 
-            WorkflowEvent::record(WorkflowEventType::QuoteAccepted, $quote->case_id, ['quote' => $quote->public_id]);
+            WorkflowEvent::record(WorkflowEventType::QuoteAccepted, $locked->case_id, ['quote' => $locked->public_id]);
+
+            return [true, $locked];
         });
 
-        $accepted = $quote->fresh();
+        if (! $transitioned) {
+            return $accepted;
+        }
+
+        $accepted = $accepted->fresh();
 
         // After commit, a caller's outer transaction included: a mail that has
         // already left cannot be rolled back. The early returns above never

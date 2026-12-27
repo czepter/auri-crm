@@ -58,11 +58,12 @@ class AllocateDocumentNumber
             $range = NumberRange::withoutGlobalScope('tenant')
                 ->where('tenant_id', $tenantId)
                 ->where('document_type', $documentType->value)
+                ->lockForUpdate()
                 ->firstOrFail();
 
             $period = $this->period($range, $year);
 
-            $counter = $this->nextCounter($range, $tenantId, $period);
+            $counter = $this->nextCounter($range, $tenantId, $period, $year);
 
             NumberCounter::create([
                 'tenant_id' => $tenantId,
@@ -89,7 +90,7 @@ class AllocateDocumentNumber
     {
         $year = now(StudioSettings::current()->localTimezone())->year;
         $period = $this->period($range, $year);
-        $counter = $this->nextCounter($range, $range->tenant_id, $period);
+        $counter = $this->nextCounter($range, $range->tenant_id, $period, $year);
 
         return $this->format($range, $year, $counter);
     }
@@ -109,7 +110,7 @@ class AllocateDocumentNumber
      * from there instead of restarting at 1 under a number a client already
      * holds.
      */
-    private function nextCounter(NumberRange $range, string $tenantId, int $period): int
+    private function nextCounter(NumberRange $range, string $tenantId, int $period, int $year): int
     {
         $issued = (int) NumberCounter::query()
             ->where('tenant_id', $tenantId)
@@ -117,7 +118,44 @@ class AllocateDocumentNumber
             ->where('year', $period)
             ->max('counter');
 
-        return $issued > 0 ? $issued + 1 : max(1, $range->starting_counter);
+        $counter = $issued > 0 ? $issued + 1 : max(1, $range->starting_counter);
+        $table = $this->table($range->document_type);
+
+        if ($table === null) {
+            return $counter;
+        }
+
+        $stem = match ($range->reset_rule) {
+            NumberRangeResetRule::Yearly => "{$range->prefix}-{$year}-",
+            NumberRangeResetRule::Continuous => "{$range->prefix}-",
+        };
+        $pattern = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $stem).'%';
+
+        $existing = DB::table($table)
+            ->where('tenant_id', $tenantId)
+            ->whereNotNull('number')
+            ->where('number', 'like', $pattern)
+            ->pluck('number');
+
+        foreach ($existing as $number) {
+            $suffix = substr((string) $number, strlen($stem));
+
+            if (preg_match('/^[1-9][0-9]{0,8}$/', $suffix) === 1) {
+                $counter = max($counter, (int) $suffix + 1);
+            }
+        }
+
+        return $counter;
+    }
+
+    private function table(DocumentType $type): ?string
+    {
+        return match ($type) {
+            DocumentType::Invoice => 'invoices',
+            DocumentType::CreditNote => 'credit_notes',
+            DocumentType::Quote => 'quotes',
+            DocumentType::Contract => null,
+        };
     }
 
     private function format(NumberRange $range, int $year, int $counter): string
