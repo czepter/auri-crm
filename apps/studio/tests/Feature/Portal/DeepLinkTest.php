@@ -1,5 +1,6 @@
 <?php
 
+use App\Catalog\Models\Package;
 use App\Contracts\Models\ContractSignature;
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Actions\RemoveCaseContact;
@@ -12,12 +13,23 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\FormInstanceFile;
+use App\Crm\Models\Lead;
+use App\Crm\Models\Shoot;
 use App\Crm\Models\Voucher;
+use App\Engagement\Actions\StartThread;
+use App\Engagement\Models\Message;
+use App\Engagement\Models\Thread;
 use App\Enums\StaffRole;
+use App\Gallery\Models\AssetComment;
+use App\Gallery\Models\AssetFavorite;
+use App\Gallery\Models\AssetHide;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GallerySet;
+use App\Gallery\Models\PrivateAsset;
 use App\Media\Models\Asset;
+use App\Media\Models\ZipBuild;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Models\User;
@@ -38,11 +50,14 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Stripe\ApiRequestor;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Tests\Support\FakeStripeHttpClient;
 
 uses(RefreshDatabase::class);
 
 beforeEach(fn () => useSurface(Surface::PORTAL));
+afterEach(fn () => ApiRequestor::setHttpClient(null));
 
 function linkedCase(array $case = ['portal_visible' => true], array $contact = ['email' => 'anna@beispiel.de']): array
 {
@@ -738,3 +753,372 @@ it('does not revive an expired project session through a gallery or invoice link
 
     untouched($links);
 })->with(['gallery', 'invoice']);
+
+/** Full portal action setup for testing every write/binding endpoint reachable from a mail link. */
+function fullPortalActions(bool $portalVisible = true, bool $booked = false): array
+{
+    Storage::fake('documents');
+    Notification::fake();
+    Bus::fake();
+    StudioSettings::query()->first()->update([
+        'portal_accept_quotes_enabled' => true,
+        'portal_sign_contracts_enabled' => true,
+        'portal_offers_enabled' => true,
+        'portal_messaging_mode' => 'any',
+        'portal_payment_status_enabled' => true,
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_publishable_key' => 'pk_test_abc123',
+        'payments_stripe_test_secret_key' => 'sk_test_abc123',
+        'tax_number' => '22/123/45678',
+    ]);
+    Cache::store('redis')->flush();
+
+    [$contact, $case] = linkedCase(
+        ['portal_visible' => $portalVisible],
+        ['email' => 'anna@beispiel.de', 'street' => 'Gartenweg 4', 'postcode' => '22765', 'city' => 'Hamburg'],
+    );
+    $shoot = Shoot::factory()->for($case, 'case')->create([
+        'date' => '2026-08-10',
+        'venue_name' => 'Alter Ort',
+        'venue_city' => 'Hamburg',
+        'is_primary' => true,
+    ]);
+    $lead = Lead::factory()->for($case, 'case')->create(['inquiry_text' => 'Alter Text']);
+    if ($booked) {
+        markBooked($case);
+    }
+
+    $package = Package::factory()->create([
+        'portal_offered' => true,
+        'portal_requires_date' => false,
+        'project_type_key' => $case->type->key,
+    ]);
+    $thread = app(StartThread::class)($case, $contact, 'Frage', 'Hallo');
+    Notification::fake();
+
+    $plan = PaymentPlan::factory()->for($case, 'case')->create(['total' => 100_000]);
+    $installment = PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'amount' => 100_000,
+        'due_on' => now()->addDays(90)->toDateString(),
+    ]);
+    $invoice = app(IssueInvoice::class)($installment)->fresh();
+    Bus::fake();
+
+    $gallery = Gallery::factory()->for($case, 'case')->create([
+        'lists_enabled' => true,
+        'comments_enabled' => true,
+    ]);
+    Asset::factory()->create([
+        'gallery_id' => $gallery->id,
+        'gallery_set_id' => GallerySet::where('gallery_id', $gallery->id)->first()->id,
+        'key' => 'galleries/g/pic.jpg',
+        'filename' => 'pic.jpg',
+    ]);
+    $gallery->fresh()->publish();
+    $list = GalleryList::create(['gallery_id' => $gallery->id, 'contact_id' => $contact->id, 'name' => 'Eltern']);
+
+    $url = app(IssueClientDeepLink::class)($contact, $case, DeepLinkTarget::Quote)->url;
+
+    return compact('contact', 'case', 'shoot', 'lead', 'package', 'thread', 'plan', 'installment', 'invoice', 'gallery', 'list', 'url');
+}
+
+it('rejects every writing and binding action on a visible portal after the mail link expires', function () {
+    $ctx = fullPortalActions(portalVisible: true);
+    $stripe = new FakeStripeHttpClient([[
+        'status' => 200,
+        'body' => ['id' => 'cs_test_1', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_1', 'status' => 'open', 'payment_status' => 'unpaid', 'amount_total' => 100000, 'mode' => 'payment'],
+    ]]);
+    ApiRequestor::setHttpClient($stripe);
+
+    openLink($ctx['url']);
+    $link = ClientDeepLink::query()->sole();
+    $this->flushHeaders();
+    $this->travel(70)->days();
+
+    $caseId = $ctx['case']->public_id;
+    $galleryId = $ctx['gallery']->public_id;
+    $listId = $ctx['list']->public_id;
+
+    $inertiaWrites = [
+        ['patch', "/projekte/{$caseId}/angaben", ['date' => '2026-09-01', 'venue_name' => 'Neu', 'venue_city' => 'Berlin', 'inquiry_text' => 'Neu']],
+        ['post', "/leistungen/{$ctx['package']->public_id}/anfragen", ['text' => 'Bitte']],
+        ['post', '/nachrichten', ['subject' => 'Neu', 'body' => 'Hallo', 'project' => $caseId]],
+        ['post', "/nachrichten/{$ctx['thread']->public_id}", ['body' => 'Antwort']],
+        ['post', "/projekte/{$caseId}/zahlungen/{$ctx['installment']->public_id}/jetzt-zahlen", []],
+        ['post', "/galerien/{$galleryId}/eure-auswahl/listen", ['name' => 'Neu']],
+        ['patch', "/galerien/{$galleryId}/eure-auswahl/listen/{$listId}", ['name' => 'Geaendert']],
+        ['delete', "/galerien/{$galleryId}/eure-auswahl/listen/{$listId}", []],
+        ['post', "/galerien/{$galleryId}/eure-auswahl/listen/herz/bild", ['key' => 'galleries/g/pic.jpg']],
+        ['post', "/galerien/{$galleryId}/eure-auswahl/listen/album/senden", []],
+        ['post', "/galerien/{$galleryId}/passwort", ['password' => 'x']],
+        ['post', "/galerien/{$galleryId}/download/pin", ['pin' => '1234']],
+        ['post', "/galerien/{$galleryId}/download/vorbereiten", ['size' => 'web']],
+        ['post', "/galerien/{$galleryId}/download/email", ['email' => 'anna@beispiel.de']],
+    ];
+
+    foreach ($inertiaWrites as [$method, $path, $payload]) {
+        $this->withHeader('X-Inertia', 'true')->{$method}($path, $payload)
+            ->assertStatus(409)
+            ->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+    }
+
+    $this->flushHeaders();
+
+    $jsonWrites = [
+        ["/galerien/{$galleryId}/eure-auswahl/listen/herz/bild", ['key' => 'galleries/g/pic.jpg', 'on' => true]],
+        ["/galerien/{$galleryId}/favorit", ['key' => 'galleries/g/pic.jpg']],
+        ["/galerien/{$galleryId}/kommentar", ['key' => 'galleries/g/pic.jpg', 'body' => 'Schoen']],
+        ["/galerien/{$galleryId}/ausblenden", ['key' => 'galleries/g/pic.jpg']],
+        ["/galerien/{$galleryId}/privat", ['keys' => ['galleries/g/pic.jpg'], 'private' => true]],
+    ];
+
+    foreach ($jsonWrites as [$path, $payload]) {
+        $this->postJson($path, $payload)
+            ->assertStatus(403)
+            ->assertExactJson([
+                'message' => __('portal.link_dead'),
+                'redirect' => '/link/abgelaufen',
+            ]);
+    }
+
+    expect(session('portal_renew_link'))->toBe($link->id)
+        ->and($ctx['shoot']->fresh()->venue_name)->toBe('Alter Ort')
+        ->and($ctx['lead']->fresh()->inquiry_text)->toBe('Alter Text')
+        ->and(ClientCase::count())->toBe(1)
+        ->and(Thread::count())->toBe(1)
+        ->and(Message::count())->toBe(1)
+        ->and($stripe->requests)->toBe([])
+        ->and(GalleryList::count())->toBe(1)
+        ->and($ctx['list']->fresh()->name)->toBe('Eltern')
+        ->and(AssetFavorite::count())->toBe(0)
+        ->and(AssetComment::count())->toBe(0)
+        ->and(AssetHide::count())->toBe(0)
+        ->and(PrivateAsset::count())->toBe(0)
+        ->and(ZipBuild::count())->toBe(0)
+        ->and(GalleryGuest::count())->toBe(0);
+
+    Notification::assertNothingSent();
+    Bus::assertNothingDispatched();
+});
+
+it('rejects service requests, thread replies and gallery writes after expiry on a hidden portal too', function () {
+    $ctx = fullPortalActions(portalVisible: false);
+    linkedQuote($ctx['case']);
+    $link = ClientDeepLink::query()->sole();
+
+    openLink($ctx['url']);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+
+    $this->withHeader('X-Inertia', 'true')
+        ->post("/leistungen/{$ctx['package']->public_id}/anfragen", ['text' => 'Bitte'])
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+
+    $this->withHeader('X-Inertia', 'true')
+        ->post("/nachrichten/{$ctx['thread']->public_id}", ['body' => 'Antwort'])
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', '/link/abgelaufen');
+
+    $this->flushHeaders();
+
+    $this->postJson("/link/{$link->public_id}/angebot/annehmen", ['signature' => 'Anna Beispiel'])
+        ->assertStatus(403)
+        ->assertExactJson(['message' => __('portal.link_dead'), 'redirect' => '/link/abgelaufen']);
+
+    $this->postJson("/galerien/{$ctx['gallery']->public_id}/kommentar", ['key' => 'galleries/g/pic.jpg', 'body' => 'Hi'])
+        ->assertStatus(403)
+        ->assertExactJson(['message' => __('portal.link_dead'), 'redirect' => '/link/abgelaufen']);
+
+    expect(ClientCase::count())->toBe(1)
+        ->and(Message::count())->toBe(1)
+        ->and(AssetComment::count())->toBe(0);
+    Notification::assertNothingSent();
+});
+
+it('rejects expired narrow gallery and invoice links and old invoice links past age limit', function () {
+    $ctx = fullPortalActions(portalVisible: true);
+    $stripe = new FakeStripeHttpClient([[
+        'status' => 200,
+        'body' => ['id' => 'cs_test_1', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_1', 'status' => 'open', 'payment_status' => 'unpaid', 'amount_total' => 100000, 'mode' => 'payment'],
+    ]]);
+    ApiRequestor::setHttpClient($stripe);
+
+    $galleryUrl = app(IssueClientDeepLink::class)($ctx['contact'], $ctx['case'], DeepLinkTarget::Gallery, $ctx['gallery']->public_id)->url;
+    openLink($galleryUrl);
+    $this->flushHeaders();
+    $this->travel(40)->days();
+
+    $this->postJson("/galerien/{$ctx['gallery']->public_id}/kommentar", ['key' => 'galleries/g/pic.jpg', 'body' => 'Spaet'])
+        ->assertStatus(403)
+        ->assertJsonPath('redirect', '/link/abgelaufen');
+    $this->get("/galerien/{$ctx['gallery']->public_id}")->assertOk();
+    expect(AssetComment::count())->toBe(0);
+
+    // Invoice link past studio age limit (portal_invoice_link_days = 7) but before expires_at (30 days).
+    $this->flushSession();
+    app('auth')->forgetGuards();
+    $invoiceUrl = app(IssueClientDeepLink::class)($ctx['contact'], $ctx['case'], DeepLinkTarget::Invoice, $ctx['invoice']->public_id)->url;
+    openLink($invoiceUrl);
+    $this->flushHeaders();
+    $this->travel(8)->days();
+
+    $invoicePath = "/projekte/{$ctx['case']->public_id}/zahlungen/{$ctx['invoice']->public_id}";
+    $this->get($invoicePath)->assertOk();
+    $this->withHeader('X-Inertia', 'true')
+        ->post("/projekte/{$ctx['case']->public_id}/zahlungen/{$ctx['installment']->public_id}/jetzt-zahlen")
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', '/anmelden?ziel='.rawurlencode($invoicePath));
+    $this->assertGuest('portal');
+    expect($stripe->requests)->toBe([]);
+});
+
+it('does not lock out a self-authenticated contact across details, services, messages, gallery and checkout', function () {
+    $ctx = fullPortalActions(portalVisible: true);
+    $stripe = new FakeStripeHttpClient([[
+        'status' => 200,
+        'body' => ['id' => 'cs_test_1', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_1', 'status' => 'open', 'payment_status' => 'unpaid', 'amount_total' => 100000, 'mode' => 'payment'],
+    ]]);
+    ApiRequestor::setHttpClient($stripe);
+
+    $this->actingAs($ctx['contact'], 'portal')->withSession(['portal_session_started_at' => now()->timestamp]);
+    openLink($ctx['url']);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+
+    $caseId = $ctx['case']->public_id;
+    $galleryId = $ctx['gallery']->public_id;
+
+    $this->patch("/projekte/{$caseId}/angaben", ['date' => '2026-09-01', 'venue_name' => 'Neu', 'venue_city' => 'Berlin', 'inquiry_text' => 'Neu'])
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $this->post("/leistungen/{$ctx['package']->public_id}/anfragen", ['text' => 'Gerne'])
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $this->post("/nachrichten/{$ctx['thread']->public_id}", ['body' => 'Antwort'])
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $this->postJson("/galerien/{$galleryId}/kommentar", ['key' => 'galleries/g/pic.jpg', 'body' => 'Super'])
+        ->assertCreated();
+    $this->post("/projekte/{$caseId}/zahlungen/{$ctx['installment']->public_id}/jetzt-zahlen")
+        ->assertRedirect('https://checkout.stripe.com/c/pay/cs_test_1');
+
+    expect($ctx['shoot']->fresh()->venue_name)->toBe('Neu')
+        ->and(ClientCase::count())->toBe(2)
+        ->and(AssetComment::count())->toBe(1)
+        ->and(count($stripe->requests))->toBe(1);
+});
+
+it('keeps valid mail links working for details, services, messages, gallery and checkout', function () {
+    $ctx = fullPortalActions(portalVisible: true);
+    $stripe = new FakeStripeHttpClient([[
+        'status' => 200,
+        'body' => ['id' => 'cs_test_2', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_2', 'status' => 'open', 'payment_status' => 'unpaid', 'amount_total' => 100000, 'mode' => 'payment'],
+    ]]);
+    ApiRequestor::setHttpClient($stripe);
+
+    openLink($ctx['url']);
+    $this->flushHeaders();
+
+    $caseId = $ctx['case']->public_id;
+    $galleryId = $ctx['gallery']->public_id;
+
+    $this->patch("/projekte/{$caseId}/angaben", ['date' => '2026-09-01', 'venue_name' => 'Neu', 'venue_city' => 'Berlin', 'inquiry_text' => 'Neu'])
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $this->post("/leistungen/{$ctx['package']->public_id}/anfragen", ['text' => 'Gerne'])
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $this->post("/nachrichten/{$ctx['thread']->public_id}", ['body' => 'Antwort'])
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $this->postJson("/galerien/{$galleryId}/kommentar", ['key' => 'galleries/g/pic.jpg', 'body' => 'Super'])
+        ->assertCreated();
+    $this->post("/projekte/{$caseId}/zahlungen/{$ctx['installment']->public_id}/jetzt-zahlen")
+        ->assertRedirect('https://checkout.stripe.com/c/pay/cs_test_2');
+
+    expect($ctx['shoot']->fresh()->venue_name)->toBe('Neu')
+        ->and(ClientCase::count())->toBe(2)
+        ->and(AssetComment::count())->toBe(1)
+        ->and(count($stripe->requests))->toBe(1);
+});
+
+it('blocks all writes including passwordless gallery actions when a person is removed or revoked', function (string $reason) {
+    $ctx = fullPortalActions(portalVisible: true);
+    $stripe = new FakeStripeHttpClient([[
+        'status' => 200,
+        'body' => ['id' => 'cs_test_3', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_3', 'status' => 'open', 'payment_status' => 'unpaid', 'amount_total' => 100000, 'mode' => 'payment'],
+    ]]);
+    ApiRequestor::setHttpClient($stripe);
+
+    $galleryId = $ctx['gallery']->public_id;
+    $caseId = $ctx['case']->public_id;
+
+    $actions = [
+        ['patch', "/projekte/{$caseId}/angaben", ['date' => '2026-09-01', 'venue_name' => 'Neu', 'venue_city' => 'Berlin', 'inquiry_text' => 'Neu'], false],
+        ['post', "/leistungen/{$ctx['package']->public_id}/anfragen", ['text' => 'Bitte'], false],
+        ['post', "/nachrichten/{$ctx['thread']->public_id}", ['body' => 'Antwort'], false],
+        ['post', "/projekte/{$caseId}/zahlungen/{$ctx['installment']->public_id}/jetzt-zahlen", [], false],
+        ['post', "/galerien/{$galleryId}/kommentar", ['key' => 'galleries/g/pic.jpg', 'body' => 'Kommentar'], true],
+        ['post', "/galerien/{$galleryId}/favorit", ['key' => 'galleries/g/pic.jpg'], true],
+        ['post', "/galerien/{$galleryId}/ausblenden", ['key' => 'galleries/g/pic.jpg'], true],
+        ['post', "/galerien/{$galleryId}/privat", ['keys' => ['galleries/g/pic.jpg'], 'private' => true], true],
+        ['post', "/galerien/{$galleryId}/download/vorbereiten", ['size' => 'web'], false],
+    ];
+
+    foreach ($actions as [$method, $path, $payload, $json]) {
+        // Re-open fresh session before each trigger, then apply removal/revocation so every route is tested against an active session.
+        if (! $ctx['case']->contacts()->whereKey($ctx['contact']->id)->exists()) {
+            $ctx['case']->attachContact($ctx['contact'], CaseContactRole::Primary);
+        }
+        $ctx['contact']->forceFill(['portal_access_revoked_at' => null])->save();
+        ClientDeepLink::query()->update(['revoked_at' => null]);
+
+        openLink($ctx['url']);
+        $this->flushHeaders();
+
+        match ($reason) {
+            'removed' => $ctx['case']->contacts()->detach($ctx['contact']->id),
+            'links revoked' => ClientDeepLink::query()->update(['revoked_at' => now()]),
+            'access revoked' => $ctx['contact']->revokePortalAccess(),
+        };
+
+        $response = $json ? $this->postJson($path, $payload) : $this->{$method}($path, $payload);
+        expect($response->status())->toBeIn([302, 401, 404, 409]);
+        $this->assertGuest('portal');
+    }
+
+    expect($ctx['shoot']->fresh()->venue_name)->toBe('Alter Ort')
+        ->and(ClientCase::count())->toBe(1)
+        ->and(Message::count())->toBe(1)
+        ->and($stripe->requests)->toBe([])
+        ->and(AssetComment::count())->toBe(0)
+        ->and(AssetFavorite::count())->toBe(0)
+        ->and(AssetHide::count())->toBe(0)
+        ->and(PrivateAsset::count())->toBe(0)
+        ->and(ZipBuild::count())->toBe(0);
+    Notification::assertNothingSent();
+    Bus::assertNothingDispatched();
+})->with(['removed', 'links revoked', 'access revoked']);
+
+it('keeps reading and logout working in an expired deep-link session', function () {
+    $ctx = fullPortalActions(portalVisible: true);
+    linkedQuote($ctx['case']);
+    renderedContract($ctx['case']);
+
+    openLink($ctx['url']);
+    $this->flushHeaders();
+    $this->travel(70)->days();
+
+    $caseId = $ctx['case']->public_id;
+    $galleryId = $ctx['gallery']->public_id;
+
+    $this->get("/projekte/{$caseId}")->assertOk();
+    $this->get("/projekte/{$caseId}/angebot")->assertOk();
+    $this->get("/projekte/{$caseId}/vertrag")->assertOk();
+    $this->get("/projekte/{$caseId}/zahlungen")->assertOk();
+    $this->get("/projekte/{$caseId}/zahlungen/{$ctx['invoice']->public_id}")->assertOk();
+    $this->get("/leistungen/{$ctx['package']->public_id}")->assertOk();
+    $this->get('/nachrichten')->assertOk();
+    $this->get("/galerien/{$galleryId}")->assertOk();
+    $this->getJson("/galerien/{$galleryId}/beteiligung")->assertOk();
+    $this->get("/galerien/{$galleryId}/download")->assertOk();
+
+    $this->post('/abmelden')->assertRedirect('/anmelden');
+    $this->assertGuest('portal');
+});

@@ -7,6 +7,7 @@ use App\Concerns\HasPublicId;
 use App\Crm\Enums\ConsentPurpose;
 use App\Engagement\Models\Thread;
 use App\Models\StudioSettings;
+use App\Quotes\Models\Quote;
 use App\Support\RecordVisit;
 use Database\Factories\Crm\ContactFactory;
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
@@ -17,6 +18,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
@@ -122,7 +125,28 @@ class Contact extends Model implements Authenticatable
      */
     public function revokePortalAccess(): void
     {
-        $this->forceFill(['portal_access_revoked_at' => now()])->save();
+        DB::transaction(function () {
+            $this->forceFill(['portal_access_revoked_at' => now()])->save();
+
+            $caseIds = $this->cases()->pluck('cases.id');
+
+            // Past the model: a sent or accepted quote refuses updates.
+            Quote::query()
+                ->whereNotNull('share_token')
+                ->where(fn ($query) => $query
+                    ->whereIn('case_id', $caseIds)
+                    ->orWhere('recipient_contact_id', $this->id))
+                ->pluck('id')
+                ->each(fn (int $id) => Quote::query()->whereKey($id)->toBase()->update(['share_token' => Str::random(40)]));
+
+            if ($caseIds->isNotEmpty()) {
+                FormInstance::query()
+                    ->whereIn('case_id', $caseIds)
+                    ->whereNotNull('share_token')
+                    ->pluck('id')
+                    ->each(fn (int $id) => FormInstance::query()->whereKey($id)->toBase()->update(['share_token' => Str::random(40)]));
+            }
+        });
     }
 
     /**

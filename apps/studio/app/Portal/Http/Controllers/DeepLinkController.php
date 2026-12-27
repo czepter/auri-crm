@@ -44,7 +44,7 @@ class DeepLinkController extends Controller
             return Inertia::location('/link/abgelaufen');
         }
 
-        if ($this->invoiceLinkTooOld($link)) {
+        if ($link->isInvoiceLinkTooOld()) {
             return Inertia::location($this->signedInAs($request, $link) ? DeepLinkDestination::path($link) : '/anmelden'.ReturnTo::query(DeepLinkDestination::path($link)));
         }
 
@@ -146,6 +146,15 @@ class DeepLinkController extends Controller
 
             if ($mayRefresh && ClientDeepLink::query()->find($session->get('portal_deep_link'))?->expires_at->lt($link->expires_at)) {
                 $session->put('portal_deep_link', $link->id);
+            } elseif (! $mayRefresh && $scope !== null) {
+                $key = "{$link->target->value}:{$link->target_id}";
+                $narrowLinks = $session->get('portal_narrow_links', []);
+                $existing = ClientDeepLink::query()->find($narrowLinks[$key] ?? null);
+
+                if ($existing === null || $existing->expires_at->lt($link->expires_at)) {
+                    $narrowLinks[$key] = $link->id;
+                    $session->put('portal_narrow_links', $narrowLinks);
+                }
             }
 
             return;
@@ -165,13 +174,6 @@ class DeepLinkController extends Controller
             DeepLinkTarget::Invoice => $session->put('portal_scope_invoice', $link->target_id),
             default => null,
         };
-    }
-
-    /** An invoice link opens the invoice without a sign-in for a few days only; after that the sign-in comes first. */
-    private function invoiceLinkTooOld(ClientDeepLink $link): bool
-    {
-        return $link->target === DeepLinkTarget::Invoice
-            && $link->created_at->addDays(StudioSettings::current()->portal_invoice_link_days)->isPast();
     }
 
     private function signedInAs(Request $request, ClientDeepLink $link): bool
