@@ -260,11 +260,12 @@ class InvoiceController extends Controller
     private function draftAttributes(Request $request): array
     {
         $validated = $request->validate($this->rules());
+        $project = $this->case($validated);
         QuoteLines::refuse($validated);
 
         return [
             'payload' => $validated,
-            'case_id' => $this->case($validated)?->id,
+            'case_id' => $project?->id,
             'contact_id' => isset($validated['contact_id'])
                 ? Contact::query()->where('public_id', $validated['contact_id'])->firstOrFail()->id
                 : null,

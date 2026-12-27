@@ -323,3 +323,14 @@ it('bills an hourly quote without VAT under § 19', function () {
     expect($figures->vat)->toBe(0)
         ->and($figures->net)->toBe((int) $quote->net);
 });
+
+it('answers 403 before it looks at the lines of a hidden project', function () {
+    $quote = auric409bAccepted();
+    $body = auric409bBody($quote, [auric409bTimeLine($this, $quote)]);
+    $this->post('/rechnungen', $body)->assertSessionHasNoErrors();
+
+    $outsider = staffMember(StaffRole::Contributor);
+    $outsider->givePermissionTo(Capability::ManageContracts->value);
+
+    $this->actingAs($outsider, 'staff')->postJson('/rechnungen/entwuerfe', $body)->assertForbidden();
+});
