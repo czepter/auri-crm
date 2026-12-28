@@ -1,5 +1,7 @@
 <?php
 
+use App\Crm\Actions\RemindDueTasks;
+use App\Crm\Actions\RemindStalledLeads;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\LeadStage;
@@ -10,10 +12,16 @@ use App\Crm\Models\Lead;
 use App\Crm\Models\Task;
 use App\Crm\Notifications\Studio\LeadStalled;
 use App\Crm\Notifications\Studio\TasksDue;
+use App\Gallery\Actions\RemindGalleryExpiry;
+use App\Gallery\Models\Gallery;
 use App\Models\StudioSettings;
 use App\Notifications\Enums\NotificationMode;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
+use App\Payments\Actions\DetectOverdueInstallments;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\PaymentPlan;
 use App\Portal\Actions\RemindClientTasks;
 use App\Portal\Notifications\TaskDue;
 use Carbon\CarbonImmutable;
@@ -247,4 +255,77 @@ it('counts a client reminder before sending and keeps going when one send fails'
 
     expect($sent)->toBe(['b@example.test'])
         ->and($tasks->map(fn (Task $task) => $task->fresh()->client_reminders_sent)->all())->toBe([2, 2]);
+});
+
+it('never sends duplicate studio task, stalled lead, payment or gallery expiry reminders across failures or repeat runs', function () {
+    StudioSettings::query()->update(['tax_number' => '22/123/45678']);
+    StudioSettings::forgetCurrent();
+    $staffA = staffMember();
+    $staffB = staffMember();
+
+    $case = bookedContactProject();
+    $contact = $case->primaryContact();
+    $contact->update(['email' => 'kunde@example.test']);
+
+    $taskA = Task::factory()->due(now()->subDays(3)->toDateString())->create([
+        'case_id' => $case->id,
+        'audience' => TaskAudience::Internal,
+        'assignee_id' => $staffA->id,
+    ]);
+    $taskB = Task::factory()->due(now()->subDays(3)->toDateString())->create([
+        'case_id' => $case->id,
+        'audience' => TaskAudience::Internal,
+        'assignee_id' => $staffB->id,
+    ]);
+
+    $leadCase = ClientCase::factory()->create();
+    $lead = Lead::factory()->for($leadCase, 'case')->create([
+        'stage' => LeadStage::New->value,
+        'stage_entered_at' => now()->subDays(5),
+    ]);
+
+    $plan = PaymentPlan::factory()->for($case, 'case')->create(['total' => 50_000]);
+    $rate = PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'amount' => 50_000,
+        'due_on' => now()->addDays(2)->toDateString(),
+    ]);
+    app(IssueInvoice::class)($rate);
+
+    $gallery = Gallery::factory()->for($case, 'case')->create([
+        'expiry_reminder' => true,
+        'expires_at' => now()->addDays(5)->toDateString(),
+    ]);
+    $gallery->publish();
+
+    $attempts = [];
+    $this->mock(NotificationService::class, function ($mock) use (&$attempts, $staffA) {
+        $mock->shouldReceive('send')->andReturnUsing(function ($recipient, $notification) use (&$attempts, $staffA) {
+            $key = get_class($notification).':'.$recipient->getKey();
+            $attempts[$key] = ($attempts[$key] ?? 0) + 1;
+
+            if ($recipient->is($staffA) && $attempts[$key] === 1) {
+                throw new RuntimeException('transient mail failure');
+            }
+        });
+    });
+
+    // First pass: staffA fails once, staffB succeeds; counters are already claimed before sending.
+    app(RemindDueTasks::class)();
+    app(RemindStalledLeads::class)();
+    app(DetectOverdueInstallments::class)();
+    app(RemindGalleryExpiry::class)();
+
+    // Second pass immediately afterwards must send zero duplicate reminders.
+    $beforeSecond = $attempts;
+    app(RemindDueTasks::class)();
+    app(RemindStalledLeads::class)();
+    app(DetectOverdueInstallments::class)();
+    app(RemindGalleryExpiry::class)();
+
+    expect($attempts)->toBe($beforeSecond)
+        ->and($taskA->fresh()->reminders_sent)->toBe(2)
+        ->and($taskB->fresh()->reminders_sent)->toBe(2)
+        ->and($lead->fresh()->stalled_reminders_sent)->toBe(2)
+        ->and($rate->fresh()->before_due_reminder_sent_at)->not->toBeNull()
+        ->and($gallery->fresh()->expiry_reminded_at)->not->toBeNull();
 });

@@ -32,8 +32,8 @@ class RemindOnboarding
             return 0;
         }
 
-        $this->notifications->send($owner, new StudioSetupPending($owner->name));
         app(UpdateStudioSetting::class)('onboarding_reminder_sent_at', now(), null);
+        $this->notifications->send($owner, new StudioSetupPending($owner->name));
 
         return 1;
     }

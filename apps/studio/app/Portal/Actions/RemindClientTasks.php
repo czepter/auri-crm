@@ -59,14 +59,19 @@ class RemindClientTasks
                 continue;
             }
 
-            // Counted before the mail leaves: a crash in between costs one
-            // reminder, where the other order mails the same client twice.
-            $task->forceFill([
-                'client_reminders_sent' => FibonacciReminderSchedule::reachedRungs(
-                    $task->due_on->toImmutable(),
-                    ceilingDays: self::CEILING_DAYS,
-                ),
-            ])->save();
+            // Atomically claim the rung before mailing so overlapping runs or a mid-run crash never resend.
+            $nextRung = FibonacciReminderSchedule::reachedRungs(
+                $task->due_on->toImmutable(),
+                ceilingDays: self::CEILING_DAYS,
+            );
+            $claimed = Task::query()
+                ->whereKey($task->id)
+                ->where('client_reminders_sent', '<', $nextRung)
+                ->update(['client_reminders_sent' => $nextRung]);
+
+            if ($claimed === 0) {
+                continue;
+            }
 
             try {
                 $questionnaire = TaskDue::soleQuestionnaire($task);
