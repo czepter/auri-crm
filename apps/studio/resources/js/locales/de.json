@@ -1600,7 +1600,9 @@
     "waive": "Nicht nötig",
     "billed": "Aus Angebot {number} sind {billed} schon berechnet. Die Raten planen nur die offenen {open} ein.",
     "quote": "Angebot {number}",
-    "unclearRate": "Zuordnung unklar"
+    "unclearRate": "Zuordnung unklar",
+    "waiveRatesPrompt": "Angebot {number} ist über freie Rechnungen abgerechnet ({amount} im Zahlungsplan offen).",
+    "waiveRates": "Raten erledigen"
   },
   "payments": {
     "title": "Zahlungen",
@@ -1636,7 +1638,10 @@
     "issueInvoice": "Rechnung stellen",
     "issueTitle": "{label} in Rechnung stellen?",
     "issueConsequence": "Rechnungsnummer wird vergeben, danach nur Storno.",
-    "issueUnclearQuote": "Auri weiß nicht, zu welchem Angebot diese Rate gehört. Prüf Positionen und Steuer, bevor du die Rechnung stellst.",
+    "issueUnclearQuote": "Rate erst einem Angebot zuordnen.",
+    "assignQuote": "Angebot zuordnen",
+    "doubleBilling": "Angebot {number}: bereits {billed} berechnet, insgesamt {excess} über dem Angebot.",
+    "doubleBillingPlanned": "Angebot {number}: bereits {billed} im Zahlungsplan, insgesamt {excess} über dem Angebot.",
     "deviation": "Die Schlussrechnung weicht von Angebot {number} ab: {billed} statt {gross}, Unterschied {difference}.",
     "deviationConfirm": "Passt so",
     "issueNoRecipient": "Kein Hauptkontakt",

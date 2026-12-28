@@ -79,7 +79,7 @@ class InvoiceDetailData extends Data
                 'description' => $item->description,
                 'quantity' => (int) $item->quantity,
                 'unitPrice' => (int) $item->unit_price,
-                'total' => $item->asQuoteItem()->lineTotal(),
+                'total' => $item->asQuoteItem()->discountedLineTotal(),
                 // What the line costs the client, for a Gutschrift that takes lines back.
                 'gross' => $item->installment !== null
                     ? (int) $item->installment->amount
@@ -88,7 +88,7 @@ class InvoiceDetailData extends Data
             net: $figures->net,
             vat: $figures->vat,
             gross: $figures->gross,
-            vatRate: $figures->ratePercentage(),
+            vatRate: $figures->rateLabel(),
             taxLines: $figures->rates,
             timeline: self::timeline($invoice, $reminders),
             undoablePaymentId: self::undoable($invoice),

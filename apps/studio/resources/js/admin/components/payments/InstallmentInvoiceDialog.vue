@@ -5,10 +5,11 @@
  * schreibt IssueInvoice auf die Rechnung. Ohne ihn verweigert der Server
  * das Ausstellen (AURIC-357).
  */
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Link, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
+import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { formatEuros } from '@/lib/money'
 import { deviationText } from './deviation'
 import {
@@ -24,30 +25,56 @@ import {
 } from '@/ui/dialog'
 
 const props = defineProps<{
-  installment: { id: string; label: string; amount: number | string; unclear?: boolean; deviation?: App.Payments.Data.PaymentInstallmentData['deviation'] }
+  installment: {
+    id: string
+    label: string
+    amount: number | string
+    unclear?: boolean
+    deviation?: App.Payments.Data.PaymentInstallmentData['deviation']
+    doubleBilling?: App.Payments.Data.PaymentInstallmentData['doubleBilling']
+  }
   projectId: string
   people: Pick<App.Crm.Data.CasePersonData, 'name' | 'role' | 'erased'>[]
+  acceptedQuotes?: { id: string; number: string | null; gross: number }[]
   bare?: boolean
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
 const form = useForm({})
+const assignForm = useForm({ quote_id: '' })
+const chosenQuote = ref('')
 const { t } = useI18n()
 
 const primary = computed(() => props.people.find((person) => person.role === 'primary'))
 const blocked = computed(() => !primary.value || primary.value.erased)
+const unclearBlocked = computed(() => !blocked.value && !!props.installment.unclear)
 const recipient = computed(() => {
   if (!primary.value) return t('payments.issueNoRecipient')
   return primary.value.erased ? t('payments.issueRecipientErased') : primary.value.name
 })
-const error = computed(() => Object.values(form.errors)[0])
+const error = computed(() => Object.values(form.errors)[0] ?? Object.values(assignForm.errors)[0])
 
 watch(open, (value) => {
-  if (!value) form.clearErrors()
+  if (!value) {
+    form.clearErrors()
+    assignForm.clearErrors()
+    chosenQuote.value = ''
+  }
 })
 
+function assignQuote() {
+  if (!chosenQuote.value || assignForm.processing) return
+  assignForm.quote_id = chosenQuote.value
+  assignForm.patch(`/raten/${props.installment.id}/angebot`, {
+    preserveScroll: true,
+    onSuccess: () => {
+      chosenQuote.value = ''
+    },
+  })
+}
+
 function submit() {
-  if (form.processing) return
+  if (form.processing || unclearBlocked.value) return
   form.post(`/raten/${props.installment.id}/rechnung`, {
     preserveScroll: true,
     onSuccess: () => (open.value = false),
@@ -66,9 +93,12 @@ function submit() {
         <DialogTitle>{{ $t('payments.issueTitle', { label: installment.label }) }}</DialogTitle>
         <DialogDescription>
           <span class="block">{{ recipient }} · {{ formatEuros(Number(installment.amount)) }}</span>
-          <span v-if="!blocked" class="mt-2 block">{{ $t('payments.issueConsequence') }}</span>
-          <span v-if="!blocked && installment.unclear" class="mt-2 block">{{ $t('payments.issueUnclearQuote') }}</span>
-          <span v-if="!blocked && installment.deviation" class="mt-2 block">{{ deviationText($t, installment.deviation) }}</span>
+          <span v-if="!blocked && !unclearBlocked" class="mt-2 block">{{ $t('payments.issueConsequence') }}</span>
+          <span v-if="unclearBlocked" class="mt-2 block [overflow-wrap:anywhere]">{{ $t('payments.issueUnclearQuote') }}</span>
+          <span v-if="!blocked && installment.doubleBilling" class="mt-2 block font-semibold text-foreground [overflow-wrap:anywhere]">
+            {{ $t('payments.doubleBilling', { number: installment.doubleBilling.quote, billed: formatEuros(installment.doubleBilling.billed), excess: formatEuros(installment.doubleBilling.excess) }) }}
+          </span>
+          <span v-if="!blocked && installment.deviation" class="mt-2 block [overflow-wrap:anywhere]">{{ deviationText($t, installment.deviation) }}</span>
         </DialogDescription>
       </DialogHeader>
 
@@ -76,12 +106,26 @@ function submit() {
         <Link class="text-ring underline" :href="`/auftraege/${projectId}#kunde`" @click="open = false">{{ $t('payments.issuePickPrimary') }}</Link>
       </DialogBody>
 
+      <DialogBody v-else-if="unclearBlocked && acceptedQuotes?.length">
+        <RadioGroup v-model="chosenQuote" class="grid gap-2">
+          <label v-for="quote in acceptedQuotes" :key="quote.id" class="flex min-h-11 min-w-0 items-center gap-2 text-small">
+            <RadioGroupItem :value="quote.id" class="shrink-0" />
+            <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ $t('quotePayments.quote', { number: quote.number }) }}</span>
+            <span class="shrink-0 tabular-nums">{{ formatEuros(quote.gross) }}</span>
+          </label>
+        </RadioGroup>
+        <Button class="mt-4 max-sm:h-11" variant="secondary" type="button" :disabled="!chosenQuote || assignForm.processing" @click="assignQuote">
+          {{ $t('payments.assignQuote') }}
+        </Button>
+        <p v-if="error" role="alert" class="mt-2 mb-0 text-small text-destructive">{{ error }}</p>
+      </DialogBody>
+
       <DialogBody v-else-if="error">
         <p role="alert" class="m-0 text-small text-destructive">{{ error }}</p>
       </DialogBody>
 
       <DialogFooter>
-        <Button class="ml-auto max-sm:h-11" type="button" :disabled="blocked || form.processing" @click="submit">
+        <Button class="ml-auto max-sm:h-11" type="button" :disabled="blocked || unclearBlocked || form.processing" @click="submit">
           {{ $t('payments.issueInvoice') }}
         </Button>
         <DialogClose as-child>

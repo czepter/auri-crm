@@ -7,11 +7,13 @@ use App\Enums\WorkflowEventType;
 use App\Models\WorkflowEvent;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Support\PaymentInstallmentSplitter;
+use App\Payments\Support\QuoteLines;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\PaymentStageSplitter;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The only writer of payment_plans. A plan is created against what the
@@ -48,6 +50,10 @@ class CreatePaymentPlan
         $quote = $this->acceptedQuoteFor($project);
 
         abort_if($quote === null, 422, 'A payment plan requires an accepted quote.');
+
+        if ($quote->gross() > 0 && QuoteLines::openGross($quote) <= 0) {
+            throw ValidationException::withMessages(['total' => __('payments.quoteNothingOpen')]);
+        }
 
         // Q-11: where the accepted quote carries stages, they decide the
         // amounts and their wording; a date the studio put on a stage wins
@@ -106,6 +112,7 @@ class CreatePaymentPlan
             ->own()
             ->where('case_id', $project->id)
             ->where('status', QuoteStatus::Accepted)
+            ->with('items')
             ->latest('accepted_at')
             ->first();
     }

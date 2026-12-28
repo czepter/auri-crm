@@ -535,6 +535,8 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 
         ->name('api.payment-installments.paid');
     Route::post('/payment-installments/{installment:public_id}/invoice', [PaymentController::class, 'issueInvoice'])
         ->name('api.payment-installments.invoice');
+    Route::patch('/payment-installments/{installment:public_id}/quote', [PaymentController::class, 'assignQuote'])
+        ->name('api.payment-installments.assign-quote');
 });
 
 // The invoice as a document of its own, its drafts and its Gutschriften —

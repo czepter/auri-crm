@@ -4,12 +4,14 @@ namespace App\Payments\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
+use App\Payments\Actions\AssignInstallmentQuote;
 use App\Payments\Actions\DateTickedInstallment;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
+use App\Quotes\Models\Quote;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -90,5 +92,25 @@ class PaymentInstallmentController extends Controller
         $invoice = $issue($installment, auth('staff')->user());
 
         return redirect("/rechnungen/{$invoice->public_id}/versenden");
+    }
+
+    public function assignQuote(Request $request, PaymentInstallment $installment, AssignInstallmentQuote $assign): RedirectResponse
+    {
+        abort_if($installment->plan === null, 404);
+        $this->authorize('managePaymentPlan', $installment->plan->case);
+
+        $validated = $request->validate([
+            'quote_id' => ['required', 'string'],
+        ]);
+
+        $quote = Quote::query()->where('public_id', $validated['quote_id'])->first();
+
+        if ($quote === null) {
+            throw ValidationException::withMessages(['quote_id' => __('payments.quoteNotAcceptedForCase')]);
+        }
+
+        $assign($installment, $quote, auth('staff')->user());
+
+        return back();
     }
 }

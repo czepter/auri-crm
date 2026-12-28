@@ -7302,10 +7302,44 @@
                                     "properties": {
                                         "data": {
                                             "$ref": "#/components/schemas/InvoiceDetailData"
+                                        },
+                                        "warnings": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "code": {
+                                                        "type": "string",
+                                                        "const": "double_billing"
+                                                    },
+                                                    "quote": {
+                                                        "type": "string"
+                                                    },
+                                                    "gross": {
+                                                        "type": "integer"
+                                                    },
+                                                    "billed": {},
+                                                    "excess": {
+                                                        "type": "number"
+                                                    },
+                                                    "message": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "code",
+                                                    "quote",
+                                                    "gross",
+                                                    "billed",
+                                                    "excess",
+                                                    "message"
+                                                ]
+                                            }
                                         }
                                     },
                                     "required": [
-                                        "data"
+                                        "data",
+                                        "warnings"
                                     ]
                                 }
                             }
@@ -7386,10 +7420,44 @@
                                     "properties": {
                                         "data": {
                                             "$ref": "#/components/schemas/InvoiceDetailData"
+                                        },
+                                        "warnings": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "code": {
+                                                        "type": "string",
+                                                        "const": "double_billing"
+                                                    },
+                                                    "quote": {
+                                                        "type": "string"
+                                                    },
+                                                    "gross": {
+                                                        "type": "integer"
+                                                    },
+                                                    "billed": {},
+                                                    "excess": {
+                                                        "type": "number"
+                                                    },
+                                                    "message": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "code",
+                                                    "quote",
+                                                    "gross",
+                                                    "billed",
+                                                    "excess",
+                                                    "message"
+                                                ]
+                                            }
                                         }
                                     },
                                     "required": [
-                                        "data"
+                                        "data",
+                                        "warnings"
                                     ]
                                 }
                             }
@@ -10483,6 +10551,100 @@
                                     "properties": {
                                         "data": {
                                             "$ref": "#/components/schemas/PaymentInstallmentData"
+                                        },
+                                        "warnings": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "code": {
+                                                        "type": "string",
+                                                        "const": "double_billing"
+                                                    },
+                                                    "quote": {
+                                                        "type": "string"
+                                                    },
+                                                    "gross": {
+                                                        "type": "integer"
+                                                    },
+                                                    "billed": {},
+                                                    "excess": {
+                                                        "type": "number"
+                                                    },
+                                                    "message": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "code",
+                                                    "quote",
+                                                    "gross",
+                                                    "billed",
+                                                    "excess",
+                                                    "message"
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "data",
+                                        "warnings"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/payment-installments/{installment}/quote": {
+            "patch": {
+                "operationId": "payment-installments.assign-quote",
+                "tags": [
+                    "Payment"
+                ],
+                "parameters": [
+                    {
+                        "name": "installment",
+                        "in": "path",
+                        "required": true,
+                        "description": "The installment public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "quote_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "quote_id"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/PaymentInstallmentData"
                                         }
                                     },
                                     "required": [
@@ -10492,8 +10654,33 @@
                             }
                         }
                     },
+                    "403": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                ""
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             }

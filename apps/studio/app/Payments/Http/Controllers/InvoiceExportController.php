@@ -6,6 +6,7 @@ use App\Concerns\AuthorizesStaffSettings;
 use App\Http\Controllers\Controller;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
+use App\Quotes\Support\VatLines;
 use App\Settings\Support\StudioRecords;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -84,22 +85,35 @@ class InvoiceExportController extends Controller
             StudioRecords::cell($invoice->contact?->name) ?? '',
             StudioRecords::cell($invoice->case?->name) ?? '',
             StudioRecords::euro($figures->net),
-            $figures->ratePercentage(),
+            $figures->rateLabel(),
             StudioRecords::euro($figures->vat),
             StudioRecords::euro($figures->gross),
             $invoice->settledOn()?->format('d.m.Y') ?? '',
             __("payments.invoiceStatus.{$invoice->status()}"),
             $credited === 0 ? '' : StudioRecords::euro($credited),
             $invoice->isImported() ? 'ja' : '',
-            $this->note($invoice),
+            $this->note($invoice, $figures),
         ];
     }
 
-    private function note(Invoice $invoice): string
+    private function note(Invoice $invoice, InvoiceFigures $figures): string
     {
-        return collect([
+        $ticks = collect([
             $invoice->installments->contains->isUndatedTick() ? __('payments.tickUndated') : null,
             $invoice->installments->contains(fn ($row) => ! $row->isUndatedTick() && $row->isAmountlessTick()) ? __('payments.tickAmountless') : null,
         ])->filter()->implode(', ');
+
+        $tax = count($figures->rates) > 1
+            ? collect($figures->rates)
+                ->map(fn (array $line) => sprintf(
+                    '%s %%: %s € netto / %s € USt',
+                    VatLines::percent($line['rate']),
+                    number_format($line['net'] / 100, 2, ',', '.'),
+                    number_format($line['vat'] / 100, 2, ',', '.'),
+                ))
+                ->implode('; ')
+            : '';
+
+        return collect([$ticks, $tax])->filter()->implode('; ');
     }
 }

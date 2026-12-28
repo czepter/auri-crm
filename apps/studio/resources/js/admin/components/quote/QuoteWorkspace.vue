@@ -35,6 +35,7 @@ const props = withDefaults(
     contacts: QuoteContact[]
     canManageCatalog: boolean
     paymentPlan: App.Payments.Data.PaymentPlanData | null
+    paymentPlanQuote?: App.Payments.Data.QuoteOfferData | null
     vatSettings: VatSettings
     // The prop a partial reload asks for: the lead screen carries all of this
     // under one key.
@@ -194,7 +195,16 @@ function create() {
 
 const RATE_CHIP: Record<string, ChipTone> = { scheduled: 'neutral', invoiced: 'warn', partial: 'warn', paid: 'success', cancelled: 'neutral' }
 
-const planForm = useForm({ total: '', installments: [{ due_on: '' }] })
+const canCreateManualPlan = computed(() =>
+  !props.paymentPlan
+  && props.canManagePaymentPlan
+  && !(props.paymentPlanQuote && props.paymentPlanQuote.gross > 0 && props.paymentPlanQuote.open <= 0),
+)
+
+const planForm = useForm({
+  total: props.paymentPlanQuote && props.paymentPlanQuote.open > 0 ? centsToEuros(props.paymentPlanQuote.open) : '',
+  installments: [{ due_on: '' }],
+})
 
 // #480: a Gutschrift belongs to the invoice, and an invoice can carry several rates.
 const creditNotes = computed(() => {
@@ -356,7 +366,11 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       <span class="w-[110px] flex-none text-right tabular-nums">−{{ formatEuros(note.note.amount) }}</span>
     </div>
 
-    <form v-if="!paymentPlan && canManagePaymentPlan" class="mt-2 grid grid-cols-2 gap-x-4 gap-y-4" @submit.prevent="createPlan">
+    <form v-if="canCreateManualPlan" class="mt-2 grid grid-cols-2 gap-x-4 gap-y-4 max-sm:grid-cols-1" @submit.prevent="createPlan">
+      <p v-if="paymentPlanQuote?.invoiced" class="col-span-2 m-0 text-small text-ink-2 [overflow-wrap:anywhere] max-sm:col-span-1">
+        {{ $t('quotePayments.billed', { number: paymentPlanQuote.number, billed: formatEuros(paymentPlanQuote.billed), open: formatEuros(paymentPlanQuote.open) }) }}
+      </p>
+
       <div class="flex min-w-0 flex-col gap-2">
         <Label for="plan-total">{{ $t('payments.total') }}</Label>
         <Input id="plan-total" v-model="planForm.total" class="tabular-nums" type="text" inputmode="decimal" required />
@@ -367,15 +381,15 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
         <DatePicker :id="`plan-due-${index}`" v-model="installment.due_on" required />
       </div>
 
-      <div class="col-span-2 flex items-center gap-2">
-        <Button type="button" variant="outline" @click="planForm.installments.push({ due_on: '' })">
+      <div class="col-span-2 flex flex-wrap items-center gap-2 max-sm:col-span-1">
+        <Button type="button" variant="outline" class="max-sm:h-11" @click="planForm.installments.push({ due_on: '' })">
           {{ $t('payments.addInstallment') }}
         </Button>
-        <Button type="submit" variant="outline" :disabled="planForm.processing">{{ $t('payments.create') }}</Button>
+        <Button type="submit" variant="outline" class="max-sm:h-11" :disabled="planForm.processing">{{ $t('payments.create') }}</Button>
       </div>
 
-      <p v-if="planForm.errors.installments" class="col-span-2 text-small text-destructive">
-        {{ planForm.errors.installments }}
+      <p v-if="planForm.errors.total ?? planForm.errors.installments" class="col-span-2 m-0 text-small text-destructive max-sm:col-span-1">
+        {{ planForm.errors.total ?? planForm.errors.installments }}
       </p>
     </form>
   </Card>

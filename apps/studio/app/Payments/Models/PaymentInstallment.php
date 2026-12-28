@@ -9,6 +9,7 @@ use App\Models\StudioSettings;
 use App\Payments\Enums\OverdueReason;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Support\QuoteLines;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
@@ -217,6 +218,21 @@ class PaymentInstallment extends Model
         $query->whereNull('invoice_id');
     }
 
+    /** Uninvoiced plan rate whose assigned quote is already fully billed via standing free invoices. */
+    public function isCoveredByFreeInvoices(): bool
+    {
+        if ($this->isInvoiced() || $this->payment_plan_id === null) {
+            return false;
+        }
+
+        $quote = $this->assignedQuote();
+
+        return $quote !== null
+            && $quote->gross() > 0
+            && QuoteLines::freeInvoiceBilling($quote)->isNotEmpty()
+            && QuoteLines::openGross($quote) <= 1;
+    }
+
     /**
      * AURIC-326: its date has come and the studio has not billed it yet, a
      * replacement rate from a Korrektur included. From the due date itself,
@@ -226,7 +242,8 @@ class PaymentInstallment extends Model
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! $this->isInvoiced()
-            && ! $this->due_on->gt(today());
+            && ! $this->due_on->gt(today())
+            && ! $this->isCoveredByFreeInvoices();
     }
 
     /** lacksInvoice() in SQL. */
@@ -235,6 +252,20 @@ class PaymentInstallment extends Model
         $query->whereIn('status', PaymentInstallmentStatus::open())
             ->notInvoiced()
             ->whereDate('due_on', '<=', today()->toDateString());
+
+        $covered = QuoteLines::coveredByFreeInvoices();
+
+        if ($covered['quoteIds'] !== []) {
+            $query->where(fn (Builder $rate) => $rate
+                ->whereNull('quote_id')
+                ->orWhereNotIn('quote_id', $covered['quoteIds']));
+        }
+
+        if ($covered['soleCaseIds'] !== []) {
+            $query->where(fn (Builder $rate) => $rate
+                ->whereNotNull('quote_id')
+                ->orWhereDoesntHave('plan', fn (Builder $plan) => $plan->whereIn('case_id', $covered['soleCaseIds'])));
+        }
     }
 
     /** One definition of "Rechnung fehlt" for the overview and the project. */

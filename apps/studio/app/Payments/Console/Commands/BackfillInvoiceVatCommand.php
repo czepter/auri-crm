@@ -98,6 +98,32 @@ class BackfillInvoiceVatCommand extends Command
 
         foreach ($invoices as $invoice) {
             if ($invoice->vat_mode !== null) {
+                if ($invoice->tax_lines === null && $invoice->installments->isNotEmpty()) {
+                    $taxLines = $this->resolveTaxLines($invoice, $tenantId);
+
+                    if ($taxLines !== null) {
+                        if ($write) {
+                            $updated = Invoice::withoutGlobalScopes()
+                                ->where('tenant_id', $tenantId)
+                                ->whereKey($invoice->id)
+                                ->whereNull('tax_lines')
+                                ->update(['tax_lines' => json_encode($taxLines, JSON_THROW_ON_ERROR)]);
+
+                            if ($updated === 0) {
+                                $this->alreadyFilledCount++;
+
+                                continue;
+                            }
+                        }
+
+                        $this->resolvedCount++;
+                        $label = $write ? 'gesetzt' : 'würde setzen';
+                        $this->line("{$label} [{$tenantId}] {$invoice->number}: tax_lines (".count($taxLines).' Steuersätze)');
+
+                        continue;
+                    }
+                }
+
                 $this->alreadyFilledCount++;
 
                 continue;
@@ -126,6 +152,11 @@ class BackfillInvoiceVatCommand extends Command
 
             $tuple = $decision['tuple'];
             $sources = implode(', ', $decision['sources']);
+            $payload = $tuple;
+
+            if ($invoice->tax_lines === null && isset($decision['tax_lines']) && $decision['tax_lines'] !== []) {
+                $payload['tax_lines'] = json_encode($decision['tax_lines'], JSON_THROW_ON_ERROR);
+            }
 
             if ($write) {
                 $updated = Invoice::withoutGlobalScopes()
@@ -134,7 +165,7 @@ class BackfillInvoiceVatCommand extends Command
                     ->whereNull('vat_mode')
                     ->whereNull('vat_rate')
                     ->whereNull('vat_note')
-                    ->update($tuple);
+                    ->update($payload);
 
                 if ($updated === 0) {
                     $this->alreadyFilledCount++;
@@ -579,6 +610,8 @@ class BackfillInvoiceVatCommand extends Command
             array_unshift($sources, 'snapshot');
         }
 
+        $taxLines = null;
+
         if ($invoice->installments->isNotEmpty()) {
             $probe = clone $invoice;
             $probe->vat_mode = $first['vat_mode'];
@@ -592,9 +625,91 @@ class BackfillInvoiceVatCommand extends Command
                     'reason' => "abgeleitete USt ergibt Brutto {$figures->gross} statt Rechnungsbetrag {$invoice->amount()}",
                 ];
             }
+
+            $taxLines = $this->snapshotTaxLines($invoice, (string) $invoice->tenant_id) ?? $figures->rates;
         }
 
-        return ['ok' => true, 'tuple' => $first, 'sources' => $sources];
+        return ['ok' => true, 'tuple' => $first, 'sources' => $sources, 'tax_lines' => $taxLines];
+    }
+
+    /** @return list<array{rate: int, net: int, vat: int}>|null */
+    private function resolveTaxLines(Invoice $invoice, string $tenantId): ?array
+    {
+        $fromSnapshot = $this->snapshotTaxLines($invoice, $tenantId);
+
+        if ($fromSnapshot !== null) {
+            return $fromSnapshot;
+        }
+
+        if ($invoice->installments->contains(fn ($rate) => $rate->hasUnclearQuote())) {
+            return null;
+        }
+
+        $figures = InvoiceFigures::forInvoice($invoice);
+
+        return $figures->gross === $invoice->amount() && count($figures->rates) > 1
+            ? $figures->rates
+            : null;
+    }
+
+    /** @return list<array{rate: int, net: int, vat: int}>|null */
+    private function snapshotTaxLines(Invoice $invoice, string $tenantId): ?array
+    {
+        $pdfPath = $invoice->pdf_path;
+
+        if ($pdfPath !== null && preg_match('#^invoices/([^/]+)/#', $pdfPath, $match) === 1 && $match[1] !== $tenantId) {
+            return null;
+        }
+
+        $raw = $this->readSnapshotJson(MergeDataSnapshot::pathFor($pdfPath ?? "invoices/{$tenantId}/{$invoice->public_id}.pdf"));
+
+        if ($raw === null) {
+            return null;
+        }
+
+        $decoded = json_decode($raw, true);
+        $snapLines = is_array($decoded['invoice']['vatLines'] ?? null) ? $decoded['invoice']['vatLines'] : [];
+
+        if ($snapLines === []) {
+            return null;
+        }
+
+        $lines = [];
+        $sum = 0;
+
+        foreach ($snapLines as $vatLine) {
+            if (! is_array($vatLine)) {
+                return null;
+            }
+
+            $rate = $this->parsePercent((string) ($vatLine['rate'] ?? ''));
+            $net = $this->parseMoney((string) ($vatLine['net'] ?? ''));
+            $vat = $this->parseMoney((string) ($vatLine['vat'] ?? ''));
+
+            if ($rate === null || $net === null || $vat === null) {
+                return null;
+            }
+
+            $lines[] = ['rate' => $rate, 'net' => $net, 'vat' => $vat];
+            $sum += $net + $vat;
+        }
+
+        return $sum === $invoice->amount() ? $lines : null;
+    }
+
+    private function parseMoney(string $formatted): ?int
+    {
+        $clean = preg_replace('/[\s\x{00A0}€]+/u', '', $formatted);
+
+        if ($clean === null || preg_match('/^([-−]?)(\d+(?:\.\d{3})*),(\d{2})$/u', $clean, $match) !== 1) {
+            return null;
+        }
+
+        $sign = $match[1] !== '' ? -1 : 1;
+        $euros = (int) str_replace('.', '', $match[2]);
+        $cents = (int) $match[3];
+
+        return $sign * ($euros * 100 + $cents);
     }
 
     /**

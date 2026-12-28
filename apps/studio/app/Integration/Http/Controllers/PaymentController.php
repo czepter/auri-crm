@@ -7,6 +7,7 @@ use App\Documents\Support\DocumentMergeData;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Models\User;
+use App\Payments\Actions\AssignInstallmentQuote;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
@@ -16,10 +17,13 @@ use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\QuoteLines;
+use App\Quotes\Models\Quote;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The api surface's mirror of App\Payments\Http\Controllers\
@@ -104,9 +108,34 @@ class PaymentController extends Controller
 
     public function issueInvoice(Request $request, PaymentInstallment $installment, IssueInvoice $issue): JsonResponse
     {
-        $issue($installment, $this->actor($request));
+        $invoice = $issue($installment, $this->actor($request));
 
-        return response()->json(['data' => $this->installmentData($installment->fresh())]);
+        return response()->json([
+            'data' => $this->installmentData($installment->fresh()),
+            'warnings' => QuoteLines::warningsForInvoice($invoice->fresh()),
+        ]);
+    }
+
+    public function assignQuote(Request $request, PaymentInstallment $installment, AssignInstallmentQuote $assign): JsonResponse
+    {
+        abort_if($installment->plan === null, 404);
+
+        $user = $this->actor($request);
+        abort_if($user !== null && ! $user->can('managePaymentPlan', $installment->plan->case), 403);
+
+        $validated = $request->validate([
+            'quote_id' => ['required', 'string'],
+        ]);
+
+        $quote = Quote::query()->where('public_id', $validated['quote_id'])->first();
+
+        if ($quote === null) {
+            throw ValidationException::withMessages(['quote_id' => __('payments.quoteNotAcceptedForCase')]);
+        }
+
+        $updated = $assign($installment, $quote, $user);
+
+        return response()->json(['data' => $this->installmentData($updated)]);
     }
 
     private function installmentData(PaymentInstallment $installment): PaymentInstallmentData
