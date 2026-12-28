@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
 import { Ellipsis } from 'lucide-vue-next'
 import type { PricingMode, QuoteRow } from './quotePayload'
 import { quoteRowToLine } from './quotePayload'
 import { lineAmount } from '@/lib/quoteTotals'
-import { eurosToCents, formatEuros } from '@/lib/money'
+import { eurosToCents, formatEuros, isInvalidEuro } from '@/lib/money'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { ChoiceGroup } from '@/ui/choice-group'
@@ -26,7 +27,12 @@ const props = defineProps<{
   row: QuoteRow
   vatMode: string
   invoice?: boolean
+  unitPriceError?: string
+  discountError?: string
 }>()
+
+const { t } = useI18n()
+const priceError = computed(() => (isInvalidEuro(props.row.unitPrice) ? t('common.invalid.amount') : props.unitPriceError))
 
 const open = defineModel<boolean>('open', { required: true })
 
@@ -60,6 +66,15 @@ const packageOpen = ref(false)
 const packageForm = useForm({ name: '' })
 
 function saveAsPackage() {
+  const unitPrice = eurosToCents(props.row.unitPrice)
+
+  if (unitPrice !== null && Number.isNaN(unitPrice)) {
+    packageForm.setError('name', t('common.invalid.amount'))
+    return
+  }
+
+  packageForm.clearErrors('name')
+
   packageForm
     .transform((data) => ({
       name: data.name,
@@ -67,7 +82,7 @@ function saveAsPackage() {
         title: props.row.title,
         description: props.row.description || null,
         quantity: props.row.quantity,
-        unit_price: eurosToCents(props.row.unitPrice),
+        unit_price: unitPrice,
         vat_rate: props.row.vatRate,
         selectable: props.row.selectable,
         selected: props.row.selected,
@@ -131,14 +146,16 @@ function saveAsPackage() {
               inputmode="decimal"
               :placeholder="invoice ? undefined : $t('quotes.itemPriceHint')"
               :disabled="!!row.installmentId"
+              :aria-invalid="!!priceError || undefined"
               @blur="emit('change')"
             />
             <InputGroupAddon align="inline-end">€</InputGroupAddon>
           </InputGroup>
+          <p v-if="priceError" role="alert" class="m-0 text-small text-destructive">{{ priceError }}</p>
         </div>
         <div class="flex min-w-0 flex-col gap-2">
           <Label>{{ $t('quotes.discount') }}</Label>
-          <DiscountInput v-model="row.discount" :disabled="!!row.installmentId" @change="emit('change')" />
+          <DiscountInput v-model="row.discount" :disabled="!!row.installmentId" :error="discountError" @change="emit('change')" />
         </div>
       </div>
 

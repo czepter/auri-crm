@@ -71,10 +71,14 @@ function setStatus(installment: PaymentInstallmentRow, value: unknown) {
               class="tabular-nums"
               type="text"
               inputmode="decimal"
+              :aria-invalid="!!errors[`installments.${index}.amount`] || undefined"
               required
             />
             <InputGroupAddon align="inline-end">€</InputGroupAddon>
           </InputGroup>
+          <p v-if="errors[`installments.${index}.amount`]" role="alert" class="m-0 text-small text-destructive">
+            {{ errors[`installments.${index}.amount`] }}
+          </p>
         </div>
         <div v-if="installment.invoiceNumber === null" class="fld">
           <Label :for="`installment-status-${index}`">{{ $t('payments.status') }}</Label>

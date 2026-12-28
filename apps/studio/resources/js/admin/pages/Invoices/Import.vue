@@ -6,7 +6,7 @@ import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import InvoiceTargetTypeahead from '@/admin/components/payments/InvoiceTargetTypeahead.vue'
 import QuotePositionsCard from '@/admin/components/quote/QuotePositionsCard.vue'
-import { buildPreviewQuote, buildQuotePayload, rowsFromInvoiceItems, type InvoiceItemPayload, type QuoteDraft } from '@/admin/components/quote/quotePayload'
+import { buildPreviewQuote, buildQuotePayload, rowsFromInvoiceItems, validateQuoteDraft, type InvoiceItemPayload, type QuoteDraft } from '@/admin/components/quote/quotePayload'
 import { Button } from '@/ui/button'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { DatePicker } from '@/ui/date-picker'
@@ -91,17 +91,17 @@ const vatTouched = ref(stored !== null && stored.mode === 'total' && stored.vat 
 watch([gross, rate], () => {
   const cents = eurosToCents(gross.value)
 
-  if (!vatTouched.value && cents !== null) vat.value = centsToEuros(vatOf(cents, Number(rate.value)))
+  if (!vatTouched.value && cents !== null && !Number.isNaN(cents)) vat.value = centsToEuros(vatOf(cents, Number(rate.value)))
 })
 watch(computedGross, (value) => {
-  if (!totalTouched.value) total.value = centsToEuros(value)
+  if (!totalTouched.value && Number.isFinite(value)) total.value = centsToEuros(value)
 }, { immediate: !stored })
 
 const file = ref<File | null>(null)
 const picked = ref<string | null>(stored?.fileName ?? null)
 const form = useForm<{ file: File | null }>({ file: null })
 const errors = computed(() => form.errors as Record<string, string | undefined>)
-const itemsError = computed(() => errors.value.items ?? Object.entries(errors.value).find(([key]) => key.startsWith('items.'))?.[1])
+const itemsError = computed(() => errors.value.items ?? errors.value.discount ?? Object.entries(errors.value).find(([key]) => key.startsWith('items.'))?.[1])
 
 function pick([chosen]: File[]) {
   file.value = null
@@ -142,6 +142,47 @@ const body = computed(() => {
 const ready = computed(() => number.value !== '' && issuedOn.value !== '' && (contact.value || newContact.value || project.value) && (stored || file.value))
 
 function submit() {
+  form.clearErrors()
+  let invalid = false
+
+  if (mode.value === 'total') {
+    const grossCents = eurosToCents(gross.value)
+    if (grossCents === null || Number.isNaN(grossCents)) {
+      form.setError('total' as never, t('common.invalid.amount'))
+      invalid = true
+    }
+
+    const vatCents = eurosToCents(vat.value)
+    if (vatCents !== null && Number.isNaN(vatCents)) {
+      form.setError('tax_lines' as never, t('common.invalid.amount'))
+      invalid = true
+    }
+  } else {
+    const draftErrors = validateQuoteDraft(draft.value, { amount: t('common.invalid.amount'), discount: t('common.invalid.discount') })
+    for (const [key, message] of Object.entries(draftErrors)) {
+      form.setError(key as never, message)
+      invalid = true
+    }
+
+    const totalCents = eurosToCents(total.value)
+    if (totalCents === null || Number.isNaN(totalCents)) {
+      form.setError('total' as never, t('common.invalid.amount'))
+      invalid = true
+    }
+  }
+
+  if (paid.value === 'partial') {
+    payments.value.forEach((row, index) => {
+      const amount = eurosToCents(row.amount)
+      if (amount === null || Number.isNaN(amount)) {
+        form.setError(`payments.${index}.amount` as never, t('common.invalid.amount'))
+        invalid = true
+      }
+    })
+  }
+
+  if (invalid) return
+
   form
     .transform(() => ({ ...body.value, file: file.value, ...(stored ? { _method: 'put' } : {}) }))
     .post(stored ? `/rechnungen/${stored.id}/hochgeladen` : '/rechnungen/hochladen', { forceFormData: true, preserveScroll: true })
@@ -206,7 +247,7 @@ function submit() {
           <div v-if="mode === 'total'" class="grid grid-cols-3 gap-4 max-[640px]:grid-cols-1">
             <Field v-slot="{ id }" :label="$t('invoiceImport.gross')" :error="errors.total">
               <InputGroup>
-                <InputGroupInput :id="id" v-model="gross" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" required />
+                <InputGroupInput :id="id" v-model="gross" class="tabular-nums" type="text" inputmode="decimal" required />
                 <InputGroupAddon align="inline-end">€</InputGroupAddon>
               </InputGroup>
             </Field>
@@ -220,7 +261,7 @@ function submit() {
             </Field>
             <Field v-slot="{ id }" :label="$t('invoiceImport.vat')" :error="errors.tax_lines">
               <InputGroup>
-                <InputGroupInput :id="id" v-model="vat" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" @input="vatTouched = true" />
+                <InputGroupInput :id="id" v-model="vat" class="tabular-nums" type="text" inputmode="decimal" @input="vatTouched = true" />
                 <InputGroupAddon align="inline-end">€</InputGroupAddon>
               </InputGroup>
             </Field>
@@ -236,11 +277,11 @@ function submit() {
               </Select>
             </Field>
             <Field :label="$t('invoiceImport.items')" :error="itemsError">
-              <QuotePositionsCard v-model="draft" invoice mode="classic" quote-id="" :can-manage-catalog="false" :packages="[]" :catalog-items="[]" :vat-settings="vatSettings" />
+              <QuotePositionsCard v-model="draft" invoice mode="classic" quote-id="" :can-manage-catalog="false" :packages="[]" :catalog-items="[]" :vat-settings="vatSettings" :errors="errors" />
             </Field>
             <Field v-slot="{ id }" class="max-w-60" :label="$t('invoiceImport.totalOnInvoice')" :error="errors.total">
               <InputGroup>
-                <InputGroupInput :id="id" v-model="total" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" required @input="totalTouched = true" />
+                <InputGroupInput :id="id" v-model="total" class="tabular-nums" type="text" inputmode="decimal" required @input="totalTouched = true" />
                 <InputGroupAddon align="inline-end">€</InputGroupAddon>
               </InputGroup>
             </Field>
@@ -264,7 +305,7 @@ function submit() {
               </Field>
               <Field v-slot="{ id }" :label="$t('uploads.amount')" :error="errors[`payments.${index}.amount`] ?? (index === 0 ? errors.payments : undefined)">
                 <InputGroup>
-                  <InputGroupInput :id="id" v-model="row.amount" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" required />
+                  <InputGroupInput :id="id" v-model="row.amount" class="tabular-nums" type="text" inputmode="decimal" required />
                   <InputGroupAddon align="inline-end">€</InputGroupAddon>
                 </InputGroup>
               </Field>

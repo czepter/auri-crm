@@ -5,6 +5,7 @@
  */
 import { computed, reactive, ref } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
 import {
   Dialog,
@@ -21,6 +22,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { centsToEuros, eurosToCents, formatEuros } from '@/lib/money'
 
 const props = defineProps<{ plan: App.Payments.Data.PaymentPlanData }>()
+const { t } = useI18n()
 
 type Row = App.Payments.Data.PaymentInstallmentData
 
@@ -47,17 +49,26 @@ function outcome(row: Row): string {
 const form = useForm<{ decisions: Record<string, { action: string; amount?: number }> }>({ decisions: {} })
 
 function submit() {
+  form.clearErrors()
+  const decisions: Record<string, { action: string; amount?: number }> = {}
+
+  for (const [id, choice] of Object.entries(choices)) {
+    if (choice.action === 'credit') {
+      const amount = eurosToCents(choice.amount)
+
+      if (amount === null || Number.isNaN(amount)) {
+        form.setError(`decisions.${id}.amount` as never, t('common.invalid.amount'))
+        return
+      }
+
+      decisions[id] = { action: 'credit', amount }
+    } else {
+      decisions[id] = { action: 'keep' }
+    }
+  }
+
   form
-    .transform(() => ({
-      decisions: Object.fromEntries(
-        Object.entries(choices).map(([id, choice]) => [
-          id,
-          choice.action === 'credit'
-            ? { action: 'credit', amount: eurosToCents(choice.amount) }
-            : { action: 'keep' },
-        ]),
-      ),
-    }))
+    .transform(() => ({ decisions }))
     .post(`/zahlungsplaene/${props.plan.id}/abwickeln`, {
       onSuccess: () => (open.value = false),
     })
@@ -104,7 +115,7 @@ function submit() {
             <span v-else class="w-[130px] flex-none text-small text-ink-2">{{ $t(`payments.${outcome(row)}`) }}</span>
           </div>
 
-          <p v-if="Object.keys(form.errors).length" class="text-small text-destructive">{{ Object.values(form.errors)[0] }}</p>
+          <p v-if="Object.keys(form.errors).length" role="alert" class="text-small text-destructive">{{ Object.values(form.errors)[0] }}</p>
         </form>
       </DialogBody>
 

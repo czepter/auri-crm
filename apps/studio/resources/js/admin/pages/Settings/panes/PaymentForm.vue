@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FormSection from '@/ui/page/FormSection.vue'
 import { useForm } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
 import { basisPointsToPercent, percentToBasisPoints } from '@/lib/money'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Checkbox } from '@/ui/checkbox'
@@ -9,6 +10,7 @@ import { Field } from '@/ui/field'
 
 const props = defineProps<{ settings: App.Settings.Data.StudioSettingsData }>()
 const emit = defineEmits<{ saved: [] }>()
+const { t } = useI18n()
 
 const form = useForm({
   payment_term_days: props.settings.paymentTermDays,
@@ -17,10 +19,19 @@ const form = useForm({
 })
 
 function submit() {
+  const deposit = percentToBasisPoints(form.deposit_percentage)
+
+  if (deposit !== null && Number.isNaN(deposit)) {
+    form.setError('deposit_percentage', t('common.invalid.percent'))
+    return
+  }
+
+  form.clearErrors('deposit_percentage')
+
   form
     .transform((data) => ({
       ...data,
-      deposit_percentage: percentToBasisPoints(data.deposit_percentage),
+      deposit_percentage: deposit,
     }))
     .patch('/einstellungen/zahlung', { preserveScroll: true, onSuccess: () => emit('saved') })
 }

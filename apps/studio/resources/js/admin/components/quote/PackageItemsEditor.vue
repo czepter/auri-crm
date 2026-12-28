@@ -8,7 +8,7 @@ import { moveRow, rowKey } from '@/admin/lib/rows'
 import PackageItemInsertRow from '@/admin/components/quote/PackageItemInsertRow.vue'
 import PackageItemRowComponent from '@/admin/components/quote/PackageItemRow.vue'
 
-const props = defineProps<{ packageId?: string; catalogItems: App.Catalog.Data.CatalogItemData[] }>()
+const props = defineProps<{ packageId?: string; catalogItems: App.Catalog.Data.CatalogItemData[]; errors?: Record<string, string | undefined> }>()
 
 // Shared by Create and Edit, so the two forms cannot drift into building a
 // package item two different ways.
@@ -141,6 +141,7 @@ const uploadError = ref<{ row: PackageItemRow; message: string } | null>(null)
           :package-id="packageId"
           :row="row"
           :error="uploadError?.row === row ? uploadError.message : undefined"
+          :unit-price-error="errors?.[`items.${at(row)}.unit_price`]"
           :open="isOpen(at(row))"
           @update:open="(value) => setOpen(at(row), value)"
           @remove="remove(at(row))"

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { PackageItemRow } from '@/admin/lib/packageItem'
 import { lineTotal } from '@/admin/lib/packageItem'
-import { formatEuros } from '@/lib/money'
+import { formatEuros, isInvalidEuro } from '@/lib/money'
 import { Button } from '@/ui/button'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { Input } from '@/ui/input'
@@ -12,7 +13,9 @@ import DragHandle from '@/admin/components/quote/DragHandle.vue'
 import QuoteCard from '@/admin/components/quote/QuoteCard.vue'
 import VatRateSelect from '@/admin/components/quote/VatRateSelect.vue'
 
-const props = defineProps<{ packageId?: string; row: PackageItemRow; error?: string }>()
+const props = defineProps<{ packageId?: string; row: PackageItemRow; error?: string; unitPriceError?: string }>()
+const { t } = useI18n()
+const priceError = computed(() => (isInvalidEuro(props.row.unitPrice) ? t('common.invalid.amount') : props.unitPriceError))
 
 const open = defineModel<boolean>('open', { required: true })
 
@@ -81,10 +84,12 @@ function upload(event: Event) {
               type="text"
               inputmode="decimal"
               :placeholder="$t('packages.itemPriceHint')"
+              :aria-invalid="!!priceError || undefined"
               @blur="emit('change')"
             />
             <InputGroupAddon align="inline-end">€</InputGroupAddon>
           </InputGroup>
+          <p v-if="priceError" role="alert" class="m-0 text-small text-destructive">{{ priceError }}</p>
         </div>
       </div>
 

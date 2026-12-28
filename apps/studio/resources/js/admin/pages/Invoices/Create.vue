@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import InvoiceTargetTypeahead from '@/admin/components/payments/InvoiceTargetTypeahead.vue'
@@ -8,7 +9,7 @@ import InvoicePreviewPane from '@/admin/components/payments/InvoicePreviewPane.v
 import DocumentPaper from '@/admin/components/document/DocumentPaper.vue'
 import LetterField from '@/admin/components/quote/LetterField.vue'
 import QuotePositionsCard from '@/admin/components/quote/QuotePositionsCard.vue'
-import { buildQuotePayload, rowsFromInvoiceItems, type InvoiceItemPayload, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
+import { buildQuotePayload, rowsFromInvoiceItems, validateQuoteDraft, type InvoiceItemPayload, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
 import InvoiceDataGate from '@/admin/pages/Settings/panes/InvoiceDataGate.vue'
 import { Button } from '@/ui/button'
 import { DatePicker } from '@/ui/date-picker'
@@ -217,9 +218,17 @@ const payload = computed(() => {
   }
 })
 
+const { t } = useI18n()
 const form = useForm({})
-const errors = computed(() => form.errors as Record<string, string | undefined>)
-const lineError = computed(() => Object.entries(errors.value).find(([key]) => /^items\.\d+\.(time_)?quote/.test(key))?.[1])
+const clientErrors = ref<Record<string, string>>({})
+const errors = computed<Record<string, string | undefined>>(() => ({
+  ...(form.errors as Record<string, string | undefined>),
+  ...clientErrors.value,
+}))
+const lineError = computed(() =>
+  errors.value.discount
+  ?? Object.entries(errors.value).find(([key]) => key.startsWith('items.'))?.[1],
+)
 const hasFreeRows = computed(() => draft.value.rows.some((row) => !row.installmentId))
 
 // Issuing deletes this draft, and its audit event makes this tab reload its
@@ -229,11 +238,21 @@ const stopLive = router.on('live', (event) => {
 })
 onUnmounted(stopLive)
 
+function validate(): boolean {
+  clientErrors.value = validateQuoteDraft(draft.value, { amount: t('common.invalid.amount'), discount: t('common.invalid.discount') })
+
+  return Object.keys(clientErrors.value).length === 0
+}
+
 function submit() {
+  if (!validate()) return
+
   form.transform(() => ({ ...payload.value, draft_id: props.draft?.id })).post('/rechnungen')
 }
 
 function saveDraft() {
+  if (!validate()) return
+
   const request = form.transform(() => payload.value)
 
   if (props.draft) request.put(`/rechnungen/entwuerfe/${props.draft.id}`)
@@ -351,6 +370,7 @@ function saveDraft() {
               :packages="packages"
               :catalog-items="catalogItems"
               :vat-settings="vatSettings"
+              :errors="errors"
             >
               <Field :label="$t('quotes.outro')">
                 <LetterField v-model="texts.outro" />

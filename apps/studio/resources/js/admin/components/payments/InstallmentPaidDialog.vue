@@ -6,6 +6,7 @@
  */
 import { computed } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
 import {
   Dialog,
@@ -29,6 +30,7 @@ import { isoDate, isPriorYear } from '@/admin/lib/dates'
 const props = defineProps<{ installmentId: string; subject: string; recipient?: string | null; remaining: number; primary?: boolean; triggerClass?: string; bare?: boolean }>()
 
 const open = defineModel<boolean>('open', { default: false })
+const { t } = useI18n()
 const form = useForm({
   amount: centsToEuros(props.remaining),
   paid_on: isoDate(new Date()),
@@ -38,8 +40,17 @@ const form = useForm({
 const installmentError = computed(() => (form.errors as Record<string, string | undefined>).installment)
 
 function submit() {
+  const amount = eurosToCents(form.amount)
+
+  if (amount === null || Number.isNaN(amount)) {
+    form.setError('amount', t('common.invalid.amount'))
+    return
+  }
+
+  form.clearErrors('amount')
+
   form
-    .transform((data) => ({ ...data, amount: eurosToCents(data.amount) }))
+    .transform((data) => ({ ...data, amount }))
     .post(`/raten/${props.installmentId}/bezahlt`, {
       preserveScroll: true,
       onSuccess: () => {

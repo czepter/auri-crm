@@ -7,7 +7,7 @@ import StoredSheetPane from '@/admin/components/document/StoredSheetPane.vue'
 import Card from '@/ui/page/Card.vue'
 import { PreviewOverlay } from '@/ui/preview-overlay'
 import { debounced, type SaveState } from '@/admin/lib/autosave'
-import { buildQuotePayload, type QuoteContact, type QuoteDraft, type QuoteRow, type VatSettings } from '@/admin/components/quote/quotePayload'
+import { buildQuotePayload, validateQuoteDraft, type QuoteContact, type QuoteDraft, type QuoteRow, type VatSettings } from '@/admin/components/quote/quotePayload'
 import { centsToEuros, eurosToCents, formatDiscount, formatEuros, formatPercent } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
 import { INVOICE_CHIP } from '@/admin/lib/invoiceStatus'
@@ -124,8 +124,22 @@ const pending = new Set<string>()
 
 function flush(quoteId: string) {
   pending.delete(quoteId)
-  const payload = buildQuotePayload(drafts[quoteId], { canManageCatalog: props.canManageCatalog })
-  const sent = [...drafts[quoteId].rows]
+  const draft = drafts[quoteId]
+  const clientErrors = validateQuoteDraft(
+    draft,
+    { amount: t('common.invalid.amount'), discount: t('common.invalid.discount') },
+    { includeSlider: draft.pricingMode === 'choice', includeStages: true },
+  )
+
+  if (Object.keys(clientErrors).length > 0) {
+    saveErrors[quoteId] = Object.values(clientErrors)[0] ?? null
+    errorBags[quoteId] = clientErrors
+    state.value = 'error'
+    return
+  }
+
+  const payload = buildQuotePayload(draft, { canManageCatalog: props.canManageCatalog })
+  const sent = [...draft.rows]
 
   router.patch(`/angebote/${quoteId}`, payload, {
     // Die Zeile, in der getippt wird, überlebt die Antwort; zurück kommen nur
@@ -206,8 +220,17 @@ const creditNotes = computed(() => {
 })
 
 function createPlan() {
+  const total = eurosToCents(planForm.total)
+
+  if (total === null || Number.isNaN(total)) {
+    planForm.setError('total', t('common.invalid.amount'))
+    return
+  }
+
+  planForm.clearErrors('total')
+
   planForm
-    .transform((data) => ({ ...data, total: eurosToCents(data.total) ?? 0 }))
+    .transform((data) => ({ ...data, total }))
     .post(`/auftraege/${props.projectId}/zahlungsplan`, { preserveScroll: true })
 }
 
@@ -359,7 +382,8 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
     <form v-if="!paymentPlan && canManagePaymentPlan" class="mt-2 grid grid-cols-2 gap-x-4 gap-y-4" @submit.prevent="createPlan">
       <div class="flex min-w-0 flex-col gap-2">
         <Label for="plan-total">{{ $t('payments.total') }}</Label>
-        <Input id="plan-total" v-model="planForm.total" class="tabular-nums" type="text" inputmode="decimal" required />
+        <Input id="plan-total" v-model="planForm.total" class="tabular-nums" type="text" inputmode="decimal" :aria-invalid="!!planForm.errors.total || undefined" required />
+        <p v-if="planForm.errors.total" role="alert" class="m-0 text-small text-destructive">{{ planForm.errors.total }}</p>
       </div>
 
       <div v-for="(installment, index) in planForm.installments" :key="index" class="flex min-w-0 flex-col gap-2">
