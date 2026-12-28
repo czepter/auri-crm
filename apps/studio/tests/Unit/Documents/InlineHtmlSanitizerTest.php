@@ -150,6 +150,8 @@ it('drops images with unsafe, relative, SVG, or internal/private src in document
         '<img src="http://%31%32%37.0.0.1/x.png">',
         '<img src="http://１２７.0.0.1/x.png">',
         '<img src="http://１２７.０.０.１/x.png">',
+        '<img src="http://localhoſt/x.png">',
+        '<img src="http://localhoſt.test/x.png">',
         '<img src="http://user:pass@studio.test/a.png">',
     ];
 

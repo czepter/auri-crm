@@ -386,7 +386,7 @@ class InlineHtmlSanitizer
                 && self::isPublicIp($ipv6);
         }
 
-        if (preg_match('/^[a-z0-9._\-äöüß]+$/iu', $host) !== 1) {
+        if (preg_match('/^[a-z0-9._\-äöüß]+$/u', $host) !== 1) {
             return false;
         }
 
