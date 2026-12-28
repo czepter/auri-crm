@@ -86,6 +86,10 @@ class BuildGalleryZip
 
             $zipBuild->refresh();
 
+            if ($zipBuild->status !== ZipBuildStatus::Ready) {
+                return;
+            }
+
             // Hier wird die Tatsache wahr, also geht hier die Nachricht raus.
             // Ein Bau über 14 GB dauert Minuten — niemand sitzt so lange vor
             // der Seite und lädt neu.
