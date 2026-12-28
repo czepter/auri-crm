@@ -53,7 +53,7 @@ class StaffInvited extends Notification implements IgnoresClientMailSwitch, Repo
 
         $message = (new MailMessage)
             ->subject($studio === null ? 'Dein Zugang zum Studio' : "Dein Zugang zu {$studio}")
-            ->view('mail.blocks-message', [
+            ->markdown('mail.blocks-message', [
                 'blocks' => [
                     [
                         'heading' => 'Deine Termine im eigenen Kalender',
