@@ -90,6 +90,7 @@ class InlineHtmlSanitizer
         'cite' => ['class', 'style'],
         'figure' => ['class', 'style'],
         'figcaption' => ['class', 'style'],
+        'img' => ['src', 'alt', 'title', 'width', 'height', 'align', 'class', 'style'],
         'hr' => ['class', 'style'],
         'table' => ['class', 'style', 'width', 'cellpadding', 'cellspacing'],
         'caption' => ['class', 'style'],
@@ -104,6 +105,8 @@ class InlineHtmlSanitizer
     ];
 
     private const SAFE_HREF = '/^(?:https?:\/\/|mailto:)/i';
+
+    private const SAFE_DATA_IMAGE = '/^data:(image\/(?:png|jpe?g|gif|webp));base64,([A-Za-z0-9+\/\s]+=*)$/i';
 
     private const MERGE_HREF = '/^\{\{\s*[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)*\s*\}\}$/';
 
@@ -122,6 +125,7 @@ class InlineHtmlSanitizer
         'break-after', 'break-before', 'break-inside',
         'page-break-after', 'page-break-before', 'page-break-inside',
         'display', 'gap', 'justify-content', 'align-items', 'flex',
+        'float', 'clear', 'object-fit',
     ];
 
     // No colons, slashes, backslashes, quotes, `@`, or functions other than numeric rgb()/rgba().
@@ -187,8 +191,8 @@ class InlineHtmlSanitizer
 
     /**
      * Every string leaf in a blocks payload, sanitised. A rawHtml block is
-     * held to the document allow-list, and legacy image blocks lose their URL
-     * so opening a stored template never loads external or internal addresses.
+     * held to the document allow-list, and image block URLs are checked
+     * against the image src allow-list.
      *
      * @param  array<mixed>  $blocks
      * @return array<mixed>
@@ -251,7 +255,7 @@ class InlineHtmlSanitizer
             }
 
             $clean[$key] = match (true) {
-                $blockType === 'image' && $key === 'url' => '',
+                $blockType === 'image' && $key === 'url' => self::cleanImageSrc($item) ?? '',
                 $blockType === 'rawHtml' => self::document($item, keepMergeHref: true) ?? '',
                 default => self::inline($item),
             };
@@ -277,7 +281,7 @@ class InlineHtmlSanitizer
 
             $tag = strtolower($child->localName);
 
-            if ($child->namespaceURI !== self::HTML_NAMESPACE || in_array($tag, self::DROP_WHOLE, true)) {
+            if ($child->namespaceURI !== self::HTML_NAMESPACE || (! array_key_exists($tag, $allow) && in_array($tag, self::DROP_WHOLE, true))) {
                 $child->parentNode?->removeChild($child);
 
                 continue;
@@ -308,6 +312,10 @@ class InlineHtmlSanitizer
                     $child->setAttribute($name, $cleaned);
                 }
             }
+
+            if ($tag === 'img' && ! $child->hasAttribute('src')) {
+                $child->parentNode?->removeChild($child);
+            }
         }
     }
 
@@ -315,15 +323,103 @@ class InlineHtmlSanitizer
     {
         return match ($name) {
             'href' => self::cleanHref($value, $keepMergeHref),
+            'src' => self::cleanImageSrc($value),
+            'alt', 'title' => $value,
             'style' => self::cleanStyle($value),
             'class' => self::cleanClass($value),
             'data-mf' => preg_match('/^[a-zA-Z0-9_.]+$/', $value) === 1 ? $value : null,
-            'width' => preg_match('/^\d{1,4}(?:%|px|pt)?$/', trim($value)) === 1 ? trim($value) : null,
+            'width', 'height' => preg_match('/^\d{1,4}(?:%|px|pt)?$/', trim($value)) === 1 ? trim($value) : null,
             'cellpadding', 'cellspacing', 'colspan', 'rowspan', 'span' => preg_match('/^\d{1,3}$/', trim($value)) === 1 ? trim($value) : null,
             'valign' => in_array(strtolower(trim($value)), ['top', 'middle', 'bottom', 'baseline'], true) ? strtolower(trim($value)) : null,
-            'align' => in_array(strtolower(trim($value)), ['left', 'center', 'right', 'justify'], true) ? strtolower(trim($value)) : null,
+            'align' => in_array(strtolower(trim($value)), ['left', 'center', 'right', 'justify', 'top', 'middle', 'bottom'], true) ? strtolower(trim($value)) : null,
             default => null,
         };
+    }
+
+    private static function cleanImageSrc(string $value): ?string
+    {
+        $trimmed = trim($value);
+
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (preg_match(self::SAFE_DATA_IMAGE, $trimmed, $matches) === 1) {
+            $payload = preg_replace('/\s+/', '', $matches[2]) ?? '';
+
+            if ($payload === '' || base64_decode($payload, true) === false) {
+                return null;
+            }
+
+            return 'data:'.strtolower($matches[1]).';base64,'.$payload;
+        }
+
+        if (preg_match('/[\x00-\x1f\x7f]/', $trimmed) === 1) {
+            return null;
+        }
+
+        return self::isPublicHttpUrl($trimmed) ? $trimmed : null;
+    }
+
+    private static function isPublicHttpUrl(string $url): bool
+    {
+        if (preg_match('/^https?:\/\//i', $url) !== 1) {
+            return false;
+        }
+
+        $parts = parse_url($url);
+
+        if ($parts === false || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        $host = strtolower(rtrim((string) ($parts['host'] ?? ''), '.'));
+
+        if ($host === '') {
+            return false;
+        }
+
+        $ipCandidate = str_starts_with($host, '[') && str_ends_with($host, ']')
+            ? substr($host, 1, -1)
+            : $host;
+
+        if (filter_var($ipCandidate, FILTER_VALIDATE_IP) !== false) {
+            return self::isPublicIp($ipCandidate);
+        }
+
+        if (preg_match('/^(?:0x[0-9a-f]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]+|\d+))*$/i', $host) === 1) {
+            return false;
+        }
+
+        if (
+            ! str_contains($host, '.')
+            || $host === 'localhost'
+            || str_ends_with($host, '.localhost')
+            || str_ends_with($host, '.local')
+            || str_ends_with($host, '.internal')
+        ) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static function isPublicIp(string $ip): bool
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+            return false;
+        }
+
+        $packed = @inet_pton($ip);
+
+        if ($packed !== false && strlen($packed) === 16 && str_starts_with($packed, "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff")) {
+            $mapped = inet_ntop(substr($packed, 12));
+
+            return $mapped !== false
+                && filter_var($mapped, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+        }
+
+        return true;
     }
 
     private static function cleanHref(string $value, bool $keepMergeHref): ?string

@@ -71,7 +71,11 @@ it('strips scripts, events, unsafe schemes, loading tags, forms, head tags, and 
         .'<meta http-equiv="refresh" content="0;url=https://evil.test">'
         .'<link rel="stylesheet" href="https://evil.test/a.css">'
         .'<base href="https://evil.test/">'
-        .'<img src="https://evil.test/a.png" onerror="alert(1)">'
+        .'<img src="http://127.0.0.1:8000/a.png" onerror="alert(1)">'
+        .'<img src="javascript:alert(1)" onerror="alert(1)">'
+        .'<img src="data:text/html,<script>alert(1)</script>">'
+        .'<img src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+">'
+        .'<img src="data:image/svg+xml,<svg onload=alert(1)>">'
         .'<svg onload="alert(1)"><image href="https://evil.test/x.svg"></image></svg>'
         .'<video src="https://evil.test/v.mp4"></video>'
         .'<audio src="https://evil.test/a.mp3"></audio>'
@@ -86,6 +90,65 @@ it('strips scripts, events, unsafe schemes, loading tags, forms, head tags, and 
 
     expect($clean)
         ->toBe('<p>Text</p><a>js</a><a>enc</a><a>data</a><a href="https://studio.test">ok</a><div style="color:#191919">box</div><div>esc</div>');
+});
+
+it('preserves safe data-uri and public http(s) images with sizing and alignment attributes in document html', function () {
+    $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    $html = '<figure>'
+        .'<img src="'.$png.'" alt="Studio Logo" title="Logo" width="180" height="56" align="right" class="doc-logo" style="max-width:200px;float:right;object-fit:contain">'
+        .'<img src="https://studio.test/banner.jpg" alt="Banner" width="100%" onerror="alert(1)" onclick="evil()">'
+        .'<img src="http://cdn.studio.test/photo.webp" alt="">'
+        .'</figure>';
+
+    $clean = InlineHtmlSanitizer::document($html);
+
+    expect($clean)
+        ->toContain('src="'.$png.'"')
+        ->toContain('alt="Studio Logo"')
+        ->toContain('title="Logo"')
+        ->toContain('width="180"')
+        ->toContain('height="56"')
+        ->toContain('align="right"')
+        ->toContain('class="doc-logo"')
+        ->toContain('style="max-width:200px;float:right;object-fit:contain"')
+        ->toContain('<img src="https://studio.test/banner.jpg" alt="Banner" width="100%">')
+        ->toContain('<img src="http://cdn.studio.test/photo.webp" alt="">')
+        ->not->toContain('onerror')
+        ->not->toContain('onclick');
+});
+
+it('drops images with unsafe, relative, SVG, or internal/private src in document html and always drops images in inline and letter html', function () {
+    $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+    $unsafe = [
+        '<img>',
+        '<img src="">',
+        '<img src="x" onerror="alert(1)">',
+        '<img src="/local/path.png">',
+        '<img src="file:///etc/passwd">',
+        '<img src="javascript:alert(1)">',
+        '<img src="data:text/html,<script>alert(1)</script>">',
+        '<img src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+">',
+        '<img src="data:image/png;base64,not!valid!base64">',
+        '<img src="http://127.0.0.1:8000/secret">',
+        '<img src="http://[::1]/secret">',
+        '<img src="http://[::ffff:127.0.0.1]/secret">',
+        '<img src="http://169.254.169.254/latest/meta-data">',
+        '<img src="http://10.0.0.1/internal.png">',
+        '<img src="http://192.168.1.1/internal.png">',
+        '<img src="http://localhost:8000/secret.png">',
+        '<img src="http://gotenberg:3000/health">',
+        '<img src="http://0177.0.0.1/secret">',
+        '<img src="http://user:pass@studio.test/a.png">',
+    ];
+
+    foreach ($unsafe as $tag) {
+        expect(InlineHtmlSanitizer::document($tag))->toBe('');
+    }
+
+    $safeImg = '<img src="'.$png.'" alt="Logo"><img src="https://studio.test/a.png" alt="A">';
+    expect(InlineHtmlSanitizer::inline($safeImg))->toBe('')
+        ->and(InlineHtmlSanitizer::letter('<p>Hi</p>'.$safeImg))->toBe('<p>Hi</p>');
 });
 
 it('preserves editor formatting, safe inline styles, and merge fields in document html', function () {
@@ -105,15 +168,24 @@ it('drops HTML5 RAWTEXT tags noembed and noframes whole so their source never le
         ->and(InlineHtmlSanitizer::document($html))->toBe('Hallo Welt');
 });
 
-it('clears image block urls in blocks payloads so stored blocks never load remote or internal urls', function () {
+it('keeps safe image block urls and clears unsafe or internal urls in blocks payloads', function () {
+    $png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
     $blocks = ['blocks' => [
         ['type' => 'image', 'data' => ['url' => 'http://127.0.0.1:8000/secret?a=1&b=2', 'caption' => '<b>Bild</b><script>x()</script>']],
+        ['type' => 'image', 'data' => ['url' => 'javascript:alert(1)', 'caption' => 'JS']],
+        ['type' => 'image', 'data' => ['url' => 'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+', 'caption' => 'SVG']],
+        ['type' => 'image', 'data' => ['url' => 'https://studio.test/logo.png', 'caption' => 'Logo']],
+        ['type' => 'image', 'data' => ['url' => $png, 'caption' => 'Inline']],
     ]];
 
     $clean = InlineHtmlSanitizer::blocks($blocks);
 
     expect($clean['blocks'][0]['data']['url'])->toBe('')
-        ->and($clean['blocks'][0]['data']['caption'])->toBe('<b>Bild</b>');
+        ->and($clean['blocks'][0]['data']['caption'])->toBe('<b>Bild</b>')
+        ->and($clean['blocks'][1]['data']['url'])->toBe('')
+        ->and($clean['blocks'][2]['data']['url'])->toBe('')
+        ->and($clean['blocks'][3]['data']['url'])->toBe('https://studio.test/logo.png')
+        ->and($clean['blocks'][4]['data']['url'])->toBe($png);
 });
 
 it('preserves benign legacy formatting tags, safe print CSS properties, rgba 1.0, and merge-field hrefs when requested', function () {
