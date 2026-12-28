@@ -114,7 +114,11 @@ class LeadBoardController extends Controller
             return $asked;
         }
 
-        return auth('staff')->user()->lead_view ?? 'board';
+        if ($request->query('stand') !== null) {
+            return 'liste';
+        }
+
+        return auth('staff')->user()->lead_view ?? 'liste';
     }
 
     private function tab(Request $request): string

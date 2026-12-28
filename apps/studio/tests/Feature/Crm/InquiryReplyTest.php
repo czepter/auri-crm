@@ -1,5 +1,9 @@
 <?php
 
+use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Models\WorkflowDraft;
+use App\Automation\Models\WorkflowRun;
+use App\Automation\Models\WorkflowVersion;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\LeadStage;
@@ -330,6 +334,7 @@ it('exposes resolved inquiry mail templates, replyToken, and replyBlocker on Lea
 
     expect($props['replyToken'])->toBeString()->not->toBeEmpty()
         ->and($props['replyBlocker'])->toBeNull()
+        ->and($props['lead']['waitingDays'])->toBe(10)
         ->and($names)->toContain('Zusage mit Kennenlernen', 'Preisrahmen', 'Termin vergeben');
 
     $available = collect($props['mailTemplates'])->firstWhere('name', 'Zusage mit Kennenlernen');
@@ -459,3 +464,141 @@ it('supports inquiry replies over API and MCP with idempotency, staff-actor guar
         ->and(integerIdPaths($payload))->toBe([])
         ->and($mcpLead->fresh()->stage->key)->toBe(LeadStage::Contacted->value);
 });
+
+it('closes the inquiry as declined only when then=decline is explicitly sent, keeping stage for funnel metrics and cancelling shoots', function () {
+    [$case, $lead, $contact] = openInquiry();
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Euer Wunschtermin am 12.06.2027',
+            'body' => 'Am 12.06.2027 sind wir leider schon vergeben.',
+            'send_token' => 'decline-tok-1',
+            'then' => 'decline',
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect("/anfragen/{$case->public_id}");
+
+    $case->refresh();
+    $lead->refresh();
+
+    expect($case->isClosed())->toBeTrue()
+        ->and($case->close_outcome)->toBe(LeadOutcome::Declined)
+        ->and($case->close_reason)->toBe('Termin vergeben')
+        ->and($lead->stage->key)->toBe(LeadStage::New->value)
+        ->and($case->shoots()->uncancelled()->count())->toBe(0)
+        ->and(Message::count())->toBe(1);
+
+    Notification::assertSentToTimes($contact, StaffReplyPosted::class, 1);
+});
+
+it('does not silently close an inquiry when sending decline wording without then=decline', function () {
+    [$case, $lead, $contact] = openInquiry();
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Termin vergeben',
+            'body' => 'Am 12.06.2027 sind wir leider schon vergeben.',
+            'send_token' => 'no-silent-close-tok',
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect("/anfragen/{$case->public_id}");
+
+    expect($case->fresh()->isClosed())->toBeFalse()
+        ->and($lead->fresh()->stage->key)->toBe(LeadStage::Contacted->value);
+    Notification::assertSentToTimes($contact, StaffReplyPosted::class, 1);
+});
+
+it('keeps the inquiry open and preserves text when delivery fails on then=decline, and deduplicates double-click on then=decline', function () {
+    [$case, $lead, $contact] = openInquiry();
+
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->once()
+        ->andThrow(new RuntimeException('SMTP unavailable'));
+
+    $payload = [
+        'subject' => 'Euer Wunschtermin am 12.06.2027',
+        'body' => 'Absagetext bleibt erhalten.',
+        'send_token' => 'decline-retry-tok',
+        'then' => 'decline',
+    ];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", $payload)
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasErrors('mail')
+        ->assertSessionHasInput('subject', $payload['subject'])
+        ->assertSessionHasInput('body', $payload['body']);
+
+    expect($case->fresh()->isClosed())->toBeFalse()
+        ->and($case->shoots()->uncancelled()->count())->toBe(1)
+        ->and(Message::count())->toBe(0);
+
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->once();
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", $payload)
+        ->assertSessionHasNoErrors()
+        ->assertRedirect("/anfragen/{$case->public_id}");
+
+    // Double-click with same send_token must not error or send twice.
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", $payload)
+        ->assertSessionHasNoErrors()
+        ->assertRedirect("/anfragen/{$case->public_id}");
+
+    expect($case->fresh()->isClosed())->toBeTrue()
+        ->and(Message::count())->toBe(1);
+});
+
+it('never deletes or silently discards waiting workflow drafts when replying or declining an inquiry', function (string $mode) {
+    [$case, , $contact] = openInquiry();
+
+    $definition = WorkflowDefinition::query()->create([
+        'key' => 'anfrage-test-'.$mode,
+        'name' => 'Anfrage',
+        'mode' => 'draft',
+    ]);
+    $version = WorkflowVersion::query()->create([
+        'workflow_definition_id' => $definition->id,
+        'version' => 1,
+        'status' => 'published',
+        'published_at' => now(),
+        'graph' => ['schema_version' => 1, 'nodes' => []],
+    ]);
+    $run = WorkflowRun::query()->create([
+        'workflow_definition_id' => $definition->id,
+        'workflow_version_id' => $version->id,
+        'case_id' => $case->id,
+        'dedupe_key' => 'ev-'.$mode,
+        'status' => 'waiting',
+        'current_node_id' => 'eingang',
+    ]);
+    $draft = WorkflowDraft::query()->create([
+        'workflow_run_id' => $run->id,
+        'case_id' => $case->id,
+        'node_id' => 'eingang',
+        'effect_key' => 'eff-'.$mode,
+        'channel' => 'mail',
+        'subject' => 'Deine Anfrage',
+        'body' => 'Danke für deine Anfrage.',
+        'contact_ids' => [$contact->id],
+        'missing' => [],
+        'status' => 'open',
+    ]);
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Antwort',
+            'body' => 'Hallo Charlotte.',
+            ...($mode === 'decline' ? ['then' => 'decline'] : []),
+        ])
+        ->assertSessionHasNoErrors();
+
+    $fresh = WorkflowDraft::query()->find($draft->id);
+    expect($fresh)->not->toBeNull()
+        ->and($fresh->status)->toBe('open');
+})->with(['reply', 'decline']);

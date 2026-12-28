@@ -108,5 +108,9 @@ it('filters by tab (du_bist_dran, kunde_ist_dran, gebucht, alle), returns exact 
         ]);
 
     $fallback = $this->actingAs($this->staff, 'staff')->get('/anfragen?stand=unbekannt')->assertOk()->viewData('page')['props'];
-    expect($fallback['tab'])->toBe('du_bist_dran');
+    expect($fallback['tab'])->toBe('du_bist_dran')
+        ->and($fallback['view'])->toBe('liste');
+
+    $default = $this->actingAs($this->staff, 'staff')->get('/anfragen')->assertOk()->viewData('page')['props'];
+    expect($default['view'])->toBe('liste');
 });

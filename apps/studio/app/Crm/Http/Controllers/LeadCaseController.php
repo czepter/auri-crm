@@ -120,6 +120,7 @@ class LeadCaseController extends Controller
                     ? null
                     : $lead->capturedViaLabel(),
                 'capturedAt' => $lead->captured_at->toIso8601String(),
+                'waitingDays' => (int) $lead->stage_entered_at->startOfDay()->diffInDays(now()->startOfDay()),
                 'lostReason' => $case->close_reason,
                 'outcomeLabel' => $case->closeLabel(),
             ]),
@@ -172,7 +173,8 @@ class LeadCaseController extends Controller
             'body' => ['required', 'string', 'max:5000', 'not_regex:/\{\{.*\}\}/s'],
             'send_token' => ['nullable', 'string', 'max:64'],
             'expected_latest_message_id' => ['nullable', 'string', 'max:64'],
-            'then' => ['nullable', Rule::in(['create_quote'])],
+            'then' => ['nullable', Rule::in(['create_quote', 'decline'])],
+            'decline_reason' => ['nullable', 'string', 'max:255'],
         ], [
             'subject.not_regex' => 'Der Betreff enthält ein nicht aufgelöstes Feld.',
             'body.not_regex' => 'Die Nachricht enthält ein nicht aufgelöstes Feld.',
@@ -187,6 +189,8 @@ class LeadCaseController extends Controller
                 $validated['send_token'] ?? null,
                 $request->exists('expected_latest_message_id'),
                 $validated['expected_latest_message_id'] ?? null,
+                ($validated['then'] ?? null) === 'decline',
+                $validated['decline_reason'] ?? null,
             );
         } catch (InquiryReplyDeliveryException $e) {
             throw ValidationException::withMessages(['mail' => $e->getMessage()]);

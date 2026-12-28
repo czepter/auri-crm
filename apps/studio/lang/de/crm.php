@@ -13,4 +13,5 @@ return [
     'inquiryBooked' => 'Die Anfrage ist bereits gebucht.',
     'inquiryChanged' => 'In der Zwischenzeit gab es eine neue Nachricht. Bitte prüfe den Verlauf.',
     'replyDeliveryFailed' => 'Die Antwort konnte nicht gesendet werden. Bitte versuche es erneut.',
+    'declineDefaultReason' => 'Termin vergeben',
 ];

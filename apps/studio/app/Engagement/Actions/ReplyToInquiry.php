@@ -5,6 +5,7 @@ namespace App\Engagement\Actions;
 use App\Crm\Actions\AdvanceLeadStage;
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Enums\DeepLinkTarget;
+use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
 use App\Crm\Models\ClientCase;
@@ -48,6 +49,8 @@ class ReplyToInquiry
         ?string $sendToken = null,
         bool $checkExpectedLatestMessage = false,
         ?string $expectedLatestMessageId = null,
+        bool $decline = false,
+        ?string $declineReason = null,
     ): ?Message {
         $tokenKey = $sendToken === null ? null : "inquiry-reply-token:{$case->id}:{$sendToken}";
 
@@ -63,6 +66,8 @@ class ReplyToInquiry
                 $body,
                 $checkExpectedLatestMessage,
                 $expectedLatestMessageId,
+                $decline,
+                $declineReason,
             ) {
                 $locked = ClientCase::query()->lockForUpdate()->findOrFail($case->id);
                 $lead = $locked->lead()->first();
@@ -141,7 +146,16 @@ class ReplyToInquiry
 
                 $message->forceFill(['delivery_state' => 'sent'])->save();
 
-                $this->advanceIfNew($lead, $actor);
+                if ($decline) {
+                    $this->advance->markLost(
+                        $lead,
+                        filled($declineReason) ? $declineReason : __('crm.declineDefaultReason'),
+                        $actor,
+                        LeadOutcome::Declined,
+                    );
+                } else {
+                    $this->advanceIfNew($lead, $actor);
+                }
 
                 return [$message, $recipients->pluck('public_id')];
             });

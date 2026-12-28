@@ -109,13 +109,25 @@ const meta = {
     title: 'Bildschirme/Anfragen',
     component: Board,
     parameters: { layout: 'fullscreen', url: '/anfragen' },
-    args: { columns, groups, queue, view: 'board', stageSettings: null, settingsSelection: null, returnTo: null, workflow: null },
+    args: {
+        columns,
+        groups,
+        queue,
+        tab: 'du_bist_dran',
+        tabCounts: { du_bist_dran: 3, kunde_ist_dran: 2, gebucht: 0, alle: 5 },
+        rows: cards.slice(0, 3),
+        view: 'liste',
+        stageSettings: null,
+        settingsSelection: null,
+        returnTo: null,
+        workflow: null,
+    },
 } satisfies Meta<typeof Board>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Anfragen über alle sechs Stufen, eine davon mit Terminkonflikt. */
+/** Anfragen nach Wartezeit, eine davon mit Terminkonflikt. */
 export const Board_: Story = { name: 'Board' }
 
 /** Keine offene Anfrage. */
@@ -124,5 +136,7 @@ export const Leer: Story = {
         columns: columns.map((column) => ({ ...column, cards: [], total: 0 })),
         groups: groups.map((group) => ({ ...group, rows: [] })),
         queue: queue.map((group) => ({ ...group, rows: [] })),
+        rows: [],
+        tabCounts: { du_bist_dran: 0, kunde_ist_dran: 0, gebucht: 0, alle: 0 },
     },
 }
