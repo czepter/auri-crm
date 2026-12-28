@@ -252,11 +252,11 @@ it('says nothing about an invoice issued before the update', function () {
 it('says nothing while several quotes could be meant', function () {
     $project = bookedContactProject();
     auric444eQuote($project, [[100_000, null]]);
-    auric444eQuote($project, [[50_000, null]]);
     $plan = auric444ePlan($project, [35_700, 100_000]);
     $plan->installments()->update(['quote_id' => null]);
     auric444eIssue($plan, 0);
     $final = auric444eIssue($plan, 1);
+    auric444eQuote($project, [[50_000, null]]);
 
     expect(auric444eMerge($final)['deviation'])->toBe('')
         ->and(auric444eHints($plan))->toBe([null, null]);

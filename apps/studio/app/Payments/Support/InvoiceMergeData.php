@@ -314,10 +314,31 @@ class InvoiceMergeData implements MergeDataProvider
     {
         // was_final is what was issued; null on a preview and on invoices older than the column.
         $final = $invoice->installments->first(fn (PaymentInstallment $row) => $invoice->was_final ?? $row->isFinal());
-        $quote = $final?->acceptedQuote()?->asSeenByClient();
+        $assigned = $final?->assignedQuote();
+        $quote = ($assigned ?? ($final?->hasUnclearQuote() ? null : $final?->acceptedQuote()))?->asSeenByClient();
 
         if ($quote === null) {
             return ['lines' => [], 'deposits' => [], 'totalNet' => '', 'totalVat' => '', 'totalGross' => '', 'deviation' => ''];
+        }
+
+        $remaining = QuoteLines::remainingForFinal($quote, $invoice);
+
+        if ($remaining !== null) {
+            if ($remaining['lines'] === []) {
+                return ['lines' => [], 'deposits' => [], 'totalNet' => '', 'totalVat' => '', 'totalGross' => '', 'deviation' => ''];
+            }
+
+            $deposits = InvoiceFigures::deposits($invoice);
+            $deviation = $this->deviation($invoice, $final, $deposits, $remaining['gross']);
+
+            return [
+                'lines' => $remaining['lines'],
+                'deposits' => $this->deposits($deposits),
+                'deviation' => $deviation === 0 ? '' : ($deviation > 0 ? '+' : '−').DocumentMergeData::money(abs($deviation)),
+                'totalNet' => DocumentMergeData::money($remaining['net']),
+                'totalVat' => DocumentMergeData::money($remaining['vat']),
+                'totalGross' => DocumentMergeData::money($remaining['gross']),
+            ];
         }
 
         $vat = $quote->vat_mode === 'standard' ? (int) $quote->vat_amount : 0;
@@ -427,7 +448,7 @@ class InvoiceMergeData implements MergeDataProvider
      *
      * @param  Collection<int, array{invoice: Invoice, figures: InvoiceFigures}>  $deposits
      */
-    private function deviation(Invoice $invoice, PaymentInstallment $final, Collection $deposits): int
+    private function deviation(Invoice $invoice, PaymentInstallment $final, Collection $deposits, ?int $expectedGross = null): int
     {
         $quote = $invoice->exists && $invoice->was_final === null ? null : $final->assignedQuote();
 
@@ -435,7 +456,7 @@ class InvoiceMergeData implements MergeDataProvider
             return 0;
         }
 
-        $difference = $invoice->amount() + $deposits->sum(fn (array $deposit) => $deposit['figures']->gross) - $quote->gross();
+        $difference = $invoice->amount() + $deposits->sum(fn (array $deposit) => $deposit['figures']->gross) - ($expectedGross ?? $quote->gross());
 
         return abs($difference) > 1 ? $difference : 0;
     }

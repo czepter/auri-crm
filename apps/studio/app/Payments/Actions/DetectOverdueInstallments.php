@@ -60,7 +60,9 @@ class DetectOverdueInstallments
             ->lateOrLacksInvoice()
             ->whereNull('overdue_notified_at')
             ->onLivePlan()
-            ->get();
+            ->with(['plan.case', 'quote'])
+            ->get()
+            ->reject->isCoveredByFreeInvoices();
 
         foreach ($installments as $installment) {
             $this->markOverdue($installment);
@@ -118,8 +120,9 @@ class DetectOverdueInstallments
             ->lateOrLacksInvoice()
             ->whereNotNull('overdue_notified_at')
             ->onLivePlan()
-            ->with(['plan.case', 'invoice'])
+            ->with(['plan.case', 'invoice', 'quote'])
             ->get()
+            ->reject->isCoveredByFreeInvoices()
             ->filter(fn (PaymentInstallment $installment) => FibonacciReminderSchedule::isDue(
                 $installment->payableOn()->toImmutable(),
                 $installment->overdue_reminders_sent,
@@ -169,7 +172,9 @@ class DetectOverdueInstallments
         PaymentInstallment $installment,
         OverdueReason $reason = OverdueReason::DueDatePassed,
     ): void {
-        if (! in_array($installment->status, PaymentInstallmentStatus::open(), true) || $installment->overdue_notified_at !== null) {
+        if (! in_array($installment->status, PaymentInstallmentStatus::open(), true)
+            || $installment->overdue_notified_at !== null
+            || $installment->isCoveredByFreeInvoices()) {
             return;
         }
 

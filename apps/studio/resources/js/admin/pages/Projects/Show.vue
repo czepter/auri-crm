@@ -38,7 +38,7 @@ import DeviationNotice from "@/admin/components/payments/DeviationNotice.vue";
 import Card from "@/ui/page/Card.vue";
 import { ROLE_SUGGESTIONS, roleLabel } from "@/admin/lib/roles";
 import Section from "@/ui/page/Section.vue";
-import { formatEurosRounded } from "@/lib/money";
+import { formatEuros, formatEurosRounded } from "@/lib/money";
 import Chip from "@/ui/page/Chip.vue";
 import { dayWithWeekday as day, daysUntil } from "@/admin/lib/dates";
 import { INVOICE_CHIP } from "@/admin/lib/invoiceStatus";
@@ -180,7 +180,7 @@ const canIssue = computed(() => props.header.canManagePaymentPlan && !plan.value
 const installments = computed(() => plan.value?.installments.filter((row) => row.status !== "cancelled") ?? []);
 // A rate that is due, or due within two weeks, and has no invoice yet is what the head offers.
 const dueRate = computed(() =>
-    canIssue.value ? installments.value.find((row) => !row.invoiceId && row.status !== "paid" && daysUntil(row.dueOn) <= 14) : undefined,
+    canIssue.value ? installments.value.find((row) => !row.invoiceId && row.status !== "paid" && !row.covered && daysUntil(row.dueOn) <= 14) : undefined,
 );
 const paid = computed(() => (plan.value ? plan.value.total - plan.value.openTotal : 0));
 const paidShare = computed(() => (plan.value?.total ? Math.round((paid.value / plan.value.total) * 100) : 0));
@@ -373,7 +373,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
                 <Button v-else-if="createQuote" variant="default" as-child class="max-[640px]:min-h-11">
                     <Link :href="`/angebote/neu?projekt=${header.id}`">{{ $t("quotes.create") }}</Link>
                 </Button>
-                <InstallmentInvoiceDialog v-else-if="dueRate" :installment="dueRate" :project-id="header.id" :people="header.people">
+                <InstallmentInvoiceDialog v-else-if="dueRate" :installment="dueRate" :project-id="header.id" :people="header.people" :accepted-quotes="plan?.acceptedQuotes">
                     <Button variant="default" type="button" class="max-[640px]:min-h-11">
                         {{ $t("payments.issueInvoice") }}
                     </Button>
@@ -506,7 +506,7 @@ function complete(row: App.Crm.Data.TaskRowData) {
 
                     <ProjectChain v-if="chain.length > 1" :title="$t('project.chain')" :rows="chain" />
 
-                    <Panel v-if="plan && (installments.length || plan.hints.length)" class="@container" :title="$t('dashboard.payments')">
+                    <Panel v-if="plan && (installments.length || plan.hints.length || (plan.waivableQuotes?.length ?? 0) > 0)" class="@container" :title="$t('dashboard.payments')">
                         <template v-if="header.canManagePaymentPlan && installments.some((row) => !row.invoiceNumber)" #action>
                             <Button variant="secondary" class="ml-auto" as-child>
                                 <Link :href="`/rechnungen/neu?projekt=${header.id}`">{{ $t("project.invoiceAdd") }}</Link>
@@ -544,9 +544,9 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             <Button v-if="row.invoiceId" variant="secondary" as-child>
                                 <Link :href="`/rechnungen/${row.invoiceId}`">{{ $t("project.toInvoice") }}</Link>
                             </Button>
-                            <InstallmentInvoiceDialog v-else-if="canIssue" :installment="row" :project-id="header.id" :people="header.people">
+                            <InstallmentInvoiceDialog v-else-if="canIssue" :installment="row" :project-id="header.id" :people="header.people" :accepted-quotes="plan?.acceptedQuotes">
                                 <Button variant="secondary" type="button">
-                                    {{ $t("payments.issueInvoice") }}
+                                    {{ row.unclear ? $t("payments.assignQuote") : $t("payments.issueInvoice") }}
                                 </Button>
                             </InstallmentInvoiceDialog>
                             <span v-else />
@@ -555,7 +555,10 @@ function complete(row: App.Crm.Data.TaskRowData) {
                     </Panel>
 
                     <Panel v-else-if="header.canCreatePaymentPlan" :title="$t('dashboard.payments')">
-                        <Button variant="secondary" type="button" :disabled="planFromQuote.processing" @click="createPlan">
+                        <p v-if="header.paymentPlanQuote?.invoiced" class="mt-0 mb-4 text-small text-ink-2 [overflow-wrap:anywhere]">
+                            {{ $t("quotePayments.billed", { number: header.paymentPlanQuote.number, billed: formatEuros(header.paymentPlanQuote.billed), open: formatEuros(header.paymentPlanQuote.open) }) }}
+                        </p>
+                        <Button variant="secondary" type="button" class="max-sm:h-11" :disabled="planFromQuote.processing" @click="createPlan">
                             {{ $t("payments.create") }}
                         </Button>
                         <p v-if="planFromQuote.errors.paymentPlan" class="mt-2 mb-0 text-small text-destructive">{{ planFromQuote.errors.paymentPlan }}</p>
@@ -776,6 +779,6 @@ function complete(row: App.Crm.Data.TaskRowData) {
                         />
                     </Panel>
         </ProjectShell>
-        <InstallmentInvoiceDialog v-if="dueRate" bare v-model:open="issuingDue" :installment="dueRate" :project-id="header.id" :people="header.people" />
+        <InstallmentInvoiceDialog v-if="dueRate" bare v-model:open="issuingDue" :installment="dueRate" :project-id="header.id" :people="header.people" :accepted-quotes="plan?.acceptedQuotes" />
     </AdminLayout>
 </template>

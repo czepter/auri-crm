@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
 
 uses(RefreshDatabase::class);
@@ -136,35 +137,54 @@ function auric79uIssue($test, PaymentInstallment $rate, string $path): Invoice
     return $rate->fresh()->invoice;
 }
 
-// Beträge und Steuer: unklar nach dem zuletzt angenommenen B (7 %), wie bisher.
-it('names no quote on a new interim invoice while the quote is unclear', function (string $path) {
+// AURIC-541: jede unzugeordnete Rate bei mehreren Angeboten wird vor der Ausstellung abgelehnt.
+it('refuses issuing an interim invoice while the quote is unclear', function (string $path) {
     $a = auric79uQuote($this, 'AN-A', 100_000, 1900);
     auric79uQuote($this, 'AN-B', 50_000, 700);
     [$first] = auric79uPlan($this, $a, false);
 
-    $invoice = auric79uRender(auric79uIssue($this, $first, $path));
+    if ($path === 'plan') {
+        expect(fn () => app(IssueInvoice::class)($first->fresh()))
+            ->toThrow(ValidationException::class, __('payments.unclearQuoteNotIssuable'));
+    } elseif ($path === 'api') {
+        useSurface(Surface::API);
+        $this->withHeader('Authorization', 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create()))
+            ->withHeader('Idempotency-Key', "auric541-{$first->public_id}")
+            ->postJson('/api/invoices', auric79uBody($this, $first))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.items.0', __('payments.unclearQuoteNotIssuable'));
+    } else {
+        auric79uAdmin($this)->from('/rechnungen/neu')
+            ->post('/rechnungen', auric79uBody($this, $first))
+            ->assertSessionHasErrors(['items' => __('payments.unclearQuoteNotIssuable')]);
+    }
 
-    expect(auric79uFigures($invoice))->toBe([35_700, 33_364, 2_336, 700]);
-
-    expect(auric79uStoredTitle($invoice))->not->toContain('zu Angebot')->not->toEndWith(', ')
-        ->and(auric79uPrinted($invoice))->not->toContain('zu Angebot')
-        ->and(json_encode(MergeDataSnapshot::stored($invoice->pdf_path), JSON_UNESCAPED_UNICODE))->not->toContain('zu Angebot');
+    expect(Invoice::count())->toBe(0)->and($first->fresh()->invoice_id)->toBeNull();
 })->with('auric79u issue paths');
 
-it('names no quote on a new final invoice while the quote is unclear', function (string $path) {
+it('refuses issuing a final invoice while the quote is unclear', function (string $path) {
     $a = auric79uQuote($this, 'AN-A', 100_000, 1900);
-    auric79uQuote($this, 'AN-B', 50_000, 700);
     [$first, $last] = auric79uPlan($this, $a, false);
     app(IssueInvoice::class)($first);
+    auric79uQuote($this, 'AN-B', 50_000, 700);
 
-    $invoice = auric79uRender(auric79uIssue($this, $last, $path));
+    if ($path === 'plan') {
+        expect(fn () => app(IssueInvoice::class)($last->fresh()))
+            ->toThrow(ValidationException::class, __('payments.unclearQuoteNotIssuable'));
+    } elseif ($path === 'api') {
+        useSurface(Surface::API);
+        $this->withHeader('Authorization', 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create()))
+            ->withHeader('Idempotency-Key', "auric541-final-{$last->public_id}")
+            ->postJson('/api/invoices', auric79uBody($this, $last))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.items.0', __('payments.unclearQuoteNotIssuable'));
+    } else {
+        auric79uAdmin($this)->from('/rechnungen/neu')
+            ->post('/rechnungen', auric79uBody($this, $last))
+            ->assertSessionHasErrors(['items' => __('payments.unclearQuoteNotIssuable')]);
+    }
 
-    expect(auric79uFigures($invoice))->toBe([83_300, 77_850, 5_450, 700]);
-
-    expect($invoice->was_final)->toBeTrue()
-        ->and(auric79uStoredTitle($invoice))->not->toContain('zu Angebot')
-        ->and(auric79uPrinted($invoice))->not->toContain('zu Angebot')
-        ->and(json_encode(MergeDataSnapshot::stored($invoice->pdf_path), JSON_UNESCAPED_UNICODE))->not->toContain('zu Angebot');
+    expect(Invoice::count())->toBe(1)->and($last->fresh()->invoice_id)->toBeNull();
 })->with('auric79u issue paths');
 
 it('names no quote in the create screen preview while the quote is unclear', function () {

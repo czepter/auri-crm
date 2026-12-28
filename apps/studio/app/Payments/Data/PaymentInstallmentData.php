@@ -5,6 +5,7 @@ namespace App\Payments\Data;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\QuoteDeviation;
+use App\Payments\Support\QuoteLines;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -73,6 +74,9 @@ class PaymentInstallmentData extends Data
         // The Schlussrate is off its quote and nobody confirmed that yet.
         /** @var ?array{quote: string, billed: int, gross: int, difference: int, invoiceId: ?string} */
         public ?array $deviation,
+        /** @var ?array{quote: string, billed: int, gross: int, excess: int} */
+        public ?array $doubleBilling = null,
+        public bool $covered = false,
     ) {}
 
     /**
@@ -115,6 +119,8 @@ class PaymentInstallmentData extends Data
             quoteNumber: $installment->assignedQuote()?->number,
             unclear: $installment->hasUnclearQuote(),
             deviation: QuoteDeviation::for($installment),
+            doubleBilling: QuoteLines::doubleBillingForInstallment($installment),
+            covered: $installment->isCoveredByFreeInvoices(),
         );
     }
 }

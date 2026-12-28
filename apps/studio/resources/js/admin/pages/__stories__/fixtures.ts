@@ -466,6 +466,7 @@ export const header: App.Crm.Screens.CaseHeaderData = {
     history: thread,
     nextAction: null,
     openQuotes: [],
+    paymentPlanQuote: null,
 }
 
 /** Dieselbe Kopfzeile vor der Buchung: drei Reiter, Stufenbalken in der Anfragepipeline. */
@@ -501,6 +502,7 @@ export const leadHeader: App.Crm.Screens.CaseHeaderData = {
     history: leadThread,
     nextAction: null,
     openQuotes: [],
+    paymentPlanQuote: null,
 }
 
 /** Die `lead`-Prop des Anfragebildschirms — kein eigener Data-Typ, deshalb hier ausgeschrieben. */

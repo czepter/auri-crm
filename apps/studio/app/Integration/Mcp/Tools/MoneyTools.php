@@ -79,6 +79,7 @@ final class MoneyTools
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,
+                structure: fn (array $body) => ['installment' => $body['data'], 'warnings' => $body['warnings'] ?? []],
             ),
 
         ];

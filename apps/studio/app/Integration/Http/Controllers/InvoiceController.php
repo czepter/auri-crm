@@ -115,6 +115,11 @@ class InvoiceController extends Controller
             $request->user('api') instanceof User ? $request->user('api') : null,
         );
 
-        return response()->json(['data' => InvoiceDetailData::fromModel($invoice->fresh())], 201);
+        $fresh = $invoice->fresh();
+
+        return response()->json([
+            'data' => InvoiceDetailData::fromModel($fresh),
+            'warnings' => QuoteLines::warningsForInvoice($fresh),
+        ], 201);
     }
 }

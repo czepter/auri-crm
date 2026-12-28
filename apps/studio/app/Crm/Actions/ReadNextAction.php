@@ -85,7 +85,7 @@ class ReadNextAction
     private function dueInstallment(ClientCase $project): ?array
     {
         $live = $this->liveInstallments($project);
-        $installment = $live->first(fn ($row) => $row->invoice_id === null && $row->status->value !== 'paid');
+        $installment = $live->first(fn ($row) => $row->invoice_id === null && $row->status->value !== 'paid' && ! $row->isCoveredByFreeInvoices());
 
         if ($installment === null) {
             return null;
@@ -104,7 +104,7 @@ class ReadNextAction
     private function openPayment(ClientCase $project): ?array
     {
         $live = $this->liveInstallments($project);
-        $installment = $live->first(fn ($row) => $row->status->value !== 'paid');
+        $installment = $live->first(fn ($row) => $row->status->value !== 'paid' && ! $row->isCoveredByFreeInvoices());
 
         return match (true) {
             $installment === null => null,
@@ -132,6 +132,6 @@ class ReadNextAction
             return collect();
         }
 
-        return $plan->installments()->with('invoice')->whereNull('cancelled_at')->orderBy('sort_order')->get();
+        return $plan->installments()->with(['invoice', 'plan.case', 'quote'])->whereNull('cancelled_at')->orderBy('sort_order')->get();
     }
 }

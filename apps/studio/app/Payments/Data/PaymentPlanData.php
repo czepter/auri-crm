@@ -36,6 +36,10 @@ class PaymentPlanData extends Data
         public array $hints = [],
         public array $offers = [],
         public bool $takesNewRates = true,
+        /** @var list<array{quoteId: string, number: ?string, amount: int, count: int}> */
+        public array $waivableQuotes = [],
+        /** @var list<array{id: string, number: ?string, gross: int}> */
+        public array $acceptedQuotes = [],
     ) {}
 
     public static function fromModel(PaymentPlan $plan, bool $hints = false): self
@@ -79,6 +83,8 @@ class PaymentPlanData extends Data
             hints: $hints ? QuotePayments::hints($plan) : [],
             offers: $hints ? QuotePayments::offers($plan) : [],
             takesNewRates: $plan->takesNewRates(),
+            waivableQuotes: $hints ? QuotePayments::waivable($plan) : [],
+            acceptedQuotes: $hints ? QuotePayments::acceptedChoices($plan) : [],
         );
     }
 

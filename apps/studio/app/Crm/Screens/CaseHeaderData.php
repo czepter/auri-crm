@@ -21,6 +21,8 @@ use App\Documents\Support\DocumentMergeData;
 use App\Enums\ContractMode;
 use App\Models\StudioSettings;
 use App\Payments\Data\PaymentPlanData;
+use App\Payments\Data\QuoteOfferData;
+use App\Payments\Support\QuotePayments;
 use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -97,12 +99,17 @@ class CaseHeaderData extends Data
         public ?array $nextAction,
         // What booking asks about: empty once booked or without the right to accept.
         public array $openQuotes,
+        public ?QuoteOfferData $paymentPlanQuote = null,
     ) {}
 
     /** @param  bool  $queue  false where the page brings its own left pane */
     public static function fromCase(ClientCase $project, CasePositionData $position, bool $queue = true): self
     {
         $user = auth('staff')->user();
+        $canManagePaymentPlan = $user?->can('managePaymentPlan', $project) ?? false;
+        $paymentPlanQuote = $project->isBooked() && $project->paymentPlan === null && $canManagePaymentPlan
+            ? QuotePayments::forNewPlan($project)
+            : null;
 
         return new self(
             id: $project->public_id,
@@ -128,10 +135,11 @@ class CaseHeaderData extends Data
                 && StudioSettings::current()->contractMode() === ContractMode::OnDemand
                 && ! self::hasContract($project)
                 && ($user?->can('manageContracts', $project) ?? false),
-            canManagePaymentPlan: $user?->can('managePaymentPlan', $project) ?? false,
+            canManagePaymentPlan: $canManagePaymentPlan,
             canCreatePaymentPlan: $project->isBooked()
                 && $project->paymentPlan === null
-                && ($user?->can('managePaymentPlan', $project) ?? false),
+                && $canManagePaymentPlan
+                && ! ($paymentPlanQuote !== null && $paymentPlanQuote->gross > 0 && $paymentPlanQuote->open <= 0),
             primaryShootCancelled: $project->primaryShoot?->isCancelled() ?? false,
             canManageForms: $user?->can('manageForms', $project) ?? false,
             outcomeLabel: $project->closeLabel(),
@@ -174,6 +182,7 @@ class CaseHeaderData extends Data
             history: app(BuildThread::class)($project),
             nextAction: app(ReadNextAction::class)($project),
             openQuotes: ! $project->isBooked() && ($user?->can('manageQuotes', $project) ?? false) ? self::openQuotes($project) : [],
+            paymentPlanQuote: $paymentPlanQuote,
         );
     }
 
