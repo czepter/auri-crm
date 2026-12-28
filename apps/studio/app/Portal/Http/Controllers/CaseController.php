@@ -6,6 +6,7 @@ use App\Contracts\Models\Contract;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Shoot;
 use App\Crm\Support\CrmVocabulary;
+use App\Engagement\Models\ThreadParticipant;
 use App\Enums\ContractMode;
 use App\Gallery\Models\Gallery;
 use App\Http\Controllers\Controller;
@@ -226,11 +227,16 @@ class CaseController extends Controller
 
         if ($settings->messagingEnabled(auth('portal')->user())) {
             // The studio wrote last: the same rule the mailbox badge counts.
-            $unread = auth('portal')->user()->threads()
-                ->where('threads.case_id', $found->id)
-                ->with('latestMessage')
+            $unread = ThreadParticipant::query()
+                ->where('contact_id', auth('portal')->id())
+                ->active()
+                ->whereHas('thread', fn ($query) => $query->where('case_id', $found->id))
                 ->get()
-                ->filter(fn ($thread) => $thread->latestMessage !== null && $thread->latestMessage->contact_id === null)
+                ->filter(function (ThreadParticipant $participant) {
+                    $latest = $participant->latestVisibleMessage();
+
+                    return $latest !== null && $latest->contact_id === null;
+                })
                 ->count();
 
             $rows[] = [

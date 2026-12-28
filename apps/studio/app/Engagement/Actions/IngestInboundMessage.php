@@ -2,10 +2,14 @@
 
 namespace App\Engagement\Actions;
 
+use App\Crm\Actions\NotifyStudio;
 use App\Engagement\Enums\InboundMessageState;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Thread;
+use App\Engagement\Models\ThreadParticipant;
+use App\Engagement\Notifications\Studio\InboundMessageNeedsTriage;
 use App\Engagement\Support\InboundRecipient;
+use App\Support\LiveUpdate;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -52,7 +56,10 @@ use Illuminate\Support\Facades\Log;
  */
 class IngestInboundMessage
 {
-    public function __construct(private readonly PostMessage $post) {}
+    public function __construct(
+        private readonly PostMessage $post,
+        private readonly NotifyStudio $notifyStudio,
+    ) {}
 
     /**
      * Null means rejected: the recipient belongs to no studio account, so
@@ -82,7 +89,7 @@ class IngestInboundMessage
             return $existing;
         }
 
-        return DB::transaction(function () use ($delivery, $recipient) {
+        $row = DB::transaction(function () use ($delivery, $recipient) {
             $row = new InboundMessage([
                 'message_id' => $delivery['message_id'] ?? null,
                 'from_address' => mb_strtolower($delivery['from']),
@@ -108,6 +115,13 @@ class IngestInboundMessage
 
             return $row;
         });
+
+        if ($row->reason === 'sender_removed') {
+            ($this->notifyStudio)(new InboundMessageNeedsTriage($row));
+            LiveUpdate::publish();
+        }
+
+        return $row;
     }
 
     /**
@@ -172,13 +186,24 @@ class IngestInboundMessage
 
         $row->thread_id = $thread->id;
 
-        $participant = $thread->participants()
+        $matching = $thread->participants()
             ->whereNotNull('contact_id')
-            ->with('contact')
+            ->with(['contact', 'gaps'])
             ->get()
-            ->first(fn ($participant) => mb_strtolower((string) $participant->contact?->email) === $row->from_address);
+            ->filter(fn (ThreadParticipant $participant) => mb_strtolower((string) $participant->contact?->email) === $row->from_address);
+
+        $participant = $matching->first(fn (ThreadParticipant $participant) => $participant->isActive());
 
         if ($participant === null) {
+            $removed = $matching->first();
+
+            if ($removed !== null) {
+                $row->contact_id = $removed->contact_id;
+                $row->reason = 'sender_removed';
+
+                return;
+            }
+
             // The address verified, so this really is that thread's reply
             // address — but the sender is not on the conversation. Deliberate
             // triage rather than an attach: see the class note.

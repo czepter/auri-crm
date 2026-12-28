@@ -14,6 +14,7 @@ use App\Crm\Enums\CaseNameOrigin;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
+use App\Crm\Events\CaseContactAttached;
 use App\Crm\Support\CrmVocabulary;
 use App\Engagement\Models\Thread;
 use App\Enums\Capability;
@@ -209,12 +210,18 @@ class ClientCase extends Model
      */
     public function attachContact(Contact $contact, CaseContactRole|string $role): void
     {
+        $normalized = $role instanceof CaseContactRole ? $role->value : CaseContactRole::normalize($role);
+
         $this->contacts()->attach($contact, [
-            'role' => $role instanceof CaseContactRole ? $role->value : CaseContactRole::normalize($role),
+            'role' => $normalized,
             'tenant_id' => config('tenancy.tenant_id'),
             'public_id' => (string) new Cuid2,
         ]);
         $this->unsetRelation('contacts');
+
+        if ($normalized !== Voucher::RECIPIENT_ROLE) {
+            CaseContactAttached::dispatch($this, $contact);
+        }
     }
 
     public function setContactRole(Contact $contact, string $role): void

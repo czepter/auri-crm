@@ -59,7 +59,7 @@ final class StudioExportTables
             'contracts', 'crew_assignments', 'dsgvo_requests', 'form_answers', 'form_instance_fields',
             'form_instance_files', 'form_instances', 'gallery_guests', 'gallery_list_items', 'gallery_lists',
             'gallery_prerelease_signups', 'internal_notes', 'payment_plans', 'private_assets', 'project_fields', 'recurring_dates', 'campaigns', 'vouchers',
-            'service_suggestions', 'shot_list_items', 'tasks', 'thread_participants', 'timeline_entries',
+            'service_suggestions', 'shot_list_items', 'tasks', 'thread_participant_gaps', 'thread_participants', 'timeline_entries',
         ],
     ];
 

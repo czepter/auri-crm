@@ -2,6 +2,7 @@
 
 namespace App\Crm\Actions;
 
+use App\Crm\Events\CaseContactRemoved;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,8 @@ class RemoveCaseContact
                 $case->{$relation}()->whereNotNull('share_token')->pluck('id')
                     ->each(fn (int $id) => $case->{$relation}()->whereKey($id)->toBase()->update(['share_token' => Str::random(40)]));
             }
+
+            CaseContactRemoved::dispatch($case, $contact);
         });
     }
 }
