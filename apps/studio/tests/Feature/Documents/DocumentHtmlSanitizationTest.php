@@ -1,5 +1,6 @@
 <?php
 
+use App\Contracts\Actions\EnsureContractArtifact;
 use App\Contracts\Enums\ContractState;
 use App\Contracts\Enums\ContractStatus;
 use App\Contracts\Models\Contract;
@@ -35,6 +36,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
@@ -53,6 +55,8 @@ function hostileHtmlPayload(): string
         .'<link rel="stylesheet" href="http://127.0.0.1/internal.css">'
         .'<base href="https://evil.test/">'
         .'<img src="http://127.0.0.1:8000/secret" onerror="alert(1)">'
+        .'<img src="javascript:alert(1)" onerror="alert(1)">'
+        .'<img src="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+">'
         .'<svg onload="alert(1)"><image href="https://evil.test/pixel.svg"></image></svg>'
         .'<video poster="https://evil.test/p.jpg"><source src="https://evil.test/v.mp4"></video>'
         .'<audio src="https://evil.test/a.mp3"></audio>'
@@ -583,11 +587,281 @@ it('sanitizes intro and outro in invoice and credit note drafts across Studio, A
     expect($invoice->creditNoteDraft()->first()->payload['intro'])->toBe('<p>Text</p>');
 });
 
-it('excludes the url-only image block from DocumentBlockCatalog', function () {
-    foreach (DocumentTemplateType::cases() as $type) {
-        expect(DocumentBlockCatalog::allows($type, 'image'))->toBeFalse()
-            ->and(collect(DocumentBlockCatalog::paletteFor($type))->pluck('type')->all())->not->toContain('image');
+it('allows the image block in DocumentBlockCatalog for the same document types as v0.27.0', function () {
+    foreach ([
+        DocumentTemplateType::Contract,
+        DocumentTemplateType::Quote,
+        DocumentTemplateType::Invoice,
+        DocumentTemplateType::CreditNote,
+        DocumentTemplateType::Mail,
+    ] as $type) {
+        expect(DocumentBlockCatalog::allows($type, 'image'))->toBeTrue()
+            ->and(collect(DocumentBlockCatalog::paletteFor($type))->pluck('type')->all())->toContain('image');
     }
+
+    expect(DocumentBlockCatalog::allows(DocumentTemplateType::Legal, 'image'))->toBeFalse();
+});
+
+it('preserves data-uri and public http(s) images across templates, custom letterhead, portal view, and PDF rendering', function () {
+    Storage::fake('documents');
+    $staff = staffMember(StaffRole::Admin);
+    $project = bookedContactProject();
+    $project->update(['portal_visible' => true]);
+    $contact = $project->contacts()->sole();
+
+    // Solid 16x16 blue PNG for visible verification.
+    $pngDataUri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGNkaGBgYGBg+M9AgwZGAwAAyQABE0x9AAAAAElFTkSuQmCC';
+    $letterheadHtml = '<div style="text-align:right;margin-bottom:16px">'
+        .'<img src="'.$pngDataUri.'" alt="Briefkopf Logo" width="160" height="48" align="right" style="max-height:48px;float:right">'
+        .'<p>Studio Muster</p></div>';
+    $templateBody = '<p>Hallo {{ contact.name }}</p>'
+        .'<figure><img src="'.$pngDataUri.'" alt="Eingebettet" width="120" height="80" align="center" style="display:block;margin:0 auto"></figure>'
+        .'<figure><img src="https://studio.test/beispiel.jpg" alt="Extern" width="200" onerror="alert(1)"></figure>';
+
+    // Custom letterhead persists with its image intact and replaces the default studio logo.
+    $this->actingAs($staff, 'staff')
+        ->patch('/einstellungen/layout', [
+            'document_letterhead_html' => $letterheadHtml,
+        ])
+        ->assertRedirect();
+
+    Cache::store('redis')->flush();
+    $settings = StudioSettings::query()->firstOrFail();
+    expect($settings->document_letterhead_html)
+        ->toContain('src="'.$pngDataUri.'"')
+        ->toContain('width="160"')
+        ->toContain('height="48"')
+        ->toContain('align="right"')
+        ->toContain('float:right');
+
+    // Contract, Quote, and Invoice templates keep images on store, update, and preview.
+    foreach ([DocumentTemplateType::Contract, DocumentTemplateType::Quote, DocumentTemplateType::Invoice] as $type) {
+        $this->actingAs($staff, 'staff')
+            ->post('/dokumentvorlagen', [
+                'name' => "Bildvorlage {$type->value}",
+                'type' => $type->value,
+                'body' => $templateBody,
+                'blocks' => ['blocks' => [
+                    ['type' => 'image', 'data' => ['url' => 'https://studio.test/beispiel.jpg', 'caption' => 'Extern']],
+                    ['type' => 'rawHtml', 'data' => ['html' => $templateBody]],
+                ]],
+            ])
+            ->assertRedirect('/dokumentvorlagen');
+
+        $template = DocumentTemplate::query()->where('name', "Bildvorlage {$type->value}")->sole();
+        expect($template->body)
+            ->toContain('src="'.$pngDataUri.'"')
+            ->toContain('src="https://studio.test/beispiel.jpg"')
+            ->toContain('width="120"')
+            ->toContain('height="80"')
+            ->toContain('align="center"')
+            ->not->toContain('onerror');
+        expect($template->blocks['blocks'][0]['data']['url'])->toBe('https://studio.test/beispiel.jpg')
+            ->and($template->blocks['blocks'][1]['data']['html'])->toContain('src="'.$pngDataUri.'"');
+
+        $preview = $this->actingAs($staff, 'staff')
+            ->post('/dokumentvorlagen/vorschau', [
+                'type' => $type->value,
+                'body' => $template->body,
+                'project' => $project->public_id,
+            ])
+            ->assertOk()
+            ->getContent();
+
+        expect($preview)
+            ->toContain('alt="Briefkopf Logo"')
+            ->toContain('alt="Eingebettet"')
+            ->toContain('src="https://studio.test/beispiel.jpg"')
+            ->not->toContain('onerror');
+    }
+
+    // Quote PDF HTML includes custom letterhead image and quote template images.
+    $quote = Quote::factory()->for($project, 'case')->create();
+    $quoteHtml = app(RenderQuotePdf::class)->html($quote);
+    expect($quoteHtml)
+        ->toContain('alt="Briefkopf Logo"')
+        ->toContain('alt="Eingebettet"')
+        ->toContain('src="https://studio.test/beispiel.jpg"');
+
+    // Invoice PDF HTML includes custom letterhead image.
+    $invoice = Invoice::create([
+        'case_id' => $project->id,
+        'contact_id' => $contact->id,
+        'number' => 'RE-2026-0199',
+        'issued_at' => now(),
+    ]);
+    $plan = PaymentPlan::factory()->for($project, 'case')->create(['total' => 10000]);
+    PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'invoice_id' => $invoice->id,
+        'amount' => 10000,
+    ]);
+    $invoiceHtml = app(RenderInvoicePdf::class)->forInvoice($invoice);
+    expect($invoiceHtml)
+        ->toContain('alt="Briefkopf Logo"')
+        ->toContain('src="'.$pngDataUri.'"');
+
+    // Contract portal view keeps template images while stripping event handlers.
+    $contractTemplate = DocumentTemplate::query()->where('name', 'Bildvorlage contract')->sole();
+    $contract = Contract::factory()->for($project, 'case')->for($contractTemplate, 'template')->create([
+        'state' => ContractState::Valid,
+        'status' => ContractStatus::Pending,
+        'body' => $templateBody,
+    ]);
+
+    useSurface(Surface::PORTAL);
+    config(['inertia.ssr.enabled' => false]);
+    Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-img', 200)]);
+
+    $portalProps = $this->actingAs($contact, 'portal')
+        ->get("/projekte/{$project->public_id}/vertrag")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($portalProps['contract']['html'])
+        ->toContain('src="'.$pngDataUri.'"')
+        ->toContain('src="https://studio.test/beispiel.jpg"')
+        ->toContain('width="120"')
+        ->toContain('align="center"')
+        ->not->toContain('onerror');
+});
+
+it('falls back to the studio logo when a custom letterhead contains only stripped hostile markup', function () {
+    Storage::fake('documents');
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
+    Storage::disk('documents')->put('logos/studio.png', $png);
+    StudioSettings::query()->update([
+        'logo_path' => 'logos/studio.png',
+        'document_letterhead_html' => '  <script>alert(1)</script>  ',
+    ]);
+    Cache::store('redis')->flush();
+
+    $wrapped = app(DocumentRenderer::class)->wrap(DocumentTemplateType::Contract, '<p>Vertrag</p>');
+
+    expect($wrapped)->toContain('<img class="doc-logo" src="data:image/png;base64,');
+});
+
+it('renders custom letterhead and template images into Contract, Quote, and Invoice PDFs via Gotenberg', function () {
+    $gotenbergUrl = config('services.gotenberg.url');
+    $reachable = false;
+    if (is_string($gotenbergUrl) && $gotenbergUrl !== '') {
+        try {
+            $reachable = Http::timeout(2)->get(rtrim($gotenbergUrl, '/').'/health')->successful();
+        } catch (Throwable) {
+            $reachable = false;
+        }
+    }
+
+    if (! $reachable) {
+        $this->markTestSkipped('Gotenberg service not reachable');
+    }
+
+    Storage::fake('documents');
+    $makeSolidPng = static function (int $w, int $h, int $r, int $g, int $b): string {
+        $im = imagecreatetruecolor($w, $h);
+        imagefilledrectangle($im, 0, 0, $w - 1, $h - 1, imagecolorallocate($im, $r, $g, $b));
+        ob_start();
+        imagepng($im);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($im);
+
+        return 'data:image/png;base64,'.base64_encode($bytes);
+    };
+    $countColorPixels = static function (string $pdf, callable $matcher): int {
+        $tmp = tempnam(sys_get_temp_dir(), 'gotenberg-img-');
+        $pdfPath = $tmp.'.pdf';
+        $pngPath = $tmp.'.png';
+        file_put_contents($pdfPath, $pdf);
+
+        try {
+            Process::run(['vips', 'pdfload', $pdfPath, $pngPath, '--dpi=72'])->throw();
+            $img = imagecreatefrompng($pngPath);
+            $w = imagesx($img);
+            $h = imagesy($img);
+            $hits = 0;
+
+            for ($y = 0; $y < $h; $y += 2) {
+                for ($x = 0; $x < $w; $x += 2) {
+                    $rgb = imagecolorat($img, $x, $y);
+                    if ($matcher(($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF)) {
+                        $hits++;
+                    }
+                }
+            }
+
+            imagedestroy($img);
+
+            return $hits;
+        } finally {
+            @unlink($tmp);
+            @unlink($pdfPath);
+            @unlink($pngPath);
+        }
+    };
+
+    $letterheadImg = $makeSolidPng(160, 48, 0, 85, 255);
+    $templateImg = $makeSolidPng(120, 80, 0, 170, 50);
+    $isBlue = static fn (int $r, int $g, int $b): bool => $r < 30 && $g > 50 && $g < 120 && $b > 220;
+    $isGreen = static fn (int $r, int $g, int $b): bool => $r < 30 && $g > 140 && $b < 80;
+
+    StudioSettings::query()->update([
+        'document_letterhead_html' => '<div style="text-align:right;margin-bottom:12px">'
+            .'<img src="'.$letterheadImg.'" alt="Logo" width="160" height="48" align="right">'
+            .'</div>',
+        'document_footer_html' => '<p class="doc-fineprint">Studio Muster · Berlin</p>',
+    ]);
+    Cache::store('redis')->flush();
+
+    $project = bookedContactProject();
+    $contact = $project->contacts()->sole();
+    $bodyWithImage = '<p>Dokumenttext für {{ contact.name }}</p>'
+        .'<figure><img src="'.$templateImg.'" alt="Vorlagenbild" width="120" height="80" align="center" style="display:block;margin:0 auto"></figure>';
+
+    // 1. Contract PDF
+    $contractTemplate = DocumentTemplate::factory()->create([
+        'type' => DocumentTemplateType::Contract,
+        'body' => $bodyWithImage,
+    ]);
+    $contract = Contract::factory()->for($project, 'case')->for($contractTemplate, 'template')->create([
+        'state' => ContractState::Valid,
+        'status' => ContractStatus::Pending,
+        'body' => $bodyWithImage,
+    ]);
+    $renderedContract = app(EnsureContractArtifact::class)($contract);
+    $contractPdf = Storage::disk('documents')->get($renderedContract->artifact_path);
+
+    expect($contractPdf)->toStartWith('%PDF-')
+        ->and($countColorPixels($contractPdf, $isBlue))->toBeGreaterThan(200)
+        ->and($countColorPixels($contractPdf, $isGreen))->toBeGreaterThan(200);
+
+    // 2. Quote PDF
+    DocumentTemplate::factory()->create([
+        'type' => DocumentTemplateType::Quote,
+        'body' => $bodyWithImage,
+    ]);
+    $quote = Quote::factory()->for($project, 'case')->create();
+    $quotePdf = app(RenderQuotePdf::class)($quote);
+
+    expect($quotePdf)->toStartWith('%PDF-')
+        ->and($countColorPixels($quotePdf, $isBlue))->toBeGreaterThan(200)
+        ->and($countColorPixels($quotePdf, $isGreen))->toBeGreaterThan(200);
+
+    // 3. Invoice PDF
+    $invoice = Invoice::create([
+        'case_id' => $project->id,
+        'contact_id' => $contact->id,
+        'number' => 'RE-2026-0200',
+        'issued_at' => now(),
+    ]);
+    $plan = PaymentPlan::factory()->for($project, 'case')->create(['total' => 10000]);
+    PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'invoice_id' => $invoice->id,
+        'amount' => 10000,
+    ]);
+    $invoiceHtml = app(RenderInvoicePdf::class)->forInvoice($invoice);
+    $invoicePdf = app(GotenbergClient::class)->htmlToPdf($invoiceHtml);
+
+    expect($invoicePdf)->toStartWith('%PDF-')
+        ->and($countColorPixels($invoicePdf, $isBlue))->toBeGreaterThan(200);
 });
 
 it('preserves valid merge-field hrefs and strips unsafe resolved merge-field hrefs', function () {

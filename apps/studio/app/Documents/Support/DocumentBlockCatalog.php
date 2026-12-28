@@ -33,6 +33,7 @@ class DocumentBlockCatalog
         'delimiter' => ['group' => 'text', 'label' => 'Trenner', 'types' => ['contract', 'quote', 'invoice', 'credit_note', 'mail', 'legal']],
         'table' => ['group' => 'layout', 'label' => 'Tabelle', 'types' => ['contract', 'quote', 'invoice', 'credit_note', 'mail', 'legal']],
         'columns' => ['group' => 'layout', 'label' => '2 Spalten', 'types' => ['contract', 'quote', 'invoice', 'credit_note']],
+        'image' => ['group' => 'layout', 'label' => 'Bild', 'types' => ['contract', 'quote', 'invoice', 'credit_note', 'mail']],
         'callout' => ['group' => 'layout', 'label' => 'Hinweis', 'types' => ['contract', 'quote', 'invoice', 'credit_note', 'mail']],
         'spacer' => ['group' => 'layout', 'label' => 'Abstand', 'types' => ['contract', 'quote', 'invoice', 'credit_note']],
         'pagebreak' => ['group' => 'layout', 'label' => 'Seitenumbruch', 'types' => ['contract', 'quote', 'invoice', 'credit_note']],

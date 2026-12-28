@@ -26,9 +26,10 @@ class DocumentRenderer
         }
 
         $customLetterhead = StudioSettings::current()->document_letterhead_html;
-        $letterhead = filled($customLetterhead)
-            ? (InlineHtmlSanitizer::document($customLetterhead) ?: $this->logo())
-            : $this->logo();
+        $sanitizedLetterhead = filled($customLetterhead)
+            ? trim(InlineHtmlSanitizer::document($customLetterhead) ?? '')
+            : '';
+        $letterhead = $sanitizedLetterhead !== '' ? $sanitizedLetterhead : $this->logo();
         $footer = InlineHtmlSanitizer::document(StudioSettings::current()->document_footer_html ?? '') ?? '';
 
         return $this->wrapDocument($letterhead.$resolvedBody.$footer, $title);
