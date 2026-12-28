@@ -213,27 +213,30 @@ it('keeps genuine Stripe Checkout locked while allowing undo and credit note wit
         ->and($rows[$invQuoteB->number][9])->toBe('Storniert');
 })->with(['standard', 'small_business']);
 
-it('backfills legacy genuine Stripe Checkout settlements while leaving manual Stripe undoable', function () {
-    $legacy = invoiceablePlan();
-    $manual = $legacy->plan->installments()->whereKeyNot($legacy->id)->sole();
+it('backfills only provably genuine legacy Stripe Checkout settlements and leaves open-checkout manual Stripe bookings undoable, creditable and able to receive later checkout settlement', function () {
+    $project = bookedContactProject();
+    auric444cQuote($project, 100_000, 1900);
+    $plan = app(CreatePaymentPlan::class)($project, 120_000, ['2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01']);
+    [$legacy, $openPartial, $openManualFull, $openStaffPi] = $plan->installments()->orderBy('sort_order')->get()->all();
+    $admin = staffMember(StaffRole::Admin);
 
-    $legacy->update([
-        'status' => PaymentInstallmentStatus::Paid,
-        'settled_via' => SettledVia::Stripe,
-        'paid_on' => '2026-08-01',
-        'paid_amount' => $legacy->amount,
-        'stripe_checkout_session_id' => 'cs_legacy_800',
-        'payment_reference' => 'pi_legacy_800',
-    ]);
+    $invManual = app(IssueInvoice::class)($openManualFull->fresh())->fresh();
 
-    $manual->update([
-        'status' => PaymentInstallmentStatus::Paid,
-        'settled_via' => SettledVia::Stripe,
-        'paid_on' => '2026-08-02',
-        'paid_amount' => $manual->amount,
-        'stripe_checkout_session_id' => null,
-        'payment_reference' => 'MAN-800',
-    ]);
+    // 1. Genuine pre-v0.28.0 Checkout payment: paid via MarkInstallmentPaid without actor (no settlement row yet).
+    $legacy->update(['stripe_checkout_session_id' => 'cs_legacy_800']);
+    app(MarkInstallmentPaid::class)($legacy->fresh(), SettledVia::Stripe, '2026-08-01', 'pi_legacy_800');
+
+    // 2. Open Checkout session + manual partial Stripe booking before update.
+    $openPartial->update(['stripe_checkout_session_id' => 'cs_open_partial']);
+    app(MarkInstallmentPaid::class)($openPartial->fresh(), SettledVia::Stripe, '2026-08-02', 'MAN-PART', actor: $admin, amount: 10_000);
+
+    // 3. Open Checkout session + manual full Stripe booking with non-pi reference.
+    $openManualFull->update(['stripe_checkout_session_id' => 'cs_open_manual']);
+    app(MarkInstallmentPaid::class)($openManualFull->fresh(), SettledVia::Stripe, '2026-08-02', 'MAN-FULL', actor: $admin);
+
+    // 4. Open Checkout session + manual full Stripe booking where staff typed a pi_ string.
+    $openStaffPi->update(['stripe_checkout_session_id' => 'cs_open_staff_pi']);
+    app(MarkInstallmentPaid::class)($openStaffPi->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_typed_by_staff', actor: $admin);
 
     $migration = require database_path('migrations/2026_12_28_110000_backfill_legacy_stripe_checkout_settlements.php');
     $migration->up();
@@ -243,8 +246,37 @@ it('backfills legacy genuine Stripe Checkout settlements while leaving manual St
     expect(StripeCheckoutSettlement::query()->where('payment_installment_id', $legacy->id)->count())->toBe(1)
         ->and($legacy->fresh()->isStripeCheckoutSettled())->toBeTrue()
         ->and(UndoInstallmentPayment::allowed($legacy->fresh()))->toBeFalse()
-        ->and($manual->fresh()->isStripeCheckoutSettled())->toBeFalse()
-        ->and(UndoInstallmentPayment::allowed($manual->fresh()))->toBeTrue();
+        ->and($openPartial->fresh()->isStripeCheckoutSettled())->toBeFalse()
+        ->and(UndoInstallmentPayment::allowed($openPartial->fresh()))->toBeTrue()
+        ->and($openManualFull->fresh()->isStripeCheckoutSettled())->toBeFalse()
+        ->and(UndoInstallmentPayment::allowed($openManualFull->fresh()))->toBeTrue()
+        ->and($openStaffPi->fresh()->isStripeCheckoutSettled())->toBeFalse()
+        ->and(UndoInstallmentPayment::allowed($openStaffPi->fresh()))->toBeTrue();
+
+    // Credit note on open-checkout manual booking does not call Stripe API or fail with creditNoteNoStripePayment.
+    Cache::store('redis')->flush();
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_abc123',
+    ]);
+    $fake = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($fake);
+    $note = app(IssueCreditNote::class)($invManual->fresh(), 5_000, 'Nachlass');
+    expect($note->stripe_refund_id)->toBeNull()->and($fake->requests)->toBeEmpty();
+
+    // A genuine Stripe Checkout settlement arriving later on cs_open_partial is NOT dropped as replay.
+    $settled = app(MarkInstallmentPaid::class)(
+        $openPartial->fresh(),
+        SettledVia::Stripe,
+        '2026-08-03',
+        'pi_later_real',
+        amount: $openPartial->fresh()->remaining(),
+        checkoutSessionId: 'cs_open_partial',
+    );
+    expect($settled->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and($settled->isStripeCheckoutSettled())->toBeTrue()
+        ->and($settled->payment_reference)->toBe('pi_later_real');
 });
 
 it('exposes undoable in studio plan data and lets studio undo and redate an uninvoiced manual Stripe payment recorded via API or MCP', function (string $channel) {
