@@ -149,4 +149,96 @@ describe('AURIC-810 portal payment visibility', () => {
 
     unmount()
   })
+
+  it('M-B: shows "Zahlung wird verarbeitet" and hides pay actions on Show and Invoice while Stripe payment is processing', async () => {
+    const { host: showHost, unmount: unmountShow } = mountComponent(Show, {
+      contact: { name: 'Lena Meier' },
+      showSwitcher: false,
+      project: { id: 'p-1', name: 'Hochzeit Meier' },
+      plan: {
+        id: 'pl-1',
+        total: 50_000,
+        openTotal: 50_000,
+        paidTotal: 0,
+        reference: 'RE-2026-001',
+        installments: [
+          {
+            id: 'ra-proc',
+            amount: 50_000,
+            remaining: 50_000,
+            paidAmount: 0,
+            payableOn: '2026-08-22',
+            status: 'invoiced',
+            portalState: 'open',
+            cancelledOn: null,
+            statusLabel: 'Gestellt',
+            label: 'Anzahlung',
+            invoiceId: 'inv-1',
+            invoiceNumber: 'RE-2026-001',
+            hasInvoiceDocument: true,
+            creditNotes: [],
+            stripePayable: false,
+            stripeProcessing: true,
+          },
+        ],
+      },
+      payableIds: [],
+      quote: { number: 'AN-2026-001' },
+      stripeEnabled: true,
+      paymentStatus: 'processing',
+      bankDetails: {
+        accountHolder: 'Studio Nordlicht',
+        iban: 'DE89370400440532013000',
+        bic: 'COBADEFFXXX',
+      },
+    })
+
+    await settle()
+
+    const showPayButtons = Array.from(showHost.querySelectorAll('button')).filter(
+      (btn) => btn.textContent?.includes(de.portal.payButton),
+    )
+
+    expect(showPayButtons).toHaveLength(0)
+    expect(showHost.textContent).toContain('Zahlung wird verarbeitet')
+    expect(showHost.textContent).not.toContain('Zahlung eingegangen.')
+
+    unmountShow()
+
+    const { host: invoiceHost, unmount: unmountInvoice } = mountComponent(Invoice, {
+      contact: { name: 'Lena Meier' },
+      showSwitcher: false,
+      project: { id: 'p-1', name: 'Hochzeit Meier' },
+      invoice: {
+        id: 'inv-1',
+        number: 'RE-2026-001',
+        status: 'open',
+        statusLabel: 'Offen',
+        hasDocument: true,
+        metaRows: [['Rechnungsnummer', 'RE-2026-001']],
+        lines: [],
+        deposits: [],
+        summaryRows: [['Netto', '420,17 €'], ['Umsatzsteuer 19 %', '79,83 €'], ['Gesamtbetrag', '500,00 €']],
+        vatNote: '',
+        paymentLines: ['Zahlbar bis 22.08.2026 ohne Abzug.', 'IBAN DE89370400440532013000'],
+        intro: '',
+        outro: '',
+        description: 'Anzahlung',
+        creditNotes: [],
+      },
+      payInstallmentId: null,
+      paymentProcessing: true,
+    })
+
+    await settle()
+
+    const invoicePayButtons = Array.from(invoiceHost.querySelectorAll('button')).filter(
+      (btn) => btn.textContent?.includes(de.portal.payButton),
+    )
+
+    expect(invoicePayButtons).toHaveLength(0)
+    expect(invoiceHost.textContent).toContain('Zahlung wird verarbeitet')
+
+    unmountInvoice()
+  })
 })
