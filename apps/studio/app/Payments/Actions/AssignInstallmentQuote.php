@@ -23,7 +23,6 @@ class AssignInstallmentQuote
             $refusal = match (true) {
                 $row->plan === null => 'payments.invoiceOnePlan',
                 $row->isCancelled() => 'payments.cancelledNotIssuable',
-                $row->isInvoiced() => 'payments.alreadyInvoiced',
                 $row->quote_id !== null => 'payments.quoteAlreadyAssigned',
                 $quote->case_id !== $row->plan->case_id
                     || $quote->isImported()

@@ -395,18 +395,45 @@ class PaymentInstallment extends Model
      */
     public function isFinal(): bool
     {
-        // Eine Rate ohne klare Zuordnung kann noch zu diesem Angebot gehören; ihre Nachbarin ist dann nicht die letzte.
-        if ($this->plan === null || (! $this->isInvoiced() && $this->hasUnclearSiblings())) {
+        if ($this->plan === null) {
+            return false;
+        }
+
+        // Eine unklare Rate kann noch zu diesem Angebot gehören, solange das Angebot nicht gedeckt ist.
+        if (! $this->isInvoiced() && $this->hasBlockingUnclearSiblings()) {
             return false;
         }
 
         return $this->groupRows()->last()?->is($this) ?? false;
     }
 
-    private function hasUnclearSiblings(): bool
+    private function hasBlockingUnclearSiblings(): bool
     {
-        return $this->acceptedQuotes()?->count() > 1
-            && $this->live()->contains(fn (self $row) => $row->quote_id === null);
+        if ($this->hasUnclearQuote()) {
+            return true;
+        }
+
+        $accepted = $this->acceptedQuotes()?->get() ?? collect();
+
+        if ($accepted->count() <= 1) {
+            return false;
+        }
+
+        if (! $this->live()->contains(fn (self $row) => $row->effectiveQuoteId($accepted) === null)) {
+            return false;
+        }
+
+        $quote = $this->assignedQuote();
+
+        if ($quote === null) {
+            return true;
+        }
+
+        $group = $this->groupRows();
+        $credited = $group->pluck('invoice')->filter()->unique('id')->sum(fn (Invoice $invoice) => $invoice->creditedAmount());
+        $freeBilled = (int) QuoteLines::freeInvoiceBilling($quote)->sum('billed');
+
+        return ((int) $group->sum('amount') - (int) $credited + $freeBilled) < $quote->gross() - 1;
     }
 
     /**
@@ -444,7 +471,7 @@ class PaymentInstallment extends Model
 
     public function quoteGroupKey(): string|int
     {
-        return $this->quote_id ?? $this->assignedQuote()?->id ?? 'unclear';
+        return $this->effectiveQuoteId() ?? 'unclear';
     }
 
     /**
@@ -454,11 +481,69 @@ class PaymentInstallment extends Model
      */
     public function groupRows(): Collection
     {
-        $sole = $this->acceptedQuotes()?->limit(2)->pluck('id');
-        $sole = $sole?->count() === 1 ? $sole->first() : null;
-        $quoteId = $this->quote_id ?? $sole;
+        $accepted = $this->acceptedQuotes()?->get() ?? collect();
+        $quoteId = $this->effectiveQuoteId($accepted);
 
-        return $this->live()->filter(fn (self $row) => ($row->quote_id ?? $sole) === $quoteId)->values();
+        return $this->live()->filter(fn (self $row) => $row->effectiveQuoteId($accepted) === $quoteId)->values();
+    }
+
+    /** @param ?Collection<int, Quote> $accepted */
+    public function effectiveQuoteId(?Collection $accepted = null): ?int
+    {
+        if ($this->quote_id !== null) {
+            return $this->quote_id;
+        }
+
+        $accepted ??= $this->acceptedQuotes()?->get() ?? collect();
+
+        if ($accepted->count() === 1) {
+            return $accepted->first()->id;
+        }
+
+        if ($accepted->count() > 1 && $this->isInvoiced()) {
+            return $this->inferredInvoicedQuoteId($accepted);
+        }
+
+        return null;
+    }
+
+    /** @param Collection<int, Quote> $accepted */
+    private function inferredInvoicedQuoteId(Collection $accepted): ?int
+    {
+        $invoice = $this->invoice;
+
+        if ($invoice === null || $invoice->isCancelled()) {
+            return null;
+        }
+
+        $titles = $invoice->items->pluck('title')->filter();
+        $named = $accepted->filter(function (Quote $quote) use ($titles) {
+            if (blank($quote->number)) {
+                return false;
+            }
+
+            $pattern = '/(?:^|, )zu Angebot '.preg_quote($quote->number, '/').'(?=[,;]|$)/u';
+
+            return $titles->contains(fn (string $title) => preg_match($pattern, $title) === 1);
+        })->values();
+
+        if ($named->count() === 1) {
+            return $named->first()->id;
+        }
+
+        if ($invoice->created_at === null) {
+            return null;
+        }
+
+        $byDate = $accepted->filter(fn (Quote $quote) => $quote->accepted_at !== null && $quote->accepted_at->lte($invoice->created_at))->values();
+
+        if ($byDate->count() === 1) {
+            return $byDate->first()->id;
+        }
+
+        $strictlyBefore = $accepted->filter(fn (Quote $quote) => $quote->accepted_at !== null && $quote->accepted_at->lt($invoice->created_at))->values();
+
+        return $strictlyBefore->count() === 1 ? $strictlyBefore->first()->id : null;
     }
 
     /**

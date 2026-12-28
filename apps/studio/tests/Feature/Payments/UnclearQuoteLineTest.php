@@ -4,6 +4,7 @@ use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
 use App\Models\StudioSettings;
+use App\Payments\Actions\AssignInstallmentQuote;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
@@ -320,4 +321,79 @@ it('keeps an issued rate final when unclear rates exist later', function () {
 
     expect($invoice->fresh()->was_final)->toBeTrue()
         ->and($first->fresh()->load('plan')->isFinal())->toBeTrue();
+});
+
+// AURIC-541 Bestandsplan (TEST ALT3): Anzahlung vor Nachtrag ohne quote_id gestellt, Restrate danach zugeordnet.
+it('issues the remaining legacy rate as final invoice with quote items, deposit deduction and VAT reconciliation', function () {
+    $a = auric79uQuote($this, 'AN-A', 100_000, 1900);
+    [$deposit, $rest] = auric79uPlan($this, $a, false);
+
+    $depositInvoice = app(IssueInvoice::class)($deposit->fresh());
+    expect($depositInvoice->was_final)->toBeFalse()
+        ->and($deposit->fresh()->quote_id)->toBeNull();
+
+    auric79uQuote($this, 'AN-B', 50_000, 700);
+    // Even with an extra open unclear rate (for Quote B) in the same plan, Quote A is covered by deposit + rest.
+    $rest->plan->installments()->create(['amount' => 53_500, 'sort_order' => 2, 'due_on' => '2026-10-01', 'status' => 'scheduled', 'quote_id' => null]);
+
+    app(AssignInstallmentQuote::class)($rest->fresh(), $a);
+
+    expect($rest->fresh()->load('plan')->isFinal())->toBeTrue();
+
+    $finalInvoice = app(IssueInvoice::class)($rest->fresh())->fresh();
+    $merge = app(InvoiceMergeData::class)->forInvoice($finalInvoice)['invoice'];
+
+    expect($finalInvoice->was_final)->toBeTrue()
+        ->and($merge['lines'])->toHaveCount(1)
+        ->and($merge['lines'][0]['title'])->toBe('Position AN-A')
+        ->and($merge['deposits'])->toHaveCount(1)
+        ->and($merge['deposits'][0]['number'])->toBe($depositInvoice->number)
+        ->and(auric79uFigures($finalInvoice))->toBe([83_300, 70_000, 13_300, 1900]);
+});
+
+it('does not deduct an earlier legacy deposit of quote A from a final invoice for quote B', function () {
+    $a = auric79uQuote($this, 'AN-A', 100_000, 1900);
+    [$deposit] = auric79uPlan($this, $a, false);
+    app(IssueInvoice::class)($deposit->fresh());
+
+    $b = auric79uQuote($this, 'AN-B', 50_000, 700);
+    $rateB = $deposit->plan->installments()->create(['amount' => 53_500, 'sort_order' => 2, 'due_on' => '2026-10-01', 'status' => 'scheduled', 'quote_id' => $b->id]);
+
+    $invoiceB = app(IssueInvoice::class)($rateB->fresh())->fresh();
+    $merge = app(InvoiceMergeData::class)->forInvoice($invoiceB)['invoice'];
+
+    expect($invoiceB->was_final)->toBeTrue()
+        ->and($merge['lines'][0]['title'])->toBe('Position AN-B')
+        ->and($merge['deposits'])->toBe([])
+        ->and(auric79uFigures($invoiceB))->toBe([53_500, 50_000, 3_500, 700]);
+});
+
+it('keeps a single-rate quote final even when another unclear rate sits in the plan', function () {
+    $a = auric79uQuote($this, 'AN-A', 100_000, 1900);
+    auric79uQuote($this, 'AN-B', 50_000, 700);
+
+    $plan = app(CreatePaymentPlan::class)($this->project, 172_500, ['2026-09-01', '2026-10-01']);
+    [$rateA, $rateUnclear] = $plan->installments()->orderBy('sort_order')->get()->all();
+    $rateA->update(['amount' => 119_000, 'quote_id' => $a->id]);
+    $rateUnclear->update(['amount' => 53_500, 'quote_id' => null]);
+
+    expect($rateA->fresh()->load('plan')->isFinal())->toBeTrue();
+
+    $invoice = app(IssueInvoice::class)($rateA->fresh())->fresh();
+
+    expect($invoice->was_final)->toBeTrue()
+        ->and(auric79uFigures($invoice))->toBe([119_000, 100_000, 19_000, 1900]);
+});
+
+it('allows assigning a quote to an already-invoiced legacy rate with null quote_id once', function () {
+    $a = auric79uQuote($this, 'AN-A', 100_000, 1900);
+    [$first] = auric79uPlan($this, $a, false);
+    app(IssueInvoice::class)($first->fresh());
+    $b = auric79uQuote($this, 'AN-B', 50_000, 700);
+
+    app(AssignInstallmentQuote::class)($first->fresh(), $a);
+
+    expect($first->fresh()->quote_id)->toBe($a->id)
+        ->and(fn () => app(AssignInstallmentQuote::class)($first->fresh(), $b))
+        ->toThrow(ValidationException::class, __('payments.quoteAlreadyAssigned'));
 });

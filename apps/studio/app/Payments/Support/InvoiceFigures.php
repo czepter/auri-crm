@@ -87,10 +87,10 @@ final class InvoiceFigures
             ->when($invoice->exists, fn ($query) => $query->where('id', '<', $invoice->id))
             ->whereNull('cancelled_at')
             ->whereHas('installments', fn ($query) => $query->where('payment_plan_id', $rate?->payment_plan_id))
-            ->with(['installments', 'creditNotes', 'case'])
+            ->with(['installments.plan.case', 'items', 'creditNotes', 'case'])
             ->orderBy('id')
             ->get()
-            ->filter(fn (Invoice $earlier) => $earlier->installments->contains(fn (PaymentInstallment $row) => $row->quoteGroupKey() === $group))
+            ->filter(fn (Invoice $earlier) => $earlier->installments->contains(fn (PaymentInstallment $row) => $row->setRelation('invoice', $earlier)->quoteGroupKey() === $group))
             ->map(fn (Invoice $earlier) => [
                 'invoice' => $earlier,
                 'figures' => self::forInvoice($earlier)->share($earlier->amount() - $earlier->creditedAmount()),
