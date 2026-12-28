@@ -74,14 +74,19 @@ class InboxController extends Controller
 
         abort_if($thread->case && $request->user('api') instanceof User && ! $request->user('api')->can('view', $thread->case), 403);
 
-        $contact = $thread->participants()
+        $activeContacts = $thread->participants()
             ->active()
             ->whereNotNull('contact_id')
             ->with('contact')
             ->get()
             ->pluck('contact')
-            ->first(fn ($contact) => mb_strtolower((string) $contact?->email) === $inboundMessage->from_address)
-            ?? $thread->participants()->active()->whereNotNull('contact_id')->with('contact')->first()?->contact;
+            ->filter();
+
+        // A known sender who is no longer active on this thread must not be re-attributed to another contact.
+        $contact = $inboundMessage->contact_id !== null
+            ? $activeContacts->firstWhere('id', $inboundMessage->contact_id)
+            : ($activeContacts->first(fn ($contact) => mb_strtolower((string) $contact->email) === $inboundMessage->from_address)
+                ?? $activeContacts->first());
 
         abort_if($contact === null, 422);
 

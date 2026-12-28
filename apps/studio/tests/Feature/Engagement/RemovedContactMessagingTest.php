@@ -410,3 +410,36 @@ it('marks a staff message as failed when nobody is left to receive it', function
 
     expect($message->fresh()->delivery_state)->toBe('failed');
 });
+
+it('refuses attaching a removed sender mail onto a thread under another active contact name', function () {
+    Notification::fake();
+
+    [$project, $lena, $tom, $thread] = messagingPair();
+    $staff = staffMember(StaffRole::Admin);
+    app(RemoveCaseContact::class)($project, $tom);
+
+    $inbound = InboundMessage::create([
+        'from_address' => 'tom@example.test',
+        'to_address' => 'catchall@inbound.test',
+        'subject' => 'Re: Ablauf',
+        'body' => 'Toms Text darf nicht unter Lenas Namen stehen.',
+        'state' => InboundMessageState::Triage,
+        'reason' => 'sender_removed',
+        'thread_id' => $thread->id,
+        'contact_id' => $tom->id,
+    ]);
+
+    $this->actingAs($staff, 'staff')
+        ->post("/posteingang/{$inbound->public_id}/zuordnen", ['thread' => $thread->public_id])
+        ->assertStatus(422);
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$staff->createToken('test', [Capability::ManageMessages->value])->plainTextToken;
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'attach-removed-1')
+        ->postJson("/api/inbox/messages/{$inbound->public_id}/attach", ['thread' => $thread->public_id])
+        ->assertStatus(422);
+
+    expect($thread->messages()->where('body', 'Toms Text darf nicht unter Lenas Namen stehen.')->exists())->toBeFalse()
+        ->and($inbound->fresh()->state)->toBe(InboundMessageState::Triage);
+});
