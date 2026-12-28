@@ -10,6 +10,7 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\FormInstance;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\FormInstanceFile;
+use App\Documents\Actions\RecordDocumentView;
 use App\Enums\WorkflowEventType;
 use App\Http\Controllers\Controller;
 use App\Models\WorkflowEvent;
@@ -53,19 +54,28 @@ class QuestionnaireController extends Controller
 
     public function __construct(private readonly NotifyStudio $notifyStudio) {}
 
-    public function show(string $case, string $questionnaire): Response
+    public function show(Request $request, string $case, string $questionnaire, RecordDocumentView $record): Response
     {
-        return $this->render($this->find($case, $questionnaire), auth('portal')->user(), "/projekte/{$case}/fragebogen/{$questionnaire}");
+        $instance = $this->find($case, $questionnaire);
+        $record($request, $instance, 'portal');
+
+        return $this->render($instance, auth('portal')->user(), "/projekte/{$case}/fragebogen/{$questionnaire}");
     }
 
-    public function showShared(string $token): Response
+    public function showShared(Request $request, string $token, RecordDocumentView $record): Response
     {
-        return $this->render($this->findShared($token), null, "/fragebogen/{$token}");
+        $instance = $this->findShared($token);
+        $record($request, $instance, 'link');
+
+        return $this->render($instance, null, "/fragebogen/{$token}");
     }
 
-    public function showLinked(ClientDeepLink $link): Response
+    public function showLinked(Request $request, ClientDeepLink $link, RecordDocumentView $record): Response
     {
-        return $this->render($this->findLinked($link), auth('portal')->user(), "/link/{$link->public_id}/fragebogen");
+        $instance = $this->findLinked($link);
+        $record($request, $instance, 'portal');
+
+        return $this->render($instance, auth('portal')->user(), "/link/{$link->public_id}/fragebogen");
     }
 
     private function render(FormInstance $instance, ?Contact $contact, string $baseUrl): Response

@@ -8,6 +8,7 @@ use App\Contracts\Enums\ContractState;
 use App\Contracts\Enums\ContractStatus;
 use App\Crm\Models\ClientCase;
 use App\Documents\Models\DocumentTemplate;
+use App\Documents\Models\DocumentView;
 use App\Models\User;
 use Database\Factories\Contracts\ContractFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -79,6 +80,11 @@ class Contract extends Model
     public function signers(): HasMany
     {
         return $this->hasMany(ContractSigner::class);
+    }
+
+    public function views(): HasMany
+    {
+        return $this->hasMany(DocumentView::class);
     }
 
     /** The wording this Fassung renders — its own once edited, the template's until then. */

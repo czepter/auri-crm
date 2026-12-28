@@ -5,6 +5,7 @@ namespace App\Portal\Http\Controllers;
 use App\Contracts\Actions\SignContract;
 use App\Contracts\Enums\ContractStatus;
 use App\Contracts\Jobs\RenderContractJob;
+use App\Documents\Actions\RecordDocumentView;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
@@ -37,7 +38,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class ContractController extends Controller
 {
-    public function show(string $case, DocumentMergeData $merge, PortalSettings $settings): Response|RedirectResponse
+    public function show(Request $request, string $case, DocumentMergeData $merge, PortalSettings $settings, RecordDocumentView $record): Response|RedirectResponse
     {
         $contact = auth('portal')->user();
 
@@ -52,6 +53,8 @@ class ContractController extends Controller
                 'quote' => $found->latestQuote === null ? null : ['accepted' => $found->latestQuote->status === QuoteStatus::Accepted],
             ]);
         }
+
+        $record($request, $contract, 'portal');
 
         // rescue(), not a bare call: on a sync queue the render runs here,
         // and Gotenberg being down is a contract the client cannot read yet,

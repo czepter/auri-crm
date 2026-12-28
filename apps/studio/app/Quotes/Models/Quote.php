@@ -58,6 +58,9 @@ class Quote extends Model
     /** Set by RevokeStudioAcceptance alone: the one way an accepted quote goes back to sent. */
     public bool $revokingAcceptance = false;
 
+    /** Set by ExtendQuoteValidity alone: the one way a sent quote's valid_until may move forward. */
+    public bool $extendingValidity = false;
+
     protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'vat_covers_time', 'payments_waived_at', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
 
     // The bearer credential QuoteShareController checks — never worth
@@ -133,7 +136,7 @@ class Quote extends Model
 
             $original = $quote->getRawOriginal('status');
 
-            if (! in_array($original, [QuoteStatus::Sent->value, QuoteStatus::Accepted->value, QuoteStatus::Superseded->value], true)) {
+            if (! in_array($original, [QuoteStatus::Sent->value, QuoteStatus::Accepted->value, QuoteStatus::Superseded->value, QuoteStatus::Expired->value], true)) {
                 return;
             }
 
@@ -146,7 +149,9 @@ class Quote extends Model
                 ? ['discount_amount', 'net', 'vat_amount']
                 : [];
             $allowed = match (true) {
-                $original === QuoteStatus::Sent->value => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hours', 'total', ...$sliderAcceptance],
+                $original === QuoteStatus::Sent->value && $quote->extendingValidity => ['valid_until', 'updated_at'],
+                $original === QuoteStatus::Sent->value && $quote->status === QuoteStatus::Accepted => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hours', 'total', ...$sliderAcceptance],
+                $original === QuoteStatus::Sent->value && in_array($quote->status, [QuoteStatus::Superseded, QuoteStatus::Expired], true) => ['status'],
                 $original === QuoteStatus::Accepted->value && $quote->revokingAcceptance && $quote->status === QuoteStatus::Sent => ['status', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'payments_waived_at', ...AcceptQuote::CONFIGURED],
                 $original === QuoteStatus::Accepted->value => ['payments_waived_at', 'updated_at'],
                 default => [],

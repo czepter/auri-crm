@@ -879,6 +879,9 @@ Route::middleware('audience:staff')->group(function () {
         Route::delete('/angebote/{quote}/schaufenster/{index}', [QuoteController::class, 'destroyShowcase'])
             ->whereNumber('index')->name('quotes.showcase.destroy');
         Route::patch('/angebote/{quote}', [QuoteController::class, 'update'])->name('quotes.update');
+        // AURIC-817
+        Route::patch('/angebote/{quote}/gueltigkeit', [QuoteController::class, 'extendValidity'])
+            ->name('quotes.extend-validity');
         Route::post('/angebote/{quote}/vorschau', [QuoteController::class, 'preview'])->name('quotes.preview');
         Route::get('/angebote/{quote}/vorschau', [QuoteController::class, 'previewSheet'])->name('quotes.preview.sheet');
         Route::get('/angebote/{quote}/senden', [QuoteController::class, 'compose'])->name('quotes.compose');

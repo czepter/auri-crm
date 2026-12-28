@@ -30,12 +30,14 @@ use App\Crm\Models\Stage;
 use App\Crm\Models\TaskTemplate;
 use App\Crm\Screens\CaseGalleryData;
 use App\Crm\Screens\CaseHeaderData;
+use App\Crm\Screens\ReadCaseDocuments;
 use App\Crm\Screens\ReadCaseScreen;
 use App\Crm\Screens\ReadUpcoming;
 use App\Crm\Support\CrmVocabulary;
 use App\Crm\Support\OtherSuggestions;
 use App\Crm\Support\StageSettingsPayload;
 use App\Crm\Support\TaskAnchors;
+use App\Documents\Data\DocumentViewData;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
@@ -177,6 +179,7 @@ class CaseController extends Controller
             // it and you get a scope that is wrong while the work happens
             // anyway.
             'scope' => LiveUpdate::live($this->screen->scope($case)),
+            'documents' => LiveUpdate::live(app(ReadCaseDocuments::class)($case, auth('staff')->user())),
             ...array_map(LiveUpdate::live(...), app(ReadCaseQuote::class)($case)),
             // C-25: what this type asks of a project, and what this project
             // answers. Definitions and values apart, because a value under a
@@ -485,11 +488,21 @@ class CaseController extends Controller
     {
         $this->authorize('view', $case);
 
+        $instances = $case->formInstances()->with(['fields.currentAnswer', 'fields.files', 'views'])->get();
+
         return Inertia::render('Projects/Forms', [
             'header' => LiveUpdate::live($this->header($case)),
-            'formInstances' => LiveUpdate::live(FormInstanceData::collect(
-                $case->formInstances()->with(['fields.currentAnswer', 'fields.files'])->get()
-            )),
+            'formInstances' => LiveUpdate::live(FormInstanceData::collect($instances)),
+            'viewsByForm' => LiveUpdate::live($instances->mapWithKeys(function ($instance) {
+                $counting = $instance->views->where('counts', true);
+
+                return [$instance->public_id => [
+                    'viewedAt' => $counting->min('viewed_at')?->toIso8601String(),
+                    'lastViewedAt' => $counting->max('viewed_at')?->toIso8601String(),
+                    'viewCount' => $counting->count(),
+                    'views' => $instance->views->sortByDesc('viewed_at')->map(DocumentViewData::fromModel(...))->values()->all(),
+                ]];
+            })->all()),
             'formTemplates' => LiveUpdate::live(FormTemplate::active()->orderBy('name')->get()
                 ->map(fn (FormTemplate $template) => ['value' => $template->public_id, 'label' => $template->name])
                 ->all()),

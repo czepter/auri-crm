@@ -794,7 +794,9 @@
     "signed": "Unterschrieben",
     "version": "Fassung {count}",
     "reminderDraft": "Zahlungserinnerung bereit",
-    "followUp": "Nachfassen"
+    "followUp": "Nachfassen",
+    "reminderPlanned": "Erinnerung",
+    "expires": "Läuft ab"
   },
   "documentViews": {
     "title": "Öffnungen",

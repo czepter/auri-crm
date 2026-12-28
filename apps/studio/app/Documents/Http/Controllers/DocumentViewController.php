@@ -12,11 +12,12 @@ class DocumentViewController extends Controller
 {
     public function update(Request $request, DocumentView $view): RedirectResponse
     {
-        if ($view->quote !== null) {
-            $this->authorize('manageQuotes', $view->quote->case);
-        } else {
-            InvoiceController::authorizeProject($view->invoice->case);
-        }
+        match (true) {
+            $view->quote !== null => $this->authorize('manageQuotes', $view->quote->case),
+            $view->contract !== null => $this->authorize('manageContracts', $view->contract->case),
+            $view->formInstance !== null => $this->authorize('manageForms', $view->formInstance->case),
+            default => InvoiceController::authorizeProject($view->invoice->case),
+        };
 
         $view->update($request->validate(['counts' => ['required', 'boolean']]));
 

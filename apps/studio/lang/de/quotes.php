@@ -5,6 +5,8 @@ return [
     'emptyPackage' => 'Angebot ohne Positionen',
     'noPrimaryContact' => 'Kein Hauptkontakt',
     'notOpen' => 'Angebot ist nicht mehr offen',
+    'validityChanged' => 'Gültigkeit wurde zwischenzeitlich geändert',
+    'validUntilMustBeLater' => 'Datum muss nach dem bisherigen liegen',
     'revoke' => [
         'notAccepted' => 'Angebot ist nicht angenommen',
         'byClient' => 'Annahme bleibt: Sie kommt nicht vom Studio',
