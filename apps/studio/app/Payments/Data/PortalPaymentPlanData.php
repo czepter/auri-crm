@@ -46,7 +46,7 @@ class PortalPaymentPlanData extends PaymentPlanData
             reference: $case->paymentPlan?->reference,
             settledOn: $case->paymentPlan?->settled_at?->format('Y-m-d'),
             installments: $rows->map(function (PaymentInstallment $row) {
-                $data = PortalInstallmentData::fromModel($row, self::labelForInstallment($row));
+                $data = PortalInstallmentData::fromModel($row, self::labelForInstallment($row), includeStudioSignals: false);
                 $data->portalState = $row->portalState();
 
                 return $data;

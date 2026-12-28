@@ -173,7 +173,7 @@ const OPT = [
         </Button>
       </form>
 
-      <div v-if="emailForm.errors.email" class="mt-4 rounded-md border border-destructive/30 bg-due-bg px-4 py-3 text-left text-small font-normal text-destructive"><b>{{ emailForm.errors.email }}</b></div>
+      <div v-if="emailForm.errors.email" role="alert" class="mt-4 rounded-md border border-destructive/30 bg-due-bg px-4 py-3 text-left text-small font-semibold text-destructive">{{ emailForm.errors.email }}</div>
 
       <Button as="a" variant="portal-ghost" class="mt-4 w-full justify-center" :href="`/galerien/${gallery.id}`">
         {{ $t('gallery.backToGallery') }}

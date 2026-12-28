@@ -78,6 +78,8 @@ class ExportContactDsgvoData
             $guest->identifier,
         ])->filter(fn (array $pair) => $pair[0] !== [])->values();
 
+        $attachedCaseIds = $contact->cases()->pluck('cases.id');
+
         return [
             'contact' => [
                 'id' => $contact->public_id,
@@ -132,7 +134,12 @@ class ExportContactDsgvoData
                     ])->all(),
                 ])->all(),
             'invoice_drafts' => InvoiceDraft::query()
-                ->where('contact_id', $contact->id)
+                ->where(fn ($q) => $q
+                    ->where('contact_id', $contact->id)
+                    ->when($normalizedEmail !== null, fn ($q) => $q->orWhereRaw(
+                        "lower(trim(payload->'contact'->>'email')) = ?",
+                        [$normalizedEmail]
+                    )))
                 ->with('case')
                 ->orderBy('id')
                 ->get()
@@ -154,7 +161,13 @@ class ExportContactDsgvoData
                     'updated_at' => $draft->updated_at?->toIso8601String(),
                 ])->all(),
             'threads' => $contact->threads()
-                ->whereNull('case_id')
+                ->where(fn ($q) => $q
+                    ->whereNull('case_id')
+                    ->when(
+                        $attachedCaseIds->isNotEmpty(),
+                        fn ($q) => $q->orWhereNotIn('case_id', $attachedCaseIds),
+                        fn ($q) => $q->orWhereNotNull('case_id'),
+                    ))
                 ->get()
                 ->map(fn (Thread $thread) => $this->thread($thread, $contact))
                 ->all(),
@@ -358,8 +371,9 @@ class ExportContactDsgvoData
                     'created_at' => $request->created_at?->toIso8601String(),
                 ])->all(),
             'vouchers' => Voucher::query()
-                ->where('buyer_contact_id', $contact->id)
-                ->orWhere('recipient_contact_id', $contact->id)
+                ->where(fn ($q) => $q
+                    ->where('buyer_contact_id', $contact->id)
+                    ->orWhere('recipient_contact_id', $contact->id))
                 ->with('case')
                 ->orderBy('id')
                 ->get()

@@ -387,7 +387,11 @@ class Gallery extends Model
      */
     public function isInPrerelease(): bool
     {
-        return $this->prerelease_at !== null && $this->currentVersion === null && ! $this->is_external;
+        return $this->prerelease_at !== null
+            && $this->currentVersion === null
+            && ! $this->is_external
+            && ! $this->isWithdrawn()
+            && ! $this->isExpired();
     }
 
     /**

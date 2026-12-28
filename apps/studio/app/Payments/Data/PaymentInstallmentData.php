@@ -84,7 +84,7 @@ class PaymentInstallmentData extends Data
      * being derived here — naming "Anzahlung" versus "Restbetrag" needs the
      * whole plan's installment count, which one row alone does not have.
      */
-    public static function fromModel(PaymentInstallment $installment, string $label): static
+    public static function fromModel(PaymentInstallment $installment, string $label, bool $includeStudioSignals = true): static
     {
         return new static(
             id: $installment->public_id,
@@ -119,8 +119,8 @@ class PaymentInstallmentData extends Data
             quoteNumber: $installment->assignedQuote()?->number,
             unclear: $installment->hasUnclearQuote(),
             deviation: QuoteDeviation::for($installment),
-            doubleBilling: QuoteLines::doubleBillingForInstallment($installment),
-            covered: $installment->isCoveredByFreeInvoices(),
+            doubleBilling: $includeStudioSignals ? QuoteLines::doubleBillingForInstallment($installment) : null,
+            covered: $includeStudioSignals && $installment->isCoveredByFreeInvoices(),
         );
     }
 }

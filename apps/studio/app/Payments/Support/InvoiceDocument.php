@@ -206,11 +206,12 @@ final class InvoiceDocument
                 return (int) $deposit['vatAmount'];
             }
 
-            if (preg_match('/(-?\d[\d.]*),(\d{2})/', (string) ($deposit['vat'] ?? ''), $matches) === 1) {
-                $euros = (int) str_replace(['.', '-'], '', $matches[1]);
+            if (preg_match('/([-−]?\d[\d.]*),(\d{2})/u', (string) ($deposit['vat'] ?? ''), $matches) === 1) {
+                $negative = str_starts_with($matches[1], '-') || str_starts_with($matches[1], '−');
+                $euros = (int) str_replace(['.', '-', '−'], '', $matches[1]);
                 $cents = $euros * 100 + (int) $matches[2];
 
-                return str_starts_with($matches[1], '-') ? -$cents : $cents;
+                return $negative ? -$cents : $cents;
             }
 
             return 0;

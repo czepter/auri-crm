@@ -120,6 +120,7 @@ class PollInboundMailbox extends Command
                 ->query()
                 ->seen()
                 ->since(now()->subDays(max(1, (int) $this->option('days'))))
+                ->setFetchOrderDesc()
                 ->limit($limit)
                 ->get();
 

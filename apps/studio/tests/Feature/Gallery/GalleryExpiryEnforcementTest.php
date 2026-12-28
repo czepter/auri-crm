@@ -8,6 +8,7 @@ use App\Gallery\Actions\CreateGallery;
 use App\Gallery\Actions\IssueGalleryDownloadLink;
 use App\Gallery\Actions\RecordGalleryView;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryPrereleaseSignup;
 use App\Gallery\Models\GallerySet;
 use App\Gallery\Support\GalleryPreviewPass;
 use App\Gallery\Support\GalleryViewPass;
@@ -202,4 +203,18 @@ it('blocks all public api and portal paths for an expired gallery while keeping 
         ->get("/galerien/{$gallery->public_id}")
         ->assertOk()
         ->assertInertia(fn ($page) => $page->where('gallery.expired', true));
+});
+
+it('blocks expired prerelease galleries from reading and signup', function () {
+    $gallery = Gallery::factory()->create([
+        'prerelease_at' => now()->subDays(5),
+        'expires_at' => now()->subDays(2),
+    ]);
+
+    expect($gallery->isInPrerelease())->toBeFalse();
+
+    useSurface(Surface::API);
+    $this->getJson("/api/galleries/{$gallery->public_id}")->assertNotFound();
+    $this->postJson("/api/galleries/{$gallery->public_id}/benachrichtigung", ['email' => 'gast@example.test'])->assertAccepted();
+    expect(GalleryPrereleaseSignup::query()->where('gallery_id', $gallery->id)->count())->toBe(0);
 });

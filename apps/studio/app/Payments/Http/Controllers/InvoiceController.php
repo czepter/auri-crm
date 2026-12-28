@@ -419,10 +419,7 @@ class InvoiceController extends Controller
             $draft->delete();
         }
 
-        $warnings = QuoteLines::warningsForInvoice($invoice->fresh());
-        $redirect = redirect("/rechnungen/{$invoice->public_id}/versenden");
-
-        return $warnings === [] ? $redirect : $redirect->with('warnings', $warnings);
+        return redirect("/rechnungen/{$invoice->public_id}/versenden");
     }
 
     /** Invoice numbers run on in sequence, so their dates must not run backwards. */

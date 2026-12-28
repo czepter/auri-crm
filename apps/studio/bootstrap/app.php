@@ -121,8 +121,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // must not have a second one reading the same unread messages behind
         // it. Harmless if it did — ingest is idempotent on Message-ID — but
         // two IMAP sessions against one mailbox is a way to get locked out.
-        $schedule->command(PollInboundMailbox::class)->everyMinute()->withoutOverlapping();
-        $schedule->command(PollInboundMailbox::class, ['--recover-seen'])->hourly()->withoutOverlapping();
+        $schedule->command(PollInboundMailbox::class)
+            ->everyMinute()
+            ->withoutOverlapping()
+            ->createMutexNameUsing(fn () => 'mail-poll-inbound');
+        $schedule->command(PollInboundMailbox::class, ['--recover-seen'])
+            ->hourly()
+            ->withoutOverlapping()
+            ->createMutexNameUsing(fn () => 'mail-poll-inbound');
 
         // AURIC-157: a run whose worker died stays leased until this picks it up.
         $schedule->command(RecoverWorkflowRunsCommand::class)->everyMinute()->withoutOverlapping();

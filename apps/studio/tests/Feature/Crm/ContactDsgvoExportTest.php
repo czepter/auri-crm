@@ -267,6 +267,10 @@ it('exports all contact-related sections without tokens, hashes, paths, voucher 
         'contact_id' => $other->id,
         'payload' => ['due_on' => '2026-06-02', 'contact' => ['name' => 'Tom Kowalski']],
     ]);
+    InvoiceDraft::create([
+        'contact_id' => null,
+        'payload' => ['due_on' => '2026-06-03', 'contact' => ['name' => 'Lena Meier', 'email' => 'LENA@EXAMPLE.TEST']],
+    ]);
 
     $json = $this->actingAs($this->owner, 'staff')
         ->get("/kontakte/{$contact->public_id}/dsgvo/export")
@@ -304,8 +308,8 @@ it('exports all contact-related sections without tokens, hashes, paths, voucher 
         ->and($data['tasks'][0]['title'])->toBe('Rückruf Lena')
         ->and($data['vouchers'])->toHaveCount(1)
         ->and($data['vouchers'][0]['role'])->toBe('buyer')
-        ->and($data['invoice_drafts'])->toHaveCount(1)
-        ->and($data['invoice_drafts'][0]['due_on'])->toBe('2026-06-01');
+        ->and($data['invoice_drafts'])->toHaveCount(2)
+        ->and(collect($data['invoice_drafts'])->pluck('due_on')->all())->toBe(['2026-06-01', '2026-06-03']);
 
     // No tokens, hashes, paths, guest identifiers, voucher codes, or internal integer IDs.
     expect($json)

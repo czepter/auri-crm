@@ -152,6 +152,8 @@ it('counts a part payment as paid and leaves the rest of an uninvoiced rate out 
 
     expect($props['plan']['installments'][0]['portalState'])->toBe('planned')
         ->and($props['plan']['installments'][0]['paidAmount'])->toBe(30_000)
+        ->and($props['plan']['installments'][0]['doubleBilling'])->toBeNull()
+        ->and($props['plan']['installments'][0]['covered'])->toBeFalse()
         ->and($props['plan']['paidTotal'])->toBe(30_000)
         ->and($props['plan']['openTotal'])->toBe(0)
         ->and($props['payableIds'])->toBe([]);

@@ -193,7 +193,7 @@ class GalleryDownloadController extends Controller
                         ->header('Retry-After', (string) $retryAfter);
                 }
 
-                return back()->withErrors(['email' => __('gallery.email_throttled', ['minutes' => $minutes])]);
+                return back()->withErrors(['email' => trans_choice('gallery.email_throttled', $minutes, ['minutes' => $minutes])]);
             }
         }
 

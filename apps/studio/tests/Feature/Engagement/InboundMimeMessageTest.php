@@ -332,6 +332,7 @@ it('recovers previously failed Seen HTML-only messages without duplicating inges
     $seenQuery = Mockery::mock(WhereQuery::class);
     $seenQuery->shouldReceive('seen')->andReturnSelf();
     $seenQuery->shouldReceive('since')->andReturnSelf();
+    $seenQuery->shouldReceive('setFetchOrderDesc')->twice()->andReturnSelf();
     $seenQuery->shouldReceive('limit')->andReturnSelf();
     $seenQuery->shouldReceive('get')->andReturn(new MessageCollection([
         $wrap($alreadyRaw),

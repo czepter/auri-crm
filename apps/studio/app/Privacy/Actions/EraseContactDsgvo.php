@@ -210,11 +210,12 @@ class EraseContactDsgvo
                 ->update(['accepted_ip' => null]);
 
             InvoiceDraft::query()
-                ->where('contact_id', $contact->id)
-                ->when(filled($contact->email), fn ($q) => $q->orWhereRaw(
-                    "lower(trim(payload->'contact'->>'email')) = ?",
-                    [mb_strtolower(trim($contact->email))]
-                ))
+                ->where(fn ($q) => $q
+                    ->where('contact_id', $contact->id)
+                    ->when(filled($contact->email), fn ($q) => $q->orWhereRaw(
+                        "lower(trim(payload->'contact'->>'email')) = ?",
+                        [mb_strtolower(trim($contact->email))]
+                    )))
                 ->delete();
             $this->scrubCreditNoteDrafts($contact);
 

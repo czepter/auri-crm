@@ -332,6 +332,11 @@ it('excludes gap-period messages from DSGVO export after re-adding a removed con
     app(PostMessage::class)($thread, $staff, 'Vor Entfernung.');
     app(RemoveCaseContact::class)($project, $tom);
     app(PostMessage::class)($thread, $staff, 'Waehrend Lücke.');
+
+    $detachedExport = app(ExportContactDsgvoData::class)($tom);
+    expect(collect($detachedExport['threads'][0]['messages'])->pluck('body')->all())
+        ->toBe(['Ich bin auch dabei.', 'Vor Entfernung.']);
+
     $project->attachContact($tom, CaseContactRole::Partner);
     app(PostMessage::class)($thread, $staff, 'Nach Rückkehr.');
 
