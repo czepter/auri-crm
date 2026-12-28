@@ -7,7 +7,7 @@ import { isDatedTick, isUndatedTick } from '@/admin/lib/ticks'
 import InstallmentInvoiceDialog from "@/admin/components/payments/InstallmentInvoiceDialog.vue"
 import { dayWithWeekday as day, shortDate } from "@/admin/lib/dates"
 import { roleLabel } from "@/admin/lib/roles"
-import { formatEurosRounded } from "@/lib/money"
+import { centsToEuros, eurosToCents, formatEurosRounded } from "@/lib/money"
 import RailItem from "@/ui/page/RailItem.vue"
 import RailSection from "@/ui/page/RailSection.vue"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/ui/alert-dialog"
@@ -47,7 +47,7 @@ function editVoucher() {
     const v = props.header.voucher
     voucher.defaults({
         code: v?.code ?? "",
-        euros: v ? String(v.valueCents / 100) : "",
+        euros: v ? centsToEuros(v.valueCents) : "",
         recipient_name: v?.recipient ?? "",
         recipient_email: v?.recipientEmail ?? "",
         issued_on: v?.issuedOn ?? "",
@@ -59,8 +59,16 @@ function editVoucher() {
 }
 
 function saveVoucher() {
+    const cents = eurosToCents(voucher.euros)
+
+    if (cents === null || Number.isNaN(cents) || cents < 1) {
+        voucher.setError("euros", t("common.invalid.amount"))
+        return
+    }
+
+    voucher.clearErrors("euros")
     voucher
-        .transform(({ euros, ...data }) => ({ ...data, value_cents: Math.round(Number(euros) * 100) }))
+        .transform(({ euros: _euros, ...data }) => ({ ...data, value_cents: cents }))
         .submit(props.header.voucher ? "put" : "post", `/auftraege/${props.header.id}/gutschein`, { preserveScroll: true, onSuccess: () => { editing.value = false } })
 }
 
@@ -172,7 +180,7 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
             </div>
             <div class="flex flex-col gap-2">
                 <label for="voucher-euros" class="text-small">{{ $t('project.voucherEuros') }}</label>
-                <Input id="voucher-euros" v-model="voucher.euros" type="number" min="1" step="1" required />
+                <Input id="voucher-euros" v-model="voucher.euros" type="text" inputmode="decimal" required @update:model-value="voucher.clearErrors('euros')" />
             </div>
             <div class="flex flex-col gap-2">
                 <label for="voucher-recipient" class="text-small">{{ $t('project.voucherRecipientName') }}</label>

@@ -56,7 +56,7 @@ class VoucherController extends Controller
     {
         return $request->validate([
             'code' => ['required', 'string', 'max:64', Rule::unique('vouchers', 'code')->where('tenant_id', config('tenancy.tenant_id'))->ignore($voucher?->id)],
-            'value_cents' => ['required', 'integer', 'min:1'],
+            'value_cents' => ['required', 'integer', 'min:1', 'max:2147483647'],
             'recipient_name' => ['required', 'string', 'max:255'],
             'recipient_email' => ['required', 'email', 'max:255'],
             'issued_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],

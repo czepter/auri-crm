@@ -67,6 +67,7 @@ describe('eurosToCents', () => {
     '1.500.50',
     '1,500.00',
     '1 500',
+    '999999999999',
   ])('rejects invalid or ambiguous input %s as NaN', (input) => {
     expect(Number.isNaN(eurosToCents(input))).toBe(true)
     expect(isInvalidEuro(input)).toBe(true)

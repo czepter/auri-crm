@@ -8,6 +8,8 @@ const PLAIN_INT = /^\d+$/
 const SIMPLE_DECIMAL = /^(\d+)[.,](\d{1,2})$/
 const GERMAN_THOUSANDS = /^([1-9]\d{0,2}(?:\.\d{3})+)(?:,(\d{1,2}))?$/
 const PERCENT = /^(\d+)(?:[.,](\d{1,2}))?$/
+// Postgres signed 32-bit integer ceiling so client-accepted amounts never overflow the column into a 500.
+const MAX_CENTS = 2_147_483_647
 
 /** A form field's euro string into minor units, null for empty, or NaN for invalid. */
 export function eurosToCents(value: string): number | null {
@@ -45,7 +47,7 @@ export function eurosToCents(value: string): number | null {
 
   const cents = Number(eurosPart) * 100 + Number(centsPart.padEnd(2, '0'))
 
-  if (!Number.isSafeInteger(cents)) {
+  if (!Number.isSafeInteger(cents) || cents > MAX_CENTS) {
     return Number.NaN
   }
 
