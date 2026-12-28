@@ -7,6 +7,7 @@ import CreditNoteImportDialog from '@/admin/components/payments/CreditNoteImport
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
 import QuoteTermsCard from '@/admin/components/quote/QuoteTermsCard.vue'
 import QuoteTimeCard from '@/admin/components/quote/QuoteTimeCard.vue'
+import type { SliderDraft } from '@/admin/components/quote/quotePayload'
 import QuotePositionRow from '@/admin/components/quote/QuotePositionRow.vue'
 import DiscountInput from '@/admin/components/quote/DiscountInput.vue'
 import QuoteWorkspace from '@/admin/components/quote/QuoteWorkspace.vue'
@@ -36,12 +37,12 @@ vi.mock('@inertiajs/vue3', async () => {
       const initial = JSON.parse(JSON.stringify(initialData)) as T
       let transformer: ((data: T) => unknown) | null = null
 
-      const form = makeReactive({
+      const form: Record<string, unknown> = makeReactive({
         ...initialData,
         errors: {} as Record<string, string>,
         processing: false,
         isDirty: false,
-        hasErrors: computed(() => Object.keys(form.errors).length > 0),
+        hasErrors: computed((): boolean => Object.keys(form.errors as Record<string, string>).length > 0),
         transform: (fn: (data: T) => unknown) => {
           transformer = fn
           return form
@@ -52,27 +53,27 @@ vi.mock('@inertiajs/vue3', async () => {
             form.errors = {}
             return
           }
-          const next = { ...form.errors }
+          const next = { ...(form.errors as Record<string, string>) }
           for (const key of keys) delete next[key]
           form.errors = next
         },
         setError: (key: string, message: string) => {
-          form.errors = { ...form.errors, [key]: message }
+          form.errors = { ...(form.errors as Record<string, string>), [key]: message }
         },
         post: (url: string) => {
-          const raw = Object.fromEntries(Object.keys(initial).map((k) => [k, form[k as keyof typeof form]])) as T
+          const raw = Object.fromEntries(Object.keys(initial).map((k) => [k, form[k]])) as T
           const data = transformer ? transformer(raw) : raw
           transformer = null
           sent.calls.push({ method: 'post', url, data })
         },
         patch: (url: string) => {
-          const raw = Object.fromEntries(Object.keys(initial).map((k) => [k, form[k as keyof typeof form]])) as T
+          const raw = Object.fromEntries(Object.keys(initial).map((k) => [k, form[k]])) as T
           const data = transformer ? transformer(raw) : raw
           transformer = null
           sent.calls.push({ method: 'patch', url, data })
         },
         put: (url: string) => {
-          const raw = Object.fromEntries(Object.keys(initial).map((k) => [k, form[k as keyof typeof form]])) as T
+          const raw = Object.fromEntries(Object.keys(initial).map((k) => [k, form[k]])) as T
           const data = transformer ? transformer(raw) : raw
           transformer = null
           sent.calls.push({ method: 'put', url, data })
@@ -81,7 +82,7 @@ vi.mock('@inertiajs/vue3', async () => {
       })
 
       return Object.assign(form, {
-        data: () => Object.fromEntries(Object.keys(initial).map((k) => [k, form[k as keyof typeof form]])),
+        data: () => Object.fromEntries(Object.keys(initial).map((k) => [k, form[k]])),
       })
     },
   }
@@ -227,7 +228,7 @@ describe('QuoteTermsCard, QuoteTimeCard, QuotePositionRow and DiscountInput', ()
   })
 
   it('catches NaN hourlyRate in QuoteTimeCard instead of passing NaN <= 0', async () => {
-    const slider = ref({ hourlyRate: 'abc', minHours: 2, maxHours: 8, imagesPerHour: 50, hours: 4, stages: [] })
+    const slider = ref<SliderDraft>({ hourlyRate: 'abc', minHours: 2, maxHours: 8, imagesPerHour: 50, hours: 4, stages: [] })
     const root = document.createElement('div')
     document.body.append(root)
     const app = createApp({

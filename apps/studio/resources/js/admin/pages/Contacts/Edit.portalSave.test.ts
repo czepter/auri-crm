@@ -35,12 +35,12 @@ vi.mock('@inertiajs/vue3', async () => {
       const initial = JSON.parse(JSON.stringify(initialData)) as T
       let transformer: ((data: T) => Record<string, unknown>) | null = null
 
-      const form = reactive({
+      const form: Record<string, unknown> = reactive({
         ...initialData,
         errors: {} as Record<string, string>,
         processing: false,
         isDirty: false,
-        hasErrors: computed(() => Object.keys(form.errors).length > 0),
+        hasErrors: computed((): boolean => Object.keys(form.errors as Record<string, string>).length > 0),
         transform: (fn: (data: T) => Record<string, unknown>) => {
           transformer = fn
           return form
@@ -50,14 +50,14 @@ vi.mock('@inertiajs/vue3', async () => {
           form.errors = {}
         },
         setError: (key: string, message: string) => {
-          form.errors = { ...form.errors, [key]: message }
+          form.errors = { ...(form.errors as Record<string, string>), [key]: message }
         },
         post: () => {},
         put: () => {},
         delete: () => {},
         get: () => {},
         patch: (url: string, options: PatchOptions = {}) => {
-          const raw = Object.fromEntries(Object.keys(initial).map((k) => [k, form[k as keyof typeof form]])) as T
+          const raw = Object.fromEntries(Object.keys(initial).map((k) => [k, form[k]])) as T
           const data = transformer ? transformer(raw) : (raw as Record<string, unknown>)
           transformer = null
           const call: PatchCall = { url, data, options }
@@ -68,7 +68,7 @@ vi.mock('@inertiajs/vue3', async () => {
       })
 
       return Object.assign(form, {
-        data: () => Object.fromEntries(Object.keys(initial).map((k) => [k, form[k as keyof typeof form]])),
+        data: () => Object.fromEntries(Object.keys(initial).map((k) => [k, form[k]])),
       })
     },
   }
@@ -191,7 +191,7 @@ describe('Contacts/Edit portal save failure handling', () => {
     patches.handler = (call) => {
       call.options.onSuccess?.()
     }
-    const retryButton = [...root.querySelectorAll('[role="alert"] button')].find(
+    const retryButton = [...root.querySelectorAll<HTMLButtonElement>('[role="alert"] button')].find(
       (btn) => btn.textContent?.trim() === de.contacts.portalSaveRetry,
     )!
     retryButton.click()
