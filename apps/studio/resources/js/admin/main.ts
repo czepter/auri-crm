@@ -3,6 +3,7 @@ import { createInertiaApp, router, usePage } from '@inertiajs/vue3'
 import { createI18n } from 'vue-i18n'
 import de from '../locales/de.json'
 import { focusFirstError, focusInvalid } from './lib/focusInvalid'
+import { initTheme } from './lib/theme'
 import { mercure } from '../lib/mercureLive'
 import '../../css/admin.css'
 import 'vue-sonner/style.css'
@@ -42,6 +43,8 @@ document.addEventListener('invalid', (event) => {
 }, true)
 
 router.on('error', () => requestAnimationFrame(focusFirstError))
+
+initTheme()
 
 createInertiaApp({
   live: mercure(() => usePage().props.live as string | null),
