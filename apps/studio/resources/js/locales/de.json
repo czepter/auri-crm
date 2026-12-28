@@ -311,6 +311,9 @@
     "expiresOn": "läuft {date} ab",
     "connected": "Verbunden",
     "portalReset": "Zurücksetzen",
+    "portalSaveOffline": "Keine Verbindung. Änderung nicht gespeichert.",
+    "portalSaveFailed": "Portal-Einstellungen nicht gespeichert.",
+    "portalSaveRetry": "Erneut versuchen",
     "role": {
       "primary": "Hauptkontakt",
       "partner": "Partner",

@@ -129,9 +129,13 @@ function defaultLabel(key: string) {
         <SelectItem value="0">{{ $t('contacts.portalOff') }}</SelectItem>
       </SelectContent>
     </Select>
-    <span
+    <button
       v-else
-      class="relative h-[22px] w-9 flex-none cursor-pointer rounded-full after:absolute after:top-[3px] after:left-[3px] after:size-4 after:rounded-full after:bg-paper after:transition-transform after:duration-[160ms] after:ease-out after:content-['']"
+      type="button"
+      role="switch"
+      :aria-checked="isOn(key)"
+      :aria-label="$t(`contacts.portalKey.${key}`)"
+      class="relative h-[22px] w-9 flex-none cursor-pointer rounded-full border-0 p-0 after:absolute after:top-[3px] after:left-[3px] after:size-4 after:rounded-full after:bg-paper after:transition-transform after:duration-[160ms] after:ease-out after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       :class="isOn(key) ? 'bg-action after:[transform:translateX(14px)]' : 'bg-sunk-2'"
       @click="toggle(key)"
     />
