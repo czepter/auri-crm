@@ -11,6 +11,7 @@ use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderInvoiceJob;
@@ -27,6 +28,7 @@ use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -342,7 +344,7 @@ it('keeps at-issue Leistungszeitraum when a pre-issue payment is undone after is
 
     // Undo after issue -> must still preserve 08.08.2026.
     $this->travelTo('2026-08-25 10:00:00');
-    app(\App\Payments\Actions\UndoInstallmentPayment::class)($rate->fresh());
+    app(UndoInstallmentPayment::class)($rate->fresh());
     expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])->toBe('08.08.2026');
 
     // Re-pay after undo -> must STILL preserve 08.08.2026.
@@ -351,13 +353,13 @@ it('keeps at-issue Leistungszeitraum when a pre-issue payment is undone after is
 
     // Unpaid invoice with no payment audit events executes at most 1 audit_logs query (not 2).
     [, , $unpaid] = portalIssuedInvoice();
-    \Illuminate\Support\Facades\DB::flushQueryLog();
-    \Illuminate\Support\Facades\DB::enableQueryLog();
+    DB::flushQueryLog();
+    DB::enableQueryLog();
     app(InvoiceMergeData::class)->forInvoice($unpaid->fresh());
-    $auditQueries = collect(\Illuminate\Support\Facades\DB::getQueryLog())
+    $auditQueries = collect(DB::getQueryLog())
         ->filter(fn (array $q) => str_contains($q['query'], 'audit_logs'))
         ->count();
-    \Illuminate\Support\Facades\DB::disableQueryLog();
+    DB::disableQueryLog();
 
     expect($auditQueries)->toBeLessThanOrEqual(1);
 });

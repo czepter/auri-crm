@@ -13,6 +13,8 @@ use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Settings\Actions\UpdateStudioSetting;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
@@ -278,8 +280,8 @@ it('returns existing credit note idempotently for a repeated settlementKey even 
     app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-09-01', 'UEB-IDEM');
 
     $key = 'settle:plan-test:rate-test';
-    $first = app(App\Payments\Actions\IssueCreditNote::class)($invoice->fresh(), $invoice->amount(), 'Abwicklung', settlementKey: $key);
-    $second = app(App\Payments\Actions\IssueCreditNote::class)($invoice->fresh(), $invoice->amount(), 'Abwicklung', settlementKey: $key);
+    $first = app(IssueCreditNote::class)($invoice->fresh(), $invoice->amount(), 'Abwicklung', settlementKey: $key);
+    $second = app(IssueCreditNote::class)($invoice->fresh(), $invoice->amount(), 'Abwicklung', settlementKey: $key);
 
     expect($second->id)->toBe($first->id)
         ->and(CreditNote::count())->toBe(1);
@@ -289,8 +291,8 @@ it('turns a SettlePaymentPlan cache lock timeout into a ValidationException inst
     $installment = invoiceablePlan();
     $plan = $installment->plan->fresh();
 
-    $lock = Mockery::mock(\Illuminate\Contracts\Cache\Lock::class);
-    $lock->shouldReceive('block')->once()->andThrow(new \Illuminate\Contracts\Cache\LockTimeoutException);
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->once()->andThrow(new LockTimeoutException);
     Cache::shouldReceive('lock')->with("settle-payment-plan:{$plan->id}", 60)->once()->andReturn($lock);
 
     expect(fn () => app(SettlePaymentPlan::class)($plan, [], staffMember(StaffRole::Admin)))

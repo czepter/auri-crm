@@ -432,6 +432,6 @@ it('detects § 19 VAT mode from free items on a mixed plan-and-free invoice even
     // Switch studio to standard VAT later: Quote B's § 19 billed share must stay 200,00 € (not 238,00 €).
     app(UpdateStudioSetting::class)('vat_mode', 'standard', null);
 
-    expect(\App\Payments\Support\QuoteLines::billedGross($b->fresh()))->toBe(20_000)
-        ->and(\App\Payments\Support\QuoteLines::openGross($b->fresh()))->toBe(30_000);
+    expect(QuoteLines::billedGross($b->fresh()))->toBe(20_000)
+        ->and(QuoteLines::openGross($b->fresh()))->toBe(30_000);
 });
