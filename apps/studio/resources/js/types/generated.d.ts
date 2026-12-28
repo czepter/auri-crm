@@ -1162,6 +1162,7 @@ gross: number,
 export type PortalInstallmentData = {
 portalState: string,
 stripePayable: boolean,
+stripeProcessing: boolean,
 id: string,
 amount: number,
 dueOn: string,

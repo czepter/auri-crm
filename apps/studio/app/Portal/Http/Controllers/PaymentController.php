@@ -73,11 +73,12 @@ class PaymentController extends Controller
         }
 
         $sessionId = $request->query('session_id');
+        $confirmedInstallment = null;
         if (is_string($sessionId) && (bool) StudioSettings::current()->payments_stripe_enabled) {
             $installment = $plan->installments->first(fn (PaymentInstallment $row) => $row->ownsCheckoutSession($sessionId));
 
             if ($installment !== null) {
-                $confirm($installment, $sessionId);
+                $confirmedInstallment = $confirm($installment, $sessionId);
                 $plan = $plan->fresh();
             }
         }
@@ -85,6 +86,11 @@ class PaymentController extends Controller
         $bank = StudioSettings::current()->profile();
         $data = PortalPaymentPlanData::forCase($found);
         $status = $request->query('status');
+        $paymentStatus = match (true) {
+            $status === 'success' && $confirmedInstallment !== null && InvoicePaymentRule::hasPendingStripePayment($confirmedInstallment->fresh()) => 'processing',
+            in_array($status, ['success', 'cancelled'], true) => $status,
+            default => null,
+        };
 
         return Inertia::render('Payments/Show', [
             'contact' => ['name' => $contact->name],
@@ -94,7 +100,7 @@ class PaymentController extends Controller
             'payableIds' => collect($data?->installments)->filter(PaymentSettings::payableNow(...))->pluck('id')->values()->all(),
             'quote' => $found->latestQuote === null ? null : ['number' => $found->latestQuote->number],
             'stripeEnabled' => (bool) StudioSettings::current()->payments_stripe_enabled,
-            'paymentStatus' => in_array($status, ['success', 'cancelled'], true) ? $status : null,
+            'paymentStatus' => $paymentStatus,
             'bankDetails' => [
                 'accountHolder' => $bank['bank_account_holder'],
                 'iban' => $bank['bank_iban'],
@@ -154,6 +160,7 @@ class PaymentController extends Controller
                 && InvoicePaymentRule::allowsStripeCheckout($open)
                 ? $open->public_id
                 : null,
+            'paymentProcessing' => $open !== null && InvoicePaymentRule::hasPendingStripePayment($open),
         ]);
     }
 
@@ -192,7 +199,7 @@ class PaymentController extends Controller
             ->own()
             ->where('case_id', $found->id)
             ->where('public_id', $invoice)
-            ->with(['installments', 'creditNotes', 'contact', 'case', 'items'])
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'items'])
             ->firstOrFail();
 
         return [$found, $row];

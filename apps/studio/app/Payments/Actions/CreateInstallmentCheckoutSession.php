@@ -6,6 +6,7 @@ use App\Crm\Models\ClientCase;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSession;
+use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Support\InvoicePaymentRule;
 use App\Payments\Support\PaymentSettings;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +48,34 @@ class CreateInstallmentCheckoutSession
 
         [$locked, $payable] = $this->lockAndAuthorize($installment);
 
-        if ($locked->stripe_checkout_session_id !== null) {
+        $rowIds = $locked->invoice !== null
+            ? $locked->invoice->installments->pluck('id')->all()
+            : [$locked->id];
+
+        $tracked = StripeCheckoutSession::query()
+            ->whereIn('payment_installment_id', $rowIds)
+            ->get()
+            ->keyBy('session_id');
+
+        $settledIds = array_fill_keys(
+            StripeCheckoutSettlement::query()
+                ->whereIn('payment_installment_id', $rowIds)
+                ->pluck('session_id')
+                ->all(),
+            true,
+        );
+
+        $candidateIds = [];
+
+        foreach ($tracked as $sessionId => $record) {
+            if ($record->expired_at === null && $record->failed_at === null && ! isset($settledIds[$sessionId])) {
+                $candidateIds[$sessionId] = true;
+            }
+        }
+
+        if ($locked->stripe_checkout_session_id !== null
+            && ! $tracked->has($locked->stripe_checkout_session_id)
+            && ! isset($settledIds[$locked->stripe_checkout_session_id])) {
             StripeCheckoutSession::query()->insertOrIgnore([
                 'tenant_id' => $locked->tenant_id,
                 'session_id' => $locked->stripe_checkout_session_id,
@@ -55,12 +83,40 @@ class CreateInstallmentCheckoutSession
                 'amount' => $locked->amount,
                 'created_at' => now(),
             ]);
+            $candidateIds[$locked->stripe_checkout_session_id] = true;
+        }
 
-            $existing = $client->checkout->sessions->retrieve($locked->stripe_checkout_session_id);
+        $reusableUrl = null;
 
-            if ($existing->status === 'open' && $existing->amount_total === $payable) {
-                return $existing->url;
+        foreach (array_keys($candidateIds) as $sessionId) {
+            $existing = $client->checkout->sessions->retrieve($sessionId);
+
+            if ($existing->status === 'complete') {
+                if ($existing->payment_status !== 'paid') {
+                    InvoicePaymentRule::markStripeSessionProcessing($locked, $sessionId, $existing->amount_total);
+                }
+
+                throw ValidationException::withMessages(['installment' => __('payments.stripeProcessing')]);
             }
+
+            if ($existing->status === 'expired') {
+                StripeCheckoutSession::query()
+                    ->where('session_id', $sessionId)
+                    ->whereNull('expired_at')
+                    ->update(['expired_at' => now()]);
+
+                continue;
+            }
+
+            if ($existing->status === 'open'
+                && $sessionId === $locked->stripe_checkout_session_id
+                && $existing->amount_total === $payable) {
+                $reusableUrl = $existing->url;
+            }
+        }
+
+        if ($reusableUrl !== null) {
+            return $reusableUrl;
         }
 
         $previous = $locked->stripe_checkout_session_id;
@@ -126,12 +182,16 @@ class CreateInstallmentCheckoutSession
             }
 
             $current = PaymentInstallment::query()
-                ->with(['plan', 'invoice.installments.stripeCheckoutSettlements', 'invoice.creditNotes', 'stripeCheckoutSettlements'])
+                ->with(['plan', 'invoice.installments.stripeCheckoutSettlements', 'invoice.installments.stripeCheckoutSessions', 'invoice.creditNotes', 'stripeCheckoutSettlements', 'stripeCheckoutSessions'])
                 ->lockForUpdate()
                 ->find($installment->id);
 
             if ($current === null) {
                 throw ValidationException::withMessages(['installment' => __('payments.stripeNotAllowed')]);
+            }
+
+            if (InvoicePaymentRule::hasPendingStripePayment($current)) {
+                throw ValidationException::withMessages(['installment' => __('payments.stripeProcessing')]);
             }
 
             if ($current->invoice !== null) {

@@ -7,6 +7,7 @@ use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Enums\OverdueReason;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Support\InvoicePaymentRule;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -90,17 +91,36 @@ class ProcessStripeWebhookEvent implements ShouldQueue
 
         match ($type) {
             'checkout.session.completed', 'checkout.session.async_payment_succeeded' => $this->handlePaid($installment, $session, $markPaid),
-            'checkout.session.async_payment_failed' => $overdue->markOverdue($installment, OverdueReason::PaymentFailed),
+            'checkout.session.async_payment_failed' => $this->handleAsyncPaymentFailed($installment, $session, $overdue),
             default => null,
         };
+    }
+
+    /** @param array<string, mixed> $session */
+    private function handleAsyncPaymentFailed(
+        PaymentInstallment $installment,
+        array $session,
+        DetectOverdueInstallments $overdue,
+    ): void {
+        InvoicePaymentRule::markStripeSessionFailed(
+            $installment,
+            $session['id'],
+            isset($session['amount_total']) ? (int) $session['amount_total'] : null,
+        );
+
+        $overdue->markOverdue($installment->fresh(), OverdueReason::PaymentFailed);
     }
 
     /** @param array<string, mixed> $session */
     private function handlePaid(PaymentInstallment $installment, array $session, MarkInstallmentPaid $markPaid): void
     {
         if (($session['payment_status'] ?? null) !== 'paid') {
-            // completed with an async method still in flight — its own
-            // async_payment_succeeded event is what actually settles this.
+            InvoicePaymentRule::markStripeSessionProcessing(
+                $installment,
+                $session['id'],
+                isset($session['amount_total']) ? (int) $session['amount_total'] : null,
+            );
+
             return;
         }
 

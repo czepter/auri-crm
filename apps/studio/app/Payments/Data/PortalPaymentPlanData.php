@@ -30,7 +30,9 @@ class PortalPaymentPlanData extends PaymentPlanData
             'paymentPlan.installments.invoice.items',
             'paymentPlan.installments.invoice.creditNotes',
             'paymentPlan.installments.invoice.installments.stripeCheckoutSettlements',
+            'paymentPlan.installments.invoice.installments.stripeCheckoutSessions',
             'paymentPlan.installments.stripeCheckoutSettlements',
+            'paymentPlan.installments.stripeCheckoutSessions',
         );
 
         $rows = ($case->paymentPlan?->installments ?? collect())
@@ -38,7 +40,14 @@ class PortalPaymentPlanData extends PaymentPlanData
                 Invoice::query()
                     ->own()
                     ->where('case_id', $case->id)
-                    ->with('installments.invoice.items', 'installments.invoice.creditNotes', 'installments.invoice.installments.stripeCheckoutSettlements', 'installments.stripeCheckoutSettlements')
+                    ->with(
+                        'installments.invoice.items',
+                        'installments.invoice.creditNotes',
+                        'installments.invoice.installments.stripeCheckoutSettlements',
+                        'installments.invoice.installments.stripeCheckoutSessions',
+                        'installments.stripeCheckoutSettlements',
+                        'installments.stripeCheckoutSessions',
+                    )
                     ->get()
                     ->flatMap->installments
             )
@@ -61,6 +70,7 @@ class PortalPaymentPlanData extends PaymentPlanData
             installments: $rows->map(function (PaymentInstallment $row) {
                 $data = PortalInstallmentData::fromModel($row, self::labelForInstallment($row), includeStudioSignals: false);
                 $data->portalState = $row->portalState();
+                $data->stripeProcessing = InvoicePaymentRule::hasPendingStripePayment($row);
                 $data->stripePayable = InvoicePaymentRule::allowsStripeCheckout($row);
 
                 return $data;

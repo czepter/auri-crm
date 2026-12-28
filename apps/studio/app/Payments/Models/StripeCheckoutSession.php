@@ -13,13 +13,15 @@ class StripeCheckoutSession extends Model
 
     public const UPDATED_AT = null;
 
-    protected $fillable = ['session_id', 'payment_installment_id', 'amount', 'expired_at', 'created_at'];
+    protected $fillable = ['session_id', 'payment_installment_id', 'amount', 'expired_at', 'processing_at', 'failed_at', 'created_at'];
 
     protected function casts(): array
     {
         return [
             'amount' => 'integer',
             'expired_at' => 'immutable_datetime',
+            'processing_at' => 'immutable_datetime',
+            'failed_at' => 'immutable_datetime',
         ];
     }
 

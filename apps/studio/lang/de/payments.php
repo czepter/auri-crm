@@ -19,6 +19,7 @@ return [
     'cancelledNotIssuable' => 'Stornierte Rate',
     'cancelledNotPayable' => 'Stornierte Rate: keine Zahlung möglich',
     'stripeNotAllowed' => 'Online-Zahlung ist nur für den vollen, unbezahlten Rechnungsbetrag möglich.',
+    'stripeProcessing' => 'Zahlung wird bereits verarbeitet.',
     'manualBlockedByStripe' => 'Rechnung wurde über Stripe bezahlt: keine weitere manuelle Zahlung möglich.',
     'manualBlockedByActiveStripe' => 'Für diese Rechnung läuft bereits eine Stripe-Zahlung.',
     'manualBlockedByStripeExpireFailed' => 'Offene Stripe-Zahlung konnte nicht beendet werden. Bitte erneut versuchen.',

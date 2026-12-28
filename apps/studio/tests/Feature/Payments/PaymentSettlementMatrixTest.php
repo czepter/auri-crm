@@ -420,9 +420,9 @@ it('B11: books newer session and records conflict when earlier SEPA async_paymen
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_sepa_1', 'open', 'unpaid', 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
-    // SEPA completed checkout (payment still unpaid), client starts a second card session.
+    // SEPA fails asynchronously, so client starts a second card session; late SEPA succeeds anyway.
+    matrixBWebhook('checkout.session.async_payment_failed', 'cs_sepa_1', 50_000, 'pi_sepa_1', 'unpaid');
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([
-        matrixBSession('cs_sepa_1', 'complete', 'unpaid', 50_000),
         matrixBSession('cs_card_2', 'open', 'unpaid', 50_000),
     ]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
@@ -652,7 +652,6 @@ it('B20: allows undoing a manual payment even after an unapplied Stripe conflict
     expect($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced);
 
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([
-        matrixBSession('cs_b20_1', 'complete', 'paid', 50_000, 'pi_b20_conflict'),
         matrixBSession('cs_b20_2', 'open', 'unpaid', 50_000, 'pi_b20_2'),
     ]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
@@ -732,25 +731,30 @@ it('B23: sends a distinct Stripe Idempotency-Key when creating a fresh session f
         app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-WRONG', actor: $admin);
         matrixBWebhook('checkout.session.completed', 'cs_b23_first', 50_000, 'pi_b23_conflict');
         app(UndoInstallmentPayment::class)($r1->fresh(), $admin);
-        $retrieveStatus = ['complete', 'paid'];
-    } elseif ($scenario === 'sepa_inflight') {
-        $retrieveStatus = ['complete', 'unpaid'];
+        $secondFake = new FakeStripeHttpClient([
+            matrixBSession('cs_b23_second', 'open', 'unpaid', 50_000),
+        ]);
+    } elseif ($scenario === 'sepa_failed') {
+        matrixBWebhook('checkout.session.async_payment_failed', 'cs_b23_first', 50_000, 'pi_b23_sepa', 'unpaid');
+        $secondFake = new FakeStripeHttpClient([
+            matrixBSession('cs_b23_second', 'open', 'unpaid', 50_000),
+        ]);
     } else {
-        $retrieveStatus = ['expired', 'unpaid'];
+        $secondFake = new FakeStripeHttpClient([
+            matrixBSession('cs_b23_first', 'expired', 'unpaid', 50_000),
+            matrixBSession('cs_b23_second', 'open', 'unpaid', 50_000),
+        ]);
     }
 
-    $secondFake = new FakeStripeHttpClient([
-        matrixBSession('cs_b23_first', $retrieveStatus[0], $retrieveStatus[1], 50_000),
-        matrixBSession('cs_b23_second', 'open', 'unpaid', 50_000),
-    ]);
     ApiRequestor::setHttpClient($secondFake);
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
-    $secondKey = collect($secondFake->requests[1]['headers'])->first(fn (string $h) => str_starts_with($h, 'Idempotency-Key:'));
+    $createRequest = collect($secondFake->requests)->firstWhere('method', 'post');
+    $secondKey = collect($createRequest['headers'])->first(fn (string $h) => str_starts_with($h, 'Idempotency-Key:'));
 
     expect($firstKey)->not->toBeNull()
         ->and($secondKey)->not->toBeNull()
         ->and($secondKey)->not->toBe($firstKey);
-})->with(['sepa_inflight', 'undo_after_conflict', 'expired']);
+})->with(['sepa_failed', 'undo_after_conflict', 'expired']);
 
 // B24a (R3): Gestückelte 2× Stripe-Settlements (300 € pi_1 + 200 € pi_2) -> Vollgutschrift, Folgegutschriften & SettlePaymentPlan
 it('B24a: splits full, sequential, and plan-settlement refunds cleanly across multiple Stripe PaymentIntents', function (string $mode) {

@@ -5,6 +5,7 @@ namespace App\Payments\Actions;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Payments\Support\PaymentSettings;
 use RuntimeException;
 use Stripe\StripeClient;
@@ -63,6 +64,10 @@ class ConfirmInstallmentCheckoutSession
         $session = $client->checkout->sessions->retrieve($sessionId);
 
         if ($session->payment_status !== 'paid') {
+            if ($session->status === 'complete') {
+                InvoicePaymentRule::markStripeSessionProcessing($installment, $sessionId, $session->amount_total);
+            }
+
             return $installment;
         }
 

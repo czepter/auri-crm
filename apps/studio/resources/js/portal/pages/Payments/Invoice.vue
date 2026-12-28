@@ -31,6 +31,7 @@ const props = defineProps<{
     creditNotes: { id: string; number: string; amount: number; issuedOn: string; hasDocument: boolean }[]
   }
   payInstallmentId: string | null
+  paymentProcessing?: boolean
 }>()
 
 const paying = ref(false)
@@ -59,7 +60,7 @@ function payNow() {
       <div class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-12 max-w-[680px] border-t border-border pt-8">
         <div class="flex flex-wrap items-baseline justify-between gap-4">
           <span class="inline-flex items-center gap-2 text-small text-muted-foreground">
-            <PortalDot :state="invoice.status === 'paid' ? 'done' : invoice.status === 'cancelled' ? 'neutral' : 'open'" />{{ invoice.statusLabel }}
+            <PortalDot :state="invoice.status === 'paid' ? 'done' : invoice.status === 'cancelled' ? 'neutral' : 'open'" />{{ paymentProcessing ? $t('portal.paymentProcessing') : invoice.statusLabel }}
           </span>
         </div>
         <p v-if="invoice.summaryRows.length" class="mt-4 font-serif text-heading  tabular-nums">

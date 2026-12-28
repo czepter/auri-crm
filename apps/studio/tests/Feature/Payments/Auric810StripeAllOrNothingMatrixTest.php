@@ -544,17 +544,17 @@ it('K4-2 (M1 proof): guarantees at most one applied Stripe settlement on a new i
     $admin = staffMember(StaffRole::Admin);
     [, , $plan, [$r1], [$inv1]] = auric810Setup([50_000]);
 
-    // Session 1 (SEPA in-flight) then Session 2 (Card) both opened for full 500 EUR.
+    // Session 1 (SEPA) fails asynchronously, so Session 2 (Card) is legitimately opened for full 500 EUR.
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([auric810Session('cs_m1_sepa', 'open', 'unpaid', 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    auric810Webhook('checkout.session.async_payment_failed', 'cs_m1_sepa', 50_000, 'pi_m1_sepa', 'unpaid');
 
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([
-        auric810Session('cs_m1_sepa', 'complete', 'unpaid', 50_000),
         auric810Session('cs_m1_card', 'open', 'unpaid', 50_000),
     ]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
-    // Both end up paid: card settles first, SEPA arrives later.
+    // Both end up paid (card settles first, late SEPA arrives anyway).
     auric810Webhook('checkout.session.completed', 'cs_m1_card', 50_000, 'pi_m1_card');
     auric810Webhook('checkout.session.async_payment_succeeded', 'cs_m1_sepa', 50_000, 'pi_m1_sepa');
 

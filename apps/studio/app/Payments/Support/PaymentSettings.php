@@ -45,7 +45,7 @@ final class PaymentSettings
      */
     public static function payableNow(PortalInstallmentData $row): bool
     {
-        if (! in_array($row->portalState, ['open', 'overdue'], true)) {
+        if (! in_array($row->portalState, ['open', 'overdue'], true) || $row->stripeProcessing) {
             return false;
         }
 

@@ -2596,6 +2596,7 @@
     "payNowTitle": "Kartenzahlung",
     "payNowRemaining": "{amount} zahlen",
     "payNowSuccess": "Zahlung eingegangen.",
+    "paymentProcessing": "Zahlung wird verarbeitet",
     "payNowCancelled": "Zahlung abgebrochen.",
     "maintenanceTitle": "Portal vorübergehend geschlossen",
     "maintenanceDefaultMessage": "Das Portal ist vorübergehend nicht erreichbar.",

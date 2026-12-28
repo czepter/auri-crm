@@ -13,4 +13,7 @@ class PortalInstallmentData extends PaymentInstallmentData
 
     /** AURIC-810: true only when the full unpaid invoice can be paid via Stripe Checkout. */
     public bool $stripePayable = false;
+
+    /** True while an async Stripe payment (e.g. SEPA) is still processing for this invoice. */
+    public bool $stripeProcessing = false;
 }
