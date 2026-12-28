@@ -106,7 +106,7 @@ describe('Rechnung Detail editableTicks', () => {
       dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
       await settle()
 
-      expect(patch).toHaveBeenLastCalledWith(`/raten/${expected.id}/eingang`, { paid_on: expected.iso })
+      expect(patch).toHaveBeenLastCalledWith(`/raten/${expected.id}/eingang`, { paid_on: expected.iso, expected_paid_on: expected.iso })
     }
   })
 

@@ -81,7 +81,7 @@ class CancelInvoice
             $paidRates = $installments->filter(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid);
 
             if ($paidRates->isNotEmpty()) {
-                $paidRates->load(['plan', 'invoice.creditNotes']);
+                $paidRates->load(['plan', 'invoice.creditNotes', 'stripeCheckoutSettlements']);
                 $undoable = $paidRates->every(fn (PaymentInstallment $row) => UndoInstallmentPayment::allowed($row));
 
                 throw ValidationException::withMessages([

@@ -46,7 +46,7 @@ class InvoiceDetailData extends Data
     /** @param  list<TimelineEntryData>  $reminders  what Automation knows about this invoice, which Payments may not read itself */
     public static function fromModel(Invoice $invoice, array $reminders = []): self
     {
-        $invoice->loadMissing(['items.installment', 'installments.plan', 'creditNotes', 'contact', 'case', 'views']);
+        $invoice->loadMissing(['items.installment', 'installments.plan', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views']);
 
         $figures = InvoiceFigures::forInvoice($invoice);
         $unclear = $invoice->installments->first()?->hasUnclearQuote() === true;

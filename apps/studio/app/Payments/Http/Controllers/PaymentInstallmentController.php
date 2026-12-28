@@ -36,6 +36,7 @@ class PaymentInstallmentController extends Controller
             'method' => ['required', Rule::enum(SettledVia::class)],
             'reference' => ['nullable', 'string', 'max:255'],
             'amount' => ['nullable', 'integer', 'min:1'],
+            'expected_remaining' => ['nullable', 'integer', 'min:0'],
         ]);
 
         $markPaid(
@@ -45,6 +46,7 @@ class PaymentInstallmentController extends Controller
             $validated['reference'] ?? null,
             auth('staff')->user(),
             $validated['amount'] ?? null,
+            expectedRemaining: $validated['expected_remaining'] ?? null,
         );
 
         return back();
@@ -56,9 +58,16 @@ class PaymentInstallmentController extends Controller
 
         $validated = $request->validate([
             'paid_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
+            'expected_paid_on' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
-        $date($installment, $validated['paid_on'], auth('staff')->user());
+        $date(
+            $installment,
+            $validated['paid_on'],
+            auth('staff')->user(),
+            checkExpected: $request->has('expected_paid_on'),
+            expectedPaidOn: $validated['expected_paid_on'] ?? null,
+        );
 
         return back();
     }

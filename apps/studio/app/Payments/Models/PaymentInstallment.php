@@ -120,6 +120,18 @@ class PaymentInstallment extends Model
         return $this->belongsTo(Invoice::class);
     }
 
+    public function stripeCheckoutSettlements(): HasMany
+    {
+        return $this->hasMany(StripeCheckoutSettlement::class);
+    }
+
+    public function isStripeCheckoutSettled(): bool
+    {
+        return $this->relationLoaded('stripeCheckoutSettlements')
+            ? $this->stripeCheckoutSettlements->isNotEmpty()
+            : $this->stripeCheckoutSettlements()->exists();
+    }
+
     /** The plan's project, or the invoice's for a rate outside any plan. */
     public function case(): ?ClientCase
     {

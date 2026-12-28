@@ -129,9 +129,9 @@ it('keeps the first Stripe credit note when the second fails and never double-re
         ]);
 
         app(IssueInvoice::class)($first);
-        app(MarkInstallmentPaid::class)($first->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_first_1');
+        app(MarkInstallmentPaid::class)($first->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_first_1', checkoutSessionId: 'cs_first_1');
         app(IssueInvoice::class)($second);
-        app(MarkInstallmentPaid::class)($second->fresh(), SettledVia::Stripe, '2026-09-03', 'pi_second_2');
+        app(MarkInstallmentPaid::class)($second->fresh(), SettledVia::Stripe, '2026-09-03', 'pi_second_2', checkoutSessionId: 'cs_second_2');
 
         $decisions = [
             $first->public_id => ['action' => 'credit', 'amount' => 20_000],
@@ -195,8 +195,8 @@ it('credits each paid rate on a multi-rate invoice independently and omits amoun
 
         // Both rates live on ONE invoice (#480).
         app(IssueInvoice::class)(collect([$first, $second]));
-        app(MarkInstallmentPaid::class)($first->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_multi_1');
-        app(MarkInstallmentPaid::class)($second->fresh(), SettledVia::Stripe, '2026-09-03', 'pi_multi_2');
+        app(MarkInstallmentPaid::class)($first->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_multi_1', checkoutSessionId: 'cs_multi_1');
+        app(MarkInstallmentPaid::class)($second->fresh(), SettledVia::Stripe, '2026-09-03', 'pi_multi_2', checkoutSessionId: 'cs_multi_2');
 
         $fake = new FakeStripeHttpClient([
             ['status' => 200, 'body' => ['id' => 're_multi_1', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
@@ -258,7 +258,7 @@ it('uses fresh locked installments inside IssueCreditNote so a concurrently reco
         app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-09-01', 'UEB-1', amount: 10_000);
         $staleInvoice = $invoice->fresh('installments');
 
-        app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_fresh_1', amount: 10_000);
+        app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_fresh_1', amount: 10_000, checkoutSessionId: 'cs_fresh_1');
 
         $fake = new FakeStripeHttpClient([
             ['status' => 200, 'body' => ['id' => 're_fresh_1', 'object' => 'refund', 'amount' => 10_000, 'status' => 'succeeded']],
