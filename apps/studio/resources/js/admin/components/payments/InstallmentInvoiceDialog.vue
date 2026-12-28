@@ -29,6 +29,7 @@ const props = defineProps<{
     id: string
     label: string
     amount: number | string
+    invoiceId?: string | null
     unclear?: boolean
     deviation?: App.Payments.Data.PaymentInstallmentData['deviation']
     doubleBilling?: App.Payments.Data.PaymentInstallmentData['doubleBilling']
@@ -45,8 +46,9 @@ const assignForm = useForm({ quote_id: '' })
 const chosenQuote = ref('')
 const { t } = useI18n()
 
+const assignOnly = computed(() => Boolean(props.installment.invoiceId))
 const primary = computed(() => props.people.find((person) => person.role === 'primary'))
-const blocked = computed(() => !primary.value || primary.value.erased)
+const blocked = computed(() => !assignOnly.value && (!primary.value || primary.value.erased))
 const unclearBlocked = computed(() => !blocked.value && !!props.installment.unclear)
 const recipient = computed(() => {
   if (!primary.value) return t('payments.issueNoRecipient')
@@ -69,12 +71,13 @@ function assignQuote() {
     preserveScroll: true,
     onSuccess: () => {
       chosenQuote.value = ''
+      if (assignOnly.value) open.value = false
     },
   })
 }
 
 function submit() {
-  if (form.processing || unclearBlocked.value) return
+  if (form.processing || unclearBlocked.value || assignOnly.value) return
   form.post(`/raten/${props.installment.id}/rechnung`, {
     preserveScroll: true,
     onSuccess: () => (open.value = false),
@@ -90,15 +93,15 @@ function submit() {
 
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>{{ $t('payments.issueTitle', { label: installment.label }) }}</DialogTitle>
+        <DialogTitle>{{ assignOnly ? $t('payments.assignQuote') : $t('payments.issueTitle', { label: installment.label }) }}</DialogTitle>
         <DialogDescription>
-          <span class="block">{{ recipient }} · {{ formatEuros(Number(installment.amount)) }}</span>
-          <span v-if="!blocked && !unclearBlocked" class="mt-2 block">{{ $t('payments.issueConsequence') }}</span>
+          <span class="block">{{ assignOnly ? installment.label : recipient }} · {{ formatEuros(Number(installment.amount)) }}</span>
+          <span v-if="!assignOnly && !blocked && !unclearBlocked" class="mt-2 block">{{ $t('payments.issueConsequence') }}</span>
           <span v-if="unclearBlocked" class="mt-2 block [overflow-wrap:anywhere]">{{ $t('payments.issueUnclearQuote') }}</span>
-          <span v-if="!blocked && installment.doubleBilling" class="mt-2 block font-semibold text-foreground [overflow-wrap:anywhere]">
+          <span v-if="!assignOnly && !blocked && installment.doubleBilling" class="mt-2 block font-semibold text-foreground [overflow-wrap:anywhere]">
             {{ $t('payments.doubleBilling', { number: installment.doubleBilling.quote, billed: formatEuros(installment.doubleBilling.billed), excess: formatEuros(installment.doubleBilling.excess) }) }}
           </span>
-          <span v-if="!blocked && installment.deviation" class="mt-2 block [overflow-wrap:anywhere]">{{ deviationText($t, installment.deviation) }}</span>
+          <span v-if="!assignOnly && !blocked && installment.deviation" class="mt-2 block [overflow-wrap:anywhere]">{{ deviationText($t, installment.deviation) }}</span>
         </DialogDescription>
       </DialogHeader>
 
@@ -114,7 +117,7 @@ function submit() {
             <span class="shrink-0 tabular-nums">{{ formatEuros(quote.gross) }}</span>
           </label>
         </RadioGroup>
-        <Button class="mt-4 max-sm:h-11" variant="secondary" type="button" :disabled="!chosenQuote || assignForm.processing" @click="assignQuote">
+        <Button class="mt-4 max-sm:h-11" :variant="assignOnly ? 'default' : 'secondary'" type="button" :disabled="!chosenQuote || assignForm.processing" @click="assignQuote">
           {{ $t('payments.assignQuote') }}
         </Button>
         <p v-if="error" role="alert" class="mt-2 mb-0 text-small text-destructive">{{ error }}</p>
@@ -125,11 +128,11 @@ function submit() {
       </DialogBody>
 
       <DialogFooter>
-        <Button class="ml-auto max-sm:h-11" type="button" :disabled="blocked || unclearBlocked || form.processing" @click="submit">
+        <Button v-if="!assignOnly" class="ml-auto max-sm:h-11" type="button" :disabled="blocked || unclearBlocked || form.processing" @click="submit">
           {{ $t('payments.issueInvoice') }}
         </Button>
         <DialogClose as-child>
-          <Button class="max-sm:h-11" variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
+          <Button :class="['max-sm:h-11', assignOnly && 'ml-auto']" variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
         </DialogClose>
       </DialogFooter>
     </DialogContent>

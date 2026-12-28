@@ -50,6 +50,7 @@ const primary = { name: 'Marie Fuhrmann', role: 'primary', erased: false }
 async function open(
   people = [primary],
   rate: {
+    invoiceId?: string | null
     unclear?: boolean
     deviation?: App.Payments.Data.PaymentInstallmentData['deviation']
     doubleBilling?: App.Payments.Data.PaymentInstallmentData['doubleBilling']
@@ -119,4 +120,25 @@ it('lets staff assign an accepted quote on an unclear rate before issuing', asyn
   await settle()
 
   expect(patch).toHaveBeenCalledWith('/raten/r-2/angebot')
+})
+
+it('opens in assign-only mode for an already-invoiced unclear rate without showing an issue button', async () => {
+  await open([primary], { invoiceId: 'inv-1', unclear: true }, [
+    { id: 'q-1', number: 'AN-2026-1', gross: 119_000 },
+    { id: 'q-2', number: 'AN-2026-2', gross: 53_500 },
+  ])
+
+  const buttons = [...dialog()!.querySelectorAll('button')]
+  expect(buttons.some((button) => button.textContent?.includes(de.payments.issueInvoice))).toBe(false)
+
+  const radios = dialog()!.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+  radios[0]!.click()
+  await settle()
+
+  const assignButton = buttons.find((button) => button.textContent?.includes(de.payments.assignQuote))!
+  assignButton.click()
+  await settle()
+
+  expect(patch).toHaveBeenCalledWith('/raten/r-2/angebot')
+  expect(post).not.toHaveBeenCalled()
 })

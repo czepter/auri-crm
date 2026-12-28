@@ -3,6 +3,7 @@
 namespace App\Payments\Actions;
 
 use App\Models\User;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -16,9 +17,11 @@ class AssignInstallmentQuote
     {
         return DB::transaction(function () use ($installment, $quote, $actor) {
             $row = PaymentInstallment::query()
-                ->with('plan')
+                ->with(['plan', 'invoice.installments'])
                 ->lockForUpdate()
                 ->findOrFail($installment->id);
+
+            $invoice = $row->invoice;
 
             $refusal = match (true) {
                 $row->plan === null => 'payments.invoiceOnePlan',
@@ -27,6 +30,8 @@ class AssignInstallmentQuote
                 $quote->case_id !== $row->plan->case_id
                     || $quote->isImported()
                     || $quote->status !== QuoteStatus::Accepted => 'payments.quoteNotAcceptedForCase',
+                $invoice !== null && $invoice->installments->contains(fn (PaymentInstallment $sibling) => $sibling->quote_id !== null && $sibling->quote_id !== $quote->id) => 'payments.mixedQuotes',
+                $invoice !== null && $this->vatContradicts($invoice, $quote) => 'payments.quoteVatMismatch',
                 default => null,
             };
 
@@ -46,5 +51,65 @@ class AssignInstallmentQuote
 
             return $row->fresh(['quote', 'plan.case', 'invoice.creditNotes', 'invoice.installments']);
         });
+    }
+
+    private function vatContradicts(Invoice $invoice, Quote $quote): bool
+    {
+        $hasFrozenLines = is_array($invoice->tax_lines) && $invoice->tax_lines !== [];
+
+        if ($invoice->vat_mode === null && ! $hasFrozenLines) {
+            return false;
+        }
+
+        if ($invoice->vat_mode !== null && $quote->vat_mode !== null && $invoice->vat_mode !== $quote->vat_mode) {
+            return true;
+        }
+
+        if ($quote->vat_mode === 'small_business') {
+            if ($invoice->vat_rate !== null && (int) $invoice->vat_rate !== 0) {
+                return true;
+            }
+
+            if ($hasFrozenLines) {
+                foreach ($invoice->tax_lines as $line) {
+                    if ((int) ($line['rate'] ?? 0) !== 0 || (int) ($line['vat'] ?? 0) !== 0) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        $allowedRates = collect($quote->vatLines())
+            ->pluck('rate')
+            ->map(fn (mixed $rate) => (int) $rate)
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($allowedRates === [] && $quote->vat_rate !== null) {
+            $allowedRates = [(int) $quote->vat_rate];
+        }
+
+        if ($allowedRates === []) {
+            return false;
+        }
+
+        if ($hasFrozenLines) {
+            foreach ($invoice->tax_lines as $line) {
+                if ((int) ($line['net'] ?? 0) === 0 && (int) ($line['vat'] ?? 0) === 0) {
+                    continue;
+                }
+
+                if (! in_array((int) ($line['rate'] ?? -1), $allowedRates, true)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return $invoice->vat_rate !== null && ! in_array((int) $invoice->vat_rate, $allowedRates, true);
     }
 }

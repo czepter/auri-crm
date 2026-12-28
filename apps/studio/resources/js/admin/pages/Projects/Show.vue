@@ -541,9 +541,14 @@ function complete(row: App.Crm.Data.TaskRowData) {
                             </div>
                             <Chip v-if="row.invoiceId" class="justify-self-start" :tone="INVOICE_CHIP[row.invoiceStatus!]">{{ row.invoiceStatusLabel }}</Chip>
                             <Chip v-else class="justify-self-start" tone="neutral">{{ $t("project.noInvoice") }}</Chip>
-                            <Button v-if="row.invoiceId" variant="secondary" as-child>
-                                <Link :href="`/rechnungen/${row.invoiceId}`">{{ $t("project.toInvoice") }}</Link>
-                            </Button>
+                            <div v-if="row.invoiceId" class="flex flex-wrap items-center gap-2">
+                                <InstallmentInvoiceDialog v-if="row.unclear && header.canManagePaymentPlan && row.status !== 'cancelled'" :installment="row" :project-id="header.id" :people="header.people" :accepted-quotes="plan?.acceptedQuotes">
+                                    <Button variant="secondary" type="button">{{ $t("payments.assignQuote") }}</Button>
+                                </InstallmentInvoiceDialog>
+                                <Button variant="secondary" as-child>
+                                    <Link :href="`/rechnungen/${row.invoiceId}`">{{ $t("project.toInvoice") }}</Link>
+                                </Button>
+                            </div>
                             <InstallmentInvoiceDialog v-else-if="canIssue" :installment="row" :project-id="header.id" :people="header.people" :accepted-quotes="plan?.acceptedQuotes">
                                 <Button variant="secondary" type="button">
                                     {{ row.unclear ? $t("payments.assignQuote") : $t("payments.issueInvoice") }}

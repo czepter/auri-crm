@@ -92,7 +92,13 @@ class IssueCreditNote
                 }
             }
 
-            $installments = $locked->installments()->with('stripeCheckoutSettlements')->orderBy('id')->lockForUpdate()->get();
+            $installments = $locked->installments()->with(['stripeCheckoutSettlements', 'plan.case'])->orderBy('id')->lockForUpdate()->get();
+            $hasFrozenVat = $locked->vat_mode !== null || (is_array($locked->tax_lines) && $locked->tax_lines !== []);
+
+            if (! $hasFrozenVat && $installments->contains(fn (PaymentInstallment $row) => $row->hasUnclearQuote())) {
+                throw ValidationException::withMessages(['amount' => __('payments.unclearQuoteNotIssuable')]);
+            }
+
             $remaining = (int) $installments->sum('paid_amount') - (int) $locked->creditNotes()->sum('amount');
 
             if ($amount > $remaining) {

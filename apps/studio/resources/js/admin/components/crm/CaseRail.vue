@@ -103,11 +103,19 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
                 <span v-if="instalment.status === 'paid'">{{ instalment.statusLabel }}</span>
                 <span v-else-if="instalment.isLate" class="text-destructive">{{ $t('dashboard.overdue') }}</span>
                 <Link v-if="instalment.invoiceId" :href="`/rechnungen/${instalment.invoiceId}`" class="ml-auto text-ring no-underline hover:underline">{{ instalment.invoiceNumber }}</Link>
-                <InstallmentInvoiceDialog v-else-if="header.canManagePaymentPlan && instalment.status !== 'cancelled'" :installment="instalment" :project-id="header.id" :people="header.people">
+                <InstallmentInvoiceDialog v-else-if="header.canManagePaymentPlan && instalment.status !== 'cancelled'" :installment="instalment" :project-id="header.id" :people="header.people" :accepted-quotes="header.paymentPlan.acceptedQuotes">
                     <button
                         type="button"
                         class="ml-auto cursor-pointer border-0 bg-transparent p-0 text-small text-ring hover:underline"
-                    >{{ $t('payments.issueInvoice') }}</button>
+                    >{{ instalment.unclear ? $t('payments.assignQuote') : $t('payments.issueInvoice') }}</button>
+                </InstallmentInvoiceDialog>
+            </div>
+            <div v-if="header.canManagePaymentPlan && instalment.invoiceId && instalment.unclear && instalment.status !== 'cancelled'" class="mt-2">
+                <InstallmentInvoiceDialog :installment="instalment" :project-id="header.id" :people="header.people" :accepted-quotes="header.paymentPlan.acceptedQuotes">
+                    <button
+                        type="button"
+                        class="cursor-pointer border-0 bg-transparent p-0 text-small text-ring hover:underline"
+                    >{{ $t('payments.assignQuote') }}</button>
                 </InstallmentInvoiceDialog>
             </div>
             <div v-if="header.canManagePaymentPlan && !instalment.invoiceId && instalment.undoable" class="mt-2">
