@@ -1,5 +1,6 @@
 <?php
 
+use App\Documents\Support\DocumentMergeData;
 use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Payments\Actions\AssignInstallmentQuote;
@@ -8,6 +9,7 @@ use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
@@ -469,8 +471,18 @@ it('A14: allows assigning a pre-was_final legacy invoice taxed at quote->vat_rat
 
     app(AssignInstallmentQuote::class)($r1->fresh(), $a);
     $inv2 = app(IssueInvoice::class)($r2->fresh());
+    $fig2 = InvoiceFigures::forInvoice($inv2->fresh());
+    $detail = InvoiceDetailData::fromModel($inv2->fresh());
+    $merge = app(InvoiceMergeData::class)->forInvoice($inv2->fresh())['invoice'];
 
-    expect($inv2->was_final)->toBeTrue();
+    expect($inv2->was_final)->toBeTrue()
+        ->and($fig2->net)->toBe(70_000)
+        ->and($fig2->vat)->toBe(1_300)
+        ->and($fig2->gross)->toBe(71_300)
+        ->and($detail->net)->toBe($fig2->net)
+        ->and($detail->vat)->toBe($fig2->vat)
+        ->and($detail->gross)->toBe($fig2->gross)
+        ->and($merge['gross'])->toBe(DocumentMergeData::money(71_300));
 });
 
 // A15: 100 % gutgeschriebene unklare Altrechnung -> keine Geisteranzahlung, klare QuoteDeviation
@@ -515,4 +527,139 @@ it('A16: blocks credit note on an unclear legacy invoice without frozen VAT unti
     $note = app(IssueCreditNote::class)($inv1->fresh(), 50_000, 'Teilgutschrift');
 
     expect($note->amount)->toBe(50_000);
+});
+
+// A17 (R1): Wechsel § 19 -> Regelbesteuerung + #480-Mischrechnung (bezahlte §-19-Altrate 0 % + unbezahlte 19-%-Freiposition)
+it('A17: allows assigning a #480 mixed invoice with a 0% §19 legacy rate and an unpaid 19% free item after switching to standard VAT', function () {
+    $a = matrixAQuote($this, 'AN-A17-A', [['title' => 'Reportage §19', 'unit_price' => 100_000]], 0, 'small_business');
+    [, [$r1, $r2]] = matrixAPlan($this, [
+        ['amount' => 30_000, 'quote_id' => null],
+        ['amount' => 70_000, 'quote_id' => $a->id],
+    ]);
+
+    // Studio switched to standard 19% VAT after Quote A was accepted; mixed #480 invoice carries 0% rate + 19% free item.
+    app(UpdateStudioSetting::class)('vat_mode', 'standard', null);
+    app(UpdateStudioSetting::class)('vat_rate', 1900, null);
+
+    $inv1 = app(IssueInvoice::class)->positions($this->project->primaryContact(), $this->project, [
+        ['installment' => $r1, 'title' => 'Anzahlung'],
+        ['title' => 'Zusatzleistung', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900],
+    ], '2026-09-01');
+
+    // Only the plan rate (300 EUR) is paid; the 238 EUR free position stays unpaid.
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-21', 'UEB-A17');
+
+    $b = matrixAQuote($this, 'AN-A17-B', [['title' => 'Nachtrag 19%', 'unit_price' => 50_000]], 1900, 'standard');
+
+    // Assigning to 19% Quote B must still be refused; assigning to §19 Quote A must succeed.
+    expect(fn () => app(AssignInstallmentQuote::class)($r1->fresh(), $b))
+        ->toThrow(ValidationException::class, __('payments.quoteVatMismatch'));
+
+    app(AssignInstallmentQuote::class)($r1->fresh(), $a);
+
+    $inv2 = app(IssueInvoice::class)($r2->fresh());
+    $fig2 = InvoiceFigures::forInvoice($inv2->fresh());
+    $detail = InvoiceDetailData::fromModel($inv2->fresh());
+    $merge = app(InvoiceMergeData::class)->forInvoice($inv2->fresh())['invoice'];
+
+    expect($inv2->was_final)->toBeTrue()
+        ->and(InvoiceFigures::deposits($inv2->fresh()))->toHaveCount(1)
+        ->and(InvoiceFigures::deposits($inv2->fresh())->first()['figures']->gross)->toBe(30_000)
+        ->and($fig2->vat)->toBe(0)
+        ->and($fig2->gross)->toBe(70_000)
+        ->and($detail->vat)->toBe(0)
+        ->and($detail->gross)->toBe(70_000)
+        ->and($merge['gross'])->toBe(DocumentMergeData::money(70_000))
+        ->and($merge['deposits'][0]['gross'])->toBe(DocumentMergeData::money(30_000));
+});
+
+// A18: Gegenrichtung Wechsel Regelbesteuerung (19 %) -> § 19: Schlussrechnung bleibt auf 19 % (Studio == PDF)
+it('A18: keeps 19% quote VAT on final invoice after switching studio to §19 small business, matching Studio and PDF', function () {
+    $a = matrixAQuote($this, 'AN-A18-A', [['title' => 'Reportage 19%', 'unit_price' => 100_000]], 1900, 'standard');
+    [, [$r1, $r2]] = matrixAPlan($this, [
+        ['amount' => 35_700, 'quote_id' => $a->id],
+        ['amount' => 83_300, 'quote_id' => $a->id],
+    ]);
+
+    app(IssueInvoice::class)($r1);
+
+    app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
+    app(UpdateStudioSetting::class)('vat_rate', 0, null);
+
+    $inv2 = app(IssueInvoice::class)($r2->fresh());
+    $fig2 = InvoiceFigures::forInvoice($inv2->fresh());
+    $detail = InvoiceDetailData::fromModel($inv2->fresh());
+    $merge = app(InvoiceMergeData::class)->forInvoice($inv2->fresh())['invoice'];
+
+    expect($inv2->was_final)->toBeTrue()
+        ->and($fig2->smallBusiness)->toBeFalse()
+        ->and($fig2->net)->toBe(70_000)
+        ->and($fig2->vat)->toBe(13_300)
+        ->and($detail->net)->toBe(70_000)
+        ->and($detail->vat)->toBe(13_300)
+        ->and($merge['net'])->toBe(DocumentMergeData::money(70_000))
+        ->and($merge['vat'])->toBe(DocumentMergeData::money(13_300))
+        ->and($merge['gross'])->toBe(DocumentMergeData::money(83_300));
+});
+
+// A19 (R4): #480-Mischrechnung mit Teilgutschrift -> Abweichung in Studio (QuoteDeviation) und Schlussrechnungs-PDF identisch
+it('A19: matches QuoteDeviation in Studio with final invoice PDF deviation after partial credit note on #480 mixed invoice', function () {
+    $a = matrixAQuote($this, 'AN-A19-A', [['title' => 'Reportage', 'unit_price' => 100_000]], 1900);
+    [, [$r1, $r2]] = matrixAPlan($this, [
+        ['amount' => 35_700, 'quote_id' => $a->id],
+        ['amount' => 83_300, 'quote_id' => $a->id],
+    ]);
+
+    // 357 EUR rate (19%) + 214 EUR free photobook (7%) = 571 EUR
+    $inv1 = app(IssueInvoice::class)->positions($this->project->primaryContact(), $this->project, [
+        ['installment' => $r1, 'title' => 'Anzahlung'],
+        ['title' => 'Fotobuch', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 700],
+    ], '2026-09-01');
+
+    foreach ($inv1->fresh()->installments as $row) {
+        app(MarkInstallmentPaid::class)($row, SettledVia::Transfer, '2026-08-21', 'UEB-A19');
+    }
+
+    app(IssueCreditNote::class)($inv1->fresh(), 21_400, 'Fotobuch storniert');
+
+    $inv2 = app(IssueInvoice::class)($r2->fresh());
+    $merge = app(InvoiceMergeData::class)->forInvoice($inv2->fresh())['invoice'];
+    $studioDiff = QuoteDeviation::difference($r2->fresh());
+    $deposits = InvoiceFigures::deposits($inv2->fresh());
+
+    // Proportional rate credit: round(21_400 * 35_700 / 57_100) = 13_380 -> standing deposit = 22_320, deviation = -13_380
+    expect($inv2->was_final)->toBeTrue()
+        ->and($deposits)->toHaveCount(1)
+        ->and($deposits->first()['figures']->gross)->toBe(22_320)
+        ->and($studioDiff)->toBe(-13_380)
+        ->and($merge['deviation'])->toBe('−'.DocumentMergeData::money(13_380));
+});
+
+// A20 (R5): Unterdeckte rabattierte letzte Rate von Angebot A vor einer späteren ungestellten unklaren Rate -> blockiert statt still was_final = false
+it('A20: blocks issuing an under-covered discounted final rate while a later uninvoiced unclear sibling exists, then issues final after assignment', function () {
+    $a = matrixAQuote($this, 'AN-A20-A', [['title' => 'Reportage', 'unit_price' => 100_000]], 1900);
+    $b = matrixAQuote($this, 'AN-A20-B', [['title' => 'Nachtrag', 'unit_price' => 50_000]], 700);
+    [, [$r0, $r1, $r2]] = matrixAPlan($this, [
+        ['amount' => 35_700, 'quote_id' => $a->id],
+        ['amount' => 70_000, 'quote_id' => $a->id],
+        ['amount' => 53_500, 'quote_id' => null],
+    ]);
+
+    $inv0 = app(IssueInvoice::class)($r0);
+    expect($inv0->was_final)->toBeFalse();
+
+    // Must NOT silently degrade r1 to was_final = false while r2 is still unassigned.
+    expect(fn () => app(IssueInvoice::class)($r1->fresh()))
+        ->toThrow(ValidationException::class, __('payments.unclearSiblingNotIssuable'));
+
+    // Studio assigns r2 to Quote B -> r1 is now unambiguously Quote A's Schlussrate with -133 EUR deviation.
+    app(AssignInstallmentQuote::class)($r2->fresh(), $b);
+    $inv1 = app(IssueInvoice::class)($r1->fresh());
+    $merge = app(InvoiceMergeData::class)->forInvoice($inv1->fresh())['invoice'];
+
+    expect($inv1->was_final)->toBeTrue()
+        ->and(InvoiceFigures::deposits($inv1->fresh()))->toHaveCount(1)
+        ->and(InvoiceFigures::deposits($inv1->fresh())->first()['invoice']->id)->toBe($inv0->id)
+        ->and(QuoteDeviation::difference($r1->fresh()))->toBe(-13_300)
+        ->and($merge['deviation'])->toBe('−'.DocumentMergeData::money(13_300));
 });
