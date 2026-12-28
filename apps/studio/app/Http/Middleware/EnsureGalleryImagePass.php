@@ -26,7 +26,7 @@ class EnsureGalleryImagePass
             return $next($request);
         }
 
-        abort_if($gallery->isWithdrawn(), 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired(), 404);
 
         if (! $gallery->requiresViewPassword()) {
             return $next($request);

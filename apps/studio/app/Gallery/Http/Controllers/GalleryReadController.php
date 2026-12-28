@@ -83,7 +83,7 @@ class GalleryReadController extends Controller
     {
         // G-14/R39: withdrawal wins over every other state below — see this
         // class's own doc comment for the full order.
-        abort_if($gallery->isWithdrawn(), 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired(), 404);
 
         // R43: a preview pass outranks pre-release — a specific credential
         // beats that gallery's public default. is_string(), not a raw

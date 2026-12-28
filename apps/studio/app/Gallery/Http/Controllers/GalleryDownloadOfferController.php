@@ -38,7 +38,7 @@ class GalleryDownloadOfferController extends Controller
 
     public function store(Request $request, Gallery $gallery, GallerySecretGate $gate, StartZipBuild $start): JsonResponse
     {
-        abort_if($gallery->isWithdrawn() || $gallery->currentVersion === null, 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired() || $gallery->currentVersion === null, 404);
 
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:255'],

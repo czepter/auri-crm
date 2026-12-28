@@ -1007,6 +1007,9 @@ Route::middleware('audience:staff')->group(function () {
             ->name('galleries.show');
         Route::patch('/galerien/{gallery}', [GalleryRecordController::class, 'update'])
             ->name('galleries.update');
+        // AURIC-819: Laufzeit direkt aus der Liste oder den Einstellungen verlängern.
+        Route::post('/galerien/{gallery}/verlaengern', [GalleryRecordController::class, 'extendExpiry'])
+            ->name('galleries.extend-expiry');
         Route::get('/galerien/{gallery}/ausgeblendet', [AssetHideController::class, 'index'])
             ->name('galleries.hidden.index');
         Route::delete('/galerien/{gallery}/ausgeblendet/{hide}', [AssetHideController::class, 'restore'])
