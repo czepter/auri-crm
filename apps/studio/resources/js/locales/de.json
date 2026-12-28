@@ -1151,7 +1151,13 @@
     "gallery": "Galerie"
   },
   "nav": {
-    "more": "Mehr"
+    "more": "Mehr",
+    "main": "Hauptnavigation",
+    "phone": "Schnellnavigation",
+    "theme": "Darstellung",
+    "themeLight": "Hell",
+    "themeDark": "Dunkel",
+    "themeSystem": "System"
   },
   "dashboard": {
     "title": "Übersicht",

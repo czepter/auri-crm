@@ -5,7 +5,7 @@ withDefaults(defineProps<{ tone?: ChipTone }>(), { tone: 'neutral' })
 
 const TONE: Record<ChipTone, string> = {
   neutral: 'bg-muted text-muted-foreground',
-  info: 'bg-[#E4EDF8] text-[#1B4A80]',
+  info: 'bg-info-bg text-info',
   success: 'bg-ok-bg text-ok',
   warn: 'bg-due-bg text-due',
   danger: 'bg-late-bg text-destructive',
@@ -13,5 +13,5 @@ const TONE: Record<ChipTone, string> = {
 </script>
 
 <template>
-  <span :class="['inline-flex flex-none items-center gap-2 whitespace-nowrap rounded-[var(--r-sm)] px-2 py-1 text-small  font-semibold', TONE[tone]]"><slot /></span>
+  <span :class="['inline-flex flex-none items-center gap-2 whitespace-nowrap rounded-[var(--r-pill)] px-2 py-1 text-small font-semibold', TONE[tone]]"><slot /></span>
 </template>

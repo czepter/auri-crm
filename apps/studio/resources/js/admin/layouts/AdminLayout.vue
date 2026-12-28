@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { Link, router, usePage } from "@inertiajs/vue3";
 import { useMediaQuery } from "@vueuse/core";
 import { toast } from "vue-sonner";
+import { Check } from "lucide-vue-next";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -12,9 +13,11 @@ import {
 import { Toaster } from "@/ui/sonner";
 import { SkeletonSwap } from "@/ui/skeleton-swap";
 import CommandPalette from "@/admin/layouts/CommandPalette.vue";
+import StudioLogo from "@/admin/components/StudioLogo.vue";
 import { Alert } from "@/ui/alert";
 import { Button } from "@/ui/button";
 import { navItems, phoneNav, studioKeys } from "@/admin/lib/nav";
+import { useTheme, type ThemeMode } from "@/admin/lib/theme";
 import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog";
 
 const props = defineProps<{ active: string }>();
@@ -89,6 +92,12 @@ const studioIcon =
     '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>';
 const moreOpen = ref(false);
 const phoneViewport = useMediaQuery("(max-width: 640px)");
+const { mode: themeMode, setMode: setThemeMode } = useTheme();
+const themeOptions: { value: ThemeMode; labelKey: string }[] = [
+    { value: "light", labelKey: "nav.themeLight" },
+    { value: "dark", labelKey: "nav.themeDark" },
+    { value: "system", labelKey: "nav.themeSystem" },
+];
 
 function search() {
     moreOpen.value = false;
@@ -117,20 +126,23 @@ const collectorsOpen = ref<Record<string, boolean>>(
          stopped scoping it. What is left for the attribute to do is take the
          nav out of tokens.css's unlayered svg reset, which no utility can
          outrank. -->
-        <div data-tokens class="flex-none">
+        <aside data-tokens class="flex-none">
             <nav
-                class="flex w-64 flex-col px-3 py-4 max-[1132px]:w-14 max-[1132px]:px-2 sticky top-0 h-screen overflow-y-auto max-[640px]:hidden"
+                :aria-label="$t('nav.main')"
+                class="sticky top-0 flex h-screen w-60 flex-col overflow-y-auto border-r-0 px-3 py-4 max-[1132px]:w-14 max-[1132px]:px-2 max-[640px]:hidden"
             >
-                <div class="mb-px flex items-start gap-1 pb-6 max-[1132px]:hidden">
+                <div class="mb-4 flex items-start gap-1 max-[1132px]:justify-center">
                     <Link
-                        class="flex min-w-0 flex-1 items-center rounded-lg px-2 text-body  font-semibold  text-foreground no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk"
+                        class="flex min-w-0 flex-1 flex-col gap-2 rounded-[var(--r)] px-2 py-1 text-body font-semibold text-foreground no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk max-[1132px]:flex-none max-[1132px]:items-center max-[1132px]:px-0"
                         href="/"
+                        :title="$page.props.brand"
                     >
-                        {{ $page.props.brand }}
+                        <StudioLogo :name="$page.props.brand" :logo-url="$page.props.brandLogo" />
+                        <span class="max-[1132px]:sr-only">{{ $page.props.brand }}</span>
                     </Link>
                     <Link
                         v-if="can.includes('manage_leads')"
-                        class="-mt-1 flex size-6.5 flex-none items-center justify-center rounded-lg text-ink-2 no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk hover:text-foreground"
+                        class="mt-1 flex size-8 flex-none items-center justify-center rounded-[var(--r)] text-ink-2 no-underline transition-colors duration-[120ms] ease-out hover:bg-sunk hover:text-foreground max-[1132px]:hidden"
                         href="/anfragen/neu"
                         :title="$t('leads.createKicker')"
                         :aria-label="$t('leads.createKicker')"
@@ -142,7 +154,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
                 <!-- Above the navigation, not in it: it does not change page, it
              opens a tool. The shortcut stands where a count would. -->
                 <button
-                    class="mb-4 flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-sunk px-2 py-2 text-left text-body   text-ink-2 transition-colors duration-[120ms] ease-out hover:bg-sunk-2 max-[1132px]:justify-center max-[1132px]:px-0 max-[1132px]:py-2"
+                    class="mb-4 flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-[var(--r)] border border-control bg-background px-3 py-2 text-left text-body text-ink-2 transition-colors duration-[120ms] ease-out hover:bg-sunk max-[1132px]:justify-center max-[1132px]:border-0 max-[1132px]:bg-sunk max-[1132px]:px-0 max-[1132px]:py-2"
                     type="button"
                     @click="palette?.open()"
                 >
@@ -373,10 +385,27 @@ const collectorsOpen = ref<Record<string, boolean>>(
                             <path d="m8 10 4-4 4 4M8 14l4 4 4-4" />
                         </svg>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent side="top" align="start" class="w-[190px]">
+                    <DropdownMenuContent side="top" align="start" class="w-[208px]">
                         <DropdownMenuItem as-child>
                             <Link href="/profil">{{ $t("profile.nav") }}</Link>
                         </DropdownMenuItem>
+                        <div class="my-1 h-px bg-border" />
+                        <div class="px-2 py-1 text-small font-semibold text-muted-foreground">
+                            {{ $t("nav.theme") }}
+                        </div>
+                        <DropdownMenuItem
+                            v-for="option in themeOptions"
+                            :key="option.value"
+                            @select="setThemeMode(option.value)"
+                        >
+                            <span>{{ $t(option.labelKey) }}</span>
+                            <Check
+                                v-if="themeMode === option.value"
+                                class="ml-auto size-4"
+                                aria-hidden="true"
+                            />
+                        </DropdownMenuItem>
+                        <div class="my-1 h-px bg-border" />
                         <DropdownMenuItem @select="router.post('/logout')">
                             {{ $t("common.signOut") }}
                         </DropdownMenuItem>
@@ -385,11 +414,12 @@ const collectorsOpen = ref<Record<string, boolean>>(
             </nav>
 
             <CommandPalette ref="palette" />
-        </div>
+        </aside>
 
-        <header class="hidden items-center justify-between pl-6 pr-2 pt-2 max-[640px]:flex">
-            <Link class="text-body  font-semibold  text-foreground no-underline" href="/">
-                {{ $page.props.brand }}
+        <header class="hidden items-center justify-between pl-4 pr-2 pt-2 max-[640px]:flex">
+            <Link class="inline-flex min-h-11 items-center gap-2 text-body font-semibold text-foreground no-underline" href="/">
+                <StudioLogo size="sm" :name="$page.props.brand" :logo-url="$page.props.brandLogo" />
+                <span>{{ $page.props.brand }}</span>
             </Link>
             <Link
                 v-if="can.includes('manage_leads')"
@@ -424,6 +454,7 @@ const collectorsOpen = ref<Record<string, boolean>>(
         </main>
 
         <nav
+            :aria-label="$t('nav.phone')"
             class="fixed inset-x-0 bottom-0 z-30 hidden h-[calc(3.5rem+env(safe-area-inset-bottom))] bg-paper pb-[env(safe-area-inset-bottom)] border-t border-rule max-[640px]:flex"
             data-tokens
         >
@@ -503,6 +534,22 @@ const collectorsOpen = ref<Record<string, boolean>>(
                     <span class="flex size-6 flex-none items-center justify-center rounded-full bg-sunk text-small font-semibold text-ink-2">{{ initials }}</span>
                     {{ user?.name }}
                 </Link>
+                <div class="flex items-center justify-between gap-2 px-6 py-2">
+                    <span class="text-small font-semibold text-muted-foreground">{{ $t("nav.theme") }}</span>
+                    <div class="flex items-center gap-1" role="group" :aria-label="$t('nav.theme')">
+                        <button
+                            v-for="option in themeOptions"
+                            :key="option.value"
+                            type="button"
+                            class="min-h-11 cursor-pointer rounded-[var(--r)] border border-line-hover bg-background px-3 text-small font-semibold text-foreground"
+                            :class="themeMode === option.value && 'border-foreground bg-foreground text-background'"
+                            :aria-pressed="themeMode === option.value"
+                            @click="setThemeMode(option.value)"
+                        >
+                            {{ $t(option.labelKey) }}
+                        </button>
+                    </div>
+                </div>
                 <button
                     class="flex min-h-12 flex-none cursor-pointer items-center border-0 bg-transparent px-6 text-left text-body text-foreground"
                     type="button"

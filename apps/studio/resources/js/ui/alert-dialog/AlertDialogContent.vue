@@ -16,7 +16,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
   <AlertDialogPortal>
     <AlertDialogOverlay
       data-slot="alert-dialog-overlay"
-      class="fixed inset-0 z-50 bg-[rgb(20_16_14_/_0.30)]"
+      class="fixed inset-0 z-50 bg-scrim"
     />
     <!-- Narrower than a form dialog and with no close affordance in the
          corner: this asks one question and both answers are buttons. Reka
@@ -24,11 +24,12 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
          difference between this and Dialog is that it must be answered. -->
     <AlertDialogContent
       data-slot="alert-dialog-panel"
+      aria-modal="true"
       v-bind="forwarded"
       :class="cn(
-        'fixed left-1/2 top-1/2 z-50 flex w-[calc(100vw-2*var(--s5))] max-w-[416px]',
+        'fixed left-1/2 top-1/2 z-50 flex w-[calc(100vw-2*var(--s4))] max-w-[520px]',
         '-translate-x-1/2 -translate-y-1/2 flex-col',
-        'rounded-md border border-line-hover bg-background font-sans text-foreground',
+        'rounded-[var(--r-lg)] border border-line-hover bg-background font-sans text-foreground',
         'outline-none',
         props.class,
       )"
