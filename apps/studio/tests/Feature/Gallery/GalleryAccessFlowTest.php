@@ -14,8 +14,10 @@ use App\Media\Enums\ZipBuildSize;
 use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\Asset;
 use App\Media\Models\ZipBuild;
+use App\Notifications\Jobs\SendMailNotification;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 
@@ -318,4 +320,27 @@ it('never shows a guest the client\'s own archives or what they called them', fu
 
     expect(collect($asClient['builds'])->pluck('listName')->all())
         ->toEqualCanonicalizing(['Für die Eltern']);
+});
+
+it('stops sending the archive-ready mail to one address after three prepares an hour', function () {
+    Queue::fake();
+    Bus::fake();
+
+    $gallery = Gallery::factory()->create();
+    Asset::factory()->for($gallery)->create(['key' => 'galleries/g/a.jpg']);
+    $gallery->publish();
+    leaveAddress($gallery, 'opfer@example.test');
+
+    test()->post("/galerien/{$gallery->public_id}/download/vorbereiten", ['size' => 'original']);
+    ZipBuild::sole()->update(['status' => ZipBuildStatus::Ready]);
+
+    foreach (range(1, 2) as $ignored) {
+        test()->post("/galerien/{$gallery->public_id}/download/vorbereiten", ['size' => 'original'])
+            ->assertSessionHasNoErrors();
+    }
+
+    test()->post("/galerien/{$gallery->public_id}/download/vorbereiten", ['size' => 'original'])
+        ->assertSessionHasErrors('email');
+
+    Bus::assertDispatchedTimes(SendMailNotification::class, 2);
 });

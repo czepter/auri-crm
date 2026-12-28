@@ -107,7 +107,7 @@ class GalleryDownloadController extends Controller
     }
 
     /** "Bilder vorbereiten". */
-    public function prepare(Request $request, Gallery $gallery, GalleryAccessSession $claims): RedirectResponse
+    public function prepare(Request $request, Gallery $gallery, GalleryAccessSession $claims): RedirectResponse|JsonResponse
     {
         abort_unless($this->step($gallery, $claims) === 'ready', 404);
 
@@ -123,11 +123,22 @@ class GalleryDownloadController extends Controller
             ? null
             : $this->ownList($gallery, $validated['list']);
 
+        $waiterEmail = $claims->verifiedEmail($gallery) ?? $this->clientEmail($gallery);
+
+        // Die fertige Mail geht an diese Adresse; ohne Mail-Pflicht hat der Gast sie nur genannt.
+        if ($waiterEmail !== null && ! $this->visitor->isClient($gallery)) {
+            $retryAfter = $this->emailRetryAfter($gallery, $waiterEmail, 'gallery-zip');
+
+            if ($retryAfter !== null) {
+                return $this->throttled($request, $retryAfter, 'email');
+            }
+        }
+
         app(StartZipBuild::class)(
             $version,
             ZipBuildSize::from($validated['size']),
             $list,
-            $claims->verifiedEmail($gallery) ?? $this->clientEmail($gallery),
+            $waiterEmail,
             self::PARTS_LIVE_HOURS,
             ! $this->visitor->isClient($gallery),
         );
@@ -180,25 +191,11 @@ class GalleryDownloadController extends Controller
     ): RedirectResponse|JsonResponse {
         $validated = $request->validate(['email' => ['required', 'email', 'max:255']]);
 
-        $emailKey = 'gallery-email:'.$gallery->public_id.':'.mb_strtolower(trim($validated['email']));
-        $galleryKey = 'gallery-email-gallery:'.$gallery->public_id;
+        $retryAfter = $this->emailRetryAfter($gallery, $validated['email'], 'gallery-email');
 
-        foreach ([[$emailKey, self::EMAIL_REQUESTS_PER_HOUR], [$galleryKey, self::EMAIL_REQUESTS_PER_GALLERY_HOUR]] as [$limit, $max]) {
-            if (RateLimiter::tooManyAttempts($limit, $max)) {
-                $retryAfter = RateLimiter::availableIn($limit);
-                $minutes = max(1, (int) ceil($retryAfter / 60));
-
-                if ($request->expectsJson()) {
-                    return response()->json(['sent' => false, 'retryAfter' => $retryAfter], 429)
-                        ->header('Retry-After', (string) $retryAfter);
-                }
-
-                return back()->withErrors(['email' => trans_choice('gallery.email_throttled', $minutes, ['minutes' => $minutes])]);
-            }
+        if ($retryAfter !== null) {
+            return $this->throttled($request, $retryAfter, 'email');
         }
-
-        RateLimiter::hit($emailKey, 3600);
-        RateLimiter::hit($galleryKey, 3600);
 
         // Verlangt das Studio keinen Nachweis, ist die Adresse kein Tor,
         // sondern nur das Ziel für die fertige Mail. Einen Code zu schicken,
@@ -218,6 +215,36 @@ class GalleryDownloadController extends Controller
         $issue($gallery, $validated['email']);
 
         return back()->with('status', __('gallery.email_link_sent'));
+    }
+
+    /** Sekunden bis zum nächsten Versuch, sonst null; zählt den Versuch mit. */
+    private function emailRetryAfter(Gallery $gallery, string $email, string $scope): ?int
+    {
+        $emailKey = $scope.':'.$gallery->public_id.':'.mb_strtolower(trim($email));
+        $galleryKey = $scope.'-gallery:'.$gallery->public_id;
+
+        foreach ([[$emailKey, self::EMAIL_REQUESTS_PER_HOUR], [$galleryKey, self::EMAIL_REQUESTS_PER_GALLERY_HOUR]] as [$limit, $max]) {
+            if (RateLimiter::tooManyAttempts($limit, $max)) {
+                return RateLimiter::availableIn($limit);
+            }
+        }
+
+        RateLimiter::hit($emailKey, 3600);
+        RateLimiter::hit($galleryKey, 3600);
+
+        return null;
+    }
+
+    private function throttled(Request $request, int $retryAfter, string $field): RedirectResponse|JsonResponse
+    {
+        $minutes = max(1, (int) ceil($retryAfter / 60));
+
+        if ($request->expectsJson()) {
+            return response()->json(['sent' => false, 'retryAfter' => $retryAfter], 429)
+                ->header('Retry-After', (string) $retryAfter);
+        }
+
+        return back()->withErrors([$field => trans_choice('gallery.email_throttled', $minutes, ['minutes' => $minutes])]);
     }
 
     public function verifyEmail(
