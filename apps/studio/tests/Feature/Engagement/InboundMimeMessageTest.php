@@ -219,3 +219,138 @@ it('marks a message that fails ingest as read so it leaves the window', function
 
     $this->artisan('mail:poll-inbound')->assertSuccessful();
 });
+
+it('extracts plain text from HTML-only mail without style, script or head leakage', function () {
+    $secret = withSecret();
+    $thread = inboundThread();
+
+    $html = '<html><head><title>Hidden Title</title><style type="text/css">body { color: #333; } .sig { display: none; }</style><script>alert(1)</script></head>'
+        .'<body><p>Hallo Studio,</p><p>wir freuen uns auf Samstag.<br>Viele Grüße<br>Lena</p></body></html>';
+
+    $raw = rawMail([
+        'Delivered-To' => InboundAddress::forThread($thread, $secret),
+        'Content-Type' => 'text/html; charset=UTF-8',
+    ], $html);
+
+    $parsed = InboundMimeMessage::fromRaw($raw);
+
+    expect($parsed['body'])->toContain('Hallo Studio,')
+        ->and($parsed['body'])->toContain('wir freuen uns auf Samstag.')
+        ->and($parsed['body'])->not->toContain('Hidden Title')
+        ->and($parsed['body'])->not->toContain('color: #333')
+        ->and($parsed['body'])->not->toContain('alert(1)');
+
+    $row = app(IngestInboundMessage::class)($parsed);
+
+    expect($row->state)->toBe(InboundMessageState::Threaded)
+        ->and($thread->messages()->sole()->body)->toContain('wir freuen uns auf Samstag.');
+});
+
+it('keeps polling sibling messages when one message fails ingest', function () {
+    config()->set('mail.inbound.imap.host', 'imap.test');
+    config()->set('mail.inbound.imap.username', 'u');
+
+    $secret = withSecret();
+    $thread = inboundThread();
+
+    $badHeader = Mockery::mock(Header::class);
+    $badHeader->raw = 'Delivered-To: catchall@'.inboundDomain()."\r\nMessage-ID: <bad@mail.example>\r\nFrom: lena@example.test";
+    $bad = Mockery::mock(Message::class);
+    $bad->shouldReceive('getHeader')->andReturn($badHeader);
+    $bad->shouldReceive('getRawBody')->andThrow(new RuntimeException('corrupt body'));
+    $bad->shouldReceive('setFlag')->with('Seen')->once();
+
+    $goodRaw = rawMail([
+        'Delivered-To' => InboundAddress::forThread($thread, $secret),
+        'Message-ID' => '<good@mail.example>',
+    ], 'Zweite Nachricht kommt an.');
+    [$goodHeaderText, $goodBodyText] = explode("\r\n\r\n", $goodRaw, 2);
+
+    $goodHeader = Mockery::mock(Header::class);
+    $goodHeader->raw = $goodHeaderText;
+    $good = Mockery::mock(Message::class);
+    $good->shouldReceive('getHeader')->andReturn($goodHeader);
+    $good->shouldReceive('getRawBody')->andReturn($goodBodyText);
+    $good->shouldReceive('setFlag')->with('Seen')->once();
+
+    $query = Mockery::mock(WhereQuery::class);
+    $query->shouldReceive('unseen')->andReturnSelf();
+    $query->shouldReceive('limit')->andReturnSelf();
+    $query->shouldReceive('get')->andReturn(new MessageCollection([$bad, $good]));
+    $folder = Mockery::mock(Folder::class);
+    $folder->shouldReceive('query')->andReturn($query);
+    $client = Mockery::mock(Client::class);
+    $client->shouldReceive('connect');
+    $client->shouldReceive('getFolder')->andReturn($folder);
+    $manager = Mockery::mock(ClientManager::class);
+    $manager->shouldReceive('make')->andReturn($client);
+    app()->instance(ClientManager::class, $manager);
+
+    $this->artisan('mail:poll-inbound')->assertSuccessful();
+
+    expect($thread->messages()->sole()->body)->toContain('Zweite Nachricht kommt an.');
+});
+
+it('recovers previously failed Seen HTML-only messages without duplicating ingested or id-less mails', function () {
+    config()->set('mail.inbound.imap.host', 'imap.test');
+    config()->set('mail.inbound.imap.username', 'u');
+
+    $secret = withSecret();
+    $thread = inboundThread();
+    $to = InboundAddress::forThread($thread, $secret);
+
+    $alreadyRaw = rawMail(['Delivered-To' => $to, 'Message-ID' => '<already@mail.example>'], 'Schon da.');
+    app(IngestInboundMessage::class)(InboundMimeMessage::fromRaw($alreadyRaw));
+
+    $missedRaw = rawMail([
+        'Delivered-To' => $to,
+        'Message-ID' => '<missed-html@mail.example>',
+        'Content-Type' => 'text/html; charset=UTF-8',
+    ], '<html><head><style>p{margin:0}</style></head><body><p>Nachgeholt.</p></body></html>');
+
+    $noIdRaw = rawMail([
+        'Delivered-To' => $to,
+        'Message-ID' => null,
+    ], 'Ohne Message-ID.');
+
+    $wrap = function (string $raw): Message {
+        [$h, $b] = explode("\r\n\r\n", $raw, 2);
+        $header = Mockery::mock(Header::class);
+        $header->raw = $h;
+        $msg = Mockery::mock(Message::class);
+        $msg->shouldReceive('getHeader')->andReturn($header);
+        $msg->shouldReceive('getRawBody')->andReturn($b);
+
+        return $msg;
+    };
+
+    $unseenQuery = Mockery::mock(WhereQuery::class);
+    $unseenQuery->shouldReceive('unseen')->andReturnSelf();
+    $unseenQuery->shouldReceive('limit')->andReturnSelf();
+    $unseenQuery->shouldReceive('get')->andReturn(new MessageCollection([]));
+
+    $seenQuery = Mockery::mock(WhereQuery::class);
+    $seenQuery->shouldReceive('seen')->andReturnSelf();
+    $seenQuery->shouldReceive('since')->andReturnSelf();
+    $seenQuery->shouldReceive('limit')->andReturnSelf();
+    $seenQuery->shouldReceive('get')->andReturn(new MessageCollection([
+        $wrap($alreadyRaw),
+        $wrap($missedRaw),
+        $wrap($noIdRaw),
+    ]));
+
+    $folder = Mockery::mock(Folder::class);
+    $folder->shouldReceive('query')->andReturn($unseenQuery, $seenQuery, $unseenQuery, $seenQuery);
+    $client = Mockery::mock(Client::class);
+    $client->shouldReceive('connect');
+    $client->shouldReceive('getFolder')->andReturn($folder);
+    $manager = Mockery::mock(ClientManager::class);
+    $manager->shouldReceive('make')->andReturn($client);
+    app()->instance(ClientManager::class, $manager);
+
+    $this->artisan('mail:poll-inbound --recover-seen')->assertSuccessful();
+    $this->artisan('mail:poll-inbound --recover-seen')->assertSuccessful();
+
+    expect($thread->messages()->orderBy('id')->pluck('body')->all())
+        ->toBe(['Schon da.', 'Nachgeholt.']);
+});

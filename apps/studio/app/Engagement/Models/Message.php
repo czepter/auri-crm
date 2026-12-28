@@ -7,10 +7,12 @@ use App\Concerns\HasPublicId;
 use App\Crm\Models\Contact;
 use App\Models\User;
 use Database\Factories\Engagement\MessageFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -65,6 +67,40 @@ class Message extends Model
     public function author(): BelongsTo
     {
         return $this->belongsTo(User::class, 'author_id');
+    }
+
+    public function scopeVisibleToParticipant(Builder $query, ThreadParticipant $participant): void
+    {
+        $now = now();
+
+        $query->where('messages.thread_id', $participant->thread_id)
+            ->where(function (Builder $q) use ($now) {
+                $q->whereNull('messages.scheduled_for')
+                    ->orWhereNotNull('messages.delivery_state')
+                    ->orWhere('messages.scheduled_for', '<=', $now);
+            })
+            ->whereNotExists(function ($sub) use ($participant) {
+                $sub->select(DB::raw(1))
+                    ->from('thread_participant_gaps as g')
+                    ->where('g.thread_participant_id', $participant->id)
+                    ->where(function ($gap) {
+                        $gap->where(function ($nonScheduled) {
+                            $nonScheduled->whereNull('messages.scheduled_for')
+                                ->whereColumn('messages.id', '>', 'g.after_message_id')
+                                ->where(function ($upper) {
+                                    $upper->whereNull('g.until_message_id')
+                                        ->orWhereColumn('messages.id', '<=', 'g.until_message_id');
+                                });
+                        })->orWhere(function ($scheduled) {
+                            $scheduled->whereNotNull('messages.scheduled_for')
+                                ->whereColumn('messages.scheduled_for', '>', 'g.started_at')
+                                ->where(function ($upper) {
+                                    $upper->whereNull('g.ended_at')
+                                        ->orWhereColumn('messages.scheduled_for', '<=', 'g.ended_at');
+                                });
+                        });
+                    });
+            });
     }
 
     protected static function newFactory(): Factory

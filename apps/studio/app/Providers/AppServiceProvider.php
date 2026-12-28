@@ -20,6 +20,8 @@ use App\Contracts\Events\ContractSigned;
 use App\Contracts\Listeners\BookOnContractSigned;
 use App\Crm\Actions\RescheduleAnchoredTasks;
 use App\Crm\Events\CaseBooked;
+use App\Crm\Events\CaseContactAttached;
+use App\Crm\Events\CaseContactRemoved;
 use App\Crm\Events\LeadCaptured;
 use App\Crm\Events\LeadStageChanged;
 use App\Crm\Events\ShootStatusChanged;
@@ -41,6 +43,7 @@ use App\Crm\Support\CrmVocabulary;
 use App\Documents\Contracts\MergeDataProvider;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\FallbackAdapter;
+use App\Engagement\Listeners\TrackThreadParticipantGaps;
 use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryMergeData;
@@ -266,6 +269,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(CaseBooked::class, ApplyTemplatesOnBooking::class);
         Event::listen(CaseBooked::class, RevealCaseOnBooking::class);
         Event::listen(CaseBooked::class, CreatePaymentPlanOnBooking::class);
+        Event::listen(CaseContactRemoved::class, [TrackThreadParticipantGaps::class, 'handleRemoved']);
+        Event::listen(CaseContactAttached::class, [TrackThreadParticipantGaps::class, 'handleAttached']);
 
         Event::listen(ContractSigned::class, BookOnContractSigned::class);
 

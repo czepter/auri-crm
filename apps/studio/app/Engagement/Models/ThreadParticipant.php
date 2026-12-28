@@ -7,10 +7,12 @@ use App\Concerns\HasPublicId;
 use App\Crm\Models\Contact;
 use App\Models\User;
 use Database\Factories\Engagement\ThreadParticipantFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use InvalidArgumentException;
 
 /**
@@ -50,6 +52,34 @@ class ThreadParticipant extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function gaps(): HasMany
+    {
+        return $this->hasMany(ThreadParticipantGap::class);
+    }
+
+    public function scopeActive(Builder $query): void
+    {
+        $query->whereDoesntHave('gaps', fn (Builder $gaps) => $gaps->whereNull('ended_at'));
+    }
+
+    public function isActive(): bool
+    {
+        if ($this->relationLoaded('gaps')) {
+            return ! $this->gaps->contains(fn (ThreadParticipantGap $gap) => $gap->ended_at === null);
+        }
+
+        return ! $this->gaps()->whereNull('ended_at')->exists();
+    }
+
+    public function latestVisibleMessage(): ?Message
+    {
+        return Message::query()
+            ->visibleToParticipant($this)
+            ->latest('created_at')
+            ->latest('id')
+            ->first();
     }
 
     protected static function newFactory(): Factory

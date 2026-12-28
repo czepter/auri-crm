@@ -1,0 +1,323 @@
+<?php
+
+use App\Crm\Actions\RemoveCaseContact;
+use App\Crm\Enums\CaseContactRole;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
+use App\Crm\Models\Voucher;
+use App\Engagement\Actions\IngestInboundMessage;
+use App\Engagement\Actions\PostMessage;
+use App\Engagement\Actions\RecordMessage;
+use App\Engagement\Actions\SendStaffReply;
+use App\Engagement\Actions\StartThread;
+use App\Engagement\Data\ThreadData;
+use App\Engagement\Enums\InboundMessageState;
+use App\Engagement\Jobs\SendScheduledMessage;
+use App\Engagement\Models\InboundMessage;
+use App\Engagement\Models\Message;
+use App\Engagement\Models\ThreadParticipant;
+use App\Engagement\Models\ThreadParticipantGap;
+use App\Engagement\Notifications\StaffReplyPosted;
+use App\Engagement\Notifications\Studio\InboundMessageNeedsTriage;
+use App\Engagement\Support\InboundAddress;
+use App\Enums\Capability;
+use App\Enums\StaffRole;
+use App\Models\StudioSettings;
+use App\Notifications\Jobs\SendMailNotification;
+use App\Notifications\Models\InAppNotification;
+use App\Support\LiveUpdate;
+use App\Support\Surface;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+uses(RefreshDatabase::class);
+
+function messagingPair(): array
+{
+    $project = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Hochzeit Lena & Tom']);
+    $lena = Contact::factory()->create(['name' => 'Lena Meier', 'email' => 'lena@example.test']);
+    $tom = Contact::factory()->create(['name' => 'Tom Meier', 'email' => 'tom@example.test']);
+    $project->attachContact($lena, CaseContactRole::Primary);
+    $project->attachContact($tom, CaseContactRole::Partner);
+
+    $thread = app(StartThread::class)($project, $lena, 'Ablauf', 'Hallo Studio!');
+    app(PostMessage::class)($thread, $tom, 'Ich bin auch dabei.');
+
+    return [$project, $lena, $tom, $thread];
+}
+
+it('stops staff replies, scheduled mails and mercure pushes from reaching a removed contact while keeping remaining contacts and studio history', function () {
+    Notification::fake();
+    Bus::fake();
+    config([
+        'services.mercure.portal_url' => 'http://mercure.test/hub',
+        'services.mercure.publisher_key' => 'pub-key',
+    ]);
+
+    [$project, $lena, $tom, $thread] = messagingPair();
+    $staff = staffMember(StaffRole::Admin);
+
+    $when = now()->addHour();
+    $scheduled = app(PostMessage::class)($thread, $staff, 'Vorab geplant.', $when);
+
+    app(RemoveCaseContact::class)($project, $tom);
+
+    Http::fake();
+
+    app(PostMessage::class)($thread, $staff, 'Nach Entfernung.');
+
+    (new SendScheduledMessage($scheduled, $when->toIso8601String()))->handle(app(SendStaffReply::class));
+
+    Bus::assertDispatched(SendMailNotification::class, fn (SendMailNotification $job) => $job->notification instanceof StaffReplyPosted && $job->notifiable->is($lena));
+    Bus::assertNotDispatched(SendMailNotification::class, fn (SendMailNotification $job) => $job->notification instanceof StaffReplyPosted && $job->notifiable->is($tom));
+
+    Http::assertSent(fn ($req) => $req['topic'] === LiveUpdate::contactTopic($lena->public_id));
+    Http::assertNotSent(fn ($req) => $req['topic'] === LiveUpdate::contactTopic($tom->public_id));
+
+    $data = ThreadData::fromModel($thread->fresh(['messages.contact', 'messages.author']));
+    expect($data->recipients)->toBe(['Lena Meier'])
+        ->and(collect($data->messages)->pluck('body')->all())->toContain('Ich bin auch dabei.', 'Nach Entfernung.');
+
+    $props = $this->actingAs($staff, 'staff')
+        ->get("/posteingang?unterhaltung={$thread->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['open']['people'])->toContain('Lena Meier', $staff->name)
+        ->and($props['open']['people'])->not->toContain('Tom Meier')
+        ->and(collect($props['open']['messages'])->pluck('body')->all())->toContain('Ich bin auch dabei.', 'Nach Entfernung.');
+
+    $row = collect($props['groups'])->flatMap(fn ($g) => $g['rows'])->firstWhere('id', $thread->public_id);
+    expect($row['who'])->toBe('Lena Meier');
+});
+
+it('hides post-removal, backfilled and post-removal-scheduled messages from portal mailbox, badges and correspondence while locking reply', function () {
+    Notification::fake();
+    Bus::fake();
+    Cache::store('redis')->flush();
+    StudioSettings::query()->update(['portal_messaging_mode' => 'any']);
+
+    [$project, $lena, $tom, $thread] = messagingPair();
+    $staff = staffMember(StaffRole::Admin);
+
+    app(PostMessage::class)($thread, $staff, 'Vor Entfernung.');
+
+    $scheduledFor = now()->addMinutes(30);
+    $scheduled = app(PostMessage::class)($thread, $staff, 'Später fällig.', $scheduledFor);
+
+    app(RemoveCaseContact::class)($project, $tom);
+
+    app(PostMessage::class)($thread, $staff, 'Geheim nach Entfernung.');
+    app(RecordMessage::class)($project, $lena, 'Rückdatiert in Lücke.', now()->subDays(5));
+
+    $this->travel(31)->minutes();
+    (new SendScheduledMessage($scheduled, $scheduledFor->toIso8601String()))->handle(app(SendStaffReply::class));
+
+    $contactProps = $this->actingAs($staff, 'staff')
+        ->get("/kontakte/{$tom->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $correspondenceBodies = collect($contactProps['correspondence'])->pluck('body')->all();
+    expect($correspondenceBodies)->toContain('Hallo Studio!', 'Ich bin auch dabei.', 'Vor Entfernung.')
+        ->and($correspondenceBodies)->not->toContain('Geheim nach Entfernung.', 'Rückdatiert in Lücke.', 'Später fällig.');
+
+    useSurface(Surface::PORTAL);
+
+    $page = $this->actingAs($tom, 'portal')
+        ->get("/nachrichten?unterhaltung={$thread->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $visibleBodies = collect($page['openThread']['messages'])->pluck('body')->all();
+    expect($visibleBodies)->toBe(['Hallo Studio!', 'Ich bin auch dabei.', 'Vor Entfernung.'])
+        ->and($page['openCanReply'])->toBeFalse()
+        ->and($page['threads'][0]['snippet'])->toBe('Vor Entfernung.')
+        ->and($page['threads'][0]['waiting'])->toBeFalse()
+        ->and($page['portalNav']['unread'])->toBe(0);
+
+    $this->actingAs($tom, 'portal')
+        ->post("/nachrichten/{$thread->public_id}", ['body' => 'Noch was.'])
+        ->assertForbidden();
+
+    expect(fn () => app(PostMessage::class)($thread, $tom, 'Direkt.'))->toThrow(HttpException::class);
+
+    $lenaPage = $this->actingAs($lena, 'portal')
+        ->get("/nachrichten?unterhaltung={$thread->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($lenaPage['openCanReply'])->toBeTrue()
+        ->and(collect($lenaPage['openThread']['messages'])->pluck('body')->all())
+        ->toContain('Geheim nach Entfernung.', 'Rückdatiert in Lücke.', 'Später fällig.');
+
+    $second = ClientCase::factory()->create(['portal_visible' => true]);
+    $third = ClientCase::factory()->create(['portal_visible' => true]);
+    $second->attachContact($tom, CaseContactRole::Primary);
+    $third->attachContact($tom, CaseContactRole::Primary);
+
+    $homeProps = $this->actingAs($tom, 'portal')
+        ->get('/')
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect(collect($homeProps['pending'])->where('kind', 'message')->all())->toBe([]);
+});
+
+it('triages inbound email from a removed contact without posting to the thread and notifies the studio', function () {
+    config()->set('mail.inbound.domain', inboundDomain());
+    $secret = withSecret();
+    $owner = staffMember(StaffRole::Admin);
+
+    [$project, , $tom, $thread] = messagingPair();
+    $initialCount = $thread->messages()->count();
+
+    app(RemoveCaseContact::class)($project, $tom);
+
+    $row = app(IngestInboundMessage::class)([
+        'message_id' => '<removed-reply@mail.example>',
+        'from' => 'tom@example.test',
+        'to' => InboundAddress::forThread($thread, $secret),
+        'subject' => 'Re: Ablauf',
+        'body' => 'Ich antworte mal per Mail.',
+        'dmarc' => 'pass',
+    ]);
+
+    expect($row)->not->toBeNull()
+        ->and($row->state)->toBe(InboundMessageState::Triage)
+        ->and($row->reason)->toBe('sender_removed')
+        ->and($row->thread_id)->toBe($thread->id)
+        ->and($row->contact_id)->toBe($tom->id)
+        ->and($thread->messages()->count())->toBe($initialCount)
+        ->and(InAppNotification::query()
+            ->where('notifiable_id', $owner->id)
+            ->where('type', InboundMessageNeedsTriage::class)
+            ->exists())->toBeTrue();
+});
+
+it('closes the gap when re-added so new messages work while gap messages stay hidden, and ignores voucher_recipient', function () {
+    Notification::fake();
+    Bus::fake();
+    Cache::store('redis')->flush();
+    StudioSettings::query()->update(['portal_messaging_mode' => 'any']);
+
+    [$project, $lena, $tom, $thread] = messagingPair();
+    $staff = staffMember(StaffRole::Admin);
+
+    app(PostMessage::class)($thread, $staff, 'Vor Lücke.');
+    app(RemoveCaseContact::class)($project, $tom);
+
+    $duringGapScheduledFor = now()->addMinutes(10);
+    $scheduledDuringGap = app(PostMessage::class)($thread, $staff, 'Geplant in Lücke.', $duringGapScheduledFor);
+    app(PostMessage::class)($thread, $staff, 'In Lücke.');
+    app(RecordMessage::class)($project, $lena, 'Rückdatiert in Lücke.', now()->subDays(3));
+
+    $this->travel(15)->minutes();
+    (new SendScheduledMessage($scheduledDuringGap, $duringGapScheduledFor->toIso8601String()))->handle(app(SendStaffReply::class));
+
+    $project->attachContact($tom, Voucher::RECIPIENT_ROLE);
+    $tomParticipant = ThreadParticipant::query()->where('thread_id', $thread->id)->where('contact_id', $tom->id)->sole();
+    expect($tomParticipant->isActive())->toBeFalse();
+
+    $project->contacts()->detach($tom->id);
+    $project->attachContact($tom, CaseContactRole::Partner);
+
+    expect($tomParticipant->fresh()->isActive())->toBeTrue();
+
+    app(PostMessage::class)($thread, $staff, 'Nach Rückkehr.');
+
+    useSurface(Surface::PORTAL);
+
+    $page = $this->actingAs($tom, 'portal')
+        ->get("/nachrichten?unterhaltung={$thread->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $bodies = collect($page['openThread']['messages'])->pluck('body')->all();
+    expect($bodies)->toBe(['Hallo Studio!', 'Ich bin auch dabei.', 'Vor Lücke.', 'Nach Rückkehr.'])
+        ->and($page['openCanReply'])->toBeTrue()
+        ->and($page['threads'][0]['waiting'])->toBeTrue()
+        ->and($page['portalNav']['unread'])->toBe(1);
+
+    $this->actingAs($tom, 'portal')
+        ->post("/nachrichten/{$thread->public_id}", ['body' => 'Bin wieder da.'])
+        ->assertRedirect();
+
+    expect($thread->messages()->where('body', 'Bin wieder da.')->exists())->toBeTrue();
+});
+
+it('backfills open gaps for contacts already detached before the migration runs', function () {
+    Notification::fake();
+
+    [$project, $lena, $tom, $thread] = messagingPair();
+    $generalThread = app(StartThread::class)(null, $tom, 'Allgemeine Frage', 'Hallo.');
+
+    $voucherOnly = Contact::factory()->create();
+    $project->attachContact($voucherOnly, Voucher::RECIPIENT_ROLE);
+    $thread->participants()->create(['contact_id' => $voucherOnly->id]);
+
+    $project->contacts()->detach($tom->id);
+    $lastMessageId = (int) Message::query()->where('thread_id', $thread->id)->max('id');
+
+    $migration = require database_path('migrations/2026_12_28_100000_create_thread_participant_gaps_table.php');
+    $migration->down();
+    expect(Schema::hasTable('thread_participant_gaps'))->toBeFalse();
+
+    $migration->up();
+
+    $tomParticipant = ThreadParticipant::query()->where('thread_id', $thread->id)->where('contact_id', $tom->id)->sole();
+    $lenaParticipant = ThreadParticipant::query()->where('thread_id', $thread->id)->where('contact_id', $lena->id)->sole();
+    $voucherParticipant = ThreadParticipant::query()->where('thread_id', $thread->id)->where('contact_id', $voucherOnly->id)->sole();
+    $generalParticipant = ThreadParticipant::query()->where('thread_id', $generalThread->id)->where('contact_id', $tom->id)->sole();
+
+    $tomGap = ThreadParticipantGap::query()->where('thread_participant_id', $tomParticipant->id)->sole();
+    expect($tomGap->after_message_id)->toBe($lastMessageId)
+        ->and($tomGap->ended_at)->toBeNull()
+        ->and($tomParticipant->isActive())->toBeFalse()
+        ->and($voucherParticipant->isActive())->toBeFalse()
+        ->and($lenaParticipant->isActive())->toBeTrue()
+        ->and($generalParticipant->isActive())->toBeTrue();
+});
+
+it('filters removed participants out of api inbox listing and triage attach', function () {
+    Notification::fake();
+
+    $project = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Portrait']);
+    $tom = Contact::factory()->create(['name' => 'Tom Meier', 'email' => 'tom@example.test']);
+    $project->attachContact($tom, CaseContactRole::Primary);
+    $thread = app(StartThread::class)($project, $tom, 'Termin', 'Hallo.');
+
+    app(RemoveCaseContact::class)($project, $tom);
+
+    $inbound = InboundMessage::create([
+        'from_address' => 'tom@example.test',
+        'to_address' => 'catchall@inbound.test',
+        'subject' => 'Re: Termin',
+        'body' => 'Nachtrag.',
+        'state' => InboundMessageState::Triage,
+        'reason' => 'sender_removed',
+        'thread_id' => $thread->id,
+        'contact_id' => $tom->id,
+    ]);
+
+    useSurface(Surface::API);
+    $staff = staffMember(StaffRole::Admin);
+    $bearer = 'Bearer '.$staff->createToken('test', [Capability::ManageMessages->value])->plainTextToken;
+
+    $list = $this->withHeader('Authorization', $bearer)
+        ->getJson('/api/inbox/threads')
+        ->assertOk()
+        ->json('data');
+
+    expect(collect($list)->firstWhere('id', $thread->public_id)['who'])->toBe('Portrait');
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'attach-1')
+        ->postJson("/api/inbox/messages/{$inbound->public_id}/attach", ['thread' => $thread->public_id])
+        ->assertStatus(422);
+});

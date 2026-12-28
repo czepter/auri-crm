@@ -40,6 +40,7 @@ class SendStaffReply
     public function __invoke(Message $message): void
     {
         $recipients = $message->thread->participants()
+            ->active()
             ->whereNotNull('contact_id')
             ->with('contact')
             ->get()

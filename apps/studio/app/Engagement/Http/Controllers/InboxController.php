@@ -51,7 +51,7 @@ class InboxController extends Controller
 
         $threads = Thread::query()
             ->where($visible)
-            ->with(['case.primaryShoot', 'latestMessage', 'participants.contact', 'participants.user'])
+            ->with(['case.primaryShoot', 'latestMessage', 'participants.contact', 'participants.user', 'participants.gaps'])
             ->withExists(['messages as from_mail' => fn ($query) => $query->whereNotNull('contact_id')])
             ->latest()
             ->limit(200)
@@ -133,7 +133,7 @@ class InboxController extends Controller
             // nobody the mail could have come from.
             'threads' => LiveUpdate::live(Thread::query()
                 ->where($visible)
-                ->whereHas('participants', fn ($query) => $query->whereNotNull('contact_id'))
+                ->whereHas('participants', fn ($query) => $query->active()->whereNotNull('contact_id'))
                 ->with('case')
                 ->latest()
                 ->limit(100)
@@ -168,6 +168,7 @@ class InboxController extends Controller
         return [
             'id' => $thread->public_id,
             'who' => $thread->participants
+                ->filter(fn ($participant) => $participant->contact_id !== null && $participant->isActive())
                 ->map(fn ($participant) => $participant->contact?->name)
                 ->filter()
                 ->join(', ') ?: ($thread->case?->name ?? ''),
@@ -196,6 +197,7 @@ class InboxController extends Controller
             'shootDate' => $thread->case?->primaryShoot?->date?->format('Y-m-d'),
             'origin' => $thread->from_mail ? 'mail' : 'portal',
             'people' => $thread->participants
+                ->filter(fn ($participant) => $participant->user_id !== null || $participant->isActive())
                 ->map(fn ($participant) => $participant->contact?->name ?? $participant->user?->name)
                 ->filter()
                 ->values()
@@ -267,12 +269,13 @@ class InboxController extends Controller
         $this->authorizeThread($thread);
 
         $contact = $thread->participants()
+            ->active()
             ->whereNotNull('contact_id')
             ->with('contact')
             ->get()
             ->pluck('contact')
             ->first(fn ($contact) => mb_strtolower((string) $contact?->email) === $inboundMessage->from_address)
-            ?? $thread->participants()->whereNotNull('contact_id')->with('contact')->first()?->contact;
+            ?? $thread->participants()->active()->whereNotNull('contact_id')->with('contact')->first()?->contact;
 
         abort_if($contact === null, 422);
 

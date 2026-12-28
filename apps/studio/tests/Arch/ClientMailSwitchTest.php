@@ -11,6 +11,7 @@ use App\Crm\Notifications\Studio\LeadStalled;
 use App\Crm\Notifications\Studio\TasksDue;
 use App\Engagement\Notifications\StaffReplyPosted;
 use App\Engagement\Notifications\Studio\ClientMessagePosted;
+use App\Engagement\Notifications\Studio\InboundMessageNeedsTriage;
 use App\Gallery\Notifications\AssetCommented;
 use App\Gallery\Notifications\AssetCommentReplied;
 use App\Gallery\Notifications\AssetFavorited;
@@ -59,6 +60,7 @@ $mayWait = [
     TasksDue::class,
     StaffReplyPosted::class,
     ClientMessagePosted::class,
+    InboundMessageNeedsTriage::class,
     AssetCommentReplied::class,
     AssetCommented::class,
     AssetFavorited::class,

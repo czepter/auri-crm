@@ -978,7 +978,8 @@
       "no_inbound_secret": "Keine Adresse eingerichtet",
       "unrecognised_address": "Adresse nicht zuordenbar",
       "unknown_thread": "Auftrag nicht gefunden",
-      "sender_not_participant": "Absender gehört nicht zum Auftrag"
+      "sender_not_participant": "Absender gehört nicht zum Auftrag",
+      "sender_removed": "Absender vom Auftrag entfernt"
     },
     "group": {
       "unbeantwortet": "Unbeantwortet",
@@ -993,6 +994,7 @@
     "waiting": "seit 1 Tag | seit {count} Tagen",
     "reply": "Antwort",
     "send": "Senden",
+    "sendFailed": "Nicht gesendet",
     "draftsTitle": "Entwürfe",
     "tabInbox": "Eingang",
     "discard": "Verwerfen",
@@ -2551,6 +2553,7 @@
     "messagesBodyPlaceholder": "Eure Nachricht …",
     "messagesSend": "Senden",
     "messagesUnseen": "{n} neue Nachricht | {n} neue Nachrichten",
+    "messagesReadOnly": "Antworten in dieser Unterhaltung sind nicht mehr möglich.",
     "paymentsLinkTitle": "Zahlungen",
     "paymentsTitle": "Zahlungen",
     "paymentsOpen": "{amount} offen",

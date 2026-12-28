@@ -23,6 +23,7 @@ const props = defineProps<{
   showSwitcher: boolean
   threads: Row[]
   openThread: Thread | null
+  openCanReply: boolean
   openReference: string | null
   bookings: { id: string; label: string }[]
   preselected: string | null
@@ -245,10 +246,18 @@ const REF = 'mt-2 inline-flex items-center rounded-[var(--r-pill)] border border
             </div>
           </template>
 
+          <div
+            v-if="openThread && !composing && !openCanReply"
+            class="mt-auto flex-none border-t border-border bg-background px-6 py-4 text-small text-muted-foreground max-[979px]:px-0"
+          >
+            {{ $t('portal.messagesReadOnly') }}
+          </div>
+
           <!-- Subject and booking stand above the field, never below it: the
                arrow is the last thing on the screen, and anything under it
                reads as a step still to come. -->
           <form
+            v-else
             class="mt-auto flex-none border-t border-border bg-background first:border-t-0"
             :class="[openThread && !composing ? 'px-6 py-4' : 'p-6 max-[979px]:mt-0', 'max-[979px]:px-0']"
             @submit.prevent="send"
