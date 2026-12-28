@@ -41,11 +41,29 @@ class CaseWorkflowLogController extends Controller
             ->limit(500)
             ->get();
 
-        $openDrafts = WorkflowDraft::query()
+        $drafts = WorkflowDraft::query()
             ->where('case_id', $case->id)
-            ->where('status', 'open')
-            ->pluck('public_id', 'effect_key');
-        $subjects = WorkflowDraft::query()->where('case_id', $case->id)->whereNotNull('subject')->pluck('subject', 'effect_key');
+            ->get(['public_id', 'workflow_run_id', 'effect_key', 'status', 'subject', 'body', 'stale_reason']);
+
+        $openDrafts = $drafts->where('status', 'open')->pluck('public_id', 'effect_key');
+        $subjects = $drafts->whereNotNull('subject')->pluck('subject', 'effect_key');
+        $redactedEffects = $drafts
+            ->filter(fn (WorkflowDraft $draft) => in_array($draft->status, ['sent', 'discarded'], true)
+                && (in_array($draft->stale_reason, [WorkflowReason::ContactErased, WorkflowReason::ContactErasedUnnamed], true)
+                    || ($draft->subject === null && $draft->body === '')))
+            ->pluck('effect_key')
+            ->flip();
+        $unnamedRuns = $logs
+            ->where('reason_code', WorkflowReason::ContactErasedUnnamed->value)
+            ->pluck('workflow_run_id')
+            ->merge($drafts->where('stale_reason', WorkflowReason::ContactErasedUnnamed)->pluck('workflow_run_id'))
+            ->unique()
+            ->flip();
+        $erasedNodes = $logs
+            ->filter(fn (WorkflowRunLog $log) => in_array($log->reason_code, [WorkflowReason::ContactErased->value, WorkflowReason::ContactErasedUnnamed->value], true))
+            ->map(fn (WorkflowRunLog $log) => "{$log->workflow_run_id}:{$log->node_id}")
+            ->unique()
+            ->flip();
 
         return Inertia::render('Projects/Workflows', [
             'header' => LiveUpdate::live(CaseHeaderData::fromCase($case->load(['contacts', 'shoots', 'primaryShoot']), $position($case))),
@@ -54,8 +72,10 @@ class CaseWorkflowLogController extends Controller
                 'at' => $log->occurred_at->toIso8601String(),
                 'result' => $log->result->value,
                 'source' => 'workflow',
-                'workflow' => $log->reason_code === WorkflowReason::ContactErasedUnnamed->value ? null : $log->run->definition->name,
-                'step' => $this->label($this->node($log->run, $log->node_id), $subjects->get($log->effect_key)),
+                'workflow' => $unnamedRuns->has($log->workflow_run_id) ? null : $log->run->definition->name,
+                'step' => ($erasedNodes->has("{$log->workflow_run_id}:{$log->node_id}") || ($log->effect_key !== null && $redactedEffects->has($log->effect_key)))
+                    ? null
+                    : $this->label($this->node($log->run, $log->node_id), $subjects->get($log->effect_key)),
                 'takenOver' => $this->takenOver($log->run),
                 'kind' => ((array) ($this->node($log->run, $log->node_id)['params'] ?? []))['kind'] ?? null,
                 'wait' => $this->wait($log->run, $this->node($log->run, $log->node_id)),
@@ -72,7 +92,7 @@ class CaseWorkflowLogController extends Controller
                 ->orderBy('wake_at')
                 ->get()
                 ->map(fn (WorkflowRun $run) => [
-                    'workflow' => $run->definition->name,
+                    'workflow' => $unnamedRuns->has($run->id) ? null : $run->definition->name,
                     'step' => $this->label($this->nextAction($run)),
                     'wait' => $this->wait($run, $this->node($run, $run->current_node_id)),
                     'takenOver' => $this->takenOver($run),

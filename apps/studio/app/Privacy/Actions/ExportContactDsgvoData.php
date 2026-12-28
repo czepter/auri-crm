@@ -3,23 +3,40 @@
 namespace App\Privacy\Actions;
 
 use App\Catalog\Models\ServiceSuggestion;
+use App\Contracts\Models\ContractSignature;
+use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
+use App\Crm\Models\ContactConsent;
 use App\Crm\Models\FormAnswer;
+use App\Crm\Models\FormInstanceFile;
+use App\Crm\Models\Task;
+use App\Crm\Models\Voucher;
 use App\Documents\Models\LegacyDocument;
+use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
+use App\Gallery\Models\AssetHide;
+use App\Gallery\Models\GalleryEmailVerification;
+use App\Gallery\Models\GalleryGuest;
+use App\Gallery\Models\GalleryList;
+use App\Gallery\Models\GalleryListItem;
 use App\Gallery\Models\GalleryPrereleaseSignup;
+use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Models\GalleryView;
+use App\Gallery\Models\PrivateAsset;
 use App\Models\AuditLog;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\InvoiceDraft;
 use App\Portal\Models\ClientAccess;
+use App\Portal\Models\EmailChange;
+use App\Privacy\Models\DsgvoRequest;
 use App\Quotes\Models\QuoteAcceptance;
 
 /**
@@ -45,6 +62,21 @@ class ExportContactDsgvoData
 {
     public function __invoke(Contact $contact): array
     {
+        $normalizedEmail = filled($contact->email) ? mb_strtolower(trim($contact->email)) : null;
+
+        $guests = $normalizedEmail === null
+            ? collect()
+            : GalleryGuest::query()
+                ->whereRaw('lower(trim(email)) = ?', [$normalizedEmail])
+                ->with('gallery')
+                ->orderBy('id')
+                ->get();
+
+        $guestMatches = $guests->map(fn (GalleryGuest $guest) => [
+            GalleryVersion::query()->where('gallery_id', $guest->gallery_id)->pluck('id')->all(),
+            $guest->identifier,
+        ])->filter(fn (array $pair) => $pair[0] !== [])->values();
+
         return [
             'contact' => [
                 'id' => $contact->public_id,
@@ -98,11 +130,60 @@ class ExportContactDsgvoData
                         'file_name' => $note->file_name,
                     ])->all(),
                 ])->all(),
+            'invoice_drafts' => InvoiceDraft::query()
+                ->where('contact_id', $contact->id)
+                ->with('case')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (InvoiceDraft $draft) => [
+                    'id' => $draft->public_id,
+                    'project' => $draft->case?->public_id,
+                    'due_on' => $draft->payload['due_on'] ?? null,
+                    'issued_on' => $draft->payload['issued_on'] ?? null,
+                    'contact' => $draft->payload['contact'] ?? null,
+                    'intro' => $draft->payload['intro'] ?? null,
+                    'outro' => $draft->payload['outro'] ?? null,
+                    'items' => collect($draft->payload['items'] ?? [])->map(fn (array $item) => [
+                        'title' => $item['title'] ?? null,
+                        'description' => $item['description'] ?? null,
+                        'quantity' => $item['quantity'] ?? null,
+                        'unit_price' => $item['unit_price'] ?? null,
+                    ])->all(),
+                    'created_at' => $draft->created_at?->toIso8601String(),
+                    'updated_at' => $draft->updated_at?->toIso8601String(),
+                ])->all(),
             'threads' => $contact->threads()
                 ->whereNull('case_id')
                 ->get()
                 ->map(fn (Thread $thread) => $this->thread($thread, $contact))
                 ->all(),
+            'inbound_messages' => InboundMessage::query()
+                ->where(fn ($q) => $q->where('contact_id', $contact->id)
+                    ->when($normalizedEmail !== null, fn ($q) => $q->orWhereRaw('lower(from_address) = ?', [$normalizedEmail])))
+                ->orderBy('id')
+                ->get()
+                ->map(fn (InboundMessage $message) => [
+                    'id' => $message->public_id,
+                    'from_address' => $message->from_address,
+                    'to_address' => $message->to_address,
+                    'subject' => $message->subject,
+                    'body' => $message->body,
+                    'state' => $message->state?->value,
+                    'created_at' => $message->created_at?->toIso8601String(),
+                ])->all(),
+            'tasks' => Task::query()
+                ->whereNull('case_id')
+                ->where('contact_id', $contact->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Task $task) => [
+                    'id' => $task->public_id,
+                    'title' => $task->title,
+                    'description' => $task->description,
+                    'due_on' => $task->due_on?->toDateString(),
+                    'completed_at' => $task->completed_at?->toIso8601String(),
+                    'created_at' => $task->created_at?->toIso8601String(),
+                ])->all(),
             'form_answers' => FormAnswer::query()
                 ->where('contact_id', $contact->id)
                 ->with('formInstanceField')
@@ -112,8 +193,56 @@ class ExportContactDsgvoData
                     'value' => $answer->value,
                     'created_at' => $answer->created_at?->toIso8601String(),
                 ])->all(),
-            'asset_comments' => AssetComment::query()
+            'form_instance_files' => FormInstanceFile::query()
                 ->where('contact_id', $contact->id)
+                ->with('formInstanceField')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (FormInstanceFile $file) => [
+                    'id' => $file->public_id,
+                    'label' => $file->formInstanceField?->label,
+                    'name' => $file->name,
+                    'mime' => $file->mime,
+                    'size' => $file->size,
+                    'created_at' => $file->created_at?->toIso8601String(),
+                ])->all(),
+            'gallery_lists' => GalleryList::query()
+                ->where('contact_id', $contact->id)
+                ->with(['gallery', 'items'])
+                ->orderBy('id')
+                ->get()
+                ->map(fn (GalleryList $list) => [
+                    'id' => $list->public_id,
+                    'gallery' => $list->gallery?->public_id,
+                    'name' => $list->name,
+                    'is_album' => $list->is_album,
+                    'sent_at' => $list->sent_at?->toIso8601String(),
+                    'accepted_at' => $list->accepted_at?->toIso8601String(),
+                    'created_at' => $list->created_at?->toIso8601String(),
+                    'items' => $list->items->map(fn (GalleryListItem $item) => [
+                        'id' => $item->public_id,
+                        'asset_key' => $item->asset_key,
+                        'position' => $item->position,
+                    ])->all(),
+                ])->all(),
+            'gallery_guests' => $guests->map(fn (GalleryGuest $guest) => [
+                'id' => $guest->public_id,
+                'gallery' => $guest->gallery?->public_id,
+                'email' => $guest->email,
+                'name' => $guest->name,
+                'confirmed_at' => $guest->confirmed_at?->toIso8601String(),
+                'created_at' => $guest->created_at?->toIso8601String(),
+            ])->all(),
+            'asset_comments' => AssetComment::query()
+                ->where(function ($q) use ($contact, $guestMatches) {
+                    $q->where('contact_id', $contact->id);
+                    foreach ($guestMatches as [$versionIds, $identifier]) {
+                        $q->orWhere(fn ($gq) => $gq->whereNull('contact_id')
+                            ->whereIn('gallery_version_id', $versionIds)
+                            ->where('guest_identifier', $identifier));
+                    }
+                })
+                ->orderBy('id')
                 ->get()
                 ->map(fn (AssetComment $comment) => [
                     'id' => $comment->public_id,
@@ -122,12 +251,43 @@ class ExportContactDsgvoData
                     'created_at' => $comment->created_at?->toIso8601String(),
                 ])->all(),
             'asset_favorites' => AssetFavorite::query()
-                ->where('contact_id', $contact->id)
+                ->where(function ($q) use ($contact, $guestMatches) {
+                    $q->where('contact_id', $contact->id);
+                    foreach ($guestMatches as [$versionIds, $identifier]) {
+                        $q->orWhere(fn ($gq) => $gq->whereNull('contact_id')
+                            ->whereIn('gallery_version_id', $versionIds)
+                            ->where('guest_identifier', $identifier));
+                    }
+                })
+                ->orderBy('id')
                 ->get()
                 ->map(fn (AssetFavorite $favorite) => [
                     'id' => $favorite->public_id,
                     'asset_key' => $favorite->asset_key,
                     'created_at' => $favorite->created_at?->toIso8601String(),
+                ])->all(),
+            'asset_hides' => AssetHide::query()
+                ->where('contact_id', $contact->id)
+                ->with('gallery')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (AssetHide $hide) => [
+                    'id' => $hide->public_id,
+                    'gallery' => $hide->gallery?->public_id,
+                    'asset_key' => $hide->asset_key,
+                    'created_at' => $hide->created_at?->toIso8601String(),
+                ])->all(),
+            'private_assets' => PrivateAsset::query()
+                ->where('contact_id', $contact->id)
+                ->with('gallery')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (PrivateAsset $asset) => [
+                    'id' => $asset->public_id,
+                    'gallery' => $asset->gallery?->public_id,
+                    'asset_key' => $asset->asset_key,
+                    'set_by' => $asset->set_by,
+                    'created_at' => $asset->created_at?->toIso8601String(),
                 ])->all(),
             'gallery_views' => GalleryView::query()
                 ->where('contact_id', $contact->id)
@@ -136,6 +296,82 @@ class ExportContactDsgvoData
                 ->map(fn (GalleryView $view) => [
                     'gallery' => $view->gallery?->public_id,
                     'viewed_on' => $view->viewed_on?->toDateString(),
+                ])->all(),
+            'gallery_email_verifications' => $normalizedEmail === null ? [] : GalleryEmailVerification::query()
+                ->whereRaw('lower(trim(email)) = ?', [$normalizedEmail])
+                ->with('gallery')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (GalleryEmailVerification $verification) => [
+                    'id' => $verification->public_id,
+                    'gallery' => $verification->gallery?->public_id,
+                    'email' => $verification->email,
+                    'expires_at' => $verification->expires_at?->toIso8601String(),
+                    'consumed_at' => $verification->consumed_at?->toIso8601String(),
+                    'created_at' => $verification->created_at?->toIso8601String(),
+                ])->all(),
+            'contact_consents' => ContactConsent::query()
+                ->where('contact_id', $contact->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (ContactConsent $consent) => [
+                    'purpose' => $consent->purpose?->value,
+                    'status' => $consent->status?->value,
+                    'source' => $consent->source?->value,
+                    'recorded_at' => $consent->recorded_at?->toIso8601String(),
+                ])->all(),
+            'contract_signatures' => ContractSignature::query()
+                ->where('contact_id', $contact->id)
+                ->with('contract')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (ContractSignature $signature) => [
+                    'id' => $signature->public_id,
+                    'contract' => $signature->contract?->public_id,
+                    'typed_name' => $signature->typed_name,
+                    'consented_at' => $signature->consented_at?->toIso8601String(),
+                    'document_sha256' => $signature->document_sha256,
+                    'contract_template_version' => $signature->contract_template_version,
+                    'ip_address' => $signature->ip_address,
+                    'user_agent' => $signature->user_agent,
+                ])->all(),
+            'contact_email_changes' => EmailChange::query()
+                ->where('contact_id', $contact->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (EmailChange $change) => [
+                    'id' => $change->public_id,
+                    'new_email' => $change->new_email,
+                    'expires_at' => $change->expires_at?->toIso8601String(),
+                    'consumed_at' => $change->consumed_at?->toIso8601String(),
+                    'created_at' => $change->created_at?->toIso8601String(),
+                ])->all(),
+            'dsgvo_requests' => DsgvoRequest::query()
+                ->where('contact_id', $contact->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (DsgvoRequest $request) => [
+                    'id' => $request->public_id,
+                    'kind' => $request->kind,
+                    'handled_at' => $request->handled_at?->toIso8601String(),
+                    'created_at' => $request->created_at?->toIso8601String(),
+                ])->all(),
+            'vouchers' => Voucher::query()
+                ->where('buyer_contact_id', $contact->id)
+                ->orWhere('recipient_contact_id', $contact->id)
+                ->with('case')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (Voucher $voucher) => [
+                    'id' => $voucher->public_id,
+                    'project' => $voucher->case?->public_id,
+                    'role' => $voucher->buyer_contact_id === $contact->id
+                        ? ($voucher->recipient_contact_id === $contact->id ? 'buyer_and_recipient' : 'buyer')
+                        : 'recipient',
+                    'value_cents' => $voucher->value_cents,
+                    'issued_on' => $voucher->issued_on?->toDateString(),
+                    'expires_on' => $voucher->expires_on?->toDateString(),
+                    'redeemed_at' => $voucher->redeemed_at?->toIso8601String(),
                 ])->all(),
             'client_deep_links' => ClientDeepLink::query()
                 ->where('contact_id', $contact->id)
@@ -260,6 +496,8 @@ class ExportContactDsgvoData
 
     private function case(ClientCase $project, Contact $contact): array
     {
+        $shared = $project->contacts()->whereKeyNot($contact->id)->exists();
+
         return [
             'id' => $project->public_id,
             'name' => $project->name,
@@ -268,7 +506,9 @@ class ExportContactDsgvoData
             'lead' => $project->lead ? [
                 'source' => $project->lead->source?->value,
                 'stage' => $project->lead->stage?->key,
-                'inquiry_text' => $project->lead->inquiry_text,
+                'inquiry_text' => $shared && $project->pivot->role !== CaseContactRole::Primary->value
+                    ? null
+                    : $project->lead->inquiry_text,
                 'stage_entered_at' => $project->lead->stage_entered_at?->toIso8601String(),
             ] : null,
             'booked_at' => $project->booked_at?->toIso8601String(),
@@ -297,10 +537,12 @@ class ExportContactDsgvoData
                     'label' => $item->label, 'checked_off_at' => $item->checked_off_at?->toIso8601String(),
                 ])->all(),
             ])->all(),
-            'tasks' => $project->tasks->map(fn ($task) => [
-                'title' => $task->title, 'due_on' => $task->due_on?->toIso8601String(), 'completed_at' => $task->completed_at?->toIso8601String(),
-            ])->all(),
-            'notes' => $project->notes->map(fn ($note) => [
+            'tasks' => $project->tasks
+                ->reject(fn (Task $task) => $shared && $task->contact_id !== null && $task->contact_id !== $contact->id)
+                ->map(fn ($task) => [
+                    'title' => $task->title, 'due_on' => $task->due_on?->toIso8601String(), 'completed_at' => $task->completed_at?->toIso8601String(),
+                ])->values()->all(),
+            'notes' => $shared ? [] : $project->notes->map(fn ($note) => [
                 'body' => $note->body, 'created_at' => $note->created_at?->toIso8601String(),
             ])->all(),
             'quotes' => $project->quotes->map(fn ($quote) => [
@@ -328,8 +570,10 @@ class ExportContactDsgvoData
                 'name' => $instance->name,
                 'fields' => $instance->fields->where('type', '!=', FormFieldType::Section)->map(fn ($field) => [
                     'label' => $field->label,
-                    'answer' => $field->currentAnswer?->value,
-                ])->all(),
+                    'answer' => ($shared && $field->currentAnswer?->contact_id !== null && $field->currentAnswer->contact_id !== $contact->id)
+                        ? null
+                        : $field->currentAnswer?->value,
+                ])->values()->all(),
             ])->all(),
             'threads' => $project->threads->map(fn (Thread $thread) => $this->thread($thread, $contact))->all(),
         ];

@@ -40,4 +40,10 @@ class DsgvoRequested extends StudioEventNotification
     {
         return null;
     }
+
+    /** @return array<string, string> */
+    public function toArray(object $notifiable): array
+    {
+        return [...parent::toArray($notifiable), 'contact' => $this->request->contact->public_id];
+    }
 }

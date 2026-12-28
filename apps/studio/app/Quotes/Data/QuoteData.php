@@ -103,6 +103,10 @@ class QuoteData extends Data
         $data = self::fromModel($quote->asSeenByClient());
         // The share link outlives a contact's place on the project; the client never needs it handed back.
         $data->portalUrl = null;
+        $data->recipientContact = null;
+        $data->recipientStreet = null;
+        $data->recipientPostcode = null;
+        $data->recipientCity = null;
 
         if (! $quote->discount_hidden || $quote->discount_amount <= 0 || ! $quote->isConfigurable() || $quote->status !== QuoteStatus::Accepted) {
             return $data;
