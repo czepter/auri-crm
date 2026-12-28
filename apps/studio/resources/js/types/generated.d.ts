@@ -1135,6 +1135,7 @@ gross: number,
 excess: number,
 } | null,
 covered: boolean,
+undoable: boolean,
 };
 export type PaymentPlanData = {
 id: string,
@@ -1205,6 +1206,7 @@ gross: number,
 excess: number,
 } | null,
 covered: boolean,
+undoable: boolean,
 };
 export type PortalPaymentPlanData = {
 paidTotal: number,

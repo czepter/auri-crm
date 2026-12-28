@@ -110,6 +110,13 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
                     >{{ $t('payments.issueInvoice') }}</button>
                 </InstallmentInvoiceDialog>
             </div>
+            <div v-if="header.canManagePaymentPlan && !instalment.invoiceId && instalment.undoable" class="mt-2">
+                <button
+                    type="button"
+                    class="cursor-pointer border-0 bg-transparent p-0 text-small text-ring hover:underline"
+                    @click="router.delete(`/raten/${instalment.id}/bezahlt`, { preserveScroll: true })"
+                >{{ $t('common.undo') }}</button>
+            </div>
             <div v-if="header.canManagePaymentPlan && (isUndatedTick(instalment) || isDatedTick(instalment))" class="mt-2">
                 <TickDateDialog
                     :installment-id="instalment.id"

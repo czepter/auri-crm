@@ -246,3 +246,60 @@ it('backfills legacy genuine Stripe Checkout settlements while leaving manual St
         ->and($manual->fresh()->isStripeCheckoutSettled())->toBeFalse()
         ->and(UndoInstallmentPayment::allowed($manual->fresh()))->toBeTrue();
 });
+
+it('exposes undoable in studio plan data and lets studio undo and redate an uninvoiced manual Stripe payment recorded via API or MCP', function (string $channel) {
+    $installment = invoiceablePlan();
+    $plan = $installment->plan;
+    $admin = staffMember(StaffRole::Admin);
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
+
+    if ($channel === 'api') {
+        $this->withHeader('Authorization', $bearer)
+            ->withHeader('Idempotency-Key', 'auric-800-uninvoiced-api')
+            ->postJson("/api/payment-installments/{$installment->public_id}/paid", [
+                'paid_on' => '2026-08-10',
+                'method' => 'stripe',
+                'reference' => 'API-UNINV',
+            ])
+            ->assertOk();
+    } else {
+        request()->headers->set('Authorization', $bearer);
+        $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'record_payment'));
+        CrmServer::tool($tool, [
+            'installment' => $installment->public_id,
+            'paid_on' => '2026-08-10',
+            'method' => 'stripe',
+            'reference' => 'MCP-UNINV',
+        ])->assertOk();
+    }
+
+    useSurface(Surface::ADMIN);
+
+    $studioRate = collect(PaymentPlanData::fromModel($plan->fresh('installments'))->installments)
+        ->firstWhere('id', $installment->public_id);
+
+    expect($studioRate->invoiceId)->toBeNull()
+        ->and($studioRate->settledVia)->toBe('stripe')
+        ->and($studioRate->undoable)->toBeTrue();
+
+    $this->actingAs($admin, 'staff')
+        ->delete("/raten/{$installment->public_id}/bezahlt")
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($installment->fresh()->status)->toBe(PaymentInstallmentStatus::Scheduled)
+        ->and($installment->fresh()->settled_via)->toBeNull();
+
+    $this->actingAs($admin, 'staff')
+        ->post("/raten/{$installment->public_id}/bezahlt", [
+            'paid_on' => '2026-08-15',
+            'method' => 'stripe',
+            'reference' => 'CORR-1',
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($installment->fresh()->paid_on?->toDateString())->toBe('2026-08-15');
+})->with(['api', 'mcp']);

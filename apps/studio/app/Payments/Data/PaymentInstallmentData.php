@@ -2,6 +2,7 @@
 
 namespace App\Payments\Data;
 
+use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\QuoteDeviation;
@@ -77,6 +78,7 @@ class PaymentInstallmentData extends Data
         /** @var ?array{quote: string, billed: int, gross: int, excess: int} */
         public ?array $doubleBilling = null,
         public bool $covered = false,
+        public bool $undoable = false,
     ) {}
 
     /**
@@ -121,6 +123,7 @@ class PaymentInstallmentData extends Data
             deviation: QuoteDeviation::for($installment),
             doubleBilling: $includeStudioSignals ? QuoteLines::doubleBillingForInstallment($installment) : null,
             covered: $includeStudioSignals && $installment->isCoveredByFreeInvoices(),
+            undoable: $includeStudioSignals && UndoInstallmentPayment::allowed($installment),
         );
     }
 }
