@@ -448,15 +448,6 @@ class PaymentInstallment extends Model
         return $this->hasBlockingUnclearSiblings(fn (self $row) => $row->hasActiveUnclearInvoice());
     }
 
-    public function hasBlockingEarlierUnclearSiblings(): bool
-    {
-        return $this->hasBlockingUnclearSiblings(
-            fn (self $row) => $row->quote_id === null
-                && ! $row->isInvoiced()
-                && ($row->sort_order < $this->sort_order || ($row->sort_order === $this->sort_order && $row->id < $this->id))
-        );
-    }
-
     /** @param  ?callable(self): bool  $matcher */
     public function hasBlockingUnclearSiblings(?callable $matcher = null): bool
     {

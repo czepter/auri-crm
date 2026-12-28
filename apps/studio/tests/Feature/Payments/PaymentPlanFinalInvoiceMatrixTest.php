@@ -289,8 +289,8 @@ it('A8a: blocks issuing an under-covered assigned rate while an earlier uninvoic
         ->and(InvoiceFigures::deposits($inv2->fresh()))->toHaveCount(1);
 });
 
-// A8b: Bestandsdaten >=2 Angebote, UNGESTELLTE unklare Rate HINTER zugeordneter Anzahlung -> Anzahlung bleibt Abschlagsrechnung (was_final = false), spätere Zuordnung macht Restrate zur Schlussrechnung
-it('A8b: allows issuing an assigned deposit as non-final while a later uninvoiced unclear sibling exists, then issues final once assigned', function () {
+// A8b: Bestandsdaten >=2 Angebote, UNGESTELLTE unklare Rate HINTER unterdeckter zugeordneter Rate -> blockiert bis Zuordnung; danach Anzahlung (was_final = false) und Restrate (was_final = true)
+it('A8b: blocks under-covered assigned deposit while a later uninvoiced unclear sibling exists, then issues deposit and final once assigned', function () {
     $a = matrixAQuote($this, 'AN-A8B-A', [['title' => 'Reportage', 'unit_price' => 100_000]]);
     matrixAQuote($this, 'AN-A8B-B', [['title' => 'Nachtrag', 'unit_price' => 50_000]]);
     [, [$r1, $r2]] = matrixAPlan($this, [
@@ -298,10 +298,13 @@ it('A8b: allows issuing an assigned deposit as non-final while a later uninvoice
         ['amount' => 83_300, 'quote_id' => null],
     ]);
 
+    expect(fn () => app(IssueInvoice::class)($r1->fresh()))
+        ->toThrow(ValidationException::class, __('payments.unclearSiblingNotIssuable'));
+
+    app(AssignInstallmentQuote::class)($r2->fresh(), $a);
     $inv1 = app(IssueInvoice::class)($r1->fresh());
     expect($inv1->was_final)->toBeFalse();
 
-    app(AssignInstallmentQuote::class)($r2->fresh(), $a);
     $inv2 = app(IssueInvoice::class)($r2->fresh());
 
     expect($inv2->was_final)->toBeTrue()

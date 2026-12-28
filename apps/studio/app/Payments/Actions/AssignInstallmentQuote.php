@@ -62,14 +62,17 @@ class AssignInstallmentQuote
             return false;
         }
 
-        if ($invoice->vat_mode !== null && $quote->vat_mode !== null && $invoice->vat_mode !== $quote->vat_mode) {
+        // On #480 mixed invoices, invoice->vat_mode/vat_rate reflect the free positions' studio header, not the rate portion.
+        $hasFreeItems = $invoice->items->whereNull('payment_installment_id')->isNotEmpty();
+
+        if (! ($hasFreeItems && $hasFrozenLines) && $invoice->vat_mode !== null && $quote->vat_mode !== null && $invoice->vat_mode !== $quote->vat_mode) {
             return true;
         }
 
         $rateLines = $hasFrozenLines ? InvoiceFigures::forRatePortion($invoice)->rates : [];
 
         if ($quote->vat_mode === 'small_business') {
-            if ($invoice->vat_rate !== null && (int) $invoice->vat_rate !== 0) {
+            if (! ($hasFreeItems && $hasFrozenLines) && $invoice->vat_rate !== null && (int) $invoice->vat_rate !== 0) {
                 return true;
             }
 

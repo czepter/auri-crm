@@ -121,6 +121,27 @@ final class InvoiceFigures
     }
 
     /**
+     * Credit note amount attributable to the plan rate(s) on $invoice. On a
+     * #480 mixed invoice (plan rate + free position), credits allocate
+     * proportionally by gross share so Studio, PDF, and QuoteLines agree to the cent.
+     */
+    public static function rateCreditedAmount(Invoice $invoice, ?int $rateGross = null): int
+    {
+        $credited = $invoice->creditedAmount();
+
+        if ($credited === 0) {
+            return 0;
+        }
+
+        $invoiceGross = $invoice->amount();
+        $rateGross ??= self::forRatePortion($invoice)->gross;
+
+        return $invoiceGross > 0 && $rateGross < $invoiceGross
+            ? (int) round($credited * $rateGross / $invoiceGross)
+            : $credited;
+    }
+
+    /**
      * Every earlier invoice on the same quote's rates that still stands, with
      * what of it a Schlussrechnung deducts.
      *
@@ -144,11 +165,7 @@ final class InvoiceFigures
             ))
             ->map(function (Invoice $earlier): array {
                 $rateFigures = self::forRatePortion($earlier);
-                $invoiceTotal = $earlier->amount();
-                $standingTotal = max(0, $invoiceTotal - $earlier->creditedAmount());
-                $standingGross = $rateFigures->gross === $invoiceTotal
-                    ? $standingTotal
-                    : ($invoiceTotal > 0 ? (int) round($rateFigures->gross * $standingTotal / $invoiceTotal) : 0);
+                $standingGross = max(0, $rateFigures->gross - self::rateCreditedAmount($earlier, $rateFigures->gross));
 
                 return [
                     'invoice' => $earlier,

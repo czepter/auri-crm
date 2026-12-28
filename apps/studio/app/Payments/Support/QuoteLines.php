@@ -458,20 +458,9 @@ final class QuoteLines
 
         $planCredited = (int) $invoicedRows
             ->groupBy('invoice_id')
-            ->sum(function (Collection $rows): int {
-                $invoice = $rows->first()->invoice;
-
-                if ($invoice === null || $invoice->creditedAmount() === 0) {
-                    return 0;
-                }
-
-                $invoiceGross = $invoice->amount();
-                $rateGross = (int) $rows->sum('amount');
-
-                return $invoiceGross > 0 && $rateGross < $invoiceGross
-                    ? (int) round($invoice->creditedAmount() * $rateGross / $invoiceGross)
-                    : $invoice->creditedAmount();
-            });
+            ->sum(fn (Collection $rows): int => $rows->first()->invoice === null
+                ? 0
+                : InvoiceFigures::rateCreditedAmount($rows->first()->invoice, (int) $rows->sum('amount')));
 
         $planInvoiced = max(0, (int) $invoicedRows->sum('amount') - $planCredited);
         $planScheduled = (int) $scheduledRows->sum('amount');

@@ -298,7 +298,7 @@ it('keeps the number of a rate without a quote while only one is accepted', func
         ->assertInertia(fn (AssertableInertia $page) => $page->where('invoice.description', fn (string $description) => str_contains($description, 'zu Angebot AN-A')));
 });
 
-// AURIC-541: Eine zugeordnete Rate ist keine Schlussrechnung, solange Raten ohne Zuordnung dahinter stehen.
+// AURIC-541 & R5: Eine unterdeckte zugeordnete Rate wird weder Schlussrechnung noch still was_final=false, solange Raten ohne Zuordnung stehen.
 it('does not turn a lone assigned rate into the final invoice while other rates stay unclear', function () {
     $a = auric79uQuote($this, 'AN-A', 100_000, 1900);
     auric79uQuote($this, 'AN-B', 50_000, 700);
@@ -306,11 +306,17 @@ it('does not turn a lone assigned rate into the final invoice while other rates 
     $first->update(['quote_id' => $a->id]);
 
     expect($first->fresh()->load('plan')->isFinal())->toBeFalse()
-        ->and($second->fresh()->load('plan')->isFinal())->toBeFalse();
+        ->and($second->fresh()->load('plan')->isFinal())->toBeFalse()
+        ->and(fn () => app(IssueInvoice::class)($first->fresh()))
+        ->toThrow(ValidationException::class, __('payments.unclearSiblingNotIssuable'));
+
+    // Once the unclear sibling is assigned to A, $first is a regular non-final deposit and $second becomes final.
+    app(AssignInstallmentQuote::class)($second->fresh(), $a);
 
     $invoice = app(IssueInvoice::class)($first->fresh());
 
-    expect($invoice->was_final)->toBeFalse();
+    expect($invoice->was_final)->toBeFalse()
+        ->and($second->fresh()->load('plan')->isFinal())->toBeTrue();
 });
 
 it('keeps an issued rate final when unclear rates exist later', function () {

@@ -65,6 +65,11 @@ class CreateInstallmentCheckoutSession
             // fresh session per stale one is all a retry-by-click needs.
         }
 
+        $previous = $installment->stripe_checkout_session_id;
+        $idempotencyKey = $previous === null
+            ? "{$installment->public_id}:{$payable}"
+            : "{$installment->public_id}:{$payable}:{$previous}";
+
         $session = $client->checkout->sessions->create([
             'mode' => 'payment',
             'line_items' => [[
@@ -78,7 +83,7 @@ class CreateInstallmentCheckoutSession
             'success_url' => $successUrl,
             'cancel_url' => $cancelUrl,
         ], [
-            'idempotency_key' => "{$installment->public_id}:{$payable}",
+            'idempotency_key' => $idempotencyKey,
         ]);
 
         $installment->update(['stripe_checkout_session_id' => $session->id]);
