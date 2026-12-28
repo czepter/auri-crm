@@ -366,3 +366,81 @@ it('does not fail with 500 when issuing overlaps with payment or undo', function
             ->and((int) $fresh->paid_amount)->toBe(0);
     }
 })->with(['pay', 'undo']);
+
+it('rejects manual method=stripe without session on concurrent partial payment, Storno or delete in Studio, API and MCP', function (string $channel, string $race) {
+    [, $plan] = auric787Plan();
+    $rate = $plan->installments->first();
+
+    if ($race === 'cancelled') {
+        app(IssueInvoice::class)($rate->fresh());
+        $rate->refresh();
+    }
+
+    $fired = false;
+    Event::listen('eloquent.retrieved: '.PaymentInstallment::class, function (PaymentInstallment $loaded) use ($rate, $race, &$fired) {
+        if ($fired || $loaded->id !== $rate->id) {
+            return;
+        }
+
+        $fired = true;
+
+        if ($race === 'partial') {
+            app(MarkInstallmentPaid::class)(PaymentInstallment::findOrFail($rate->id), SettledVia::Transfer, '2026-08-18', 'UEB-RACE', amount: 15_000);
+        } elseif ($race === 'cancelled') {
+            app(CancelInvoice::class)(PaymentInstallment::findOrFail($rate->id)->invoice, CancellationKind::Void, 'Storno');
+        } else {
+            DB::table('payment_installments')->where('id', $rate->id)->delete();
+        }
+    });
+
+    $expectedErrorKey = $race === 'partial' ? 'amount' : 'installment';
+
+    if ($channel === 'studio') {
+        $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+            ->from('/')
+            ->post("/raten/{$rate->public_id}/bezahlt", [
+                'paid_on' => '2026-08-19',
+                'method' => 'stripe',
+                'reference' => 'MAN-STRIPE',
+            ])
+            ->assertSessionHasErrors($expectedErrorKey);
+    } elseif ($channel === 'api') {
+        useSurface(Surface::API);
+        $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
+
+        $this->withHeader('Authorization', $bearer)
+            ->withHeader('Idempotency-Key', "auric-787-stripe-{$race}")
+            ->postJson("/api/payment-installments/{$rate->public_id}/paid", [
+                'paid_on' => '2026-08-19',
+                'method' => 'stripe',
+                'reference' => 'MAN-STRIPE',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors($expectedErrorKey);
+    } else {
+        useSurface(Surface::API);
+        $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
+        request()->headers->set('Authorization', $bearer);
+        $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'record_payment'));
+
+        CrmServer::tool($tool, [
+            'installment' => $rate->public_id,
+            'paid_on' => '2026-08-19',
+            'method' => 'stripe',
+            'reference' => 'MAN-STRIPE',
+        ])->assertHasErrors();
+    }
+
+    expect($fired)->toBeTrue();
+
+    if ($race === 'partial') {
+        expect($rate->fresh()->status)->toBe(PaymentInstallmentStatus::Partial)
+            ->and((int) $rate->fresh()->paid_amount)->toBe(15_000)
+            ->and($rate->fresh()->settled_via)->toBe(SettledVia::Transfer);
+    } elseif ($race === 'cancelled') {
+        expect($rate->fresh()->status)->toBe(PaymentInstallmentStatus::Cancelled)
+            ->and((int) $rate->fresh()->paid_amount)->toBe(0);
+    } else {
+        expect(PaymentInstallment::find($rate->id))->toBeNull();
+    }
+})->with(['studio', 'api', 'mcp'])->with(['partial', 'cancelled', 'deleted']);

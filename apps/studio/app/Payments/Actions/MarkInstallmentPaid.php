@@ -56,7 +56,7 @@ class MarkInstallmentPaid
             $current = $installment->newQuery()->lockForUpdate()->find($installment->id);
 
             if ($current === null) {
-                if ($method !== SettledVia::Stripe) {
+                if ($checkoutSessionId === null) {
                     throw ValidationException::withMessages(['installment' => __('payments.cancelledNotPayable')]);
                 }
 
@@ -64,11 +64,11 @@ class MarkInstallmentPaid
             }
 
             if ($current->status === PaymentInstallmentStatus::Cancelled) {
-                $this->reportCancelled($current, $amount);
-
-                if ($method !== SettledVia::Stripe) {
+                if ($checkoutSessionId === null) {
                     throw ValidationException::withMessages(['installment' => __('payments.cancelledNotPayable')]);
                 }
+
+                $this->reportCancelled($current, $amount);
 
                 return ['recorded' => false, 'status' => $current->status];
             }
@@ -96,16 +96,12 @@ class MarkInstallmentPaid
 
             // For non-session calls (manual / legacy), guard against another payment arriving between load and lock.
             if ($checkoutSessionId === null && (int) $current->paid_amount !== (int) $installment->paid_amount) {
-                if ($method !== SettledVia::Stripe) {
-                    throw ValidationException::withMessages(['amount' => __('payments.paymentChanged')]);
-                }
-
-                return ['recorded' => false, 'status' => $current->status];
+                throw ValidationException::withMessages(['amount' => __('payments.paymentChanged')]);
             }
 
             $booked = $amount ?? $current->remaining();
 
-            if ($method !== SettledVia::Stripe) {
+            if ($checkoutSessionId === null) {
                 if (trim($paidOn) === '') {
                     throw ValidationException::withMessages(['paid_on' => __('validation.required', ['attribute' => __('payments.paidOn')])]);
                 }

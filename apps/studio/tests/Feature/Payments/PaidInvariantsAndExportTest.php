@@ -2,6 +2,8 @@
 
 use App\Enums\Capability;
 use App\Enums\StaffRole;
+use App\Integration\Mcp\ApiTool;
+use App\Integration\Mcp\CrmServer;
 use App\Integration\Models\ApiToken;
 use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
@@ -89,6 +91,47 @@ it('requires positive amount and date to mark a rate paid in Studio and API', fu
         ->assertJsonValidationErrors('amount');
 
     expect($first->fresh()->status)->toBe(PaymentInstallmentStatus::Scheduled);
+});
+
+it('rejects a 0-cent rate with manual method=stripe in Studio, API and MCP', function () {
+    $project = bookedContactProject();
+    $quote = auric444cQuote($project, 100_000);
+    $plan = app(CreatePaymentPlan::class)($project, 119_000, ['2026-09-01', '2026-10-01']);
+    [$first, $second] = $plan->installments()->get()->all();
+    $first->update(['amount' => 0, 'quote_id' => $quote->id]);
+    $second->update(['amount' => 119_000, 'quote_id' => $quote->id]);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->from('/')
+        ->post("/raten/{$first->public_id}/bezahlt", [
+            'paid_on' => '2026-08-19',
+            'method' => 'stripe',
+        ])
+        ->assertSessionHasErrors('amount');
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'auric-788-zero-stripe-api')
+        ->postJson("/api/payment-installments/{$first->public_id}/paid", [
+            'paid_on' => '2026-08-19',
+            'method' => 'stripe',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('amount');
+
+    request()->headers->set('Authorization', $bearer);
+    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'record_payment'));
+
+    CrmServer::tool($tool, [
+        'installment' => $first->public_id,
+        'paid_on' => '2026-08-19',
+        'method' => 'stripe',
+    ])->assertHasErrors();
+
+    expect($first->fresh()->status)->toBe(PaymentInstallmentStatus::Scheduled)
+        ->and((int) $first->fresh()->paid_amount)->toBe(0)
+        ->and($first->fresh()->paid_on)->toBeNull();
 });
 
 it('counts undated legacy ticks in Portal and Studio sums across Schlussrechnung, Storno, Teilzahlung, §19/USt and two quotes', function (string $vatMode) {
