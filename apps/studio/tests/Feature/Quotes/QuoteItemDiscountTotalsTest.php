@@ -4,6 +4,17 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Support\DocumentMergeData;
+use App\Enums\StaffRole;
+use App\Payments\Actions\CancelInvoice;
+use App\Payments\Actions\CreatePaymentPlanFromQuote;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Enums\CancellationKind;
+use App\Payments\Enums\SettledVia;
+use App\Payments\Support\InvoiceDocument;
+use App\Payments\Support\InvoiceFigures;
+use App\Payments\Support\InvoiceMergeData;
 use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Actions\MarkQuoteSent;
 use App\Quotes\Actions\RenderQuotePdf;
@@ -312,4 +323,93 @@ it('uses subtotal on accepted slider quotes in RenderQuotePdf even with a legacy
         ->toContain('−'.euroText(14_000))
         ->toContain(euroText(126_000))
         ->not->toContain(euroText(150_000));
+});
+
+it('uses the item-discounted quote total across installments, partial payment, Schlussrechnung, second quote and Storno', function () {
+    app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
+    $admin = staffMember(StaffRole::Admin);
+    $case = bookedContactProject();
+    $case->update(['portal_visible' => true]);
+
+    // Quote A: 1.000,00 € with 10 % item discount + 500,00 € = 1.400,00 € net / 1.666,00 € gross (19 %).
+    $quoteA = Quote::factory()->for($case, 'case')->create(['number' => 'AN-556-A']);
+    QuoteItem::factory()->for($quoteA)->create([
+        'title' => 'Reportage',
+        'quantity' => 1,
+        'unit_price' => 100_000,
+        'discount_type' => DiscountType::Percentage,
+        'discount_value' => 1000,
+        'sort_order' => 0,
+    ]);
+    QuoteItem::factory()->for($quoteA)->create([
+        'title' => 'Album',
+        'quantity' => 1,
+        'unit_price' => 50_000,
+        'sort_order' => 1,
+    ]);
+    $quoteA->paymentStages()->create(['label' => 'Anzahlung', 'percent' => 50, 'due_on' => '2026-09-01', 'sort_order' => 0]);
+    $quoteA->paymentStages()->create(['label' => 'Restbetrag', 'percent' => 50, 'due_on' => '2026-10-01', 'sort_order' => 1]);
+    $quoteA->recalculateTotal();
+    $quoteA->refresh()->snapshotVat();
+    app(MarkQuoteSent::class)($quoteA->fresh(), 'self');
+    $quoteA = app(AcceptQuote::class)($quoteA->fresh(['items', 'case']), $case->primaryContact(), '127.0.0.1');
+
+    // Plan from Quote A must total 1.666,00 € (not 1.785,00 €).
+    $plan = app(CreatePaymentPlanFromQuote::class)($case->fresh());
+    expect($plan->total)->toBe(166_600);
+
+    // Quote B (7 %): 500,00 € with 20 % item discount = 400,00 € net / 428,00 € gross.
+    app(UpdateStudioSetting::class)('vat_rate', 700, null);
+    $quoteB = Quote::factory()->for($case, 'case')->create(['number' => 'AN-556-B']);
+    QuoteItem::factory()->for($quoteB)->create([
+        'title' => 'Printbox',
+        'quantity' => 1,
+        'unit_price' => 50_000,
+        'discount_type' => DiscountType::Percentage,
+        'discount_value' => 2000,
+        'sort_order' => 0,
+    ]);
+    $quoteB->recalculateTotal();
+    $quoteB->refresh()->snapshotVat();
+    app(MarkQuoteSent::class)($quoteB->fresh(), 'self');
+    $quoteB = app(AcceptQuote::class)($quoteB->fresh(['items', 'case']), $case->primaryContact(), '127.0.0.1');
+    app(UpdateStudioSetting::class)('vat_rate', 1900, null);
+
+    [$first, $second] = $plan->installments()->orderBy('sort_order')->get()->all();
+    $inv1 = app(IssueInvoice::class)($first->fresh())->fresh();
+    app(MarkInstallmentPaid::class)($first->fresh(), SettledVia::Transfer, '2026-08-20', 'PART-1', amount: 30_000);
+
+    $final = app(IssueInvoice::class)($second->fresh())->fresh();
+    $finalFigures = InvoiceFigures::forInvoice($final);
+    $finalPage = InvoiceDocument::forInvoice($final, app(InvoiceMergeData::class)->forInvoice($final))->page();
+    $finalHtml = app(RenderInvoicePdf::class)->forInvoice($final);
+
+    // Final invoice states full discounted supply (1.666,00 €) minus first installment.
+    expect($final->was_final)->toBeTrue()
+        ->and($finalPage['totalGross'])->toBe(euroText(166_600))
+        ->and($finalHtml)->toContain(euroText(166_600))->not->toContain(euroText(178_500))
+        ->and($finalFigures->gross + $inv1->amount())->toBe(166_600);
+
+    // Free invoice from Quote B item uses discounted net 400,00 € / gross 428,00 €, then Storno works cleanly.
+    $itemB = $quoteB->items()->sole();
+    $invB = app(IssueInvoice::class)->positions(
+        $case->primaryContact(),
+        $case,
+        [[
+            'title' => $itemB->title,
+            'quantity' => 1,
+            'unit_price' => $itemB->unit_price,
+            'discount_type' => $itemB->discount_type->value,
+            'discount_value' => $itemB->discount_value,
+            'vat_rate' => 700,
+            'quote_item_id' => $itemB->id,
+        ]],
+        now()->addDays(14)->toDateString(),
+    )->fresh();
+
+    expect($invB->amount())->toBe(42_800);
+
+    app(CancelInvoice::class)($invB, CancellationKind::Void, 'Storno', $admin);
+    expect($invB->fresh()->isCancelled())->toBeTrue()
+        ->and($quoteB->fresh()->gross())->toBe(42_800);
 });
