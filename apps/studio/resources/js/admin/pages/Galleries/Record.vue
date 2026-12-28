@@ -69,6 +69,7 @@ const props = withDefaults(defineProps<{
     followsPlan: boolean
     deviates: boolean
     withdrawn: boolean
+    expired: boolean
     prerelease: boolean
     isExternal: boolean
     externalUrl: string | null
@@ -137,6 +138,7 @@ const beneath = computed(() => props.assets.filter((asset) => asset.id !== cover
 const publishState = computed(() => ({
   deviates: props.gallery.deviates,
   withdrawn: props.gallery.withdrawn,
+  expired: props.gallery.expired,
   published: props.figures.published,
   assets: props.figures.assets,
 }))
@@ -603,7 +605,7 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
 
           <!-- Einstellungen: Pixieset's General Settings shape — a
                sub-navigation in the rail, one labelled section at a time here. -->
-          <div v-else-if="tab === 'einstellungen'" class="flex min-w-0 px-6 pt-6 pb-8">
+          <div v-else-if="tab === 'einstellungen'" class="flex min-w-0 px-6 pt-6 pb-8 max-[640px]:px-4">
             <Settings :gallery="gallery" :siblings="siblings" :settings-section="settingsSection" />
           </div>
 

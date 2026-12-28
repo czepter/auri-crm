@@ -224,7 +224,8 @@ class HomeController extends Controller
         return $projects
             ->flatMap(fn (ClientCase $project) => $project->galleries)
             ->filter(fn (Gallery $gallery) => $gallery->currentVersion !== null
-                && ($gallery->expires_at === null || $gallery->expires_at->isFuture()))
+                && ! $gallery->isWithdrawn()
+                && ! $gallery->isExpired())
             ->map(function (Gallery $gallery) {
                 $version = $gallery->currentVersion;
                 $first = $version->assets[0]['key'] ?? null;

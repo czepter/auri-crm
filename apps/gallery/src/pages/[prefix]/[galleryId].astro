@@ -6,8 +6,8 @@ import { galleryRef, unlockedRedirect } from '../../lib/address'
 import { callApi } from '../../lib/apiClient'
 import { buyPass, passCookieName, PASS_MAX_AGE_SECONDS } from '../../lib/viewPass'
 import { isPrerelease, signUpForPrerelease, type PrereleaseSignupResult } from '../../lib/prerelease'
-import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, nameFromEmail, requestCode, signinTitle } from '../../lib/guest'
-import { requestDownloadLink, type DownloadLinkResult } from '../../lib/download'
+import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, nameFromEmail, requestCode, signinTitle, type GuestCodeResult } from '../../lib/guest'
+import { requestDownloadLink, throttleMessage, type DownloadLinkResult } from '../../lib/download'
 import { tileStyle } from '../../lib/tile'
 import { SLIDE_MS } from '../../lib/slideshow'
 import { gateTitle } from '../../lib/home'
@@ -105,7 +105,7 @@ let guestEmail = Astro.cookies.get(guestMailCookie)?.value ?? null
 let pendingEmail: string | null = null
 let codeSent = false
 let codeWrong = false
-let tooManyCodes = false
+let guestCodeResult: GuestCodeResult | null = null
 // Das Download-Blatt steht offen, wenn der Link es verlangt oder ein Absenden es beantwortet.
 let downloadOpen = Astro.url.searchParams.has('herunterladen')
 let downloadResult: DownloadLinkResult | null = null
@@ -148,8 +148,8 @@ if (Astro.request.method === 'POST') {
     pendingEmail = String(form.get('gast_email') ?? '')
     const name = String(form.get('gast_name') ?? '') || nameFromEmail(pendingEmail)
 
-    codeSent = await requestCode(apiBase, ref, requestId, pendingEmail, name, pass)
-    tooManyCodes = !codeSent
+    guestCodeResult = await requestCode(apiBase, ref, requestId, pendingEmail, name, pass)
+    codeSent = guestCodeResult.status === 'sent'
   } else if (intent === 'bestaetigen') {
     pendingEmail = String(form.get('gast_email') ?? '')
 
@@ -699,7 +699,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             // und unter jedem Kommentar stünde wieder „Gast". Auch mit
             // Gastpass gerendert: ist er abgelaufen, öffnet das Herz dieses Blatt.
             !gallery.draft && (can.favorites || can.comments) && (
-              <section class="signin" id="anmelden" aria-labelledby="anmelden-titel" hidden={!codeSent && !tooManyCodes}>
+              <section class="signin" id="anmelden" aria-labelledby="anmelden-titel" hidden={!codeSent && guestCodeResult === null}>
                 <div class="sheethead">
                   <h2 id="anmelden-titel">{signinTitle(can)}</h2>
                   <a class="close" href={basePath} aria-label="Schließen" data-sheet-close>
@@ -743,7 +743,8 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                         <label for="anmelden-name">Name</label>
                         <input id="anmelden-name" type="text" name="gast_name" autocomplete="name" required data-name-target />
                       </div>
-                      {tooManyCodes && <p class="err">Zu viele Anfragen. Versuch es später noch einmal.</p>}
+                      {guestCodeResult?.status === 'throttled' && <p class="err">{throttleMessage(guestCodeResult.retryAfter)}</p>}
+                      {guestCodeResult?.status === 'failed' && <p class="err">Anfrage fehlgeschlagen. Bitte erneut versuchen.</p>}
                       <button class="barbtn solid" type="submit">Anmelden</button>
                     </form>
                   )
@@ -762,7 +763,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   </a>
                 </div>
                 {
-                  downloadResult === 'sent' ? (
+                  downloadResult?.status === 'sent' ? (
                     <p>Der Link kommt per E-Mail an {downloadEmail}.</p>
                   ) : (
                     <form method="POST">
@@ -793,13 +794,14 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                             inputmode="numeric"
                             autocomplete="off"
                             required
-                            aria-invalid={downloadResult === 'pin' ? 'true' : undefined}
-                            aria-describedby={downloadResult === 'pin' ? 'herunterladen-pin-fehler' : undefined}
+                            aria-invalid={downloadResult?.status === 'pin' ? 'true' : undefined}
+                            aria-describedby={downloadResult?.status === 'pin' ? 'herunterladen-pin-fehler' : undefined}
                           />
-                          {downloadResult === 'pin' && <p class="err" id="herunterladen-pin-fehler">Dieser Code stimmt nicht.</p>}
+                          {downloadResult?.status === 'pin' && <p class="err" id="herunterladen-pin-fehler">Dieser Code stimmt nicht.</p>}
                         </div>
                       )}
-                      {downloadResult === 'throttled' && <p class="err">Zu viele Anfragen. Versuch es später noch einmal.</p>}
+                      {downloadResult?.status === 'throttled' && <p class="err">{throttleMessage(downloadResult.retryAfter)}</p>}
+                      {downloadResult?.status === 'failed' && <p class="err">Anfrage fehlgeschlagen. Bitte erneut versuchen.</p>}
                       <button class="barbtn solid" type="submit">Download-Link erstellen</button>
                     </form>
                   )

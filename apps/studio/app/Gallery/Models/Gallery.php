@@ -13,6 +13,7 @@ use App\Gallery\Support\GallerySettings;
 use App\Gallery\Support\GallerySlug;
 use App\Media\Models\Asset;
 use App\Media\Models\MultipartUpload;
+use App\Models\StudioSettings;
 use App\Payments\Models\Invoice;
 use App\Portal\Support\ReturnTo;
 use App\Support\RecordVisit;
@@ -369,6 +370,12 @@ class Gallery extends Model
         return $this->unpublished_at !== null;
     }
 
+    public function isExpired(): bool
+    {
+        return $this->expires_at !== null
+            && $this->expires_at->utc()->toDateString() < now(StudioSettings::current()->localTimezone())->toDateString();
+    }
+
     /**
      * R39: prerelease_at only means anything while nobody has published
      * yet — a version, once it exists, is the real thing to show, and a
@@ -394,7 +401,7 @@ class Gallery extends Model
     {
         return match (true) {
             $this->isWithdrawn() => 'withdrawn',
-            $this->expires_at?->isPast() === true => 'expired',
+            $this->isExpired() => 'expired',
             $this->is_external || ! empty($this->currentVersion?->assets) => 'published',
             $this->isInPrerelease() => 'prerelease',
             default => 'draft',
@@ -404,10 +411,15 @@ class Gallery extends Model
     /** Die Übersicht der Startseite: eingetragen, veröffentlicht, nicht zurückgezogen oder abgelaufen, nicht gesperrt, nicht extern. */
     public function scopeListedOnHome(Builder $query): void
     {
+        $todayStartUtc = CarbonImmutable::parse(
+            now(StudioSettings::current()->localTimezone())->toDateString(),
+            'UTC',
+        );
+
         $query->where('galleries.listed_on_home', true)
             ->whereHas('versions')
             ->whereNull('galleries.unpublished_at')
-            ->where(fn (Builder $q) => $q->whereNull('galleries.expires_at')->orWhere('galleries.expires_at', '>', now()))
+            ->where(fn (Builder $q) => $q->whereNull('galleries.expires_at')->orWhere('galleries.expires_at', '>=', $todayStartUtc))
             ->where('galleries.view_mode', '<>', 'locked')
             ->where('galleries.is_external', false);
     }
@@ -434,7 +446,7 @@ class Gallery extends Model
             $this->view_mode === 'locked' => 'locked',
             $this->currentVersion === null => 'draft',
             $this->isWithdrawn() => 'withdrawn',
-            $this->expires_at !== null && ! $this->expires_at->isFuture() => 'expired',
+            $this->isExpired() => 'expired',
             default => null,
         };
     }
@@ -490,7 +502,7 @@ class Gallery extends Model
                 // restart the clock: the client has had the photographs since
                 // version one, and a re-publish to fix a caption is not a new
                 // delivery.
-                $this->update(['expires_at' => now()->addDays((int) $retention)]);
+                $this->update(['expires_at' => now(StudioSettings::current()->localTimezone())->addDays((int) $retention)->toDateString()]);
             }
 
             $next = 1 + (int) $this->versions()->max('version');

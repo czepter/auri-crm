@@ -1,3 +1,4 @@
+import { scrubUrl } from './observability/scrub'
 import { captureApiFailure } from './observability/sentry'
 
 // ponytail: fixed rather than configurable — revisit if a route ever needs a
@@ -52,7 +53,15 @@ export async function callApi(
   } catch (error) {
     // A network failure or the timeout above both read as a broken gallery
     // to the guest, whether or not Laravel ever saw the request at all.
-    captureApiFailure(requestId, path, error instanceof Error ? error : new Error(String(error)))
+    const safePath = scrubUrl(path)
+    const safeError = error instanceof Error
+      ? Object.assign(new Error(scrubUrl(error.message)), {
+          name: error.name,
+          ...(error.stack ? { stack: scrubUrl(error.stack) } : {}),
+        })
+      : new Error(scrubUrl(String(error)))
+
+    captureApiFailure(requestId, safePath, safeError)
 
     return new Response(null, { status: 502 })
   } finally {
@@ -60,7 +69,8 @@ export async function callApi(
   }
 
   if (response.status >= 500) {
-    captureApiFailure(requestId, path, new Error(`api ${path} responded ${response.status}`))
+    const safePath = scrubUrl(path)
+    captureApiFailure(requestId, safePath, new Error(`api ${safePath} responded ${response.status}`))
   }
 
   return response

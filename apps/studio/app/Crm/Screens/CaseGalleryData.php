@@ -19,7 +19,7 @@ class CaseGalleryData extends Data
         public string $id,
         public ?string $title,
         public ?string $shootId,
-        /** 'draft', 'prerelease', 'published' or 'withdrawn'. */
+        /** 'draft', 'prerelease', 'published', 'withdrawn' or 'expired'. */
         public string $state,
         public int $assetCount,
         public ?int $version,
@@ -37,6 +37,7 @@ class CaseGalleryData extends Data
             shootId: $gallery->shoot?->public_id,
             state: match (true) {
                 $gallery->isWithdrawn() => 'withdrawn',
+                $gallery->isExpired() => 'expired',
                 $published => 'published',
                 $gallery->isInPrerelease() => 'prerelease',
                 default => 'draft',
@@ -46,7 +47,7 @@ class CaseGalleryData extends Data
             expiresAt: $gallery->expires_at?->format('Y-m-d'),
             // What the portal actually shows for a project: a published
             // gallery the studio has not pulled back (Portal\GalleryController).
-            inPortal: $published && ! $gallery->isWithdrawn(),
+            inPortal: $published && ! $gallery->isWithdrawn() && ! $gallery->isExpired(),
         );
     }
 }

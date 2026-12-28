@@ -1,7 +1,8 @@
-import type { RequestEventData } from '@sentry/node'
+import type { Breadcrumb, Exception, RequestEventData } from '@sentry/node'
 
-/** Sentry's own `Extras` (`@sentry/core`) is `Record<string, unknown>` under the hood; not re-exported from `@sentry/node` itself. */
+/** Sentry's own `Extras` and `Contexts` (`@sentry/core`) are plain records under the hood; not re-exported from `@sentry/node` itself. */
 type Extras = Record<string, unknown>
+type Contexts = Record<string, Record<string, unknown> | undefined>
 
 /**
  * G-13's `before_send` hook — the Astro-side mirror of apps/studio's
@@ -29,8 +30,49 @@ const SENSITIVE_HEADERS = [
   'x-guest-token',
 ]
 
-/** Body-field names redacted wherever they appear, recursively, in request data. */
-const SENSITIVE_FIELDS = ['password', 'gallery_password', 'pin', 'gallery_pin', 'guest_token', 'service_key']
+/** Body-field and context names redacted wherever they appear, recursively. */
+const SENSITIVE_FIELDS = [
+  'password',
+  'gallery_password',
+  'pin',
+  'gallery_pin',
+  'guest_token',
+  'service_key',
+  'token',
+  'code',
+  'bestaetigung',
+  'preview',
+  'pass',
+  'guest_pass',
+  'email',
+]
+
+const SENSITIVE_QUERY_KEYS = ['signature', 'expires', 'bestaetigung', 'preview', 'pass']
+
+interface ScrubbableEvent {
+  request?: RequestEventData
+  extra?: Extras
+  message?: string
+  breadcrumbs?: Breadcrumb[]
+  exception?: { values?: Exception[] }
+  tags?: Record<string, unknown>
+  contexts?: Contexts
+}
+
+/**
+ * Redacts signed URL query parameters and token-bearing path segments.
+ * Also handles bare query_string values (without a leading `?`) and
+ * URLs embedded inside error messages.
+ */
+export function scrubUrl(value: string): string {
+  return value
+    .replace(/(^|[?&])(signature|expires|bestaetigung|preview|pass)=[^&#\s"']*/gi, `$1$2=${REDACTED}`)
+    .replace(/(\/download-mail\/|\/downloads\/|\/preview\/)[^/?#\s"']+/gi, `$1${REDACTED}`)
+    .replace(
+      /(\/download\/)(?:[0-9a-f]{64}(?=[/?#\s"']|$)|(?!(?:link|bild|pin|email|vorbereiten|mail)(?:[/?#\s"']|$))[^/?#\s"']+(?=[?#\s"']|$))/gi,
+      `$1${REDACTED}`,
+    )
+}
 
 /**
  * Generic over the event type (rather than pinned to Sentry's `ErrorEvent`,
@@ -40,7 +82,7 @@ const SENSITIVE_FIELDS = ['password', 'gallery_password', 'pin', 'gallery_pin', 
  * from Sentry.init itself, where the inferred type is `ErrorEvent` — without
  * a cast at either call site.
  */
-export function scrubEvent<T extends { request?: RequestEventData; extra?: Extras }>(event: T): T {
+export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
   const request = event.request
 
   if (request) {
@@ -51,14 +93,44 @@ export function scrubEvent<T extends { request?: RequestEventData; extra?: Extra
     event.request = {
       ...rest,
       headers: request.headers ? scrubHeaders(request.headers) : request.headers,
-      url: typeof request.url === 'string' ? scrubSignedUrl(request.url) : request.url,
-      query_string: typeof request.query_string === 'string' ? scrubSignedUrl(request.query_string) : request.query_string,
-      data: request.data && typeof request.data === 'object' ? scrubFields(request.data as Record<string, unknown>) : request.data,
+      url: typeof request.url === 'string' ? scrubUrl(request.url) : request.url,
+      query_string: request.query_string !== undefined ? scrubQueryString(request.query_string) : request.query_string,
+      data: request.data !== undefined ? scrubValue(request.data) : request.data,
+    }
+  }
+
+  if (typeof event.message === 'string') {
+    event.message = scrubUrl(event.message)
+  }
+
+  if (Array.isArray(event.breadcrumbs)) {
+    event.breadcrumbs = event.breadcrumbs.map((crumb) => ({
+      ...crumb,
+      ...(typeof crumb.message === 'string' ? { message: scrubUrl(crumb.message) } : {}),
+      ...(crumb.data && typeof crumb.data === 'object' ? { data: scrubObject(crumb.data as Record<string, unknown>) } : {}),
+    }))
+  }
+
+  if (Array.isArray(event.exception?.values)) {
+    event.exception = {
+      ...event.exception,
+      values: event.exception.values.map((ex) => ({
+        ...ex,
+        ...(typeof ex.value === 'string' ? { value: scrubUrl(ex.value) } : {}),
+      })),
     }
   }
 
   if (event.extra) {
-    event.extra = scrubFields(event.extra as Record<string, unknown>)
+    event.extra = scrubObject(event.extra)
+  }
+
+  if (event.tags) {
+    event.tags = scrubTags(event.tags)
+  }
+
+  if (event.contexts) {
+    event.contexts = scrubContexts(event.contexts)
   }
 
   return event
@@ -68,32 +140,91 @@ function scrubHeaders(headers: Record<string, string>): Record<string, string> {
   const scrubbed: Record<string, string> = {}
 
   for (const [name, value] of Object.entries(headers)) {
-    scrubbed[name] = SENSITIVE_HEADERS.includes(name.toLowerCase()) ? REDACTED : value
+    scrubbed[name] = SENSITIVE_HEADERS.includes(name.toLowerCase()) ? REDACTED : scrubUrl(value)
   }
 
   return scrubbed
 }
 
-/**
- * Laravel signed URLs (URL::signedRoute) carry the proof in `signature`; mirrors ScrubSensitiveData::scrubSignature exactly.
- * Der Link aus der Download-Mail trägt es als Pfadsegment (`/download/{token}`, api: `/download-mail/{token}`).
- */
-function scrubSignedUrl(value: string): string {
-  return value
-    .replace(/([?&])(signature|expires)=[^&]*/gi, `$1$2=${REDACTED}`)
-    .replace(/(\/download(?:-mail)?\/)[0-9a-f]{64}(?=[/?#]|$)/gi, `$1${REDACTED}`)
+function scrubQueryString(query: RequestEventData['query_string']): RequestEventData['query_string'] {
+  if (typeof query === 'string') {
+    return scrubUrl(query)
+  }
+
+  if (Array.isArray(query)) {
+    return query.map(([key, value]) => [
+      key,
+      isSensitiveQueryKey(key) ? REDACTED : typeof value === 'string' ? scrubUrl(value) : value,
+    ]) as [string, string][]
+  }
+
+  if (query && typeof query === 'object') {
+    const scrubbed: Record<string, string> = {}
+
+    for (const [key, value] of Object.entries(query)) {
+      scrubbed[key] = isSensitiveQueryKey(key)
+        ? REDACTED
+        : typeof value === 'string'
+          ? scrubUrl(value)
+          : String(scrubValue(value))
+    }
+
+    return scrubbed
+  }
+
+  return query
 }
 
-function scrubFields(data: Record<string, unknown>): Record<string, unknown> {
+function isSensitiveField(key: string): boolean {
+  return SENSITIVE_FIELDS.includes(key.toLowerCase())
+}
+
+function isSensitiveQueryKey(key: string): boolean {
+  const lower = key.toLowerCase()
+  return SENSITIVE_QUERY_KEYS.includes(lower) || SENSITIVE_FIELDS.includes(lower)
+}
+
+function scrubValue(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return scrubUrl(value)
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => scrubValue(item))
+  }
+
+  if (value !== null && typeof value === 'object') {
+    return scrubObject(value as Record<string, unknown>)
+  }
+
+  return value
+}
+
+function scrubObject(data: Record<string, unknown>): Record<string, unknown> {
   const scrubbed: Record<string, unknown> = {}
 
   for (const [key, value] of Object.entries(data)) {
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      scrubbed[key] = scrubFields(value as Record<string, unknown>)
-      continue
-    }
+    scrubbed[key] = isSensitiveField(key) ? REDACTED : scrubValue(value)
+  }
 
-    scrubbed[key] = SENSITIVE_FIELDS.includes(key.toLowerCase()) ? REDACTED : value
+  return scrubbed
+}
+
+function scrubTags(tags: Record<string, unknown>): Record<string, unknown> {
+  const scrubbed: Record<string, unknown> = {}
+
+  for (const [key, value] of Object.entries(tags)) {
+    scrubbed[key] = isSensitiveField(key) ? REDACTED : typeof value === 'string' ? scrubUrl(value) : value
+  }
+
+  return scrubbed
+}
+
+function scrubContexts(contexts: Contexts): Contexts {
+  const scrubbed: Contexts = {}
+
+  for (const [key, value] of Object.entries(contexts)) {
+    scrubbed[key] = value && typeof value === 'object' ? scrubObject(value as Record<string, unknown>) : value
   }
 
   return scrubbed

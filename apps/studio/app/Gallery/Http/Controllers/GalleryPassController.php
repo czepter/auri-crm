@@ -37,7 +37,7 @@ class GalleryPassController extends Controller
         // withdrawn gallery, undoing the uniform failure this endpoint
         // exists for. Nulling $model routes it through the same
         // "nonexistent" branches below.
-        if ($model?->isWithdrawn()) {
+        if ($model?->isWithdrawn() || $model?->isExpired()) {
             $model = null;
         }
 

@@ -1,6 +1,7 @@
 export interface PublishState {
   deviates: boolean
   withdrawn: boolean
+  expired?: boolean
   published: number | null
   assets: number
 }
@@ -31,13 +32,15 @@ export function showWithdraw(state: PublishState): boolean {
   return state.published !== null && !state.withdrawn
 }
 
-export function stateKey(state: PublishState): 'draft' | 'withdrawn' | 'online' {
+export function stateKey(state: PublishState): 'draft' | 'withdrawn' | 'expired' | 'online' {
   if (state.published === null) return 'draft'
+  if (state.withdrawn) return 'withdrawn'
+  if (state.expired) return 'expired'
 
-  return state.withdrawn ? 'withdrawn' : 'online'
+  return 'online'
 }
 
-export function shareNotice(state: PublishState): 'empty' | 'draft' | 'withdrawn' | null {
+export function shareNotice(state: PublishState): 'empty' | 'draft' | 'withdrawn' | 'expired' | null {
   if (state.assets === 0) return 'empty'
 
   const key = stateKey(state)

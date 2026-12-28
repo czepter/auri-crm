@@ -17,8 +17,33 @@ export type DownloadLinkPage =
   | (DownloadLinkBase & { state: 'ready'; bytes: number; parts: { number: number; bytes: number; path: string }[] })
   | (DownloadLinkBase & { state: 'preparing' })
   | { state: 'expired'; gallery: { id: string; title: string; cover: null }; again: string }
+  | { state: 'stale'; gallery: { id: string; title: string; cover: null }; again: string }
 
-export type DownloadLinkResult = 'sent' | 'pin' | 'throttled' | 'failed'
+export type DownloadLinkResult =
+  | { status: 'sent' | 'pin' | 'failed' }
+  | { status: 'throttled'; retryAfter: number | null }
+
+export async function readRetryAfter(response: Response): Promise<number | null> {
+  const body: { retryAfter?: unknown } = await response.json().catch(() => ({}))
+  if (typeof body.retryAfter === 'number' && Number.isFinite(body.retryAfter) && body.retryAfter > 0) {
+    return body.retryAfter
+  }
+
+  const header = Number(response.headers.get('Retry-After'))
+  return Number.isFinite(header) && header > 0 ? header : null
+}
+
+export function throttleMessage(retryAfter: number | null): string {
+  if (retryAfter === null || retryAfter <= 0) {
+    return 'Zu viele Anfragen. Bitte später erneut versuchen.'
+  }
+
+  const minutes = Math.max(1, Math.ceil(retryAfter / 60))
+
+  return minutes === 1
+    ? 'Zu viele Anfragen. Bitte in 1 Minute erneut versuchen.'
+    : `Zu viele Anfragen. Bitte in ${minutes} Minuten erneut versuchen.`
+}
 
 /** Startet den Bau; die fertige Mail geht an die Adresse, einen Code gibt es nicht. */
 export async function requestDownloadLink(
@@ -40,16 +65,16 @@ export async function requestDownloadLink(
     viewPass,
   )
 
-  if (response.ok) return 'sent'
-  if (response.status === 429) return 'throttled'
+  if (response.ok) return { status: 'sent' }
+  if (response.status === 429) return { status: 'throttled', retryAfter: await readRetryAfter(response) }
 
   if (response.status === 422) {
     const body: { errors?: Record<string, string[]> } = await response.json().catch(() => ({}))
 
-    return body.errors && 'pin' in body.errors ? 'pin' : 'failed'
+    return { status: body.errors && 'pin' in body.errors ? 'pin' : 'failed' }
   }
 
-  return 'failed'
+  return { status: 'failed' }
 }
 
 /** Die Teile hinter dem Token aus der Mail; null heißt unbekannt oder gesperrt. */
