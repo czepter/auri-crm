@@ -98,6 +98,7 @@ use App\Settings\Http\Controllers\NumberRangeController;
 use App\Settings\Http\Controllers\PaymentSettingsController;
 use App\Settings\Http\Controllers\PortalSettingsController;
 use App\Settings\Http\Controllers\RetentionController;
+use App\Settings\Http\Controllers\SettingsOverviewController;
 use App\Settings\Http\Controllers\StudioClosureController;
 use App\Settings\Http\Controllers\StudioDeletionController;
 use App\Settings\Http\Controllers\StudioExportController;
@@ -120,6 +121,7 @@ use App\Staff\Http\Controllers\PasswordResetController;
 use App\Staff\Http\Controllers\ProfileController;
 use App\Staff\Http\Controllers\SessionController;
 use App\Staff\Http\Controllers\SetupController;
+use App\Staff\Http\Controllers\StaffRoleController;
 use App\Templates\Http\Controllers\TemplateHubController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -422,6 +424,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::delete('/team/einladungen/{invitation}', [InvitationController::class, 'destroy'])
             ->name('staff.invitation.destroy');
         Route::post('/team/{user}/inhaber', [OwnershipController::class, 'update'])->name('staff.ownership');
+        Route::patch('/team/{user}/rolle', [StaffRoleController::class, 'update'])->name('staff.role.update');
 
         // Suche und Artikel-JSON vor dem Platzhalter registriert, sonst
         // schluckt /hilfe/{slug} beide.
@@ -497,7 +500,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::patch('/abwesenheiten/{absence}', [AbsenceController::class, 'update'])->name('absences.update');
         Route::delete('/abwesenheiten/{absence}', [AbsenceController::class, 'destroy'])->name('absences.destroy');
 
-        Route::redirect('/einstellungen', '/einstellungen/allgemein');
+        Route::get('/einstellungen', SettingsOverviewController::class)->name('settings.index');
         Route::redirect('/einstellungen/marke', '/einstellungen/allgemein');
         Route::redirect('/einstellungen/rechtliche-einheit', '/einstellungen/allgemein');
         Route::get('/einstellungen/allgemein', [StudioSettingsController::class, 'edit'])->defaults('pane', 'general')->name('settings.general');

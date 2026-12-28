@@ -28,26 +28,34 @@ class InvitationController extends Controller
         $this->authorizeStaffManagement();
 
         $viewer = auth('staff')->user();
+        $expiringCutoff = now()->addHours(48);
+        $pending = StaffInvitation::query()->pending()->orderBy('email')->get();
 
         return Inertia::render('Staff/Index', [
             'staff' => LiveUpdate::live(User::query()->orderBy('name')->get()->map(fn (User $user) => [
                 'id' => $user->public_id,
+                'isSelf' => $user->is($viewer),
                 'transferable' => $viewer->role === StaffRole::Admin && ! $user->is($viewer),
+                'canChangeRole' => $viewer->can(Capability::ManageStaff->value) && ! $user->is($viewer),
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role->value,
                 'roleLabel' => $user->role->label(),
                 'mfaConfirmed' => $user->hasConfirmedMfa(),
             ])),
-            'invitations' => LiveUpdate::live(StaffInvitation::query()->pending()->orderBy('email')->get()
+            'invitations' => LiveUpdate::live($pending
                 ->map(fn (StaffInvitation $invitation) => [
                     'id' => $invitation->public_id,
                     'email' => $invitation->email,
                     'name' => $invitation->name,
                     'roleLabel' => $invitation->role->label(),
                     'expiresOn' => $invitation->expires_at->format('Y-m-d'),
+                    'expiresSoon' => $invitation->expires_at->lte($expiringCutoff),
                     'deliveryFailed' => $invitation->delivery_failed_at !== null,
                 ])),
+            'expiringInvitationCount' => LiveUpdate::live($pending
+                ->filter(fn (StaffInvitation $invitation) => $invitation->expires_at->lte($expiringCutoff))
+                ->count()),
             'roles' => collect(StaffRole::cases())
                 ->map(fn (StaffRole $role) => [
                     'value' => $role->value,

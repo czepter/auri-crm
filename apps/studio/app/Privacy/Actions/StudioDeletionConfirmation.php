@@ -40,24 +40,27 @@ class StudioDeletionConfirmation
     /** @throws ValidationException */
     public function redeem(User $owner, string $code): void
     {
-        $attempts = "studio-deletion|{$owner->id}";
+        // Serialize concurrent tabs trying to redeem the same single-use code.
+        Cache::lock('studio-deletion-redeem:'.config('tenancy.tenant_id'), 5)->block(3, function () use ($owner, $code): void {
+            $attempts = "studio-deletion|{$owner->id}";
 
-        if (RateLimiter::tooManyAttempts($attempts, self::MAX_ATTEMPTS)) {
-            throw ValidationException::withMessages([
-                'code' => __('auth.throttle', ['seconds' => RateLimiter::availableIn($attempts)]),
-            ]);
-        }
+            if (RateLimiter::tooManyAttempts($attempts, self::MAX_ATTEMPTS)) {
+                throw ValidationException::withMessages([
+                    'code' => __('auth.throttle', ['seconds' => RateLimiter::availableIn($attempts)]),
+                ]);
+            }
 
-        $hash = Cache::get($this->key());
+            $hash = Cache::get($this->key());
 
-        if ($hash === null || ! hash_equals($hash, UserEmailVerification::hash($code))) {
-            RateLimiter::hit($attempts, self::VALID_FOR_MINUTES * 60);
+            if ($hash === null || ! hash_equals($hash, UserEmailVerification::hash($code))) {
+                RateLimiter::hit($attempts, self::VALID_FOR_MINUTES * 60);
 
-            throw ValidationException::withMessages(['code' => __('auth.mfa_invalid')]);
-        }
+                throw ValidationException::withMessages(['code' => __('auth.mfa_invalid')]);
+            }
 
-        Cache::forget($this->key());
-        RateLimiter::clear($attempts);
+            Cache::forget($this->key());
+            RateLimiter::clear($attempts);
+        });
     }
 
     private function key(): string

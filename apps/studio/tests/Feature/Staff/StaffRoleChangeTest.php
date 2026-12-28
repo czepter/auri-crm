@@ -1,0 +1,152 @@
+<?php
+
+use App\Enums\Capability;
+use App\Enums\StaffRole;
+use App\Models\AuditLog;
+use App\Models\StaffInvitation;
+use App\Models\User;
+use App\Support\Surface;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+uses(RefreshDatabase::class);
+
+it('rejects role changes from roles without ManageStaff', function (StaffRole $role) {
+    $actor = staffMember($role);
+    $target = staffMember(StaffRole::Contributor);
+
+    $this->actingAs($actor, 'staff')
+        ->patch("/team/{$target->public_id}/rolle", ['role' => StaffRole::Manager->value])
+        ->assertForbidden();
+
+    expect($target->fresh()->role)->toBe(StaffRole::Contributor)
+        ->and(AuditLog::where('event', 'staff.role_changed')->exists())->toBeFalse();
+})->with([
+    StaffRole::Manager,
+    StaffRole::Contributor,
+    StaffRole::Reader,
+]);
+
+it('changes another member role, syncs permissions, audits the change and exposes team metadata', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $member = staffMember(StaffRole::Contributor);
+
+    StaffInvitation::create([
+        'email' => 'morgen@nordlicht.test',
+        'name' => 'Mara Brandt',
+        'role' => StaffRole::Contributor,
+        'token_hash' => StaffInvitation::hash('expiring-soon'),
+        'expires_at' => now()->addHours(18),
+        'invited_by_id' => $admin->id,
+    ]);
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/team/{$member->public_id}/rolle", ['role' => StaffRole::Manager->value])
+        ->assertRedirect();
+
+    $member->refresh();
+
+    expect($member->role)->toBe(StaffRole::Manager)
+        ->and($member->hasRole(StaffRole::Manager->value))->toBeTrue()
+        ->and($member->can(Capability::ManageContacts->value))->toBeTrue()
+        ->and($member->can(Capability::ManageSettings->value))->toBeFalse();
+
+    $audit = AuditLog::where('event', 'staff.role_changed')->sole();
+    expect($audit->subject)->toBe($member->public_id)
+        ->and($audit->context)->toMatchArray(['from' => StaffRole::Contributor->value, 'to' => StaffRole::Manager->value]);
+
+    $props = $this->actingAs($admin, 'staff')->get('/team')->assertOk()->viewData('page')['props'];
+    $staffById = collect($props['staff'])->keyBy('id');
+
+    expect(integerIdPaths($props))->toBe([])
+        ->and($staffById[$admin->public_id]['isSelf'])->toBeTrue()
+        ->and($staffById[$admin->public_id]['canChangeRole'])->toBeFalse()
+        ->and($staffById[$member->public_id]['isSelf'])->toBeFalse()
+        ->and($staffById[$member->public_id]['canChangeRole'])->toBeTrue()
+        ->and($props['expiringInvitationCount'])->toBe(1)
+        ->and($props['invitations'][0]['expiresSoon'])->toBeTrue();
+});
+
+it('forbids an admin from changing their own role', function () {
+    $admin = staffMember(StaffRole::Admin);
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/team/{$admin->public_id}/rolle", ['role' => StaffRole::Manager->value])
+        ->assertForbidden();
+
+    expect($admin->fresh()->role)->toBe(StaffRole::Admin);
+});
+
+it('prevents two admins from leaving the studio without any admin across tabs', function () {
+    $adminA = staffMember(StaffRole::Admin);
+    $adminB = staffMember(StaffRole::Admin);
+
+    $this->actingAs($adminA, 'staff')
+        ->patch("/team/{$adminB->public_id}/rolle", ['role' => StaffRole::Manager->value])
+        ->assertRedirect();
+
+    // Tab 2 still holds adminB's session and tries to demote adminA.
+    $this->actingAs($adminB->fresh(), 'staff')
+        ->patch("/team/{$adminA->public_id}/rolle", ['role' => StaffRole::Manager->value])
+        ->assertForbidden();
+
+    expect(User::where('role', StaffRole::Admin)->pluck('id')->all())->toBe([$adminA->id]);
+});
+
+it('returns 404 when attempting to change the role of a user in another tenant', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $otherTenant = (string) Str::uuid();
+    $foreignPublicId = strtolower(Str::random(24));
+
+    DB::table('users')->insert([
+        'tenant_id' => $otherTenant,
+        'public_id' => $foreignPublicId,
+        'name' => 'Fremd',
+        'email' => 'fremd@other.test',
+        'password' => bcrypt('secret'),
+        'role' => StaffRole::Contributor->value,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/team/{$foreignPublicId}/rolle", ['role' => StaffRole::Admin->value])
+        ->assertNotFound();
+
+    expect(DB::table('users')->where('public_id', $foreignPublicId)->value('role'))
+        ->toBe(StaffRole::Contributor->value);
+});
+
+it('revokes mcp tokens on role change and reflects the new role on the api surface', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $otherAdmin = staffMember(StaffRole::Admin);
+    $bearer = 'Bearer '.$otherAdmin->createToken('mcp', [
+        Capability::ManageSettings->value,
+        Capability::ManageCrew->value,
+    ])->plainTextToken;
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/team/{$otherAdmin->public_id}/rolle", ['role' => StaffRole::Reader->value])
+        ->assertRedirect();
+
+    expect($otherAdmin->tokens()->where('name', 'mcp')->count())->toBe(0);
+
+    $adminBearer = 'Bearer '.$admin->createToken('mcp', [Capability::ManageCrew->value])->plainTextToken;
+    $freshReaderBearer = 'Bearer '.$otherAdmin->fresh()->createToken('mcp', [Capability::ManageSettings->value])->plainTextToken;
+
+    useSurface(Surface::API);
+
+    // Revoked token is rejected as unauthenticated.
+    $this->withHeader('Authorization', $bearer)->getJson('/api/studio-settings')->assertUnauthorized();
+    Auth::forgetGuards();
+    // Even a freshly minted token cannot exceed the downgraded role's capabilities.
+    $this->withHeader('Authorization', $freshReaderBearer)->getJson('/api/studio-settings')->assertForbidden();
+    Auth::forgetGuards();
+    // Admin API token sees the updated role on /api/staff.
+    $staffList = $this->withHeader('Authorization', $adminBearer)->getJson('/api/staff')->assertOk()->json('data');
+    $updated = collect($staffList)->firstWhere('id', $otherAdmin->public_id);
+
+    expect($updated['role'])->toBe(StaffRole::Reader->value);
+});
