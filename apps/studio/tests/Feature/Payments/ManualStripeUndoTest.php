@@ -279,6 +279,33 @@ it('backfills only provably genuine legacy Stripe Checkout settlements and leave
         ->and($settled->payment_reference)->toBe('pi_later_real');
 });
 
+it('does not backfill a manual Stripe booking recorded via machine ApiToken with a pi_ reference while Checkout is open', function () {
+    $project = bookedContactProject();
+    auric444cQuote($project, 100_000, 1900);
+    $plan = app(CreatePaymentPlan::class)($project, 60_000, ['2026-09-01']);
+    $rate = $plan->installments()->sole();
+    $rate->update(['stripe_checkout_session_id' => 'cs_open_machine_token']);
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'machine-pi-ref-1')
+        ->postJson("/api/payment-installments/{$rate->public_id}/paid", [
+            'paid_on' => '2026-08-10',
+            'method' => 'stripe',
+            'reference' => 'pi_manual_via_machine_token',
+        ])
+        ->assertOk();
+    useSurface(Surface::ADMIN);
+
+    $migration = require database_path('migrations/2026_12_28_110000_backfill_legacy_stripe_checkout_settlements.php');
+    $migration->up();
+
+    expect(StripeCheckoutSettlement::query()->where('payment_installment_id', $rate->id)->exists())->toBeFalse()
+        ->and($rate->fresh()->isStripeCheckoutSettled())->toBeFalse()
+        ->and(UndoInstallmentPayment::allowed($rate->fresh()))->toBeTrue();
+});
+
 it('exposes undoable in studio plan data and lets studio undo and redate an uninvoiced manual Stripe payment recorded via API or MCP', function (string $channel) {
     $installment = invoiceablePlan();
     $plan = $installment->plan;

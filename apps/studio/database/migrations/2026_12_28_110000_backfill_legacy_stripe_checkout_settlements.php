@@ -39,6 +39,32 @@ return new class extends Migration
               )
               AND NOT EXISTS (
                   SELECT 1
+                  FROM audit_logs al_api
+                  WHERE al_api.tenant_id = pi.tenant_id
+                    AND al_api.event = 'api_token.call'
+                    AND al_api.context->>'method' = 'POST'
+                    AND al_api.created_at BETWEEN (
+                        SELECT MAX(al_t.created_at)
+                        FROM audit_logs al_t
+                        WHERE al_t.tenant_id = pi.tenant_id
+                          AND al_t.event = 'payment_installment.paid'
+                          AND al_t.subject = pi.public_id
+                          AND al_t.actor_id IS NULL
+                          AND al_t.context->>'method' = 'stripe'
+                          AND al_t.context->>'reference' = pi.payment_reference
+                    ) - INTERVAL '5 seconds' AND (
+                        SELECT MAX(al_t.created_at)
+                        FROM audit_logs al_t
+                        WHERE al_t.tenant_id = pi.tenant_id
+                          AND al_t.event = 'payment_installment.paid'
+                          AND al_t.subject = pi.public_id
+                          AND al_t.actor_id IS NULL
+                          AND al_t.context->>'method' = 'stripe'
+                          AND al_t.context->>'reference' = pi.payment_reference
+                    ) + INTERVAL '5 seconds'
+              )
+              AND NOT EXISTS (
+                  SELECT 1
                   FROM stripe_checkout_settlements scs
                   WHERE scs.payment_installment_id = pi.id
               )

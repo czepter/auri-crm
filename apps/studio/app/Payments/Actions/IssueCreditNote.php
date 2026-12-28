@@ -164,7 +164,8 @@ class IssueCreditNote
      */
     private function refund(PaymentInstallment $installment, CreditNote $creditNote, int $amount, ?string $idempotencyKey = null): string
     {
-        $intent = $installment->payment_reference;
+        $intent = $installment->stripeCheckoutSettlements->firstWhere('applied', true)?->payment_intent_id
+            ?: $installment->payment_reference;
 
         if (! is_string($intent) || $intent === '') {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNoStripePayment')]);

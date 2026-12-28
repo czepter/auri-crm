@@ -3,9 +3,13 @@
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Enums\StaffRole;
+use App\Models\AuditLog;
 use App\Models\StudioSettings;
+use App\Notifications\Models\InAppNotification;
 use App\Payments\Actions\ConfirmInstallmentCheckoutSession;
 use App\Payments\Actions\CreateInstallmentCheckoutSession;
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\UndoInstallmentPayment;
@@ -15,6 +19,8 @@ use App\Payments\Events\InstallmentPaid;
 use App\Payments\Jobs\ProcessStripeWebhookEvent;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Notifications\Studio\StripePaymentConflict;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -244,6 +250,13 @@ it('is idempotent: confirming an already-paid installment calls Stripe nothing n
         'settled_via' => SettledVia::Stripe,
         'paid_on' => '2026-08-01',
     ]);
+    StripeCheckoutSettlement::create([
+        'session_id' => 'cs_test_123',
+        'payment_installment_id' => $installment->id,
+        'payment_intent_id' => 'pi_test_123',
+        'amount' => $installment->amount,
+        'applied' => true,
+    ]);
 
     $fake = new FakeStripeHttpClient([]);
     ApiRequestor::setHttpClient($fake);
@@ -253,6 +266,74 @@ it('is idempotent: confirming an already-paid installment calls Stripe nothing n
     expect($fake->requests)->toBeEmpty();
     Event::assertNotDispatched(InstallmentPaid::class);
 });
+
+it('persists the Stripe PaymentIntent, notifies the studio, and keeps manual undo and credit notes working when a real Stripe payment arrives on a manually paid rate', function (string $via) {
+    Event::fake([InstallmentPaid::class]);
+    $admin = staffMember(StaffRole::Admin);
+    [, , , $installment] = m04InvoicedPlan(45_000);
+    $invoice = $installment->invoice;
+    $installment->update(['stripe_checkout_session_id' => 'cs_conflict_500']);
+
+    // Staff manually marks the rate paid via transfer while Checkout is still open.
+    app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-08-19', 'UEB-1', actor: $admin);
+
+    if ($via === 'return') {
+        $fake = new FakeStripeHttpClient([
+            m04CheckoutSessionResponse(id: 'cs_conflict_500', paymentStatus: 'paid', amountTotal: 45_000),
+        ]);
+        ApiRequestor::setHttpClient($fake);
+
+        app(ConfirmInstallmentCheckoutSession::class)($installment->fresh(), 'cs_conflict_500');
+        // Second return redirect is idempotent and does not call Stripe or notify again.
+        app(ConfirmInstallmentCheckoutSession::class)($installment->fresh(), 'cs_conflict_500');
+        expect($fake->requests)->toHaveCount(1);
+        $expectedIntent = 'pi_test_456';
+    } else {
+        $webhook = new ProcessStripeWebhookEvent([
+            'id' => 'evt_conflict_500',
+            'type' => 'checkout.session.completed',
+            'data' => [
+                'object' => [
+                    'id' => 'cs_conflict_500',
+                    'payment_status' => 'paid',
+                    'payment_intent' => 'pi_real_500',
+                    'amount_total' => 45_000,
+                ],
+            ],
+        ]);
+        app()->call([$webhook, 'handle']);
+        // Replay does not duplicate notifications or audit logs.
+        app()->call([$webhook, 'handle']);
+        $expectedIntent = 'pi_real_500';
+    }
+
+    $settlement = StripeCheckoutSettlement::query()->where('session_id', 'cs_conflict_500')->sole();
+    expect($settlement->payment_intent_id)->toBe($expectedIntent)
+        ->and($settlement->amount)->toBe(45_000)
+        ->and($settlement->applied)->toBeFalse();
+
+    $audit = AuditLog::query()->where('event', 'payment_installment.stripe_overpaid')->where('subject', $installment->public_id)->sole();
+    expect($audit->context['payment_intent'])->toBe($expectedIntent)
+        ->and($audit->context['session_id'])->toBe('cs_conflict_500')
+        ->and($audit->context['amount'])->toBe(45_000);
+
+    $notifications = InAppNotification::query()
+        ->where('type', StripePaymentConflict::class)
+        ->where('notifiable_id', $admin->id)
+        ->get();
+    expect($notifications)->toHaveCount(1)
+        ->and($notifications[0]->data['body'])->toContain($expectedIntent);
+
+    // Manual transfer remains undoable AND creditable without hitting Stripe refunds API.
+    expect($installment->fresh()->isStripeCheckoutSettled())->toBeFalse()
+        ->and(UndoInstallmentPayment::allowed($installment->fresh()))->toBeTrue();
+
+    $refundClient = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($refundClient);
+    $note = app(IssueCreditNote::class)($invoice->fresh(), 10_000, 'Korrektur');
+    expect($note->stripe_refund_id)->toBeNull()
+        ->and($refundClient->requests)->toBeEmpty();
+})->with(['return', 'webhook']);
 
 it('books a Checkout Session exactly once across webhook and return URL even when status stays Partial', function () {
     Event::fake([InstallmentPaid::class]);

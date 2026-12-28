@@ -2,7 +2,6 @@
 
 namespace App\Payments\Actions;
 
-use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSettlement;
@@ -53,10 +52,6 @@ class ConfirmInstallmentCheckoutSession
     public function __invoke(PaymentInstallment $installment, string $sessionId): PaymentInstallment
     {
         if ($installment->stripe_checkout_session_id !== $sessionId) {
-            return $installment;
-        }
-
-        if ($installment->status === PaymentInstallmentStatus::Paid) {
             return $installment;
         }
 

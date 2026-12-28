@@ -12,5 +12,13 @@ class StripeCheckoutSettlement extends Model
 
     public const UPDATED_AT = null;
 
-    protected $fillable = ['session_id', 'payment_installment_id', 'created_at'];
+    protected $fillable = ['session_id', 'payment_installment_id', 'payment_intent_id', 'amount', 'applied', 'created_at'];
+
+    protected function casts(): array
+    {
+        return [
+            'amount' => 'integer',
+            'applied' => 'boolean',
+        ];
+    }
 }

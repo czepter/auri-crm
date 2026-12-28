@@ -2,6 +2,7 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Actions\NotifyStudio;
 use App\Crm\Models\ClientCase;
 use App\Documents\Support\DocumentMergeData;
 use App\Enums\WorkflowEventType;
@@ -12,6 +13,7 @@ use App\Payments\Enums\SettledVia;
 use App\Payments\Events\InstallmentPaid;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Notifications\Studio\StripePaymentConflict;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -63,7 +65,7 @@ class MarkInstallmentPaid
                     throw ValidationException::withMessages(['installment' => __('payments.cancelledNotPayable')]);
                 }
 
-                return ['recorded' => false, 'status' => null];
+                return ['recorded' => false, 'status' => null, 'conflict' => null];
             }
 
             if ($current->status === PaymentInstallmentStatus::Cancelled) {
@@ -71,22 +73,45 @@ class MarkInstallmentPaid
                     throw ValidationException::withMessages(['installment' => __('payments.cancelledNotPayable')]);
                 }
 
-                $this->reportCancelled($current, $amount);
-
-                return ['recorded' => false, 'status' => $current->status];
-            }
-
-            if ($checkoutSessionId !== null) {
+                $recordedAmount = $amount ?? (int) $current->amount;
                 $claimed = StripeCheckoutSettlement::query()->insertOrIgnore([
                     'tenant_id' => $current->tenant_id,
                     'session_id' => $checkoutSessionId,
                     'payment_installment_id' => $current->id,
+                    'payment_intent_id' => $reference,
+                    'amount' => $recordedAmount,
+                    'applied' => false,
                     'created_at' => now(),
                 ]);
 
                 if ($claimed === 0) {
-                    return ['recorded' => false, 'status' => $current->status];
+                    return ['recorded' => false, 'status' => $current->status, 'conflict' => null];
                 }
+
+                AuditLogger::record(
+                    event: 'payment_installment.stripe_on_cancelled',
+                    actor: null,
+                    context: [
+                        'session_id' => $checkoutSessionId,
+                        'payment_intent' => $reference,
+                        'amount' => $recordedAmount,
+                    ],
+                    subject: $current->public_id,
+                    projectId: $current->case()?->id,
+                );
+
+                $this->reportCancelled($current, $recordedAmount, $checkoutSessionId, $reference);
+
+                return [
+                    'recorded' => false,
+                    'status' => $current->status,
+                    'conflict' => [
+                        'kind' => 'cancelled',
+                        'session_id' => $checkoutSessionId,
+                        'payment_intent' => $reference,
+                        'amount' => $recordedAmount,
+                    ],
+                ];
             }
 
             if ($checkoutSessionId === null && $expectedRemaining !== null && $current->remaining() !== $expectedRemaining) {
@@ -97,15 +122,53 @@ class MarkInstallmentPaid
 
             if ($current->status === PaymentInstallmentStatus::Paid) {
                 if ($checkoutSessionId !== null) {
-                    if ($method === SettledVia::Stripe) {
-                        $this->reportOverpaid($current, $amount, $checkoutSessionId);
+                    $recordedAmount = $amount ?? (int) $current->amount;
+                    $claimed = StripeCheckoutSettlement::query()->insertOrIgnore([
+                        'tenant_id' => $current->tenant_id,
+                        'session_id' => $checkoutSessionId,
+                        'payment_installment_id' => $current->id,
+                        'payment_intent_id' => $reference,
+                        'amount' => $recordedAmount,
+                        'applied' => false,
+                        'created_at' => now(),
+                    ]);
+
+                    if ($claimed === 0) {
+                        return ['recorded' => false, 'status' => $current->status, 'conflict' => null];
                     }
 
-                    return ['recorded' => false, 'status' => $current->status];
+                    AuditLogger::record(
+                        event: 'payment_installment.stripe_overpaid',
+                        actor: null,
+                        context: [
+                            'session_id' => $checkoutSessionId,
+                            'payment_intent' => $reference,
+                            'amount' => $recordedAmount,
+                            'existing_method' => $current->settled_via?->value,
+                            'existing_reference' => $current->payment_reference,
+                        ],
+                        subject: $current->public_id,
+                        projectId: $current->case()?->id,
+                    );
+
+                    if ($method === SettledVia::Stripe) {
+                        $this->reportOverpaid($current, $recordedAmount, $checkoutSessionId, $reference);
+                    }
+
+                    return [
+                        'recorded' => false,
+                        'status' => $current->status,
+                        'conflict' => [
+                            'kind' => 'overpaid',
+                            'session_id' => $checkoutSessionId,
+                            'payment_intent' => $reference,
+                            'amount' => $recordedAmount,
+                        ],
+                    ];
                 }
 
                 if ($amount === null) {
-                    return ['recorded' => false, 'status' => $current->status];
+                    return ['recorded' => false, 'status' => $current->status, 'conflict' => null];
                 }
 
                 if ($exactAmount && $amount !== $current->remaining()) {
@@ -120,7 +183,23 @@ class MarkInstallmentPaid
                     ]);
                 }
 
-                return ['recorded' => false, 'status' => $current->status];
+                return ['recorded' => false, 'status' => $current->status, 'conflict' => null];
+            }
+
+            if ($checkoutSessionId !== null) {
+                $claimed = StripeCheckoutSettlement::query()->insertOrIgnore([
+                    'tenant_id' => $current->tenant_id,
+                    'session_id' => $checkoutSessionId,
+                    'payment_installment_id' => $current->id,
+                    'payment_intent_id' => $reference,
+                    'amount' => $amount ?? $current->remaining(),
+                    'applied' => true,
+                    'created_at' => now(),
+                ]);
+
+                if ($claimed === 0) {
+                    return ['recorded' => false, 'status' => $current->status, 'conflict' => null];
+                }
             }
 
             // For non-session calls (manual / legacy), guard against another payment arriving between load and lock.
@@ -184,10 +263,20 @@ class MarkInstallmentPaid
                 WorkflowEvent::record(WorkflowEventType::PaymentReceived, $current->case()->id, ['installment' => $current->public_id]);
             }
 
-            return ['recorded' => true, 'status' => $status];
+            return ['recorded' => true, 'status' => $status, 'conflict' => null];
         }, 3);
 
         $installment = $installment->fresh();
+
+        if ($result['conflict'] !== null) {
+            app(NotifyStudio::class)(new StripePaymentConflict(
+                $installment,
+                $result['conflict']['kind'],
+                $result['conflict']['session_id'],
+                $result['conflict']['payment_intent'],
+                $result['conflict']['amount'],
+            ));
+        }
 
         if ($result['recorded'] && $result['status'] === PaymentInstallmentStatus::Paid && ! $installment->invoice?->isImported()) {
             InstallmentPaid::dispatch($installment);
@@ -196,22 +285,24 @@ class MarkInstallmentPaid
         return $installment;
     }
 
-    private function reportCancelled(PaymentInstallment $installment, ?int $amount): void
+    private function reportCancelled(PaymentInstallment $installment, ?int $amount, string $sessionId, ?string $reference): void
     {
         report(new RuntimeException(sprintf(
-            'Zahlung für stornierte Rate %s eingegangen (Session %s, Betrag %s).',
+            'Zahlung für stornierte Rate %s eingegangen (Session %s, Intent %s, Betrag %s).',
             $installment->public_id,
-            $installment->stripe_checkout_session_id ?? '-',
+            $sessionId,
+            $reference ?? '-',
             $amount ?? $installment->remaining(),
         )));
     }
 
-    private function reportOverpaid(PaymentInstallment $installment, ?int $amount, string $sessionId): void
+    private function reportOverpaid(PaymentInstallment $installment, ?int $amount, string $sessionId, ?string $reference): void
     {
         report(new RuntimeException(sprintf(
-            'Stripe-Zahlung für bereits bezahlte Rate %s eingegangen (Session %s, Betrag %s).',
+            'Stripe-Zahlung für bereits bezahlte Rate %s eingegangen (Session %s, Intent %s, Betrag %s).',
             $installment->public_id,
             $sessionId,
+            $reference ?? '-',
             $amount ?? $installment->remaining(),
         )));
     }

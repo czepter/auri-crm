@@ -128,8 +128,8 @@ class PaymentInstallment extends Model
     public function isStripeCheckoutSettled(): bool
     {
         return $this->relationLoaded('stripeCheckoutSettlements')
-            ? $this->stripeCheckoutSettlements->isNotEmpty()
-            : $this->stripeCheckoutSettlements()->exists();
+            ? $this->stripeCheckoutSettlements->contains(fn (StripeCheckoutSettlement $settlement) => $settlement->applied)
+            : $this->stripeCheckoutSettlements()->where('applied', true)->exists();
     }
 
     /** The plan's project, or the invoice's for a rate outside any plan. */
