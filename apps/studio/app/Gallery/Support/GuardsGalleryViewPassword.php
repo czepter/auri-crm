@@ -22,7 +22,7 @@ trait GuardsGalleryViewPassword
     private function abortUnlessViewable(Gallery $gallery, Request $request, GalleryViewPass $pass): void
     {
         // G-14: a withdrawn gallery is closed to every guest, view pass or not.
-        abort_if($gallery->isWithdrawn(), 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired(), 404);
 
         if (! $gallery->requiresViewPassword()) {
             return;

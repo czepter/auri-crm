@@ -212,6 +212,7 @@ class GalleryRecordController extends Controller
                 // update (spec decision 23).
                 'deviates' => DraftDeviation::of($gallery),
                 'withdrawn' => $gallery->isWithdrawn(),
+                'expired' => $gallery->isExpired(),
                 'prerelease' => $gallery->isInPrerelease(),
                 // Minor fix round 1: Pre-release is unreachable for an external
                 // gallery (GalleryPrereleaseController::store() 422s it), but

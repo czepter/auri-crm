@@ -39,6 +39,7 @@ const gallery = {
   followsPlan: false,
   deviates: false,
   withdrawn: false,
+  expired: false,
   prerelease: false,
   isExternal: false,
   externalUrl: null,

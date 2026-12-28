@@ -2980,6 +2980,7 @@
     "noImages": "Noch keine Bilder",
     "headOnline": "online",
     "headOnlineUntil": "online bis {date}",
+    "headExpiredOn": "abgelaufen am {date}",
     "headOffline": "nicht online",
     "headChanged": "Änderungen nicht veröffentlicht",
     "goOnline": "Online stellen",
@@ -3043,7 +3044,8 @@
     "shareNotice": {
       "empty": "Entwurf ohne Bilder. Der Link öffnet nicht.",
       "draft": "Entwurf. Der Link öffnet erst nach dem Veröffentlichen.",
-      "withdrawn": "Zurückgenommen. Der Link öffnet nicht."
+      "withdrawn": "Zurückgenommen. Der Link öffnet nicht.",
+      "expired": "Abgelaufen. Der Link öffnet nicht."
     },
     "qr": "QR-Code",
     "qrDownload": "QR-Code laden",
@@ -3077,6 +3079,7 @@
     "version": "Fassung {version}",
     "stateDraft": "Entwurf",
     "stateWithdrawn": "Zurückgenommen",
+    "stateExpired": "Abgelaufen",
     "stateOnline": "Online",
     "images": "Bilder",
     "expiry": "Ablauf",

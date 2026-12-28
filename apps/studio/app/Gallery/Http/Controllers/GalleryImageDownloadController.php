@@ -38,7 +38,7 @@ class GalleryImageDownloadController extends Controller
     {
         $version = $gallery->currentVersion;
 
-        abort_if($gallery->isWithdrawn() || $version === null, 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired() || $version === null, 404);
         abort_unless(GalleryDownloadGate::allowsSize($gallery, ZipBuildSize::Original), 404);
 
         $api = $request->routeIs('api.*');

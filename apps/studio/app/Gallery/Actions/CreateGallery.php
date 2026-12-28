@@ -71,7 +71,7 @@ class CreateGallery
             'download_rule' => $studio->gallery_default_download_rule,
             'lists_enabled' => (bool) $studio->gallery_default_lists_enabled,
             'comments_enabled' => (bool) $studio->gallery_default_comments_enabled,
-            'expires_at' => $days === null ? null : now()->addDays($days)->toDateString(),
+            'expires_at' => $days === null ? null : now($studio->localTimezone())->addDays($days)->toDateString(),
             ...($preset?->birthAttributes() ?? []),
         ];
     }

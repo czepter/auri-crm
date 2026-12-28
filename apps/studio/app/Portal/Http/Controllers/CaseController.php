@@ -141,7 +141,7 @@ class CaseController extends Controller
             'galleries.currentVersion', 'primaryShoot',
         ]);
 
-        $gallery = $found->galleries->first(fn (Gallery $one) => $one->currentVersion !== null);
+        $gallery = $found->galleries->first(fn (Gallery $one) => $one->currentVersion !== null && ! $one->isWithdrawn() && ! $one->isExpired());
         $version = $gallery?->currentVersion;
 
         $stages = app(CrmVocabulary::class);

@@ -185,6 +185,7 @@ class GalleryController extends Controller
         $found = Gallery::query()->where('public_id', $gallery)->firstOrFail();
 
         abort_unless($this->visitor->isClient($found), 404);
+        abort_if($found->isWithdrawn() || $found->isExpired(), 404);
 
         return $found;
     }
