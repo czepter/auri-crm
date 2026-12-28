@@ -61,7 +61,7 @@ class GalleryDownloadOfferController extends Controller
         );
 
         if ($retryAfter !== null) {
-            return response()->json(['sent' => false, 'retryAfter' => $retryAfter], 429)
+            return response()->json(['sent' => false, 'retryAfter' => (int) $retryAfter], 429)
                 ->header('Retry-After', (string) $retryAfter);
         }
 
