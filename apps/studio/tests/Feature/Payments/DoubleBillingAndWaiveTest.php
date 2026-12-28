@@ -17,6 +17,7 @@ use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\CreatePaymentPlanFromQuote;
 use App\Payments\Actions\DetectOverdueInstallments;
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\ReadPaymentColumn;
@@ -73,6 +74,8 @@ function freeInvoiceForQuoteItems($project, array $items): Invoice
                 'title' => $item->title,
                 'quantity' => (int) $item->quantity,
                 'unit_price' => (int) $item->unit_price,
+                'discount_type' => $item->discount_type?->value,
+                'discount_value' => $item->discount_value,
                 'vat_rate' => $item->vat_rate ?? 1900,
                 'quote_item_id' => $item->public_id,
             ], $items),
@@ -357,4 +360,42 @@ it('blocks 0.00 EUR rate invoices unless final with earlier standing deductions'
     $zeroFinal = app(IssueInvoice::class)($second->fresh())->fresh();
     expect($zeroFinal->was_final)->toBeTrue()
         ->and($zeroFinal->amount())->toBe(0);
+});
+
+it('tracks two accepted quotes independently and respects credit notes and item discounts in double-billing warnings', function () {
+    $project = uniqueBookedProject();
+
+    $quoteA = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft, 'number' => 'AN-2026-A']);
+    $itemA = $quoteA->items()->create([
+        'title' => 'Reportage',
+        'quantity' => 1,
+        'unit_price' => 100_000,
+        'discount_type' => 'percentage',
+        'discount_value' => 1000,
+        'sort_order' => 0,
+    ]);
+    $quoteA->recalculateTotal();
+    $quoteA->refresh()->snapshotVat();
+    $quoteA->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $quoteB = auric444cQuote($project, 50_000, 1900);
+
+    // Quote A gross = 900 * 1.19 = 1.071,00 €. Plan covers Quote A.
+    $plan = app(CreatePaymentPlan::class)($project, 107_100, ['2026-09-01']);
+    $rateA = $plan->installments()->sole();
+    $rateA->update(['quote_id' => $quoteA->id]);
+
+    // Billing Quote B freely does not trigger a warning for Quote A.
+    $freeB = freeInvoiceForQuoteItems($project, [$quoteB->items()->sole()]);
+    expect(QuoteLines::doubleBillingForInstallment($rateA->fresh()))->toBeNull();
+
+    // Billing Quote A freely for 1.071,00 € triggers excess = 1.071,00 € over plan.
+    $freeA = freeInvoiceForQuoteItems($project, [$itemA->fresh()]);
+    expect(QuoteLines::doubleBillingForInstallment($rateA->fresh())['excess'] ?? null)->toBe(107_100);
+
+    // A credit note on the free invoice lowers the already-billed amount and excess.
+    $admin = staffMember(StaffRole::Admin);
+    app(MarkInstallmentPaid::class)($freeA->installments()->sole(), SettledVia::Transfer, '2026-08-20', 'REF-FREE-A');
+    app(IssueCreditNote::class)($freeA->fresh(), 50_000, 'Nachlass', $admin);
+    expect(QuoteLines::doubleBillingForInstallment($rateA->fresh())['excess'] ?? null)->toBe(57_100);
 });

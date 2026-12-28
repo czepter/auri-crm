@@ -206,5 +206,5 @@ it('computes depositsVat and flags safely from legacy snapshots missing smallBus
         ->and($page['showVatRates'])->toBeFalse();
 
     $legacy['invoice']['deposits'][0]['vat'] = '−57,00 €';
-    expect(InvoiceDocument::forInvoice($final, $legacy)->depositsVat())->toBe('−'.DocumentMergeData::money(-5_700));
+    expect(InvoiceDocument::forInvoice($final, $legacy)->depositsVat())->toBe(DocumentMergeData::money(5_700));
 });

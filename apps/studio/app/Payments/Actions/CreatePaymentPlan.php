@@ -45,30 +45,32 @@ class CreatePaymentPlan
     /** @param  ?string  $bookingQuote  the quote a booking made this plan from, which RevokeStudioAcceptance may remove again */
     public function __invoke(ClientCase $project, int $total, array $dueDates, ?string $bookingQuote = null): PaymentPlan
     {
-        abort_if($project->paymentPlan()->exists(), 422, 'This project already has a payment plan.');
+        return DB::transaction(function () use ($project, $total, $dueDates, $bookingQuote) {
+            ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
 
-        $quote = $this->acceptedQuoteFor($project);
+            abort_if($project->paymentPlan()->exists(), 422, 'This project already has a payment plan.');
 
-        abort_if($quote === null, 422, 'A payment plan requires an accepted quote.');
+            $quote = $this->acceptedQuoteFor($project);
 
-        if ($quote->gross() > 0 && QuoteLines::openGross($quote) <= 0) {
-            throw ValidationException::withMessages(['total' => __('payments.quoteNothingOpen')]);
-        }
+            abort_if($quote === null, 422, 'A payment plan requires an accepted quote.');
 
-        // Q-11: where the accepted quote carries stages, they decide the
-        // amounts and their wording; a date the studio put on a stage wins
-        // over the one typed at booking. An even split otherwise — that is
-        // every plan that exists today.
-        $stages = $quote->paymentStages;
-        $rows = $stages->isEmpty()
-            ? collect(PaymentInstallmentSplitter::evenly($total, count($dueDates)))
-                ->map(fn (int $amount) => ['amount' => $amount, 'title' => null, 'note' => null, 'due_on' => null])
-                ->all()
-            : collect(PaymentStageSplitter::split($total, $stages))
-                ->map(fn (array $row) => ['amount' => $row['amount'], 'title' => $row['label'], 'note' => $row['note'], 'due_on' => $row['due_on']])
-                ->all();
+            if ($quote->gross() > 0 && QuoteLines::openGross($quote) <= 0) {
+                throw ValidationException::withMessages(['total' => __('payments.quoteNothingOpen')]);
+            }
 
-        return DB::transaction(function () use ($project, $quote, $total, $dueDates, $rows, $bookingQuote) {
+            // Q-11: where the accepted quote carries stages, they decide the
+            // amounts and their wording; a date the studio put on a stage wins
+            // over the one typed at booking. An even split otherwise — that is
+            // every plan that exists today.
+            $stages = $quote->paymentStages;
+            $rows = $stages->isEmpty()
+                ? collect(PaymentInstallmentSplitter::evenly($total, count($dueDates)))
+                    ->map(fn (int $amount) => ['amount' => $amount, 'title' => null, 'note' => null, 'due_on' => null])
+                    ->all()
+                : collect(PaymentStageSplitter::split($total, $stages))
+                    ->map(fn (array $row) => ['amount' => $row['amount'], 'title' => $row['label'], 'note' => $row['note'], 'due_on' => $row['due_on']])
+                    ->all();
+
             $plan = PaymentPlan::create(['case_id' => $project->id, 'total' => $total]);
 
             foreach (array_values($rows) as $index => $row) {

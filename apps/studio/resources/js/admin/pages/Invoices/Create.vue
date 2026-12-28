@@ -198,7 +198,7 @@ const doubleBillingWarnings = computed(() => {
   }
 
   const built = buildQuotePayload(draft.value, { canManageCatalog: false })
-  const addedFreeByQuote = new Map<string, number>()
+  const netByQuoteAndRate = new Map<string, Map<number, number>>()
   const pickedQuotes = new Set<string>()
 
   draft.value.rows.forEach((row, index) => {
@@ -221,10 +221,23 @@ const doubleBillingWarnings = computed(() => {
         : 0
     const net = raw - discount
     const rateBp = props.vatSettings.mode === 'small_business' ? 0 : (item?.vat_rate ?? props.vatSettings.rate)
-    const gross = net + Math.round(net * rateBp / 10_000)
 
-    addedFreeByQuote.set(quoteId, (addedFreeByQuote.get(quoteId) ?? 0) + gross)
+    let byRate = netByQuoteAndRate.get(quoteId)
+    if (!byRate) {
+      byRate = new Map<number, number>()
+      netByQuoteAndRate.set(quoteId, byRate)
+    }
+    byRate.set(rateBp, (byRate.get(rateBp) ?? 0) + net)
   })
+
+  const addedFreeByQuote = new Map<string, number>()
+  for (const [quoteId, byRate] of netByQuoteAndRate) {
+    let gross = 0
+    for (const [rateBp, net] of byRate) {
+      gross += net + Math.round(net * rateBp / 10_000)
+    }
+    addedFreeByQuote.set(quoteId, gross)
+  }
 
   return billing.flatMap((summary) => {
     const addedFree = addedFreeByQuote.get(summary.id) ?? 0

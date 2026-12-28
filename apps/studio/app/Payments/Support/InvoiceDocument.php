@@ -217,7 +217,9 @@ final class InvoiceDocument
             return 0;
         }, $this->deposits));
 
-        return '−'.Number::currency($vat / 100, in: 'EUR', locale: 'de');
+        return $vat < 0
+            ? Number::currency(abs($vat) / 100, in: 'EUR', locale: 'de')
+            : '−'.Number::currency($vat / 100, in: 'EUR', locale: 'de');
     }
 
     /**

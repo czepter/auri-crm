@@ -122,6 +122,12 @@ class BackfillInvoiceVatCommand extends Command
 
                         continue;
                     }
+
+                    if ($invoice->installments->contains(fn ($rate) => $rate->hasUnclearQuote())) {
+                        $this->leaveNull($tenantId, $invoice->number, 'tax_lines offen (Angebotszuordnung der Rate unklar)');
+
+                        continue;
+                    }
                 }
 
                 $this->alreadyFilledCount++;
