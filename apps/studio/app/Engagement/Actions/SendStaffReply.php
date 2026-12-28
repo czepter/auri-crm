@@ -48,6 +48,8 @@ class SendStaffReply
             ->filter(fn ($contact) => $contact !== null && filled($contact->email));
 
         if ($recipients->isEmpty()) {
+            $message->forceFill(['delivery_state' => 'failed'])->save();
+
             return;
         }
 

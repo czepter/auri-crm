@@ -22,11 +22,14 @@ class ThreadController extends Controller
     {
         $this->authorize('manageMessages', $case);
 
-        $thread = $case->latestThread()->first();
-
         // Nothing to reply to yet — the client has not started a
         // conversation, and staff cannot start one on their behalf.
-        abort_if($thread === null, 404);
+        abort_if($case->latestThread()->doesntExist(), 404);
+
+        $thread = $case->activeThread()->first();
+
+        // Every conversation belongs to people who were removed from the project.
+        abort_if($thread === null, 422);
 
         $validated = $this->validated($request);
 

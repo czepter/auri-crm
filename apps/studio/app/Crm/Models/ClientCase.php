@@ -389,6 +389,18 @@ class ClientCase extends Model
         return $this->hasOne(Thread::class)->latestOfMany();
     }
 
+    /** The newest conversation somebody is still on: where the studio writes and records. */
+    public function activeThread(): HasOne
+    {
+        return $this->hasOne(Thread::class)->ofMany(
+            ['id' => 'max'],
+            fn (Builder $query) => $query->whereHas(
+                'participants',
+                fn (Builder $participants) => $participants->whereNotNull('contact_id')->active(),
+            ),
+        );
+    }
+
     /** The one the studio works on: the newest version not yet replaced, drafts included. */
     public function currentQuote(): HasOne
     {

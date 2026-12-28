@@ -345,3 +345,68 @@ it('excludes gap-period messages from DSGVO export after re-adding a removed con
 
     expect($bodies)->toBe(['Ich bin auch dabei.', 'Vor Entfernung.', 'Nach Rückkehr.']);
 });
+
+it('writes and records into the newest conversation somebody is still on when the newest belongs to a removed contact', function () {
+    Notification::fake();
+    Bus::fake();
+
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $lena = Contact::factory()->create(['name' => 'Lena Meier', 'email' => 'lena@example.test']);
+    $tom = Contact::factory()->create(['name' => 'Tom Meier', 'email' => 'tom@example.test']);
+    $project->attachContact($lena, CaseContactRole::Primary);
+    $project->attachContact($tom, CaseContactRole::Partner);
+
+    $lenasThread = app(StartThread::class)($project, $lena, 'Ablauf', 'Hallo Studio!');
+    $tomsThread = app(StartThread::class)($project, $tom, 'Fotos', 'Und die Fotos?');
+    $staff = staffMember(StaffRole::Admin);
+
+    app(RemoveCaseContact::class)($project, $tom);
+
+    $this->actingAs($staff, 'staff')
+        ->post("/auftraege/{$project->public_id}/nachrichten", ['body' => 'Antwort ans Projekt.'])
+        ->assertRedirect();
+
+    $reply = Message::query()->where('body', 'Antwort ans Projekt.')->sole();
+    expect($reply->thread_id)->toBe($lenasThread->id)
+        ->and($reply->delivery_state)->toBe('sent');
+    Bus::assertDispatched(SendMailNotification::class, fn (SendMailNotification $job) => $job->notification instanceof StaffReplyPosted && $job->notifiable->is($lena));
+    Bus::assertNotDispatched(SendMailNotification::class, fn (SendMailNotification $job) => $job->notifiable->is($tom));
+
+    $recorded = app(RecordMessage::class)($project, $lena, 'Am Telefon gesagt.', now()->subDay());
+    expect($recorded->thread_id)->toBe($lenasThread->id)
+        ->and($tomsThread->messages()->where('body', 'Am Telefon gesagt.')->exists())->toBeFalse();
+});
+
+it('refuses a studio reply when every conversation of the project belongs to removed contacts', function () {
+    Bus::fake();
+
+    [$project, , $tom] = messagingPair();
+    $onlyTom = ClientCase::factory()->create(['portal_visible' => true]);
+    $onlyTom->attachContact($tom, CaseContactRole::Primary);
+    app(StartThread::class)($onlyTom, $tom, 'Allein', 'Hallo.');
+    $staff = staffMember(StaffRole::Admin);
+
+    app(RemoveCaseContact::class)($onlyTom, $tom);
+
+    $this->actingAs($staff, 'staff')
+        ->post("/auftraege/{$onlyTom->public_id}/nachrichten", ['body' => 'Ins Leere.'])
+        ->assertUnprocessable();
+
+    expect(Message::query()->where('body', 'Ins Leere.')->exists())->toBeFalse();
+    Bus::assertNotDispatched(SendMailNotification::class);
+});
+
+it('marks a staff message as failed when nobody is left to receive it', function () {
+    Bus::fake();
+
+    [$project, $lena, $tom, $thread] = messagingPair();
+    $staff = staffMember(StaffRole::Admin);
+
+    $message = app(PostMessage::class)($thread, $staff, 'Geplant.', now()->addHour());
+    app(RemoveCaseContact::class)($project, $lena);
+    app(RemoveCaseContact::class)($project, $tom);
+
+    (new SendScheduledMessage($message, $message->scheduled_for->toIso8601String()))->handle(app(SendStaffReply::class));
+
+    expect($message->fresh()->delivery_state)->toBe('failed');
+});
