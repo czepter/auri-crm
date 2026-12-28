@@ -39,15 +39,15 @@ class GalleryGuestController extends Controller
         ]);
 
         $key = 'gallery-guest:'.$gallery->public_id.':'.mb_strtolower(trim($validated['email']));
-
-        if (RateLimiter::tooManyAttempts($key, self::REQUESTS_PER_HOUR)) {
-            return response()->json(['sent' => false, 'retryAfter' => RateLimiter::availableIn($key)], 429);
-        }
-
         $galleryKey = 'gallery-guest-gallery:'.$gallery->public_id;
 
-        if (RateLimiter::tooManyAttempts($galleryKey, self::REQUESTS_PER_GALLERY_HOUR)) {
-            return response()->json(['sent' => false, 'retryAfter' => RateLimiter::availableIn($galleryKey)], 429);
+        foreach ([[$key, self::REQUESTS_PER_HOUR], [$galleryKey, self::REQUESTS_PER_GALLERY_HOUR]] as [$limit, $max]) {
+            if (RateLimiter::tooManyAttempts($limit, $max)) {
+                $retryAfter = RateLimiter::availableIn($limit);
+
+                return response()->json(['sent' => false, 'retryAfter' => $retryAfter], 429)
+                    ->header('Retry-After', (string) $retryAfter);
+            }
         }
 
         RateLimiter::hit($key, 3600);

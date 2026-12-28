@@ -160,31 +160,64 @@ it('rate limits the download PIN per gallery as well as per IP', function () {
 
 // ---------- the email-verification request endpoint ----------
 
-it('rate limits the email verification request per gallery without ever revealing it', function () {
+it('rate limits email requests per address and per gallery, returning 429 JSON or form error', function () {
     Notification::fake();
     $gallery = Gallery::factory()->create();
     $gallery->rotateDownloadPin('4821');
-    // Die Bremse sitzt am Versand des Bestätigungslinks. Ohne diesen Schalter
-    // verschickt der Schirm gar keinen: die Adresse ist dann nur das Ziel für
-    // die fertige Mail und wird sofort angenommen.
     $gallery->rotateEmailVerification(true);
     test()->post("/galerien/{$gallery->public_id}/passwort", []);
     test()->post("/galerien/{$gallery->public_id}/download/pin", ['pin' => '4821']);
+    RateLimiter::clear('gallery-email:'.$gallery->public_id.':anna@example.test');
+    RateLimiter::clear('gallery-email:'.$gallery->public_id.':ben@example.test');
     RateLimiter::clear('gallery-email-gallery:'.$gallery->public_id);
 
-    foreach (range(1, 30) as $i) {
-        test()->withServerVariables(['REMOTE_ADDR' => "10.2.0.{$i}"])
-            ->post("/galerien/{$gallery->public_id}/download/email", ['email' => "guest{$i}@example.test"])
+    foreach (range(1, 3) as $ignored) {
+        test()->post("/galerien/{$gallery->public_id}/download/email", ['email' => 'anna@example.test'])
             ->assertRedirect()
             ->assertSessionHas('status', __('gallery.email_link_sent'));
     }
 
-    // Rate-limited now — the response still claims to have sent the link
-    // (uniform, same as RequestClientAccess never revealing a throttle
-    // either), but no new verification row backs it.
-    $response = test()->withServerVariables(['REMOTE_ADDR' => '10.2.1.1'])
-        ->post("/galerien/{$gallery->public_id}/download/email", ['email' => 'late@example.test']);
+    // Fourth request for the same address fails with retry guidance and does not write a row.
+    test()->post("/galerien/{$gallery->public_id}/download/email", ['email' => 'Anna@example.test'])
+        ->assertRedirect()
+        ->assertSessionHasErrors('email');
 
-    $response->assertRedirect()->assertSessionHas('status', __('gallery.email_link_sent'));
-    expect(GalleryEmailVerification::where('email', 'late@example.test')->count())->toBe(0);
+    $json = test()->postJson("/galerien/{$gallery->public_id}/download/email", ['email' => 'anna@example.test'])
+        ->assertStatus(429)
+        ->assertJsonPath('sent', false);
+    expect($json->headers->get('Retry-After'))->not->toBeNull()
+        ->and((int) $json->json('retryAfter'))->toBeGreaterThan(0);
+
+    expect(GalleryEmailVerification::where('email', 'anna@example.test')->count())->toBe(3);
+
+    // Another guest is unaffected by Anna hitting her per-address limit.
+    test()->post("/galerien/{$gallery->public_id}/download/email", ['email' => 'ben@example.test'])
+        ->assertRedirect()
+        ->assertSessionHas('status', __('gallery.email_link_sent'));
+});
+
+it('rate limits email requests even when verified email is disabled and enforces the 200/hr gallery cap', function () {
+    $gallery = Gallery::factory()->create();
+    RateLimiter::clear('gallery-email:'.$gallery->public_id.':anna@example.test');
+    RateLimiter::clear('gallery-email-gallery:'.$gallery->public_id);
+
+    foreach (range(1, 3) as $ignored) {
+        test()->post("/galerien/{$gallery->public_id}/download/email", ['email' => 'anna@example.test'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+    }
+
+    test()->postJson("/galerien/{$gallery->public_id}/download/email", ['email' => 'anna@example.test'])
+        ->assertStatus(429)
+        ->assertHeader('Retry-After');
+
+    // Fill the gallery-wide 200/hr bucket.
+    foreach (range(1, 200) as $ignored) {
+        RateLimiter::hit('gallery-email-gallery:'.$gallery->public_id, 3600);
+    }
+
+    test()->postJson("/galerien/{$gallery->public_id}/download/email", ['email' => 'fresh@example.test'])
+        ->assertStatus(429)
+        ->assertJsonPath('sent', false)
+        ->assertHeader('Retry-After');
 });

@@ -30,8 +30,12 @@ function downloadableGallery(?string $pin = null): GalleryVersion
 {
     $gallery = Gallery::factory()->create();
     $pin === null || $gallery->rotateDownloadPin($pin);
+    $set = GallerySet::where('gallery_id', $gallery->id)->first();
+    $set->update(['access' => GallerySet::GUESTS]);
 
-    return GalleryVersion::factory()->for($gallery->fresh())->create();
+    return GalleryVersion::factory()->for($gallery->fresh())->create(['assets' => [
+        ['key' => 'aa/photo.jpg', 'set_id' => $set->public_id],
+    ]]);
 }
 
 /** @return array{ZipBuild, string, string} Bau, Token, Adresse des Links */
@@ -103,7 +107,9 @@ it('stops a fourth request for the same address within the hour', function () {
         $this->postJson($url, ['email' => 'anna@example.test', 'size' => 'web'])->assertStatus(202);
     }
 
-    $this->postJson($url, ['email' => 'Anna@example.test', 'size' => 'web'])->assertStatus(429);
+    $this->postJson($url, ['email' => 'Anna@example.test', 'size' => 'web'])
+        ->assertStatus(429)
+        ->assertHeader('Retry-After');
     $this->postJson($url, ['email' => 'ben@example.test', 'size' => 'web'])->assertStatus(202);
 });
 
@@ -197,7 +203,7 @@ it('binds the token to its own selection and gallery', function () {
     $this->getJson("/api/galleries/{$other->slug}/download-mail/{$token}")->assertNotFound();
 });
 
-it('works until the last day and rebuilds the same selection when the archive is gone', function () {
+it('works until the last day, marks stale links 410 and rebuilds when parts are missing', function () {
     Queue::fake();
     [$build, $token, $gallery] = portalLink();
 
@@ -207,12 +213,44 @@ it('works until the last day and rebuilds the same selection when the archive is
     $build->forceFill(['status' => ZipBuildStatus::Stale])->save();
 
     $this->getJson("/api/galleries/{$gallery->public_id}/download-mail/{$token}")
+        ->assertStatus(410)
+        ->assertJsonPath('state', 'stale')
+        ->assertJsonPath('gallery.cover', null)
+        ->assertJsonPath('again', rtrim((string) config('portal.url'), '/')."/galerien/{$gallery->public_id}/download")
+        ->assertJsonMissingPath('parts');
+
+    Queue::assertNothingPushed();
+
+    $build->forceFill(['status' => ZipBuildStatus::Failed])->save();
+    $build->parts()->delete();
+
+    $this->getJson("/api/galleries/{$gallery->public_id}/download-mail/{$token}")
         ->assertStatus(202)
         ->assertJsonPath('state', 'preparing');
 
     Queue::assertPushed(BuildZip::class, 1);
     expect(ZipBuild::sole()->status)->toBe(ZipBuildStatus::Building)
         ->and(ZipBuildWaiter::sole()->guest->email)->toBe('anna@example.test');
+});
+
+it('returns 410 stale without queueing when a guest download has no visible assets left', function () {
+    Queue::fake();
+    $gallery = Gallery::factory()->create();
+    $set = GallerySet::where('gallery_id', $gallery->id)->first();
+    $set->update(['access' => GallerySet::INTERNAL]);
+    $version = GalleryVersion::factory()->for($gallery)->create(['assets' => [
+        ['key' => 'aa/one.jpg', 'set_id' => $set->public_id],
+    ]]);
+    [, $token] = mailedLink($version, 'anna@example.test', ZipBuildStatus::Ready);
+
+    $this->getJson("/api/galleries/{$gallery->public_id}/download-mail/{$token}")
+        ->assertStatus(410)
+        ->assertJsonPath('state', 'stale')
+        ->assertJsonPath('gallery.cover', null)
+        ->assertJsonPath('again', $gallery->publicUrl().'/download')
+        ->assertJsonMissingPath('parts');
+
+    Queue::assertNothingPushed();
 });
 
 it('opens nothing once the gallery is withdrawn, expired, unpaid or re-locked', function (Closure $close, int $status) {

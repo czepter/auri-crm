@@ -1,4 +1,5 @@
 import { callApi } from './apiClient'
+import { readRetryAfter } from './download'
 
 /**
  * Wer der Gast ist.
@@ -54,7 +55,10 @@ export function signinTitle(can: { favorites: boolean; comments: boolean }): str
   return can.comments ? 'Kommentieren' : 'Markieren'
 }
 
-/** Fordert die sechs Ziffern an. false heißt: zu oft in kurzer Zeit. */
+export type GuestCodeResult =
+  | { status: 'sent' | 'failed' }
+  | { status: 'throttled'; retryAfter: number | null }
+
 export async function requestCode(
   apiBase: string,
   galleryId: string,
@@ -62,7 +66,7 @@ export async function requestCode(
   email: string,
   name: string,
   pass?: string | null,
-): Promise<boolean> {
+): Promise<GuestCodeResult> {
   try {
     const response = await callApi(
       apiBase,
@@ -76,9 +80,12 @@ export async function requestCode(
       pass,
     )
 
-    return response.ok
+    if (response.ok) return { status: 'sent' }
+    if (response.status === 429) return { status: 'throttled', retryAfter: await readRetryAfter(response) }
+
+    return { status: 'failed' }
   } catch {
-    return false
+    return { status: 'failed' }
   }
 }
 

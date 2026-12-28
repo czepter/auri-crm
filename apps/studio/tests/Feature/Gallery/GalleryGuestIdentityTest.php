@@ -92,7 +92,8 @@ it('brakes the asking, not only the guessing', function () {
     }
 
     $this->postJson("/api/galleries/{$this->gallery->public_id}/guest", ['email' => 'anna@example.com', 'name' => 'Anna'])
-        ->assertStatus(429);
+        ->assertStatus(429)
+        ->assertHeader('Retry-After');
 });
 
 it('refuses a pass from another gallery', function () {

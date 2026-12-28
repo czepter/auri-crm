@@ -4721,43 +4721,85 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "state": {
-                                            "type": "string",
-                                            "const": "expired"
-                                        },
-                                        "gallery": {
+                                    "anyOf": [
+                                        {
                                             "type": "object",
                                             "properties": {
-                                                "id": {
-                                                    "type": "string"
+                                                "state": {
+                                                    "type": "string",
+                                                    "const": "stale"
                                                 },
-                                                "title": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
+                                                "gallery": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "string"
+                                                        },
+                                                        "title": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "cover": {
+                                                            "type": "null"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "title",
+                                                        "cover"
                                                     ]
                                                 },
-                                                "cover": {
-                                                    "type": "null"
+                                                "again": {
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
-                                                "id",
-                                                "title",
-                                                "cover"
+                                                "state",
+                                                "gallery",
+                                                "again"
                                             ]
                                         },
-                                        "again": {
-                                            "type": "string",
-                                            "description": "Ein Portal-Bau wird im Portal neu angefordert, ein Gast-Bau auf der Galerie."
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "state": {
+                                                    "type": "string",
+                                                    "const": "expired"
+                                                },
+                                                "gallery": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "string"
+                                                        },
+                                                        "title": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "cover": {
+                                                            "type": "null"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "title",
+                                                        "cover"
+                                                    ]
+                                                },
+                                                "again": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "state",
+                                                "gallery",
+                                                "again"
+                                            ]
                                         }
-                                    },
-                                    "required": [
-                                        "state",
-                                        "gallery",
-                                        "again"
                                     ]
                                 }
                             }

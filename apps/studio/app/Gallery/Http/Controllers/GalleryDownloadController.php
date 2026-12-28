@@ -19,6 +19,7 @@ use App\Media\Enums\ZipBuildSize;
 use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\ZipBuild;
 use App\Media\Models\ZipBuildPart;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -58,6 +59,10 @@ class GalleryDownloadController extends Controller
      * rebuilds one that is no longer Ready.
      */
     public const PARTS_LIVE_HOURS = 24;
+
+    private const EMAIL_REQUESTS_PER_HOUR = 3;
+
+    private const EMAIL_REQUESTS_PER_GALLERY_HOUR = 200;
 
     public function __construct(private readonly GalleryVisitor $visitor) {}
 
@@ -172,8 +177,28 @@ class GalleryDownloadController extends Controller
         Gallery $gallery,
         RequestGalleryEmailVerification $issue,
         GalleryAccessSession $claims,
-    ): RedirectResponse {
+    ): RedirectResponse|JsonResponse {
         $validated = $request->validate(['email' => ['required', 'email', 'max:255']]);
+
+        $emailKey = 'gallery-email:'.$gallery->public_id.':'.mb_strtolower(trim($validated['email']));
+        $galleryKey = 'gallery-email-gallery:'.$gallery->public_id;
+
+        foreach ([[$emailKey, self::EMAIL_REQUESTS_PER_HOUR], [$galleryKey, self::EMAIL_REQUESTS_PER_GALLERY_HOUR]] as [$limit, $max]) {
+            if (RateLimiter::tooManyAttempts($limit, $max)) {
+                $retryAfter = RateLimiter::availableIn($limit);
+                $minutes = max(1, (int) ceil($retryAfter / 60));
+
+                if ($request->expectsJson()) {
+                    return response()->json(['sent' => false, 'retryAfter' => $retryAfter], 429)
+                        ->header('Retry-After', (string) $retryAfter);
+                }
+
+                return back()->withErrors(['email' => __('gallery.email_throttled', ['minutes' => $minutes])]);
+            }
+        }
+
+        RateLimiter::hit($emailKey, 3600);
+        RateLimiter::hit($galleryKey, 3600);
 
         // Verlangt das Studio keinen Nachweis, ist die Adresse kein Tor,
         // sondern nur das Ziel für die fertige Mail. Einen Code zu schicken,
@@ -189,16 +214,6 @@ class GalleryDownloadController extends Controller
 
             return back();
         }
-
-        $ipKey = 'gallery-email-ip:'.($request->ip() ?? 'unknown');
-        $galleryKey = 'gallery-email-gallery:'.$gallery->public_id;
-
-        if (RateLimiter::tooManyAttempts($ipKey, 10) || RateLimiter::tooManyAttempts($galleryKey, 30)) {
-            return back()->with('status', __('gallery.email_link_sent'));
-        }
-
-        RateLimiter::hit($ipKey, 300);
-        RateLimiter::hit($galleryKey, 300);
 
         $issue($gallery, $validated['email']);
 

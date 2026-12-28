@@ -38,7 +38,7 @@ class GalleryDownloadOfferController extends Controller
 
     public function store(Request $request, Gallery $gallery, GallerySecretGate $gate, StartZipBuild $start): JsonResponse
     {
-        abort_if($gallery->isWithdrawn() || $gallery->currentVersion === null, 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired() || $gallery->currentVersion === null, 404);
 
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:255'],
@@ -58,7 +58,10 @@ class GalleryDownloadOfferController extends Controller
 
         foreach ([[$key, self::REQUESTS_PER_HOUR], [$galleryKey, self::REQUESTS_PER_GALLERY_HOUR]] as [$limit, $max]) {
             if (RateLimiter::tooManyAttempts($limit, $max)) {
-                return response()->json(['sent' => false, 'retryAfter' => RateLimiter::availableIn($limit)], 429);
+                $retryAfter = RateLimiter::availableIn($limit);
+
+                return response()->json(['sent' => false, 'retryAfter' => $retryAfter], 429)
+                    ->header('Retry-After', (string) $retryAfter);
             }
         }
 
@@ -83,18 +86,20 @@ class GalleryDownloadOfferController extends Controller
         $version = $gallery->currentVersion;
 
         abort_unless($link !== null && $link->gallery_id === $gallery->id && $build !== null && $guest !== null, 404);
-        abort_if(in_array($gallery->lifecycle(), ['withdrawn', 'expired'], true) || $link->outlivedGates($gallery), 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired() || $link->outlivedGates($gallery), 404);
         abort_if($version === null || ! GalleryDownloadGate::allowsSize($gallery, $build->size), 404);
+
+        // Ein Portal-Bau wird im Portal neu angefordert, ein Gast-Bau auf der Galerie.
+        $again = $build->guests
+            ? $gallery->publicUrl().'/download'
+            : rtrim((string) config('portal.url'), '/')."/galerien/{$gallery->public_id}/download";
 
         // Eine neue Fassung hat andere Bilder: der alte Bau ist nicht mehr dieser Download.
         if ($link->isExpired() || $build->gallery_version_id !== $version->id) {
             return response()->json([
                 'state' => 'expired',
                 'gallery' => ['id' => $gallery->public_id, 'title' => $gallery->title, 'cover' => null],
-                // Ein Portal-Bau wird im Portal neu angefordert, ein Gast-Bau auf der Galerie.
-                'again' => $build->guests
-                    ? $gallery->publicUrl().'/download'
-                    : rtrim((string) config('portal.url'), '/')."/galerien/{$gallery->public_id}/download",
+                'again' => $again,
             ], 410);
         }
 
@@ -105,6 +110,14 @@ class GalleryDownloadOfferController extends Controller
 
         if ($build->galleryList !== null) {
             $keys = $keys->intersect($build->galleryList->items->pluck('asset_key'))->values();
+        }
+
+        if ($build->status === ZipBuildStatus::Stale || $keys->isEmpty()) {
+            return response()->json([
+                'state' => 'stale',
+                'gallery' => ['id' => $gallery->public_id, 'title' => $gallery->title, 'cover' => null],
+                'again' => $again,
+            ], 410);
         }
 
         // Das Titelbild hinter der Seite. Eine gesperrte Galerie zeigt
@@ -127,7 +140,7 @@ class GalleryDownloadOfferController extends Controller
             'expiresAt' => $link->expires_at->toIso8601String(),
         ];
 
-        // Neu gebaut, als privat markiert oder fehlgeschlagen: dieselbe Auswahl neu, die Mail kommt an den Gast des Links.
+        // Fehlgeschlagen oder noch im Bau: dieselbe Auswahl neu, die Mail kommt an den Gast des Links.
         if ($build->status !== ZipBuildStatus::Ready || ! $build->parts()->exists()) {
             $start($version, $build->size, $build->galleryList, $guest->email, GalleryDownloadController::PARTS_LIVE_HOURS, $build->guests);
 
