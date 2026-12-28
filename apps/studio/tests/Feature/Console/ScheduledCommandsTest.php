@@ -12,6 +12,7 @@ use App\Crm\Notifications\Studio\LeadStalled;
 use App\Crm\Notifications\Studio\TasksDue;
 use App\Models\StudioSettings;
 use App\Notifications\Enums\NotificationMode;
+use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
 use App\Portal\Actions\RemindClientTasks;
 use App\Portal\Notifications\TaskDue;
@@ -219,4 +220,31 @@ it('advances overdue counters via the data migration so the first scheduled run 
     expect($dueTodayInternalTask->fresh()->reminders_sent)->toBe(1)
         ->and($overdueInternalTask->fresh()->reminders_sent)->toBe(3)
         ->and($ancientClientTask->fresh()->client_reminders_sent)->toBeGreaterThan(0);
+});
+
+it('counts a client reminder before sending and keeps going when one send fails', function () {
+    $first = Contact::factory()->create(['email' => 'a@example.test']);
+    $second = Contact::factory()->create(['email' => 'b@example.test']);
+    $tasks = collect([$first, $second])->map(function (Contact $contact) {
+        $case = ClientCase::factory()->create(['portal_visible' => true]);
+        $case->attachContact($contact, CaseContactRole::Primary);
+
+        return Task::factory()->due(now()->subDays(5)->toDateString())->create(['case_id' => $case->id, 'audience' => TaskAudience::Client]);
+    });
+
+    $sent = [];
+    $this->mock(NotificationService::class, function ($mock) use (&$sent, $first) {
+        $mock->shouldReceive('send')->andReturnUsing(function ($contact) use (&$sent, $first) {
+            if ($contact->is($first)) {
+                throw new RuntimeException('smtp down');
+            }
+
+            $sent[] = $contact->email;
+        });
+    });
+
+    app(RemindClientTasks::class)();
+
+    expect($sent)->toBe(['b@example.test'])
+        ->and($tasks->map(fn (Task $task) => $task->fresh()->client_reminders_sent)->all())->toBe([2, 2]);
 });

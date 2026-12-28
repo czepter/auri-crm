@@ -11,6 +11,7 @@ use App\Notifications\NotificationService;
 use App\Portal\Notifications\TaskDue;
 use App\Portal\Support\ClientAudience;
 use App\Support\FibonacciReminderSchedule;
+use Throwable;
 
 class RemindClientTasks
 {
@@ -58,22 +59,28 @@ class RemindClientTasks
                 continue;
             }
 
-            $questionnaire = TaskDue::soleQuestionnaire($task);
-
-            foreach ($recipients as $contact) {
-                $link = $questionnaire === null
-                    ? null
-                    : ($this->issueLink)($contact, $task->case, DeepLinkTarget::Questionnaire, $questionnaire->public_id);
-
-                $this->notifications->send($contact, new TaskDue($task, $link));
-            }
-
+            // Counted before the mail leaves: a crash in between costs one
+            // reminder, where the other order mails the same client twice.
             $task->forceFill([
                 'client_reminders_sent' => FibonacciReminderSchedule::reachedRungs(
                     $task->due_on->toImmutable(),
                     ceilingDays: self::CEILING_DAYS,
                 ),
             ])->save();
+
+            try {
+                $questionnaire = TaskDue::soleQuestionnaire($task);
+
+                foreach ($recipients as $contact) {
+                    $link = $questionnaire === null
+                        ? null
+                        : ($this->issueLink)($contact, $task->case, DeepLinkTarget::Questionnaire, $questionnaire->public_id);
+
+                    $this->notifications->send($contact, new TaskDue($task, $link));
+                }
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
     }
 }
