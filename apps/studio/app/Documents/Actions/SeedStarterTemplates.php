@@ -60,6 +60,7 @@ class SeedStarterTemplates
                     'type' => $entry['type'],
                     'shoot_kind' => $entry['shootKind'],
                     'name' => $entry['name'],
+                    'subject' => $entry['subject'] ?? null,
                     'body' => StarterBlockSerializer::toHtml($entry['blocks']),
                     'blocks' => $entry['blocks'],
                 ]);

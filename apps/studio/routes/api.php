@@ -304,6 +304,10 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageLeads->value, 'ide
     ->post('/cases/{case:public_id}/lead/lost', [LeadController::class, 'markLost'])
     ->name('api.cases.lead.lost');
 
+Route::middleware(['audience:api', 'scope:'.Capability::ManageMessages->value, 'scope:'.Capability::ManageLeads->value, 'idempotent'])
+    ->post('/cases/{case:public_id}/lead/reply', [LeadController::class, 'reply'])
+    ->name('api.cases.lead.reply');
+
 Route::middleware(['audience:api', 'scope:'.Capability::ManageLeads->value, 'idempotent'])
     ->post('/cases/{case:public_id}/lead/reopen', [LeadController::class, 'reopen'])
     ->name('api.cases.lead.reopen');

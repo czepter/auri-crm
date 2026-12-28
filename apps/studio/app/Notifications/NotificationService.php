@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Notifications\Contracts\Transactional;
 use App\Notifications\Contracts\Transport;
 use App\Notifications\Support\NotificationPreferences;
+use App\Notifications\Transports\MailTransport;
 use App\Support\AuditLogger;
 use App\Support\SilentWrite;
 use Illuminate\Database\Eloquent\Model;
@@ -43,6 +44,16 @@ class NotificationService
 
     public function send(mixed $notifiable, Notification $notification): void
     {
+        $this->deliver($notifiable, $notification, sync: false);
+    }
+
+    public function sendNow(mixed $notifiable, Notification $notification): void
+    {
+        $this->deliver($notifiable, $notification, sync: true);
+    }
+
+    private function deliver(mixed $notifiable, Notification $notification, bool $sync): void
+    {
         // Ahead of the Transactional exemption, which every other check here
         // sits behind: a backfilled contract's ContractSigned mail is exactly
         // as transactional as a live one and exactly as unwanted, because the
@@ -73,7 +84,11 @@ class NotificationService
                 continue;
             }
 
-            $transport->send($notifiable, $notification);
+            if ($sync && $transport instanceof MailTransport) {
+                $transport->sendNow($notifiable, $notification);
+            } else {
+                $transport->send($notifiable, $notification);
+            }
         }
     }
 

@@ -24,9 +24,12 @@ class AdaptClientRegister
         $target = collect(StarterTemplateCatalog::all($to))->keyBy('key');
 
         foreach (StarterTemplateCatalog::all($from) as $entry) {
-            $blocks = $target[$entry['key']]['blocks'];
+            $next = $target[$entry['key']];
+            $blocks = $next['blocks'];
+            $oldSubject = $entry['subject'] ?? null;
+            $newSubject = $next['subject'] ?? null;
 
-            if ($blocks === $entry['blocks']) {
+            if ($blocks === $entry['blocks'] && $newSubject === $oldSubject) {
                 continue;
             }
 
@@ -36,11 +39,19 @@ class AdaptClientRegister
                 continue;
             }
 
-            $this->settle($counts, ['blocks' => $template->blocks], ['blocks' => $entry['blocks']], ['blocks' => $blocks], $dryRun, fn () => $template->newVersion([
-                'name' => $template->name,
-                'body' => StarterBlockSerializer::toHtml($blocks),
-                'blocks' => $blocks,
-            ]));
+            $this->settle(
+                $counts,
+                ['subject' => $template->subject, 'blocks' => $template->blocks],
+                ['subject' => $oldSubject, 'blocks' => $entry['blocks']],
+                ['subject' => $newSubject, 'blocks' => $blocks],
+                $dryRun,
+                fn () => $template->newVersion([
+                    'name' => $template->name,
+                    'subject' => $newSubject,
+                    'body' => StarterBlockSerializer::toHtml($blocks),
+                    'blocks' => $blocks,
+                ]),
+            );
         }
 
         return $counts;

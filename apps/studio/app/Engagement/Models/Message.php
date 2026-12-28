@@ -34,7 +34,7 @@ class Message extends Model
      * the outside world made from request input. E-13's `scheduled_for` is
      * here, because when to send is genuinely the writer's to decide.
      */
-    protected $fillable = ['thread_id', 'contact_id', 'author_id', 'body', 'scheduled_for'];
+    protected $fillable = ['thread_id', 'contact_id', 'author_id', 'subject', 'body', 'scheduled_for'];
 
     public static function booted(): void
     {

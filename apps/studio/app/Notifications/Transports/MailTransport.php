@@ -31,4 +31,9 @@ class MailTransport implements Transport
     {
         SendMailNotification::dispatch($notifiable, $notification);
     }
+
+    public function sendNow(mixed $notifiable, Notification $notification): void
+    {
+        SendMailNotification::dispatchSync($notifiable, $notification);
+    }
 }

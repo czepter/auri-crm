@@ -23,8 +23,14 @@ use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
 use App\Crm\Screens\CaseHeaderData;
 use App\Crm\Support\CrmVocabulary;
+use App\Crm\Support\MailRecipient;
 use App\Crm\Support\OtherSuggestions;
+use App\Documents\Data\MailTemplateData;
+use App\Documents\Support\DocumentMergeData;
+use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Data\ThreadData;
+use App\Engagement\Exceptions\InquiryReplyDeliveryException;
+use App\Engagement\Notifications\StaffReplyPosted;
 use App\Http\Controllers\Controller;
 use App\Quotes\Actions\ReadCaseQuote;
 use App\Quotes\Screens\ReadQuoteList;
@@ -36,6 +42,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -145,7 +152,51 @@ class LeadCaseController extends Controller
             'stages' => LiveUpdate::live(app(CrmVocabulary::class)->ordered(StagePipeline::Lead)
                 ->filter(fn (Stage $stage) => $stage->is_active)
                 ->map(fn (Stage $stage) => ['value' => $stage->key, 'label' => $stage->name, 'anchor' => $stage->anchor?->value])->values()->all()),
+            'mailTemplates' => LiveUpdate::live(MailTemplateData::forCompose(
+                $primary?->kind,
+                app(DocumentMergeData::class)->forCase($case),
+            )),
+            'replyToken' => (string) Str::uuid(),
+            'replyBlocker' => LiveUpdate::live(MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker),
         ]);
+    }
+
+    public function reply(Request $request, ClientCase $case, ReplyToInquiry $reply): RedirectResponse
+    {
+        $lead = $case->lead()->firstOrFail();
+        $this->authorize('manageMessages', $case);
+        $this->authorize('update', $lead);
+
+        $validated = $request->validate([
+            'subject' => ['required', 'string', 'max:255', 'not_regex:/\{\{.*\}\}/s'],
+            'body' => ['required', 'string', 'max:5000', 'not_regex:/\{\{.*\}\}/s'],
+            'send_token' => ['nullable', 'string', 'max:64'],
+            'expected_latest_message_id' => ['nullable', 'string', 'max:64'],
+            'then' => ['nullable', Rule::in(['create_quote'])],
+        ], [
+            'subject.not_regex' => 'Der Betreff enthält ein nicht aufgelöstes Feld.',
+            'body.not_regex' => 'Die Nachricht enthält ein nicht aufgelöstes Feld.',
+        ]);
+
+        try {
+            $reply(
+                $case,
+                auth('staff')->user(),
+                $validated['subject'],
+                $validated['body'],
+                $validated['send_token'] ?? null,
+                $request->exists('expected_latest_message_id'),
+                $validated['expected_latest_message_id'] ?? null,
+            );
+        } catch (InquiryReplyDeliveryException $e) {
+            throw ValidationException::withMessages(['mail' => $e->getMessage()]);
+        }
+
+        if (($validated['then'] ?? null) === 'create_quote' && auth('staff')->user()->can('manageQuotes', $case)) {
+            return redirect("/angebote/neu?projekt={$case->public_id}");
+        }
+
+        return redirect("/anfragen/{$case->public_id}");
     }
 
     /**

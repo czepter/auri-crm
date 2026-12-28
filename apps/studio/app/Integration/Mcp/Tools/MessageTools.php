@@ -20,6 +20,21 @@ final class MessageTools
     {
         return [
             new ToolDefinition(
+                name: 'reply_inquiry',
+                title: 'Reply to an inquiry',
+                description: 'Send a direct reply to an open, unbooked inquiry — opens the conversation thread when none exists yet, delivers the mail immediately with the given subject, and advances a new inquiry on success. Leaves text and stage untouched when delivery fails.',
+                method: 'POST',
+                path: '/cases/{case}/lead/reply',
+                schema: fn (JsonSchema $schema) => [
+                    'case' => $schema->string()->description('The case public id')->required(),
+                    'subject' => $schema->string()->max(255)->required(),
+                    'body' => $schema->string()->max(5000)->required(),
+                    'expected_latest_message_id' => $schema->string()->nullable()->description('Optional optimistic lock: latest message public id (or null if none) when the inquiry was read.'),
+                ],
+                annotations: ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => true],
+            ),
+
+            new ToolDefinition(
                 name: 'send_message',
                 title: 'Send a message',
                 description: 'Reply on a project\'s conversation — the client receives it by mail, unlike add_message, which only backfills history and sends nothing. Needs a thread the client already started; there is none to reply to on a project with no conversation yet. With scheduled_for it goes out later instead, cancellable until then with cancel_scheduled_message.',

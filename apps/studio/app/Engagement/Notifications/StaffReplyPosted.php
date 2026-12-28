@@ -49,7 +49,7 @@ class StaffReplyPosted extends Notification implements Transactional
     public function toMail(object $notifiable): MailMessage
     {
         $mail = (new MailMessage)
-            ->subject($this->message->thread->subject)
+            ->subject($this->message->subject ?: $this->message->thread->subject)
             ->line($this->message->body);
 
         if ($this->link !== null) {
@@ -66,10 +66,22 @@ class StaffReplyPosted extends Notification implements Transactional
         }
 
         $messageId = $this->message->email_message_id;
+        $previousId = $this->message->thread->messages()
+            ->whereKeyNot($this->message->id)
+            ->whereNotNull('email_message_id')
+            ->reorder()
+            ->latest('id')
+            ->value('email_message_id');
 
-        return $mail->withSymfonyMessage(function (Email $email) use ($messageId) {
+        return $mail->withSymfonyMessage(function (Email $email) use ($messageId, $previousId) {
             if ($messageId !== null) {
                 $email->getHeaders()->addIdHeader('Message-ID', trim($messageId, '<>'));
+            }
+
+            if ($previousId !== null) {
+                $id = trim($previousId, '<>');
+                $email->getHeaders()->addIdHeader('In-Reply-To', $id);
+                $email->getHeaders()->addIdHeader('References', $id);
             }
         });
     }
