@@ -16,6 +16,23 @@ use Illuminate\Http\Request;
  */
 trait IdentifiesGalleryGuest
 {
+    protected function hasGuestPass(Request $request): bool
+    {
+        return trim((string) ($request->input('guest_pass') ?? $request->query('guest_pass', ''))) !== '';
+    }
+
+    protected function guestId(Request $request): ?string
+    {
+        $raw = $request->input('guest_id') ?? $request->query('guest_id');
+        if (! is_string($raw)) {
+            return null;
+        }
+
+        $trimmed = trim($raw);
+
+        return $trimmed !== '' && mb_strlen($trimmed) <= 64 ? $trimmed : null;
+    }
+
     protected function guest(Request $request, GalleryVersion $version): ?GalleryGuest
     {
         $token = (string) ($request->input('guest_pass') ?? $request->query('guest_pass', ''));

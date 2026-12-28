@@ -766,6 +766,18 @@ expiresAt: string | null,
 cover: string | null,
 status: string,
 downloadRule: string,
+eventDate: string | null,
+actionGroup: string | null,
+albumListStatus: string | null,
+albumSelectedCount: number | null,
+albumLimit: number | null,
+downloadBlockedByPayment: boolean,
+downloadInvoiceOpenAmount: number | null,
+viewCount: number,
+downloadCount: number,
+neverViewed: boolean,
+neverDownloaded: boolean,
+expiringWithinDays: number | null,
 };
 }
 }

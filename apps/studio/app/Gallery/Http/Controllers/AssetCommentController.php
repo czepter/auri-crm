@@ -35,7 +35,9 @@ class AssetCommentController extends Controller
     public function index(Request $request, GalleryVersion $galleryVersion): JsonResponse
     {
         $key = (string) $request->query('asset_key', '');
-        $me = $this->guest($request, $galleryVersion);
+        $identifier = $this->hasGuestPass($request)
+            ? $this->guest($request, $galleryVersion)?->identifier
+            : $this->guestId($request);
 
         // Namen für alle Absender dieses Bildes auf einmal, statt je Zeile
         // nachzuschlagen. Die Adresse bleibt hier: sichtbar ist der Name.
@@ -53,8 +55,10 @@ class AssetCommentController extends Controller
                 ->get()
                 ->map(fn (AssetComment $comment) => [
                     'body' => $comment->body,
-                    'author' => $comment->user_id !== null ? StudioSettings::current()->display_name : ($names[$comment->guest_identifier] ?? null),
-                    'own' => $me !== null && $comment->guest_identifier === $me->identifier,
+                    'author' => $comment->user_id !== null
+                        ? StudioSettings::current()->display_name
+                        : ($comment->author_name ?? $names[$comment->guest_identifier] ?? null),
+                    'own' => $identifier !== null && $comment->guest_identifier === $identifier,
                     'created_at' => $comment->created_at->toIso8601String(),
                 ])
             : collect();
@@ -64,22 +68,35 @@ class AssetCommentController extends Controller
 
     public function store(Request $request, GalleryVersion $galleryVersion): JsonResponse
     {
-        $validated = $request->validate([
-            'asset_key' => ['required', 'string'],
-            'body' => ['required', 'string', 'max:2000'],
-        ]);
+        if ($this->hasGuestPass($request)) {
+            $validated = $request->validate([
+                'asset_key' => ['required', 'string'],
+                'body' => ['required', 'string', 'max:2000'],
+            ]);
 
-        // Kein Kommentar ohne Absender: die bestätigte Adresse ist das, was
-        // ihn später wiederfindet und was das Studio antworten lässt.
-        $me = $this->guest($request, $galleryVersion);
-        abort_if($me === null, 403);
+            $me = $this->guest($request, $galleryVersion);
+            abort_if($me === null, 403);
+            $identifier = $me->identifier;
+            $authorName = $me->name;
+        } else {
+            $validated = $request->validate([
+                'asset_key' => ['required', 'string'],
+                'body' => ['required', 'string', 'max:2000'],
+                'guest_id' => ['required', 'string', 'max:64'],
+                'name' => ['required', 'string', 'max:120'],
+            ]);
+
+            $identifier = trim($validated['guest_id']);
+            $authorName = trim($validated['name']);
+        }
 
         abort_unless($galleryVersion->sees($validated['asset_key'], false), 404);
 
         $comment = AssetComment::create([
             'gallery_version_id' => $galleryVersion->id,
             'asset_key' => $validated['asset_key'],
-            'guest_identifier' => $me->identifier,
+            'guest_identifier' => $identifier,
+            'author_name' => $authorName,
             'body' => $validated['body'],
         ]);
 
@@ -88,7 +105,7 @@ class AssetCommentController extends Controller
         return response()->json([
             'comment' => [
                 'body' => $comment->body,
-                'author' => $me->name,
+                'author' => $authorName,
                 'own' => true,
                 'created_at' => $comment->created_at->toIso8601String(),
             ],

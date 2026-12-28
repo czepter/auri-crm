@@ -59,18 +59,23 @@ it('404s a key that is not in this version\'s own assets', function () {
     )->assertNotFound();
 });
 
-// Ohne bestaetigte Adresse kein Herz: sonst haette die Markierung keinen
-// Absender und waere auf dem naechsten Geraet verloren.
-it('refuses a toggle from someone who has not confirmed an address', function () {
+// Favoriten verlangen weder E-Mail noch Name (UX-Entscheidung AURIC-819);
+// ein ungültiger Pass wird weiter abgewiesen, eine fehlende Kennung abgelehnt.
+it('allows an anonymous guest_id toggle, rejects missing identity, and refuses a forged pass', function () {
     $version = publishedVersionWithAssets();
 
     $this->postJson("/api/gallery-versions/{$version->public_id}/favorites/galleries/g1/a.jpg", [])
-        ->assertForbidden();
+        ->assertUnprocessable();
 
     $this->postJson(
         "/api/gallery-versions/{$version->public_id}/favorites/galleries/g1/a.jpg",
         ['guest_pass' => 'erfunden.erfunden.99999999999.erfunden'],
     )->assertForbidden();
+
+    $this->postJson(
+        "/api/gallery-versions/{$version->public_id}/favorites/galleries/g1/a.jpg",
+        ['guest_id' => 'browser-anon-1'],
+    )->assertOk()->assertJson(['favorited' => true]);
 });
 
 it('returns an empty list for a pass-less read rather than every guest\'s favorites', function () {

@@ -1,27 +1,33 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { router, useForm } from '@inertiajs/vue3'
-import { Input } from '@/ui/input'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
+import { Link, router, useForm } from '@inertiajs/vue3'
+import { Button } from '@/ui/button'
+import { Checkbox } from '@/ui/checkbox'
 import { CopyButton } from '@/ui/copy-button'
 import { DatePicker } from '@/ui/date-picker'
+import { Input } from '@/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Label } from '@/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { Textarea } from '@/ui/textarea'
-import { Link } from '@inertiajs/vue3'
 import Chip from '@/ui/page/Chip.vue'
-import { Checkbox } from '@/ui/checkbox'
-import GalleryAccess from '@/admin/components/gallery/GalleryAccess.vue'
-import GalleryFold from '@/admin/components/gallery/GalleryFold.vue'
 import { addressPrefix } from '@/admin/lib/galleryAddress'
 import { decideExpiryOnBlur } from '@/admin/lib/galleryExpiry'
-import GalleryReleaseFields, { type ReleasePatch, type ReleaseValues } from '@/admin/components/gallery/GalleryReleaseFields.vue'
-import { ACTIONS, AUDIENCES, type Audience, type Permissions } from '@/admin/lib/galleryPermissions'
-import { Switch } from '@/ui/switch'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
+import { ACTIONS, AUDIENCES, offered, withPermission, type Action, type Audience, type Permissions } from '@/admin/lib/galleryPermissions'
+import {
+  arrivalSummary,
+  pinValidationState,
+  presetDeviationInfo,
+  SETTINGS_ANCHORS,
+  settingsAnchorFor,
+  type GalleryPresetStatus,
+  type SettingsAnchor,
+} from '@/admin/lib/gallerySummary'
 import { shortDate } from '@/admin/lib/dates'
+import { formatEuros } from '@/lib/money'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   gallery: {
     id: string
     title: string | null
@@ -44,10 +50,15 @@ const props = defineProps<{
     watermarkText: string | null
     downloadRule: 'open' | 'after_payment' | 'off'
     downloadInvoiceId: string | null
+    downloadBlockedByPayment?: boolean
+    downloadInvoiceOpenAmount?: number | null
     downloadSizes: ('original' | 'web')[]
     expiryReminder: boolean
+    status?: string
+    isExpired?: boolean
+    preset?: GalleryPresetStatus | null
     albumLimit: number | null
-    invoices: { id: string; number: string; status: string }[]
+    invoices: { id: string; number: string; status: string; openAmount?: number }[]
     followsPlan: boolean
     listedOnHome: boolean
     homePinned: boolean
@@ -55,35 +66,94 @@ const props = defineProps<{
     homeMode: 'none' | 'redirect' | 'overview'
     categoryId: string | null
     categories: { id: string; name: string }[]
+    prerelease?: boolean
+    canPublish?: boolean
   }
   siblings: { id: string; title: string | null; assetCount: number; open: boolean }[]
-  settingsSection: 'zugang' | 'download' | 'darstellung'
+  settingsSection: string
+  hasPresets?: boolean
+  canPrerelease?: boolean
+}>(), {
+  hasPresets: false,
+  canPrerelease: false,
+})
+
+const emit = defineEmits<{
+  applyPreset: []
+  savePreset: []
+  startPrerelease: []
+  stopPrerelease: []
+  extendExpiry: []
 }>()
 
 const { t } = useI18n()
 
-const SECTIONS = ['zugang', 'download', 'darstellung'] as const
+const VIEW_MODES = ['none', 'text', 'logo', 'locked'] as const
+const DOWNLOAD_RULES = ['open', 'after_payment', 'off'] as const
+const SIZES = ['original', 'web'] as const
+const ALL_INVOICES = 'all'
+const NO_CATEGORY = 'none'
 
-// Der Download ist der eine Schalter unter den Abschnitten — sein Zustand
-// steht in der Zeile, die zu ihm führt, statt erst dahinter.
-const pill = computed<Record<string, boolean | null>>(() => ({
-  zugang: null,
-  download: props.gallery.downloadRule !== 'off',
-  darstellung: null,
-}))
+const activeAnchor = ref<SettingsAnchor>(settingsAnchorFor(props.settingsSection))
 
-// The address and the expiry, the two facts a studio actually
-// changes after a gallery already exists.
+onMounted(() => {
+  const anchor = settingsAnchorFor(props.settingsSection)
+  activeAnchor.value = anchor
+  if (anchor !== 'zugang') {
+    document.getElementById(anchor)?.scrollIntoView?.({ behavior: 'auto', block: 'start' })
+  }
+})
+
+function jumpTo(anchor: SettingsAnchor) {
+  activeAnchor.value = anchor
+  document.getElementById(anchor)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+}
+
+const addressPrefixText = computed(() => addressPrefix(props.gallery.url))
+
 const general = useForm({ slug: props.gallery.slug, expires_at: props.gallery.expiresAt ?? '' })
-
+const viewPasswordForm = useForm({ view_password: props.gallery.viewPassword ?? '' })
+const emailGate = useForm({ requires_verified_email: props.gallery.requiresVerifiedEmail })
+const downloadPin = useForm({ download_pin: props.gallery.downloadPin ?? '' })
+const home = useForm({ listed_on_home: props.gallery.listedOnHome, home_pinned: props.gallery.homePinned })
+const category = useForm({ project_type_id: props.gallery.categoryId ?? NO_CATEGORY })
+const reminder = useForm({ expiry_reminder: props.gallery.expiryReminder })
+const album = useForm({ album_limit: props.gallery.albumLimit === null ? '' : String(props.gallery.albumLimit) })
 const external = useForm({
   external_url: props.gallery.externalUrl ?? '',
   external_password: props.gallery.externalPassword ?? '',
   info: props.gallery.info ?? '',
 })
 
-function saveExternal() {
-  external.patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
+function clonePermissions(value: Permissions): Permissions {
+  return {
+    client: { ...value.client },
+    guest: { ...value.guest },
+  }
+}
+
+const viewMode = ref(props.gallery.viewMode)
+const watermarkText = ref(props.gallery.watermarkText ?? '')
+const downloadRule = ref(props.gallery.downloadRule)
+const downloadInvoiceId = ref<string | null>(props.gallery.downloadInvoiceId)
+const downloadSizes = ref<('original' | 'web')[]>([...props.gallery.downloadSizes])
+const permissions = ref<Permissions>(clonePermissions(props.gallery.permissions))
+const introEnabled = ref(props.gallery.introEnabled)
+
+watch(() => props.gallery.viewMode, (v) => (viewMode.value = v))
+watch(() => props.gallery.watermarkText, (v) => (watermarkText.value = v ?? ''))
+watch(() => props.gallery.downloadRule, (v) => (downloadRule.value = v))
+watch(() => props.gallery.downloadInvoiceId, (v) => (downloadInvoiceId.value = v))
+watch(() => props.gallery.downloadSizes, (v) => (downloadSizes.value = [...v]))
+watch(() => props.gallery.permissions, (v) => (permissions.value = clonePermissions(v)), { deep: true })
+watch(() => props.gallery.introEnabled, (v) => (introEnabled.value = v))
+watch(() => props.gallery.expiresAt, (v) => (general.expires_at = v ?? ''))
+
+const passwordTooShort = computed(() => pinValidationState(viewPasswordForm.view_password) === 'tooShort')
+const pinTooShort = computed(() => pinValidationState(downloadPin.download_pin) === 'tooShort')
+
+function patchGallery(payload: Parameters<typeof router.patch>[1]) {
+  router.patch(`/galerien/${props.gallery.id}`, payload, { preserveScroll: true })
 }
 
 function saveGeneral() {
@@ -91,12 +161,6 @@ function saveGeneral() {
     .patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
 }
 
-// R30: save on the settled value DatePicker's own blur emit carries, never
-// on update:modelValue — that fires every keystroke and cannot tell a
-// deliberate clear from a half-typed date. decideExpiryOnBlur() is the
-// three-way call; a false decision leaves general.expires_at untouched, so
-// the next saveGeneral() (any other field's blur) can't smuggle a half-typed
-// date through either.
 function saveExpiryOnBlur(text: string) {
   const decision = decideExpiryOnBlur(text)
   if (!decision.save) return
@@ -105,73 +169,38 @@ function saveExpiryOnBlur(text: string) {
   saveGeneral()
 }
 
-const NO_CATEGORY = 'none'
+function saveViewPassword() {
+  if (passwordTooShort.value) return
+  viewPasswordForm.transform((data) => ({
+    view_password: data.view_password.trim() === '' ? null : data.view_password.trim(),
+  })).patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
+}
 
-const category = useForm({ project_type_id: props.gallery.categoryId ?? NO_CATEGORY })
+function saveDownloadPin() {
+  if (pinTooShort.value) return
+  downloadPin.transform((data) => ({
+    download_pin: data.download_pin.trim() === '' ? null : data.download_pin.trim(),
+  })).patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
+}
+
+function saveEmailGate(checked: boolean | 'indeterminate') {
+  emailGate.requires_verified_email = checked === true
+  emailGate.patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
+}
+
+function saveHome() {
+  home.patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
+}
 
 function saveCategory() {
   category.transform((data) => ({ project_type_id: data.project_type_id === NO_CATEGORY ? null : data.project_type_id }))
     .patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
 }
 
-const home = useForm({ listed_on_home: props.gallery.listedOnHome, home_pinned: props.gallery.homePinned })
-
-function saveHome() {
-  home.patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
-}
-
-const addressPrefixText = computed(() => addressPrefix(props.gallery.url))
-
-const SLUG_FIELD = 'gallery-slug'
-
-// Download: the PIN belongs beside the switch that offers it, not in Zugang.
-const downloadPin = useForm({ download_pin: props.gallery.downloadPin ?? '' })
-
-function saveDownloadPin() {
-  downloadPin.transform((data) => ({ download_pin: data.download_pin === '' ? null : data.download_pin }))
-    .patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
-}
-
-const view = useForm({ view_mode: props.gallery.viewMode, watermark_text: props.gallery.watermarkText })
-
-const download = useForm({
-  download_rule: props.gallery.downloadRule,
-  download_invoice_id: props.gallery.downloadInvoiceId,
-  download_sizes: props.gallery.downloadSizes,
-})
-
-const release = useForm({ permissions: props.gallery.permissions, intro_enabled: props.gallery.introEnabled })
-
-const releaseValues = computed<ReleaseValues>(() => ({
-  view_mode: view.view_mode,
-  watermark_text: view.watermark_text,
-  download_rule: download.download_rule,
-  download_sizes: download.download_sizes,
-  permissions: release.permissions,
-  intro_enabled: release.intro_enabled,
-}))
-
-function applyRelease(patch: ReleasePatch) {
-  const { download_invoice_id: invoice, ...values } = patch
-  Object.assign(view, pick(values, ['view_mode', 'watermark_text']))
-  Object.assign(download, pick(values, ['download_rule', 'download_sizes']), invoice === undefined ? {} : { download_invoice_id: invoice })
-  Object.assign(release, pick(values, ['permissions', 'intro_enabled']))
-
-  router.patch(`/galerien/${props.gallery.id}`, { ...patch }, { preserveScroll: true })
-}
-
-function pick<T extends object, K extends keyof T>(source: T, keys: K[]): Partial<Pick<T, K>> {
-  return Object.fromEntries(keys.filter((key) => key in source).map((key) => [key, source[key]])) as Partial<Pick<T, K>>
-}
-
-const reminder = useForm({ expiry_reminder: props.gallery.expiryReminder })
-
-function setReminder(on: boolean) {
-  reminder.expiry_reminder = on
+function saveReminder(checked: boolean | 'indeterminate') {
+  reminder.expiry_reminder = checked === true
   reminder.patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
 }
-
-const album = useForm({ album_limit: props.gallery.albumLimit === null ? '' : String(props.gallery.albumLimit) })
 
 function saveAlbum() {
   album
@@ -179,180 +208,466 @@ function saveAlbum() {
     .patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
 }
 
-const onOff = (value: boolean) => t(value ? 'galleryPresets.on' : 'galleryPresets.off')
-
-const categoryName = computed(() => props.gallery.categories.find((row) => row.id === category.project_type_id)?.name ?? t('galleryRecord.categoryNone'))
-
-const rights = computed(() => AUDIENCES.map((audience: Audience) => {
-  const allowed = ACTIONS.filter((action) => release.permissions[audience][action]).map((action) => t(`galleryRecord.permission.${action}`))
-
-  return `${t(`galleryRecord.permission.${audience}`)}: ${allowed.join(', ') || '—'}`
-}).join(' · '))
-
-function day(iso: string | null) {
-  return iso ? shortDate(iso) : '—'
+function saveExternal() {
+  external.patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
 }
+
+function selectViewMode(mode: (typeof VIEW_MODES)[number]) {
+  viewMode.value = mode
+  patchGallery({ view_mode: mode })
+}
+
+function saveWatermark() {
+  patchGallery({ watermark_text: watermarkText.value.trim() === '' ? null : watermarkText.value.trim() })
+}
+
+function selectDownloadRule(rule: (typeof DOWNLOAD_RULES)[number]) {
+  downloadRule.value = rule
+  patchGallery({ download_rule: rule })
+}
+
+function selectInvoice(value: string) {
+  const next = value === ALL_INVOICES ? null : value
+  downloadInvoiceId.value = next
+  patchGallery({ download_invoice_id: next })
+}
+
+function toggleSize(size: (typeof SIZES)[number], checked: boolean | 'indeterminate') {
+  const next = SIZES.filter((option) => (option === size ? checked === true : downloadSizes.value.includes(option)))
+  if (next.length === 0) return
+
+  downloadSizes.value = [...next]
+  patchGallery({ download_sizes: [...next] })
+}
+
+function togglePermission(audience: Audience, action: Action, checked: boolean | 'indeterminate') {
+  const next = withPermission(permissions.value, audience, action, checked === true)
+  permissions.value = next
+  patchGallery({ permissions: next })
+}
+
+function toggleIntro(checked: boolean | 'indeterminate') {
+  introEnabled.value = checked === true
+  patchGallery({ intro_enabled: checked === true })
+}
+
+function invoiceLabel(invoice: { number: string; status: string; openAmount?: number }): string {
+  const parts = [invoice.number, t(`galleryRecord.invoiceStatus.${invoice.status}`)]
+  if (invoice.openAmount && invoice.openAmount > 0) {
+    parts.push(t('galleryRecord.invoiceOpenAmount', { amount: formatEuros(invoice.openAmount) }))
+  }
+  return parts.join(', ')
+}
+
+const presetInfo = computed(() => presetDeviationInfo(props.gallery.preset ?? null))
+
+const presetDeviationText = computed(() => {
+  if (!presetInfo.value) return null
+  if (presetInfo.value.count === 0) return t('galleryRecord.presetAside.noDeviations')
+
+  const fields = presetInfo.value.keys.map((key) => t(`galleryRecord.presetAside.field.${key}`)).join(', ')
+
+  return t('galleryRecord.presetAside.deviations', { count: presetInfo.value.count, fields }, presetInfo.value.count)
+})
+
+const liveArrival = computed(() =>
+  arrivalSummary({
+    viewPassword: viewPasswordForm.view_password.trim() || null,
+    viewMode: viewMode.value,
+    downloadRule: downloadRule.value,
+    downloadSizes: downloadSizes.value,
+    downloadBlockedByPayment: props.gallery.downloadBlockedByPayment ?? false,
+    downloadInvoiceOpenAmount: props.gallery.downloadInvoiceOpenAmount ?? null,
+    requiresVerifiedEmail: emailGate.requires_verified_email,
+    permissions: permissions.value,
+  }),
+)
+
+const liveDownloadText = computed(() => {
+  if (liveArrival.value.downloadRule === 'off') return t('galleryRecord.summary.downloadOff')
+
+  const parts: string[] = [
+    liveArrival.value.downloadRule === 'after_payment'
+      ? t('galleryRecord.summary.downloadAfterPayment')
+      : t('galleryRecord.summary.downloadOpen'),
+  ]
+
+  if (liveArrival.value.requiresVerifiedEmail) {
+    parts.push(t('galleryRecord.summary.downloadEmailRequired'))
+  }
+
+  return parts.join(', ')
+})
+
+const visibleAnchors = computed(() =>
+  props.gallery.isExternal ? (['zugang', 'ablauf'] as SettingsAnchor[]) : SETTINGS_ANCHORS,
+)
+
+const segmentClass = (active: boolean) => [
+  'inline-flex min-h-10 max-[640px]:min-h-11 cursor-pointer items-center justify-center rounded-lg border px-4 py-2 text-body transition-colors duration-[120ms] ease-out',
+  active
+    ? 'border-foreground bg-paper font-semibold text-foreground ring-1 ring-foreground'
+    : 'border-border bg-paper font-normal text-foreground hover:bg-sunk',
+]
 </script>
 
 <template>
-  <!-- Zwei Spalten, und beide tragen etwas: links die Abschnitte mit ihrem
-       Zustand, rechts der eine, an dem gerade gearbeitet wird. Unter 900px
-       legt sich die linke hin — drei Spalten nebeneinander gibt es dort
-       nicht mehr. -->
-  <div class="flex min-w-0 flex-1 gap-4 max-[900px]:flex-col">
-    <nav class="flex w-[184px] flex-none flex-col gap-px max-[900px]:w-full max-[900px]:flex-row max-[900px]:overflow-x-auto">
-      <Link
-        v-for="name in SECTIONS"
-        :key="name"
-        class="flex items-center gap-2 rounded-lg px-3 py-2 text-small whitespace-nowrap no-underline"
-        :class="settingsSection === name ? 'bg-sunk-2 font-semibold text-foreground' : 'text-foreground'"
-        :href="`/galerien/${gallery.id}/einstellungen/${name}`"
+  <div class="grid min-w-0 flex-1 grid-cols-[176px_minmax(0,1fr)_240px] items-start gap-8 px-8 pt-6 pb-12 max-[1100px]:grid-cols-[minmax(0,1fr)_240px] max-[900px]:grid-cols-1 max-[640px]:px-4 max-[640px]:pt-4">
+    <!-- Left sticky anchor nav -->
+    <nav
+      :aria-label="$t('galleryRecord.tab.einstellungen')"
+      class="sticky top-6 flex flex-col gap-2 max-[1100px]:static max-[1100px]:col-span-full max-[1100px]:flex-row max-[1100px]:gap-4 max-[1100px]:overflow-x-auto max-[1100px]:border-b max-[1100px]:border-border max-[1100px]:pb-2"
+    >
+      <a
+        v-for="anchor in visibleAnchors"
+        :key="anchor"
+        :href="`#${anchor}`"
+        class="inline-flex min-h-8 items-center text-body whitespace-nowrap no-underline max-[640px]:min-h-11"
+        :class="activeAnchor === anchor ? 'font-semibold text-foreground' : 'text-ink-2 hover:text-foreground'"
+        @click.prevent="jumpTo(anchor)"
       >
-        {{ $t(`galleryRecord.settingsNav.${name}`) }}
-        <span
-          v-if="pill[name] !== null"
-          class="ml-auto rounded-[var(--r-sm)] px-2 py-1 text-small  font-semibold"
-          :class="pill[name] ? 'bg-ok-bg text-ok' : 'bg-sunk-2 text-faint'"
-        >{{ pill[name] ? $t('galleryPresets.on') : $t('galleryPresets.off') }}</span>
-      </Link>
+        {{ $t(`galleryRecord.settingsNav.${anchor}`) }}
+      </a>
     </nav>
 
-    <div class="min-w-0 flex-1">
-  <template v-if="settingsSection === 'zugang'">
-    <GalleryAccess :gallery="gallery" :siblings="siblings" />
+    <!-- Middle single-page sections -->
+    <div class="flex min-w-0 flex-col gap-8">
+      <!-- 1. Zugang -->
+      <section id="zugang" class="flex flex-col gap-4 border-b border-border pb-8">
+        <h2 class="m-0 text-title font-semibold text-foreground">{{ $t('galleryRecord.settingsNav.zugang') }}</h2>
 
-    <div v-if="gallery.isExternal" class="mt-4 flex max-w-[440px] flex-col gap-4">
-      <div class="flex flex-col gap-2">
-        <Label for="gallery-url">{{ $t('galleries.urlField') }}</Label>
-        <Input id="gallery-url" v-model="external.external_url" type="url" @blur="saveExternal" />
-        <p v-if="external.errors.external_url" class="text-small  text-destructive">{{ external.errors.external_url }}</p>
-      </div>
-      <div class="flex flex-col gap-2">
-        <Label for="gallery-password">{{ $t('galleries.passwordField') }}</Label>
-        <Input id="gallery-password" v-model="external.external_password" type="text" @blur="saveExternal" />
-      </div>
-      <div class="flex flex-col gap-2">
-        <Label for="gallery-info">{{ $t('galleries.infoField') }}</Label>
-        <Textarea id="gallery-info" v-model="external.info" rows="3" @blur="saveExternal" />
-      </div>
+        <template v-if="gallery.isExternal">
+          <div class="flex max-w-[480px] flex-col gap-4">
+            <div class="flex flex-col gap-2">
+              <Label for="gallery-url">{{ $t('galleries.urlField') }}</Label>
+              <Input id="gallery-url" v-model="external.external_url" type="url" @blur="saveExternal" />
+              <p v-if="external.errors.external_url" class="m-0 text-small text-destructive">{{ external.errors.external_url }}</p>
+            </div>
+            <div class="flex flex-col gap-2">
+              <Label for="gallery-ext-password">{{ $t('galleries.passwordField') }}</Label>
+              <Input id="gallery-ext-password" v-model="external.external_password" type="text" @blur="saveExternal" />
+            </div>
+            <div class="flex flex-col gap-2">
+              <Label for="gallery-info">{{ $t('galleries.infoField') }}</Label>
+              <Textarea id="gallery-info" v-model="external.info" rows="3" @blur="saveExternal" />
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
+            <div class="flex min-w-0 flex-col gap-2">
+              <Label for="gallery-slug">{{ $t('galleryRecord.slugLabel') }}</Label>
+              <InputGroup>
+                <InputGroupAddon class="min-w-0"><span class="truncate">{{ addressPrefixText }}</span></InputGroupAddon>
+                <InputGroupInput
+                  id="gallery-slug"
+                  v-model="general.slug"
+                  class="min-w-24"
+                  type="text"
+                  maxlength="60"
+                  @blur="saveGeneral"
+                />
+                <CopyButton :value="addressPrefixText + general.slug" variant="ghost" class="flex-none px-3" />
+              </InputGroup>
+              <p v-if="general.errors.slug" class="m-0 text-small text-destructive">{{ general.errors.slug }}</p>
+              <p class="m-0 text-small text-ink-2">{{ $t('galleryRecord.slugHint') }}</p>
+            </div>
+
+            <div class="flex min-w-0 flex-col gap-2">
+              <Label for="gallery-view-password">{{ $t('galleryRecord.guestPasswordField') }}</Label>
+              <Input
+                id="gallery-view-password"
+                v-model="viewPasswordForm.view_password"
+                type="text"
+                maxlength="64"
+                :placeholder="$t('galleryRecord.passwordPlaceholder')"
+                @blur="saveViewPassword"
+              />
+              <p v-if="passwordTooShort" class="m-0 text-small text-late">{{ $t('galleryRecord.passwordTooShort') }}</p>
+              <p v-else-if="viewPasswordForm.errors.view_password" class="m-0 text-small text-destructive">{{ viewPasswordForm.errors.view_password }}</p>
+            </div>
+          </div>
+
+          <div v-if="siblings.length > 1" class="flex flex-wrap gap-2">
+            <Link
+              v-for="sibling in siblings"
+              :key="sibling.id"
+              class="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-small no-underline"
+              :class="sibling.open ? 'border-foreground bg-paper font-semibold text-foreground' : 'border-border bg-sunk text-foreground'"
+              :href="`/galerien/${sibling.id}/einstellungen/zugang`"
+            >
+              <span>{{ sibling.title ?? '—' }}</span>
+              <span class="tabular-nums text-ink-2">{{ sibling.assetCount }}</span>
+            </Link>
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <Checkbox id="cb-home-listed" v-model="home.listed_on_home" @update:model-value="saveHome" />
+              <Label variant="inline" for="cb-home-listed">{{ $t('galleryRecord.listedOnHome') }}</Label>
+              <template v-if="home.listed_on_home">
+                <Link
+                  v-if="gallery.homeMode !== 'overview'"
+                  class="text-small text-ink-2 no-underline hover:underline"
+                  href="/galerien?einstellungen=startseite"
+                >
+                  {{ $t('galleryRecord.homeOff') }} →
+                </Link>
+                <Chip v-else-if="gallery.homeBlocker" tone="warn">
+                  {{ $t('galleryRecord.homeHidden', { reason: $t(`galleryRecord.homeBlocker.${gallery.homeBlocker}`) }) }}
+                </Chip>
+                <Chip v-else tone="success">{{ $t('galleryRecord.homeListed') }}</Chip>
+              </template>
+            </div>
+
+            <div v-if="home.listed_on_home" class="flex items-center gap-2 pl-6">
+              <Checkbox id="cb-home-pinned" v-model="home.home_pinned" @update:model-value="saveHome" />
+              <Label variant="inline" for="cb-home-pinned">{{ $t('galleryRecord.homePinned') }}</Label>
+            </div>
+          </div>
+        </template>
+      </section>
+
+      <!-- 2. Ansehen -->
+      <section v-if="!gallery.isExternal" id="ansehen" class="flex flex-col gap-4 border-b border-border pb-8">
+        <h2 class="m-0 text-title font-semibold text-foreground">{{ $t('galleryRecord.settingsNav.ansehen') }}</h2>
+
+        <div role="radiogroup" :aria-label="$t('galleryRecord.settingsNav.ansehen')" class="flex flex-wrap gap-2">
+          <button
+            v-for="mode in VIEW_MODES"
+            :key="mode"
+            type="button"
+            role="radio"
+            :aria-checked="viewMode === mode"
+            :class="segmentClass(viewMode === mode)"
+            @click="selectViewMode(mode)"
+          >
+            {{ $t(`galleryRecord.viewMode.${mode}`) }}
+          </button>
+        </div>
+
+        <div v-if="viewMode === 'text'" class="flex max-w-[360px] flex-col gap-2">
+          <Label for="gallery-watermark-text">{{ $t('galleryRecord.watermarkText') }}</Label>
+          <Input
+            id="gallery-watermark-text"
+            v-model="watermarkText"
+            type="text"
+            maxlength="80"
+            :placeholder="gallery.studioName ?? ''"
+            @blur="saveWatermark"
+          />
+        </div>
+      </section>
+
+      <!-- 3. Download -->
+      <section v-if="!gallery.isExternal" id="download" class="flex flex-col gap-4 border-b border-border pb-8">
+        <h2 class="m-0 text-title font-semibold text-foreground">{{ $t('galleryRecord.settingsNav.download') }}</h2>
+
+        <div role="radiogroup" :aria-label="$t('galleryRecord.settingsNav.download')" class="flex flex-wrap gap-2">
+          <button
+            v-for="rule in DOWNLOAD_RULES"
+            :key="rule"
+            type="button"
+            role="radio"
+            :aria-checked="downloadRule === rule"
+            :class="segmentClass(downloadRule === rule)"
+            @click="selectDownloadRule(rule)"
+          >
+            {{ $t(`galleries.download.${rule}`) }}
+          </button>
+        </div>
+
+        <div v-if="downloadRule === 'after_payment'" class="flex max-w-[440px] flex-col gap-2">
+          <Label for="download-invoice">{{ $t('galleryRecord.invoiceField') }}</Label>
+          <Select :model-value="downloadInvoiceId ?? ALL_INVOICES" @update:model-value="(value) => selectInvoice(String(value))">
+            <SelectTrigger id="download-invoice"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem :value="ALL_INVOICES">
+                {{ $t(gallery.followsPlan ? 'galleryRecord.invoicePlan' : 'galleryRecord.invoiceAll') }}
+              </SelectItem>
+              <SelectItem v-for="invoice in gallery.invoices" :key="invoice.id" :value="invoice.id">
+                {{ invoiceLabel(invoice) }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <p v-if="gallery.downloadBlockedByPayment && gallery.downloadInvoiceOpenAmount" class="m-0 text-small text-ink-2">
+            {{ $t('galleries.note.paymentBlocked', { amount: formatEuros(gallery.downloadInvoiceOpenAmount) }) }}
+          </p>
+        </div>
+
+        <div v-if="downloadRule !== 'off'" class="flex flex-wrap items-center gap-6">
+          <div v-for="size in SIZES" :key="size" class="flex items-center gap-2">
+            <Checkbox
+              :id="`cb-size-${size}`"
+              :model-value="downloadSizes.includes(size)"
+              @update:model-value="(on) => toggleSize(size, on)"
+            />
+            <Label variant="inline" :for="`cb-size-${size}`">{{ $t(`galleryRecord.sizeOption.${size}`) }}</Label>
+          </div>
+        </div>
+
+        <!-- UX-Entscheidung 29.12.2026: E-Mail-Bestätigung erst beim Download -->
+        <div class="flex items-center gap-2">
+          <Checkbox
+            id="cb-email-gate"
+            :model-value="emailGate.requires_verified_email"
+            @update:model-value="saveEmailGate"
+          />
+          <Label variant="inline" for="cb-email-gate">{{ $t('galleryRecord.emailGateDownload') }}</Label>
+        </div>
+
+        <div class="flex max-w-[340px] flex-col gap-2">
+          <Label for="gallery-download-pin">{{ $t('galleryRecord.pinField') }}</Label>
+          <Input
+            id="gallery-download-pin"
+            v-model="downloadPin.download_pin"
+            type="text"
+            maxlength="64"
+            :placeholder="$t('galleryRecord.pinPlaceholder')"
+            @blur="saveDownloadPin"
+          />
+          <p v-if="pinTooShort" class="m-0 text-small text-late">{{ $t('galleryRecord.pinTooShort') }}</p>
+          <p v-else-if="downloadPin.errors.download_pin" class="m-0 text-small text-destructive">{{ downloadPin.errors.download_pin }}</p>
+        </div>
+      </section>
+
+      <!-- 4. Erlaubt -->
+      <section v-if="!gallery.isExternal" id="erlaubt" class="flex flex-col gap-4 border-b border-border pb-8">
+        <h2 class="m-0 text-title font-semibold text-foreground">{{ $t('galleryRecord.settingsNav.erlaubt') }}</h2>
+
+        <table class="w-full max-w-[460px] border-collapse text-body">
+          <thead>
+            <tr class="border-b border-border text-left text-small text-ink-2">
+              <th class="py-2 font-normal" />
+              <th v-for="audience in AUDIENCES" :key="audience" class="w-28 py-2 font-normal">
+                {{ $t(`galleryRecord.permission.${audience}`) }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="action in ACTIONS" :key="action" class="border-b border-border">
+              <td class="py-2 text-body text-foreground">{{ $t(`galleryRecord.permission.${action}`) }}</td>
+              <td v-for="audience in AUDIENCES" :key="audience" class="py-2">
+                <Checkbox
+                  v-if="offered(audience, action)"
+                  :id="`cb-perm-${audience}-${action}`"
+                  :model-value="permissions[audience][action]"
+                  :aria-label="`${$t(`galleryRecord.permission.${action}`)}, ${$t(`galleryRecord.permission.${audience}`)}`"
+                  @update:model-value="(on) => togglePermission(audience, action, on)"
+                />
+                <span v-else class="text-small text-ink-2">{{ $t('galleryRecord.onlyClient') }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="flex items-center gap-2">
+          <Checkbox id="cb-intro" :model-value="introEnabled" @update:model-value="toggleIntro" />
+          <Label variant="inline" for="cb-intro">{{ $t('galleryRecord.intro') }}</Label>
+        </div>
+      </section>
+
+      <!-- 5. Ablauf und Vorab -->
+      <section id="ablauf" class="flex flex-col gap-4 pb-4">
+        <h2 class="m-0 text-title font-semibold text-foreground">{{ $t('galleryRecord.settingsNav.ablauf') }}</h2>
+
+        <div class="grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
+          <div class="flex min-w-0 flex-col gap-2">
+            <Label for="gallery-expires-at">{{ $t('galleryRecord.onlineUntilField') }}</Label>
+            <div class="flex flex-wrap items-center gap-2">
+              <DatePicker id="gallery-expires-at" :model-value="general.expires_at" class="w-[160px]" @blur="saveExpiryOnBlur" />
+              <Button type="button" variant="secondary" class="max-[640px]:h-11" @click="emit('extendExpiry')">
+                {{ $t('galleries.action.extend') }}
+              </Button>
+            </div>
+            <p v-if="gallery.eventDate" class="m-0 text-small text-ink-2">
+              {{ $t('galleryRecord.eventDate') }}: {{ shortDate(gallery.eventDate) }}
+            </p>
+          </div>
+
+          <div v-if="!gallery.isExternal" class="flex min-w-0 flex-col gap-2">
+            <Label for="gallery-category">{{ $t('galleryRecord.category') }}</Label>
+            <Select v-model="category.project_type_id" @update:model-value="saveCategory">
+              <SelectTrigger id="gallery-category" class="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem :value="NO_CATEGORY">{{ $t('galleryRecord.categoryNone') }}</SelectItem>
+                <SelectItem v-for="type in gallery.categories" :key="type.id" :value="type.id">{{ type.name }}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p v-if="category.errors.project_type_id" class="m-0 text-small text-destructive">{{ category.errors.project_type_id }}</p>
+          </div>
+        </div>
+
+        <div v-if="!gallery.isExternal" class="flex max-w-[200px] flex-col gap-2">
+          <Label for="gallery-album-limit">{{ $t('galleryRecord.albumLimit') }}</Label>
+          <Input
+            id="gallery-album-limit"
+            v-model="album.album_limit"
+            type="number"
+            min="1"
+            inputmode="numeric"
+            @blur="saveAlbum"
+          />
+          <p v-if="album.errors.album_limit" class="m-0 text-small text-destructive">{{ album.errors.album_limit }}</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <Checkbox id="cb-expiry-reminder" :model-value="reminder.expiry_reminder" @update:model-value="saveReminder" />
+          <Label variant="inline" for="cb-expiry-reminder">{{ $t('galleryRecord.expiryReminder') }}</Label>
+        </div>
+
+        <div v-if="!gallery.isExternal && gallery.canPublish && (gallery.prerelease || canPrerelease)" class="flex flex-wrap items-center gap-4 pt-2">
+          <span class="text-body text-foreground">
+            {{ $t(gallery.prerelease ? 'galleryRecord.prereleaseActive' : 'galleryRecord.prereleaseInactive') }}
+          </span>
+          <Button v-if="gallery.prerelease" type="button" variant="secondary" class="max-[640px]:h-11" @click="emit('stopPrerelease')">
+            {{ $t('galleryRecord.prereleaseStop') }}
+          </Button>
+          <Button v-else type="button" variant="secondary" class="max-[640px]:h-11" @click="emit('startPrerelease')">
+            {{ $t('galleryRecord.prerelease') }}
+          </Button>
+        </div>
+      </section>
     </div>
 
-    <div class="my-4 flex items-start gap-6">
-      <div v-if="gallery.eventDate" class="flex min-w-0 flex-col gap-2">
-        <div class="text-small text-ink-2">{{ $t('galleryRecord.eventDate') }}</div>
-        <div class="mt-1 text-body  font-semibold  tabular-nums">{{ day(gallery.eventDate) }}</div>
-      </div>
+    <!-- Right sticky summary aside (Board 52) -->
+    <aside class="sticky top-6 flex flex-col gap-6 max-[900px]:static">
+      <div class="flex flex-col gap-2">
+        <h2 class="m-0 text-title font-semibold text-foreground max-[640px]:text-body">
+          {{ $t('galleryRecord.presetAside.title') }}
+        </h2>
+        <template v-if="presetInfo">
+          <p class="m-0 text-body font-semibold text-foreground">{{ presetInfo.name }}</p>
+          <p class="m-0 text-small text-ink-2">{{ presetDeviationText }}</p>
+        </template>
+        <p v-else class="m-0 text-small text-ink-2">{{ $t('galleryRecord.presetAside.none') }}</p>
 
-      <div class="flex min-w-0 flex-col gap-2">
-        <div class="text-small text-ink-2">{{ $t('galleryRecord.expiry') }}</div>
-        <!-- One-way, not v-model: general.expires_at must hold only a
-             settled value — see saveGeneral()'s own doc, and the note on
-             saveExpiryOnBlur() above. update:modelValue would otherwise write
-             every keystroke's partial parse into it, and a later blur on the
-             address field below would PATCH that half-typed date's null
-             straight through as this gallery's new expiry. -->
-        <DatePicker :model-value="general.expires_at" class="w-[150px]" @blur="saveExpiryOnBlur" />
-      </div>
-
-      <div class="flex min-w-0 flex-col gap-2 self-end pb-2">
-        <div class="flex items-center gap-2">
-          <Switch id="sw-reminder" :model-value="reminder.expiry_reminder" @update:model-value="setReminder" />
-          <Label variant="inline" for="sw-reminder">{{ $t('galleryRecord.expiryReminder') }}</Label>
+        <div class="mt-2 flex flex-col gap-2">
+          <Button v-if="hasPresets" type="button" variant="secondary" class="w-full justify-center max-[640px]:h-11" @click="emit('applyPreset')">
+            {{ $t('galleryRecord.presetAside.other') }}
+          </Button>
+          <Button type="button" variant="secondary" class="w-full justify-center max-[640px]:h-11" @click="emit('savePreset')">
+            {{ $t('galleryRecord.presetAside.save') }}
+          </Button>
         </div>
       </div>
-    </div>
 
-    <div class="mt-8 flex flex-col">
-      <GalleryFold v-if="!gallery.isExternal" :label="$t('galleryRecord.slugLabel')" :value="general.slug" :error="!!general.errors.slug">
-        <!-- Ein Feld, nicht zwei Dinge nebeneinander: der feste Teil der
-             Adresse ist nichts zum Tippen, und kopiert wird die ganze. -->
-        <InputGroup class="max-w-[640px]">
-          <InputGroupAddon class="min-w-0"><span class="truncate">{{ addressPrefixText }}</span></InputGroupAddon>
-          <InputGroupInput :id="SLUG_FIELD" class="min-w-40" v-model="general.slug" type="text" maxlength="60" :aria-label="$t('galleryRecord.slugLabel')" @blur="saveGeneral" />
-          <CopyButton :value="addressPrefixText + general.slug" variant="ghost" class="flex-none px-3" />
-        </InputGroup>
-        <p v-if="general.errors.slug" class="mt-2 text-small  text-destructive">{{ general.errors.slug }}</p>
-        <!-- The one fact nobody could derive from a text field: there is no
-             slug history, so a link already in an inbox stops resolving. -->
-        <p class="mt-2 text-small  text-faint">{{ $t('galleryRecord.slugHint') }}</p>
-      </GalleryFold>
-
-      <GalleryFold v-if="!gallery.isExternal" :label="$t('galleryRecord.category')" :value="categoryName" :error="!!category.errors.project_type_id">
-        <Select v-model="category.project_type_id" @update:model-value="saveCategory">
-          <SelectTrigger id="gallery-category" class="w-[220px]" :aria-label="$t('galleryRecord.category')"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem :value="NO_CATEGORY">{{ $t('galleryRecord.categoryNone') }}</SelectItem>
-            <SelectItem v-for="type in gallery.categories" :key="type.id" :value="type.id">{{ type.name }}</SelectItem>
-          </SelectContent>
-        </Select>
-        <p v-if="category.errors.project_type_id" class="mt-2 text-small  text-destructive">{{ category.errors.project_type_id }}</p>
-      </GalleryFold>
-
-      <GalleryFold v-if="!gallery.isExternal" :label="$t('galleryRecord.albumLimit')" :value="album.album_limit || '—'" :error="!!album.errors.album_limit">
-        <Input id="gallery-album-limit" v-model="album.album_limit" class="w-[120px]" type="number" min="1" inputmode="numeric" :aria-label="$t('galleryRecord.albumLimit')" @blur="saveAlbum" />
-        <p v-if="album.errors.album_limit" class="mt-2 text-small  text-destructive">{{ album.errors.album_limit }}</p>
-      </GalleryFold>
-
-      <template v-if="!gallery.isExternal">
-        <GalleryFold :label="$t('galleryRecord.home')" :value="onOff(home.listed_on_home)" :error="!!home.errors.listed_on_home">
-          <div class="flex items-center gap-2">
-            <Checkbox id="cb-home-listed" v-model="home.listed_on_home" @update:model-value="saveHome" />
-            <Label variant="inline" for="cb-home-listed">{{ $t('galleryRecord.listedOnHome') }}</Label>
-            <template v-if="home.listed_on_home">
-              <Link
-                v-if="gallery.homeMode !== 'overview'"
-                class="text-small text-ink-2 no-underline hover:underline"
-                href="/galerien?einstellungen=startseite"
-              >{{ $t('galleryRecord.homeOff') }} →</Link>
-              <Chip v-else-if="gallery.homeBlocker" tone="warn">
-                {{ $t('galleryRecord.homeHidden', { reason: $t(`galleryRecord.homeBlocker.${gallery.homeBlocker}`) }) }}
-              </Chip>
-              <Chip v-else tone="success">{{ $t('galleryRecord.homeListed') }}</Chip>
-            </template>
-          </div>
-          <p v-if="home.errors.listed_on_home" class="mt-2 text-small  text-destructive">{{ home.errors.listed_on_home }}</p>
-        </GalleryFold>
-
-        <GalleryFold :label="$t('galleryRecord.homePinned')" :value="onOff(home.home_pinned)" :error="!!home.errors.home_pinned">
-          <div class="flex items-center gap-2">
-            <Checkbox id="cb-home-pinned" v-model="home.home_pinned" :disabled="!home.listed_on_home" @update:model-value="saveHome" />
-            <Label variant="inline" for="cb-home-pinned">{{ $t('galleryRecord.homePinned') }}</Label>
-          </div>
-          <p v-if="home.errors.home_pinned" class="mt-2 text-small  text-destructive">{{ home.errors.home_pinned }}</p>
-        </GalleryFold>
-      </template>
-
-      <GalleryFold :label="$t('galleryRecord.rights')" :value="rights">
-        <GalleryReleaseFields :model-value="releaseValues" :parts="['permissions']" @change="applyRelease" />
-      </GalleryFold>
-    </div>
-  </template>
-
-  <template v-else-if="settingsSection === 'download'">
-    <h2 class="mt-0">{{ $t('galleryRecord.settingsNav.download') }}</h2>
-    <GalleryReleaseFields
-      :model-value="releaseValues"
-      :parts="['download']"
-      :invoices="gallery.invoices"
-      :invoice-id="download.download_invoice_id"
-      :follows-plan="gallery.followsPlan"
-      @change="applyRelease"
-    />
-    <div class="flex flex-col gap-2">
-      <div class="text-small text-ink-2">{{ $t('gallery.gateDownload') }}</div>
-      <Input v-model="downloadPin.download_pin" class="w-[110px]" type="text" @blur="saveDownloadPin" />
-    </div>
-  </template>
-
-  <template v-else-if="settingsSection === 'darstellung'">
-    <h2 class="mt-0">{{ $t('galleryRecord.settingsNav.darstellung') }}</h2>
-    <GalleryReleaseFields
-      :model-value="releaseValues"
-      :placeholder="gallery.studioName"
-      :parts="['view', 'intro']"
-      @change="applyRelease"
-    />
-  </template>
-  </div>
+      <div v-if="!gallery.isExternal" class="flex flex-col gap-2">
+        <h2 class="m-0 text-title font-semibold text-foreground max-[640px]:text-body">
+          {{ $t('galleryRecord.summary.forCouple') }}
+        </h2>
+        <dl class="m-0 grid grid-cols-[88px_minmax(0,1fr)] gap-x-2 gap-y-2 text-small">
+          <dt class="text-ink-2">{{ $t('galleryRecord.summary.access') }}</dt>
+          <dd class="m-0 text-foreground">
+            {{ $t(liveArrival.access === 'password' ? 'galleryRecord.summary.accessPassword' : 'galleryRecord.summary.accessOpen') }}
+          </dd>
+          <dt class="text-ink-2">{{ $t('galleryRecord.summary.view') }}</dt>
+          <dd class="m-0 text-foreground">{{ $t(`galleryRecord.viewMode.${liveArrival.viewMode}`) }}</dd>
+          <dt class="text-ink-2">{{ $t('galleryRecord.summary.download') }}</dt>
+          <dd class="m-0 text-foreground">{{ liveDownloadText }}</dd>
+        </dl>
+      </div>
+    </aside>
   </div>
 </template>

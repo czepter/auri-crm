@@ -2671,13 +2671,59 @@
       "off": "Gesperrt"
     },
     "filterAll": "Alle",
+    "filterDraft": "Entwurf",
+    "filterOnline": "Online",
+    "filterSelection": "Auswahl offen",
+    "filterExpired": "Abgelaufen",
     "filterExpiring": "Läuft bald ab",
     "filterAllTypes": "Alle Projekttypen",
     "projectTypeField": "Projekttyp",
     "viewList": "Liste",
     "viewGrid": "Raster",
     "mode_internal": "Eigene Galerie",
-    "mode_external": "Externer Link"
+    "mode_external": "Externer Link",
+    "waitingHeading": "1 Galerie wartet auf dich | {count} Galerien warten auf dich",
+    "expiringSummary": "1 Galerie läuft bald ab | {count} Galerien laufen bald ab",
+    "filteredEmpty": "Keine Galerie in dieser Ansicht.",
+    "showAll": "Alle anzeigen",
+    "group": {
+      "studio": "Du bist dran",
+      "client": "Beim Kunden",
+      "expiring": "Läuft bald ab",
+      "other": "Weitere"
+    },
+    "meta": {
+      "typeOn": "{type} am {date}",
+      "dateOn": "Termin am {date}",
+      "onlineUntil": "online bis {date}",
+      "online": "online",
+      "expiredOn": "abgelaufen am {date}",
+      "withdrawn": "zurückgenommen"
+    },
+    "note": {
+      "draftAssets": "Noch keine Bilder | 1 Bild hochgeladen | {count} Bilder hochgeladen",
+      "albumSubmitted": "Albumauswahl eingereicht | Albumauswahl mit 1 Bild | Albumauswahl mit {count} Bildern",
+      "paymentBlocked": "Download gesperrt, {amount} offen",
+      "paymentBlockedUnknown": "Download gesperrt",
+      "neverViewed": "Geliefert, noch nicht angesehen",
+      "neverDownloaded": "Noch nichts heruntergeladen",
+      "albumWaiting": "Albumauswahl offen",
+      "albumWaitingCount": "Albumauswahl: {selected} von {limit}",
+      "expired": "Abgelaufen",
+      "withdrawn": "Zurückgenommen"
+    },
+    "action": {
+      "upload": "Weiter hochladen",
+      "selection": "Auswahl ansehen",
+      "extend": "Verlängern",
+      "open": "Öffnen"
+    },
+    "extend": {
+      "title": "Laufzeit verlängern",
+      "days": "+{days} Tage",
+      "customDate": "Neues Ablaufdatum",
+      "save": "Verlängern"
+    }
   },
   "galleryPresets": {
     "title": "Vorlagen",
@@ -2872,7 +2918,10 @@
     "pendingCount": "1 in Bearbeitung | {count} in Bearbeitung",
     "reupload": "Erneut hochladen",
     "removeOne": "{name} entfernen",
-    "otherFile": "Nicht dieselbe Datei"
+    "otherFile": "Nicht dieselbe Datei",
+    "fileQueued": "Wartet",
+    "fileDone": "Fertig",
+    "retryFile": "Erneut"
   },
   "palette": {
     "search": "Suchen",
@@ -3176,7 +3225,10 @@
     "downloadsHeading": "Download",
     "settingsNav": {
       "zugang": "Zugang",
+      "ansehen": "Ansehen",
       "download": "Download",
+      "erlaubt": "Erlaubt",
+      "ablauf": "Ablauf und Vorab",
       "darstellung": "Darstellung",
       "listen": "Listen",
       "kommentare": "Kommentare"
@@ -3226,7 +3278,71 @@
     "slugHint": "Nach einer Änderung führt der alte Link ins Leere.",
     "slugTaken": "Diese Adresse ist schon vergeben.",
     "slugFormat": "Nur Kleinbuchstaben, Ziffern und Bindestriche.",
-    "eventDate": "Termin"
+    "eventDate": "Termin",
+    "backShort": "Galerien",
+    "sendToCouple": "An das Paar senden",
+    "headPublished": "Veröffentlicht",
+    "headExpiredOn": "Abgelaufen am {date}",
+    "settingsAutosave": "Änderungen speichern sofort",
+    "addSetShort": "+ Set",
+    "setVisibilityLabel": "Dieses Set sehen",
+    "setVisibility": {
+      "guests": "Paar und Gäste",
+      "internal": "Nur das Paar"
+    },
+    "summary": {
+      "arrival": "So kommt es an",
+      "forCouple": "Für das Paar",
+      "sinceYesterday": "Seit gestern",
+      "access": "Zugang",
+      "accessPassword": "Passwort",
+      "accessOpen": "Ohne Passwort",
+      "view": "Ansehen",
+      "download": "Download",
+      "downloadOpen": "Sofort",
+      "downloadAfterPayment": "Erst nach Zahlung",
+      "downloadOff": "Gesperrt",
+      "downloadEmailRequired": "E-Mail-Bestätigung",
+      "guests": "Gäste",
+      "guestsViewOnly": "Nur ansehen",
+      "change": "Ändern",
+      "viewed": "Angesehen",
+      "viewedCount": "{count} mal",
+      "marked": "Gemerkt",
+      "downloaded": "Geladen",
+      "qrForGuests": "QR-Code für Gäste"
+    },
+    "presetAside": {
+      "title": "Vorlage",
+      "none": "Keine Vorlage",
+      "noDeviations": "Keine Abweichung",
+      "deviations": "1 Abweichung: {fields} | {count} Abweichungen: {fields}",
+      "other": "Andere Vorlage",
+      "save": "Als Vorlage sichern",
+      "field": {
+        "view_mode": "Ansehen",
+        "download_rule": "Download",
+        "download_sizes": "Download-Größen",
+        "permissions": "Rechte",
+        "intro_enabled": "Einführung",
+        "expiry_reminder": "Erinnerung",
+        "design": "Gestaltung",
+        "expiry": "Ablauf"
+      }
+    },
+    "guestPasswordField": "Passwort für Gäste",
+    "passwordPlaceholder": "Kein Passwort",
+    "passwordTooShort": "Zu kurz, noch nicht gespeichert",
+    "pinField": "Download-PIN, mindestens 4 Zeichen",
+    "pinPlaceholder": "keine",
+    "pinTooShort": "Zu kurz, noch nicht gespeichert",
+    "emailGateDownload": "E-Mail-Adresse vor dem Download bestätigen",
+    "invoiceField": "Frei, sobald bezahlt ist",
+    "invoiceOpenAmount": "{amount} offen",
+    "onlyClient": "nur Kunde",
+    "onlineUntilField": "Online bis",
+    "prereleaseActive": "Vorabversion aktiv",
+    "prereleaseInactive": "Keine Vorabversion"
   },
   "workflow": {
     "title": "Workflows",

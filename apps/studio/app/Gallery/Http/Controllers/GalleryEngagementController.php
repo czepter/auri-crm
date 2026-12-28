@@ -108,15 +108,20 @@ class GalleryEngagementController extends Controller
     public function storeComment(Request $request, Gallery $gallery): JsonResponse
     {
         $version = $this->versionWithAsset($gallery, $key = $this->assetKey($request));
+        $client = $this->visitor->client($gallery);
 
-        $body = $request->validate(['body' => ['required', 'string', 'max:2000']])['body'];
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'max:2000'],
+            ...($client === null ? ['name' => ['required', 'string', 'max:120']] : []),
+        ]);
 
         $comment = AssetComment::create([
             'gallery_version_id' => $version->id,
             'asset_key' => $key,
             'guest_identifier' => $this->visitor->guestId(),
-            'contact_id' => $this->visitor->client($gallery)?->id,
-            'body' => $body,
+            'author_name' => $client === null ? trim($validated['name']) : null,
+            'contact_id' => $client?->id,
+            'body' => $validated['body'],
         ]);
 
         ($this->notifyStudio)(new AssetCommented($gallery, $comment));
@@ -133,11 +138,11 @@ class GalleryEngagementController extends Controller
         return [
             'key' => $comment->asset_key,
             'body' => $comment->body,
-            // G-01 (#229): a client writes under their own name, a guest as
-            // "Gast". One screen, one rule, no second row shape.
+            // G-01 (#229): a client writes under their own name, a guest under
+            // the name they gave (or "Gast" for historical rows).
             'author' => $comment->user_id !== null
                 ? StudioSettings::current()->display_name
-                : ($comment->contact?->name ?? __('gallery.guest')),
+                : ($comment->contact?->name ?? $comment->author_name ?? __('gallery.guest')),
             'own' => $comment->contact_id !== null && $comment->contact_id === auth('portal')->id(),
             'createdAt' => $comment->created_at->toIso8601String(),
         ];

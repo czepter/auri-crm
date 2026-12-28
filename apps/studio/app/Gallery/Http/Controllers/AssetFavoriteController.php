@@ -40,13 +40,15 @@ class AssetFavoriteController extends Controller
     /** The current guest's favorited asset keys within one version. */
     public function index(Request $request, GalleryVersion $galleryVersion): JsonResponse
     {
-        $me = $this->guest($request, $galleryVersion);
+        $identifier = $this->hasGuestPass($request)
+            ? $this->guest($request, $galleryVersion)?->identifier
+            : $this->guestId($request);
 
-        $keys = $me === null
+        $keys = $identifier === null
             ? collect()
             : AssetFavorite::query()
                 ->where('gallery_version_id', $galleryVersion->id)
-                ->where('guest_identifier', $me->identifier)
+                ->where('guest_identifier', $identifier)
                 ->whereIn('asset_key', array_column($galleryVersion->assetsFor(false), 'key'))
                 ->pluck('asset_key');
 
@@ -55,18 +57,20 @@ class AssetFavoriteController extends Controller
 
     public function toggle(Request $request, GalleryVersion $galleryVersion, string $key): JsonResponse
     {
-        // Kein Herz ohne Absender. Wer es setzt, soll es auf dem naechsten
-        // Geraet wiederfinden — und das geht nur ueber eine bestaetigte
-        // Adresse.
-        $me = $this->guest($request, $galleryVersion);
-        abort_if($me === null, 403);
+        if ($this->hasGuestPass($request)) {
+            $me = $this->guest($request, $galleryVersion);
+            abort_if($me === null, 403);
+            $identifier = $me->identifier;
+        } else {
+            $identifier = trim($request->validate(['guest_id' => ['required', 'string', 'max:64']])['guest_id']);
+        }
 
         abort_unless($galleryVersion->sees($key, false), 404);
 
         $favorite = AssetFavorite::query()
             ->where('gallery_version_id', $galleryVersion->id)
             ->where('asset_key', $key)
-            ->where('guest_identifier', $me->identifier)
+            ->where('guest_identifier', $identifier)
             ->first();
 
         // AURIC-111: a tap held over the sign-in sets rather than flips, so a
@@ -87,7 +91,7 @@ class AssetFavoriteController extends Controller
             $created = AssetFavorite::create([
                 'gallery_version_id' => $galleryVersion->id,
                 'asset_key' => $key,
-                'guest_identifier' => $me->identifier,
+                'guest_identifier' => $identifier,
             ]);
 
             // G-12: reaches the studio through the unread stream — only on
