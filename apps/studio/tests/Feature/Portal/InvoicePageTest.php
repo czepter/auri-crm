@@ -329,3 +329,35 @@ it('keeps Leistungszeitraum unchanged when an imported invoice is marked paid wi
     expect(app(InvoiceMergeData::class)->forInvoice($import->fresh())['invoice']['servicePeriod'])
         ->toBe('15.09.2026');
 });
+
+it('keeps at-issue Leistungszeitraum when a pre-issue payment is undone after issue, and avoids redundant audit queries on unpaid invoices', function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    [$project, , $invoice] = portalIssuedInvoice();
+    Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $rate = $invoice->installments()->sole();
+
+    // Rate was paid BEFORE issue on 2026-08-08 -> at-issue Leistungszeitraum is 08.08.2026.
+    $rate->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-08-08', 'paid_amount' => $rate->amount, 'settled_via' => SettledVia::Transfer]);
+    expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])->toBe('08.08.2026');
+
+    // Undo after issue -> must still preserve 08.08.2026.
+    $this->travelTo('2026-08-25 10:00:00');
+    app(\App\Payments\Actions\UndoInstallmentPayment::class)($rate->fresh());
+    expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])->toBe('08.08.2026');
+
+    // Re-pay after undo -> must STILL preserve 08.08.2026.
+    app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Transfer, '2026-08-26', 'REF-REPAY');
+    expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])->toBe('08.08.2026');
+
+    // Unpaid invoice with no payment audit events executes at most 1 audit_logs query (not 2).
+    [, , $unpaid] = portalIssuedInvoice();
+    \Illuminate\Support\Facades\DB::flushQueryLog();
+    \Illuminate\Support\Facades\DB::enableQueryLog();
+    app(InvoiceMergeData::class)->forInvoice($unpaid->fresh());
+    $auditQueries = collect(\Illuminate\Support\Facades\DB::getQueryLog())
+        ->filter(fn (array $q) => str_contains($q['query'], 'audit_logs'))
+        ->count();
+    \Illuminate\Support\Facades\DB::disableQueryLog();
+
+    expect($auditQueries)->toBeLessThanOrEqual(1);
+});

@@ -58,11 +58,17 @@ class IssueCreditNote
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
         }
 
-        $remaining = $invoice->paidAmount() - (int) $invoice->creditNotes()->sum('amount');
+        if ($settlementKey === null) {
+            $remaining = $invoice->paidAmount() - (int) $invoice->creditNotes()->sum('amount');
 
-        if ($amount < 1 || $amount > $remaining) {
+            if ($amount < 1 || $amount > $remaining) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
+                ]);
+            }
+        } elseif ($amount < 1) {
             throw ValidationException::withMessages([
-                'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
+                'amount' => __('payments.creditNoteTooLarge', ['amount' => 0]),
             ]);
         }
 

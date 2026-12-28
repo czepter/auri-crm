@@ -47,7 +47,7 @@ return [
     'finalNeedsOthers' => 'Die Schlussrechnung geht erst, wenn alle anderen Raten dieses Angebots berechnet sind. Noch offen: :rates. Stell sie zuerst oder nimm sie mit auf diese Rechnung.',
     'finalBlockedFreeInvoiceCancel' => 'Schlussrechnung gesperrt: :numbers rechnet Teile des Angebots bereits als freie Rechnung ab. Storniere zuerst :numbers.',
     'finalBlockedFreeInvoiceNew' => 'Schlussrechnung gesperrt: :numbers rechnet Teile des Angebots bereits als freie Rechnung ab. Rechne die offenen Positionen stattdessen über „Neue Rechnung“ ab.',
-    'finalBlockedFreeInvoiceManual' => 'Schlussrechnung gesperrt: :numbers rechnet Teile des Angebots bereits als freie Rechnung ab. Mit bereits gestellter Anzahlung und bezahlter freier Rechnung lässt sich keine Schlussrechnung ausstellen.',
+    'finalBlockedFreeInvoiceManual' => 'Schlussrechnung gesperrt: :numbers rechnet Teile des Angebots bereits als freie Rechnung ab. Auri kann diese Schlussrechnung noch nicht erstellen.',
     'issuedBeforeLatest' => 'Frühestens :date',
     'dueBeforeIssued' => 'Frühestens am Rechnungsdatum',
     'invoice' => 'Rechnung',
@@ -70,6 +70,7 @@ return [
     // #418: die Gründe, die auf Storno und Gutschrift landen, wenn der Plan
     // als Ganzes abgewickelt wird.
     'settleAlreadySettled' => 'Der Zahlungsplan ist abgewickelt',
+    'settleInProgress' => 'Der Zahlungsplan wird gerade abgewickelt',
     'settleUndated' => 'Erst „Datum nachtragen“: :rates',
     'settleVoidReason' => 'Shooting abgesagt, Zahlungsplan abgewickelt',
     'settleCreditReason' => 'Shooting abgesagt, Anzahlung erstattet',

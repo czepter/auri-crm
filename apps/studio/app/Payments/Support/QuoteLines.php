@@ -245,11 +245,6 @@ final class QuoteLines
                 $credit = $invoice->creditedAmount();
             } else {
                 $freeItems = $invoice->items->whereNull('payment_installment_id');
-                $allStandard = InvoiceFigures::forPositions($freeItems, $invoice->discount_type, $invoice->discount_value, standardVat: true);
-                $invoiceSmallBusiness = $invoiceGross === $allStandard->net && $allStandard->vat > 0
-                    ? true
-                    : ($smallBusiness && $allStandard->vat === 0);
-
                 $discountType = $invoice->discount_type;
                 $discountValue = $invoice->discount_value;
 
@@ -264,13 +259,23 @@ final class QuoteLines
                     }
                 }
 
-                $figures = InvoiceFigures::forPositions(
-                    $matching,
-                    $discountType,
-                    $discountValue,
-                    standardVat: ! $invoiceSmallBusiness,
-                );
-                $share = $invoiceSmallBusiness ? $figures->net : $figures->gross;
+                if ($invoice->vat_mode !== null) {
+                    $share = InvoiceFigures::forPositions($matching, $discountType, $discountValue, invoice: $invoice)->gross;
+                } else {
+                    $freeGross = (int) $invoice->installments->whereNull('payment_plan_id')->sum('amount');
+                    $allStandard = InvoiceFigures::forPositions($freeItems, $invoice->discount_type, $invoice->discount_value, standardVat: true);
+                    $invoiceSmallBusiness = $freeGross === $allStandard->net && $allStandard->vat > 0
+                        ? true
+                        : ($smallBusiness && $allStandard->vat === 0);
+
+                    $figures = InvoiceFigures::forPositions(
+                        $matching,
+                        $discountType,
+                        $discountValue,
+                        standardVat: ! $invoiceSmallBusiness,
+                    );
+                    $share = $invoiceSmallBusiness ? $figures->net : $figures->gross;
+                }
                 $credit = $invoiceGross > 0
                     ? (int) round($invoice->creditedAmount() * $share / $invoiceGross)
                     : 0;

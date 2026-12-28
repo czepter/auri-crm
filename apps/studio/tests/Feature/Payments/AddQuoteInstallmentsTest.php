@@ -401,3 +401,37 @@ it('allocates a flat amount invoice discount proportionally across quote and non
     expect(QuoteLines::billedGross($b->fresh()))->toBe(21_420)
         ->and(QuoteLines::openGross($b->fresh()))->toBe(59_500 - 21_420);
 });
+
+it('detects § 19 VAT mode from free items on a mixed plan-and-free invoice even after studio switches to standard VAT', function () {
+    $project = bookedContactProject();
+    $a = auric444cQuote($project, 100_000, 1900);
+    $plan = app(CreatePaymentPlan::class)($project, $a->gross(), ['2026-09-01', '2026-10-01']);
+    $planRate = $plan->installments()->orderBy('sort_order')->firstOrFail();
+
+    app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
+
+    $b = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft, 'number' => 'AN-770-SB']);
+    $item1 = $b->items()->create(['title' => 'Pos 1', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900, 'sort_order' => 0]);
+    $b->items()->create(['title' => 'Pos 2', 'quantity' => 1, 'unit_price' => 30_000, 'vat_rate' => 1900, 'sort_order' => 1]);
+    $b->recalculateTotal();
+    $b->refresh()->snapshotVat();
+    $b->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    // Mixed invoice under § 19: Quote A plan rate + Quote B free item (200 € net, no VAT) + extra free item (100 €).
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post('/rechnungen', [
+        'case_id' => $project->public_id,
+        'contact_id' => $project->primaryContact()->public_id,
+        'due_on' => '2026-12-01',
+        'items' => [
+            ['title' => 'Anzahlung', 'installment_id' => $planRate->public_id],
+            ['title' => $item1->title, 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900, 'quote_item_id' => $item1->public_id],
+            ['title' => 'Extra', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+    ])->assertSessionHasNoErrors();
+
+    // Switch studio to standard VAT later: Quote B's § 19 billed share must stay 200,00 € (not 238,00 €).
+    app(UpdateStudioSetting::class)('vat_mode', 'standard', null);
+
+    expect(\App\Payments\Support\QuoteLines::billedGross($b->fresh()))->toBe(20_000)
+        ->and(\App\Payments\Support\QuoteLines::openGross($b->fresh()))->toBe(30_000);
+});
