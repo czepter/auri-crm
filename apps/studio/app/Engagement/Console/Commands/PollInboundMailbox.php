@@ -3,6 +3,7 @@
 namespace App\Engagement\Console\Commands;
 
 use App\Engagement\Actions\IngestInboundMessage;
+use App\Engagement\Models\ErasedInboundMessage;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Support\InboundMimeMessage;
 use App\Engagement\Support\InboundRecipient;
@@ -145,6 +146,19 @@ class PollInboundMailbox extends Command
                         ->exists();
 
                     if ($alreadyIngested) {
+                        continue;
+                    }
+
+                    // Per DSGVO erased: the mail goes with the rows, not back in.
+                    $erased = ErasedInboundMessage::query()
+                        ->withoutGlobalScope('tenant')
+                        ->where('tenant_id', $recipient->tenantId)
+                        ->where('message_id_hash', ErasedInboundMessage::hash($delivery['message_id']))
+                        ->exists();
+
+                    if ($erased) {
+                        $message->delete();
+
                         continue;
                     }
 

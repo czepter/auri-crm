@@ -2,8 +2,10 @@
 
 use App\Engagement\Actions\IngestInboundMessage;
 use App\Engagement\Enums\InboundMessageState;
+use App\Engagement\Models\InboundMessage;
 use App\Engagement\Support\InboundAddress;
 use App\Engagement\Support\InboundMimeMessage;
+use App\Privacy\Actions\EraseContactDsgvo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Webklex\PHPIMAP\Client;
@@ -354,4 +356,53 @@ it('recovers previously failed Seen HTML-only messages without duplicating inges
 
     expect($thread->messages()->orderBy('id')->pluck('body')->all())
         ->toBe(['Schon da.', 'Nachgeholt.']);
+});
+
+it('does not file a DSGVO-erased mail again when it still sits in the mailbox', function () {
+    config()->set('mail.inbound.imap.host', 'imap.test');
+    config()->set('mail.inbound.imap.username', 'u');
+
+    $secret = withSecret();
+    $thread = inboundThread();
+    $contact = $thread->participants()->sole()->contact;
+    $raw = rawMail(['Delivered-To' => InboundAddress::forThread($thread, $secret), 'Message-ID' => '<erased@mail.example>'], 'Persönliches.');
+
+    app(IngestInboundMessage::class)(InboundMimeMessage::fromRaw($raw));
+    expect(InboundMessage::query()->count())->toBe(1);
+
+    app(EraseContactDsgvo::class)($contact);
+    expect(InboundMessage::query()->count())->toBe(0);
+
+    [$h, $b] = explode("\r\n\r\n", $raw, 2);
+    $header = Mockery::mock(Header::class);
+    $header->raw = $h;
+    $msg = Mockery::mock(Message::class);
+    $msg->shouldReceive('getHeader')->andReturn($header);
+    $msg->shouldReceive('getRawBody')->andReturn($b);
+    $msg->shouldReceive('delete')->once();
+
+    $unseenQuery = Mockery::mock(WhereQuery::class);
+    $unseenQuery->shouldReceive('unseen')->andReturnSelf();
+    $unseenQuery->shouldReceive('limit')->andReturnSelf();
+    $unseenQuery->shouldReceive('get')->andReturn(new MessageCollection([]));
+
+    $seenQuery = Mockery::mock(WhereQuery::class);
+    $seenQuery->shouldReceive('seen')->andReturnSelf();
+    $seenQuery->shouldReceive('since')->andReturnSelf();
+    $seenQuery->shouldReceive('setFetchOrderDesc')->andReturnSelf();
+    $seenQuery->shouldReceive('limit')->andReturnSelf();
+    $seenQuery->shouldReceive('get')->andReturn(new MessageCollection([$msg]));
+
+    $folder = Mockery::mock(Folder::class);
+    $folder->shouldReceive('query')->andReturn($unseenQuery, $seenQuery);
+    $client = Mockery::mock(Client::class);
+    $client->shouldReceive('connect');
+    $client->shouldReceive('getFolder')->andReturn($folder);
+    $manager = Mockery::mock(ClientManager::class);
+    $manager->shouldReceive('make')->andReturn($client);
+    app()->instance(ClientManager::class, $manager);
+
+    $this->artisan('mail:poll-inbound --recover-seen')->assertSuccessful();
+
+    expect(InboundMessage::query()->count())->toBe(0);
 });

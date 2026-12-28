@@ -26,6 +26,7 @@ use App\Crm\Models\Task;
 use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Documents\Models\LegacyDocument;
+use App\Engagement\Models\ErasedInboundMessage;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
@@ -176,10 +177,15 @@ class EraseContactDsgvo
                 Task::where('contact_id', $contact->id)->update(['contact_id' => null]);
                 Message::where('contact_id', $contact->id)->delete();
                 ThreadParticipant::where('contact_id', $contact->id)->delete();
-                InboundMessage::query()
+                $inbound = InboundMessage::query()
                     ->where(fn ($q) => $q->where('contact_id', $contact->id)
-                        ->when($contact->email, fn ($q, $email) => $q->orWhereRaw('lower(from_address) = ?', [mb_strtolower($email)])))
-                    ->delete();
+                        ->when($contact->email, fn ($q, $email) => $q->orWhereRaw('lower(from_address) = ?', [mb_strtolower($email)])));
+
+                foreach ((clone $inbound)->whereNotNull('message_id')->pluck('message_id') as $messageId) {
+                    ErasedInboundMessage::firstOrCreate(['message_id_hash' => ErasedInboundMessage::hash($messageId)]);
+                }
+
+                $inbound->delete();
             }
 
             if (! $policy->name) {
