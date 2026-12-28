@@ -295,6 +295,8 @@ it('skips uninvoiced installments of fully free-billed quotes in reminders, dash
     $this->actingAs($admin, 'staff');
 
     expect($rate->fresh()->lacksInvoice())->toBeFalse()
+        ->and($rate->fresh()->isLate())->toBeFalse()
+        ->and(PaymentInstallment::query()->late()->whereKey($rate->id)->exists())->toBeFalse()
         ->and(PaymentInstallment::query()->lacksInvoice()->whereKey($rate->id)->exists())->toBeFalse()
         ->and(app(DetectOverdueInstallments::class)())->toBe(0)
         ->and($rate->fresh()->overdue_notified_at)->toBeNull()
@@ -310,6 +312,8 @@ it('skips uninvoiced installments of fully free-billed quotes in reminders, dash
     app(CancelInvoice::class)($freeInvoice, CancellationKind::Void, 'Storno', $admin);
 
     expect($rate->fresh()->lacksInvoice())->toBeTrue()
+        ->and($rate->fresh()->isLate())->toBeTrue()
+        ->and(PaymentInstallment::query()->late()->whereKey($rate->id)->exists())->toBeTrue()
         ->and(PaymentInstallment::query()->lacksInvoice()->whereKey($rate->id)->exists())->toBeTrue()
         ->and(app(ReadPaymentColumn::class)($admin))->toHaveCount(1)
         ->and(app(ReadNextAction::class)($project->fresh())['post'] ?? null)->toBe("/raten/{$rate->public_id}/rechnung")

@@ -186,7 +186,8 @@ class PaymentInstallment extends Model
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! ($this->awaits_invoice && $this->invoice_id === null)
-            && $this->payableOn()->lt(today());
+            && $this->payableOn()->lt(today())
+            && ! $this->isCoveredByFreeInvoices();
     }
 
     /** isLate() in SQL. */
@@ -194,7 +195,8 @@ class PaymentInstallment extends Model
     {
         $query->whereIn('status', PaymentInstallmentStatus::open())
             ->notAwaitingInvoice()
-            ->payable('<', today()->toDateString());
+            ->payable('<', today()->toDateString())
+            ->where(fn (Builder $rate) => $rate->whereNotNull('invoice_id')->orWhere(fn (Builder $open) => $open->notInvoiced()->notCoveredByFreeInvoices()));
     }
 
     /** AURIC-341: the day the client has to have paid by; the rate's own date until it is billed. */
@@ -265,6 +267,12 @@ class PaymentInstallment extends Model
             ->notInvoiced()
             ->whereDate('due_on', '<=', today()->toDateString());
 
+        $query->notCoveredByFreeInvoices();
+    }
+
+    /** isCoveredByFreeInvoices() in SQL, for rates without an invoice. */
+    public function scopeNotCoveredByFreeInvoices(Builder $query): void
+    {
         $covered = QuoteLines::coveredByFreeInvoices();
 
         if ($covered['quoteIds'] !== []) {
