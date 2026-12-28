@@ -98,6 +98,7 @@ describe('scrubEvent', () => {
         headers: {
           'X-Guest-Pass': 'guest.a.b.1.sig',
           'X-Download-Pass': 'download.a.1.1.sig',
+          'X-Studio-Preview': 'studio.a.1.99999.sig',
           Cookie: 'gallery_session=abc123',
         },
         cookies: { gallery_session: 'abc123' },
@@ -108,6 +109,7 @@ describe('scrubEvent', () => {
 
     expect(scrubbed.request?.headers?.['X-Guest-Pass']).toBe('[Filtered]')
     expect(scrubbed.request?.headers?.['X-Download-Pass']).toBe('[Filtered]')
+    expect(scrubbed.request?.headers?.['X-Studio-Preview']).toBe('[Filtered]')
     expect(scrubbed.request?.headers?.Cookie).toBe('[Filtered]')
     expect(scrubbed.request?.cookies).toBeUndefined()
   })

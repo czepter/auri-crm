@@ -26,6 +26,7 @@ const SENSITIVE_HEADERS = [
   'cookie',
   'x-guest-pass',
   'x-download-pass',
+  'x-studio-preview',
   'x-service-key', // this SSR process's own read-only metadata credential — never a guest's, but no less a leak
   'x-guest-token',
 ]

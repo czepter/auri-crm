@@ -4838,7 +4838,6 @@
                     {
                         "name": "preview",
                         "in": "query",
-                        "description": "is_string(), not a raw query('preview'): a ?preview[]=x arrives as an\n array, and opens(?string) exploding one would fatal into a 500 \u2014 the\n uniform-failure rule this stage worked to establish. Treated the same\n as no token at all, not coerced (PHP's array-to-string cast raises a\n warning PHPUnit's own handler turns back into a fatal).",
                         "schema": {
                             "type": "string"
                         }
@@ -6230,6 +6229,69 @@
                                                 "gallery"
                                             ]
                                         }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/galleries/{gallery}/studio-preview": {
+            "post": {
+                "operationId": "galleries.studio-preview",
+                "tags": [
+                    "GalleryStudioPreview"
+                ],
+                "parameters": [
+                    {
+                        "name": "gallery",
+                        "in": "path",
+                        "required": true,
+                        "description": "The gallery public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "token": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "pass": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "gallery": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "pass",
+                                        "gallery"
                                     ]
                                 }
                             }

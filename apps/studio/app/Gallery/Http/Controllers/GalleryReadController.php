@@ -85,6 +85,11 @@ class GalleryReadController extends Controller
         // class's own doc comment for the full order.
         abort_if($gallery->isWithdrawn(), 404);
 
+        $studioPreview = $request->header('X-Studio-Preview');
+        if ($previewPass->opensStudio($gallery, is_string($studioPreview) ? $studioPreview : null)) {
+            return $this->draft($gallery);
+        }
+
         // R43: a preview pass outranks pre-release — a specific credential
         // beats that gallery's public default. is_string(), not a raw
         // query('preview'): see GalleryDraftImageController's own comment

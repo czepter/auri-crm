@@ -121,7 +121,8 @@ it('blocks all public api and portal paths for an expired gallery while keeping 
 
     $viewPass = app(GalleryViewPass::class)->issue($gallery);
     $imagePass = app(GalleryViewPass::class)->issueForImages($gallery);
-    $previewPass = app(GalleryPreviewPass::class)->issue($gallery, 60);
+    $linkPreviewPass = app(GalleryPreviewPass::class)->issue($gallery, GalleryPreviewPass::LINK_MINUTES);
+    $studioHandoff = app(GalleryPreviewPass::class)->issueStudioHandoff($gallery);
 
     // RecordGalleryView ignores expired galleries.
     app(RecordGalleryView::class)($gallery, 'visitor-1');
@@ -130,12 +131,35 @@ it('blocks all public api and portal paths for an expired gallery while keeping 
     // API surface checks.
     useSurface(Surface::API);
 
-    // Studio admin ?preview= still works on expired gallery (read & draft image).
-    $this->getJson("/api/galleries/{$gallery->public_id}?preview={$previewPass}")
+    // 30-day shareable ?preview= link is blocked on expired gallery (read & draft image).
+    $this->getJson("/api/galleries/{$gallery->public_id}?preview={$linkPreviewPass}")->assertNotFound();
+    $this->get("/api/galleries/{$gallery->public_id}/entwurf-bilder/{$key}?w=400&fmt=jpeg&preview={$linkPreviewPass}")->assertNotFound();
+
+    // Handoff token cannot be used directly via ?preview= query string.
+    $this->getJson("/api/galleries/{$gallery->public_id}?preview={$studioHandoff}")->assertNotFound();
+
+    // Studio-only preview handoff redeems ONCE into a session pass carried in X-Studio-Preview header.
+    $studioPass = $this->postJson("/api/galleries/{$gallery->public_id}/studio-preview", ['token' => $studioHandoff])
+        ->assertOk()
+        ->json('pass');
+
+    // Forwarding/reusing the handoff token fails with 404.
+    $this->postJson("/api/galleries/{$gallery->public_id}/studio-preview", ['token' => $studioHandoff])->assertNotFound();
+
+    // Passing the studio pass via ?preview= query string also fails (header-only, never URL-shareable).
+    $this->getJson("/api/galleries/{$gallery->public_id}?preview={$studioPass}")->assertNotFound();
+    $this->get("/api/galleries/{$gallery->public_id}/entwurf-bilder/{$key}?w=400&fmt=jpeg&preview={$studioPass}")->assertNotFound();
+
+    // Signed-in studio session pass via X-Studio-Preview still opens expired gallery (read & draft image).
+    $this->withHeader('X-Studio-Preview', $studioPass)
+        ->getJson("/api/galleries/{$gallery->public_id}")
         ->assertOk()
         ->assertJsonPath('gallery.draft', true);
-    $this->get("/api/galleries/{$gallery->public_id}/entwurf-bilder/{$key}?w=400&fmt=jpeg&preview={$previewPass}")
+    $this->withHeader('X-Studio-Preview', $studioPass)
+        ->get("/api/galleries/{$gallery->public_id}/entwurf-bilder/{$key}?w=400&fmt=jpeg")
         ->assertOk();
+
+    $this->flushHeaders();
 
     // Guest read, image, pass, address, home, download offer, image download, zip part are all closed.
     $this->getJson("/api/galleries/{$gallery->public_id}")->assertNotFound();
@@ -232,6 +256,8 @@ it('opens an expired gallery again once the date is extended and never closes on
 
     $expired->update(['expires_at' => '2026-06-20']);
 
+    $linkPass = app(GalleryPreviewPass::class)->issue($expired->fresh(), GalleryPreviewPass::LINK_MINUTES);
     $this->getJson("/api/galleries/{$expired->public_id}")->assertOk();
+    $this->getJson("/api/galleries/{$expired->public_id}?preview={$linkPass}")->assertOk();
     $this->getJson("/api/galleries/{$open->public_id}")->assertOk();
 });

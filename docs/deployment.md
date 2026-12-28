@@ -240,3 +240,19 @@ such a version, in a studio container:
    again until it exits 0.
 
 The command never runs on its own.
+
+## Expired galleries and image caches (v0.28.0)
+
+Starting with v0.28.0, a gallery whose `expires_at` date has passed is closed
+immediately for guests (including already-expired galleries from before the
+update and 30-day preview links). The studio still sees expired galleries in
+Admin and can extend or clear `expires_at` under **Galerie › Einstellungen**
+to re-open the link.
+
+Unwatermarked gallery images are served with
+`Cache-Control: public, max-age=31536000, immutable`. If a CDN or reverse proxy
+caches those responses in front of the API surface, purge its cache for
+`/api/gallery-versions/` after updating (and whenever an expired gallery's
+images must stop being served from cache); guests who already opened a photo
+may still hold it in their browser cache until cleared.
+

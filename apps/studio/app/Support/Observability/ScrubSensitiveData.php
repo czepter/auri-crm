@@ -36,7 +36,7 @@ class ScrubSensitiveData
     ];
 
     /** @see RequestIntegration::DEFAULT_SENSITIVE_HEADERS */
-    private const SENSITIVE_HEADERS = ['authorization', 'cookie', 'proxy-authorization', 'set-cookie', 'x-guest-pass', 'x-download-pass'];
+    private const SENSITIVE_HEADERS = ['authorization', 'cookie', 'proxy-authorization', 'set-cookie', 'x-guest-pass', 'x-download-pass', 'x-studio-preview'];
 
     public function __invoke(Event $event, ?EventHint $hint = null): ?Event
     {
