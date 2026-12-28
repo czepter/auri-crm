@@ -401,6 +401,29 @@ class ClientCase extends Model
         );
     }
 
+    /** Starts a fresh conversation for remaining active non-voucher contacts when prior threads only have removed ones. */
+    public function openThreadForActiveContacts(): ?Thread
+    {
+        $contacts = $this->contacts()
+            ->wherePivot('role', '!=', 'Beschenkt')
+            ->whereNull('contacts.dsgvo_erased_at')
+            ->get();
+
+        if ($contacts->isEmpty()) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($contacts) {
+            $thread = Thread::create(['case_id' => $this->id, 'subject' => $this->name]);
+
+            foreach ($contacts as $contact) {
+                $thread->participants()->firstOrCreate(['contact_id' => $contact->id]);
+            }
+
+            return $thread;
+        });
+    }
+
     /** The one the studio works on: the newest version not yet replaced, drafts included. */
     public function currentQuote(): HasOne
     {

@@ -27,6 +27,9 @@ class RecordMessage
     {
         return DB::transaction(function () use ($project, $author, $body, $sentAt) {
             $thread = $project->activeThread()->first()
+                ?? ($author instanceof User
+                    ? ($project->openThreadForActiveContacts() ?? $project->latestThread()->first())
+                    : null)
                 ?? Thread::create(['case_id' => $project->id, 'subject' => $project->name]);
 
             $thread->participants()->firstOrCreate(

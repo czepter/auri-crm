@@ -3,6 +3,7 @@
 namespace App\Integration\Http\Controllers;
 
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Engagement\Actions\AttachThreadToCase;
 use App\Engagement\Actions\PostMessage;
 use App\Engagement\Data\MessageData;
@@ -50,6 +51,10 @@ class InboxController extends Controller
             throw ValidationException::withMessages(['actor' => 'Nachrichten senden braucht einen Zugang mit Mitarbeiter.']);
         }
 
+        if (! $thread->participants()->active()->whereNotNull('contact_id')->exists()) {
+            throw ValidationException::withMessages(['body' => 'Keine aktiven Empfänger.']);
+        }
+
         $message = $post($thread, $actor, $validated['body']);
 
         LiveUpdate::publish();
@@ -82,11 +87,25 @@ class InboxController extends Controller
             ->pluck('contact')
             ->filter();
 
-        // A known sender who is no longer active on this thread must not be re-attributed to another contact.
-        $contact = $inboundMessage->contact_id !== null
+        // A known sender or address belonging to an inactive/other contact must not be re-attributed to an active one.
+        $fromAddress = mb_strtolower(trim((string) $inboundMessage->from_address));
+        $matchedActive = $inboundMessage->contact_id !== null
             ? $activeContacts->firstWhere('id', $inboundMessage->contact_id)
-            : ($activeContacts->first(fn ($contact) => mb_strtolower((string) $contact->email) === $inboundMessage->from_address)
-                ?? $activeContacts->first());
+            : $activeContacts->first(fn ($contact) => mb_strtolower(trim((string) $contact->email)) === $fromAddress);
+
+        $belongsToOtherContact = $inboundMessage->contact_id !== null
+            || ($fromAddress !== '' && (
+                $thread->participants()
+                    ->whereNotNull('contact_id')
+                    ->whereHas('contact', fn ($q) => $q->whereRaw('lower(trim(email)) = ?', [$fromAddress]))
+                    ->exists()
+                || Contact::query()
+                    ->whereRaw('lower(trim(email)) = ?', [$fromAddress])
+                    ->whereNotIn('id', $activeContacts->pluck('id'))
+                    ->exists()
+            ));
+
+        $contact = $matchedActive ?? ($belongsToOtherContact ? null : $activeContacts->first());
 
         abort_if($contact === null, 422);
 

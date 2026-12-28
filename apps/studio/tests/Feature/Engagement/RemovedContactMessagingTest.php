@@ -5,6 +5,7 @@ use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Voucher;
+use App\Engagement\Actions\AttachThreadToCase;
 use App\Engagement\Actions\IngestInboundMessage;
 use App\Engagement\Actions\PostMessage;
 use App\Engagement\Actions\RecordMessage;
@@ -390,10 +391,128 @@ it('refuses a studio reply when every conversation of the project belongs to rem
 
     $this->actingAs($staff, 'staff')
         ->post("/auftraege/{$onlyTom->public_id}/nachrichten", ['body' => 'Ins Leere.'])
-        ->assertUnprocessable();
+        ->assertSessionHasErrors('body');
 
-    expect(Message::query()->where('body', 'Ins Leere.')->exists())->toBeFalse();
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$staff->createToken('test', [Capability::ManageMessages->value])->plainTextToken;
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'reply-empty-project-1')
+        ->postJson("/api/cases/{$onlyTom->public_id}/messages/send", ['body' => 'Ins Leere API.'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('body');
+
+    expect(Message::query()->whereIn('body', ['Ins Leere.', 'Ins Leere API.'])->exists())->toBeFalse();
     Bus::assertNotDispatched(SendMailNotification::class);
+});
+
+it('refuses inbox and API replies to a thread with no active contact participants', function () {
+    Bus::fake();
+
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $tom = Contact::factory()->create(['name' => 'Tom Meier', 'email' => 'tom@example.test']);
+    $project->attachContact($tom, CaseContactRole::Primary);
+    $thread = app(StartThread::class)($project, $tom, 'Allein', 'Hallo.');
+    $staff = staffMember(StaffRole::Admin);
+
+    app(RemoveCaseContact::class)($project, $tom);
+
+    $this->actingAs($staff, 'staff')
+        ->post("/posteingang/unterhaltung/{$thread->public_id}/antwort", ['body' => 'Inbox ins Leere.'])
+        ->assertSessionHasErrors('body');
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$staff->createToken('test', [Capability::ManageMessages->value])->plainTextToken;
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'inbox-reply-removed-1')
+        ->postJson("/api/inbox/threads/{$thread->public_id}/reply", ['body' => 'API Inbox ins Leere.'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('body');
+
+    expect(Message::query()->whereIn('body', ['Inbox ins Leere.', 'API Inbox ins Leere.'])->exists())->toBeFalse();
+    Bus::assertNotDispatched(SendMailNotification::class);
+});
+
+it('reaches a remaining active project contact even when only a removed contact had started a thread, and avoids orphan studio threads', function () {
+    Notification::fake();
+    Bus::fake();
+
+    $project = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Hochzeit Lena & Tom']);
+    $lena = Contact::factory()->create(['name' => 'Lena Meier', 'email' => 'lena@example.test']);
+    $tom = Contact::factory()->create(['name' => 'Tom Meier', 'email' => 'tom@example.test']);
+    $project->attachContact($lena, CaseContactRole::Primary);
+    $project->attachContact($tom, CaseContactRole::Partner);
+
+    $tomsThread = app(StartThread::class)($project, $tom, 'Toms Frage', 'Nur Tom schrieb.');
+    $staff = staffMember(StaffRole::Admin);
+
+    app(RemoveCaseContact::class)($project, $tom);
+
+    $this->actingAs($staff, 'staff')
+        ->post("/auftraege/{$project->public_id}/nachrichten", ['body' => 'Nachricht an Lena.'])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $reply = Message::query()->where('body', 'Nachricht an Lena.')->sole();
+    expect($reply->thread_id)->not->toBe($tomsThread->id)
+        ->and($reply->delivery_state)->toBe('sent');
+    Bus::assertDispatched(SendMailNotification::class, fn (SendMailNotification $job) => $job->notification instanceof StaffReplyPosted && $job->notifiable->is($lena));
+    Bus::assertNotDispatched(SendMailNotification::class, fn (SendMailNotification $job) => $job->notifiable->is($tom));
+
+    // Recording multiple studio messages reuses the active thread instead of spawning orphan threads.
+    $countBefore = $project->threads()->count();
+    app(RecordMessage::class)($project, $staff, 'Studio Notiz 1', now()->subHours(2));
+    app(RecordMessage::class)($project, $staff, 'Studio Notiz 2', now()->subHour());
+    expect($project->threads()->count())->toBe($countBefore);
+});
+
+it('refuses attaching a catch-all or dmarc_unverified mail from a removed contact email with null contact_id', function () {
+    Notification::fake();
+
+    [$project, $lena, $tom, $thread] = messagingPair();
+    $staff = staffMember(StaffRole::Admin);
+    app(RemoveCaseContact::class)($project, $tom);
+
+    $catchAll = InboundMessage::create([
+        'from_address' => 'tom@example.test',
+        'to_address' => 'catchall@inbound.test',
+        'subject' => 'Re: Ablauf',
+        'body' => 'Toms Catch-All ohne contact_id.',
+        'state' => InboundMessageState::Triage,
+        'reason' => 'dmarc_unverified',
+        'thread_id' => null,
+        'contact_id' => null,
+    ]);
+
+    $this->actingAs($staff, 'staff')
+        ->post("/posteingang/{$catchAll->public_id}/zuordnen", ['thread' => $thread->public_id])
+        ->assertStatus(422);
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$staff->createToken('test', [Capability::ManageMessages->value])->plainTextToken;
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'attach-catchall-removed-1')
+        ->postJson("/api/inbox/messages/{$catchAll->public_id}/attach", ['thread' => $thread->public_id])
+        ->assertStatus(422);
+
+    expect($thread->messages()->where('body', 'Toms Catch-All ohne contact_id.')->exists())->toBeFalse()
+        ->and($catchAll->fresh()->state)->toBe(InboundMessageState::Triage);
+});
+
+it('opens a participant gap when filing a projectless thread of a removed contact onto a project', function () {
+    Bus::fake();
+    Notification::fake();
+
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $lena = Contact::factory()->create(['name' => 'Lena Meier', 'email' => 'lena@example.test']);
+    $tom = Contact::factory()->create(['name' => 'Tom Meier', 'email' => 'tom@example.test']);
+    $project->attachContact($lena, CaseContactRole::Primary);
+
+    $projectless = app(StartThread::class)(null, $tom, 'Allgemeine Frage', 'Hallo vorab.');
+    app(AttachThreadToCase::class)($projectless, $project);
+
+    $participant = $projectless->participants()->where('contact_id', $tom->id)->sole();
+    expect($participant->isActive())->toBeFalse()
+        ->and($project->activeThread()->first())->toBeNull();
 });
 
 it('marks a staff message as failed when nobody is left to receive it', function () {

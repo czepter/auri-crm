@@ -41,9 +41,11 @@ class ThreadController extends Controller
 
         abort_if($case->latestThread()->doesntExist(), 404);
 
-        $thread = $case->activeThread()->first();
+        $thread = $case->activeThread()->first() ?? $case->openThreadForActiveContacts();
 
-        abort_if($thread === null, 422);
+        if ($thread === null) {
+            throw ValidationException::withMessages(['body' => 'Keine aktiven Empfänger.']);
+        }
 
         $message = $post(
             $thread,
