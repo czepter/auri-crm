@@ -39,6 +39,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Storage::fake('media');
+    Storage::fake('documents');
     $this->owner = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
 });
 
@@ -230,4 +231,23 @@ it('replaces erased names only as whole words so other contacts in telegram or n
         ->and($rows[0]->line)->toBe('Janine Müller hat geschrieben')
         ->and($rows[1]->title)->toBe('Nachricht von [gelöscht]')
         ->and($rows[1]->line)->toBe('[gelöscht] hat geantwortet');
+});
+
+it('redacts German genitive forms of erased names without touching unrelated names', function () {
+    $lena = Contact::factory()->create(['name' => 'Lena Meier', 'email' => 'lena@example.test']);
+    Contact::factory()->create(['name' => 'Lena Meiersen', 'email' => 'meiersen@example.test']);
+
+    TelegramPending::create([
+        'user_id' => $this->owner->id,
+        'event' => TelegramEvent::Reply,
+        'title' => 'Lena Meiers Anfrage',
+        'line' => 'Lena Meier’s Rückmeldung zu Lena Meiersen',
+        'url' => '/posteingang',
+    ]);
+
+    app(EraseContactDsgvo::class)($lena, $this->owner);
+
+    $row = TelegramPending::query()->sole();
+    expect($row->title)->toBe('[gelöscht] Anfrage')
+        ->and($row->line)->toBe('[gelöscht] Rückmeldung zu Lena Meiersen');
 });

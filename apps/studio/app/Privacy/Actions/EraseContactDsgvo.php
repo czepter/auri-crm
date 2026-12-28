@@ -925,6 +925,11 @@ class EraseContactDsgvo
             ->whereNull('dsgvo_erased_at')
             ->where('name', $contact->name)
             ->exists();
+        $genitiveSharedOnProject = $project->contacts()
+            ->whereKeyNot($contact->id)
+            ->whereNull('dsgvo_erased_at')
+            ->where('name', $contact->name.'s')
+            ->exists();
 
         $nameReplacement = $newProjectName !== $oldProjectName ? $newProjectName : '[gelöscht]';
 
@@ -933,7 +938,7 @@ class EraseContactDsgvo
             ->where('case_id', $project->id)
             ->whereNotIn('type', [AssetCommented::class, AssetFavorited::class])
             ->get()
-            ->each(function (InAppNotification $notification) use ($contact, $oldProjectName, $newProjectName, $nameSharedOnProject, $nameReplacement) {
+            ->each(function (InAppNotification $notification) use ($contact, $oldProjectName, $newProjectName, $nameSharedOnProject, $genitiveSharedOnProject, $nameReplacement) {
                 $data = $notification->data;
                 $changed = false;
 
@@ -951,7 +956,7 @@ class EraseContactDsgvo
                     if (! $nameSharedOnProject && $contact->name !== '') {
                         $value = $value === $contact->name
                             ? $nameReplacement
-                            : $this->replaceWholeWord($value, $contact->name, '[gelöscht]');
+                            : $this->replaceWholeWord($value, $contact->name, '[gelöscht]', ! $genitiveSharedOnProject);
                     }
 
                     if (filled($contact->email) && stripos($value, trim($contact->email)) !== false) {
@@ -995,13 +1000,18 @@ class EraseContactDsgvo
             ->whereKeyNot($contact->id)
             ->whereNull('dsgvo_erased_at')
             ->exists();
+        $genitiveShared = Contact::query()
+            ->where('name', $contact->name.'s')
+            ->whereKeyNot($contact->id)
+            ->whereNull('dsgvo_erased_at')
+            ->exists();
 
         InAppNotification::query()
             ->where('notifiable_type', User::class)
             ->whereNull('case_id')
             ->whereNotIn('type', [AssetCommented::class, AssetFavorited::class])
             ->get()
-            ->each(function (InAppNotification $notification) use ($contact, $nameShared) {
+            ->each(function (InAppNotification $notification) use ($contact, $nameShared, $genitiveShared) {
                 $data = $notification->data;
                 $changed = false;
 
@@ -1010,7 +1020,7 @@ class EraseContactDsgvo
                         continue;
                     }
 
-                    $value = $this->replaceErasedStrings($data[$key], $contact, $nameShared);
+                    $value = $this->replaceErasedStrings($data[$key], $contact, $nameShared, $genitiveShared);
 
                     if ($value !== $data[$key]) {
                         $data[$key] = $value;
@@ -1025,7 +1035,7 @@ class EraseContactDsgvo
 
         TelegramPending::query()
             ->get()
-            ->each(function (TelegramPending $row) use ($contact, $contactUrl, $nameShared) {
+            ->each(function (TelegramPending $row) use ($contact, $contactUrl, $nameShared, $genitiveShared) {
                 $url = (string) ($row->url ?? '');
 
                 if (str_contains($url, $contactUrl)
@@ -1035,8 +1045,8 @@ class EraseContactDsgvo
                     return;
                 }
 
-                $title = $this->replaceErasedStrings($row->title, $contact, $nameShared);
-                $line = $row->line === null ? null : $this->replaceErasedStrings($row->line, $contact, $nameShared);
+                $title = $this->replaceErasedStrings($row->title, $contact, $nameShared, $genitiveShared);
+                $line = $row->line === null ? null : $this->replaceErasedStrings($row->line, $contact, $nameShared, $genitiveShared);
 
                 if ($title !== $row->title || $line !== $row->line) {
                     if ($line === '[gelöscht]') {
@@ -1048,7 +1058,7 @@ class EraseContactDsgvo
             });
     }
 
-    private function replaceErasedStrings(string $value, Contact $contact, bool $nameShared): string
+    private function replaceErasedStrings(string $value, Contact $contact, bool $nameShared, bool $genitiveShared = false): string
     {
         foreach ($this->projectRenames as $old => $new) {
             if ($old !== '' && $old !== $new && str_contains($value, $old)) {
@@ -1057,7 +1067,7 @@ class EraseContactDsgvo
         }
 
         if (! $nameShared && $contact->name !== '') {
-            $value = $this->replaceWholeWord($value, $contact->name, '[gelöscht]');
+            $value = $this->replaceWholeWord($value, $contact->name, '[gelöscht]', ! $genitiveShared);
         }
 
         if (filled($contact->email) && stripos($value, trim($contact->email)) !== false) {
@@ -1067,9 +1077,11 @@ class EraseContactDsgvo
         return $value;
     }
 
-    private function replaceWholeWord(string $text, string $term, string $replacement): string
+    private function replaceWholeWord(string $text, string $term, string $replacement, bool $allowGenitiveS = true): string
     {
-        return preg_replace('/(?<![\pL\pN])'.preg_quote($term, '/').'(?![\pL\pN])/u', $replacement, $text) ?? $text;
+        $suffix = $allowGenitiveS ? "(?:s|['’]s?)?" : "(?:['’]s?)?";
+
+        return preg_replace('/(?<![\pL\pN])'.preg_quote($term, '/').$suffix.'(?![\pL\pN])/u', $replacement, $text) ?? $text;
     }
 
     /**
