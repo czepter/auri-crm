@@ -25,6 +25,7 @@ use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Notifications\Jobs\SendMailNotification;
 use App\Notifications\Models\InAppNotification;
+use App\Privacy\Actions\ExportContactDsgvoData;
 use App\Support\LiveUpdate;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -320,4 +321,22 @@ it('filters removed participants out of api inbox listing and triage attach', fu
         ->withHeader('Idempotency-Key', 'attach-1')
         ->postJson("/api/inbox/messages/{$inbound->public_id}/attach", ['thread' => $thread->public_id])
         ->assertStatus(422);
+});
+
+it('excludes gap-period messages from DSGVO export after re-adding a removed contact', function () {
+    Notification::fake();
+
+    [$project, , $tom, $thread] = messagingPair();
+    $staff = staffMember(StaffRole::Admin);
+
+    app(PostMessage::class)($thread, $staff, 'Vor Entfernung.');
+    app(RemoveCaseContact::class)($project, $tom);
+    app(PostMessage::class)($thread, $staff, 'Waehrend Lücke.');
+    $project->attachContact($tom, CaseContactRole::Partner);
+    app(PostMessage::class)($thread, $staff, 'Nach Rückkehr.');
+
+    $export = app(ExportContactDsgvoData::class)($tom);
+    $bodies = collect($export['projects'][0]['threads'][0]['messages'])->pluck('body')->all();
+
+    expect($bodies)->toBe(['Vor Entfernung.', 'Nach Rückkehr.']);
 });
