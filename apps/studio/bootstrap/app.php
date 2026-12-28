@@ -113,6 +113,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // it. Harmless if it did — ingest is idempotent on Message-ID — but
         // two IMAP sessions against one mailbox is a way to get locked out.
         $schedule->command(PollInboundMailbox::class)->everyMinute()->withoutOverlapping();
+        $schedule->command(PollInboundMailbox::class, ['--recover-seen'])->hourly()->withoutOverlapping();
 
         // AURIC-157: a run whose worker died stays leased until this picks it up.
         $schedule->command(RecoverWorkflowRunsCommand::class)->everyMinute()->withoutOverlapping();

@@ -2,6 +2,7 @@
 
 namespace App\Engagement\Support;
 
+use App\Documents\Support\PlainTextBody;
 use Webklex\PHPIMAP\Message;
 
 /**

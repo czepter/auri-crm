@@ -82,7 +82,11 @@ class IngestInboundMessage
         }
 
         $existing = filled($delivery['message_id'] ?? null)
-            ? InboundMessage::query()->where('message_id', $delivery['message_id'])->first()
+            ? InboundMessage::query()
+                ->withoutGlobalScope('tenant')
+                ->where('tenant_id', $recipient->tenantId)
+                ->where('message_id', $delivery['message_id'])
+                ->first()
             : null;
 
         if ($existing !== null) {
