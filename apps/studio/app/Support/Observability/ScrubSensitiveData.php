@@ -2,6 +2,7 @@
 
 namespace App\Support\Observability;
 
+use Sentry\Breadcrumb;
 use Sentry\Event;
 use Sentry\EventHint;
 use Sentry\Integration\RequestIntegration;
@@ -47,6 +48,23 @@ class ScrubSensitiveData
 
         $event->setExtra($this->scrubFields($event->getExtra()));
 
+        if ($event->getMessage() !== null) {
+            $event->setMessage($this->scrubUrl($event->getMessage()), $event->getMessageParams(), $event->getMessageFormatted() === null ? null : $this->scrubUrl($event->getMessageFormatted()));
+        }
+
+        if ($event->getTransaction() !== null) {
+            $event->setTransaction($this->scrubUrl($event->getTransaction()));
+        }
+
+        foreach ($event->getExceptions() as $exception) {
+            $exception->setValue($this->scrubUrl($exception->getValue()));
+        }
+
+        $event->setBreadcrumb(array_map(
+            fn (Breadcrumb $crumb) => $this->scrubBreadcrumb($crumb),
+            $event->getBreadcrumbs(),
+        ));
+
         $user = $event->getUser();
 
         if ($user !== null && $user->getEmail() !== null) {
@@ -67,11 +85,11 @@ class ScrubSensitiveData
         }
 
         if (isset($request['url']) && is_string($request['url'])) {
-            $request['url'] = $this->scrubSignature($request['url']);
+            $request['url'] = $this->scrubUrl($request['url']);
         }
 
         if (isset($request['query_string']) && is_string($request['query_string'])) {
-            $request['query_string'] = $this->scrubSignature($request['query_string']);
+            $request['query_string'] = $this->scrubUrl($request['query_string']);
         }
 
         if (isset($request['data']) && is_array($request['data'])) {
@@ -86,16 +104,40 @@ class ScrubSensitiveData
         foreach ($headers as $name => $value) {
             if (in_array(strtolower((string) $name), self::SENSITIVE_HEADERS, true)) {
                 $headers[$name] = self::REDACTED;
+            } elseif (is_string($value)) {
+                $headers[$name] = $this->scrubUrl($value);
+            } elseif (is_array($value)) {
+                $headers[$name] = array_map(fn ($line) => is_string($line) ? $this->scrubUrl($line) : $line, $value);
             }
         }
 
         return $headers;
     }
 
-    /** Laravel signed URLs (URL::signedRoute/temporarySignedRoute) carry the proof in `signature`. */
-    private function scrubSignature(string $value): string
+    /**
+     * Laravel signed URLs carry the proof in `signature`; the gallery's mail,
+     * preview and pass links carry theirs in a query key or a path segment.
+     * Referer and the message text repeat them, so every string that can hold
+     * a URL goes through here.
+     */
+    private function scrubUrl(string $value): string
     {
-        return preg_replace('/([?&])(signature|expires)=[^&]*/i', '$1$2='.self::REDACTED, $value) ?? $value;
+        $value = preg_replace('/(^|[?&])(signature|expires|bestaetigung|preview|pass|token)=[^&#\s"\']*/i', '$1$2='.self::REDACTED, $value) ?? $value;
+
+        return preg_replace('#(/download-mail/|/download/mail/|/download/email/|/preview/)[^/?\#\s"\']+#i', '$1'.self::REDACTED, $value) ?? $value;
+    }
+
+    private function scrubBreadcrumb(Breadcrumb $crumb): Breadcrumb
+    {
+        if ($crumb->getMessage() !== null) {
+            $crumb = $crumb->withMessage($this->scrubUrl($crumb->getMessage()));
+        }
+
+        foreach ($this->scrubFields($crumb->getMetadata()) as $name => $value) {
+            $crumb = $crumb->withMetadata($name, $value);
+        }
+
+        return $crumb;
     }
 
     private function scrubFields(array $data): array
@@ -105,6 +147,10 @@ class ScrubSensitiveData
                 $data[$key] = $this->scrubFields($value);
 
                 continue;
+            }
+
+            if (is_string($value)) {
+                $data[$key] = $value = $this->scrubUrl($value);
             }
 
             $name = strtolower((string) $key);
