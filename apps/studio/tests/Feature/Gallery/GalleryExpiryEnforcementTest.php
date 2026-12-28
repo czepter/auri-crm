@@ -218,3 +218,20 @@ it('blocks expired prerelease galleries from reading and signup', function () {
     $this->postJson("/api/galleries/{$gallery->public_id}/benachrichtigung", ['email' => 'gast@example.test'])->assertAccepted();
     expect(GalleryPrereleaseSignup::query()->where('gallery_id', $gallery->id)->count())->toBe(0);
 });
+
+it('opens an expired gallery again once the date is extended and never closes one without a date', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-06-15 12:00:00', 'UTC'));
+
+    [$expired, , , $key] = publishedExpiringGallery('2026-06-14');
+    [$open] = publishedExpiringGallery(null);
+
+    useSurface(Surface::API);
+
+    $this->getJson("/api/galleries/{$expired->public_id}")->assertNotFound();
+    $this->getJson("/api/galleries/{$open->public_id}")->assertOk();
+
+    $expired->update(['expires_at' => '2026-06-20']);
+
+    $this->getJson("/api/galleries/{$expired->public_id}")->assertOk();
+    $this->getJson("/api/galleries/{$open->public_id}")->assertOk();
+});
