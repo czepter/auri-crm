@@ -39,7 +39,7 @@ class StudioReady extends Notification
 
         return (new MailMessage)
             ->subject('Deine Adressen bei Auri CRM')
-            ->view('mail.blocks-message', [
+            ->markdown('mail.blocks-message', [
                 'brand' => 'Auri CRM',
                 'blocks' => $blocks,
             ])

@@ -24,7 +24,7 @@ class StudioEmailVerification extends Notification implements Transactional
     {
         return (new MailMessage)
             ->subject('Bestätige deine E-Mail-Adresse')
-            ->view('mail.product-message', ['brand' => 'Auri CRM'])
+            ->markdown('mail.product-message', ['brand' => 'Auri CRM'])
             ->greeting("Hallo {$this->name},")
             ->line('bitte bestätige die E-Mail-Adresse deines Auri-CRM-Kontos mit diesem Code:')
             ->line($this->code)

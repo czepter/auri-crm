@@ -24,14 +24,37 @@ export const DOCUMENT_INLINE: InlineAllowList = {
   SPAN: { class: true, 'data-mf': true },
 }
 
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml'
+const SAFE_HREF = /^(?:https?:\/\/|mailto:)/i
+const DROP_WHOLE = new Set([
+  'SCRIPT', 'STYLE', 'NOSCRIPT', 'NOEMBED', 'NOFRAMES', 'TEMPLATE',
+  'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH',
+])
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+
+  return false
+}
+
 export function sanitizeInline(html: string, allow: InlineAllowList = DOCUMENT_INLINE): string {
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
 
   const walk = (node: Element): void => {
     for (const child of Array.from(node.children)) {
-      walk(child)
-
       const permitted = allow[child.tagName]
+
+      if (child.namespaceURI !== HTML_NAMESPACE || (permitted === undefined && DROP_WHOLE.has(child.tagName))) {
+        child.remove()
+
+        continue
+      }
+
+      walk(child)
 
       if (permitted === undefined) {
         // Unwrap rather than delete: the author's text survives, the tag does not.
@@ -44,8 +67,15 @@ export function sanitizeInline(html: string, allow: InlineAllowList = DOCUMENT_I
         if (permitted[attribute.name] !== true) child.removeAttribute(attribute.name)
       }
 
-      if (child.tagName === 'A' && !/^(https?:|mailto:)/i.test(child.getAttribute('href') ?? '')) {
-        child.removeAttribute('href')
+      if (child.tagName === 'A') {
+        const raw = child.getAttribute('href') ?? ''
+        const href = raw.trim()
+
+        if (href === '' || hasControlChar(raw) || !SAFE_HREF.test(href)) {
+          child.removeAttribute('href')
+        } else if (href !== raw) {
+          child.setAttribute('href', href)
+        }
       }
     }
   }

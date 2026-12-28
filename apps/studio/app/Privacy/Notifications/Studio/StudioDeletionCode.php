@@ -24,7 +24,7 @@ class StudioDeletionCode extends Notification implements Transactional
     {
         return (new MailMessage)
             ->subject('Code zum Löschen deines Studios')
-            ->view('mail.product-message', ['brand' => 'Auri CRM'])
+            ->markdown('mail.product-message', ['brand' => 'Auri CRM'])
             ->greeting("Hallo {$this->name},")
             ->line('mit diesem Code merkst du dein Studio zum Löschen vor. Nach '.StudioSettings::DELETION_GRACE_DAYS.' Tagen werden alle Daten des Studios gelöscht.')
             ->line($this->code)

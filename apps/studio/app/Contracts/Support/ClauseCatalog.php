@@ -3,6 +3,7 @@
 namespace App\Contracts\Support;
 
 use App\Documents\Models\DocumentTemplate;
+use App\Documents\Support\PlainTextBody;
 
 /**
  * Die Klauseln, aus denen der Schnellbau einen Vertrag zusammensetzt —
@@ -57,7 +58,7 @@ class ClauseCatalog
         $fromTemplate = collect($template?->blocks['blocks'] ?? [])
             ->where('type', 'clause')
             ->mapWithKeys(fn (array $block) => [
-                mb_strtolower(strip_tags((string) ($block['data']['title'] ?? ''))) => (string) ($block['data']['text'] ?? ''),
+                mb_strtolower(PlainTextBody::fromHtml((string) ($block['data']['title'] ?? ''))) => PlainTextBody::fromHtml((string) ($block['data']['text'] ?? '')),
             ])
             ->filter(fn (string $text, string $title) => $title !== '' && $text !== '');
 

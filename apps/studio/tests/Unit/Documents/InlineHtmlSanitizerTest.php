@@ -34,6 +34,32 @@ it('strips an href that is not http, https or mailto', function () {
         ->and(InlineHtmlSanitizer::inline("<a href='mailto:a@b.test'>mail</a>"))->toBe('<a href="mailto:a@b.test">mail</a>');
 });
 
+it('blocks slash-separated, mixed-case, entity-encoded, and control-char href bypasses while keeping valid schemes', function () {
+    $unsafe = [
+        '<a/href="javascript:alert(1)">x</a>',
+        '<a href="JaVaScRiPt:alert(1)">x</a>',
+        '<a href="&#106;avascript:alert(1)">x</a>',
+        '<a href="java&#x09;script:alert(1)">x</a>',
+        '<a href="java&#x0a;script:alert(1)">x</a>',
+        '<a href="java&#x0d;script:alert(1)">x</a>',
+        "<a href=\"java\nscript:alert(1)\">x</a>",
+        "<a href=\"\x01javascript:alert(1)\">x</a>",
+        '<a href="http:alert(1)">x</a>',
+    ];
+
+    foreach ($unsafe as $payload) {
+        expect(InlineHtmlSanitizer::inline($payload))->toBe('<a>x</a>')
+            ->and(InlineHtmlSanitizer::letter($payload))->toBe('<a>x</a>')
+            ->and(InlineHtmlSanitizer::document($payload))->toBe('<a>x</a>');
+    }
+
+    $valid = '<a href="http://studio.test">http</a> <a href="https://studio.test/pfad?a=1&amp;b=2">https</a> <a href="mailto:hi@studio.test">mail</a>';
+
+    expect(InlineHtmlSanitizer::inline($valid))->toBe($valid)
+        ->and(InlineHtmlSanitizer::letter($valid))->toBe($valid)
+        ->and(InlineHtmlSanitizer::document($valid))->toBe($valid);
+});
+
 it('leaves German text and its umlauts exactly as written', function () {
     expect(InlineHtmlSanitizer::inline('Vertragsgemäß, für Grüße'))->toBe('Vertragsgemäß, für Grüße');
 });

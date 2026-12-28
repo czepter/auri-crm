@@ -23,7 +23,7 @@ class StudioDeletionReminder extends Notification implements Transactional
     {
         return (new MailMessage)
             ->subject('Dein Studio wird morgen gelöscht')
-            ->view('mail.product-message', ['brand' => 'Auri CRM'])
+            ->markdown('mail.product-message', ['brand' => 'Auri CRM'])
             ->greeting("Hallo {$this->name},")
             ->line("morgen, am {$this->date->format('d.m.Y')}, löscht Auri CRM dein Studio mit allen Daten.")
             ->line('Deine Daten lädst du bis dahin unter Einstellungen › Export.')
