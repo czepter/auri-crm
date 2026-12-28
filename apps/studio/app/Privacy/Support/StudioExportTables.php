@@ -42,7 +42,7 @@ final class StudioExportTables
         'Betriebsdaten' => [
             'audit_logs', 'automation_runs', 'credit_note_drafts', 'document_views', 'download_events', 'erased_inbound_messages', 'gallery_former_addresses',
             'gallery_grid_prefs', 'gallery_views', 'idempotency_keys', 'in_app_notifications', 'invoice_drafts', 'multipart_uploads',
-            'notification_preferences', 'quote_number_counters', 'recent_views', 'stripe_checkout_settlements', 'stripe_events', 'studio_exports', 'telegram_pending',
+            'notification_preferences', 'quote_number_counters', 'recent_views', 'stripe_checkout_sessions', 'stripe_checkout_settlements', 'stripe_events', 'studio_exports', 'telegram_pending',
             'workflow_drafts', 'workflow_events', 'workflow_run_logs', 'workflow_runs', 'zip_build_parts', 'zip_build_waiters', 'zip_builds',
         ],
         'Einstellungen und Vorlagen' => [

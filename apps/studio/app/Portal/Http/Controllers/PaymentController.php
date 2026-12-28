@@ -73,7 +73,7 @@ class PaymentController extends Controller
 
         $sessionId = $request->query('session_id');
         if (is_string($sessionId) && (bool) StudioSettings::current()->payments_stripe_enabled) {
-            $installment = $plan->installments->firstWhere('stripe_checkout_session_id', $sessionId);
+            $installment = $plan->installments->first(fn (PaymentInstallment $row) => $row->ownsCheckoutSession($sessionId));
 
             if ($installment !== null) {
                 $confirm($installment, $sessionId);

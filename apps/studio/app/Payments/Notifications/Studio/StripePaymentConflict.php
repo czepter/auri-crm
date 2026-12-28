@@ -20,9 +20,11 @@ class StripePaymentConflict extends StudioEventNotification implements IgnoresCl
 
     public function title(): string
     {
-        return $this->kind === 'cancelled'
-            ? 'Stripe-Zahlung auf stornierte Rate'
-            : 'Doppelte Stripe-Zahlung prüfen';
+        return match ($this->kind) {
+            'cancelled' => 'Stripe-Zahlung auf stornierte Rate',
+            'exceeds_remaining' => 'Überzahlung über Stripe prüfen',
+            default => 'Doppelte Stripe-Zahlung prüfen',
+        };
     }
 
     public function body(): string
@@ -31,9 +33,11 @@ class StripePaymentConflict extends StudioEventNotification implements IgnoresCl
         $reference = $this->paymentIntentId ?: $this->sessionId;
         $amount = DocumentMergeData::money($this->amount);
 
-        return $this->kind === 'cancelled'
-            ? "{$subject}: {$amount} über Stripe eingegangen ({$reference}), Rate ist storniert."
-            : "{$subject}: {$amount} über Stripe eingegangen ({$reference}), Rate war bereits als bezahlt markiert.";
+        return match ($this->kind) {
+            'cancelled' => "{$subject}: {$amount} über Stripe eingegangen ({$reference}), Rate ist storniert.",
+            'exceeds_remaining' => "{$subject}: {$amount} über Stripe eingegangen ({$reference}), offen sind nur noch ".DocumentMergeData::money($this->installment->remaining()).'.',
+            default => "{$subject}: {$amount} über Stripe eingegangen ({$reference}), Rate war bereits als bezahlt markiert.",
+        };
     }
 
     public function url(): string

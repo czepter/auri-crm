@@ -126,6 +126,17 @@ class InvoiceDetailData extends Data
             $entries[] = TimelineEntryData::at('credited', $note->issued_at, amount: (int) $note->amount);
         }
 
+        foreach ($invoice->installments as $row) {
+            foreach ($row->stripeCheckoutSettlements->where('applied', false) as $conflict) {
+                $entries[] = TimelineEntryData::at(
+                    'stripeConflict',
+                    $conflict->created_at,
+                    detail: $conflict->payment_intent_id ?: $conflict->session_id,
+                    amount: $conflict->amount,
+                );
+            }
+        }
+
         if ($invoice->cancelled_at !== null) {
             $entries[] = TimelineEntryData::at('cancelled', $invoice->cancelled_at);
         }

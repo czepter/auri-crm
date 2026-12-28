@@ -120,15 +120,16 @@ class MarkInstallmentPaid
                 ]);
             }
 
-            if ($current->status === PaymentInstallmentStatus::Paid) {
-                if ($checkoutSessionId !== null) {
-                    $recordedAmount = $amount ?? (int) $current->amount;
+            if ($checkoutSessionId !== null) {
+                $incomingAmount = $amount ?? $current->remaining();
+
+                if ($current->status === PaymentInstallmentStatus::Paid || $incomingAmount > $current->remaining()) {
                     $claimed = StripeCheckoutSettlement::query()->insertOrIgnore([
                         'tenant_id' => $current->tenant_id,
                         'session_id' => $checkoutSessionId,
                         'payment_installment_id' => $current->id,
                         'payment_intent_id' => $reference,
-                        'amount' => $recordedAmount,
+                        'amount' => $incomingAmount,
                         'applied' => false,
                         'created_at' => now(),
                     ]);
@@ -143,7 +144,8 @@ class MarkInstallmentPaid
                         context: [
                             'session_id' => $checkoutSessionId,
                             'payment_intent' => $reference,
-                            'amount' => $recordedAmount,
+                            'amount' => $incomingAmount,
+                            'remaining' => $current->remaining(),
                             'existing_method' => $current->settled_via?->value,
                             'existing_reference' => $current->payment_reference,
                         ],
@@ -152,21 +154,23 @@ class MarkInstallmentPaid
                     );
 
                     if ($method === SettledVia::Stripe) {
-                        $this->reportOverpaid($current, $recordedAmount, $checkoutSessionId, $reference);
+                        $this->reportOverpaid($current, $incomingAmount, $checkoutSessionId, $reference);
                     }
 
                     return [
                         'recorded' => false,
                         'status' => $current->status,
                         'conflict' => [
-                            'kind' => 'overpaid',
+                            'kind' => $current->status === PaymentInstallmentStatus::Paid ? 'overpaid' : 'exceeds_remaining',
                             'session_id' => $checkoutSessionId,
                             'payment_intent' => $reference,
-                            'amount' => $recordedAmount,
+                            'amount' => $incomingAmount,
                         ],
                     ];
                 }
+            }
 
+            if ($current->status === PaymentInstallmentStatus::Paid) {
                 if ($amount === null) {
                     return ['recorded' => false, 'status' => $current->status, 'conflict' => null];
                 }

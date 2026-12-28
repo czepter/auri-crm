@@ -51,7 +51,7 @@ class ConfirmInstallmentCheckoutSession
 
     public function __invoke(PaymentInstallment $installment, string $sessionId): PaymentInstallment
     {
-        if ($installment->stripe_checkout_session_id !== $sessionId) {
+        if (! $installment->ownsCheckoutSession($sessionId)) {
             return $installment;
         }
 

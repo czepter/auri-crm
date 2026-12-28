@@ -3,6 +3,7 @@
 namespace App\Payments\Actions;
 
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\StripeCheckoutSession;
 use App\Payments\Support\PaymentSettings;
 use Stripe\StripeClient;
 
@@ -40,6 +41,14 @@ class CreateInstallmentCheckoutSession
         $payable = $installment->remaining();
 
         if ($installment->stripe_checkout_session_id !== null) {
+            StripeCheckoutSession::query()->insertOrIgnore([
+                'tenant_id' => $installment->tenant_id,
+                'session_id' => $installment->stripe_checkout_session_id,
+                'payment_installment_id' => $installment->id,
+                'amount' => $installment->amount,
+                'created_at' => now(),
+            ]);
+
             $existing = $client->checkout->sessions->retrieve($installment->stripe_checkout_session_id);
 
             // #414: a part payment booked since that session was opened moved
@@ -73,6 +82,14 @@ class CreateInstallmentCheckoutSession
         ]);
 
         $installment->update(['stripe_checkout_session_id' => $session->id]);
+
+        StripeCheckoutSession::query()->insertOrIgnore([
+            'tenant_id' => $installment->tenant_id,
+            'session_id' => $session->id,
+            'payment_installment_id' => $installment->id,
+            'amount' => $payable,
+            'created_at' => now(),
+        ]);
 
         return $session->url;
     }

@@ -78,9 +78,7 @@ class ProcessStripeWebhookEvent implements ShouldQueue
             return;
         }
 
-        $installment = PaymentInstallment::query()
-            ->where('stripe_checkout_session_id', $sessionId)
-            ->first();
+        $installment = PaymentInstallment::findByCheckoutSession($sessionId);
 
         if ($installment === null) {
             if (in_array($type, ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed'], true)) {

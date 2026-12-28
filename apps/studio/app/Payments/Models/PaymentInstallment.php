@@ -120,9 +120,29 @@ class PaymentInstallment extends Model
         return $this->belongsTo(Invoice::class);
     }
 
+    public function stripeCheckoutSessions(): HasMany
+    {
+        return $this->hasMany(StripeCheckoutSession::class);
+    }
+
     public function stripeCheckoutSettlements(): HasMany
     {
         return $this->hasMany(StripeCheckoutSettlement::class);
+    }
+
+    public function ownsCheckoutSession(string $sessionId): bool
+    {
+        return $this->stripe_checkout_session_id === $sessionId
+            || $this->stripeCheckoutSessions()->where('session_id', $sessionId)->exists();
+    }
+
+    public static function findByCheckoutSession(string $sessionId): ?self
+    {
+        return StripeCheckoutSession::query()
+            ->where('session_id', $sessionId)
+            ->with('installment')
+            ->first()?->installment
+            ?? self::query()->where('stripe_checkout_session_id', $sessionId)->first();
     }
 
     public function isStripeCheckoutSettled(): bool

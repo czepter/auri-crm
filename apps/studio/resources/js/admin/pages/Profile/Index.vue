@@ -47,6 +47,7 @@ const EVENT_KEYS = [
   'quoteAccepted',
   'questionnaireSubmitted',
   'installmentPaid',
+  'stripePaymentConflict',
   'installmentDueSoon',
   'assetCommented',
   'assetFavorited',
