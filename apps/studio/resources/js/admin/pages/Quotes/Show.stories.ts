@@ -20,6 +20,7 @@ const meta = {
     paymentPlan: null,
     recipientName: 'Katrin Brandt',
     views: [],
+    plannedReminder: null,
     acceptances: [],
     timeline: [
       { kind: 'followUp', on: null, detail: null, amount: null, count: null, href: '/angebote/q-brandt/nachfassen', next: true, id: null },
