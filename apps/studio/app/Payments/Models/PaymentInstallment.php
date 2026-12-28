@@ -406,11 +406,52 @@ class PaymentInstallment extends Model
         return $this->groupRows()->last()?->is($this) ?? false;
     }
 
-    public function hasUnclearInvoicedSiblings(): bool
+    public function hasActiveUnclearInvoice(): bool
     {
-        return $this->plan !== null
-            && $this->acceptedQuotes()?->count() > 1
-            && $this->live()->contains(fn (self $row) => $row->quote_id === null && $row->isInvoiced());
+        if ($this->quote_id !== null || ! $this->isInvoiced()) {
+            return false;
+        }
+
+        $invoice = $this->invoice;
+
+        if ($invoice === null || $invoice->isCancelled()) {
+            return false;
+        }
+
+        $invoice->loadMissing(['creditNotes', 'installments']);
+
+        return $invoice->creditedAmount() < $invoice->amount();
+    }
+
+    public function hasBlockingUnclearInvoicedSiblings(): bool
+    {
+        if ($this->plan === null || $this->hasUnclearQuote()) {
+            return false;
+        }
+
+        if (! ($this->acceptedQuotes()?->count() > 1)) {
+            return false;
+        }
+
+        if (! $this->live()->contains(fn (self $row) => $row->hasActiveUnclearInvoice())) {
+            return false;
+        }
+
+        $group = $this->groupRows();
+
+        if (! ($group->last()?->is($this) ?? false)) {
+            return false;
+        }
+
+        $quote = $this->assignedQuote();
+
+        if ($quote === null) {
+            return true;
+        }
+
+        $freeBilled = (int) QuoteLines::freeInvoiceBilling($quote)->sum('billed');
+
+        return ((int) $group->sum('amount') + $freeBilled) < $quote->gross() - 1;
     }
 
     private function hasBlockingUnclearSiblings(): bool
@@ -424,12 +465,11 @@ class PaymentInstallment extends Model
         }
 
         $live = $this->live();
+        $hasUnclear = $live->contains(
+            fn (self $row) => $row->quote_id === null && (! $row->isInvoiced() || $row->hasActiveUnclearInvoice())
+        );
 
-        if ($live->contains(fn (self $row) => $row->quote_id === null && $row->isInvoiced())) {
-            return true;
-        }
-
-        if (! $live->contains(fn (self $row) => $row->quote_id === null)) {
+        if (! $hasUnclear) {
             return false;
         }
 

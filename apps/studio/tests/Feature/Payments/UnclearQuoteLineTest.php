@@ -477,3 +477,115 @@ it('keeps a single-rate quote final even when another unclear rate sits in the p
     expect($invoice->was_final)->toBeTrue()
         ->and(auric79uFigures($invoice))->toBe([119_000, 100_000, 19_000, 1900]);
 });
+
+// N1 Konstellation 1: Mischrechnung (#480: Alt-Rate 19 % + freie 7-%-Position) bleibt ihrem 19-%-Angebot zuordenbar.
+it('allows assigning a legacy rate billed on a mixed invoice with a free position of another VAT rate', function () {
+    $a = auric79uQuote($this, 'AN-19', 100_000, 1900);
+    [$deposit, $rest] = auric79uPlan($this, $a, false);
+
+    $mixed = app(IssueInvoice::class)->positions(
+        $this->project->primaryContact(),
+        $this->project,
+        [
+            ['title' => 'Anzahlung', 'installment' => $deposit->fresh()],
+            ['title' => 'Fotobuch', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+        ],
+        '2026-12-01',
+    );
+    expect(collect($mixed->tax_lines)->pluck('rate')->all())->toContain(1900, 700);
+
+    $b = auric79uQuote($this, 'AN-7', 50_000, 700);
+
+    // Must still refuse assigning the 19% rate to the 7% quote, while accepting the 19% quote.
+    expect(fn () => app(AssignInstallmentQuote::class)($deposit->fresh(), $b))
+        ->toThrow(ValidationException::class, __('payments.quoteVatMismatch'));
+
+    app(AssignInstallmentQuote::class)($deposit->fresh(), $a);
+    app(AssignInstallmentQuote::class)($rest->fresh(), $a);
+
+    $final = app(IssueInvoice::class)($rest->fresh())->fresh();
+    expect($final->was_final)->toBeTrue();
+});
+
+// N1 Konstellation 2: v0.27-Altrechnung mit abweichender StudioSettings-USt sperrt weder Zweitangebot noch nach Vollgutschrift.
+it('never blocks an unrelated quote and stops blocking once a mismatched legacy invoice is 100% credited', function () {
+    $a = auric79uQuote($this, 'AN-7A', 100_000, 700);
+    $plan = app(CreatePaymentPlan::class)($this->project, 160_500, ['2026-09-01', '2026-10-01', '2026-11-01']);
+    [$legacy, $restA, $rateB] = $plan->installments()->orderBy('sort_order')->get()->all();
+    $legacy->update(['amount' => 32_100, 'quote_id' => null]);
+    $restA->update(['amount' => 74_900, 'quote_id' => $a->id]);
+
+    $b = auric79uQuote($this, 'AN-7B', 50_000, 700);
+    $rateB->update(['amount' => 53_500, 'quote_id' => $b->id]);
+
+    // Simulate a legacy v0.27 invoice that froze 19% StudioSettings VAT while both accepted quotes are 7%.
+    $legacyInvoice = Invoice::create([
+        'case_id' => $this->project->id,
+        'contact_id' => $this->project->primaryContact()->id,
+        'number' => 'RE-V27-19',
+        'issued_at' => now(),
+        'was_final' => false,
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+    $legacyInvoice->forceFill(['tax_lines' => [['rate' => 1900, 'net' => 26_975, 'vat' => 5_125]]])->save();
+    $legacy->update(['invoice_id' => $legacyInvoice->id, 'status' => 'invoiced']);
+    app(MarkInstallmentPaid::class)($legacy->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-27');
+
+    // Quote B's own full rate is NOT blocked by Quote A's unclear legacy invoice.
+    $invoiceB = app(IssueInvoice::class)($rateB->fresh())->fresh();
+    expect($invoiceB->was_final)->toBeTrue();
+
+    // Under-covered Quote A rest IS blocked until legacy is resolved (and cannot be assigned due to 19% != 7%).
+    expect(fn () => app(AssignInstallmentQuote::class)($legacy->fresh(), $a))
+        ->toThrow(ValidationException::class, __('payments.quoteVatMismatch'))
+        ->and(fn () => app(IssueInvoice::class)($restA->fresh()))
+        ->toThrow(ValidationException::class, __('payments.unclearInvoicedSiblingNotIssuable'));
+
+    // Studio escape hatch: 100% credit note neutralises the wrongly taxed legacy invoice and unblocks Quote A.
+    app(IssueCreditNote::class)($legacyInvoice->fresh(), 32_100, 'Korrektur Altrechnung');
+
+    $finalA = app(IssueInvoice::class)($restA->fresh())->fresh();
+    expect($finalA->was_final)->toBeTrue();
+});
+
+// N1 Konstellation 3: vor-was_final-Altrechnung (was_final = null) mit quote->vat_rate (19 %) statt Einzelpositionssatz (7 %).
+it('allows assigning a pre-was_final legacy invoice whose backfilled VAT matches quote->vat_rate rather than its sole line rate', function () {
+    app(UpdateStudioSetting::class)('vat_rate', 1900, null);
+    $a = Quote::factory()->create(['case_id' => $this->project->id, 'status' => QuoteStatus::Draft, 'number' => 'AN-PRE']);
+    $a->items()->create(['title' => 'Fotobuch 7%', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 700, 'sort_order' => 0]);
+    $a->recalculateTotal();
+    $a->refresh()->snapshotVat();
+    $a->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+    $this->travel(1)->minutes();
+
+    $plan = app(CreatePaymentPlan::class)($this->project, 107_000, ['2026-09-01', '2026-10-01']);
+    [$deposit, $rest] = $plan->installments()->orderBy('sort_order')->get()->all();
+    $deposit->update(['amount' => 32_100, 'quote_id' => null]);
+    $rest->update(['amount' => 74_900, 'quote_id' => null]);
+
+    // Pre-was_final invoice taxed at quote->vat_rate (1900), later backfilled to vat_rate=1900, tax_lines=[1900].
+    $depositInvoice = Invoice::create([
+        'case_id' => $this->project->id,
+        'contact_id' => $this->project->primaryContact()->id,
+        'number' => 'RE-PRE-WF',
+        'issued_at' => now(),
+        'was_final' => null,
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+    $depositInvoice->forceFill(['tax_lines' => [['rate' => 1900, 'net' => 26_975, 'vat' => 5_125]]])->save();
+    $deposit->update(['invoice_id' => $depositInvoice->id, 'status' => 'invoiced']);
+
+    $b = auric79uQuote($this, 'AN-B7', 50_000, 700);
+
+    // Quote B (vat_rate=700) is still rejected, while original Quote A (vat_rate=1900) is accepted.
+    expect(fn () => app(AssignInstallmentQuote::class)($deposit->fresh(), $b))
+        ->toThrow(ValidationException::class, __('payments.quoteVatMismatch'));
+
+    app(AssignInstallmentQuote::class)($deposit->fresh(), $a);
+    app(AssignInstallmentQuote::class)($rest->fresh(), $a);
+
+    $final = app(IssueInvoice::class)($rest->fresh())->fresh();
+    expect($final->was_final)->toBeTrue();
+});

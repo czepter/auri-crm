@@ -137,7 +137,7 @@ class IssueInvoice
                 throw ValidationException::withMessages(['items' => __('payments.unclearQuoteNotIssuable')]);
             }
 
-            if ($row->hasUnclearInvoicedSiblings()) {
+            if ($row->hasBlockingUnclearInvoicedSiblings()) {
                 throw ValidationException::withMessages(['items' => __('payments.unclearInvoicedSiblingNotIssuable')]);
             }
         }
@@ -285,7 +285,7 @@ class IssueInvoice
                 $row === null || $row->isCancelled() => 'payments.cancelledNotIssuable',
                 $row->isInvoiced() => 'payments.alreadyInvoiced',
                 $row->hasUnclearQuote() => 'payments.unclearQuoteNotIssuable',
-                $row->hasUnclearInvoicedSiblings() => 'payments.unclearInvoicedSiblingNotIssuable',
+                $row->hasBlockingUnclearInvoicedSiblings() => 'payments.unclearInvoicedSiblingNotIssuable',
                 default => null,
             };
 
