@@ -293,3 +293,31 @@ it('keeps the number of a rate without a quote while only one is accepted', func
         ->get("/projekte/{$this->project->public_id}/zahlungen/{$invoice->public_id}")
         ->assertInertia(fn (AssertableInertia $page) => $page->where('invoice.description', fn (string $description) => str_contains($description, 'zu Angebot AN-A')));
 });
+
+// AURIC-541: Eine zugeordnete Rate ist keine Schlussrechnung, solange Raten ohne Zuordnung dahinter stehen.
+it('does not turn a lone assigned rate into the final invoice while other rates stay unclear', function () {
+    $a = auric79uQuote($this, 'AN-A', 100_000, 1900);
+    auric79uQuote($this, 'AN-B', 50_000, 700);
+    [$first, $second] = auric79uPlan($this, $a, false);
+    $first->update(['quote_id' => $a->id]);
+
+    expect($first->fresh()->load('plan')->isFinal())->toBeFalse()
+        ->and($second->fresh()->load('plan')->isFinal())->toBeFalse();
+
+    $invoice = app(IssueInvoice::class)($first->fresh());
+
+    expect($invoice->was_final)->toBeFalse();
+});
+
+it('keeps an issued rate final when unclear rates exist later', function () {
+    $a = auric79uQuote($this, 'AN-A', 100_000, 1900);
+    [$first] = auric79uPlan($this, $a, true);
+    $second = $first->plan->installments()->orderBy('sort_order')->get()->last();
+    $first->plan->installments()->whereKey($second->id)->delete();
+    $invoice = app(IssueInvoice::class)($first->fresh());
+    $first->plan->installments()->create(['amount' => 1, 'sort_order' => 99, 'due_on' => '2026-12-01', 'status' => 'scheduled', 'quote_id' => null]);
+    auric79uQuote($this, 'AN-B', 50_000, 700);
+
+    expect($invoice->fresh()->was_final)->toBeTrue()
+        ->and($first->fresh()->load('plan')->isFinal())->toBeTrue();
+});

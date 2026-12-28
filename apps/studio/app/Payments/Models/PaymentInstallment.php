@@ -387,7 +387,18 @@ class PaymentInstallment extends Model
      */
     public function isFinal(): bool
     {
-        return $this->plan !== null && ($this->groupRows()->last()?->is($this) ?? false);
+        // Eine Rate ohne klare Zuordnung kann noch zu diesem Angebot gehören; ihre Nachbarin ist dann nicht die letzte.
+        if ($this->plan === null || (! $this->isInvoiced() && $this->hasUnclearSiblings())) {
+            return false;
+        }
+
+        return $this->groupRows()->last()?->is($this) ?? false;
+    }
+
+    private function hasUnclearSiblings(): bool
+    {
+        return $this->acceptedQuotes()?->count() > 1
+            && $this->live()->contains(fn (self $row) => $row->quote_id === null);
     }
 
     /**
