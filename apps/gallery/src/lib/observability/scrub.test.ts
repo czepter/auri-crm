@@ -42,6 +42,21 @@ describe('scrubUrl', () => {
 // G-13's acceptance criterion: "an event captured from a request carrying a
 // guest token, a service key and a signed URL contains none of the three,
 // proven by a test on the scrub hook rather than by inspection."
+describe('scrubUrl edge forms', () => {
+  it('redacts a token followed by a slash, encoded keys, array keys, token and code, and mail-link path tokens', () => {
+    expect(scrubUrl('/x/y/download/opaque-token-123/')).toBe('/x/y/download/[Filtered]/')
+    expect(scrubUrl('/g?%70ass=secret&w=1')).toBe('/g?pass=[Filtered]&w=1')
+    expect(scrubUrl('/g?pass[]=secret&w=1')).toBe('/g?pass[]=[Filtered]&w=1')
+    expect(scrubUrl('code=123456&token=abc&w=1')).toBe('code=[Filtered]&token=[Filtered]&w=1')
+    expect(scrubUrl('/galerien/g/download/mail/mail-tok-1')).toBe('/galerien/g/download/mail/[Filtered]')
+    expect(scrubUrl('/galerien/g/download/email/mail-tok-2?x=1')).toBe('/galerien/g/download/email/[Filtered]?x=1')
+  })
+
+  it('scrubs the transaction name of an event', () => {
+    expect(scrubEvent({ transaction: '/galerien/g/download/mail/mail-tok-1' }).transaction).toBe('/galerien/g/download/mail/[Filtered]')
+  })
+})
+
 describe('scrubEvent', () => {
   it('strips the token of a download mail link from the path', () => {
     const token = 'a'.repeat(64)

@@ -47,7 +47,7 @@ const SENSITIVE_FIELDS = [
   'email',
 ]
 
-const SENSITIVE_QUERY_KEYS = ['signature', 'expires', 'bestaetigung', 'preview', 'pass']
+const SENSITIVE_QUERY_KEYS = ['signature', 'expires', 'bestaetigung', 'preview', 'pass', 'token', 'code']
 
 interface ScrubbableEvent {
   request?: RequestEventData
@@ -57,6 +57,7 @@ interface ScrubbableEvent {
   exception?: { values?: Exception[] }
   tags?: Record<string, unknown>
   contexts?: Contexts
+  transaction?: string
 }
 
 /**
@@ -66,10 +67,12 @@ interface ScrubbableEvent {
  */
 export function scrubUrl(value: string): string {
   return value
-    .replace(/(^|[?&])(signature|expires|bestaetigung|preview|pass)=[^&#\s"']*/gi, `$1$2=${REDACTED}`)
-    .replace(/(\/download-mail\/|\/downloads\/|\/preview\/)[^/?#\s"']+/gi, `$1${REDACTED}`)
+    // A key written as %70ass is still `pass` to the server.
+    .replace(/%(4[1-9A-F]|5[0-9A]|6[1-9A-F]|7[0-9A])/gi, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
+    .replace(/(^|[?&])(signature|expires|bestaetigung|preview|pass|token|code)((?:\[[^\]]*\])?)=[^&#\s"']*/gi, `$1$2$3=${REDACTED}`)
+    .replace(/(\/download-mail\/|\/downloads\/|\/preview\/|\/download\/mail\/|\/download\/email\/)[^/?#\s"']+/gi, `$1${REDACTED}`)
     .replace(
-      /(\/download\/)(?:[0-9a-f]{64}(?=[/?#\s"']|$)|(?!(?:link|bild|pin|email|vorbereiten|mail)(?:[/?#\s"']|$))[^/?#\s"']+(?=[?#\s"']|$))/gi,
+      /(\/download\/)(?:[0-9a-f]{64}(?=[/?#\s"']|$)|(?!(?:link|bild|pin|email|vorbereiten|mail)(?:[/?#\s"']|$))[^/?#\s"']+(?=\/?(?:[?#\s"']|$)))/gi,
       `$1${REDACTED}`,
     )
 }
@@ -101,6 +104,10 @@ export function scrubEvent<T extends ScrubbableEvent>(event: T): T {
 
   if (typeof event.message === 'string') {
     event.message = scrubUrl(event.message)
+  }
+
+  if (typeof event.transaction === 'string') {
+    event.transaction = scrubUrl(event.transaction)
   }
 
   if (Array.isArray(event.breadcrumbs)) {
