@@ -5,7 +5,9 @@ namespace App\Privacy\Actions;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDraft;
 use App\Catalog\Models\ServiceSuggestion;
+use App\Contracts\Models\Contract;
 use App\Contracts\Models\ContractSignature;
+use App\Contracts\Models\ContractSigner;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\FormFieldType;
 use App\Crm\Models\ClientCase;
@@ -14,6 +16,7 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\ContactConsent;
 use App\Crm\Models\FormAnswer;
 use App\Crm\Models\FormInstanceFile;
+use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
 use App\Crm\Models\Voucher;
 use App\Documents\Models\LegacyDocument;
@@ -24,6 +27,7 @@ use App\Engagement\Models\ThreadParticipant;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\AssetHide;
+use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryEmailVerification;
 use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryList;
@@ -36,6 +40,7 @@ use App\Media\Models\DownloadEvent;
 use App\Models\AuditLog;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
+use App\Payments\Models\CreditNoteDraft;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceDraft;
 use App\Portal\Models\ClientAccess;
@@ -76,12 +81,32 @@ class ExportContactDsgvoData
                 ->orderBy('id')
                 ->get();
 
-        $guestMatches = $guests->map(fn (GalleryGuest $guest) => [
-            GalleryVersion::query()->where('gallery_id', $guest->gallery_id)->pluck('id')->all(),
-            $guest->identifier,
-        ])->filter(fn (array $pair) => $pair[0] !== [])->values();
+        $attachedCases = $contact->cases()->withPivot('role')->with('galleries:id,case_id,public_id')->get();
+        $attachedCaseIds = $attachedCases->pluck('id');
+        $soleCaseIds = $attachedCases
+            ->filter(fn (ClientCase $project) => ! $project->contacts()->whereKeyNot($contact->id)->exists())
+            ->pluck('id')
+            ->values();
+        $soleShootIds = $soleCaseIds->isEmpty()
+            ? collect()
+            : Shoot::query()->whereIn('case_id', $soleCaseIds)->pluck('id');
 
-        $attachedCaseIds = $contact->cases()->pluck('cases.id');
+        $guestPairs = $guests->map(fn (GalleryGuest $guest) => [$guest->gallery_id, $guest->identifier]);
+
+        if ($normalizedEmail !== null) {
+            $attachedCases->flatMap->galleries->each(function (Gallery $gallery) use ($normalizedEmail, &$guestPairs) {
+                $guestPairs->push([$gallery->id, GalleryGuest::identifierFor($gallery, $normalizedEmail)]);
+            });
+        }
+
+        $guestMatches = $guestPairs
+            ->unique(fn (array $pair) => "{$pair[0]}:{$pair[1]}")
+            ->map(fn (array $pair) => [
+                GalleryVersion::query()->where('gallery_id', $pair[0])->pluck('id')->all(),
+                $pair[1],
+            ])
+            ->filter(fn (array $pair) => $pair[0] !== [])
+            ->values();
 
         return [
             'contact' => [
@@ -98,9 +123,7 @@ class ExportContactDsgvoData
                 'dsgvo_erased_at' => $contact->dsgvo_erased_at?->toIso8601String(),
                 'created_at' => $contact->created_at?->toIso8601String(),
             ],
-            'projects' => $contact->cases()
-                ->withPivot('role')
-                ->get()
+            'projects' => $attachedCases
                 ->map(fn (ClientCase $project) => $this->case($project, $contact))
                 ->values()
                 ->all(),
@@ -160,6 +183,22 @@ class ExportContactDsgvoData
                         'quantity' => $item['quantity'] ?? null,
                         'unit_price' => $item['unit_price'] ?? null,
                     ])->all(),
+                    'created_at' => $draft->created_at?->toIso8601String(),
+                    'updated_at' => $draft->updated_at?->toIso8601String(),
+                ])->all(),
+            'credit_note_drafts' => CreditNoteDraft::query()
+                ->whereHas('invoice', fn ($invoice) => $invoice
+                    ->where('contact_id', $contact->id)
+                    ->when($soleCaseIds->isNotEmpty(), fn ($q) => $q->orWhereIn('case_id', $soleCaseIds)))
+                ->with('invoice')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (CreditNoteDraft $draft) => [
+                    'id' => $draft->public_id,
+                    'invoice' => $draft->invoice?->number,
+                    'reason' => $draft->payload['reason'] ?? null,
+                    'intro' => $draft->payload['intro'] ?? null,
+                    'outro' => $draft->payload['outro'] ?? null,
                     'created_at' => $draft->created_at?->toIso8601String(),
                     'updated_at' => $draft->updated_at?->toIso8601String(),
                 ])->all(),
@@ -325,7 +364,9 @@ class ExportContactDsgvoData
                     'created_at' => $event->created_at?->toIso8601String(),
                 ])->all(),
             'workflow_drafts' => WorkflowDraft::query()
-                ->whereJsonContains('contact_ids', $contact->id)
+                ->where(fn ($q) => $q
+                    ->whereJsonContains('contact_ids', $contact->id)
+                    ->when($soleCaseIds->isNotEmpty(), fn ($q) => $q->orWhereIn('case_id', $soleCaseIds)))
                 ->orderBy('id')
                 ->get()
                 ->map(fn (WorkflowDraft $draft) => [
@@ -337,7 +378,13 @@ class ExportContactDsgvoData
                     'created_at' => $draft->created_at?->toIso8601String(),
                 ])->all(),
             'automation_runs' => AutomationRun::query()
-                ->whereJsonContains('contact_ids', $contact->id)
+                ->where(fn ($q) => $q
+                    ->whereJsonContains('contact_ids', $contact->id)
+                    ->when($soleCaseIds->isNotEmpty(), fn ($q) => $q
+                        ->orWhere(fn ($a) => $a->where('anchorable_type', ClientCase::class)->whereIn('anchorable_id', $soleCaseIds))
+                        ->when($soleShootIds->isNotEmpty(), fn ($q) => $q->orWhere(
+                            fn ($a) => $a->where('anchorable_type', Shoot::class)->whereIn('anchorable_id', $soleShootIds)
+                        ))))
                 ->orderBy('id')
                 ->get()
                 ->map(fn (AutomationRun $run) => [
@@ -392,6 +439,18 @@ class ExportContactDsgvoData
                     'contract_template_version' => $signature->contract_template_version,
                     'ip_address' => $signature->ip_address,
                     'user_agent' => $signature->user_agent,
+                ])->all(),
+            'contract_signers' => ContractSigner::query()
+                ->where('contact_id', $contact->id)
+                ->with('contract')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (ContractSigner $signer) => [
+                    'id' => $signer->public_id,
+                    'contract' => $signer->contract?->public_id,
+                    'signed_at' => $signer->signed_at?->toIso8601String(),
+                    'reminded_at' => $signer->reminded_at?->toIso8601String(),
+                    'created_at' => $signer->created_at?->toIso8601String(),
                 ])->all(),
             'contact_email_changes' => EmailChange::query()
                 ->where('contact_id', $contact->id)
@@ -561,6 +620,7 @@ class ExportContactDsgvoData
             'id' => $project->public_id,
             'name' => $project->name,
             'type' => $project->type?->key,
+            'type_other' => $shared ? null : $project->type_other,
             'role' => $project->pivot->role,
             'lead' => $project->lead ? [
                 'source' => $project->lead->source?->value,
@@ -591,6 +651,7 @@ class ExportContactDsgvoData
                 'date' => $shoot->date?->toIso8601String(),
                 'venue' => $shoot->venue(),
                 'status' => $shoot->status?->key,
+                'cancelled_reason' => $shared ? null : $shoot->cancelled_reason,
                 'timeline' => $shoot->timeline->map(fn ($t) => [
                     'time' => $t->time, 'title' => $t->title, 'location' => $t->location, 'note' => $t->note,
                 ])->all(),
@@ -601,11 +662,28 @@ class ExportContactDsgvoData
             'tasks' => $project->tasks
                 ->reject(fn (Task $task) => $shared && $task->contact_id !== null && $task->contact_id !== $contact->id)
                 ->map(fn ($task) => [
-                    'title' => $task->title, 'due_on' => $task->due_on?->toIso8601String(), 'completed_at' => $task->completed_at?->toIso8601String(),
+                    'title' => $task->title,
+                    'description' => ($shared && $task->contact_id !== $contact->id) ? null : $task->description,
+                    'due_on' => $task->due_on?->toIso8601String(),
+                    'completed_at' => $task->completed_at?->toIso8601String(),
                 ])->values()->all(),
             'notes' => $shared ? [] : $project->notes->map(fn ($note) => [
                 'body' => $note->body, 'created_at' => $note->created_at?->toIso8601String(),
             ])->all(),
+            'contracts' => $project->contracts
+                ->when($shared, fn ($contracts) => $contracts->filter(
+                    fn (Contract $contract) => $contract->signers()->where('contact_id', $contact->id)->exists()
+                        || $contract->signature()->where('contact_id', $contact->id)->exists()
+                ))
+                ->map(fn (Contract $contract) => [
+                    'id' => $contract->public_id,
+                    'version' => $contract->version,
+                    'state' => $contract->state?->value,
+                    'body' => $shared ? null : $contract->body,
+                    'sent_at' => $contract->sent_at?->toIso8601String(),
+                    'sign_deadline_on' => $contract->sign_deadline_on?->toDateString(),
+                    'rendered_at' => $contract->rendered_at?->toIso8601String(),
+                ])->values()->all(),
             'quotes' => $project->quotes->map(fn ($quote) => [
                 'id' => $quote->public_id,
                 'status' => $quote->status?->value,
@@ -637,12 +715,17 @@ class ExportContactDsgvoData
                 'name' => $instance->name,
                 'fields' => $instance->fields->where('type', '!=', FormFieldType::Section)->map(fn ($field) => [
                     'label' => $field->label,
-                    'answer' => ($shared && $field->currentAnswer?->contact_id !== null && $field->currentAnswer->contact_id !== $contact->id)
+                    'answer' => ($shared && $field->currentAnswer?->contact_id !== $contact->id)
                         ? null
                         : $field->currentAnswer?->value,
                 ])->values()->all(),
             ])->all(),
-            'threads' => $project->threads->map(fn (Thread $thread) => $this->thread($thread, $contact))->all(),
+            'threads' => $project->threads
+                ->filter(fn (Thread $thread) => $thread->participants()->where('contact_id', $contact->id)->exists()
+                    || $thread->messages()->where('contact_id', $contact->id)->exists())
+                ->map(fn (Thread $thread) => $this->thread($thread, $contact))
+                ->values()
+                ->all(),
         ];
     }
 
@@ -653,9 +736,11 @@ class ExportContactDsgvoData
             ->where('contact_id', $contact->id)
             ->first();
 
-        $messages = $participant !== null
-            ? Message::query()->visibleToParticipant($participant)->orderBy('id')->get()
-            : $thread->messages;
+        $messages = match (true) {
+            $participant !== null => Message::query()->visibleToParticipant($participant)->orderBy('id')->get(),
+            $thread->messages()->where('contact_id', $contact->id)->exists() => $thread->messages,
+            default => collect(),
+        };
 
         return [
             'id' => $thread->public_id,
