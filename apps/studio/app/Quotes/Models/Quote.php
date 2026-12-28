@@ -306,14 +306,11 @@ class Quote extends Model
      * same arithmetic on an unsaved quote's request-built items without a
      * second, drifting copy of it.
      *
-     * total stays the gross sum (an included item's line total is zero —
-     * QuoteItem::lineTotal() — which is what keeps it out of this sum).
-     * subtotal sums each item's discountedLineTotal() instead: lineTotal()
-     * less that line's own already-resolved discount, still excluding every
-     * included line for the same reason. The quote-level discount then
-     * resolves once against that subtotal (DiscountCalculator::resolve()),
-     * and net is subtotal minus that single resolved amount — the one
-     * rounding this whole computation performs, on the total, not per line.
+     * total and subtotal both sum each charged item's discountedLineTotal()
+     * (matching AcceptQuote and buildPreviewQuote), excluding included lines
+     * whose lineTotal() is zero. The quote-level discount then resolves once
+     * against that subtotal (DiscountCalculator::resolve()), and net is
+     * subtotal minus that single resolved amount.
      *
      * @param  iterable<QuoteItem>  $items
      * @return array{total: int, discount_amount: int, net: int}
@@ -325,10 +322,16 @@ class Quote extends Model
         $discountAmount = DiscountCalculator::resolve($subtotal, $discountType, $discountValue);
 
         return [
-            'total' => $items->sum(fn (QuoteItem $item) => $item->lineTotal()),
+            'total' => $subtotal,
             'discount_amount' => $discountAmount,
             'net' => $subtotal - $discountAmount,
         ];
+    }
+
+    /** Derived from net + discount_amount so frozen legacy rows whose total predates item discounts still match their lines. */
+    public function subtotal(): int
+    {
+        return (int) $this->net + (int) $this->discount_amount;
     }
 
     /**

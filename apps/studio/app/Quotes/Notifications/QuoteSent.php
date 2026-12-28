@@ -140,7 +140,7 @@ class QuoteSent extends Notification implements Transactional
         // Kleinunternehmer's net already is the amount due.
         if ($this->quote->discount_amount > 0 && ! $this->quote->discount_hidden) {
             $message
-                ->line('Zwischensumme: '.Number::currency($this->quote->total / 100, in: 'EUR', locale: 'de'))
+                ->line('Zwischensumme: '.Number::currency($this->quote->subtotal() / 100, in: 'EUR', locale: 'de'))
                 ->line('Rabatt: −'.Number::currency($this->quote->discount_amount / 100, in: 'EUR', locale: 'de'));
         }
 

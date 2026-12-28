@@ -64,21 +64,32 @@ class StructuredQuoteLayout implements QuoteLayoutRenderer
 
     private function summary(Quote $quote): string
     {
-        $rows = '<tr><td>Zwischensumme</td><td class="doc-num">'.$this->money($quote->total).'</td></tr>';
+        if ($quote->vat_mode !== 'standard') {
+            $rows = '';
+
+            if ($quote->discount_amount > 0) {
+                $rows .= '<tr><td>Zwischensumme</td><td class="doc-num">'.$this->money($quote->subtotal()).'</td></tr>';
+                $rows .= '<tr><td>Rabatt</td><td class="doc-num">−'.$this->money($quote->discount_amount).'</td></tr>';
+            }
+
+            $rows .= '<tr class="dst-total"><td>Gesamtbetrag</td><td class="doc-num">'.$this->money($quote->net).'</td></tr>';
+
+            return '<table>'.$rows.'</table>';
+        }
+
+        $rows = '<tr><td>Zwischensumme</td><td class="doc-num">'.$this->money($quote->subtotal()).'</td></tr>';
 
         if ($quote->discount_amount > 0) {
             $rows .= '<tr><td>Rabatt</td><td class="doc-num">−'.$this->money($quote->discount_amount).'</td></tr>';
             $rows .= '<tr><td>Netto</td><td class="doc-num">'.$this->money($quote->net).'</td></tr>';
         }
 
-        if ($quote->vat_mode === 'standard') {
-            // #412: eine Zeile je Steuersatz — bei einem Satz ist das
-            // genau die eine Zeile, die hier immer stand.
-            foreach ($quote->vatLines() as $line) {
-                $rows .= '<tr><td>USt. '.VatLines::percent($line['rate']).' %</td><td class="doc-num">'.$this->money($line['vat']).'</td></tr>';
-            }
-            $rows .= '<tr class="dst-total"><td>Gesamtbetrag</td><td class="doc-num">'.$this->money($quote->net + ($quote->vat_amount ?? 0)).'</td></tr>';
+        // #412: eine Zeile je Steuersatz — bei einem Satz ist das
+        // genau die eine Zeile, die hier immer stand.
+        foreach ($quote->vatLines() as $line) {
+            $rows .= '<tr><td>USt. '.VatLines::percent($line['rate']).' %</td><td class="doc-num">'.$this->money($line['vat']).'</td></tr>';
         }
+        $rows .= '<tr class="dst-total"><td>Gesamtbetrag</td><td class="doc-num">'.$this->money($quote->net + ($quote->vat_amount ?? 0)).'</td></tr>';
 
         return '<table>'.$rows.'</table>';
     }

@@ -24,13 +24,14 @@ export function grossTotal(quote: { net: number; vatAmount: number; vatMode: str
 export function summaryRows(quote: App.Quotes.Data.QuoteData) {
   // total und discountAmount eines Stundensatz-Angebots schreibt erst AcceptQuote.
   const open = quote.hourlyRate !== null && quote.status !== 'accepted'
+  const subtotal = quote.net + quote.discountAmount
   const rows: { label: string; value: string; rate?: number }[] = quote.discountAmount && !open
     ? [
-        { label: 'quotes.subtotal', value: formatEuros(quote.total) },
+        { label: 'quotes.subtotal', value: formatEuros(subtotal) },
         { label: 'quotes.discount', value: `−${formatEuros(quote.discountAmount)}` },
-        { label: 'quotes.net', value: formatEuros(quote.net) },
+        { label: quote.vatMode === 'standard' ? 'quotes.net' : 'quotes.total', value: formatEuros(quote.net) },
       ]
-    : [{ label: quote.vatMode === 'standard' ? 'quotes.net' : 'quotes.total', value: formatEuros(open ? quote.net : quote.total) }]
+    : [{ label: quote.vatMode === 'standard' ? 'quotes.net' : 'quotes.total', value: formatEuros(quote.net) }]
 
   if (quote.vatMode === 'standard') {
     // #412: eine Zeile je Steuersatz, bei einem Satz genau die eine.

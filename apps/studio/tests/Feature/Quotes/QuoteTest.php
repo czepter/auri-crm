@@ -151,7 +151,7 @@ it('applies the quote-level discount to the sum of the already-line-discounted l
 
     // Subtotal (already-line-discounted, included line excluded): 900 + 500 = 1.400,00 €.
     // Quote discount: 5% of 140000 = 7000. Net: 140000 - 7000 = 133000.
-    expect($quote->total)->toBe(150000)
+    expect($quote->total)->toBe(140000)
         ->and($quote->discount_amount)->toBe(7000)
         ->and($quote->net)->toBe(133000);
 });
