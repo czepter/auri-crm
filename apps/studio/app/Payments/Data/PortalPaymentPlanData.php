@@ -52,7 +52,7 @@ class PortalPaymentPlanData extends PaymentPlanData
                 return $data;
             })->all(),
         );
-        $plan->paidTotal = (int) $live->sum('paid_amount');
+        $plan->paidTotal = (int) $live->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
 
         return $plan;
     }

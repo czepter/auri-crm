@@ -4,6 +4,7 @@ namespace App\Documents\Data;
 
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Documents\Support\MergeFieldVocabulary;
 use App\Documents\Support\PlainTextBody;
@@ -48,7 +49,7 @@ class MailTemplateData extends Data
             name: $template->name,
             subject: filled($template->subject) ? MergeFieldResolver::resolve($template->subject, $mergeData) : null,
             body: PlainTextBody::fromHtml(
-                MergeFieldResolver::resolve($template->body, $mergeData),
+                MergeFieldResolver::resolve(InlineHtmlSanitizer::document($template->body) ?? '', $mergeData),
             ),
             unknownFields: MergeFieldVocabulary::unknownPathsIn($template->body),
         );

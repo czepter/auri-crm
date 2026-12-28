@@ -119,3 +119,9 @@ export function clockTime(iso: string, zone?: string | null): string {
 export function todayIn(zone?: string | null): string {
   return new Date().toLocaleDateString('sv-SE', { timeZone: zone ?? undefined })
 }
+
+export function isPriorYear(iso: string | null | undefined, from = new Date()): boolean {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false
+
+  return Number(iso.slice(0, 4)) < from.getFullYear()
+}

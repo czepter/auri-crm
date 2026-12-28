@@ -1,6 +1,16 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { Input } from '@/ui/input'
@@ -38,6 +48,9 @@ const fields = defineModel<FormFieldRow[]>({ required: true })
 // affordance (row collapsed, "Bearbeiten" opens it) has no room for two rows
 // open together.
 const editingIndex = ref<number | null>(null)
+const dialogOpen = ref(false)
+const pendingRemoval = ref<number | null>(null)
+const pendingField = computed(() => (pendingRemoval.value === null ? null : fields.value[pendingRemoval.value] ?? null))
 
 function addField(type: string) {
   // Der Index vor dem Schreiben: fields.value liest durch das Model, das die
@@ -49,9 +62,27 @@ function addField(type: string) {
   editingIndex.value = added
 }
 
-function removeField(index: number) {
+function dropField(index: number) {
   fields.value = fields.value.filter((_, i) => i !== index)
   editingIndex.value = null
+}
+
+function removeField(index: number) {
+  if (fields.value[index]?.answered) {
+    pendingRemoval.value = index
+    dialogOpen.value = true
+    return
+  }
+
+  dropField(index)
+}
+
+function confirmRemove() {
+  if (pendingRemoval.value === null) return
+
+  dropField(pendingRemoval.value)
+  pendingRemoval.value = null
+  dialogOpen.value = false
 }
 
 function typeLabel(type: string): string {
@@ -167,5 +198,22 @@ function optionsHint(type: string): string {
         </Button>
       </div>
     </div>
+
+    <AlertDialog v-model:open="dialogOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {{ $t('formInstances.removeAnsweredTitle', { label: pendingField?.label || $t('formTemplates.untitled') }) }}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {{ $t('formInstances.removeAnsweredBody') }}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogAction tone="destructive" @click="confirmRemove">{{ $t('common.remove') }}</AlertDialogAction>
+          <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </div>
 </template>

@@ -6,7 +6,9 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Enums\ConsentPurpose;
 use App\Engagement\Models\Thread;
+use App\Gallery\Models\GalleryDownloadLink;
 use App\Models\StudioSettings;
+use App\Quotes\Models\Quote;
 use App\Support\RecordVisit;
 use Database\Factories\Crm\ContactFactory;
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
@@ -17,6 +19,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
@@ -122,7 +126,56 @@ class Contact extends Model implements Authenticatable
      */
     public function revokePortalAccess(): void
     {
-        $this->forceFill(['portal_access_revoked_at' => now()])->save();
+        DB::transaction(function () {
+            $this->forceFill(['portal_access_revoked_at' => now()])->save();
+            $this->tokens()->delete();
+
+            $caseIds = $this->cases()
+                ->wherePivot('role', '!=', Voucher::RECIPIENT_ROLE)
+                ->pluck('cases.id');
+
+            // Past the model: a sent or accepted quote refuses updates.
+            Quote::query()
+                ->whereNotNull('share_token')
+                ->where(fn ($query) => $query
+                    ->whereIn('case_id', $caseIds)
+                    ->orWhere('recipient_contact_id', $this->id))
+                ->pluck('id')
+                ->each(fn (int $id) => Quote::query()
+                    ->where('tenant_id', $this->tenant_id)
+                    ->whereKey($id)
+                    ->toBase()
+                    ->update(['share_token' => Str::random(40)]));
+
+            if ($caseIds->isNotEmpty()) {
+                FormInstance::query()
+                    ->whereIn('case_id', $caseIds)
+                    ->whereNotNull('share_token')
+                    ->pluck('id')
+                    ->each(fn (int $id) => FormInstance::query()
+                        ->where('tenant_id', $this->tenant_id)
+                        ->whereKey($id)
+                        ->toBase()
+                        ->update(['share_token' => Str::random(40)]));
+            }
+
+            $email = filled($this->email) ? mb_strtolower(trim($this->email)) : null;
+
+            GalleryDownloadLink::query()
+                ->where(function ($query) use ($caseIds, $email) {
+                    $query->whereHas('zipBuild.galleryList', fn ($q) => $q->where('contact_id', $this->id));
+
+                    if ($email !== null) {
+                        $query->orWhere(fn ($q) => $q
+                            ->whereHas('guest', fn ($guest) => $guest->where('email', $email))
+                            ->where(fn ($scope) => $scope
+                                ->whereHas('zipBuild', fn ($build) => $build->where('guests', false))
+                                ->when($caseIds->isNotEmpty(), fn ($caseScope) => $caseScope
+                                    ->orWhereHas('gallery', fn ($gallery) => $gallery->whereIn('case_id', $caseIds)))));
+                    }
+                })
+                ->delete();
+        });
     }
 
     /**

@@ -86,7 +86,7 @@ class PaymentController extends Controller
     public function markPaid(Request $request, PaymentInstallment $installment, MarkInstallmentPaid $markPaid): JsonResponse
     {
         $validated = $request->validate([
-            'paid_on' => ['required', 'date', 'before_or_equal:today'],
+            'paid_on' => ['required', 'date', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
             'method' => ['required', Rule::enum(SettledVia::class)],
             'reference' => ['nullable', 'string', 'max:255'],
         ]);

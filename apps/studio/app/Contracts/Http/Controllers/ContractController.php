@@ -21,14 +21,12 @@ use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\DocumentBlockCatalog;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldVocabulary;
-use App\Documents\Support\SafeHtml;
 use App\Documents\Support\StarterBlockSerializer;
 use App\Http\Controllers\Controller;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\MailPreview;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
-use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -117,10 +115,10 @@ class ContractController extends Controller
             ->where('public_id', $validated['template'])->firstOrFail();
 
         $blocks = isset($validated['clauses'])
-            ? ['blocks' => array_map(
+            ? InlineHtmlSanitizer::blocks(['blocks' => array_map(
                 fn (array $clause) => ['type' => 'clause', 'data' => ['title' => $clause['title'], 'text' => $clause['text']]],
                 array_values($validated['clauses']),
-            )]
+            )])
             : null;
 
         $contract = Contract::create([
@@ -132,7 +130,7 @@ class ContractController extends Controller
             'version' => $this->nextVersion($case),
             // Der Schnellbau schreibt eine eigene Fassung; ohne ihn bleibt die
             // Vorlage der Wortlaut (Contract::resolvedBody()).
-            'body' => $blocks === null ? null : StarterBlockSerializer::toHtml($blocks),
+            'body' => $blocks === null ? null : InlineHtmlSanitizer::document(StarterBlockSerializer::toHtml($blocks), keepMergeHref: true),
             'blocks' => $blocks,
         ]);
 
@@ -160,11 +158,7 @@ class ContractController extends Controller
         $this->authorize('manageContracts', $contract->case);
 
         $validated = $request->validate([
-            'body' => ['required', 'string', 'max:100000', function (string $attribute, mixed $value, Closure $fail) {
-                if (SafeHtml::hasUnsafeHref((string) $value)) {
-                    $fail('Links dürfen nur auf http, https oder mailto zeigen.');
-                }
-            }],
+            'body' => ['required', 'string', 'max:100000'],
             'blocks' => ['nullable', 'array'],
             'blocks.blocks' => ['nullable', 'array'],
             // Without this rule validated() keeps every block's type and drops
@@ -173,19 +167,20 @@ class ContractController extends Controller
             'blocks.blocks.*.data' => ['nullable', 'array'],
         ]);
 
+        $body = InlineHtmlSanitizer::document($validated['body'], keepMergeHref: true) ?? '';
         $blocks = isset($validated['blocks']) && is_array($validated['blocks'])
             ? InlineHtmlSanitizer::blocks($validated['blocks'])
             : null;
 
         $saved = $contract->state === ContractState::Draft
             ? tap($contract)->update([
-                'body' => $validated['body'],
+                'body' => $body,
                 'blocks' => $blocks,
                 'status' => ContractStatus::Pending,
                 'artifact_path' => null,
                 'rendered_at' => null,
             ])
-            : $this->nextFassung($contract, $validated['body'], $blocks);
+            : $this->nextFassung($contract, $body, $blocks);
 
         RenderContractJob::dispatch($saved)->onQueue('render');
 

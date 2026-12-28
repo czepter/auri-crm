@@ -1,4 +1,5 @@
 import { shallowRef } from 'vue'
+import { followRedirect, RedirectingError } from './expiredRedirect'
 import type { PrivateResult } from './privateAssets'
 
 /** PrivateAssetController takes at most this many keys per request. */
@@ -6,8 +7,8 @@ export const PRIVATE_CHUNK = 500
 
 export type Outcome = { failed: string[]; message: string | null }
 
-export function postJson(url: string, body: Record<string, unknown>): Promise<Response> {
-  return fetch(url, {
+export async function postJson(url: string, body: Record<string, unknown>): Promise<Response> {
+  const response = await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -16,6 +17,10 @@ export function postJson(url: string, body: Record<string, unknown>): Promise<Re
     },
     body: JSON.stringify(body),
   })
+
+  if (await followRedirect(response)) throw new RedirectingError()
+
+  return response
 }
 
 /** Puts one picture into or off a list; the answer is the server's, whatever status it comes with. */
@@ -28,7 +33,12 @@ export async function eachKey(keys: string[], send: (key: string) => Promise<boo
   const failed: string[] = []
 
   for (const key of keys) {
-    if (!(await send(key).catch(() => false))) failed.push(key)
+    try {
+      if (!(await send(key))) failed.push(key)
+    } catch (error) {
+      if (error instanceof RedirectingError) throw error
+      failed.push(key)
+    }
   }
 
   return failed
@@ -63,6 +73,9 @@ export function selectionGuard() {
 
       try {
         return await task()
+      } catch (error) {
+        if (error instanceof RedirectingError) return undefined
+        throw error
       } finally {
         running = false
       }
@@ -111,7 +124,14 @@ export async function privateInChunks(
 
   for (let start = 0; start < keys.length; start += PRIVATE_CHUNK) {
     const chunk = keys.slice(start, start + PRIVATE_CHUNK)
-    const result = await send(chunk, on).catch(() => null)
+    let result: PrivateResult | null
+
+    try {
+      result = await send(chunk, on)
+    } catch (error) {
+      if (error instanceof RedirectingError) throw error
+      result = null
+    }
 
     if (result === null) {
       failed.push(...chunk)

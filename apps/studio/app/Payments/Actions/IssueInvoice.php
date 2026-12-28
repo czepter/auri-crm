@@ -26,6 +26,7 @@ use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -147,16 +148,16 @@ class IssueInvoice
         }
 
         $issuedAt = self::issuedAt(Arr::pull($attributes, 'issued_on'));
-        $invoiceDueOn = self::dueOn($issuedAt, $picked->pluck('installment'), $dueOn);
 
-        if (($free->isNotEmpty() || $invoiceDueOn !== null) && filled($dueOn) && Carbon::parse($dueOn)->toDateString() < $issuedAt->toDateString()) {
+        if ($free->isNotEmpty() && filled($dueOn) && Carbon::parse($dueOn)->toDateString() < $issuedAt->toDateString()) {
             throw ValidationException::withMessages(['due_on' => __('payments.dueBeforeIssued')]);
         }
 
         return $this->issue(
-            ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $invoiceDueOn ?? $issuedAt->toDateString(), ...$attributes],
+            ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $issuedAt->toDateString(), ...$attributes],
             function (Invoice $invoice) use ($positions, $dueOn) {
-                $defaultRate = StudioSettings::current()->vat_mode === 'small_business' ? 0 : StudioSettings::current()->effectiveVatRate();
+                $smallBusiness = $invoice->vat_mode === 'small_business';
+                $defaultRate = $smallBusiness ? 0 : ($invoice->vat_rate ?? StudioSettings::current()->effectiveVatRate());
 
                 foreach ($positions as $index => $position) {
                     $row = $position['installment'] ?? null;
@@ -167,7 +168,7 @@ class IssueInvoice
                         'quantity' => $row === null ? ($position['quantity'] ?? 1) : 1,
                         'unit_price' => $row === null
                             ? ($position['unit_price'] ?? 0)
-                            : InvoiceFigures::fromGross((int) $row->amount, (int) ($position['vat_rate'] ?? $defaultRate))->net,
+                            : InvoiceFigures::forInstallment($row, $position['vat_rate'] ?? null, $smallBusiness, $defaultRate, $invoice)->net,
                         'discount_type' => $row === null ? ($position['discount_type'] ?? null) : null,
                         'discount_value' => $row === null ? ($position['discount_value'] ?? null) : null,
                         'vat_rate' => $position['vat_rate'] ?? null,
@@ -192,7 +193,7 @@ class IssueInvoice
                 if ($free->isNotEmpty()) {
                     $installment = PaymentInstallment::create([
                         'invoice_id' => $invoice->id,
-                        'amount' => InvoiceFigures::forPositions($free, $invoice->discount_type, $invoice->discount_value)->gross,
+                        'amount' => InvoiceFigures::forPositions($free, $invoice->discount_type, $invoice->discount_value, invoice: $invoice)->gross,
                         'due_on' => $dueOn,
                         'status' => PaymentInstallmentStatus::Invoiced,
                     ]);
@@ -203,11 +204,21 @@ class IssueInvoice
                 }
             },
             $actor,
-            function () use ($project, $positions) {
+            function () use ($project, $positions, $picked, $free, $issuedAt, $dueOn) {
                 self::ensureQuotePartsOpen($project, $positions);
 
-                return ['was_final' => self::ensureFinalComplete($positions)];
+                $invoiceDueOn = self::dueOn($issuedAt, $picked->pluck('installment'), $dueOn);
+
+                if (($free->isNotEmpty() || $invoiceDueOn !== null) && filled($dueOn) && Carbon::parse($dueOn)->toDateString() < $issuedAt->toDateString()) {
+                    throw ValidationException::withMessages(['due_on' => __('payments.dueBeforeIssued')]);
+                }
+
+                return [
+                    'due_on' => $invoiceDueOn ?? $issuedAt->toDateString(),
+                    'was_final' => self::ensureFinalComplete($positions),
+                ];
             },
+            $free->isEmpty() ? ($picked->first()['installment'] ?? null)?->acceptedQuote() : null,
         );
     }
 
@@ -293,6 +304,38 @@ class IssueInvoice
             ])]);
         }
 
+        foreach ($final as $rate) {
+            $quote = $rate->assignedQuote() ?? $rate->acceptedQuote();
+
+            if ($quote === null) {
+                continue;
+            }
+
+            $freeInvoices = QuoteLines::freeInvoiceBilling($quote)->pluck('invoice');
+
+            if ($freeInvoices->isEmpty()) {
+                continue;
+            }
+
+            $numbers = $freeInvoices->pluck('number')->implode(', ');
+            $allCancellable = $freeInvoices->every(fn (Invoice $inv) => ! $inv->isCancelled()
+                && $inv->paidAmount() === 0
+                && ! $inv->installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid || $row->isUndatedTick()));
+            $hasEarlierPlanInvoice = $rate->groupRows()
+                ->reject(fn (PaymentInstallment $row) => $ids->contains($row->id))
+                ->contains(fn (PaymentInstallment $row) => $row->isInvoiced());
+            $hasUnbilledLines = ! $hasEarlierPlanInvoice
+                && (QuoteLines::unbilled(new EloquentCollection([$quote->loadMissing('items')]))->first()?->isNotEmpty() ?? false);
+
+            $key = match (true) {
+                $allCancellable => 'payments.finalBlockedFreeInvoiceCancel',
+                $hasUnbilledLines => 'payments.finalBlockedFreeInvoiceNew',
+                default => 'payments.finalBlockedFreeInvoiceManual',
+            };
+
+            throw ValidationException::withMessages(['items' => __($key, ['numbers' => $numbers])]);
+        }
+
         return $final->isNotEmpty();
     }
 
@@ -339,11 +382,12 @@ class IssueInvoice
     }
 
     /** @param  array<string, mixed>  $attributes */
-    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard): Invoice
+    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard, ?Quote $quote = null): Invoice
     {
         // Ahead of the transaction: a number drawn for a document that cannot
         // be issued would leave a gap in the tenant's invoice sequence.
-        $studio = StudioSettings::current()->profile();
+        $settings = StudioSettings::current();
+        $studio = $settings->profile();
 
         if (blank($studio['tax_number']) && blank($studio['vat_id'])) {
             throw ValidationException::withMessages(['invoice' => __('payments.taxIdentifierMissing')]);
@@ -355,10 +399,23 @@ class IssueInvoice
             ->orderBy('id')
             ->first();
 
-        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard) {
+        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $settings, $quote) {
+            $extra = $guard();
+            $useQuote = $quote !== null && $quote->vat_mode !== null;
+            $vatMode = $useQuote ? $quote->vat_mode : $settings->vat_mode;
+            $vatRate = $useQuote
+                ? ($vatMode === 'small_business' ? 0 : (int) $quote->vat_rate)
+                : $settings->effectiveVatRate();
+            $vatNote = $vatMode === 'small_business'
+                ? ($useQuote ? $quote->vat_note : $settings->vat_note)
+                : null;
+
             $invoice = Invoice::create([
                 ...$attributes,
-                ...$guard(),
+                ...$extra,
+                'vat_mode' => $vatMode,
+                'vat_rate' => $vatRate,
+                'vat_note' => $vatNote,
                 'number' => ($this->allocate)(documentType: DocumentType::Invoice)['number'],
                 'template_id' => $template?->id,
             ]);
@@ -374,7 +431,7 @@ class IssueInvoice
             );
 
             return $invoice;
-        });
+        }, 3);
 
         if ($template !== null) {
             RenderInvoiceJob::dispatch($invoice);

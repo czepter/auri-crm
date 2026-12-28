@@ -39,7 +39,9 @@ const query = ref('')
 const OPEN = ['open', 'partial', 'overdue']
 const matches = (value: string, status: string) => value === 'all' || (value === 'open' ? OPEN.includes(status) : status === value)
 const FILTERS = ['all', 'drafts', 'open', 'paid', 'cancelled', 'credits']
-const requested = new URLSearchParams(usePage().url.split('?')[1]).get('filter') ?? ''
+const page = usePage()
+const exportError = computed(() => (page.props.errors as Record<string, string> | undefined)?.export ?? null)
+const requested = new URLSearchParams(page.url.split('?')[1]).get('filter') ?? ''
 const filter = ref(FILTERS.includes(requested) ? requested : 'all')
 
 const filters = computed(() => FILTERS.map((value) => ({ value, label: t(`invoicesOverview.${value}`) })))
@@ -48,7 +50,7 @@ const euros = (rows: App.Payments.Data.InvoiceRowData[], key: 'openAmount' | 'ov
 const openRows = computed(() => props.invoices.filter((invoice) => OPEN.includes(invoice.status)))
 const lateRows = computed(() => props.invoices.filter((invoice) => invoice.status === 'overdue'))
 const paidRows = computed(() => props.invoices.filter((invoice) => invoice.status === 'paid' && invoice.issuedOn.startsWith(String(new Date().getFullYear()))))
-const paidTotal = computed(() => formatEuros(paidRows.value.reduce((sum, row) => sum + row.paidAmount, 0)))
+const paidTotal = computed(() => formatEuros(paidRows.value.reduce((sum, row) => sum + Math.max(row.paidAmount, row.amount), 0)))
 
 const dialog = ref<string | null>(null)
 const bind = (kind: string, id: string) => ({ open: dialog.value === `${kind}:${id}`, 'onUpdate:open': (open: boolean) => (dialog.value = open ? `${kind}:${id}` : null) })
@@ -56,7 +58,7 @@ const bind = (kind: string, id: string) => ({ open: dialog.value === `${kind}:${
 const unpaid = (invoice: App.Payments.Data.InvoiceRowData) => invoice.status !== 'cancelled' && invoice.openInstallments.length > 0
 const creditable = (invoice: App.Payments.Data.InvoiceRowData) => invoice.status !== 'cancelled' && invoice.paidAmount > invoice.credited
 type Invoice = App.Payments.Data.InvoiceRowData
-const cancellable = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.paidAmount === 0 && !invoice.hasUndatedTick
+const cancellable = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.status !== 'paid' && invoice.paidAmount === 0 && !invoice.hasUndatedTick && !invoice.hasPaidInstallment
 type CreditNote = Invoice['creditNotes'][number]
 
 const importable = (invoice: Invoice) => invoice.imported && invoice.status !== 'cancelled' && invoice.amount > invoice.credited
@@ -118,6 +120,10 @@ const shown = computed(() =>
             </template>
           </div>
         </PageHead>
+
+        <p v-if="exportError" role="alert" class="mx-6 mt-4 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-small text-destructive">
+          {{ exportError }}
+        </p>
 
         <template v-if="invoices.length || drafts.length">
           <dl class="m-0 mx-6 mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-border max-[640px]:grid-cols-1">

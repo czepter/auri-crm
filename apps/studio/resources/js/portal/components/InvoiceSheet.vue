@@ -92,13 +92,13 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
     </table>
 
     <table v-if="invoice.paymentLines.length" class="mt-8 w-full max-w-[420px] border-collapse">
-      <tr :class="[ROW, '[&>td]:border-b-0']">
-        <td colspan="2" class="text-small  font-semibold  uppercase text-muted-foreground">
+      <tr>
+        <td colspan="2" class="py-2 text-small font-semibold uppercase text-muted-foreground">
           {{ $t('portal.transferTitle') }}
         </td>
       </tr>
-      <tr v-for="line in invoice.paymentLines" :key="line" :class="[ROW, '[&>td]:py-1! [&>td]:text-muted-foreground']">
-        <td colspan="2">{{ line }}</td>
+      <tr v-for="line in invoice.paymentLines" :key="line">
+        <td colspan="2" class="py-1 align-top text-body text-muted-foreground [overflow-wrap:anywhere]">{{ line }}</td>
       </tr>
     </table>
 

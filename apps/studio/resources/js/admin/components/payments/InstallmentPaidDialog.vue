@@ -4,6 +4,7 @@
  * ein Überweisungseingang fast immer auslöst. Bleibt er darunter, geht die
  * Rate auf `partial` und der Rest steht beim nächsten Mal hier.
  */
+import { computed } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import { Button } from '@/ui/button'
 import {
@@ -23,7 +24,7 @@ import { Input } from '@/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { centsToEuros, eurosToCents, formatEuros } from '@/lib/money'
-import { isoDate } from '@/admin/lib/dates'
+import { isoDate, isPriorYear } from '@/admin/lib/dates'
 
 const props = defineProps<{ installmentId: string; subject: string; recipient?: string | null; remaining: number; primary?: boolean; triggerClass?: string; bare?: boolean }>()
 
@@ -34,6 +35,7 @@ const form = useForm({
   method: 'transfer',
   reference: '',
 })
+const installmentError = computed(() => (form.errors as Record<string, string | undefined>).installment)
 
 function submit() {
   form
@@ -78,6 +80,9 @@ function submit() {
 
           <Field v-slot="{ id }" :label="$t('payments.markPaidDate')" :error="form.errors.paid_on">
             <DatePicker :id="id" v-model="form.paid_on" required />
+            <p v-if="isPriorYear(form.paid_on) && !form.errors.paid_on" role="status" class="m-0 text-small text-due">
+              {{ $t('payments.paidOnPriorYear') }}
+            </p>
           </Field>
 
           <Field v-slot="{ id }" :label="$t('payments.markPaidMethod')" :error="form.errors.method">
@@ -96,6 +101,8 @@ function submit() {
           <Field v-slot="{ id }" :label="$t('payments.markPaidReference')" :error="form.errors.reference">
             <Input :id="id" v-model="form.reference" type="text" />
           </Field>
+
+          <p v-if="installmentError" class="text-small text-destructive">{{ installmentError }}</p>
         </form>
       </DialogBody>
 

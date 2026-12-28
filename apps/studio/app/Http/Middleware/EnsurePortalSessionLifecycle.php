@@ -7,6 +7,7 @@ use App\Crm\Models\Contact;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
 use App\Payments\Models\PaymentInstallment;
+use App\Portal\Screens\DeepLinkDestination;
 use App\Portal\Support\ReturnTo;
 use App\Support\Surface;
 use Carbon\Carbon;
@@ -23,13 +24,17 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EnsurePortalSessionLifecycle
 {
-    /** Accepting, saving and signing on a project the portal shows; the link routes ask LinkedCase. */
-    private const WRITES_NEEDING_A_LIVE_LINK = [
-        'portal.quotes.accept',
-        'portal.questionnaires.update',
-        'portal.questionnaire.upload',
-        'portal.questionnaire.file.destroy',
-        'portal.contracts.sign',
+    /** Non-safe routes that carry their own credential or end/renew the session. */
+    private const UNAUTHENTICATED_WRITES = [
+        'portal.logout',
+        'portal.login.request',
+        'portal.access.renew',
+        'portal.deep-link.redeem',
+        'portal.deep-link.renew',
+        'portal.unsubscribe.store',
+        'portal.quotes.share.*',
+        'portal.questionnaires.share.*',
+        'gallery.password.store',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -52,6 +57,17 @@ class EnsurePortalSessionLifecycle
         if ($this->accessWasRevoked($guard->id()) || $this->sessionWasEnded($request, $guard->id()) || $this->deepLinkWasEnded($request)) {
             $this->endSession($request);
 
+            // A revoked/removed session must not fall through into unguarded gallery writes as a guest.
+            if (! $request->isMethodSafe() && ! $request->routeIs(...self::UNAUTHENTICATED_WRITES)) {
+                return $this->rejectWrite($request, '/anmelden', 401);
+            }
+
+            return $next($request);
+        }
+
+        if ($request->routeIs('portal.login', 'portal.login.request') && $this->deepLinkIsExpired($request)) {
+            $this->endSession($request);
+
             return $next($request);
         }
 
@@ -64,7 +80,9 @@ class EnsurePortalSessionLifecycle
             if ($request->routeIs('portal.account.*') && ! $request->routeIs('portal.account.email.confirm')) {
                 $this->endSession($request);
 
-                return redirect('/anmelden'.ReturnTo::query('/einstellungen'));
+                return $request->isMethodSafe()
+                    ? redirect('/anmelden'.ReturnTo::query('/einstellungen'))
+                    : $this->rejectWrite($request, '/anmelden'.ReturnTo::query('/einstellungen'), 401);
             }
 
             if (! $this->withinNarrowScope($request)) {
@@ -83,13 +101,12 @@ class EnsurePortalSessionLifecycle
         }
 
         // Only a session a mail link opened carries the id; a real sign-in drops it.
-        if ($request->routeIs(...self::WRITES_NEEDING_A_LIVE_LINK)) {
-            $link = ClientDeepLink::query()->find($request->session()->get('portal_deep_link'));
-
-            if ($link?->expires_at->isPast()) {
-                $request->session()->put('portal_renew_link', $link->id);
-
-                return Inertia::location('/link/abgelaufen');
+        // portal.linked.* asks LinkedCase itself so renewal targets that specific link.
+        if (! $request->isMethodSafe()
+            && ! $request->routeIs('portal.linked.*', ...self::UNAUTHENTICATED_WRITES)
+            && $request->session()->get('portal_deep_link') !== null) {
+            if ($response = $this->refuseExpiredDeepLinkWrite($request)) {
+                return $response;
             }
         }
 
@@ -104,6 +121,87 @@ class EnsurePortalSessionLifecycle
         }
 
         return $next($request);
+    }
+
+    private function deepLinkIsExpired(Request $request): bool
+    {
+        $id = $request->session()->get('portal_deep_link');
+
+        if ($id === null) {
+            return false;
+        }
+
+        $link = ClientDeepLink::query()->find($id);
+
+        return $link !== null && ($link->expires_at->isPast() || $link->isInvoiceLinkTooOld());
+    }
+
+    private function refuseExpiredDeepLinkWrite(Request $request): ?Response
+    {
+        $link = ClientDeepLink::query()->find($request->session()->get('portal_deep_link'));
+
+        if ($link === null || (! $link->expires_at->isPast() && ! $link->isInvoiceLinkTooOld())) {
+            return null;
+        }
+
+        if ($this->authorizedByNarrowLink($request)) {
+            return null;
+        }
+
+        if ($link->expires_at->isPast()) {
+            $request->session()->put('portal_renew_link', $link->id);
+
+            return $this->rejectWrite($request, '/link/abgelaufen', 403);
+        }
+
+        // /anmelden sits behind guest:portal, so the stale session must end before redirecting there.
+        $this->endSession($request);
+
+        return $this->rejectWrite(
+            $request,
+            '/anmelden'.ReturnTo::query(DeepLinkDestination::path($link)),
+            403,
+        );
+    }
+
+    private function authorizedByNarrowLink(Request $request): bool
+    {
+        $narrow = $request->session()->get('portal_narrow_links', []);
+
+        if ($narrow === []) {
+            return false;
+        }
+
+        if ($request->routeIs('gallery.*', 'portal.gallery.*', 'portal.galleries.*')) {
+            $gallery = $this->routeGallery($request);
+            $link = $gallery === null ? null : ClientDeepLink::query()->find($narrow["gallery:{$gallery->public_id}"] ?? null);
+
+            return $link !== null && $link->isUsable();
+        }
+
+        if ($request->routeIs('portal.payments.checkout')) {
+            $installment = $request->route('installment');
+            $invoiceId = $installment instanceof PaymentInstallment
+                ? $installment->invoice?->public_id
+                : PaymentInstallment::query()->where('public_id', (string) $installment)->first()?->invoice?->public_id;
+            $link = $invoiceId === null ? null : ClientDeepLink::query()->find($narrow["invoice:{$invoiceId}"] ?? null);
+
+            return $link !== null && $link->isUsable() && ! $link->isInvoiceLinkTooOld();
+        }
+
+        return false;
+    }
+
+    private function rejectWrite(Request $request, string $location, int $jsonStatus): Response
+    {
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return response()->json([
+                'message' => __('portal.link_dead'),
+                'redirect' => $location,
+            ], $jsonStatus);
+        }
+
+        return Inertia::location($location);
     }
 
     private function endSession(Request $request): void
@@ -139,7 +237,18 @@ class EnsurePortalSessionLifecycle
             return true;
         }
 
-        if ($request->routeIs('portal.logout', 'portal.deep-link*', 'portal.login*', 'portal.branding.*', 'portal.legal-text', 'portal.impressum')) {
+        if ($request->routeIs(
+            'portal.logout',
+            'portal.deep-link*',
+            'portal.login*',
+            'portal.access.renew',
+            'portal.unsubscribe.*',
+            'portal.quotes.share.*',
+            'portal.questionnaires.share.*',
+            'portal.branding.*',
+            'portal.legal-text',
+            'portal.impressum',
+        )) {
             return true;
         }
 

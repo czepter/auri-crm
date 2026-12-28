@@ -2,6 +2,7 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Models\ClientCase;
 use App\Enums\WorkflowEventType;
 use App\Models\User;
 use App\Models\WorkflowEvent;
@@ -9,8 +10,10 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Events\InstallmentPaid;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\StripeCheckoutSettlement;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
@@ -40,36 +43,84 @@ class MarkInstallmentPaid
         ?string $reference,
         ?User $actor = null,
         ?int $amount = null,
+        ?string $checkoutSessionId = null,
     ): PaymentInstallment {
-        if ($installment->status === PaymentInstallmentStatus::Paid) {
-            return $installment;
-        }
+        $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
 
-        if ($installment->status === PaymentInstallmentStatus::Cancelled) {
-            $this->reportCancelled($installment, $amount);
-
-            return $installment;
-        }
-
-        $booked = $amount ?? $installment->remaining();
-        $paidAmount = (int) $installment->paid_amount + $booked;
-        $status = $paidAmount >= (int) $installment->amount
-            ? PaymentInstallmentStatus::Paid
-            : PaymentInstallmentStatus::Partial;
-
-        $recorded = DB::transaction(function () use ($installment, $method, $paidOn, $reference, $actor, $booked, $paidAmount, $status) {
-            // Webhook and success redirect race for the same rate; the loser must not log a second payment.
-            $current = $installment->newQuery()->lockForUpdate()->find($installment->id);
-
-            if ($current === null || $current->status !== $installment->status || (int) $current->paid_amount !== (int) $installment->paid_amount) {
-                if ($current?->status === PaymentInstallmentStatus::Cancelled) {
-                    $this->reportCancelled($installment, $booked);
-                }
-
-                return false;
+        $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId) {
+            // IssueInvoice's order: project before rate, so audit/outbox FKs on cases cannot deadlock.
+            if ($caseId !== null) {
+                ClientCase::query()->whereKey($caseId)->lockForUpdate()->first();
             }
 
-            $installment->update([
+            $current = $installment->newQuery()->lockForUpdate()->find($installment->id);
+
+            if ($current === null) {
+                if ($method !== SettledVia::Stripe) {
+                    throw ValidationException::withMessages(['installment' => __('payments.cancelledNotPayable')]);
+                }
+
+                return ['recorded' => false, 'status' => null];
+            }
+
+            if ($current->status === PaymentInstallmentStatus::Cancelled) {
+                $this->reportCancelled($current, $amount);
+
+                if ($method !== SettledVia::Stripe) {
+                    throw ValidationException::withMessages(['installment' => __('payments.cancelledNotPayable')]);
+                }
+
+                return ['recorded' => false, 'status' => $current->status];
+            }
+
+            if ($checkoutSessionId !== null) {
+                $claimed = StripeCheckoutSettlement::query()->insertOrIgnore([
+                    'tenant_id' => $current->tenant_id,
+                    'session_id' => $checkoutSessionId,
+                    'payment_installment_id' => $current->id,
+                    'created_at' => now(),
+                ]);
+
+                if ($claimed === 0) {
+                    return ['recorded' => false, 'status' => $current->status];
+                }
+            }
+
+            if ($current->status === PaymentInstallmentStatus::Paid) {
+                if ($method === SettledVia::Stripe && $checkoutSessionId !== null) {
+                    $this->reportOverpaid($current, $amount, $checkoutSessionId);
+                }
+
+                return ['recorded' => false, 'status' => $current->status];
+            }
+
+            // For non-session calls (manual / legacy), guard against another payment arriving between load and lock.
+            if ($checkoutSessionId === null && (int) $current->paid_amount !== (int) $installment->paid_amount) {
+                if ($method !== SettledVia::Stripe) {
+                    throw ValidationException::withMessages(['amount' => __('payments.paymentChanged')]);
+                }
+
+                return ['recorded' => false, 'status' => $current->status];
+            }
+
+            $booked = $amount ?? $current->remaining();
+
+            if ($method !== SettledVia::Stripe) {
+                if (trim($paidOn) === '') {
+                    throw ValidationException::withMessages(['paid_on' => __('validation.required', ['attribute' => __('payments.paidOn')])]);
+                }
+
+                if ($booked < 1) {
+                    throw ValidationException::withMessages(['amount' => __('payments.paidAmountRequired')]);
+                }
+            }
+
+            $paidAmount = (int) $current->paid_amount + $booked;
+            $status = $paidAmount >= (int) $current->amount
+                ? PaymentInstallmentStatus::Paid
+                : PaymentInstallmentStatus::Partial;
+
+            $current->update([
                 'status' => $status,
                 'settled_via' => $method,
                 'paid_on' => $paidOn,
@@ -81,31 +132,27 @@ class MarkInstallmentPaid
                 event: 'payment_installment.paid',
                 actor: $actor,
                 context: [
-                    'number' => $installment->invoice?->number,
+                    'number' => $current->invoice?->number,
                     'method' => $method->value,
                     'paid_on' => $paidOn,
                     'reference' => $reference,
                     'amount' => $booked,
-                    'remaining' => max(0, (int) $installment->amount - $paidAmount),
+                    'remaining' => max(0, (int) $current->amount - $paidAmount),
                 ],
-                subject: $installment->public_id,
-                projectId: $installment->case()?->id,
+                subject: $current->public_id,
+                projectId: $current->case()?->id,
             );
 
-            if ($status === PaymentInstallmentStatus::Paid && ! $installment->invoice?->isImported() && $installment->case() !== null) {
-                WorkflowEvent::record(WorkflowEventType::PaymentReceived, $installment->case()->id, ['installment' => $installment->public_id]);
+            if ($status === PaymentInstallmentStatus::Paid && ! $current->invoice?->isImported() && $current->case() !== null) {
+                WorkflowEvent::record(WorkflowEventType::PaymentReceived, $current->case()->id, ['installment' => $current->public_id]);
             }
 
-            return true;
-        });
-
-        if (! $recorded) {
-            return $installment->fresh();
-        }
+            return ['recorded' => true, 'status' => $status];
+        }, 3);
 
         $installment = $installment->fresh();
 
-        if ($status === PaymentInstallmentStatus::Paid && ! $installment->invoice?->isImported()) {
+        if ($result['recorded'] && $result['status'] === PaymentInstallmentStatus::Paid && ! $installment->invoice?->isImported()) {
             InstallmentPaid::dispatch($installment);
         }
 
@@ -118,6 +165,16 @@ class MarkInstallmentPaid
             'Zahlung für stornierte Rate %s eingegangen (Session %s, Betrag %s).',
             $installment->public_id,
             $installment->stripe_checkout_session_id ?? '-',
+            $amount ?? $installment->remaining(),
+        )));
+    }
+
+    private function reportOverpaid(PaymentInstallment $installment, ?int $amount, string $sessionId): void
+    {
+        report(new RuntimeException(sprintf(
+            'Stripe-Zahlung für bereits bezahlte Rate %s eingegangen (Session %s, Betrag %s).',
+            $installment->public_id,
+            $sessionId,
             $amount ?? $installment->remaining(),
         )));
     }

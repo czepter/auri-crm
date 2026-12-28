@@ -199,31 +199,32 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                   <dl class="m-0 grid gap-y-4 rounded-md bg-sunk p-4" :class="soon(installment) && 'mt-4'">
                     <div v-if="bankDetails.accountHolder">
                       <dt class="text-small text-muted-foreground">{{ $t('portal.transferAccountHolder') }}</dt>
-                      <dd class="m-0 text-body">{{ bankDetails.accountHolder }}</dd>
+                      <dd class="m-0 text-body [overflow-wrap:anywhere]">{{ bankDetails.accountHolder }}</dd>
                     </div>
                     <div>
                       <dt class="text-small text-muted-foreground">{{ $t('portal.transferIban') }}</dt>
-                      <dd class="m-0 flex items-center justify-between gap-2 text-body tabular-nums">
-                        {{ iban }}
-                        <Button type="button" variant="portal-chip" @click="copy(`iban-${installment.id}`, iban)">
+                      <dd class="m-0 flex flex-wrap items-center justify-between gap-2 text-body tabular-nums">
+                        <span class="min-w-0 [overflow-wrap:anywhere]">{{ iban }}</span>
+                        <Button class="shrink-0" type="button" variant="portal-chip" @click="copy(`iban-${installment.id}`, iban)">
                           {{ copied === `iban-${installment.id}` ? $t('gallery.copied') : $t('gallery.copy') }}
                         </Button>
                       </dd>
                     </div>
                     <div v-if="bankDetails.bic">
                       <dt class="text-small text-muted-foreground">{{ $t('portal.transferBic') }}</dt>
-                      <dd class="m-0 flex items-center justify-between gap-2 text-body tabular-nums">
-                        {{ bankDetails.bic }}
-                        <Button type="button" variant="portal-chip" @click="copy('bic', bankDetails.bic)">
+                      <dd class="m-0 flex flex-wrap items-center justify-between gap-2 text-body tabular-nums">
+                        <span class="min-w-0 [overflow-wrap:anywhere]">{{ bankDetails.bic }}</span>
+                        <Button class="shrink-0" type="button" variant="portal-chip" @click="copy('bic', bankDetails.bic)">
                           {{ copied === 'bic' ? $t('gallery.copied') : $t('gallery.copy') }}
                         </Button>
                       </dd>
                     </div>
                     <div>
                       <dt class="text-small text-muted-foreground">{{ $t('portal.transferReference') }}</dt>
-                      <dd class="m-0 flex items-center justify-between gap-2 text-body tabular-nums">
-                        {{ referenceFor(installment) }}
+                      <dd class="m-0 flex flex-wrap items-center justify-between gap-2 text-body tabular-nums">
+                        <span class="min-w-0 [overflow-wrap:anywhere]">{{ referenceFor(installment) }}</span>
                         <Button
+                          class="shrink-0"
                           type="button"
                           variant="portal-chip"
                           @click="copy(installment.id, referenceFor(installment))"
@@ -258,22 +259,22 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
             <dl class="m-0 grid max-w-[560px] gap-y-4">
               <div v-if="bankDetails.accountHolder">
                 <dt class="text-small text-muted-foreground">{{ $t('portal.transferAccountHolder') }}</dt>
-                <dd class="m-0 text-body">{{ bankDetails.accountHolder }}</dd>
+                <dd class="m-0 text-body [overflow-wrap:anywhere]">{{ bankDetails.accountHolder }}</dd>
               </div>
               <div>
                 <dt class="text-small text-muted-foreground">{{ $t('portal.transferIban') }}</dt>
-                <dd class="m-0 flex items-center justify-between gap-4 text-body tabular-nums">
-                  {{ iban }}
-                  <Button type="button" variant="portal-chip" @click="copy('iban', iban)">
+                <dd class="m-0 flex flex-wrap items-center justify-between gap-2 text-body tabular-nums">
+                  <span class="min-w-0 [overflow-wrap:anywhere]">{{ iban }}</span>
+                  <Button class="shrink-0" type="button" variant="portal-chip" @click="copy('iban', iban)">
                     {{ copied === 'iban' ? $t('gallery.copied') : $t('gallery.copy') }}
                   </Button>
                 </dd>
               </div>
               <div v-if="bankDetails.bic">
                 <dt class="text-small text-muted-foreground">{{ $t('portal.transferBic') }}</dt>
-                <dd class="m-0 flex items-center justify-between gap-4 text-body tabular-nums">
-                  {{ bankDetails.bic }}
-                  <Button type="button" variant="portal-chip" @click="copy('bic', bankDetails.bic)">
+                <dd class="m-0 flex flex-wrap items-center justify-between gap-2 text-body tabular-nums">
+                  <span class="min-w-0 [overflow-wrap:anywhere]">{{ bankDetails.bic }}</span>
+                  <Button class="shrink-0" type="button" variant="portal-chip" @click="copy('bic', bankDetails.bic)">
                     {{ copied === 'bic' ? $t('gallery.copied') : $t('gallery.copy') }}
                   </Button>
                 </dd>
@@ -281,9 +282,9 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
 
               <div v-for="installment in openInstallments" :key="installment.id">
                 <dt class="text-small text-muted-foreground">{{ $t('portal.transferReference') }}</dt>
-                <dd class="m-0 flex items-center justify-between gap-4 text-body tabular-nums">
-                  {{ referenceFor(installment) }}
-                  <Button type="button" variant="portal-chip" @click="copy(installment.id, referenceFor(installment))">
+                <dd class="m-0 flex flex-wrap items-center justify-between gap-2 text-body tabular-nums">
+                  <span class="min-w-0 [overflow-wrap:anywhere]">{{ referenceFor(installment) }}</span>
+                  <Button class="shrink-0" type="button" variant="portal-chip" @click="copy(installment.id, referenceFor(installment))">
                     {{ copied === installment.id ? $t('gallery.copied') : $t('gallery.copy') }}
                   </Button>
                 </dd>

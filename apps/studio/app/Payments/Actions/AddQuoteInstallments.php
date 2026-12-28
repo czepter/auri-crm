@@ -23,13 +23,15 @@ class AddQuoteInstallments
         DB::transaction(function () use ($project, $quote, $actor) {
             // A double click waits here and then finds the rates.
             ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
-            $quote = Quote::query()->findOrFail($quote->id);
+            $quote = Quote::query()->with('items')->findOrFail($quote->id);
             $plan = $project->paymentPlan()->lockForUpdate()->firstOrFail();
+            $open = QuoteLines::openGross($quote);
 
             $refusal = match (true) {
                 $quote->case_id !== $project->id || $quote->isImported() || $quote->status !== QuoteStatus::Accepted => 'quotes.revoke.notAccepted',
                 $plan->isSettled() => 'payments.planSettled',
                 QuoteLines::hasRates($quote) => 'payments.quoteHasRates',
+                $open <= 0 => 'payments.quoteNothingOpen',
                 default => null,
             };
 
@@ -37,12 +39,11 @@ class AddQuoteInstallments
                 throw ValidationException::withMessages(['quote' => __($refusal)]);
             }
 
-            $gross = $quote->gross();
             $stages = $quote->paymentStages;
             $today = today()->toDateString();
             $rows = $stages->isEmpty()
-                ? [['amount' => $gross, 'label' => null, 'note' => null, 'due_on' => today()->addDays(StudioSettings::current()->payment_term_days)->toDateString()]]
-                : PaymentStageSplitter::split($gross, $stages);
+                ? [['amount' => $open, 'label' => null, 'note' => null, 'due_on' => today()->addDays(StudioSettings::current()->payment_term_days)->toDateString()]]
+                : PaymentStageSplitter::split($open, $stages);
             $later = $project->primaryShoot()->value('date') ?? $today;
             $next = (int) $plan->installments()->max('sort_order') + 1;
 
@@ -59,7 +60,7 @@ class AddQuoteInstallments
                 WorkflowEvent::record(WorkflowEventType::InstallmentCreated, $project->id, ['installment' => $installment->public_id]);
             }
 
-            $plan->update(['total' => $plan->total + $gross]);
+            $plan->update(['total' => $plan->total + $open]);
 
             AuditLogger::record(
                 event: 'payment_plan.extended',

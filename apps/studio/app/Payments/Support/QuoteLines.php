@@ -2,8 +2,10 @@
 
 namespace App\Payments\Support;
 
+use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
+use App\Quotes\Enums\DiscountType;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
@@ -187,7 +189,8 @@ final class QuoteLines
     /** Nothing of the quote needs rates any more: it has its own, or free invoices carry all of it. */
     public static function settledQuote(Quote $quote): bool
     {
-        return self::hasRates($quote) || self::fullyBilled($quote);
+        return self::hasRates($quote)
+            || ($quote->gross() > 0 ? self::openGross($quote) === 0 : self::fullyBilled($quote));
     }
 
     private static function fullyBilled(Quote $quote): bool
@@ -200,7 +203,106 @@ final class QuoteLines
 
     public static function partlyBilled(Quote $quote): bool
     {
-        return self::billedItems($quote->items->pluck('id')->all())->isNotEmpty() || self::timeInvoiced($quote);
+        return self::billedGross($quote) > 0;
+    }
+
+    /**
+     * Standing free invoices that currently bill any positive gross of this quote
+     * (net of credit notes). Cancelled, imported and fully credited invoices do not count.
+     *
+     * @return Collection<int, array{invoice: Invoice, billed: int}>
+     */
+    public static function freeInvoiceBilling(Quote $quote): Collection
+    {
+        $itemIds = $quote->items->pluck('id')->all();
+
+        $invoices = Invoice::query()
+            ->own()
+            ->whereNull('cancelled_at')
+            ->whereHas('items', fn (Builder $item) => $item
+                ->when($itemIds !== [], fn (Builder $query) => $query->whereIn('quote_item_id', $itemIds))
+                ->when($itemIds !== [], fn (Builder $query) => $query->orWhere('time_quote_id', $quote->id), fn (Builder $query) => $query->where('time_quote_id', $quote->id)))
+            ->with(['items', 'installments', 'creditNotes'])
+            ->orderBy('id')
+            ->get();
+
+        $smallBusiness = $quote->vat_mode === 'small_business';
+        $result = collect();
+
+        foreach ($invoices as $invoice) {
+            $matching = $invoice->items->filter(fn (InvoiceItem $item) => ($item->quote_item_id !== null && in_array($item->quote_item_id, $itemIds, true))
+                || $item->time_quote_id === $quote->id);
+
+            if ($matching->isEmpty()) {
+                continue;
+            }
+
+            $allMatch = $matching->count() === $invoice->items->count();
+            $invoiceGross = $invoice->amount();
+
+            if ($allMatch) {
+                $share = $invoiceGross;
+                $credit = $invoice->creditedAmount();
+            } else {
+                $freeItems = $invoice->items->whereNull('payment_installment_id');
+                $discountType = $invoice->discount_type;
+                $discountValue = $invoice->discount_value;
+
+                if ($discountType === DiscountType::Amount && $discountValue !== null) {
+                    $freeNet = (int) $freeItems->sum(fn (InvoiceItem $item) => $item->asQuoteItem()->discountedLineTotal());
+                    $matchingNet = (int) $matching->sum(fn (InvoiceItem $item) => $item->asQuoteItem()->discountedLineTotal());
+                    $discountValue = $freeNet > 0 ? (int) round($discountValue * $matchingNet / $freeNet) : 0;
+
+                    if ($discountValue < 1) {
+                        $discountType = null;
+                        $discountValue = null;
+                    }
+                }
+
+                if ($invoice->vat_mode !== null) {
+                    $share = InvoiceFigures::forPositions($matching, $discountType, $discountValue, invoice: $invoice)->gross;
+                } else {
+                    $freeGross = (int) $invoice->installments->whereNull('payment_plan_id')->sum('amount');
+                    $allStandard = InvoiceFigures::forPositions($freeItems, $invoice->discount_type, $invoice->discount_value, standardVat: true);
+                    $invoiceSmallBusiness = $freeGross === $allStandard->net && $allStandard->vat > 0
+                        ? true
+                        : ($smallBusiness && $allStandard->vat === 0);
+
+                    $figures = InvoiceFigures::forPositions(
+                        $matching,
+                        $discountType,
+                        $discountValue,
+                        standardVat: ! $invoiceSmallBusiness,
+                    );
+                    $share = $invoiceSmallBusiness ? $figures->net : $figures->gross;
+                }
+                $credit = $invoiceGross > 0
+                    ? (int) round($invoice->creditedAmount() * $share / $invoiceGross)
+                    : 0;
+            }
+
+            $netBilled = max(0, $share - $credit);
+
+            if ($netBilled > 0) {
+                $result->push(['invoice' => $invoice, 'billed' => $netBilled]);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Gross already billed for this quote on standing free invoices, net of credit notes.
+     * Cancelled invoices and credited amounts do not count as billed.
+     */
+    public static function billedGross(Quote $quote): int
+    {
+        return min($quote->gross(), (int) self::freeInvoiceBilling($quote)->sum('billed'));
+    }
+
+    public static function openGross(Quote $quote): int
+    {
+        return max(0, $quote->gross() - self::billedGross($quote));
     }
 
     /**

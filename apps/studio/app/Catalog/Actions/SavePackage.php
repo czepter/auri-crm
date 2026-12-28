@@ -86,7 +86,7 @@ class SavePackage
                 'description' => $item['description'] ?? null,
                 'quantity' => $item['quantity'],
                 'unit_price' => $item['unit_price'] ?? null,
-                'vat_rate' => $item['vat_rate'] ?? null,
+                'vat_rate' => array_key_exists('vat_rate', $item) ? $item['vat_rate'] : $line->vat_rate,
                 'sort_order' => $index,
                 'selectable' => $item['selectable'] ?? false,
                 'selected' => $item['selected'] ?? false,

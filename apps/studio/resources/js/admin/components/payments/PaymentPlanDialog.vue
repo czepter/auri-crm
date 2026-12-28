@@ -89,9 +89,9 @@ function submit() {
             </InputGroup>
           </Field>
 
-          <PaymentInstallmentsEditor v-model="form.installments" :can-add="plan.takesNewRates" />
+          <PaymentInstallmentsEditor v-model="form.installments" :can-add="plan.takesNewRates" :errors="form.errors" />
 
-          <p v-if="Object.keys(form.errors).some((key) => key.startsWith('installments'))" class="text-small text-destructive">
+          <p v-if="Object.keys(form.errors).some((key) => key.startsWith('installments'))" role="alert" class="text-small text-destructive">
             {{ Object.entries(form.errors).find(([key]) => key.startsWith('installments'))?.[1] }}
           </p>
         </form>

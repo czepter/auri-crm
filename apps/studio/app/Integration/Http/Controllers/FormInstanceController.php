@@ -13,7 +13,9 @@ use App\Crm\Models\FormTemplate;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Mirrors App\Crm\Http\Controllers\FormInstanceController's store, update,
@@ -56,9 +58,10 @@ class FormInstanceController extends Controller
     public function update(Request $request, FormInstance $formInstance, SyncFormInstanceFields $sync): JsonResponse
     {
         $validated = $request->validate([
+            'revision' => ['nullable', 'string'],
             'name' => ['required', 'string', 'max:255'],
-            'fields' => ['array'],
-            'fields.*.id' => ['nullable', 'string', 'distinct'],
+            'fields' => ['present', 'array'],
+            'fields.*.id' => ['nullable', 'string', 'distinct:strict'],
             'fields.*.label' => ['required', 'string', 'max:255'],
             'fields.*.type' => ['required', Rule::enum(FormFieldType::class)],
             'fields.*.required' => ['required', 'boolean'],
@@ -66,11 +69,9 @@ class FormInstanceController extends Controller
             ...$this->optionRules($request),
         ]);
 
-        $formInstance->update(['name' => $validated['name']]);
+        $sync($formInstance, $validated['fields'] ?? [], $validated['revision'] ?? null, $validated['name'], protectAllAnswered: true);
 
-        $sync($formInstance, $validated['fields']);
-
-        return response()->json(['data' => FormInstanceData::fromModel($formInstance->load('fields.currentAnswer'))]);
+        return response()->json(['data' => FormInstanceData::fromModel($formInstance->fresh(['fields.currentAnswer', 'fields.files']))]);
     }
 
     public function share(Request $request, FormInstance $formInstance): JsonResponse
@@ -93,18 +94,59 @@ class FormInstanceController extends Controller
 
     public function answer(Request $request, FormInstanceField $formInstanceField): JsonResponse
     {
-        abort_if($formInstanceField->type === FormFieldType::File, 422, 'A file field cannot be answered over the api.');
-        abort_if($formInstanceField->type === FormFieldType::Section, 422, 'A section has no answer.');
+        $validated = $request->validate([
+            'value' => ['nullable', 'string', 'max:20000'],
+            'revision' => ['nullable', 'string'],
+        ]);
 
-        $validated = $request->validate(['value' => ['nullable', 'string', 'max:20000']]);
+        $instance = DB::transaction(function () use ($formInstanceField, $validated): FormInstance {
+            $locked = FormInstance::query()
+                ->whereKey($formInstanceField->form_instance_id)
+                ->with(['fields.currentAnswer', 'fields.files'])
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        $value = $formInstanceField->type === FormFieldType::GroupPhotos
-            ? FormInstanceField::normaliseGroupPhotos($validated['value'] ?? null)
-            : $validated['value'] ?? null;
+            $revision = $validated['revision'] ?? null;
 
-        $formInstanceField->answer($value);
+            $seen = $revision !== null ? $locked->assertQuestionsRevision($revision) : null;
 
-        return response()->json(['data' => FormInstanceData::fromModel($formInstanceField->formInstance->load('fields.currentAnswer'))]);
+            $field = $locked->fields->firstWhere('id', $formInstanceField->id);
+
+            if (! $field instanceof FormInstanceField) {
+                throw ValidationException::withMessages(['field' => __('validation.form_questions_changed')]);
+            }
+
+            if ($field->type !== $formInstanceField->type && in_array($field->type, [FormFieldType::File, FormFieldType::Section], true)) {
+                throw ValidationException::withMessages(['field' => __('validation.form_questions_changed')]);
+            }
+
+            abort_if($field->type === FormFieldType::File, 422, 'A file field cannot be answered over the api.');
+            abort_if($field->type === FormFieldType::Section, 422, 'A section has no answer.');
+
+            if ($seen !== null) {
+                $locked->assertAnswersUnchanged(collect([$field]), $seen);
+            }
+
+            $raw = $validated['value'] ?? null;
+
+            if ($field->type === FormFieldType::GroupPhotos && ! FormInstanceField::isValidGroupPhotosPayload($raw)) {
+                $message = $field->type !== $formInstanceField->type
+                    ? __('validation.form_questions_changed')
+                    : __('validation.form_group_photos_invalid');
+
+                throw ValidationException::withMessages(['value' => $message]);
+            }
+
+            $value = $field->type === FormFieldType::GroupPhotos
+                ? FormInstanceField::normaliseGroupPhotos($raw)
+                : $raw;
+
+            $field->answer($value);
+
+            return $locked->fresh(['fields.currentAnswer', 'fields.files']);
+        });
+
+        return response()->json(['data' => FormInstanceData::fromModel($instance)]);
     }
 
     /** Same shape App\Crm\Http\Controllers\FormInstanceController::optionRules() validates with. */

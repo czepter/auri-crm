@@ -2,6 +2,7 @@
 
 namespace App\Quotes\Actions;
 
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Numbering\Actions\AllocateDocumentNumber;
@@ -35,8 +36,8 @@ class DuplicateQuote
                 'pricing_mode' => $source->pricing_mode,
                 'number' => $allocation['number'],
                 'valid_until' => now()->addDays(StudioSettings::current()->quote_validity_days)->toDateString(),
-                'intro' => $source->intro,
-                'outro' => $source->outro,
+                'intro' => InlineHtmlSanitizer::letter($source->intro),
+                'outro' => InlineHtmlSanitizer::letter($source->outro),
                 'discount_type' => $source->discount_type,
                 'discount_value' => $source->discount_value,
                 'discount_hidden' => $source->discount_hidden,
@@ -59,7 +60,7 @@ class DuplicateQuote
             $quote->items()->createMany(
                 $source->items->map(fn ($item) => $item->only([
                     'title', 'description', 'quantity', 'unit_price', 'sort_order',
-                    'discount_type', 'discount_value', 'selectable', 'selected', 'outcome', 'image_path',
+                    'discount_type', 'discount_value', 'vat_rate', 'selectable', 'selected', 'outcome', 'image_path',
                 ]))->all()
             );
 

@@ -78,6 +78,7 @@ class QuestionnaireController extends Controller
                 'id' => $instance->public_id,
                 'name' => $instance->name,
                 'closed' => $instance->isClosed(),
+                'revision' => $instance->revision(),
                 'fields' => $instance->fields->map(FormInstanceFieldData::fromModel(...))->all(),
             ],
         ]);
@@ -108,23 +109,63 @@ class QuestionnaireController extends Controller
     {
         abort_if($instance->isClosed(), 403);
 
-        $answers = $request->validate([
+        $validated = $request->validate([
+            'revision' => ['nullable', 'string'],
             'answers' => ['array'],
             // 20k rather than 5k because a Gruppenfotos plan travels as JSON
             // through this same map; FormInstanceField::normaliseGroupPhotos()
             // caps what actually survives.
             'answers.*' => ['nullable', 'string', 'max:20000'],
-        ])['answers'] ?? [];
+        ]);
 
-        $this->assertRequiredAnswered($instance, $answers);
+        $answers = $validated['answers'] ?? [];
+        $revision = $validated['revision'] ?? null;
 
-        $changed = DB::transaction(function () use ($instance, $answers, $contact) {
-            FormInstance::query()->whereKey($instance->id)->lockForUpdate()->first();
-            $instance->load(self::WITH);
+        $changed = DB::transaction(function () use ($instance, $answers, $revision, $contact) {
+            $locked = FormInstance::query()
+                ->whereKey($instance->id)
+                ->with(self::WITH)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            abort_unless($locked->isShared(), 404);
+            abort_if($locked->isClosed(), 403);
+
+            $seen = $revision !== null ? $locked->assertQuestionsRevision($revision) : null;
+
+            $answerable = $locked->fields
+                ->reject(fn (FormInstanceField $field) => in_array($field->type, [FormFieldType::File, FormFieldType::Section], true))
+                ->keyBy('public_id');
+
+            foreach ($answers as $fieldId => $raw) {
+                $field = $answerable->get($fieldId);
+
+                if (! $field instanceof FormInstanceField) {
+                    if ($this->normalise(is_string($raw) ? $raw : null) !== null) {
+                        throw ValidationException::withMessages(['revision' => __('validation.form_questions_changed')]);
+                    }
+
+                    continue;
+                }
+
+                if ($field->type === FormFieldType::GroupPhotos
+                    && ! FormInstanceField::isValidGroupPhotosPayload(is_string($raw) ? $raw : null)) {
+                    throw ValidationException::withMessages(['revision' => __('validation.form_questions_changed')]);
+                }
+            }
+
+            if ($seen !== null) {
+                $written = $answerable->filter(fn (FormInstanceField $field) => array_key_exists($field->public_id, $answers))->values();
+                $locked->assertAnswersUnchanged($written, $seen);
+            }
+
+            $this->assertRequiredAnswered($locked, $answers);
+
             $changed = 0;
 
-            foreach ($instance->fields as $field) {
-                if (in_array($field->type, [FormFieldType::File, FormFieldType::Section], true)) {
+            foreach ($locked->fields as $field) {
+                if (in_array($field->type, [FormFieldType::File, FormFieldType::Section], true)
+                    || ! array_key_exists($field->public_id, $answers)) {
                     continue;
                 }
 
@@ -142,16 +183,16 @@ class QuestionnaireController extends Controller
                 AuditLogger::record(
                     event: 'portal.questionnaire.answered',
                     context: ['contact' => $contact?->public_id, 'fields' => $changed],
-                    subject: $instance->public_id,
-                    projectId: $instance->case_id,
+                    subject: $locked->public_id,
+                    projectId: $locked->case_id,
                 );
             }
 
             // The one submit button is the handing-in; only the first one is the event.
-            if ($instance->submitted_at === null) {
-                $instance->forceFill(['submitted_at' => now()])->save();
+            if ($locked->submitted_at === null) {
+                $locked->forceFill(['submitted_at' => now()])->save();
 
-                WorkflowEvent::record(WorkflowEventType::QuestionnaireSubmitted, $instance->case_id, ['questionnaire' => $instance->public_id]);
+                WorkflowEvent::record(WorkflowEventType::QuestionnaireSubmitted, $locked->case_id, ['questionnaire' => $locked->public_id]);
             }
 
             return $changed;
@@ -215,6 +256,12 @@ class QuestionnaireController extends Controller
     {
         abort_if($instance->isClosed(), 403);
 
+        $revision = $request->validate(['revision' => ['nullable', 'string']])['revision'] ?? null;
+
+        if ($revision !== null) {
+            $instance->assertQuestionsRevision($revision);
+        }
+
         $field = $instance->fields
             ->firstWhere('public_id', $request->input('field'));
 
@@ -222,7 +269,7 @@ class QuestionnaireController extends Controller
 
         $request->validate(['file' => $field->fileRules()]);
 
-        $file = $field->attachFile($request->file('file'), $contact);
+        $file = $field->attachFile($request->file('file'), $contact, $revision, requirePortalOpen: true);
 
         AuditLogger::record(
             event: 'portal.questionnaire.file_uploaded',
@@ -237,32 +284,49 @@ class QuestionnaireController extends Controller
     }
 
     /** Scoped through the questionnaire, so a file id from another booking is a 404 and not a delete. */
-    public function destroyFile(string $case, string $questionnaire, string $file): RedirectResponse
+    public function destroyFile(Request $request, string $case, string $questionnaire, string $file): RedirectResponse
     {
-        return $this->remove($this->find($case, $questionnaire), auth('portal')->user(), $file);
+        return $this->remove($request, $this->find($case, $questionnaire), auth('portal')->user(), $file);
     }
 
-    public function destroySharedFile(string $token, string $file): RedirectResponse
+    public function destroySharedFile(Request $request, string $token, string $file): RedirectResponse
     {
-        return $this->remove($this->findShared($token), null, $file);
+        return $this->remove($request, $this->findShared($token), null, $file);
     }
 
-    public function destroyLinkedFile(ClientDeepLink $link, string $file): RedirectResponse
+    public function destroyLinkedFile(Request $request, ClientDeepLink $link, string $file): RedirectResponse
     {
-        return $this->remove($this->findLinked($link), auth('portal')->user(), $file);
+        return $this->remove($request, $this->findLinked($link), auth('portal')->user(), $file);
     }
 
-    private function remove(FormInstance $instance, ?Contact $contact, string $file): RedirectResponse
+    private function remove(Request $request, FormInstance $instance, ?Contact $contact, string $file): RedirectResponse
     {
         abort_if($instance->isClosed(), 403);
 
-        $row = FormInstanceFile::query()
-            ->where('public_id', $file)
-            ->whereIn('form_instance_field_id', $instance->fields->pluck('id'))
-            ->firstOrFail();
+        $revision = $request->validate(['revision' => ['nullable', 'string']])['revision'] ?? null;
 
-        $name = $row->name;
-        $row->purge();
+        [$name, $path] = DB::transaction(function () use ($instance, $file, $revision) {
+            $locked = FormInstance::query()->whereKey($instance->id)->with('fields')->lockForUpdate()->firstOrFail();
+            abort_unless($locked->isShared(), 404);
+            abort_if($locked->isClosed(), 403);
+
+            if ($revision !== null) {
+                $locked->assertQuestionsRevision($revision);
+            }
+
+            $row = FormInstanceFile::query()
+                ->where('public_id', $file)
+                ->whereIn('form_instance_field_id', $locked->fields->pluck('id'))
+                ->firstOrFail();
+
+            $name = $row->name;
+            $path = $row->path;
+            $row->delete();
+
+            return [$name, $path];
+        });
+
+        Storage::disk('documents')->delete($path);
 
         AuditLogger::record(
             event: 'portal.questionnaire.file_deleted',
@@ -300,7 +364,9 @@ class QuestionnaireController extends Controller
             ->filter(fn (FormInstanceField $field) => $field->required)
             ->filter(fn (FormInstanceField $field) => $field->type === FormFieldType::File
                 ? $field->files->isEmpty()
-                : $this->valueFor($field, $answers) === null)
+                : (array_key_exists($field->public_id, $answers)
+                    ? $this->valueFor($field, $answers) === null
+                    : $field->currentAnswer?->value === null))
             ->mapWithKeys(fn (FormInstanceField $field) => [
                 "answers.{$field->public_id}" => __('validation.required', ['attribute' => $field->label]),
             ])

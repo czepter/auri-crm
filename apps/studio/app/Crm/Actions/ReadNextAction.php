@@ -74,7 +74,7 @@ class ReadNextAction
 
         $plan = $project->paymentPlan;
 
-        if ($plan === null || $plan->total - $plan->installments()->sum('paid_amount') <= 0) {
+        if ($plan === null || $plan->total - $plan->installments()->whereNull('cancelled_at')->get()->sum->effectivePaidAmount() <= 0) {
             return ['label' => 'project.completeMenu', 'href' => null, 'post' => "{$base}/abschluss"];
         }
 

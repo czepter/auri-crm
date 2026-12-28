@@ -7,6 +7,7 @@ use App\Contracts\Models\Contract;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\DocumentRenderer;
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Support\GotenbergClient;
 use App\Support\LiveUpdate;
@@ -58,7 +59,7 @@ class EnsureContractArtifact
     private function render(Contract $contract): Contract
     {
         $resolved = MergeFieldResolver::resolve(
-            $contract->resolvedBody(),
+            InlineHtmlSanitizer::document($contract->resolvedBody(), keepMergeHref: true) ?? '',
             $this->mergeData->forCase($contract->case),
             escape: true,
         );

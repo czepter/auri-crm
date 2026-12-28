@@ -10,7 +10,7 @@ import { quoteTone } from '@/admin/lib/quoteDisplay'
 import Chip from '@/ui/page/Chip.vue'
 import PaymentPlanDialog from '@/admin/components/payments/PaymentPlanDialog.vue'
 import TickDateDialog from '@/admin/components/payments/TickDateDialog.vue'
-import { isUndatedTick } from '@/admin/lib/ticks'
+import { isDatedTick, isUndatedTick } from '@/admin/lib/ticks'
 
 const props = defineProps<{
   projectId: string
@@ -81,9 +81,16 @@ const total = computed(() => props.payments?.rows.reduce((sum, row) => sum + row
           <span v-if="row.quoteNumber || row.unclear" class="block text-ink-2">
             {{ row.quoteNumber ? $t('quotePayments.quote', { number: row.quoteNumber }) : $t('quotePayments.unclearRate') }}
           </span>
-          <span v-if="payments.plan?.installments[index] && isUndatedTick(payments.plan.installments[index])" class="flex items-center gap-2 text-destructive">
+          <span v-if="payments.plan?.installments[index] && isUndatedTick(payments.plan.installments[index])" class="mt-2 flex flex-wrap items-center gap-2 text-destructive">
             {{ $t('payments.tickUndated') }}
             <TickDateDialog v-if="canManagePaymentPlan" :installment-id="payments.plan.installments[index].id" />
+          </span>
+          <span v-else-if="canManagePaymentPlan && payments.plan?.installments[index] && isDatedTick(payments.plan.installments[index])" class="mt-2 block">
+            <TickDateDialog
+              :installment-id="payments.plan.installments[index].id"
+              :current-date="payments.plan.installments[index].paidOn"
+              :label="$t('payments.tickDateEdit')"
+            />
           </span>
         </span>
         <span class="w-28 flex-none text-right font-semibold tabular-nums">{{ formatEuros(row.amount) }}</span>

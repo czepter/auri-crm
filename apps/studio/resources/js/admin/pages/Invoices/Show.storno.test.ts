@@ -62,4 +62,67 @@ describe('Rechnung Storno bei Rate ohne Eingangsdatum', () => {
     const htmlOpen = await renderComponent(Index, { invoices: [openRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
     expect(htmlOpen).toContain('aria-label="Weitere Aktionen"')
   })
+
+  it('hides Storno and Gutschrift for a dated tick without paidAmount and shows Rückgängig instead', async () => {
+    const base = meta.args!.invoice!
+    const amountless = {
+      ...base,
+      undatedTickId: null,
+      undoablePaymentId: 'ra-1',
+      row: { ...base.row, status: 'paid', statusLabel: 'Bezahlt', paidAmount: 0, openAmount: 0, openInstallments: [], hasUndatedTick: false },
+    }
+
+    const htmlShow = await renderComponent(Show, { invoice: amountless, hasCreditNoteDraft: false })
+    expect(htmlShow).not.toContain('Rechnung stornieren')
+    expect(htmlShow).not.toContain('Gutschrift erstellen')
+    expect(htmlShow).toContain('Rückgängig')
+
+    const amountlessRow = { ...base.row, status: 'paid', statusLabel: 'Bezahlt', paidAmount: 0, openAmount: 0, openInstallments: [], hasDocument: false, hasUndatedTick: false }
+    const htmlIndex = await renderComponent(Index, { invoices: [amountlessRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
+    expect(htmlIndex).not.toContain('aria-label="Weitere Aktionen"')
+  })
+
+  it('hides Storno on Show and Index for a multi-rate open invoice carrying a dated amountless paid rate', async () => {
+    const base = meta.args!.invoice!
+    const multiRateRow = {
+      ...base.row,
+      status: 'open',
+      statusLabel: 'Offen',
+      paidAmount: 0,
+      hasDocument: false,
+      hasUndatedTick: false,
+      hasPaidInstallment: true,
+    }
+    const multiRate = { ...base, undatedTickId: null, row: multiRateRow }
+
+    const htmlShow = await renderComponent(Show, { invoice: multiRate, hasCreditNoteDraft: false })
+    expect(htmlShow).not.toContain('Rechnung stornieren')
+
+    const multiRateIndexRow = { ...multiRateRow, openInstallments: [] }
+    const htmlIndex = await renderComponent(Index, { invoices: [multiRateIndexRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
+    expect(htmlIndex).not.toContain('aria-label="Weitere Aktionen"')
+
+    const cancellableIndexRow = { ...multiRateIndexRow, hasPaidInstallment: false }
+    const htmlCancellable = await renderComponent(Index, { invoices: [cancellableIndexRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
+    expect(htmlCancellable).toContain('aria-label="Weitere Aktionen"')
+  })
+
+  it('counts paid legacy ticks with paidAmount 0 in the Index paidTotal KPI', async () => {
+    const base = meta.args!.invoice!
+    const year = new Date().getFullYear()
+    const legacyPaidRow = {
+      ...base.row,
+      issuedOn: `${year}-05-10`,
+      amount: 40_000,
+      paidAmount: 0,
+      openAmount: 0,
+      status: 'paid',
+      statusLabel: 'Bezahlt',
+      openInstallments: [],
+      hasUndatedTick: true,
+      hasPaidInstallment: true,
+    }
+    const html = await renderComponent(Index, { invoices: [legacyPaidRow], drafts: [], creditNoteDrafts: [], exportYears: [] })
+    expect(html).toContain('400,00\u00A0€')
+  })
 })

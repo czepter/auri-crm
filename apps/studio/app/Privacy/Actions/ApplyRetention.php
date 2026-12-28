@@ -42,8 +42,15 @@ class ApplyRetention
                 ($this->erase)($contact, $actor, $policy);
             } catch (Throwable $e) {
                 $this->report($e, $contact);
+
                 // A job queued after the commit can fail once the contact is already erased.
-                $contact->refresh();
+                try {
+                    $contact->refresh();
+                } catch (Throwable $refresh) {
+                    $this->report($refresh, $contact);
+
+                    return;
+                }
 
                 if (! $contact->isDsgvoErased()) {
                     $this->recordFailure($contact);
@@ -64,7 +71,11 @@ class ApplyRetention
         });
 
         if ($count > 0) {
-            AuditLogger::record('retention.erased', actor: $actor, context: ['count' => $count, 'months' => $months]);
+            try {
+                AuditLogger::record('retention.erased', actor: $actor, context: ['count' => $count, 'months' => $months]);
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
 
         return $count;
@@ -94,8 +105,10 @@ class ApplyRetention
     /** Also once the contact is erased by hand. */
     public function clearFailure(Contact $contact): void
     {
-        InAppNotification::query()->where('type', RetentionFailed::class)->where('data->contact', $contact->public_id)->delete();
-        $contact->forceFill(['retention_failed_at' => null])->save();
+        DB::transaction(function () use ($contact) {
+            InAppNotification::query()->where('type', RetentionFailed::class)->where('data->contact', $contact->public_id)->delete();
+            $contact->forceFill(['retention_failed_at' => null])->save();
+        });
     }
 
     private function report(Throwable $e, Contact $contact): void

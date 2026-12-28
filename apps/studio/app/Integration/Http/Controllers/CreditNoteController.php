@@ -67,25 +67,25 @@ class CreditNoteController extends Controller
 
     public function showDraft(Invoice $invoice): JsonResponse
     {
-        return response()->json(['data' => $invoice->creditNoteDraft?->payload]);
+        return response()->json(['data' => InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload)]);
     }
 
     public function saveDraft(Request $request, Invoice $invoice): JsonResponse
     {
-        $validated = $request->validate([
+        $validated = InlineHtmlSanitizer::letterPayload($request->validate([
             ...AdminInvoiceController::creditNoteRules(),
             'taken' => ['array'],
             'taken.*' => ['boolean'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
-        ]);
+        ]));
 
         $draft = CreditNoteDraft::updateOrCreate(
             ['invoice_id' => $invoice->id],
             ['payload' => $validated, 'created_by' => $request->user('api') instanceof User ? $request->user('api')->id : null],
         );
 
-        return response()->json(['data' => $draft->payload]);
+        return response()->json(['data' => InlineHtmlSanitizer::letterPayload($draft->payload)]);
     }
 
     public function destroyDraft(Invoice $invoice): Response

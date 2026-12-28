@@ -5,6 +5,7 @@ namespace App\Documents\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Documents\Enums\DocumentTemplateType;
+use App\Documents\Support\InlineHtmlSanitizer;
 use Database\Factories\Documents\DocumentTemplateFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -111,6 +112,8 @@ class DocumentTemplate extends Model
                 ->where('family_id', $this->family_id)
                 ->max('version');
 
+            $blocks = array_key_exists('blocks', $attributes) ? $attributes['blocks'] : $this->blocks;
+
             $version = static::create([
                 'family_id' => $this->family_id,
                 'version' => $next,
@@ -118,8 +121,8 @@ class DocumentTemplate extends Model
                 'shoot_kind' => $this->shoot_kind,
                 'name' => $attributes['name'],
                 'subject' => array_key_exists('subject', $attributes) ? $attributes['subject'] : $this->subject,
-                'body' => $attributes['body'],
-                'blocks' => $attributes['blocks'] ?? $this->blocks,
+                'body' => InlineHtmlSanitizer::document($attributes['body'], keepMergeHref: true) ?? '',
+                'blocks' => is_array($blocks) ? InlineHtmlSanitizer::blocks($blocks) : $blocks,
                 'is_current' => true,
             ]);
 
@@ -136,6 +139,8 @@ class DocumentTemplate extends Model
     /** A brand new template, the first version of a fresh family. */
     public static function createFirstVersion(array $attributes): self
     {
+        $blocks = $attributes['blocks'] ?? null;
+
         return static::create([
             'family_id' => (string) new Cuid2,
             'version' => 1,
@@ -143,8 +148,8 @@ class DocumentTemplate extends Model
             'shoot_kind' => $attributes['shoot_kind'] ?? null,
             'name' => $attributes['name'],
             'subject' => $attributes['subject'] ?? null,
-            'body' => $attributes['body'],
-            'blocks' => $attributes['blocks'] ?? null,
+            'body' => InlineHtmlSanitizer::document($attributes['body'], keepMergeHref: true) ?? '',
+            'blocks' => is_array($blocks) ? InlineHtmlSanitizer::blocks($blocks) : null,
             'is_current' => true,
         ]);
     }
