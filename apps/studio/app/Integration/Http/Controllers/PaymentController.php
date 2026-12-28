@@ -93,6 +93,8 @@ class PaymentController extends Controller
             'paid_on' => ['required', 'date', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
             'method' => ['required', Rule::enum(SettledVia::class)],
             'reference' => ['nullable', 'string', 'max:255'],
+            'amount' => ['nullable', 'integer', 'min:1'],
+            'expected_remaining' => ['nullable', 'integer', 'min:0'],
         ]);
 
         $markPaid(
@@ -101,6 +103,9 @@ class PaymentController extends Controller
             $validated['paid_on'],
             $validated['reference'] ?? null,
             $this->actor($request),
+            $validated['amount'] ?? null,
+            expectedRemaining: $validated['expected_remaining'] ?? null,
+            exactAmount: true,
         );
 
         return response()->json(['data' => $this->installmentData($installment->fresh())]);

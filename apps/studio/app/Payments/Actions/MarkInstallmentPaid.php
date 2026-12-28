@@ -3,6 +3,7 @@
 namespace App\Payments\Actions;
 
 use App\Crm\Models\ClientCase;
+use App\Documents\Support\DocumentMergeData;
 use App\Enums\WorkflowEventType;
 use App\Models\User;
 use App\Models\WorkflowEvent;
@@ -44,10 +45,12 @@ class MarkInstallmentPaid
         ?User $actor = null,
         ?int $amount = null,
         ?string $checkoutSessionId = null,
+        ?int $expectedRemaining = null,
+        bool $exactAmount = false,
     ): PaymentInstallment {
         $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
 
-        $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId) {
+        $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId, $expectedRemaining, $exactAmount) {
             // IssueInvoice's order: project before rate, so audit/outbox FKs on cases cannot deadlock.
             if ($caseId !== null) {
                 ClientCase::query()->whereKey($caseId)->lockForUpdate()->first();
@@ -86,9 +89,35 @@ class MarkInstallmentPaid
                 }
             }
 
+            if ($checkoutSessionId === null && $expectedRemaining !== null && $current->remaining() !== $expectedRemaining) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.paymentChangedWithOpen', ['open' => DocumentMergeData::money($current->remaining())]),
+                ]);
+            }
+
             if ($current->status === PaymentInstallmentStatus::Paid) {
-                if ($method === SettledVia::Stripe && $checkoutSessionId !== null) {
-                    $this->reportOverpaid($current, $amount, $checkoutSessionId);
+                if ($checkoutSessionId !== null) {
+                    if ($method === SettledVia::Stripe) {
+                        $this->reportOverpaid($current, $amount, $checkoutSessionId);
+                    }
+
+                    return ['recorded' => false, 'status' => $current->status];
+                }
+
+                if ($amount === null) {
+                    return ['recorded' => false, 'status' => $current->status];
+                }
+
+                if ($exactAmount && $amount !== $current->remaining()) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.amountMismatch', ['expected' => DocumentMergeData::money($current->remaining())]),
+                    ]);
+                }
+
+                if ($amount > $current->remaining()) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.amountExceedsRemaining', ['open' => DocumentMergeData::money($current->remaining())]),
+                    ]);
                 }
 
                 return ['recorded' => false, 'status' => $current->status];
@@ -108,6 +137,18 @@ class MarkInstallmentPaid
 
                 if ($booked < 1) {
                     throw ValidationException::withMessages(['amount' => __('payments.paidAmountRequired')]);
+                }
+
+                if ($exactAmount && $amount !== null && $amount !== $current->remaining()) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.amountMismatch', ['expected' => DocumentMergeData::money($current->remaining())]),
+                    ]);
+                }
+
+                if ($booked > $current->remaining()) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.amountExceedsRemaining', ['open' => DocumentMergeData::money($current->remaining())]),
+                    ]);
                 }
             }
 

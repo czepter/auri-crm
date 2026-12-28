@@ -471,14 +471,14 @@ function invoiceablePlan(): PaymentInstallment
  * CreditNoteTest.php once the export suite needed it too, for the reason
  * invoiceablePlan() above already gives.
  */
-function creditableInstallment(SettledVia $via = SettledVia::Transfer, ?string $reference = null): PaymentInstallment
+function creditableInstallment(SettledVia $via = SettledVia::Transfer, ?string $reference = null, ?string $checkoutSessionId = null): PaymentInstallment
 {
     Storage::fake('media');
     Storage::fake('documents');
 
     $installment = invoiceablePlan();
     app(IssueInvoice::class)($installment);
-    app(MarkInstallmentPaid::class)($installment->fresh(), $via, '2026-09-02', $reference);
+    app(MarkInstallmentPaid::class)($installment->fresh(), $via, '2026-09-02', $reference, checkoutSessionId: $checkoutSessionId);
 
     return $installment->fresh();
 }

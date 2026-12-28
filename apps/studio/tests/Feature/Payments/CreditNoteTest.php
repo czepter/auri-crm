@@ -115,7 +115,7 @@ it('refunds through Stripe and stores the refund id', function () {
         'payments_stripe_test_secret_key' => 'sk_test_abc123',
     ]);
 
-    $installment = creditableInstallment(SettledVia::Stripe, 'pi_test_456');
+    $installment = creditableInstallment(SettledVia::Stripe, 'pi_test_456', 'cs_test_456');
 
     $fake = new FakeStripeHttpClient([[
         'status' => 200,
@@ -139,7 +139,7 @@ it('writes no credit note when the Stripe refund fails', function () {
         'payments_stripe_test_secret_key' => 'sk_test_abc123',
     ]);
 
-    $installment = creditableInstallment(SettledVia::Stripe, 'pi_test_456');
+    $installment = creditableInstallment(SettledVia::Stripe, 'pi_test_456', 'cs_test_456_fail');
 
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([[
         'status' => 402,

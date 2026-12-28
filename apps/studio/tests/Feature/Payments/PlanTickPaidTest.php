@@ -269,7 +269,7 @@ it('keeps a recorded payment out of the date form', function () {
     app(MarkInstallmentPaid::class)(tickRow($plan, 0), SettledVia::Transfer, '2026-08-10', null);
 
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->patch('/raten/'.tickRow($plan, 0)->public_id.'/eingang', ['paid_on' => '2026-07-14'])->assertStatus(422);
+        ->patch('/raten/'.tickRow($plan, 0)->public_id.'/eingang', ['paid_on' => '2026-07-14'])->assertSessionHasErrors('installment');
 
     expect(tickRow($plan, 0)->paid_on->toDateString())->toBe('2026-08-10');
 });
@@ -702,7 +702,7 @@ it('edits paid_on of a dated tick across settled plan, issued Schlussrechnung, S
 
     $inv0 = app(IssueInvoice::class)($r0->fresh())->fresh();
     $inv1 = app(IssueInvoice::class)($r1->fresh())->fresh();
-    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-12', 'pi_stripe_777');
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-12', 'pi_stripe_777', checkoutSessionId: 'cs_stripe_777');
     $inv2 = app(IssueInvoice::class)($r2->fresh())->fresh(); // Schlussrechnung
     $invExtra = app(IssueInvoice::class)($extra->fresh())->fresh();
     app(MarkInstallmentPaid::class)($extra->fresh(), SettledVia::Transfer, '2026-08-13', null, amount: 10_000); // Teilzahlung
@@ -726,8 +726,8 @@ it('edits paid_on of a dated tick across settled plan, issued Schlussrechnung, S
     $this->actingAs($admin, 'staff')->patch("/raten/{$r2->public_id}/eingang", ['paid_on' => '2026-08-06'])->assertSessionHasNoErrors();
 
     // Stripe and Partial payments must be refused.
-    $this->actingAs($admin, 'staff')->patch("/raten/{$r1->public_id}/eingang", ['paid_on' => '2026-08-01'])->assertStatus(422);
-    $this->actingAs($admin, 'staff')->patch("/raten/{$extra->public_id}/eingang", ['paid_on' => '2026-08-01'])->assertStatus(422);
+    $this->actingAs($admin, 'staff')->patch("/raten/{$r1->public_id}/eingang", ['paid_on' => '2026-08-01'])->assertSessionHasErrors('installment');
+    $this->actingAs($admin, 'staff')->patch("/raten/{$extra->public_id}/eingang", ['paid_on' => '2026-08-01'])->assertSessionHasErrors('installment');
 
     // Amount, invoice number, tax, positions and frozen PDF/snapshot are unchanged.
     expect($r0->fresh()->paid_on->toDateString())->toBe('2026-08-05')
@@ -781,7 +781,7 @@ it('exposes every dated tick on a Sammelrechnung and lets each be edited indepen
     ]);
 
     $invoice = app(IssueInvoice::class)(collect([$r0->fresh(), $r1->fresh(), $r2->fresh()]))->fresh();
-    app(MarkInstallmentPaid::class)($r2->fresh(), SettledVia::Stripe, '2026-08-07', 'pi_sammel_777');
+    app(MarkInstallmentPaid::class)($r2->fresh(), SettledVia::Stripe, '2026-08-07', 'pi_sammel_777', checkoutSessionId: 'cs_sammel_777');
 
     $admin = staffMember(StaffRole::Admin);
 
@@ -796,7 +796,7 @@ it('exposes every dated tick on a Sammelrechnung and lets each be edited indepen
 
     $this->actingAs($admin, 'staff')->patch("/raten/{$r0->public_id}/eingang", ['paid_on' => '2026-08-02'])->assertSessionHasNoErrors();
     $this->actingAs($admin, 'staff')->patch("/raten/{$r1->public_id}/eingang", ['paid_on' => '2026-08-11'])->assertSessionHasNoErrors();
-    $this->actingAs($admin, 'staff')->patch("/raten/{$r2->public_id}/eingang", ['paid_on' => '2026-08-01'])->assertStatus(422);
+    $this->actingAs($admin, 'staff')->patch("/raten/{$r2->public_id}/eingang", ['paid_on' => '2026-08-01'])->assertSessionHasErrors('installment');
 
     expect($r0->fresh()->paid_on->toDateString())->toBe('2026-08-02')
         ->and($r1->fresh()->paid_on->toDateString())->toBe('2026-08-11')
@@ -840,7 +840,7 @@ it('locks date editing on rates cancelled via CancelInvoice while keeping live d
     foreach ([$r1, $r2] as $cancelledRate) {
         $this->actingAs($admin, 'staff')
             ->patch("/raten/{$cancelledRate->public_id}/eingang", ['paid_on' => '2026-08-05'])
-            ->assertStatus(422);
+            ->assertSessionHasErrors('installment');
 
         expect($cancelledRate->fresh()->paid_on)->toBeNull()
             ->and($cancelledRate->fresh()->status)->toBe(PaymentInstallmentStatus::Cancelled);

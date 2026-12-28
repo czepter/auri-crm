@@ -4,8 +4,9 @@
  * ein Überweisungseingang fast immer auslöst. Bleibt er darunter, geht die
  * Rate auf `partial` und der Rest steht beim nächsten Mal hier.
  */
-import { computed } from 'vue'
+import { computed, nextTick, onUnmounted, watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
 import {
@@ -38,6 +39,19 @@ const form = useForm({
   reference: '',
 })
 const installmentError = computed(() => (form.errors as Record<string, string | undefined>).installment)
+let expectedRemaining = props.remaining
+let unmounted = false
+
+onUnmounted(() => {
+  unmounted = true
+})
+
+watch(open, (isOpen) => {
+  if (!isOpen) return
+  expectedRemaining = props.remaining
+  form.amount = centsToEuros(props.remaining)
+  form.clearErrors()
+})
 
 function submit() {
   const amount = eurosToCents(form.amount)
@@ -50,12 +64,29 @@ function submit() {
   form.clearErrors('amount')
 
   form
-    .transform((data) => ({ ...data, amount }))
+    .transform((data) => ({ ...data, amount, expected_remaining: expectedRemaining }))
     .post(`/raten/${props.installmentId}/bezahlt`, {
       preserveScroll: true,
       onSuccess: () => {
         form.reset()
         open.value = false
+      },
+      onError: (errors) => {
+        if (errors.installment) {
+          open.value = false
+          toast.error(errors.installment)
+          return
+        }
+
+        nextTick(() => {
+          if (unmounted) {
+            const message = errors.amount ?? Object.values(errors)[0]
+            if (message) toast.error(message)
+            return
+          }
+
+          expectedRemaining = props.remaining
+        })
       },
     })
 }

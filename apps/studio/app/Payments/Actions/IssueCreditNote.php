@@ -8,7 +8,6 @@ use App\Documents\Models\DocumentTemplate;
 use App\Models\User;
 use App\Numbering\Actions\AllocateDocumentNumber;
 use App\Numbering\Enums\DocumentType;
-use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
@@ -93,7 +92,7 @@ class IssueCreditNote
                 }
             }
 
-            $installments = $locked->installments()->orderBy('id')->lockForUpdate()->get();
+            $installments = $locked->installments()->with('stripeCheckoutSettlements')->orderBy('id')->lockForUpdate()->get();
             $remaining = (int) $installments->sum('paid_amount') - (int) $locked->creditNotes()->sum('amount');
 
             if ($amount > $remaining) {
@@ -116,9 +115,9 @@ class IssueCreditNote
             ]);
 
             $stripe = ($refundInstallment === null ? null : $installments->firstWhere('id', $refundInstallment->id))
-                ?? $installments->first(fn (PaymentInstallment $row) => $row->settled_via === SettledVia::Stripe);
+                ?? $installments->first(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled());
 
-            if ($stripe?->settled_via === SettledVia::Stripe) {
+            if ($stripe?->isStripeCheckoutSettled()) {
                 $creditNote->update(['stripe_refund_id' => $this->refund($stripe, $creditNote, $amount, $idempotencyKey)]);
             }
 
