@@ -338,5 +338,5 @@ it('excludes gap-period messages from DSGVO export after re-adding a removed con
     $export = app(ExportContactDsgvoData::class)($tom);
     $bodies = collect($export['projects'][0]['threads'][0]['messages'])->pluck('body')->all();
 
-    expect($bodies)->toBe(['Vor Entfernung.', 'Nach Rückkehr.']);
+    expect($bodies)->toBe(['Ich bin auch dabei.', 'Vor Entfernung.', 'Nach Rückkehr.']);
 });
