@@ -12,9 +12,11 @@ use App\Crm\Models\Lead;
 use App\Crm\Models\Task;
 use App\Crm\Notifications\Studio\LeadStalled;
 use App\Crm\Notifications\Studio\TasksDue;
+use App\Enums\StaffRole;
 use App\Gallery\Actions\RemindGalleryExpiry;
 use App\Gallery\Models\Gallery;
 use App\Models\StudioSettings;
+use App\Models\User;
 use App\Notifications\Enums\NotificationMode;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
@@ -24,6 +26,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Portal\Actions\RemindClientTasks;
 use App\Portal\Notifications\TaskDue;
+use App\Staff\Actions\RemindOnboarding;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -328,4 +331,23 @@ it('never sends duplicate studio task, stalled lead, payment or gallery expiry r
         ->and($lead->fresh()->stalled_reminders_sent)->toBe(2)
         ->and($rate->fresh()->before_due_reminder_sent_at)->not->toBeNull()
         ->and($gallery->fresh()->expiry_reminded_at)->not->toBeNull();
+});
+
+it('claims onboarding_reminder_sent_at atomically even when StudioSettings cache is stale', function () {
+    Notification::fake();
+
+    $owner = User::factory()->create([
+        'role' => StaffRole::Admin,
+        'created_at' => now()->subDays(3),
+    ]);
+    $settings = StudioSettings::query()->firstOrFail();
+    $settings->update(['onboarding_completed_at' => null, 'onboarding_reminder_sent_at' => null]);
+    StudioSettings::forgetCurrent();
+
+    // Prime cache with unsent state, then mark sent directly in DB (simulating concurrent worker).
+    StudioSettings::current();
+    StudioSettings::query()->whereKey($settings->id)->update(['onboarding_reminder_sent_at' => now()]);
+
+    expect(app(RemindOnboarding::class)())->toBe(0);
+    Notification::assertNothingSent();
 });
