@@ -45,6 +45,8 @@ class InvoiceRowData extends Data
         public ?string $fileName,
         public array $openInstallments,
         public array $creditNotes,
+        public bool $hasUndatedTick = false,
+        public bool $hasPaidInstallment = false,
     ) {}
 
     /** Days since the earliest rate that is late; null while nothing is. */
@@ -73,7 +75,7 @@ class InvoiceRowData extends Data
             status: $invoice->status(),
             statusLabel: __("payments.invoiceStatus.{$invoice->status()}"),
             overdueDays: self::overdueDays($invoice),
-            settledOn: $invoice->isPaid() ? $invoice->installments->max('paid_on')?->format('Y-m-d') : null,
+            settledOn: $invoice->settledOn()?->format('Y-m-d'),
             cancelledOn: $invoice->cancelled_at?->format('Y-m-d'),
             sentOn: $invoice->sent_at?->format('Y-m-d'),
             viewedOn: $invoice->views->where('counts', true)->min('viewed_at')?->format('Y-m-d'),
@@ -96,6 +98,8 @@ class InvoiceRowData extends Data
                 'imported' => $note->isImported(),
                 'fileName' => $note->file_name,
             ])->all(),
+            hasUndatedTick: $invoice->installments->contains->isUndatedTick(),
+            hasPaidInstallment: $invoice->installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid),
         );
     }
 }

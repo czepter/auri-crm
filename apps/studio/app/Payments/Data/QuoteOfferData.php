@@ -14,5 +14,7 @@ class QuoteOfferData extends Data
         public ?string $number,
         public int $gross,
         public bool $invoiced,
+        public int $billed = 0,
+        public int $open = 0,
     ) {}
 }

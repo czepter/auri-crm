@@ -3,6 +3,7 @@
 namespace App\Integration\Http\Controllers;
 
 use App\Crm\Models\Contact;
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Payments\Http\Controllers\InvoiceController as AdminInvoiceController;
@@ -58,7 +59,7 @@ class InvoiceDraftController extends Controller
     /** @return array{payload: array<string, mixed>, case_id: ?int, contact_id: ?int} */
     private function attributes(Request $request): array
     {
-        $validated = $request->validate(AdminInvoiceController::rules());
+        $validated = InlineHtmlSanitizer::letterPayload($request->validate(AdminInvoiceController::rules()));
         $project = InvoiceController::project($request, $validated);
         QuoteLines::refuse($validated);
 
@@ -79,7 +80,7 @@ class InvoiceDraftController extends Controller
             'projectId' => $draft->case?->public_id,
             'contactId' => $draft->contact?->public_id,
             'updatedAt' => $draft->updated_at->toIso8601String(),
-            'payload' => $draft->payload,
+            'payload' => InlineHtmlSanitizer::letterPayload($draft->payload),
         ];
     }
 }

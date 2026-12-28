@@ -302,14 +302,14 @@ services:
     depends_on:
       - api
 
-  # HTML-to-PDF, over HTTP (M-01). The only consumer is RenderContractJob,
-  # which runs on the `worker` container's render queue — never the request
-  # thread. Pinned to a major version rather than `:latest`, the same reason
-  # every other image here names one; see GOTENBERG_URL / config/services.php
-  # for how the app finds it, and app/Contracts/Support/GotenbergClient.php
-  # for the one place that calls it.
+  # HTML-to-PDF, over HTTP (M-01). Pinned to 9.17.1 rather than `:9` because
+  # OUTBOUND_DENY requires Gotenberg >= 9.17; see GOTENBERG_URL /
+  # config/services.php and app/Support/GotenbergClient.php.
   gotenberg:
-    image: gotenberg/gotenberg:9
+    image: gotenberg/gotenberg:9.17.1
+    environment:
+      CHROMIUM_DISABLE_JAVASCRIPT: "true"
+      OUTBOUND_DENY: "private"
     ports:
       - "127.0.0.1:${GOTENBERG_PORT:-3000}:3000"
     healthcheck:

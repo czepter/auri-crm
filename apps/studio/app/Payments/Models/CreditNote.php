@@ -28,7 +28,7 @@ class CreditNote extends Model
 
     protected $fillable = [
         'invoice_id', 'number', 'issued_at', 'amount',
-        'reason', 'intro', 'outro', 'pdf_path', 'template_id', 'stripe_refund_id',
+        'reason', 'intro', 'outro', 'pdf_path', 'template_id', 'stripe_refund_id', 'settlement_key',
     ];
 
     protected function casts(): array

@@ -43,6 +43,7 @@ class Invoice extends Model
         'number', 'issued_at', 'intro', 'outro', 'contact_id', 'case_id', 'template_id', 'pdf_path',
         'sent_at', 'cancelled_at', 'cancellation_kind', 'cancellation_reason',
         'discount_type', 'discount_value', 'due_on', 'was_final', 'confirmed_deviation',
+        'vat_mode', 'vat_rate', 'vat_note',
     ];
 
     protected function casts(): array
@@ -58,6 +59,7 @@ class Invoice extends Model
             'discount_type' => DiscountType::class,
             'was_final' => 'boolean',
             'confirmed_deviation' => 'integer',
+            'vat_rate' => 'integer',
         ];
     }
 
@@ -155,6 +157,14 @@ class Invoice extends Model
     {
         return $this->installments->isNotEmpty()
             && $this->installments->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid);
+    }
+
+    /** The day the last money arrived; null unless paid in full with every date known. */
+    public function settledOn(): ?CarbonInterface
+    {
+        return $this->isPaid() && $this->installments->every(fn (PaymentInstallment $row) => $row->paid_on !== null)
+            ? $this->installments->max('paid_on')
+            : null;
     }
 
     /** The earliest date still owed, or null once nothing is. */

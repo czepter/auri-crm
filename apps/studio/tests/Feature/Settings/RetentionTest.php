@@ -7,6 +7,8 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Models\LegacyDocument;
+use App\Engagement\Models\Message;
+use App\Engagement\Models\Thread;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
 use App\Models\AuditLog;
@@ -18,6 +20,8 @@ use App\Privacy\Actions\ApplyRetention;
 use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Privacy\Notifications\Studio\RetentionFailed;
+use App\Privacy\Support\RetentionCandidates;
+use App\Quotes\Models\Quote;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -264,6 +268,18 @@ function healErasures(): void
     Event::forget('eloquent.updating: '.Contact::class);
 }
 
+it('keeps naming a contact in the due list after its erasure failed', function () {
+    Exceptions::fake();
+    $failing = inquiry();
+    $name = $failing->name;
+    failErasureOf($failing);
+    retentionMonths(12, new RetentionPolicyData(name: true, text: true, messages: true, offers: true, galleries: true, order: false));
+
+    app(ApplyRetention::class)(12);
+
+    expect(collect(RetentionCandidates::preview())->sole()->name)->toBe($name);
+});
+
 it('notifies each admin once however often the same contact fails', function () {
     Exceptions::fake();
     retentionMonths(12);
@@ -488,4 +504,50 @@ it('counts a contact as erased when the erasure fails only after its commit', fu
         ->and(DB::table('in_app_notifications')->where('type', RetentionFailed::class)->count())->toBe(0);
 
     Exceptions::assertReported(fn (RuntimeException $e) => $e->getMessage() === 'queue down');
+});
+
+it('leaves nothing half-deleted when the database fails mid-run and catches up on the next run', function () {
+    Exceptions::fake();
+    Storage::fake('media');
+    Storage::fake('documents');
+    retentionMonths(12, new RetentionPolicyData(name: true, text: true, messages: true, offers: true, galleries: true, order: false));
+
+    $contact = inquiry();
+    $project = $contact->cases()->sole();
+    $thread = Thread::factory()->for($project, 'case')->create();
+    Message::factory()->for($thread)->create(['contact_id' => $contact->id]);
+    Quote::factory()->for($project, 'case')->create();
+    $gallery = Gallery::factory()->for($project, 'case')->create();
+    $variants = cachedVariants("galleries/{$gallery->tenant_id}/{$gallery->public_id}/originals/a/x.jpg");
+
+    $dbDown = true;
+    Contact::updating(function (Contact $updated) use ($contact, &$dbDown) {
+        if ($dbDown && $updated->is($contact)) {
+            throw queryFailure($contact->name);
+        }
+    });
+
+    $this->artisan('retention:erase')->expectsOutputToContain('0 bearbeitet.')->assertSuccessful();
+
+    // Rollback kept every child record and storage file intact — nothing half-deleted.
+    expect(erased($contact))->toBeFalse()
+        ->and($contact->fresh()->retention_applied_at)->toBeNull()
+        ->and(Lead::query()->where('case_id', $project->id)->whereNotNull('inquiry_text')->exists())->toBeTrue()
+        ->and(Thread::query()->where('case_id', $project->id)->exists())->toBeTrue()
+        ->and(Message::query()->where('thread_id', $thread->id)->exists())->toBeTrue()
+        ->and(Quote::query()->where('case_id', $project->id)->exists())->toBeTrue()
+        ->and(Gallery::query()->where('case_id', $project->id)->exists())->toBeTrue();
+    Storage::disk('media')->assertExists($variants);
+
+    // Once the database is back, the next run catches up completely.
+    $dbDown = false;
+    $this->artisan('retention:erase')->expectsOutput('1 bearbeitet.')->doesntExpectOutputToContain('nicht gelöscht')->assertSuccessful();
+
+    expect(erased($contact))->toBeTrue()
+        ->and($contact->fresh()->retention_applied_at)->not->toBeNull()
+        ->and($contact->fresh()->retention_failed_at)->toBeNull()
+        ->and(Thread::query()->where('case_id', $project->id)->exists())->toBeFalse()
+        ->and(Quote::query()->where('case_id', $project->id)->exists())->toBeFalse()
+        ->and(Gallery::query()->where('case_id', $project->id)->exists())->toBeFalse();
+    Storage::disk('media')->assertMissing($variants);
 });

@@ -1516,10 +1516,10 @@
                                     "properties": {
                                         "data": {
                                             "type": [
-                                                "array",
+                                                "object",
                                                 "null"
                                             ],
-                                            "items": {}
+                                            "additionalProperties": {}
                                         }
                                     },
                                     "required": [
@@ -1607,8 +1607,11 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "type": "array",
-                                            "items": {}
+                                            "type": [
+                                                "object",
+                                                "null"
+                                            ],
+                                            "additionalProperties": {}
                                         }
                                     },
                                     "required": [
@@ -3081,6 +3084,12 @@
                             "schema": {
                                 "type": "object",
                                 "properties": {
+                                    "revision": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
                                     "name": {
                                         "type": "string",
                                         "maxLength": 255
@@ -3124,7 +3133,8 @@
                                     }
                                 },
                                 "required": [
-                                    "name"
+                                    "name",
+                                    "fields"
                                 ]
                             }
                         }
@@ -3313,6 +3323,12 @@
                                             "null"
                                         ],
                                         "maxLength": 20000
+                                    },
+                                    "revision": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     }
                                 }
                             }
@@ -7500,8 +7516,11 @@
                                                     "type": "string"
                                                 },
                                                 "payload": {
-                                                    "type": "array",
-                                                    "items": {}
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "additionalProperties": {}
                                                 }
                                             },
                                             "required": [
@@ -7570,7 +7589,11 @@
                                                     "type": "string"
                                                 },
                                                 "payload": {
-                                                    "type": "string"
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "additionalProperties": {}
                                                 }
                                             },
                                             "required": [
@@ -7640,7 +7663,11 @@
                                                     "type": "string"
                                                 },
                                                 "payload": {
-                                                    "type": "string"
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "additionalProperties": {}
                                                 }
                                             },
                                             "required": [
@@ -10278,6 +10305,13 @@
                                         "items": {
                                             "type": "object",
                                             "properties": {
+                                                "public_id": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "description": "Existing installment public id to keep in place; omit to create a new installment."
+                                                },
                                                 "due_on": {
                                                     "type": "string",
                                                     "format": "date-time"
@@ -10292,6 +10326,14 @@
                                                         "scheduled",
                                                         "paid"
                                                     ]
+                                                },
+                                                "paid_on": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ],
+                                                    "format": "date",
+                                                    "description": "Required when marking an installment paid (YYYY-MM-DD, never in the future)."
                                                 }
                                             },
                                             "required": [

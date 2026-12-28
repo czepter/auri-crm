@@ -10,6 +10,7 @@ import Chip from '@/ui/page/Chip.vue'
 import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
+import TickDateDialog from '@/admin/components/payments/TickDateDialog.vue'
 import InstallmentStornoDialog from '@/admin/components/payments/InstallmentStornoDialog.vue'
 import CreditNoteImportDialog from '@/admin/components/payments/CreditNoteImportDialog.vue'
 import { formatEuros, formatPercent } from '@/lib/money'
@@ -153,8 +154,21 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
               </dl>
             </section>
 
-            <template v-if="invoice.undoablePaymentId" #status>
-              <Button variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
+            <template v-if="invoice.undoablePaymentId || invoice.undatedTickId || invoice.editableTicks.length" #status>
+              <div class="flex flex-wrap items-center gap-2">
+                <template v-if="invoice.undatedTickId">
+                  <Chip tone="warn">{{ $t('payments.tickUndated') }}</Chip>
+                  <TickDateDialog :installment-id="invoice.undatedTickId" />
+                </template>
+                <TickDateDialog
+                  v-for="tick in invoice.editableTicks"
+                  :key="tick.id"
+                  :installment-id="tick.id"
+                  :current-date="tick.paidOn"
+                  :label="invoice.editableTicks.length > 1 ? $t('payments.tickDateEditFor', { label: tick.label }) : $t('payments.tickDateEdit')"
+                />
+                <Button v-if="invoice.undoablePaymentId" variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
+              </div>
             </template>
 
             <template #subject>
@@ -221,7 +235,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
               <DocumentTimeline :entries="invoice.timeline" />
             </template>
 
-            <template v-if="live && row.paidAmount === 0" #danger>
+            <template v-if="live && row.status !== 'paid' && row.paidAmount === 0 && !invoice.undatedTickId && !row.hasPaidInstallment" #danger>
               <InstallmentStornoDialog :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
             </template>
           </DocumentLayout>

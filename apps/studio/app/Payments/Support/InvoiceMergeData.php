@@ -6,6 +6,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Support\CaseMergeData;
 use App\Documents\Contracts\MergeDataProvider;
 use App\Documents\Support\DocumentMergeData;
+use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Models\CreditNote;
@@ -15,6 +16,8 @@ use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Quotes\Support\VatLines;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
@@ -34,7 +37,7 @@ class InvoiceMergeData implements MergeDataProvider
     {
         return [
             'invoice' => array_fill_keys(self::INVOICE_KEYS, '')
-                + ['vatLines' => [], 'lines' => [], 'deposits' => [], 'totalNet' => '', 'totalVat' => '', 'totalGross' => '', 'deviation' => ''],
+                + ['vatLines' => [], 'smallBusiness' => false, 'lines' => [], 'deposits' => [], 'totalNet' => '', 'totalVat' => '', 'totalGross' => '', 'deviation' => ''],
             'creditNote' => $this->creditNote(null, null),
         ];
     }
@@ -76,6 +79,11 @@ class InvoiceMergeData implements MergeDataProvider
         $data['invoice']['description'] = $strip($data['invoice']['description'] ?? '');
         $data['invoice']['lines'] = array_map(fn (array $line) => [...$line, 'title' => $strip($line['title'])], $data['invoice']['lines'] ?? []);
 
+        if ($invoice->isPaid()) {
+            $data['invoice']['dueOn'] = '';
+            $data['invoice']['paymentTerm'] = '';
+        }
+
         return $data;
     }
 
@@ -99,12 +107,10 @@ class InvoiceMergeData implements MergeDataProvider
     {
         $figures = InvoiceFigures::forInvoice($invoice);
         $installments = $invoice->installments;
-        $dueOn = $installments->map(fn (PaymentInstallment $row) => $invoice->payableOn($row))->max()?->format('d.m.Y') ?? '';
-        // paid_on is only ever written alongside the paid status, by
-        // MarkInstallmentPaid — its presence is the settlement.
-        $receivedOn = $installments->every(fn (PaymentInstallment $row) => $row->paid_on?->lt($invoice->issued_at) ?? false)
-            ? $installments->max('paid_on')
-            : null;
+        $dueOn = $invoice->isPaid()
+            ? ''
+            : ($installments->map(fn (PaymentInstallment $row) => $invoice->payableOn($row))->max()?->format('d.m.Y') ?? '');
+        $receivedOn = $this->receivedOn($invoice, $installments);
         $servicePeriod = $project === null
             ? $invoice->issued_at->format('d.m.Y')
             : $project->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y') ?? '';
@@ -127,6 +133,7 @@ class InvoiceMergeData implements MergeDataProvider
                 'net' => DocumentMergeData::money($line['net']),
                 'vat' => DocumentMergeData::money($line['vat']),
             ], $figures->rates),
+            'smallBusiness' => $figures->smallBusiness,
             'dueOn' => $dueOn,
             'paymentTerm' => $dueOn === '' ? '' : "Zahlbar bis {$dueOn} ohne Abzug.",
             // #411: rates alone print as the one line of what they bill, or as
@@ -136,6 +143,85 @@ class InvoiceMergeData implements MergeDataProvider
                 ? $this->finalInvoice($invoice)
                 : $this->positionLines($invoice, $figures)),
         ];
+    }
+
+    /**
+     * A payment date backfilled, recorded or edited after the invoice was issued
+     * must not rewrite its Leistungszeitraum retroactively (AURIC-781).
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     */
+    private function receivedOn(Invoice $invoice, Collection $installments): ?CarbonInterface
+    {
+        if ($installments->isEmpty()) {
+            return null;
+        }
+
+        $earliestPostIssue = $invoice->exists ? $this->earliestPostIssueDateEvents($invoice, $installments) : collect();
+
+        $atIssue = $installments->map(function (PaymentInstallment $row) use ($earliestPostIssue): ?CarbonInterface {
+            $event = $earliestPostIssue->get($row->public_id);
+
+            if ($event === null) {
+                return $row->paid_on;
+            }
+
+            $from = match ($event->event) {
+                'payment_installment.paid_on_changed' => $event->context['from'] ?? null,
+                'payment_installment.payment_undone' => $event->context['paid_on'] ?? null,
+                default => null,
+            };
+
+            return is_string($from) && $from !== '' ? CarbonImmutable::parse($from) : null;
+        });
+
+        if (! $atIssue->every(fn (?CarbonInterface $date) => $date !== null && $date->lt($invoice->issued_at))) {
+            return null;
+        }
+
+        return $atIssue->max();
+    }
+
+    /**
+     * @param  Collection<int, PaymentInstallment>  $installments
+     * @return Collection<string, AuditLog>
+     */
+    private function earliestPostIssueDateEvents(Invoice $invoice, Collection $installments): Collection
+    {
+        $subjects = $installments->pluck('public_id')->filter()->all();
+
+        if ($subjects === []) {
+            return collect();
+        }
+
+        $events = AuditLog::query()
+            ->whereIn('event', [
+                'payment_installment.tick_dated',
+                'payment_installment.paid',
+                'payment_installment.paid_on_changed',
+                'payment_installment.payment_undone',
+            ])
+            ->whereIn('subject', $subjects)
+            ->orderBy('id')
+            ->get();
+
+        if ($events->isEmpty()) {
+            return collect();
+        }
+
+        $issuedAuditId = AuditLog::query()
+            ->whereIn('event', ['payments.invoice.issued', 'payments.invoice.imported'])
+            ->where('subject', $invoice->public_id)
+            ->value('id');
+
+        $cutoff = $invoice->created_at ?? $invoice->issued_at;
+
+        return $events
+            ->filter(fn (AuditLog $log) => $issuedAuditId !== null
+                ? $log->id > $issuedAuditId
+                : $log->created_at->gt($cutoff))
+            ->unique('subject')
+            ->keyBy('subject');
     }
 
     /**
@@ -169,20 +255,23 @@ class InvoiceMergeData implements MergeDataProvider
      */
     private function positionLines(Invoice $invoice, InvoiceFigures $figures): array
     {
-        $smallBusiness = StudioSettings::current()->vat_mode === 'small_business';
-        $defaultRate = StudioSettings::current()->effectiveVatRate();
+        $frozen = $invoice->exists && $invoice->vat_mode !== null;
+        $smallBusiness = ($frozen ? $invoice->vat_mode : StudioSettings::current()->vat_mode) === 'small_business';
+        $defaultRate = $frozen ? (int) $invoice->vat_rate : StudioSettings::current()->effectiveVatRate();
         $free = $invoice->items->whereNull('payment_installment_id')->map(fn (InvoiceItem $item) => $item->asQuoteItem());
         $discount = Quote::computeTotals($free, $invoice->discount_type, $invoice->discount_value)['discount_amount'];
 
-        $lines = $invoice->items->map(function (InvoiceItem $item) use ($smallBusiness, $defaultRate) {
-            $rate = (int) ($item->vat_rate ?? $defaultRate);
-
+        $lines = $invoice->items->map(function (InvoiceItem $item) use ($invoice, $smallBusiness, $defaultRate) {
             if ($item->payment_installment_id !== null) {
-                $net = InvoiceFigures::fromGross((int) $item->installment?->amount, $smallBusiness ? 0 : $rate)->net;
+                $picked = InvoiceFigures::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $invoice);
+                $rateLabel = $picked->smallBusiness
+                    ? ''
+                    : implode(' / ', array_map(fn (array $line) => VatLines::percent($line['rate']).' %', $picked->rates));
 
-                return ['title' => $item->title, 'description' => (string) $item->description, 'quantity' => '1', 'unitPrice' => DocumentMergeData::money($net), 'discount' => '', 'total' => DocumentMergeData::money($net), 'vatRate' => $smallBusiness ? '' : VatLines::percent($rate).' %'];
+                return ['title' => $item->title, 'description' => (string) $item->description, 'quantity' => '1', 'unitPrice' => DocumentMergeData::money($picked->net), 'discount' => '', 'total' => DocumentMergeData::money($picked->net), 'vatRate' => $rateLabel];
             }
 
+            $rate = (int) ($item->vat_rate ?? $defaultRate);
             $line = $item->asQuoteItem();
 
             return [
@@ -360,14 +449,14 @@ class InvoiceMergeData implements MergeDataProvider
      * given back; the rate itself still comes from the installment, because
      * a refund carries the tax rate of the supply it reverses, not today's.
      *
-     * @return array<string, string>
+     * @return array<string, mixed>
      */
     private function creditNote(?CreditNote $creditNote, ?ClientCase $project): array
     {
         $keys = ['number', 'date', 'servicePeriod', 'description', 'reason', 'net', 'vatRate', 'vat', 'gross', 'vatNote', 'invoiceNumber', 'invoiceDate'];
 
         if ($creditNote === null) {
-            return array_fill_keys($keys, '');
+            return array_fill_keys($keys, '') + ['vatLines' => [], 'smallBusiness' => false];
         }
 
         $invoice = $creditNote->invoice;
@@ -385,6 +474,12 @@ class InvoiceMergeData implements MergeDataProvider
             'vat' => DocumentMergeData::money($figures->vat),
             'gross' => DocumentMergeData::money($figures->gross),
             'vatNote' => $figures->vatNote ?? '',
+            'vatLines' => array_map(fn (array $line) => [
+                'rate' => VatLines::percent($line['rate']).' %',
+                'net' => DocumentMergeData::money($line['net']),
+                'vat' => DocumentMergeData::money($line['vat']),
+            ], $figures->rates),
+            'smallBusiness' => $figures->smallBusiness,
             'invoiceNumber' => $invoice->number,
             'invoiceDate' => $invoice->issued_at->format('d.m.Y'),
         ];

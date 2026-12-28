@@ -335,7 +335,7 @@ it('updates a plan through the admin screen, rejecting a submission whose instal
         ->patch("/zahlungsplaene/{$plan->public_id}", [
             'total' => 300,
             'installments' => [
-                ['due_on' => '2026-09-01', 'amount' => 100, 'status' => 'paid'],
+                ['due_on' => '2026-09-01', 'amount' => 100, 'status' => 'paid', 'paid_on' => now()->toDateString()],
                 ['due_on' => '2026-10-01', 'amount' => 200, 'status' => 'scheduled'],
             ],
         ])

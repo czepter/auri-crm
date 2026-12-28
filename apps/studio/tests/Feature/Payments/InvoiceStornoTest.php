@@ -3,8 +3,10 @@
 use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\DetectOverdueInstallments;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -179,4 +181,66 @@ it('does not flag a replacement rate as late until it has an invoice again', fun
 
     expect($replacement->fresh()->isLate())->toBeTrue()
         ->and($replacement->fresh()->overdue_notified_at)->not->toBeNull();
+});
+
+it('refuses Storno on a dated tick without paid_amount without pointing to a rejected Gutschrift', function () {
+    $installment = stornoableInstallment();
+    $installment->update([
+        'status' => PaymentInstallmentStatus::Paid,
+        'paid_on' => '2026-07-01',
+        'paid_amount' => 0,
+        'settled_via' => null,
+    ]);
+    $invoice = $installment->invoice->fresh();
+
+    expect(fn () => app(CancelInvoice::class)($invoice, CancellationKind::Void, 'Fehler'))
+        ->toThrow(ValidationException::class, __('payments.cancelAmountlessUndoRefused'));
+    expect(__('payments.cancelAmountlessUndoRefused'))->not->toContain('Gutschrift')
+        ->and(__('payments.cancelAmountlessUndoRefused'))->toContain('Rückgängig');
+
+    // On a settled plan, Rückgängig is unavailable too, so the message names no unavailable path.
+    $installment->plan->forceFill(['settled_at' => now()])->save();
+    expect(fn () => app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Fehler'))
+        ->toThrow(ValidationException::class, __('payments.cancelAmountlessRefused'));
+    expect(__('payments.cancelAmountlessRefused'))->not->toContain('Gutschrift')
+        ->and(__('payments.cancelAmountlessRefused'))->not->toContain('Rückgängig');
+
+    // Unsettle and take the real path shown in the UI: Rückgängig, then Storno succeeds.
+    $installment->plan->forceFill(['settled_at' => null])->save();
+    app(UndoInstallmentPayment::class)($installment->fresh());
+    app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Fehler');
+
+    expect($invoice->fresh()->isCancelled())->toBeTrue();
+});
+
+it('refuses a stale second Storno under lock without duplicating replacement rates or decrementing plan total twice', function () {
+    $installment = stornoableInstallment();
+    $plan = $installment->plan;
+    $stale = $installment->invoice->fresh(['installments']);
+
+    app(CancelInvoice::class)($installment->invoice->fresh(), CancellationKind::Correction, 'Erster Storno');
+    $countAfterFirst = $plan->installments()->count();
+    $totalAfterFirst = (int) $plan->fresh()->total;
+
+    expect(fn () => app(CancelInvoice::class)($stale, CancellationKind::Correction, 'Zweiter Storno'))
+        ->toThrow(ValidationException::class, __('payments.cancelNotInvoiced'));
+
+    expect($plan->installments()->count())->toBe($countAfterFirst)
+        ->and((int) $plan->fresh()->total)->toBe($totalAfterFirst);
+});
+
+it('requires every amountless paid rate on a multi-rate invoice to be undoable before recommending Rückgängig', function () {
+    Storage::fake('documents');
+    Bus::fake();
+
+    $rates = invoiceablePlan()->plan->installments()->orderBy('sort_order')->get();
+    $invoice = app(IssueInvoice::class)($rates);
+    [$first, $second] = $rates->map->fresh()->all();
+
+    // First is undoable (settled_via = null), second is Stripe (not undoable).
+    $first->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-07-01', 'paid_amount' => 0, 'settled_via' => null]);
+    $second->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-07-02', 'paid_amount' => 0, 'settled_via' => SettledVia::Stripe]);
+
+    expect(fn () => app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Fehler'))
+        ->toThrow(ValidationException::class, __('payments.cancelAmountlessRefused'));
 });

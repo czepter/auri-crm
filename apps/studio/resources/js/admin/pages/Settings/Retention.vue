@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { useForm } from '@inertiajs/vue3'
+import { Link, useForm } from '@inertiajs/vue3'
 import { toast } from 'vue-sonner'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormSection from '@/ui/page/FormSection.vue'
@@ -213,23 +213,26 @@ function submit() {
         <FormSection v-if="due.length" :title="$t('settings.retentionDue')" :class="enabled ? '' : 'pointer-events-none'" :inert="!enabled">
           <div class="min-w-0">
             <div>
-              <div class="grid grid-cols-[150px_minmax(0,1fr)_100px_76px] gap-2 py-2 text-small font-semibold text-ink-2 border-b border-rule">
-                <span>{{ $t('settings.retentionColContact') }}</span>
-                <span>{{ $t('settings.retentionColRequest') }}</span>
-                <span>{{ $t('settings.retentionColOutcome') }}</span>
-                <span>{{ $t('settings.retentionColOrder') }}</span>
+              <div class="grid grid-cols-[minmax(0,1fr)_64px_80px_72px] gap-2 py-2 text-small font-semibold text-ink-2 border-b border-rule">
+                <span class="truncate">{{ $t('settings.retentionColContact') }}</span>
+                <span class="truncate">{{ $t('settings.retentionColRequest') }}</span>
+                <span class="truncate">{{ $t('settings.retentionColOutcome') }}</span>
+                <span class="truncate">{{ $t('settings.retentionColOrder') }}</span>
               </div>
               <div class="max-h-[520px] overflow-y-auto">
                 <div
                   v-for="candidate in due"
                   :key="candidate.id"
-                  class="grid grid-cols-[150px_minmax(0,1fr)_100px_76px] items-center gap-2 py-2 border-b border-rule"
+                  class="grid grid-cols-[minmax(0,1fr)_64px_80px_72px] items-center gap-2 py-2 border-b border-rule"
                 >
                   <div class="min-w-0">
-                    <div class="truncate text-body font-semibold" :class="effective.name && 'font-normal text-ink-2 italic'">
-                      {{ effective.name ? '[gelöscht]' : candidate.name }}
-                    </div>
+                    <Link class="block break-words text-body font-semibold underline underline-offset-2" :href="`/kontakte/${candidate.id}`">
+                      {{ candidate.name }}
+                    </Link>
                     <div class="truncate text-small text-ink-2">{{ candidate.type }}</div>
+                    <span v-if="effective.name" class="mt-1 inline-block rounded-[var(--r-sm)] bg-late-bg px-2 py-1 text-small font-semibold text-destructive">
+                      {{ $t('settings.retentionMarkName') }}
+                    </span>
                   </div>
                   <div class="truncate text-small" :class="effective.text && 'text-ink-2'">{{ effective.text ? '—' : candidate.text }}</div>
                   <div class="text-small">

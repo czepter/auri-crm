@@ -21,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -46,7 +47,7 @@ class FormInstanceController extends Controller
             : null;
 
         $instance = $case && $request->filled('fragebogen')
-            ? $case->formInstances()->where('public_id', $request->query('fragebogen'))->with('fields.currentAnswer')->first()
+            ? $case->formInstances()->where('public_id', $request->query('fragebogen'))->with(['fields.currentAnswer', 'fields.files'])->first()
             : null;
 
         return Inertia::render('Forms/Create', [
@@ -104,9 +105,10 @@ class FormInstanceController extends Controller
         $this->authorize('manageForms', $formInstance->case);
 
         $validated = $request->validate([
+            'revision' => ['required', 'string'],
             'name' => ['required', 'string', 'max:255'],
             'fields' => ['array'],
-            'fields.*.id' => ['nullable', 'string', 'distinct'],
+            'fields.*.id' => ['nullable', 'string', 'distinct:strict'],
             'fields.*.label' => ['required', 'string', 'max:255'],
             'fields.*.type' => ['required', Rule::enum(FormFieldType::class)],
             'fields.*.required' => ['required', 'boolean'],
@@ -114,9 +116,7 @@ class FormInstanceController extends Controller
             ...$this->optionRules($request),
         ]);
 
-        $sync($formInstance, $validated['fields']);
-
-        $formInstance->update(['name' => $validated['name']]);
+        $sync($formInstance, $validated['fields'], $validated['revision'], $validated['name']);
 
         AuditLogger::record(
             event: 'form_instance.updated',
@@ -184,13 +184,47 @@ class FormInstanceController extends Controller
     {
         $this->authorize('manageForms', $formInstance->case);
 
-        $answers = $request->validate([
+        $validated = $request->validate([
+            'revision' => ['nullable', 'string'],
             'answers' => ['required', 'array'],
             'answers.*' => ['nullable', 'string', 'max:20000'],
-        ], [], ['answers.*' => 'Antwort'])['answers'];
+        ], [], ['answers.*' => 'Antwort']);
 
-        DB::transaction(function () use ($formInstance, $answers) {
-            foreach ($formInstance->load('fields.currentAnswer')->fields as $field) {
+        $answers = $validated['answers'];
+        $revision = $validated['revision'] ?? null;
+
+        DB::transaction(function () use ($formInstance, $answers, $revision) {
+            $locked = FormInstance::query()
+                ->whereKey($formInstance->id)
+                ->with(['fields.currentAnswer', 'fields.files'])
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($revision !== null) {
+                $seen = $locked->assertQuestionsRevision($revision);
+
+                $answerable = $locked->fields
+                    ->reject(fn (FormInstanceField $field) => in_array($field->type, [FormFieldType::File, FormFieldType::Section], true))
+                    ->keyBy('public_id');
+
+                foreach ($answers as $fieldId => $raw) {
+                    $field = $answerable->get($fieldId);
+
+                    if (! $field instanceof FormInstanceField) {
+                        throw ValidationException::withMessages(['revision' => __('validation.form_questions_changed')]);
+                    }
+
+                    if ($field->type === FormFieldType::GroupPhotos
+                        && ! FormInstanceField::isValidGroupPhotosPayload(is_string($raw) ? $raw : null)) {
+                        throw ValidationException::withMessages(['revision' => __('validation.form_questions_changed')]);
+                    }
+                }
+
+                $written = $answerable->filter(fn (FormInstanceField $field) => array_key_exists($field->public_id, $answers))->values();
+                $locked->assertAnswersUnchanged($written, $seen);
+            }
+
+            foreach ($locked->fields as $field) {
                 if (in_array($field->type, [FormFieldType::File, FormFieldType::Section], true)
                     || ! array_key_exists($field->public_id, $answers)) {
                     continue;
@@ -209,9 +243,9 @@ class FormInstanceController extends Controller
                 AuditLogger::record(
                     event: 'form_instance_field.answered',
                     actor: auth('staff')->user(),
-                    context: ['formInstance' => $formInstance->public_id],
+                    context: ['formInstance' => $locked->public_id],
                     subject: $field->public_id,
-                    projectId: $formInstance->case_id,
+                    projectId: $locked->case_id,
                 );
             }
         });
@@ -250,9 +284,16 @@ class FormInstanceController extends Controller
 
         abort_unless($formInstanceField->type === FormFieldType::File, 404);
 
-        $request->validate(['file' => $formInstanceField->fileRules()]);
+        $validated = $request->validate([
+            'revision' => ['nullable', 'string'],
+            'file' => $formInstanceField->fileRules(),
+        ]);
 
-        $file = $formInstanceField->attachFile($request->file('file'), auth('staff')->user());
+        $file = $formInstanceField->attachFile(
+            $request->file('file'),
+            auth('staff')->user(),
+            $validated['revision'] ?? null,
+        );
 
         AuditLogger::record(
             event: 'form_instance_field.file_uploaded',
@@ -280,13 +321,21 @@ class FormInstanceController extends Controller
         $this->authorize('manageForms', $instance->case);
 
         $name = $file->name;
-        $file->purge();
+        $path = $file->path;
+        $fieldPublicId = $file->formInstanceField->public_id;
+
+        DB::transaction(function () use ($instance, $file) {
+            FormInstance::query()->whereKey($instance->id)->lockForUpdate()->first();
+            $file->delete();
+        });
+
+        Storage::disk('documents')->delete($path);
 
         AuditLogger::record(
             event: 'form_instance_field.file_deleted',
             actor: auth('staff')->user(),
             context: ['formInstance' => $instance->public_id, 'name' => $name],
-            subject: $file->formInstanceField->public_id,
+            subject: $fieldPublicId,
             projectId: $instance->case_id,
         );
 

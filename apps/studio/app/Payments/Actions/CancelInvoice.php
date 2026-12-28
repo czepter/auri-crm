@@ -2,12 +2,14 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Models\ClientCase;
 use App\Models\User;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\PaymentPlan;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -40,23 +42,54 @@ class CancelInvoice
             throw ValidationException::withMessages(['kind' => __('payments.cancelNotInvoiced')]);
         }
 
+        if ($invoice->installments->contains->isUndatedTick()) {
+            throw ValidationException::withMessages(['kind' => __('payments.cancelUndatedRefused')]);
+        }
+
         if ($invoice->paidAmount() > 0) {
             throw ValidationException::withMessages(['kind' => __('payments.cancelPaidRefused')]);
         }
 
         return DB::transaction(function () use ($invoice, $kind, $reason, $actor) {
+            if ($invoice->case_id !== null) {
+                ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
+                PaymentPlan::query()->where('case_id', $invoice->case_id)->lockForUpdate()->first();
+            }
+
+            $locked = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->isCancelled()) {
+                throw ValidationException::withMessages(['kind' => __('payments.cancelNotInvoiced')]);
+            }
+
             $installments = PaymentInstallment::query()
-                ->where('invoice_id', $invoice->id)
-                ->orderBy('sort_order')
+                ->where('invoice_id', $locked->id)
                 ->orderBy('id')
                 ->lockForUpdate()
-                ->get();
+                ->get()
+                ->sortBy(['sort_order', 'id'])
+                ->values();
+
+            if ($installments->contains->isUndatedTick()) {
+                throw ValidationException::withMessages(['kind' => __('payments.cancelUndatedRefused')]);
+            }
 
             if ($installments->sum('paid_amount') > 0) {
                 throw ValidationException::withMessages(['kind' => __('payments.cancelPaidRefused')]);
             }
 
-            $invoice->update([
+            $paidRates = $installments->filter(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid);
+
+            if ($paidRates->isNotEmpty()) {
+                $paidRates->load(['plan', 'invoice.creditNotes']);
+                $undoable = $paidRates->every(fn (PaymentInstallment $row) => UndoInstallmentPayment::allowed($row));
+
+                throw ValidationException::withMessages([
+                    'kind' => __($undoable ? 'payments.cancelAmountlessUndoRefused' : 'payments.cancelAmountlessRefused'),
+                ]);
+            }
+
+            $locked->update([
                 'cancelled_at' => now(),
                 'cancellation_kind' => $kind,
                 'cancellation_reason' => $reason,
@@ -69,13 +102,13 @@ class CancelInvoice
             AuditLogger::record(
                 event: 'payments.invoice.cancelled',
                 actor: $actor,
-                context: ['number' => $invoice->number, 'kind' => $kind->value, 'reason' => $reason],
-                subject: $invoice->public_id,
-                projectId: $invoice->case_id,
+                context: ['number' => $locked->number, 'kind' => $kind->value, 'reason' => $reason],
+                subject: $locked->public_id,
+                projectId: $locked->case_id,
             );
 
-            return $invoice;
-        });
+            return $locked;
+        }, 3);
     }
 
     private function retire(PaymentInstallment $installment, CancellationKind $kind): void

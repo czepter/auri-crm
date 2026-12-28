@@ -25,6 +25,8 @@ const rechnung = (
     fileName: null,
     openInstallments: [],
     creditNotes: [],
+    hasUndatedTick: false,
+    hasPaidInstallment: false,
     ...row,
 })
 

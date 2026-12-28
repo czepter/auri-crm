@@ -3,6 +3,8 @@
 namespace App\Payments\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\StudioSettings;
+use App\Payments\Actions\DateTickedInstallment;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\UndoInstallmentPayment;
@@ -28,7 +30,7 @@ class PaymentInstallmentController extends Controller
         InvoiceController::authorizeProject($installment->case());
 
         $validated = $request->validate([
-            'paid_on' => ['required', 'date'],
+            'paid_on' => ['required', 'date', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
             'method' => ['required', Rule::enum(SettledVia::class)],
             'reference' => ['nullable', 'string', 'max:255'],
             'amount' => ['nullable', 'integer', 'min:1'],
@@ -42,6 +44,19 @@ class PaymentInstallmentController extends Controller
             auth('staff')->user(),
             $validated['amount'] ?? null,
         );
+
+        return back();
+    }
+
+    public function dateTick(Request $request, PaymentInstallment $installment, DateTickedInstallment $date): RedirectResponse
+    {
+        InvoiceController::authorizeProject($installment->case());
+
+        $validated = $request->validate([
+            'paid_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
+        ]);
+
+        $date($installment, $validated['paid_on'], auth('staff')->user());
 
         return back();
     }
@@ -67,6 +82,10 @@ class PaymentInstallmentController extends Controller
     {
         abort_if($installment->plan === null, 404);
         $this->authorize('managePaymentPlan', $installment->plan->case);
+
+        if ($installment->isInvoiced()) {
+            throw ValidationException::withMessages(['installments' => __('payments.alreadyInvoiced')]);
+        }
 
         $invoice = $issue($installment, auth('staff')->user());
 

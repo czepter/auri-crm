@@ -150,9 +150,15 @@ class ApiTool extends Tool
             return 'The api surface returned an error with no message.';
         }
 
-        return isset($decoded['errors'])
-            ? $decoded['message'].' '.json_encode($decoded['errors'])
-            : $decoded['message'];
+        if (is_array($decoded['errors'] ?? null)) {
+            $messages = collect($decoded['errors'])->flatten()->filter(fn ($value) => is_string($value))->unique()->values()->all();
+
+            if ($messages !== []) {
+                return implode(' ', $messages);
+            }
+        }
+
+        return $decoded['message'];
     }
 
     /**

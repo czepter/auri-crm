@@ -2,6 +2,7 @@
 
 namespace App\Quotes\Actions;
 
+use App\Documents\Support\InlineHtmlSanitizer;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Numbering\Actions\AllocateDocumentNumber;
@@ -58,8 +59,8 @@ class ReviseQuote
                 'number' => $allocation['number'],
                 'valid_until' => $validUntil,
                 'pricing_mode' => $predecessor->pricing_mode,
-                'intro' => $predecessor->intro,
-                'outro' => $predecessor->outro,
+                'intro' => InlineHtmlSanitizer::letter($predecessor->intro),
+                'outro' => InlineHtmlSanitizer::letter($predecessor->outro),
                 'discount_type' => $predecessor->discount_type,
                 'discount_value' => $predecessor->discount_value,
                 'discount_hidden' => $predecessor->discount_hidden,

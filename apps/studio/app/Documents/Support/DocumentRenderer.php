@@ -19,12 +19,18 @@ class DocumentRenderer
 {
     public function wrap(DocumentTemplateType $type, string $resolvedBody, ?string $title = null): string
     {
+        $resolvedBody = InlineHtmlSanitizer::document($resolvedBody) ?? '';
+
         if ($type === DocumentTemplateType::Mail) {
             return $resolvedBody;
         }
 
-        $letterhead = StudioSettings::current()->document_letterhead_html ?: $this->logo();
-        $footer = StudioSettings::current()->document_footer_html ?? '';
+        $customLetterhead = StudioSettings::current()->document_letterhead_html;
+        $sanitizedLetterhead = filled($customLetterhead)
+            ? trim(InlineHtmlSanitizer::document($customLetterhead) ?? '')
+            : '';
+        $letterhead = $sanitizedLetterhead !== '' ? $sanitizedLetterhead : $this->logo();
+        $footer = InlineHtmlSanitizer::document(StudioSettings::current()->document_footer_html ?? '') ?? '';
 
         return $this->wrapDocument($letterhead.$resolvedBody.$footer, $title);
     }
@@ -47,10 +53,6 @@ class DocumentRenderer
     /** Gotenberg's chromium route wants a full document, not a fragment. */
     private function wrapDocument(string $html, ?string $title): string
     {
-        if (str_contains($html, '<html')) {
-            return $html;
-        }
-
         // The layouts pad themselves; a page margin on top would double the sides.
         $margin = str_contains($html, 'doc-layout-') ? '10mm 0' : '20mm';
 

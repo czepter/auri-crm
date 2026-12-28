@@ -33,7 +33,7 @@ use Illuminate\Validation\ValidationException;
  */
 class UpdatePaymentPlan
 {
-    /** @param  list<array{public_id?: ?string, amount: int, due_on: string, status?: string}>  $installments */
+    /** @param  list<array{public_id?: ?string, amount: int, due_on: string, status?: string, paid_on?: ?string}>  $installments */
     public function __invoke(PaymentPlan $plan, int $total, array $installments): PaymentPlan
     {
         DB::transaction(function () use ($plan, $total, $installments) {
@@ -69,6 +69,9 @@ class UpdatePaymentPlan
                         'status' => $payload['status'] ?? PaymentInstallmentStatus::Scheduled->value,
                         'sort_order' => $index,
                         'quote_id' => $sharedQuoteId,
+                        ...(($payload['status'] ?? null) === PaymentInstallmentStatus::Paid->value
+                            ? ['paid_amount' => $payload['amount'], 'paid_on' => $payload['paid_on'] ?? null]
+                            : []),
                     ]);
 
                     WorkflowEvent::record(WorkflowEventType::InstallmentCreated, $plan->case_id, ['installment' => $installment->public_id]);
@@ -85,6 +88,7 @@ class UpdatePaymentPlan
                             ? $row->status->value
                             : ($payload['status'] ?? $row->status->value),
                         'sort_order' => $index,
+                        ...$this->mark($row, $payload),
                     ]);
             }
 
@@ -107,11 +111,53 @@ class UpdatePaymentPlan
     }
 
     /**
+     * Amount and date of a tick in the plan. settled_via stays empty, which
+     * keeps it apart from a payment that was recorded or came through Stripe.
+     * A rate ticked before these were written gets neither after the fact.
+     * The date is the caller's: without one it stays empty, never today.
+     *
+     * @param  array{amount: int, status?: ?string, paid_on?: ?string}  $payload
+     * @return array{paid_amount?: int, paid_on?: ?string}
+     */
+    private function mark(PaymentInstallment $row, array $payload): array
+    {
+        if ($row->status === PaymentInstallmentStatus::Partial || $row->settled_via !== null) {
+            return [];
+        }
+
+        $paid = ($payload['status'] ?? $row->status->value) === PaymentInstallmentStatus::Paid->value;
+
+        return match (true) {
+            ! $paid => $row->status === PaymentInstallmentStatus::Paid ? ['paid_amount' => 0, 'paid_on' => null] : [],
+            $row->status !== PaymentInstallmentStatus::Paid => ['paid_amount' => $payload['amount'], 'paid_on' => $payload['paid_on'] ?? null],
+            $row->paid_on !== null => ['paid_amount' => $payload['amount']],
+            default => [],
+        };
+    }
+
+    /**
      * @param  Collection<string, PaymentInstallment>  $existing
-     * @param  list<array{public_id?: ?string, status?: ?string}>  $installments
+     * @param  list<array{public_id?: ?string, status?: ?string, paid_on?: ?string}>  $installments
      */
     private function refuse(PaymentPlan $plan, Collection $existing, array $installments): void
     {
+        $seen = [];
+        foreach (array_values($installments) as $index => $item) {
+            $id = $item['public_id'] ?? null;
+
+            if (! is_string($id) || $id === '') {
+                continue;
+            }
+
+            if (isset($seen[$id])) {
+                throw ValidationException::withMessages([
+                    "installments.{$index}.public_id" => __('validation.distinct', ['attribute' => "installments.{$index}.public_id"]),
+                ]);
+            }
+
+            $seen[$id] = true;
+        }
+
         $payload = collect($installments)->keyBy(fn (array $row) => $row['public_id'] ?? '');
 
         $adds = collect($installments)->contains(fn (array $row) => ! $existing->has($row['public_id'] ?? ''));
@@ -121,7 +167,7 @@ class UpdatePaymentPlan
         }
 
         $losesPayment = $existing->contains(function (PaymentInstallment $row) use ($payload) {
-            if (! $row->hasRecordedPayment() || $row->isInvoiced()) {
+            if (! $row->hasRecordedPayment() || $row->isInvoiced() || ($row->status === PaymentInstallmentStatus::Paid && $row->settled_via === null)) {
                 return false;
             }
 
@@ -133,6 +179,32 @@ class UpdatePaymentPlan
 
         if ($losesPayment) {
             throw ValidationException::withMessages(['installments' => __('payments.paidRateKept')]);
+        }
+
+        foreach (array_values($installments) as $index => $item) {
+            if (($item['status'] ?? null) !== PaymentInstallmentStatus::Paid->value) {
+                continue;
+            }
+
+            $row = $existing->get($item['public_id'] ?? '');
+
+            if (! filled($item['paid_on'] ?? null) && ($row === null || $row->status !== PaymentInstallmentStatus::Paid)) {
+                throw ValidationException::withMessages([
+                    "installments.{$index}.paid_on" => __('validation.required', ['attribute' => __('payments.paidOn')]),
+                ]);
+            }
+
+            if (! $row?->isInvoiced() && (int) ($item['amount'] ?? 0) < 1) {
+                throw ValidationException::withMessages([
+                    "installments.{$index}.amount" => __('payments.paidAmountRequired'),
+                ]);
+            }
+
+            if ($row !== null && $row->isInvoiced() && $row->status !== PaymentInstallmentStatus::Paid) {
+                throw ValidationException::withMessages([
+                    "installments.{$index}.status" => __('payments.invoicedRateNotTickable'),
+                ]);
+            }
         }
     }
 }

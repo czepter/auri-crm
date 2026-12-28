@@ -215,8 +215,9 @@ final class StudioOpsTools
                 schema: fn (JsonSchema $schema) => [
                     'form' => $schema->string()->description('The form instance public id')->required(),
                     'name' => $schema->string()->required(),
+                    'revision' => $schema->string()->nullable()->description('The form revision from list_forms. When sent, rejects the update if questions changed since.'),
                     'fields' => $schema->array()->items($schema->object([
-                        'id' => $schema->string()->nullable()->description('The field public id from list_forms. Send it to keep the field and its answers; a field without one is created new, a field left out is deleted with its answers.'),
+                        'id' => $schema->string()->nullable()->description('The field public id from list_forms. Send it to keep the field and its answers; a field without one is created new. Leaving out an unanswered field deletes it; leaving out an answered field is rejected.'),
                         'label' => $schema->string()->required(),
                         'type' => $schema->string()->enum(self::FORM_FIELD_TYPES)->required(),
                         'required' => $schema->boolean()->required(),
@@ -271,9 +272,13 @@ final class StudioOpsTools
                 schema: fn (JsonSchema $schema) => [
                     'field' => $schema->string()->description('The form field public id')->required(),
                     'value' => $schema->string()->nullable(),
+                    'revision' => $schema->string()->nullable()->description('The form revision from list_forms. When sent, rejects the write if questions or this field\'s answer changed since.'),
                 ],
                 silent: false,
-                payload: fn (array $arguments) => array_filter(['value' => $arguments['value'] ?? null], fn ($value) => $value !== null),
+                payload: fn (array $arguments) => array_filter([
+                    'value' => $arguments['value'] ?? null,
+                    'revision' => $arguments['revision'] ?? null,
+                ], fn ($value) => $value !== null),
                 structure: fn (array $body) => ['form' => $body['data']],
                 outputSchema: fn (JsonSchema $schema) => ['form' => self::form($schema)],
             ),
@@ -479,6 +484,7 @@ final class StudioOpsTools
                 ])),
             ])),
             'shareUrl' => $schema->string()->nullable()->description('Direct link for the client, no login needed; null until the form is shared.'),
+            'revision' => $schema->string(),
         ]);
     }
 }

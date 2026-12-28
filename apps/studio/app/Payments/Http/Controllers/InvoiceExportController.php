@@ -7,8 +7,10 @@ use App\Http\Controllers\Controller;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
 use App\Settings\Support\StudioRecords;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * #416: the list the Steuerberater asks for. One row per issued invoice of
@@ -25,10 +27,10 @@ class InvoiceExportController extends Controller
 
     private const COLUMNS = [
         'Nummer', 'Datum', 'Kunde', 'Projekt', 'Netto', 'Steuersatz', 'Steuer',
-        'Brutto', 'bezahlt am', 'Status', 'Gutschriften', 'Importiert',
+        'Brutto', 'bezahlt am', 'Status', 'Gutschriften', 'Importiert', 'Hinweis',
     ];
 
-    public function __invoke(Request $request): StreamedResponse
+    public function __invoke(Request $request): StreamedResponse|RedirectResponse
     {
         $this->authorizeSettings();
 
@@ -42,14 +44,28 @@ class InvoiceExportController extends Controller
             ->orderBy('number')
             ->get();
 
-        return response()->streamDownload(function () use ($invoices) {
+        $rows = [];
+
+        foreach ($invoices as $invoice) {
+            try {
+                $rows[] = $this->row($invoice);
+            } catch (Throwable $e) {
+                report($e);
+
+                return redirect()->back(fallback: '/rechnungen')->withErrors([
+                    'export' => __('payments.exportFailed', ['number' => $invoice->number]),
+                ]);
+            }
+        }
+
+        return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
 
             fwrite($out, "\u{FEFF}");
             fputcsv($out, self::COLUMNS, ';');
 
-            foreach ($invoices as $invoice) {
-                fputcsv($out, $this->row($invoice), ';');
+            foreach ($rows as $row) {
+                fputcsv($out, $row, ';');
             }
 
             fclose($out);
@@ -71,10 +87,19 @@ class InvoiceExportController extends Controller
             $figures->ratePercentage(),
             StudioRecords::euro($figures->vat),
             StudioRecords::euro($figures->gross),
-            $invoice->isPaid() ? $invoice->installments->max('paid_on')->format('d.m.Y') : '',
+            $invoice->settledOn()?->format('d.m.Y') ?? '',
             __("payments.invoiceStatus.{$invoice->status()}"),
             $credited === 0 ? '' : StudioRecords::euro($credited),
             $invoice->isImported() ? 'ja' : '',
+            $this->note($invoice),
         ];
+    }
+
+    private function note(Invoice $invoice): string
+    {
+        return collect([
+            $invoice->installments->contains->isUndatedTick() ? __('payments.tickUndated') : null,
+            $invoice->installments->contains(fn ($row) => ! $row->isUndatedTick() && $row->isAmountlessTick()) ? __('payments.tickAmountless') : null,
+        ])->filter()->implode(', ');
     }
 }

@@ -7,6 +7,7 @@ import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import ProjectShell from '@/admin/components/crm/ProjectShell.vue'
 import FormFieldsEditor from '@/admin/components/templates/FormFieldsEditor.vue'
 import { perKey, toPayload, toRow } from '@/admin/lib/formFields'
+import { uploadHandlers } from '@/admin/lib/upload'
 import GroupPhotoField from '@/portal/components/GroupPhotoField.vue'
 import Card from '@/ui/page/Card.vue'
 import { Button } from '@/ui/button'
@@ -80,14 +81,25 @@ const editForm = perKey((instanceId) => {
   return useForm({
     name: instance.name,
     fields: instance.fields.map(toRow),
+    revision: instance.revision,
   })
 })
+
+// Reseeded on every open: new fields carry their ids by now, and somebody else may have saved.
+function openQuestions(instance: App.Crm.Data.FormInstanceData) {
+  const form = editForm(instance.id)
+  Object.assign(form, { name: instance.name, fields: instance.fields.map(toRow), revision: instance.revision })
+  form.defaults()
+  form.clearErrors()
+  setMode(instance.id, 'questions')
+}
 
 function save(instanceId: string) {
   editForm(instanceId)
     .transform((data) => ({
       name: data.name,
       fields: data.fields.map(toPayload),
+      revision: data.revision,
     }))
     .patch(`/frageboegen/${instanceId}`, {
       preserveScroll: true,
@@ -108,12 +120,51 @@ function shotPlan(field: App.Crm.Data.FormInstanceFieldData): { name: string; me
   }
 }
 
-function uploadTo(fieldId: string, file: File) {
-  router.post(`/frageboegen-felder/${fieldId}/datei`, { file }, { preserveScroll: true })
+function uploadTo(instanceId: string, fieldId: string, file: File) {
+  const form = answerForm(instanceId)
+  form.clearErrors()
+  const show = (message: string) => form.setError(`answers.${fieldId}` as never, message)
+
+  router.post(
+    `/frageboegen-felder/${fieldId}/datei`,
+    { file, revision: fileRevisions[fieldId] ?? loadedRevision[instanceId] },
+    {
+      ...uploadHandlers(t, show),
+      preserveScroll: true,
+      preserveState: true,
+      onSuccess: () => {
+        const updated = props.formInstances.find((i) => i.id === instanceId)
+        if (updated) fileRevisions[fieldId] = updated.revision
+      },
+      onError: (errors) => {
+        const message = errors[`answers.${fieldId}`] ?? errors.file ?? errors.revision ?? Object.values(errors)[0] ?? t('common.uploadFailed')
+        show(message)
+      },
+    },
+  )
 }
 
-function removeFile(fileId: string) {
-  router.delete(`/fragebogen-dateien/${fileId}`, { preserveScroll: true })
+function removeFile(instanceId: string, fieldId: string, fileId: string) {
+  const form = answerForm(instanceId)
+  form.clearErrors()
+  const show = (message: string) => form.setError(`answers.${fieldId}` as never, message)
+
+  router.delete(`/fragebogen-dateien/${fileId}`, {
+    ...uploadHandlers(t, show),
+    preserveScroll: true,
+    preserveState: true,
+    onSuccess: () => {
+      const updated = props.formInstances.find((i) => i.id === instanceId)
+      if (updated) fileRevisions[fieldId] = updated.revision
+    },
+    onError: (errors) => {
+      show(errors.revision ?? Object.values(errors)[0] ?? t('common.deleteFailed'))
+    },
+    onNetworkError: () => {
+      show(t('common.deleteFailed'))
+      return false
+    },
+  })
 }
 
 function accept(field: App.Crm.Data.FormInstanceFieldData): string {
@@ -130,6 +181,8 @@ function isAnswered(field: App.Crm.Data.FormInstanceFieldData): boolean {
 const answerForm = perKey(() => useForm({ answers: {} as Record<string, string> }))
 
 const loaded: Record<string, Record<string, string>> = {}
+const loadedRevision: Record<string, string> = {}
+const fileRevisions = reactive<Record<string, string>>({})
 
 // Reloaded on every open: the client may have answered in the portal meanwhile.
 function openAnswers(instance: App.Crm.Data.FormInstanceData) {
@@ -138,11 +191,19 @@ function openAnswers(instance: App.Crm.Data.FormInstanceData) {
       .filter((field) => field.type !== 'section' && field.type !== 'file')
       .map((field) => [field.id, field.currentAnswer ?? '']),
   )
+  loadedRevision[instance.id] = instance.revision
+  for (const field of instance.fields) {
+    if (field.type === 'file') fileRevisions[field.id] = instance.revision
+  }
 
   const form = answerForm(instance.id)
   form.answers = { ...loaded[instance.id] }
   form.clearErrors()
   setMode(instance.id, 'answers')
+}
+
+function answerError(instanceId: string, fieldId: string): string | undefined {
+  return (answerForm(instanceId).errors as Record<string, string | undefined>)[`answers.${fieldId}`]
 }
 
 function saveAnswers(instanceId: string) {
@@ -165,7 +226,7 @@ function saveAnswers(instanceId: string) {
   }
 
   form
-    .transform(() => ({ answers: changed }))
+    .transform(() => ({ answers: changed, revision: loadedRevision[instanceId] }))
     .patch(`/frageboegen/${instanceId}/antworten`, {
       preserveScroll: true,
       onSuccess: () => setMode(instanceId, undefined),
@@ -175,7 +236,6 @@ function saveAnswers(instanceId: string) {
 }
 
 function cancel(instanceId: string) {
-  if (mode[instanceId] === 'questions') editForm(instanceId).reset()
   setMode(instanceId, undefined)
 }
 
@@ -235,7 +295,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
             </Chip>
             <Chip v-if="instance.closedAt" tone="info">{{ $t('formInstances.closed') }}</Chip>
             <template v-if="header.canManageForms && !mode[instance.id]">
-              <Button :id="`questions-${instance.id}`" variant="ghost" type="button" @click.stop="setMode(instance.id, 'questions')">
+              <Button :id="`questions-${instance.id}`" variant="ghost" type="button" @click.stop="openQuestions(instance)">
                 {{ $t('formInstances.editQuestions') }}
               </Button>
               <Button
@@ -287,7 +347,7 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
             <p
               v-if="Object.keys(answerForm(instance.id).errors).length"
               role="alert"
-              class="mb-4 text-small text-destructive"
+              class="mb-4 text-small text-destructive break-words"
             >{{ Object.values(answerForm(instance.id).errors)[0] }}</p>
             <div :id="`edit-${instance.id}`" class="grid grid-cols-2 gap-x-4 gap-y-4 max-[640px]:grid-cols-1">
               <template v-for="field in instance.fields" :key="field.id">
@@ -299,11 +359,11 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                   <template v-if="field.type === 'file'">
                     <div v-for="file in field.files" :key="file.id" class="flex items-center gap-2 text-body ">
                       <a class="underline underline-offset-2" :href="`/fragebogen-dateien/${file.id}`">{{ file.name }}</a>
-                      <Button variant="ghost" class="text-small" type="button" @click="removeFile(file.id)">
+                      <Button variant="ghost" class="text-small" type="button" @click="removeFile(instance.id, field.id, file.id)">
                         {{ $t('common.remove') }}
                       </Button>
                     </div>
-                    <DropArea :id="id" :accept="accept(field)" @files="uploadTo(field.id, $event[0])">
+                    <DropArea :id="id" :accept="accept(field)" @files="uploadTo(instance.id, field.id, $event[0])">
                       <span class="text-body">{{ $t('common.drop') }}</span>
                     </DropArea>
                   </template>
@@ -316,12 +376,22 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
                   />
 
                   <Textarea v-else :id="id" v-model="answerForm(instance.id).answers[field.id]" rows="2" />
+
+                  <p v-if="answerError(instance.id, field.id)" role="status" class="mt-2 text-small text-destructive break-words">
+                    {{ answerError(instance.id, field.id) }}
+                  </p>
                 </Field>
               </template>
             </div>
           </template>
 
           <template v-else #edit>
+            <p
+              v-if="Object.keys(editForm(instance.id).errors).length"
+              role="alert"
+              class="mb-4 text-small text-destructive"
+            >{{ Object.values(editForm(instance.id).errors)[0] }}</p>
+
             <Field :id="`edit-${instance.id}`" v-slot="{ id }" class="max-w-[280px]" :label="$t('formInstances.nameField')">
               <Input :id="id" v-model="editForm(instance.id).name" type="text" maxlength="255" />
             </Field>
@@ -352,13 +422,6 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
               />
               <Label variant="inline" :for="`close-${instance.id}`">{{ $t('formInstances.closed') }}</Label>
             </div>
-
-            <!-- Eine Frage ohne Titel weist der Server ab. Ohne diese Zeile
-                 sah das Speichern aus, als täte es nichts. -->
-            <p
-              v-if="Object.keys(editForm(instance.id).errors).length"
-              class="mt-2 text-small  text-destructive"
-            >{{ Object.values(editForm(instance.id).errors)[0] }}</p>
           </template>
         </Card>
       </div>

@@ -1,3 +1,5 @@
+import { followRedirect, RedirectingError } from './expiredRedirect'
+
 export type PrivateResult = { changed: string[]; private: string[] }
 
 const SEEN = 'gallery-private-sheet'
@@ -44,8 +46,11 @@ export async function setPrivate(base: string, keys: string[], on: boolean): Pro
       body: JSON.stringify({ keys, private: on }),
     })
 
+    if (await followRedirect(response)) throw new RedirectingError()
+
     return response.ok ? await response.json() : null
-  } catch {
+  } catch (error) {
+    if (error instanceof RedirectingError) throw error
     return null
   }
 }

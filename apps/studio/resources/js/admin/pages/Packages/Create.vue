@@ -28,6 +28,7 @@ function submit() {
         description: item.description || null,
         quantity: item.quantity,
         unit_price: eurosToCents(item.unitPrice),
+        vat_rate: item.vatRate,
         selectable: item.selectable,
         selected: item.selected,
       })),

@@ -163,7 +163,9 @@ class PaymentInstallment extends Model
     /** #414: what is still owed — what a reminder names and what Stripe charges. */
     public function remaining(): int
     {
-        return max(0, (int) $this->amount - (int) $this->paid_amount);
+        return $this->status === PaymentInstallmentStatus::Paid
+            ? 0
+            : max(0, (int) $this->amount - (int) $this->paid_amount);
     }
 
     /** The one rule for "überfällig" in admin and portal: still owed, payable before today. */
@@ -287,6 +289,39 @@ class PaymentInstallment extends Model
     public function isOwedInPortal(): bool
     {
         return in_array($this->portalState(), ['open', 'overdue'], true);
+    }
+
+    /** Ticked in the plan without the day the money arrived. */
+    public function isUndatedTick(): bool
+    {
+        return $this->status === PaymentInstallmentStatus::Paid && $this->settled_via === null && $this->paid_on === null;
+    }
+
+    /** Ticked in the plan without a stored paid_amount. */
+    public function isAmountlessTick(): bool
+    {
+        return $this->status === PaymentInstallmentStatus::Paid && $this->settled_via === null && (int) $this->paid_amount === 0 && (int) $this->amount > 0;
+    }
+
+    public function isIncompleteTick(): bool
+    {
+        return $this->isUndatedTick() || $this->isAmountlessTick();
+    }
+
+    /** Plan-ticked paid rate (dated or undated): its payment date can be set or corrected. */
+    public function isEditableTick(): bool
+    {
+        return ! $this->isCancelled()
+            && $this->status === PaymentInstallmentStatus::Paid
+            && $this->settled_via === null;
+    }
+
+    /** Paid amount for plan sums, counting legacy paid ticks whose paid_amount was never written. */
+    public function effectivePaidAmount(): int
+    {
+        return $this->status === PaymentInstallmentStatus::Paid && (int) $this->paid_amount === 0
+            ? (int) $this->amount
+            : (int) $this->paid_amount;
     }
 
     public function hasRecordedPayment(): bool

@@ -2,6 +2,8 @@
 import { Link, router, useForm } from "@inertiajs/vue3"
 import RailHistory from "@/admin/components/crm/RailHistory.vue"
 import SettlePlanDialog from "@/admin/components/payments/SettlePlanDialog.vue"
+import TickDateDialog from '@/admin/components/payments/TickDateDialog.vue'
+import { isDatedTick, isUndatedTick } from '@/admin/lib/ticks'
 import InstallmentInvoiceDialog from "@/admin/components/payments/InstallmentInvoiceDialog.vue"
 import { dayWithWeekday as day, shortDate } from "@/admin/lib/dates"
 import { roleLabel } from "@/admin/lib/roles"
@@ -88,7 +90,8 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
                 <span class="tabular-nums" :class="instalment.status === 'paid' ? 'text-ink-2' : ''">{{ formatEurosRounded(Number(instalment.amount)) }}</span>
             </div>
             <div class="flex gap-2 text-ink-2">
-                <span>{{ instalment.status === 'paid' && instalment.paidOn ? day(instalment.paidOn) : day(instalment.dueOn) }}</span>
+                <span v-if="isUndatedTick(instalment)" class="text-destructive">{{ $t('payments.tickUndated') }}</span>
+                <span v-else>{{ instalment.status === 'paid' && instalment.paidOn ? day(instalment.paidOn) : day(instalment.dueOn) }}</span>
                 <span v-if="instalment.status === 'paid'">{{ instalment.statusLabel }}</span>
                 <span v-else-if="instalment.isLate" class="text-destructive">{{ $t('dashboard.overdue') }}</span>
                 <Link v-if="instalment.invoiceId" :href="`/rechnungen/${instalment.invoiceId}`" class="ml-auto text-ring no-underline hover:underline">{{ instalment.invoiceNumber }}</Link>
@@ -98,6 +101,13 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
                         class="ml-auto cursor-pointer border-0 bg-transparent p-0 text-small text-ring hover:underline"
                     >{{ $t('payments.issueInvoice') }}</button>
                 </InstallmentInvoiceDialog>
+            </div>
+            <div v-if="header.canManagePaymentPlan && (isUndatedTick(instalment) || isDatedTick(instalment))" class="mt-2">
+                <TickDateDialog
+                    :installment-id="instalment.id"
+                    :current-date="instalment.paidOn"
+                    :label="isDatedTick(instalment) ? $t('payments.tickDateEdit') : undefined"
+                />
             </div>
         </div>
 

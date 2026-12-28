@@ -67,7 +67,10 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -116,7 +119,7 @@ class InvoiceController extends Controller
                 'invoiceId' => $draft->invoice->public_id,
                 'updatedOn' => $draft->updated_at->toDateString(),
                 'amount' => $draft->invoice->items->map(fn (InvoiceItem $item, int $index) => ($draft->payload['taken'][$index] ?? true)
-                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null, $draft->invoice->isImported())->gross)
+                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null, $draft->invoice->isImported(), $draft->invoice)->gross)
                     : 0)->sum(),
             ]);
 
@@ -211,7 +214,7 @@ class InvoiceController extends Controller
             'firstInvoice' => ! Invoice::query()->own()->exists(),
             'draft' => $draft === null ? null : [
                 'id' => $draft->public_id,
-                'payload' => $draft->payload,
+                'payload' => InlineHtmlSanitizer::letterPayload($draft->payload),
                 'contact' => $draft->contact === null ? null : ContactSuggestionData::fromModel($draft->contact->loadCount('cases')),
             ],
         ]);
@@ -259,7 +262,7 @@ class InvoiceController extends Controller
     /** @return array{payload: array<string, mixed>, case_id: ?int, contact_id: ?int} */
     private function draftAttributes(Request $request): array
     {
-        $validated = $request->validate($this->rules());
+        $validated = InlineHtmlSanitizer::letterPayload($request->validate($this->rules()));
         $project = $this->case($validated);
         QuoteLines::refuse($validated);
 
@@ -484,7 +487,7 @@ class InvoiceController extends Controller
     public static function positions(array $validated, bool $strict): array
     {
         $ids = collect($validated['items'] ?? [])->pluck('installment_id')->filter();
-        $rows = PaymentInstallment::query()->whereIn('public_id', $ids)->with('plan.case')->get()->keyBy('public_id');
+        $rows = PaymentInstallment::query()->whereIn('public_id', $ids)->with(['plan.case', 'quote'])->get()->keyBy('public_id');
 
         abort_if($strict && $rows->count() !== $ids->unique()->count(), 404);
 
@@ -622,7 +625,9 @@ class InvoiceController extends Controller
                 'date' => $invoice->issued_at->format('d.m.Y'),
                 'amount' => $invoice->amount(),
                 'statusLabel' => __("payments.invoiceStatus.{$invoice->status()}"),
+                'sentOn' => $invoice->sent_at?->setTimezone(StudioSettings::current()->localTimezone())->format('d.m.Y'),
             ],
+            'sendToken' => (string) Str::uuid(),
             'recipients' => filled($contact?->email) ? [['name' => $contact->name, 'email' => $contact->email]] : [],
             'blocker' => $recipient->blocker,
             'subject' => InvoiceSent::defaultSubject($invoice, $contact),
@@ -649,6 +654,8 @@ class InvoiceController extends Controller
         $validated = $request->validate([
             'subject' => ['required', 'string', 'max:255'],
             'message' => ['nullable', 'string'],
+            'resend' => ['nullable', 'boolean'],
+            'send_token' => ['nullable', 'string', 'max:64'],
         ]);
 
         if (StoredPdf::contents($invoice) === null) {
@@ -656,12 +663,53 @@ class InvoiceController extends Controller
         }
 
         $contact = self::mailRecipient($invoice)->orFail('recipient');
-        $link = $invoice->case === null ? null : $issueLink($contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id);
+        $resend = (bool) ($validated['resend'] ?? false);
+        $token = $validated['send_token'] ?? null;
 
-        $notifications->send($contact, new InvoiceSent($invoice, $validated['subject'], $validated['message'] ?? null, $link));
+        $tokenKey = $token === null ? null : "invoice-send-token:{$invoice->id}:{$token}";
 
-        if ($invoice->sent_at === null) {
-            $invoice->update(['sent_at' => now()]);
+        if ($tokenKey !== null && ! Cache::add($tokenKey, true, now()->addMinutes(10))) {
+            return redirect('/rechnungen');
+        }
+
+        $result = DB::transaction(function () use ($invoice, $resend) {
+            $locked = Invoice::query()->lockForUpdate()->findOrFail($invoice->id);
+
+            if ($locked->sent_at !== null && ! $resend) {
+                return $locked->sent_at->setTimezone(StudioSettings::current()->localTimezone())->format('d.m.Y');
+            }
+
+            if ($locked->sent_at === null) {
+                $locked->update(['sent_at' => now()]);
+
+                return 'first';
+            }
+
+            return 'resend';
+        });
+
+        if (! in_array($result, ['first', 'resend'], true)) {
+            if ($tokenKey !== null) {
+                Cache::forget($tokenKey);
+            }
+
+            return back()->withErrors(['resend' => __('payments.alreadySentConfirm', ['date' => $result])]);
+        }
+
+        try {
+            $link = $invoice->case === null ? null : $issueLink($contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id);
+
+            $notifications->send($contact, new InvoiceSent($invoice->fresh(), $validated['subject'], $validated['message'] ?? null, $link));
+        } catch (\Throwable $e) {
+            if ($tokenKey !== null) {
+                Cache::forget($tokenKey);
+            }
+
+            if ($result === 'first') {
+                Invoice::query()->whereKey($invoice->id)->update(['sent_at' => null]);
+            }
+
+            throw $e;
         }
 
         AuditLogger::record(
@@ -713,7 +761,7 @@ class InvoiceController extends Controller
         return Inertia::render('Invoices/CreditNote', [
             'invoice' => InvoiceDetailData::fromModel($invoice),
             'creditable' => $creditable,
-            'draft' => $invoice->creditNoteDraft?->payload,
+            'draft' => InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload),
             'studioName' => StudioSettings::current()->display_name,
         ]);
     }
@@ -722,13 +770,13 @@ class InvoiceController extends Controller
     {
         self::authorizeProject($invoice->case);
 
-        $validated = $request->validate([
+        $validated = InlineHtmlSanitizer::letterPayload($request->validate([
             ...$this->creditNoteRules(),
             'taken' => ['array'],
             'taken.*' => ['boolean'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
-        ]);
+        ]));
 
         CreditNoteDraft::updateOrCreate(
             ['invoice_id' => $invoice->id],

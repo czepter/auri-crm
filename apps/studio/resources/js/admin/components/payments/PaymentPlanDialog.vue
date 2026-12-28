@@ -29,6 +29,8 @@ function fromPlan() {
       dueOn: installment.dueOn,
       amount: centsToEuros(installment.amount),
       status: installment.status === 'paid' ? 'paid' : 'scheduled',
+      paidOn: '',
+      wasPaid: installment.status === 'paid',
       invoiceNumber: installment.invoiceNumber,
       quoteNumber: installment.quoteNumber,
       unclear: installment.unclear,
@@ -57,6 +59,7 @@ function submit() {
         amount: eurosToCents(installment.amount) ?? 0,
         // An issued row keeps its own status; the controller accepts none for it.
         status: installment.invoiceNumber === null ? installment.status : null,
+        paid_on: installment.paidOn || null,
       })),
     }))
     .patch(`/zahlungsplaene/${props.plan.id}`, {
@@ -86,9 +89,11 @@ function submit() {
             </InputGroup>
           </Field>
 
-          <PaymentInstallmentsEditor v-model="form.installments" :can-add="plan.takesNewRates" />
+          <PaymentInstallmentsEditor v-model="form.installments" :can-add="plan.takesNewRates" :errors="form.errors" />
 
-          <p v-if="form.errors.installments" class="text-small text-destructive">{{ form.errors.installments }}</p>
+          <p v-if="Object.keys(form.errors).some((key) => key.startsWith('installments'))" role="alert" class="text-small text-destructive">
+            {{ Object.entries(form.errors).find(([key]) => key.startsWith('installments'))?.[1] }}
+          </p>
         </form>
       </DialogBody>
 

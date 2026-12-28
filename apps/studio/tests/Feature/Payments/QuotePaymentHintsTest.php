@@ -112,7 +112,7 @@ it('names the second quote that has no rates', function () {
     $data = auric444hData($plan);
 
     expect($data['hints'])->toBe([['quoteId' => $b->public_id, 'number' => $b->number, 'amount' => 53_500, 'timeByHand' => false]])
-        ->and($data['offers'])->toBe([['id' => $b->public_id, 'number' => $b->number, 'gross' => 53_500, 'invoiced' => false]]);
+        ->and($data['offers'])->toBe([['id' => $b->public_id, 'number' => $b->number, 'gross' => 53_500, 'invoiced' => false, 'billed' => 0, 'open' => 53_500]]);
 });
 
 it('says nothing for one accepted quote, with or without quote_id', function () {

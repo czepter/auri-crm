@@ -287,6 +287,7 @@ sharedAt: string | null,
 closedAt: string | null,
 fields: App.Crm.Data.FormInstanceFieldData[],
 shareUrl: string | null,
+revision: string,
 };
 export type FormInstanceFieldData = {
 id: string,
@@ -1038,7 +1039,13 @@ vat: number,
 }[],
 timeline: App.Documents.Data.TimelineEntryData[],
 undoablePaymentId: string | null,
+undatedTickId: string | null,
 portalUrl: string | null,
+editableTicks: {
+id: string,
+label: string,
+paidOn: string,
+}[],
 };
 export type InvoiceRowData = {
 id: string,
@@ -1078,6 +1085,8 @@ hasDocument: boolean,
 imported: boolean,
 fileName: string | null,
 }[],
+hasUndatedTick: boolean,
+hasPaidInstallment: boolean,
 };
 export type PaymentInstallmentData = {
 id: string,
@@ -1188,6 +1197,8 @@ id: string,
 number: string | null,
 gross: number,
 invoiced: boolean,
+billed: number,
+open: number,
 };
 export type QuotePaymentHintData = {
 quoteId: string | null,

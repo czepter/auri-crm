@@ -32,6 +32,8 @@ import ProjectShell from "@/admin/components/crm/ProjectShell.vue";
 import TaskCreateDialog from "@/admin/components/crm/TaskCreateDialog.vue";
 import InstallmentInvoiceDialog from "@/admin/components/payments/InstallmentInvoiceDialog.vue";
 import QuotePaymentHints from "@/admin/components/payments/QuotePaymentHints.vue";
+import TickDateDialog from "@/admin/components/payments/TickDateDialog.vue";
+import { isDatedTick, isUndatedTick } from "@/admin/lib/ticks";
 import DeviationNotice from "@/admin/components/payments/DeviationNotice.vue";
 import Card from "@/ui/page/Card.vue";
 import { ROLE_SUGGESTIONS, roleLabel } from "@/admin/lib/roles";
@@ -528,6 +530,13 @@ function complete(row: App.Crm.Data.TaskRowData) {
                                 <b class="block break-words font-semibold">{{ row.label }}</b>
                                 <div class="text-small text-ink-2">
                                     {{ [row.quoteNumber ? $t("quotePayments.quote", { number: row.quoteNumber }) : row.unclear ? $t("quotePayments.unclearRate") : null, row.invoiceNumber, $t("project.dueOn", { date: day(row.payableOn) }), euro(row.amount), row.invoiceId && row.paidAmount > 0 && row.remaining > 0 ? $t("payments.open", { amount: euro(row.remaining) }) : null].filter(Boolean).join(" · ") }}
+                                </div>
+                                <div v-if="isUndatedTick(row)" class="mt-2 flex flex-wrap items-center gap-2">
+                                    <Chip tone="warn">{{ $t("payments.tickUndated") }}</Chip>
+                                    <TickDateDialog v-if="header.canManagePaymentPlan" :installment-id="row.id" />
+                                </div>
+                                <div v-else-if="header.canManagePaymentPlan && isDatedTick(row)" class="mt-2">
+                                    <TickDateDialog :installment-id="row.id" :current-date="row.paidOn" :label="$t('payments.tickDateEdit')" />
                                 </div>
                             </div>
                             <Chip v-if="row.invoiceId" class="justify-self-start" :tone="INVOICE_CHIP[row.invoiceStatus!]">{{ row.invoiceStatusLabel }}</Chip>

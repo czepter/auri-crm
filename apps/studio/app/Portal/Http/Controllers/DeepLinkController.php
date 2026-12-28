@@ -44,8 +44,18 @@ class DeepLinkController extends Controller
             return Inertia::location('/link/abgelaufen');
         }
 
-        if ($this->invoiceLinkTooOld($link)) {
-            return Inertia::location($this->signedInAs($request, $link) ? DeepLinkDestination::path($link) : '/anmelden'.ReturnTo::query(DeepLinkDestination::path($link)));
+        if ($link->isInvoiceLinkTooOld()) {
+            if ($this->signedInAs($request, $link)) {
+                return Inertia::location(DeepLinkDestination::path($link));
+            }
+
+            if (Auth::guard('portal')->check()) {
+                Auth::guard('portal')->logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+            }
+
+            return Inertia::location('/anmelden'.ReturnTo::query(DeepLinkDestination::path($link)));
         }
 
         $this->signIn($request, $link);
@@ -127,11 +137,36 @@ class DeepLinkController extends Controller
 
         // A sign-in the client already holds is worth more than the scoped one this link would give.
         $scope = $session->get('portal_scope_case');
+        $gallery = $session->get('portal_scope_gallery');
+        $invoice = $session->get('portal_scope_invoice');
+        $narrowSession = $gallery !== null || $invoice !== null;
+        $narrowLink = in_array($link->target, [DeepLinkTarget::Gallery, DeepLinkTarget::Invoice], true);
+        $sameTarget = match (true) {
+            ! $narrowSession => true,
+            $gallery !== null => $link->target === DeepLinkTarget::Gallery && $link->target_id === $gallery,
+            default => $link->target === DeepLinkTarget::Invoice && $link->target_id === $invoice,
+        };
         $keep = $guard->id() === $link->contact_id
             && $session->get('portal_preview') !== true
-            && ($scope === null || $scope === $link->case->public_id);
+            && ($scope === null || ($scope === $link->case->public_id && $sameTarget));
 
         if ($keep) {
+            // A narrow gallery or invoice link must not extend a broader project session.
+            $mayRefresh = $narrowSession || ! $narrowLink;
+
+            if ($mayRefresh && ClientDeepLink::query()->find($session->get('portal_deep_link'))?->expires_at->lt($link->expires_at)) {
+                $session->put('portal_deep_link', $link->id);
+            } elseif (! $mayRefresh && $scope !== null) {
+                $key = "{$link->target->value}:{$link->target_id}";
+                $narrowLinks = $session->get('portal_narrow_links', []);
+                $existing = ClientDeepLink::query()->find($narrowLinks[$key] ?? null);
+
+                if ($existing === null || ! $existing->isUsable() || $existing->expires_at->lt($link->expires_at)) {
+                    $narrowLinks[$key] = $link->id;
+                    $session->put('portal_narrow_links', $narrowLinks);
+                }
+            }
+
             return;
         }
 
@@ -149,13 +184,6 @@ class DeepLinkController extends Controller
             DeepLinkTarget::Invoice => $session->put('portal_scope_invoice', $link->target_id),
             default => null,
         };
-    }
-
-    /** An invoice link opens the invoice without a sign-in for a few days only; after that the sign-in comes first. */
-    private function invoiceLinkTooOld(ClientDeepLink $link): bool
-    {
-        return $link->target === DeepLinkTarget::Invoice
-            && $link->created_at->addDays(StudioSettings::current()->portal_invoice_link_days)->isPast();
     }
 
     private function signedInAs(Request $request, ClientDeepLink $link): bool

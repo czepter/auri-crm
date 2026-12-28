@@ -5,6 +5,7 @@ namespace App\Crm\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Enums\DeepLinkTarget;
+use App\Models\StudioSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -67,6 +68,13 @@ class ClientDeepLink extends Model
     public function isUsable(): bool
     {
         return $this->expires_at->isFuture() && $this->isStillAddressed();
+    }
+
+    /** An invoice link opens the invoice without a sign-in for a few days only; after that the sign-in comes first. */
+    public function isInvoiceLinkTooOld(): bool
+    {
+        return $this->target === DeepLinkTarget::Invoice
+            && $this->created_at->addDays(StudioSettings::current()->portal_invoice_link_days)->isPast();
     }
 
     /** Only a link that ran out by time renews; a revoked or re-addressed one never does. */
