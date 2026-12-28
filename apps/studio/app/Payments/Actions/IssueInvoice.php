@@ -140,6 +140,10 @@ class IssueInvoice
             if ($row->hasBlockingUnclearInvoicedSiblings()) {
                 throw ValidationException::withMessages(['items' => __('payments.unclearInvoicedSiblingNotIssuable')]);
             }
+
+            if ($row->hasBlockingEarlierUnclearSiblings()) {
+                throw ValidationException::withMessages(['items' => __('payments.unclearSiblingNotIssuable')]);
+            }
         }
 
         if ($picked->map(fn (array $position) => $position['installment']->quoteGroupKey())->unique()->count() > 1) {
@@ -286,6 +290,7 @@ class IssueInvoice
                 $row->isInvoiced() => 'payments.alreadyInvoiced',
                 $row->hasUnclearQuote() => 'payments.unclearQuoteNotIssuable',
                 $row->hasBlockingUnclearInvoicedSiblings() => 'payments.unclearInvoicedSiblingNotIssuable',
+                $row->hasBlockingEarlierUnclearSiblings() => 'payments.unclearSiblingNotIssuable',
                 default => null,
             };
 

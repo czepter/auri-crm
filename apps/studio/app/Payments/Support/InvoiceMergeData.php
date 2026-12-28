@@ -430,15 +430,20 @@ class InvoiceMergeData implements MergeDataProvider
     private function deposits(Collection $deposits): array
     {
         return $deposits
-            ->map(fn (array $deposit) => [
-                'title' => $deposit['invoice']->installments->map(fn ($row) => PaymentPlanData::labelForInstallment($row))->implode(', '),
-                'number' => $deposit['invoice']->number,
-                'date' => $deposit['invoice']->issued_at->format('d.m.Y'),
-                'net' => DocumentMergeData::money($deposit['figures']->net),
-                'vat' => DocumentMergeData::money($deposit['figures']->vat),
-                'gross' => DocumentMergeData::money($deposit['figures']->gross),
-                'vatAmount' => $deposit['figures']->vat,
-            ])
+            ->map(function (array $deposit) {
+                $planRates = $deposit['invoice']->installments->filter(fn (PaymentInstallment $row) => $row->payment_plan_id !== null);
+                $rows = $planRates->isNotEmpty() ? $planRates : $deposit['invoice']->installments;
+
+                return [
+                    'title' => $rows->map(fn ($row) => PaymentPlanData::labelForInstallment($row))->implode(', '),
+                    'number' => $deposit['invoice']->number,
+                    'date' => $deposit['invoice']->issued_at->format('d.m.Y'),
+                    'net' => DocumentMergeData::money($deposit['figures']->net),
+                    'vat' => DocumentMergeData::money($deposit['figures']->vat),
+                    'gross' => DocumentMergeData::money($deposit['figures']->gross),
+                    'vatAmount' => $deposit['figures']->vat,
+                ];
+            })
             ->all();
     }
 

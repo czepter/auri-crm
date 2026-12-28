@@ -72,6 +72,55 @@ final class InvoiceFigures
     }
 
     /**
+     * Tax figures of the plan rate(s) on $invoice alone, excluding free #480 positions.
+     */
+    public static function forRatePortion(Invoice $invoice): self
+    {
+        $invoice->loadMissing('items');
+        $full = self::forInvoice($invoice);
+        $freeItems = $invoice->items->whereNull('payment_installment_id')->values();
+
+        if ($freeItems->isEmpty()) {
+            return $full;
+        }
+
+        $byRate = [];
+
+        foreach ($full->rates as $line) {
+            $rate = (int) $line['rate'];
+            $byRate[$rate] ??= ['rate' => $rate, 'net' => 0, 'vat' => 0];
+            $byRate[$rate]['net'] += (int) $line['net'];
+            $byRate[$rate]['vat'] += (int) $line['vat'];
+        }
+
+        $free = self::forPositions($freeItems, $invoice->discount_type, $invoice->discount_value, invoice: $invoice);
+
+        foreach ($free->rates as $line) {
+            $rate = (int) $line['rate'];
+            $byRate[$rate] ??= ['rate' => $rate, 'net' => 0, 'vat' => 0];
+            $byRate[$rate]['net'] -= (int) $line['net'];
+            $byRate[$rate]['vat'] -= (int) $line['vat'];
+        }
+
+        $rates = array_values(array_filter(
+            $byRate,
+            fn (array $line) => $line['net'] !== 0 || $line['vat'] !== 0,
+        ));
+        $net = array_sum(array_column($rates, 'net'));
+        $vat = array_sum(array_column($rates, 'vat'));
+
+        return new self(
+            $net + $vat,
+            $net,
+            $vat,
+            count($rates) === 1 ? $rates[0]['rate'] : $full->rate,
+            $full->vatNote,
+            $rates,
+            $full->smallBusiness,
+        );
+    }
+
+    /**
      * Every earlier invoice on the same quote's rates that still stands, with
      * what of it a Schlussrechnung deducts.
      *
@@ -87,14 +136,26 @@ final class InvoiceFigures
             ->when($invoice->exists, fn ($query) => $query->where('id', '<', $invoice->id))
             ->whereNull('cancelled_at')
             ->whereHas('installments', fn ($query) => $query->where('payment_plan_id', $rate?->payment_plan_id))
-            ->with(['installments.plan.case', 'creditNotes', 'case'])
+            ->with(['installments.plan.case', 'items', 'creditNotes', 'case'])
             ->orderBy('id')
             ->get()
-            ->filter(fn (Invoice $earlier) => $earlier->installments->contains(fn (PaymentInstallment $row) => $row->quoteGroupKey() === $group))
-            ->map(fn (Invoice $earlier) => [
-                'invoice' => $earlier,
-                'figures' => self::forInvoice($earlier)->share($earlier->amount() - $earlier->creditedAmount()),
-            ])
+            ->filter(fn (Invoice $earlier) => $earlier->installments->contains(
+                fn (PaymentInstallment $row) => $row->payment_plan_id === $rate?->payment_plan_id && $row->quoteGroupKey() === $group
+            ))
+            ->map(function (Invoice $earlier): array {
+                $rateFigures = self::forRatePortion($earlier);
+                $invoiceTotal = $earlier->amount();
+                $standingTotal = max(0, $invoiceTotal - $earlier->creditedAmount());
+                $standingGross = $rateFigures->gross === $invoiceTotal
+                    ? $standingTotal
+                    : ($invoiceTotal > 0 ? (int) round($rateFigures->gross * $standingTotal / $invoiceTotal) : 0);
+
+                return [
+                    'invoice' => $earlier,
+                    'figures' => $rateFigures->share($standingGross),
+                ];
+            })
+            ->filter(fn (array $deposit) => $deposit['figures']->gross > 0)
             ->values();
     }
 

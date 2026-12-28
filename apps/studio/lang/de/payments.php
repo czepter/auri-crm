@@ -46,6 +46,7 @@ return [
     'quoteNotAcceptedForCase' => 'Kein angenommenes Angebot dieses Projekts.',
     'quoteVatMismatch' => 'Steuerdaten der Rechnung passen nicht zum Angebot.',
     'unclearQuoteNotIssuable' => 'Rate erst einem Angebot zuordnen.',
+    'unclearSiblingNotIssuable' => 'Rate ohne Angebot erst zuordnen.',
     'unclearInvoicedSiblingNotIssuable' => 'Bereits gestellte Rate ohne Angebot erst zuordnen.',
     'zeroRateInvoiceBlocked' => 'Eine 0,00-€-Rechnung ist nur als Schlussrechnung nach einer Anzahlung möglich.',
     'doubleBillingWarning' => 'Angebot :number: bereits :billed berechnet, insgesamt :excess über dem Angebot.',

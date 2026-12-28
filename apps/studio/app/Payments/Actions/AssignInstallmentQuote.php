@@ -66,7 +66,7 @@ class AssignInstallmentQuote
             return true;
         }
 
-        $rateLines = $hasFrozenLines ? $this->rateTaxLines($invoice) : [];
+        $rateLines = $hasFrozenLines ? InvoiceFigures::forRatePortion($invoice)->rates : [];
 
         if ($quote->vat_mode === 'small_business') {
             if ($invoice->vat_rate !== null && (int) $invoice->vat_rate !== 0) {
@@ -113,47 +113,5 @@ class AssignInstallmentQuote
         }
 
         return $invoice->vat_rate !== null && ! in_array((int) $invoice->vat_rate, $allowedRates, true);
-    }
-
-    /**
-     * Tax lines of the rate(s) on $invoice alone, excluding free #480 positions.
-     *
-     * @return list<array{rate: int, net: int, vat: int}>
-     */
-    private function rateTaxLines(Invoice $invoice): array
-    {
-        $freeItems = $invoice->items->whereNull('payment_installment_id')->values();
-
-        if ($freeItems->isEmpty()) {
-            return $invoice->tax_lines ?? [];
-        }
-
-        $byRate = [];
-
-        foreach ($invoice->tax_lines ?? [] as $line) {
-            $rate = (int) ($line['rate'] ?? 0);
-            $byRate[$rate] ??= ['rate' => $rate, 'net' => 0, 'vat' => 0];
-            $byRate[$rate]['net'] += (int) ($line['net'] ?? 0);
-            $byRate[$rate]['vat'] += (int) ($line['vat'] ?? 0);
-        }
-
-        $freeFigures = InvoiceFigures::forPositions(
-            $freeItems,
-            $invoice->discount_type,
-            $invoice->discount_value,
-            invoice: $invoice,
-        );
-
-        foreach ($freeFigures->rates as $line) {
-            $rate = (int) $line['rate'];
-            $byRate[$rate] ??= ['rate' => $rate, 'net' => 0, 'vat' => 0];
-            $byRate[$rate]['net'] -= (int) $line['net'];
-            $byRate[$rate]['vat'] -= (int) $line['vat'];
-        }
-
-        return array_values(array_filter(
-            $byRate,
-            fn (array $line) => $line['net'] !== 0 || $line['vat'] !== 0,
-        ));
     }
 }

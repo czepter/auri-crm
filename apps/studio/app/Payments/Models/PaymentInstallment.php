@@ -419,7 +419,7 @@ class PaymentInstallment extends Model
             return false;
         }
 
-        if (! $this->isInvoiced() && $this->hasBlockingUnclearSiblings()) {
+        if (! $this->isInvoiced() && ($this->hasUnclearQuote() || $this->hasBlockingUnclearSiblings())) {
             return false;
         }
 
@@ -445,6 +445,21 @@ class PaymentInstallment extends Model
 
     public function hasBlockingUnclearInvoicedSiblings(): bool
     {
+        return $this->hasBlockingUnclearSiblings(fn (self $row) => $row->hasActiveUnclearInvoice());
+    }
+
+    public function hasBlockingEarlierUnclearSiblings(): bool
+    {
+        return $this->hasBlockingUnclearSiblings(
+            fn (self $row) => $row->quote_id === null
+                && ! $row->isInvoiced()
+                && ($row->sort_order < $this->sort_order || ($row->sort_order === $this->sort_order && $row->id < $this->id))
+        );
+    }
+
+    /** @param  ?callable(self): bool  $matcher */
+    public function hasBlockingUnclearSiblings(?callable $matcher = null): bool
+    {
         if ($this->plan === null || $this->hasUnclearQuote()) {
             return false;
         }
@@ -453,7 +468,9 @@ class PaymentInstallment extends Model
             return false;
         }
 
-        if (! $this->live()->contains(fn (self $row) => $row->hasActiveUnclearInvoice())) {
+        $matcher ??= fn (self $row) => $row->quote_id === null && (! $row->isInvoiced() || $row->hasActiveUnclearInvoice());
+
+        if (! $this->live()->contains($matcher)) {
             return false;
         }
 
@@ -469,37 +486,6 @@ class PaymentInstallment extends Model
             return true;
         }
 
-        $freeBilled = (int) QuoteLines::freeInvoiceBilling($quote)->sum('billed');
-
-        return ((int) $group->sum('amount') + $freeBilled) < $quote->gross() - 1;
-    }
-
-    private function hasBlockingUnclearSiblings(): bool
-    {
-        if ($this->hasUnclearQuote()) {
-            return true;
-        }
-
-        if (! ($this->acceptedQuotes()?->count() > 1)) {
-            return false;
-        }
-
-        $live = $this->live();
-        $hasUnclear = $live->contains(
-            fn (self $row) => $row->quote_id === null && (! $row->isInvoiced() || $row->hasActiveUnclearInvoice())
-        );
-
-        if (! $hasUnclear) {
-            return false;
-        }
-
-        $quote = $this->assignedQuote();
-
-        if ($quote === null) {
-            return true;
-        }
-
-        $group = $this->groupRows();
         $freeBilled = (int) QuoteLines::freeInvoiceBilling($quote)->sum('billed');
 
         // Planned rate amounts (not post-hoc credit notes) determine whether another open rate is still needed.
