@@ -1,32 +1,45 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { router, useForm, usePage } from '@inertiajs/vue3'
+import { computed, ref } from 'vue'
+import { Link, router, useForm, usePage } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
-import CreateSummary from '@/admin/components/CreateSummary.vue'
 import SettingsNav from '@/admin/components/settings/SettingsNav.vue'
+import { Alert, AlertDescription, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Field } from '@/ui/field'
 import { PinInput, PinInputGroup, PinInputSlot } from '@/ui/pin-input'
+import { canSubmitDeletionCode, deletionSummarySentence, type StudioDeletionCounts } from '@/admin/lib/studioDeletion'
 
-defineProps<{
+const props = defineProps<{
+  studioName?: string | null
   codeSent: boolean
   graceDays: number
-  counts: { projects: number; contacts: number; galleries: number; files: number }
+  counts: StudioDeletionCounts
 }>()
 
 const page = usePage()
-
 const LENGTH = 6
 
+const modalOpen = ref(true)
+const requestingCode = ref(false)
 const form = useForm({ code: '' })
 const digits = ref<string[]>([])
 
+const displayName = computed(() => props.studioName || page.props.brand || 'Studio')
+const summaryText = computed(() => deletionSummarySentence(props.counts))
+const canConfirm = computed(() => canSubmitDeletionCode(digits.value, form.processing))
+
 function requestCode() {
-  router.post('/einstellungen/studio-loeschen/code', {}, { preserveScroll: true })
+  router.post('/einstellungen/studio-loeschen/code', {}, {
+    preserveScroll: true,
+    onStart: () => (requestingCode.value = true),
+    onFinish: () => (requestingCode.value = false),
+  })
 }
 
 function confirm() {
+  if (!canConfirm.value) return
   form
     .transform(() => ({ code: digits.value.join('') }))
     .post('/einstellungen/studio-loeschen', {
@@ -38,7 +51,7 @@ function confirm() {
     })
 }
 
-function cancel() {
+function cancelScheduled() {
   router.delete('/einstellungen/studio-loeschen', { preserveScroll: true })
 }
 </script>
@@ -46,54 +59,123 @@ function cancel() {
 <template>
   <AdminLayout active="einstellungen">
     <FormShell
-      :kicker="$t('settings.kicker')" :title="$t('settings.navDeleteStudio')"
+      :kicker="$t('settings.backToAll')"
+      kicker-href="/einstellungen"
+      :title="$t('settings.navDeleteStudio')"
     >
       <template #nav><SettingsNav active="deletion" /></template>
 
-      <div class="min-w-0 rounded-[var(--r)] border border-destructive/40 p-4">
-        <div v-if="page.props.studioDeletion" class="flex items-center gap-4 py-3 border-b border-rule">
-          <span class="flex-1 text-body font-semibold">{{ $t('settings.deletionOn', { date: page.props.studioDeletion }) }}</span>
-          <Button variant="outline" @click="cancel">{{ $t('common.cancel') }}</Button>
-        </div>
+      <section class="surface-card flex flex-col gap-4 rounded-[var(--r-lg)] p-6 max-[640px]:p-4">
+        <Alert v-if="page.props.studioDeletion" variant="danger">
+          <AlertTitle>{{ $t('settings.deletionOn', { date: page.props.studioDeletion }) }}</AlertTitle>
+          <AlertDescription>{{ summaryText }}</AlertDescription>
+        </Alert>
 
         <template v-else>
-          <div class="flex items-center gap-4 py-3 border-b border-rule">
-            <span class="flex-1 text-body">{{ $t('settings.deletionGrace', { days: graceDays }) }}</span>
-            <Button variant="outline" tone="destructive" @click="requestCode">
-              {{ codeSent ? $t('settings.deletionNewCode') : $t('settings.deletionRequest') }}
-            </Button>
-          </div>
-
-          <form v-if="codeSent" class="mt-6" @submit.prevent="confirm">
-            <Field :label="$t('settings.deletionCode')" id="deletion-code" :error="form.errors.code">
-              <div class="flex items-center gap-2">
-                <PinInput v-model="digits" @complete="confirm">
-                  <PinInputGroup>
-                    <PinInputSlot v-for="index in LENGTH" :key="index" :id="index === 1 ? 'deletion-code' : undefined" :index="index - 1" />
-                  </PinInputGroup>
-                </PinInput>
-                <Button class="ml-auto" type="submit" :disabled="form.processing">{{ $t('settings.deletionConfirm') }}</Button>
-              </div>
-            </Field>
-          </form>
+          <p class="text-body text-foreground">{{ summaryText }}</p>
+          <p class="text-body text-muted-foreground">{{ $t('settings.deletionGrace', { days: graceDays }) }}</p>
         </template>
 
-        <div class="mt-6">
-          <Button as="a" variant="outline" href="/einstellungen/export">{{ $t('settings.navExport') }}</Button>
-        </div>
-      </div>
+        <Alert variant="neutral">
+          <AlertTitle>{{ $t('settings.deletionBackupTitle') }}</AlertTitle>
+          <AlertDescription>
+            <Link href="/einstellungen/export" class="text-foreground underline underline-offset-4">
+              {{ $t('settings.deletionBackupAction') }}
+            </Link>
+          </AlertDescription>
+        </Alert>
 
-      <template #aside>
-        <CreateSummary
-          :title="$t('settings.deletionRemoved')"
-          :rows="[
-            { label: $t('projects.title'), value: counts.projects.toLocaleString('de-DE') },
-            { label: $t('contacts.title'), value: counts.contacts.toLocaleString('de-DE') },
-            { label: $t('galleries.title'), value: counts.galleries.toLocaleString('de-DE') },
-            { label: $t('settings.deletionFiles'), value: counts.files.toLocaleString('de-DE') },
-          ]"
-        />
-      </template>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button v-if="page.props.studioDeletion" variant="outline" type="button" @click="cancelScheduled">
+            {{ $t('settings.deletionCancelScheduled') }}
+          </Button>
+          <Button v-else variant="default" tone="destructive" type="button" @click="modalOpen = true">
+            {{ $t('settings.deletionOpenModal') }}
+          </Button>
+        </div>
+      </section>
     </FormShell>
+
+    <Dialog v-model:open="modalOpen">
+      <DialogContent class="max-w-[520px]">
+        <DialogHeader>
+          <DialogTitle>{{ $t('settings.deletionModalTitle', { name: displayName }) }}</DialogTitle>
+          <DialogDescription>
+            {{ summaryText }} {{ $t('settings.deletionGrace', { days: graceDays }) }}
+          </DialogDescription>
+        </DialogHeader>
+
+        <DialogBody class="flex flex-col gap-4">
+          <Alert variant="neutral">
+            <AlertTitle>{{ $t('settings.deletionBackupTitle') }}</AlertTitle>
+            <AlertDescription>
+              <Link href="/einstellungen/export" class="text-foreground underline underline-offset-4">
+                {{ $t('settings.deletionBackupAction') }}
+              </Link>
+            </AlertDescription>
+          </Alert>
+
+          <Alert v-if="page.props.studioDeletion" variant="danger">
+            <AlertTitle>{{ $t('settings.deletionOn', { date: page.props.studioDeletion }) }}</AlertTitle>
+          </Alert>
+
+          <form
+            v-else-if="codeSent"
+            id="studio-deletion-confirm-form"
+            class="flex flex-col gap-4"
+            @submit.prevent="confirm"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-small text-muted-foreground" role="status">{{ $t('settings.deletionCodeSent') }}</span>
+              <Button variant="ghost" size="sm" type="button" :disabled="requestingCode" @click="requestCode">
+                {{ $t('settings.deletionNewCode') }}
+              </Button>
+            </div>
+
+            <Field id="deletion-code" :label="$t('settings.deletionCode')" :error="form.errors.code">
+              <PinInput v-model="digits" @complete="confirm">
+                <PinInputGroup>
+                  <PinInputSlot
+                    v-for="index in LENGTH"
+                    :key="index"
+                    :id="index === 1 ? 'deletion-code' : undefined"
+                    :index="index - 1"
+                  />
+                </PinInputGroup>
+              </PinInput>
+            </Field>
+          </form>
+        </DialogBody>
+
+        <DialogFooter class="justify-end gap-2">
+          <Button :as="Link" href="/einstellungen" variant="secondary">
+            {{ $t('common.cancel') }}
+          </Button>
+          <Button v-if="page.props.studioDeletion" variant="default" type="button" @click="cancelScheduled">
+            {{ $t('settings.deletionCancelScheduled') }}
+          </Button>
+          <Button
+            v-else-if="!codeSent"
+            variant="default"
+            tone="destructive"
+            type="button"
+            :disabled="requestingCode"
+            @click="requestCode"
+          >
+            {{ $t('settings.deletionRequest') }}
+          </Button>
+          <Button
+            v-else
+            variant="default"
+            tone="destructive"
+            type="submit"
+            form="studio-deletion-confirm-form"
+            :disabled="!canConfirm"
+          >
+            {{ $t('settings.deletionConfirm') }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </AdminLayout>
 </template>

@@ -1,6 +1,7 @@
 <?php
 
 use App\Automation\Console\Commands\ActivateWaveOneWorkflowsCommand;
+use App\Enums\Capability;
 use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
 use App\Automation\Console\Commands\RunStudioWorkflowsCommand;
 use App\Automation\Console\Commands\StartYearlyWorkflowsCommand;
@@ -236,8 +237,9 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $exceptions->respond(function (SymfonyResponse $response, Throwable $exception, Request $request) {
             $handled = [403, 404];
+            $status = $response->getStatusCode();
 
-            if (Surface::current() !== Surface::PORTAL || ! in_array($response->getStatusCode(), $handled, true)) {
+            if (! in_array($status, $handled, true)) {
                 return $response;
             }
 
@@ -247,15 +249,39 @@ return Application::configure(basePath: dirname(__DIR__))
                 return $response;
             }
 
-            // Route model binding throws before HandleInertiaRequests runs —
-            // it is appended to the `web` group, behind SubstituteBindings —
-            // so the root view this surface uses has to be named again here
-            // rather than assumed to have been set.
-            Inertia::setRootView('app-'.Surface::PORTAL);
-            Inertia::share(app(HandleInertiaRequests::class)->share($request));
+            if (Surface::current() === Surface::PORTAL) {
+                // Route model binding throws before HandleInertiaRequests runs —
+                // it is appended to the `web` group, behind SubstituteBindings —
+                // so the root view this surface uses has to be named again here
+                // rather than assumed to have been set.
+                Inertia::setRootView('app-'.Surface::PORTAL);
+                Inertia::share(app(HandleInertiaRequests::class)->share($request));
 
-            return Inertia::render('Error', ['status' => $response->getStatusCode()])
-                ->toResponse($request)
-                ->setStatusCode($response->getStatusCode());
+                return Inertia::render('Error', ['status' => $status])
+                    ->toResponse($request)
+                    ->setStatusCode($status);
+            }
+
+            if (Surface::current() === Surface::ADMIN && $request->isMethod('GET') && $request->hasSession() && ($user = $request->user('staff')) !== null) {
+                $isSettingsPath = $request->is('einstellungen', 'einstellungen/*');
+                $isTeamPath = $request->is('team', 'team/*');
+                $lacksSettings = $isSettingsPath && ! $user->can(Capability::ManageSettings->value);
+                $lacksTeam = $isTeamPath && ! $user->can(Capability::ManageStaff->value);
+                $forbidden = $status === 403 || $lacksSettings || $lacksTeam;
+                $area = $isSettingsPath ? 'settings' : ($isTeamPath ? 'team' : null);
+
+                Inertia::setRootView('app-'.Surface::ADMIN);
+                Inertia::share(app(HandleInertiaRequests::class)->share($request));
+
+                return Inertia::render('Error', [
+                    'status' => $status,
+                    'forbidden' => $forbidden,
+                    'area' => $area,
+                ])
+                    ->toResponse($request)
+                    ->setStatusCode($status);
+            }
+
+            return $response;
         });
     })->create();
