@@ -77,4 +77,39 @@ describe('callApi', () => {
     expect(captureApiFailureMock).toHaveBeenCalledTimes(1)
     expect(captureApiFailureMock.mock.calls[0][0]).toBe('req-shared-id')
   })
+
+  it('scrubs download and preview tokens from reported 5xx path and error while sending the real request', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const token = 'a'.repeat(64)
+    await callApi('https://api.example', `/api/galleries/gal_abc/download-mail/${token}`, 'req-dl')
+    await callApi('https://api.example', '/api/galleries/gal_abc?preview=secret-preview-token', 'req-prv')
+
+    expect(fetchMock.mock.calls[0][0]).toBe(`https://api.example/api/galleries/gal_abc/download-mail/${token}`)
+    expect(fetchMock.mock.calls[1][0]).toBe('https://api.example/api/galleries/gal_abc?preview=secret-preview-token')
+
+    const [, dlPath, dlError] = captureApiFailureMock.mock.calls[0]
+    expect(dlPath).toBe('/api/galleries/gal_abc/download-mail/[Filtered]')
+    expect(dlError.message).toBe('api /api/galleries/gal_abc/download-mail/[Filtered] responded 503')
+
+    const [, prvPath, prvError] = captureApiFailureMock.mock.calls[1]
+    expect(prvPath).toBe('/api/galleries/gal_abc?preview=[Filtered]')
+    expect(prvError.message).toBe('api /api/galleries/gal_abc?preview=[Filtered] responded 503')
+  })
+
+  it('scrubs tokens from caught network error messages and path', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('request to https://api.example/api/galleries/gal_abc?preview=net-secret timed out')),
+    )
+
+    const result = await callApi('https://api.example', '/api/galleries/gal_abc?preview=net-secret', 'req-net')
+
+    expect(result.status).toBe(502)
+    const [, path, error] = captureApiFailureMock.mock.calls[0]
+    expect(path).toBe('/api/galleries/gal_abc?preview=[Filtered]')
+    expect(error.message).toBe('request to https://api.example/api/galleries/gal_abc?preview=[Filtered] timed out')
+    expect(error.message).not.toContain('net-secret')
+  })
 })
