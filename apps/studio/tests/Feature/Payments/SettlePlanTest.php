@@ -12,6 +12,7 @@ use App\Payments\Enums\SettledVia;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Models\StripeCheckoutSettlement;
 use App\Settings\Actions\UpdateStudioSetting;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -193,10 +194,12 @@ it('credits each paid rate on a multi-rate invoice independently and omits amoun
             'sort_order' => 1,
         ]);
 
-        // Both rates live on ONE invoice (#480).
+        // Both rates live on ONE invoice (#480); seed applied Stripe settlements directly to test independent credit notes.
         app(IssueInvoice::class)(collect([$first, $second]));
-        app(MarkInstallmentPaid::class)($first->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_multi_1', checkoutSessionId: 'cs_multi_1');
-        app(MarkInstallmentPaid::class)($second->fresh(), SettledVia::Stripe, '2026-09-03', 'pi_multi_2', checkoutSessionId: 'cs_multi_2');
+        $first->fresh()->update(['status' => PaymentInstallmentStatus::Paid, 'settled_via' => SettledVia::Stripe, 'paid_on' => '2026-09-02', 'paid_amount' => 50_000, 'payment_reference' => 'pi_multi_1']);
+        $second->fresh()->update(['status' => PaymentInstallmentStatus::Paid, 'settled_via' => SettledVia::Stripe, 'paid_on' => '2026-09-03', 'paid_amount' => 50_000, 'payment_reference' => 'pi_multi_2']);
+        StripeCheckoutSettlement::create(['session_id' => 'cs_multi_1', 'payment_installment_id' => $first->id, 'payment_intent_id' => 'pi_multi_1', 'amount' => 50_000, 'applied' => true]);
+        StripeCheckoutSettlement::create(['session_id' => 'cs_multi_2', 'payment_installment_id' => $second->id, 'payment_intent_id' => 'pi_multi_2', 'amount' => 50_000, 'applied' => true]);
 
         $fake = new FakeStripeHttpClient([
             ['status' => 200, 'body' => ['id' => 're_multi_1', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
@@ -254,11 +257,12 @@ it('uses fresh locked installments inside IssueCreditNote so a concurrently reco
     try {
         $installment = invoiceablePlan();
         $invoice = app(IssueInvoice::class)($installment)->fresh();
-        // Partial transfer first so pre-check passes; then load stale relation BEFORE Stripe payment lands.
+        // Partial transfer first so pre-check passes; then load stale relation BEFORE Stripe settlement is written.
         app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-09-01', 'UEB-1', amount: 10_000);
         $staleInvoice = $invoice->fresh('installments');
 
-        app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_fresh_1', amount: 10_000, checkoutSessionId: 'cs_fresh_1');
+        $installment->fresh()->update(['status' => PaymentInstallmentStatus::Partial, 'settled_via' => SettledVia::Stripe, 'paid_on' => '2026-09-02', 'paid_amount' => 20_000, 'payment_reference' => 'pi_fresh_1']);
+        StripeCheckoutSettlement::create(['session_id' => 'cs_fresh_1', 'payment_installment_id' => $installment->id, 'payment_intent_id' => 'pi_fresh_1', 'amount' => 10_000, 'applied' => true]);
 
         $fake = new FakeStripeHttpClient([
             ['status' => 200, 'body' => ['id' => 're_fresh_1', 'object' => 'refund', 'amount' => 10_000, 'status' => 'succeeded']],

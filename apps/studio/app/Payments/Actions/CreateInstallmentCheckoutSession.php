@@ -2,10 +2,16 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Models\ClientCase;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSession;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Payments\Support\PaymentSettings;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Stripe\StripeClient;
+use Throwable;
 
 /**
  * The one place a Stripe object is ever created — never eagerly, only from
@@ -38,37 +44,29 @@ class CreateInstallmentCheckoutSession
     public function __invoke(PaymentInstallment $installment, string $successUrl, string $cancelUrl): string
     {
         $client = new StripeClient(PaymentSettings::activeStripeSecretKey());
-        $payable = $installment->remaining();
 
-        if ($installment->stripe_checkout_session_id !== null) {
+        [$locked, $payable] = $this->lockAndAuthorize($installment);
+
+        if ($locked->stripe_checkout_session_id !== null) {
             StripeCheckoutSession::query()->insertOrIgnore([
-                'tenant_id' => $installment->tenant_id,
-                'session_id' => $installment->stripe_checkout_session_id,
-                'payment_installment_id' => $installment->id,
-                'amount' => $installment->amount,
+                'tenant_id' => $locked->tenant_id,
+                'session_id' => $locked->stripe_checkout_session_id,
+                'payment_installment_id' => $locked->id,
+                'amount' => $locked->amount,
                 'created_at' => now(),
             ]);
 
-            $existing = $client->checkout->sessions->retrieve($installment->stripe_checkout_session_id);
+            $existing = $client->checkout->sessions->retrieve($locked->stripe_checkout_session_id);
 
-            // #414: a part payment booked since that session was opened moved
-            // the payable, and a session's amount cannot be edited. Reusing it
-            // would charge the old figure.
             if ($existing->status === 'open' && $existing->amount_total === $payable) {
                 return $existing->url;
             }
-
-            // ponytail: an expired or already-completed session falls
-            // through to a fresh one below rather than a repair path — the
-            // client's own return trip (ConfirmInstallmentCheckoutSession)
-            // is what actually marks a completed session paid, so a single
-            // fresh session per stale one is all a retry-by-click needs.
         }
 
-        $previous = $installment->stripe_checkout_session_id;
+        $previous = $locked->stripe_checkout_session_id;
         $idempotencyKey = $previous === null
-            ? "{$installment->public_id}:{$payable}"
-            : "{$installment->public_id}:{$payable}:{$previous}";
+            ? "{$locked->public_id}:{$payable}"
+            : "{$locked->public_id}:{$payable}:{$previous}";
 
         $session = $client->checkout->sessions->create([
             'mode' => 'payment',
@@ -76,7 +74,7 @@ class CreateInstallmentCheckoutSession
                 'price_data' => [
                     'currency' => 'eur',
                     'unit_amount' => $payable,
-                    'product_data' => ['name' => $this->description($installment)],
+                    'product_data' => ['name' => $this->description($locked)],
                 ],
                 'quantity' => 1,
             ]],
@@ -86,17 +84,77 @@ class CreateInstallmentCheckoutSession
             'idempotency_key' => $idempotencyKey,
         ]);
 
-        $installment->update(['stripe_checkout_session_id' => $session->id]);
+        try {
+            DB::transaction(function () use ($installment, $session, $payable): void {
+                [$current] = $this->lockAndAuthorize($installment);
 
-        StripeCheckoutSession::query()->insertOrIgnore([
-            'tenant_id' => $installment->tenant_id,
-            'session_id' => $session->id,
-            'payment_installment_id' => $installment->id,
-            'amount' => $payable,
-            'created_at' => now(),
-        ]);
+                $current->update(['stripe_checkout_session_id' => $session->id]);
+
+                StripeCheckoutSession::query()->insertOrIgnore([
+                    'tenant_id' => $current->tenant_id,
+                    'session_id' => $session->id,
+                    'payment_installment_id' => $current->id,
+                    'amount' => $payable,
+                    'created_at' => now(),
+                ]);
+            }, 3);
+        } catch (ValidationException $e) {
+            try {
+                $client->checkout->sessions->expire($session->id);
+            } catch (Throwable $expireError) {
+                report($expireError);
+            }
+
+            throw $e;
+        }
 
         return $session->url;
+    }
+
+    /** @return array{0: PaymentInstallment, 1: int} */
+    private function lockAndAuthorize(PaymentInstallment $installment): array
+    {
+        return DB::transaction(function () use ($installment): array {
+            $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
+
+            if ($caseId !== null) {
+                ClientCase::query()->whereKey($caseId)->lockForUpdate()->first();
+            }
+
+            if ($installment->invoice_id !== null) {
+                Invoice::query()->whereKey($installment->invoice_id)->lockForUpdate()->first();
+            }
+
+            $current = PaymentInstallment::query()
+                ->with(['plan', 'invoice.installments.stripeCheckoutSettlements', 'invoice.creditNotes', 'stripeCheckoutSettlements'])
+                ->lockForUpdate()
+                ->find($installment->id);
+
+            if ($current === null) {
+                throw ValidationException::withMessages(['installment' => __('payments.stripeNotAllowed')]);
+            }
+
+            if ($current->invoice !== null) {
+                $payable = InvoicePaymentRule::stripePayableAmount($current);
+
+                if ($payable === null) {
+                    throw ValidationException::withMessages(['installment' => __('payments.stripeNotAllowed')]);
+                }
+
+                return [$current, $payable];
+            }
+
+            if ($current->isCancelled()
+                || $current->plan === null
+                || $current->plan->isSettled()
+                || $current->hasRecordedPayment()
+                || $current->isStripeCheckoutSettled()
+                || $current->remaining() <= 0) {
+                throw ValidationException::withMessages(['installment' => __('payments.stripeNotAllowed')]);
+            }
+
+            return [$current, $current->remaining()];
+        }, 3);
     }
 
     /** T-04's own allocated document number, when the plan has one — the same Verwendungszweck "Überweisen" already prints. */

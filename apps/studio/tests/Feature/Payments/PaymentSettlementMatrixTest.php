@@ -2,7 +2,6 @@
 
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
-use App\Documents\Support\DocumentMergeData;
 use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
@@ -109,6 +108,14 @@ function matrixBSession(string $id, string $status = 'open', string $paymentStat
             'payment_intent' => $intent,
         ],
     ];
+}
+
+function matrixBExpire(string $sessionId, int $amountTotal = 50_000): void
+{
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        matrixBSession($sessionId, 'open', 'unpaid', $amountTotal),
+        matrixBSession($sessionId, 'expired', 'unpaid', $amountTotal),
+    ]));
 }
 
 function matrixBWebhook(string $type, string $sessionId, int $amountTotal = 50_000, string $intent = 'pi_matrix_wh', string $paymentStatus = 'paid'): void
@@ -310,6 +317,7 @@ it('B7: records overpaid conflict when Stripe arrives after manual full payment,
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b7')]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
+    matrixBExpire('cs_b7');
     app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-B7', actor: $admin);
     matrixBWebhook('checkout.session.completed', 'cs_b7', 50_000, 'pi_b7_late');
 
@@ -336,6 +344,7 @@ it('B8: records exceeds_remaining conflict on partial rate when Stripe pays more
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b8', amountTotal: 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
+    matrixBExpire('cs_b8');
     app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-B8', actor: $admin, amount: 20_000);
     matrixBWebhook('checkout.session.completed', 'cs_b8', 50_000, 'pi_b8_over');
 
@@ -352,24 +361,16 @@ it('B8: records exceeds_remaining conflict on partial rate when Stripe pays more
         ->and(InAppNotification::query()->where('type', StripePaymentConflict::class)->where('notifiable_id', $admin->id)->count())->toBe(1);
 });
 
-// B9: Manuell teilbezahlt (Partial) -> neue Stripe-Session zahlt exakten Restbetrag -> regulär Paid
-it('B9: settles partial rate cleanly when new Stripe session pays exact remaining balance', function () {
-    Event::fake([InstallmentPaid::class]);
+// B9: Manuell teilbezahlt (Partial) -> neue Stripe-Session wird unter AURIC-810 abgelehnt
+it('B9: blocks starting a new Stripe Checkout Session once a manual partial payment exists (AURIC-810)', function () {
     $admin = staffMember(StaffRole::Admin);
-    [, , $plan, [$r1]] = matrixBSetup([50_000]);
+    [, , , [$r1]] = matrixBSetup([50_000]);
 
     app(MarkInstallmentPaid::class)($r1, SettledVia::Transfer, '2026-08-20', 'UEB-B9', actor: $admin, amount: 20_000);
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b9_300', amountTotal: 30_000)]));
-    app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([]));
 
-    matrixBWebhook('checkout.session.completed', 'cs_b9_300', 30_000, 'pi_b9_300');
-
-    expect($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
-        ->and((int) $r1->fresh()->paid_amount)->toBe(50_000)
-        ->and(PaymentPlanData::fromModel($plan->fresh(['installments']))->openTotal)->toBe(0)
-        ->and(UndoInstallmentPayment::allowed($r1->fresh()))->toBeFalse()
-        ->and(InAppNotification::query()->where('type', StripePaymentConflict::class)->count())->toBe(0);
-    Event::assertDispatchedTimes(InstallmentPaid::class, 1);
+    expect(fn () => app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel'))
+        ->toThrow(ValidationException::class);
 });
 
 // B10: Überschriebene frühere Session -> Zahlung über Webhook ODER Portal-Return-URL löst Konflikt mit pi_-Referenz aus
@@ -381,12 +382,18 @@ it('B10: resolves earlier overwritten Checkout Session on both webhook and porta
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b10_old', amountTotal: 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
-    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-B10', actor: $admin, amount: 20_000);
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([
-        matrixBSession('cs_b10_old', 'open', 'unpaid', 50_000),
-        matrixBSession('cs_b10_new', 'open', 'unpaid', 30_000),
+        matrixBSession('cs_b10_old', 'expired', 'unpaid', 50_000),
+        matrixBSession('cs_b10_new', 'open', 'unpaid', 50_000),
     ]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        matrixBSession('cs_b10_old', 'expired', 'unpaid', 50_000),
+        matrixBSession('cs_b10_new', 'open', 'unpaid', 50_000),
+        matrixBSession('cs_b10_new', 'expired', 'unpaid', 50_000),
+    ]));
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-B10', actor: $admin, amount: 20_000);
 
     if ($via === 'webhook') {
         matrixBWebhook('checkout.session.completed', 'cs_b10_old', 50_000, 'pi_b10_old');
@@ -435,54 +442,44 @@ it('B11: books newer session and records conflict when earlier SEPA async_paymen
         ->and(InAppNotification::query()->where('type', StripePaymentConflict::class)->where('notifiable_id', $admin->id)->count())->toBe(1);
 });
 
-// B12: Stripe-Teilzahlung (300 €) -> Rest via 2. Stripe-Session ODER manuelle Überweisung + Gutschrift nutzt Stripe-PI
-it('B12a: completes partial Stripe payment via a second Stripe session for the remaining balance', function () {
-    Event::fake([InstallmentPaid::class]);
+// B12: Abweichende Teil-Stripe-Zahlung (300 € auf 500 € Rechnung) wird unter AURIC-810 als Konflikt erfasst, nie angewendet
+it('B12a: records an underpaid Stripe webhook on an invoice as an unapplied amount_mismatch conflict (AURIC-810)', function () {
+    Exceptions::fake();
+    $admin = staffMember(StaffRole::Admin);
     [, , $plan, [$r1]] = matrixBSetup([50_000]);
 
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_p1', amountTotal: 30_000)]));
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_p1', amountTotal: 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
     matrixBWebhook('checkout.session.completed', 'cs_p1', 30_000, 'pi_p1');
 
-    expect($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Partial)
-        ->and($r1->fresh()->remaining())->toBe(20_000)
-        ->and(UndoInstallmentPayment::allowed($r1->fresh()))->toBeFalse();
-
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
-        matrixBSession('cs_p1', 'complete', 'paid', 30_000, 'pi_p1'),
-        matrixBSession('cs_p2', 'open', 'unpaid', 20_000, 'pi_p2'),
-    ]));
-    app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
-    matrixBWebhook('checkout.session.completed', 'cs_p2', 20_000, 'pi_p2');
-
-    expect($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
-        ->and((int) $r1->fresh()->paid_amount)->toBe(50_000)
-        ->and(PaymentPlanData::fromModel($plan->fresh(['installments']))->openTotal)->toBe(0);
-    Event::assertDispatchedTimes(InstallmentPaid::class, 1);
+    $conflict = StripeCheckoutSettlement::query()->where('session_id', 'cs_p1')->sole();
+    expect($conflict->applied)->toBeFalse()
+        ->and($conflict->payment_intent_id)->toBe('pi_p1')
+        ->and($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced)
+        ->and((int) $r1->fresh()->paid_amount)->toBe(0)
+        ->and(PaymentPlanData::fromModel($plan->fresh(['installments']))->openTotal)->toBe(50_000)
+        ->and(InAppNotification::query()->where('type', StripePaymentConflict::class)->where('notifiable_id', $admin->id)->count())->toBe(1);
 });
 
-it('B12b: completes partial Stripe payment via manual transfer while keeping Stripe lock and refunding against Stripe PI', function () {
+it('B12b: rejects adding a manual transfer once a Stripe Checkout settlement is applied on the invoice (AURIC-810)', function () {
     $admin = staffMember(StaffRole::Admin);
     [, , , [$r1], [$inv1]] = matrixBSetup([50_000]);
 
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_p1', amountTotal: 30_000)]));
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_p1', amountTotal: 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
-    matrixBWebhook('checkout.session.completed', 'cs_p1', 30_000, 'pi_stripe_300');
+    matrixBWebhook('checkout.session.completed', 'cs_p1', 50_000, 'pi_stripe_500');
 
-    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-21', 'UEB-REST-200', actor: $admin, amount: 20_000);
-
-    expect($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
-        ->and($r1->fresh()->isStripeCheckoutSettled())->toBeTrue()
-        ->and(UndoInstallmentPayment::allowed($r1->fresh()))->toBeFalse();
+    expect(fn () => app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-21', 'UEB-REST-200', actor: $admin, amount: 20_000))
+        ->toThrow(ValidationException::class, __('payments.manualBlockedByStripe'));
 
     $fake = new FakeStripeHttpClient([
-        ['status' => 200, 'body' => ['id' => 're_b12b', 'object' => 'refund', 'amount' => 30_000, 'payment_intent' => 'pi_stripe_300']],
+        ['status' => 200, 'body' => ['id' => 're_b12b', 'object' => 'refund', 'amount' => 30_000, 'payment_intent' => 'pi_stripe_500']],
     ]);
     ApiRequestor::setHttpClient($fake);
 
     $note = app(IssueCreditNote::class)($inv1->fresh(), 30_000, 'Teilerstattung', actor: $admin);
     expect($note->stripe_refund_id)->toBe('re_b12b')
-        ->and($fake->requests[0]['params']['payment_intent'])->toBe('pi_stripe_300');
+        ->and($fake->requests[0]['params']['payment_intent'])->toBe('pi_stripe_500');
 });
 
 // B13: Rate storniert (Korrektur) nach Session-Start -> Stripe-Eingang (Webhook + Return-URL) speichert Referenz, meldet Konflikt & erscheint auf stornierter Rechnung
@@ -527,6 +524,7 @@ it('B14: handles async_payment_failed on earlier session cleanly across open, pa
         app(CreateInstallmentCheckoutSession::class)($rate->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
     }
 
+    matrixBExpire('cs_fail_paid');
     app(MarkInstallmentPaid::class)($rPaid->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-B14', actor: $admin);
     app(CancelInvoice::class)($invCancelled->fresh(), CancellationKind::Void, 'Wegfall', actor: $admin);
 
@@ -603,6 +601,7 @@ it('B18: registers StripePaymentConflict in StudioEvents::ALL and records audit 
 
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b18')]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    matrixBExpire('cs_b18');
     app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-B18', actor: $admin);
 
     matrixBWebhook('checkout.session.completed', 'cs_b18', 50_000, 'pi_b18');
@@ -621,6 +620,7 @@ it('B19: settles earlier full-amount Stripe session normally after a manual part
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b19_500', amountTotal: 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
+    matrixBExpire('cs_b19_500');
     app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-B19', actor: $admin, amount: 20_000);
     app(UndoInstallmentPayment::class)($r1->fresh(), $admin);
 
@@ -643,6 +643,7 @@ it('B20: allows undoing a manual payment even after an unapplied Stripe conflict
 
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b20_1', amountTotal: 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    matrixBExpire('cs_b20_1');
     app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-WRONG', actor: $admin);
     matrixBWebhook('checkout.session.completed', 'cs_b20_1', 50_000, 'pi_b20_conflict');
 
@@ -662,8 +663,8 @@ it('B20: allows undoing a manual payment even after an unapplied Stripe conflict
         ->and(UndoInstallmentPayment::allowed($r1->fresh()))->toBeFalse();
 });
 
-// B21: Stripe-Teilzahlung (Partial, 300 €) -> ältere Session über 500 € (> 200 € Rest) löst Konflikt aus ohne 300-€-Stripe-Referenz zu überschreiben
-it('B21: records exceeds_remaining conflict when an older larger Stripe session arrives after a partial Stripe payment', function () {
+// B21: Nach voller Stripe-Zahlung löst eine ältere Session über den vollen Betrag einen Konflikt aus ohne bestehende Referenz zu überschreiben
+it('B21: records overpaid conflict when an older Stripe session arrives after a newer session already settled the invoice', function () {
     Exceptions::fake();
     $admin = staffMember(StaffRole::Admin);
     [, , $plan, [$r1]] = matrixBSetup([50_000]);
@@ -673,20 +674,20 @@ it('B21: records exceeds_remaining conflict when an older larger Stripe session 
 
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([
         matrixBSession('cs_b21_old_500', 'expired', 'unpaid', 50_000),
-        matrixBSession('cs_b21_part_300', 'open', 'unpaid', 30_000),
+        matrixBSession('cs_b21_new_500', 'open', 'unpaid', 50_000),
     ]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
-    matrixBWebhook('checkout.session.completed', 'cs_b21_part_300', 30_000, 'pi_b21_300');
-    matrixBWebhook('checkout.session.completed', 'cs_b21_old_500', 50_000, 'pi_b21_500_late');
+    matrixBWebhook('checkout.session.completed', 'cs_b21_new_500', 50_000, 'pi_b21_new');
+    matrixBWebhook('checkout.session.completed', 'cs_b21_old_500', 50_000, 'pi_b21_old_late');
 
     $conflict = StripeCheckoutSettlement::query()->where('session_id', 'cs_b21_old_500')->sole();
     expect($conflict->applied)->toBeFalse()
-        ->and($conflict->payment_intent_id)->toBe('pi_b21_500_late')
-        ->and($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Partial)
-        ->and((int) $r1->fresh()->paid_amount)->toBe(30_000)
-        ->and($r1->fresh()->payment_reference)->toBe('pi_b21_300')
-        ->and(PaymentPlanData::fromModel($plan->fresh(['installments']))->openTotal)->toBe(20_000)
+        ->and($conflict->payment_intent_id)->toBe('pi_b21_old_late')
+        ->and($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and((int) $r1->fresh()->paid_amount)->toBe(50_000)
+        ->and($r1->fresh()->payment_reference)->toBe('pi_b21_new')
+        ->and(PaymentPlanData::fromModel($plan->fresh(['installments']))->openTotal)->toBe(0)
         ->and(InAppNotification::query()->where('type', StripePaymentConflict::class)->where('notifiable_id', $admin->id)->count())->toBe(1);
 });
 
@@ -699,7 +700,8 @@ it('B22: records conflict when real Stripe Checkout arrives after a manual API/M
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b22_real', amountTotal: 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
-    // Manual API/MCP booking (actor: null, checkoutSessionId: null)
+    // Manual API/MCP booking expires the open session first.
+    matrixBExpire('cs_b22_real');
     app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-20', 'pi_manual_api_b22');
     expect(UndoInstallmentPayment::allowed($r1->fresh()))->toBeTrue();
 
@@ -726,6 +728,7 @@ it('B23: sends a distinct Stripe Idempotency-Key when creating a fresh session f
 
     if ($scenario === 'undo_after_conflict') {
         Exceptions::fake();
+        matrixBExpire('cs_b23_first');
         app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-WRONG', actor: $admin);
         matrixBWebhook('checkout.session.completed', 'cs_b23_first', 50_000, 'pi_b23_conflict');
         app(UndoInstallmentPayment::class)($r1->fresh(), $admin);
@@ -749,21 +752,14 @@ it('B23: sends a distinct Stripe Idempotency-Key when creating a fresh session f
         ->and($secondKey)->not->toBe($firstKey);
 })->with(['sepa_inflight', 'undo_after_conflict', 'expired']);
 
-// B24a (R3): Gestückelte 2× Stripe-Zahlung (300 € pi_1 + 200 € pi_2) -> Vollgutschrift, Folgegutschriften & SettlePaymentPlan
+// B24a (R3): Gestückelte 2× Stripe-Settlements (300 € pi_1 + 200 € pi_2) -> Vollgutschrift, Folgegutschriften & SettlePaymentPlan
 it('B24a: splits full, sequential, and plan-settlement refunds cleanly across multiple Stripe PaymentIntents', function (string $mode) {
     $admin = staffMember(StaffRole::Admin);
     [, , $plan, [$r1], [$inv1]] = matrixBSetup([50_000]);
 
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_s1', amountTotal: 30_000)]));
-    app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
-    matrixBWebhook('checkout.session.completed', 'cs_s1', 30_000, 'pi_split_1');
-
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
-        matrixBSession('cs_s1', 'complete', 'paid', 30_000, 'pi_split_1'),
-        matrixBSession('cs_s2', 'open', 'unpaid', 20_000, 'pi_split_2'),
-    ]));
-    app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
-    matrixBWebhook('checkout.session.completed', 'cs_s2', 20_000, 'pi_split_2');
+    $r1->update(['status' => PaymentInstallmentStatus::Paid, 'settled_via' => SettledVia::Stripe, 'paid_on' => '2026-08-20', 'paid_amount' => 50_000, 'payment_reference' => 'pi_split_2']);
+    StripeCheckoutSettlement::create(['session_id' => 'cs_s1', 'payment_installment_id' => $r1->id, 'payment_intent_id' => 'pi_split_1', 'amount' => 30_000, 'applied' => true]);
+    StripeCheckoutSettlement::create(['session_id' => 'cs_s2', 'payment_installment_id' => $r1->id, 'payment_intent_id' => 'pi_split_2', 'amount' => 20_000, 'applied' => true]);
 
     $fake = new FakeStripeHttpClient([
         ['status' => 200, 'body' => ['id' => 're_split_1', 'object' => 'refund', 'amount' => 30_000, 'payment_intent' => 'pi_split_1']],
@@ -790,16 +786,13 @@ it('B24a: splits full, sequential, and plan-settlement refunds cleanly across mu
         ->and($fake->requests[1]['params'])->toMatchArray(['payment_intent' => 'pi_split_2', 'amount' => 20_000]);
 })->with(['full', 'sequential', 'settle_plan']);
 
-// B24b (R3): Gestückelte Mischzahlung (300 € Stripe pi_1 + 200 € Überweisung) -> Vollgutschrift, Folgegutschriften & SettlePaymentPlan übersteigen Stripe-Anteil nie
+// B24b (R3): Gestückeltes Stripe-Settlement + Überweisung (300 € Stripe pi_1 + 200 € Überweisung) -> Stripe-Refund übersteigt Stripe-Anteil nie
 it('B24b: caps Stripe refunds at the Stripe-settled portion on mixed Stripe plus transfer rates across full, sequential, and settle-plan credits', function (string $mode) {
     $admin = staffMember(StaffRole::Admin);
     [, , $plan, [$r1], [$inv1]] = matrixBSetup([50_000]);
 
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_m1', amountTotal: 30_000)]));
-    app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
-    matrixBWebhook('checkout.session.completed', 'cs_m1', 30_000, 'pi_mix_300');
-
-    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-21', 'UEB-MIX-200', actor: $admin, amount: 20_000);
+    $r1->update(['status' => PaymentInstallmentStatus::Paid, 'settled_via' => SettledVia::Transfer, 'paid_on' => '2026-08-21', 'paid_amount' => 50_000, 'payment_reference' => 'UEB-MIX-200']);
+    StripeCheckoutSettlement::create(['session_id' => 'cs_m1', 'payment_installment_id' => $r1->id, 'payment_intent_id' => 'pi_mix_300', 'amount' => 30_000, 'applied' => true]);
 
     $fake = new FakeStripeHttpClient([
         ['status' => 200, 'body' => ['id' => 're_mix_300', 'object' => 'refund', 'amount' => 30_000, 'payment_intent' => 'pi_mix_300']],
@@ -824,14 +817,15 @@ it('B24b: caps Stripe refunds at the Stripe-settled portion on mixed Stripe plus
         ->and($fake->requests[0]['params'])->toMatchArray(['payment_intent' => 'pi_mix_300', 'amount' => 30_000]);
 })->with(['full', 'sequential', 'settle_plan']);
 
-// B25: exceeds_remaining versendet E-Mail + In-App mit Restbetrag und SettlePaymentPlan ignoriert unangewandte Konflikte sauber
-it('B25: sends mail and in-app notice with remaining amount on exceeds_remaining conflict and keeps SettlePaymentPlan functional', function () {
+// B25: manual_exists versendet E-Mail + In-App mit Hinweis und SettlePaymentPlan ignoriert unangewandte Konflikte sauber
+it('B25: sends mail and in-app notice on late Stripe conflict after manual partial payment and keeps SettlePaymentPlan functional', function () {
     Exceptions::fake();
     $admin = staffMember(StaffRole::Admin);
     [, , $plan, [$r1]] = matrixBSetup([50_000]);
 
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b25', amountTotal: 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    matrixBExpire('cs_b25');
     app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-B25', actor: $admin, amount: 20_000);
 
     matrixBWebhook('checkout.session.completed', 'cs_b25', 50_000, 'pi_b25_over');
@@ -841,9 +835,9 @@ it('B25: sends mail and in-app notice with remaining amount on exceeds_remaining
         ->where('notifiable_id', $admin->id)
         ->sole();
 
-    expect($notice->data['title'])->toBe('Überzahlung über Stripe prüfen')
+    expect($notice->data['title'])->toBe('Stripe-Zahlung trotz manueller Zahlung prüfen')
         ->and($notice->data['body'])->toContain('pi_b25_over')
-        ->and($notice->data['body'])->toContain(DocumentMergeData::money(30_000));
+        ->and($notice->data['body'])->toContain('manuelle Zahlung');
 
     Bus::assertDispatched(SendMailNotification::class, fn (SendMailNotification $job) => $job->notification instanceof StripePaymentConflict);
 

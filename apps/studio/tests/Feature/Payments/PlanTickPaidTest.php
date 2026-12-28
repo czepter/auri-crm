@@ -781,7 +781,7 @@ it('exposes every dated tick on a Sammelrechnung and lets each be edited indepen
     ]);
 
     $invoice = app(IssueInvoice::class)(collect([$r0->fresh(), $r1->fresh(), $r2->fresh()]))->fresh();
-    app(MarkInstallmentPaid::class)($r2->fresh(), SettledVia::Stripe, '2026-08-07', 'pi_sammel_777', checkoutSessionId: 'cs_sammel_777');
+    app(MarkInstallmentPaid::class)($r2->fresh(), SettledVia::Transfer, '2026-08-07', 'UEB-SAMMEL-777');
 
     $admin = staffMember(StaffRole::Admin);
 

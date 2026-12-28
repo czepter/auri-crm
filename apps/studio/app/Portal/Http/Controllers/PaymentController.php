@@ -13,6 +13,7 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PaymentSettings;
 use App\Payments\Support\PdfFilename;
@@ -147,9 +148,12 @@ class PaymentController extends Controller
                     ->values()
                     ->all(),
             ],
-            // #408: a cancelled invoice stays readable and loses the button.
-            // #480: the button charges the earliest rate still open on it.
-            'payInstallmentId' => (bool) StudioSettings::current()->payments_stripe_enabled && ! $row->isCancelled() ? $open?->public_id : null,
+            // #408 / AURIC-810: Stripe only for full unpaid single-rate invoices.
+            'payInstallmentId' => (bool) StudioSettings::current()->payments_stripe_enabled
+                && $open !== null
+                && InvoicePaymentRule::allowsStripeCheckout($open)
+                ? $open->public_id
+                : null,
         ]);
     }
 

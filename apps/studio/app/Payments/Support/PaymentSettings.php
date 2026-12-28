@@ -50,7 +50,7 @@ final class PaymentSettings
         }
 
         $settings = StudioSettings::current();
-        $stripe = (bool) $settings->payments_stripe_enabled;
+        $stripe = (bool) $settings->payments_stripe_enabled && $row->stripePayable;
         $iban = filled($settings->bank_iban);
 
         return ($stripe || $iban)

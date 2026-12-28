@@ -29,6 +29,7 @@ type Installment = {
   invoiceNumber: string | null
   hasInvoiceDocument: boolean
   creditNotes: { id: string; number: string; amount: number; issuedOn: string; hasDocument: boolean }[]
+  stripePayable?: boolean
 }
 
 type Plan = {
@@ -177,10 +178,8 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
               </p>
 
               <div v-if="payable(installment)" class="mt-4">
-                <!-- #414: der Knopf nennt, was er abbucht — nach einer
-                     Teilzahlung ist das der Rest und nicht die Rate. -->
                 <Button
-                  v-if="stripeEnabled"
+                  v-if="stripeEnabled && installment.stripePayable !== false"
                   class="w-full justify-center min-[700px]:w-auto"
                   variant="portal"
                   type="button"
@@ -188,9 +187,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                   :disabled="payingId === installment.id"
                   @click="payNow(installment.id)"
                 >
-                  {{ installment.remaining === installment.amount
-                    ? $t('portal.payButton')
-                    : `${$t('portal.payButton')} · ${formatEuros(installment.remaining)}` }}
+                  {{ $t('portal.payButton') }}
                 </Button>
                 <component :is="soon(installment) ? 'details' : 'div'" v-else-if="bankDetails.iban" class="group" :open="soon(installment) && installment.id === openInstallments[0]?.id">
                   <Button v-if="soon(installment)" as="summary" variant="portal" class="w-full cursor-pointer justify-center list-none min-[700px]:w-auto [&::-webkit-details-marker]:hidden">

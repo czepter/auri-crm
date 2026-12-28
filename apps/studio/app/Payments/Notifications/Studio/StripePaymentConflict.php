@@ -23,6 +23,8 @@ class StripePaymentConflict extends StudioEventNotification implements IgnoresCl
         return match ($this->kind) {
             'cancelled' => 'Stripe-Zahlung auf stornierte Rate',
             'exceeds_remaining' => 'Überzahlung über Stripe prüfen',
+            'manual_exists' => 'Stripe-Zahlung trotz manueller Zahlung prüfen',
+            'amount_mismatch' => 'Abweichende Stripe-Zahlung prüfen',
             default => 'Doppelte Stripe-Zahlung prüfen',
         };
     }
@@ -36,6 +38,8 @@ class StripePaymentConflict extends StudioEventNotification implements IgnoresCl
         return match ($this->kind) {
             'cancelled' => "{$subject}: {$amount} über Stripe eingegangen ({$reference}), Rate ist storniert.",
             'exceeds_remaining' => "{$subject}: {$amount} über Stripe eingegangen ({$reference}), offen sind nur noch ".DocumentMergeData::money($this->installment->remaining()).'.',
+            'manual_exists' => "{$subject}: {$amount} über Stripe eingegangen ({$reference}), auf der Rechnung liegt bereits eine manuelle Zahlung.",
+            'amount_mismatch' => "{$subject}: {$amount} über Stripe eingegangen ({$reference}), Rechnungsbetrag weicht ab.",
             default => "{$subject}: {$amount} über Stripe eingegangen ({$reference}), Rate war bereits als bezahlt markiert.",
         };
     }

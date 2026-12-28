@@ -10,4 +10,7 @@ class PortalInstallmentData extends PaymentInstallmentData
 {
     /** planned | open | overdue | paid | cancelled */
     public string $portalState;
+
+    /** AURIC-810: true only when the full unpaid invoice can be paid via Stripe Checkout. */
+    public bool $stripePayable = false;
 }

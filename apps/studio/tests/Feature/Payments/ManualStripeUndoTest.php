@@ -222,20 +222,36 @@ it('backfills only provably genuine legacy Stripe Checkout settlements and leave
 
     $invManual = app(IssueInvoice::class)($openManualFull->fresh())->fresh();
 
+    Cache::store('redis')->flush();
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_abc123',
+    ]);
+
+    $expireResponses = fn (string $id) => [
+        ['status' => 200, 'body' => ['id' => $id, 'object' => 'checkout.session', 'status' => 'open', 'payment_status' => 'unpaid']],
+        ['status' => 200, 'body' => ['id' => $id, 'object' => 'checkout.session', 'status' => 'expired', 'payment_status' => 'unpaid']],
+    ];
+
     // 1. Genuine pre-v0.28.0 Checkout payment: paid via MarkInstallmentPaid without actor (no settlement row yet).
     $legacy->update(['stripe_checkout_session_id' => 'cs_legacy_800']);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient($expireResponses('cs_legacy_800')));
     app(MarkInstallmentPaid::class)($legacy->fresh(), SettledVia::Stripe, '2026-08-01', 'pi_legacy_800');
 
     // 2. Open Checkout session + manual partial Stripe booking before update.
     $openPartial->update(['stripe_checkout_session_id' => 'cs_open_partial']);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient($expireResponses('cs_open_partial')));
     app(MarkInstallmentPaid::class)($openPartial->fresh(), SettledVia::Stripe, '2026-08-02', 'MAN-PART', actor: $admin, amount: 10_000);
 
     // 3. Open Checkout session + manual full Stripe booking with non-pi reference.
     $openManualFull->update(['stripe_checkout_session_id' => 'cs_open_manual']);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient($expireResponses('cs_open_manual')));
     app(MarkInstallmentPaid::class)($openManualFull->fresh(), SettledVia::Stripe, '2026-08-02', 'MAN-FULL', actor: $admin);
 
     // 4. Open Checkout session + manual full Stripe booking where staff typed a pi_ string.
     $openStaffPi->update(['stripe_checkout_session_id' => 'cs_open_staff_pi']);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient($expireResponses('cs_open_staff_pi')));
     app(MarkInstallmentPaid::class)($openStaffPi->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_typed_by_staff', actor: $admin);
 
     $migration = require database_path('migrations/2026_12_28_110000_backfill_legacy_stripe_checkout_settlements.php');
@@ -265,8 +281,8 @@ it('backfills only provably genuine legacy Stripe Checkout settlements and leave
     $note = app(IssueCreditNote::class)($invManual->fresh(), 5_000, 'Nachlass');
     expect($note->stripe_refund_id)->toBeNull()->and($fake->requests)->toBeEmpty();
 
-    // A genuine Stripe Checkout settlement arriving later on cs_open_partial is NOT dropped as replay.
-    $settled = app(MarkInstallmentPaid::class)(
+    // A late Stripe Checkout payment arriving on cs_open_partial is recorded as an unapplied conflict (never dropped).
+    app(MarkInstallmentPaid::class)(
         $openPartial->fresh(),
         SettledVia::Stripe,
         '2026-08-03',
@@ -274,12 +290,24 @@ it('backfills only provably genuine legacy Stripe Checkout settlements and leave
         amount: $openPartial->fresh()->remaining(),
         checkoutSessionId: 'cs_open_partial',
     );
-    expect($settled->status)->toBe(PaymentInstallmentStatus::Paid)
-        ->and($settled->isStripeCheckoutSettled())->toBeTrue()
-        ->and($settled->payment_reference)->toBe('pi_later_real');
+    $conflict = StripeCheckoutSettlement::query()->where('session_id', 'cs_open_partial')->sole();
+    expect($conflict->applied)->toBeFalse()
+        ->and($conflict->payment_intent_id)->toBe('pi_later_real')
+        ->and($openPartial->fresh()->payment_reference)->toBe('MAN-PART');
 });
 
 it('does not backfill a manual Stripe booking recorded via machine ApiToken with a pi_ reference while Checkout is open', function () {
+    Cache::store('redis')->flush();
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_abc123',
+    ]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 'cs_open_machine_token', 'object' => 'checkout.session', 'status' => 'open', 'payment_status' => 'unpaid']],
+        ['status' => 200, 'body' => ['id' => 'cs_open_machine_token', 'object' => 'checkout.session', 'status' => 'expired', 'payment_status' => 'unpaid']],
+    ]));
+
     $project = bookedContactProject();
     auric444cQuote($project, 100_000, 1900);
     $plan = app(CreatePaymentPlan::class)($project, 60_000, ['2026-09-01']);
