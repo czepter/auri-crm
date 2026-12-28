@@ -103,7 +103,7 @@ are not:
 | `MAIL_FROM_ADDRESS` | The studio's sending address |
 | `MAIL_FROM_NAME` | Optional; the sender name beside it, `Studio` unless set. Only used while the studio has no name in Einstellungen › Allgemein |
 | `MAIL_SUPPORT_ADDRESS` | Optional; the address in the footer of Auri CRM's own mails. Unset, they have no footer |
-| `STRIPE_WEBHOOK_SECRET` | From the Stripe dashboard's webhook endpoint |
+| `STRIPE_WEBHOOK_SECRET` | From the Stripe dashboard's webhook endpoint (see [Stripe webhook](#stripe-webhook) below) |
 | `STUDIO_SENTRY_DSN` | The GlitchTip project for the Laravel surfaces — leave empty and the SDK stays fully inert |
 | `GALLERY_SENTRY_DSN` | The GlitchTip project for the Astro gallery — same |
 | `POSTGRES_DB`, `AWS_BUCKET` | Optional; both default to `studio` |
@@ -123,6 +123,21 @@ the admin surface as the OAuth issuer.
 Identifiers in `SERVICE_*` names carry no underscores — Coolify splits the
 port off the last one, so `SERVICE_FQDN_MY_APP_8080` reads as the service
 "my" on port "app".
+
+### Stripe webhook
+
+Point the Stripe webhook endpoint to `POST https://<api-domain>/api/stripe/webhook`
+and subscribe to these three events:
+
+- `checkout.session.completed` — settles synchronous Checkout payments (`payment_status: "paid"`) and marks delayed payments (e.g. SEPA direct debit, `payment_status: "unpaid"`) as processing.
+- `checkout.session.async_payment_succeeded` — settles a delayed Checkout payment once cleared.
+- `checkout.session.async_payment_failed` — records a failed delayed Checkout payment so the invoice is released for manual booking or a new Checkout attempt, and flags the installment overdue.
+
+All other event types are acknowledged as no-ops. Missing
+`checkout.session.async_payment_succeeded` or
+`checkout.session.async_payment_failed` leaves an asynchronous payment stuck
+in the processing state, blocking manual booking and retry checkout for that
+invoice.
 
 ## What runs
 
