@@ -68,8 +68,8 @@ interface ScrubbableEvent {
  */
 export function scrubUrl(value: string): string {
   return value
-    // A key written as %70ass is still `pass` to the server.
-    .replace(/%(4[1-9A-F]|5[0-9A]|6[1-9A-F]|7[0-9A])/gi, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
+    // A key written as %70ass or pass%5B%5D is still `pass` / `pass[]` to the server.
+    .replace(/%(4[1-9A-F]|5[0-9ABD]|6[1-9A-F]|7[0-9A])/gi, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
     .replace(/(^|[?&])(signature|expires|bestaetigung|preview|pass|token|code)((?:\[[^\]]*\])?)=[^&#\s"']*/gi, `$1$2$3=${REDACTED}`)
     .replace(/(\/download-mail\/|\/downloads\/|\/preview\/|\/download\/mail\/|\/download\/email\/)[^/?#\s"']+/gi, `$1${REDACTED}`)
     .replace(

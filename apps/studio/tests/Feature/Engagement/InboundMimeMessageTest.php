@@ -406,3 +406,51 @@ it('does not file a DSGVO-erased mail again when it still sits in the mailbox', 
 
     expect(InboundMessage::query()->count())->toBe(0);
 });
+
+it('refuses re-ingesting a DSGVO-erased mail through webhook replay and unseen IMAP polling', function () {
+    config()->set('mail.inbound.imap.host', 'imap.test');
+    config()->set('mail.inbound.imap.username', 'u');
+
+    $secret = withSecret();
+    $thread = inboundThread();
+    $contact = $thread->participants()->sole()->contact;
+    $raw = rawMail(['Delivered-To' => InboundAddress::forThread($thread, $secret), 'Message-ID' => '<erased-replay@mail.example>'], 'Vertraulich.');
+    $delivery = InboundMimeMessage::fromRaw($raw);
+
+    app(IngestInboundMessage::class)($delivery);
+    expect(InboundMessage::query()->count())->toBe(1);
+
+    app(EraseContactDsgvo::class)($contact);
+    expect(InboundMessage::query()->count())->toBe(0);
+
+    // Direct / webhook replay through IngestInboundMessage is dropped.
+    expect(app(IngestInboundMessage::class)($delivery))->toBeNull()
+        ->and(InboundMessage::query()->count())->toBe(0);
+
+    // Unseen IMAP message with the erased Message-ID is deleted from the mailbox without creating a row.
+    [$h, $b] = explode("\r\n\r\n", $raw, 2);
+    $header = Mockery::mock(Header::class);
+    $header->raw = $h;
+    $msg = Mockery::mock(Message::class);
+    $msg->shouldReceive('getHeader')->andReturn($header);
+    $msg->shouldReceive('getRawBody')->andReturn($b);
+    $msg->shouldReceive('delete')->once();
+
+    $unseenQuery = Mockery::mock(WhereQuery::class);
+    $unseenQuery->shouldReceive('unseen')->andReturnSelf();
+    $unseenQuery->shouldReceive('limit')->andReturnSelf();
+    $unseenQuery->shouldReceive('get')->andReturn(new MessageCollection([$msg]));
+
+    $folder = Mockery::mock(Folder::class);
+    $folder->shouldReceive('query')->andReturn($unseenQuery);
+    $client = Mockery::mock(Client::class);
+    $client->shouldReceive('connect');
+    $client->shouldReceive('getFolder')->andReturn($folder);
+    $manager = Mockery::mock(ClientManager::class);
+    $manager->shouldReceive('make')->andReturn($client);
+    app()->instance(ClientManager::class, $manager);
+
+    $this->artisan('mail:poll-inbound')->assertSuccessful();
+
+    expect(InboundMessage::query()->count())->toBe(0);
+});

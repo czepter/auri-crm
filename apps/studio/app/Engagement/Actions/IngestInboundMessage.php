@@ -4,6 +4,7 @@ namespace App\Engagement\Actions;
 
 use App\Crm\Actions\NotifyStudio;
 use App\Engagement\Enums\InboundMessageState;
+use App\Engagement\Models\ErasedInboundMessage;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Thread;
 use App\Engagement\Models\ThreadParticipant;
@@ -91,6 +92,15 @@ class IngestInboundMessage
 
         if ($existing !== null) {
             return $existing;
+        }
+
+        if (filled($delivery['message_id'] ?? null)
+            && ErasedInboundMessage::query()
+                ->withoutGlobalScope('tenant')
+                ->where('tenant_id', $recipient->tenantId)
+                ->where('message_id_hash', ErasedInboundMessage::hash($delivery['message_id']))
+                ->exists()) {
+            return null;
         }
 
         $row = DB::transaction(function () use ($delivery, $recipient) {

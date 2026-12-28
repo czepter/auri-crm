@@ -48,6 +48,21 @@ class ScrubSensitiveData
 
         $event->setExtra($this->scrubFields($event->getExtra()));
 
+        $tags = $event->getTags();
+
+        if ($tags !== []) {
+            $event->setTags(array_map(
+                fn (string $value) => $this->scrubUrl($value),
+                $tags,
+            ));
+        }
+
+        foreach ($event->getContexts() as $name => $context) {
+            if (is_array($context)) {
+                $event->setContext($name, $this->scrubFields($context));
+            }
+        }
+
         if ($event->getMessage() !== null) {
             $event->setMessage($this->scrubUrl($event->getMessage()), $event->getMessageParams(), $event->getMessageFormatted() === null ? null : $this->scrubUrl($event->getMessageFormatted()));
         }
@@ -122,9 +137,30 @@ class ScrubSensitiveData
      */
     private function scrubUrl(string $value): string
     {
-        $value = preg_replace('/(^|[?&])(signature|expires|bestaetigung|preview|pass|token)=[^&#\s"\']*/i', '$1$2='.self::REDACTED, $value) ?? $value;
+        // A key written as %70ass or pass%5B%5D is still `pass` / `pass[]` to the server.
+        $value = preg_replace_callback(
+            '/%(4[1-9A-F]|5[0-9ABD]|6[1-9A-F]|7[0-9A])/i',
+            fn (array $match) => chr((int) hexdec($match[1])),
+            $value,
+        ) ?? $value;
 
-        return preg_replace('#(/download-mail/|/download/mail/|/download/email/|/preview/)[^/?\#\s"\']+#i', '$1'.self::REDACTED, $value) ?? $value;
+        $value = preg_replace(
+            '/(^|[?&])(signature|expires|bestaetigung|preview|pass|token|code)((?:\[[^\]]*\])?)=[^&#\s"\']*/i',
+            '$1$2$3='.self::REDACTED,
+            $value,
+        ) ?? $value;
+
+        $value = preg_replace(
+            '#(/download-mail/|/downloads/|/download/mail/|/download/email/|/preview/)[^/?\#\s"\']+#i',
+            '$1'.self::REDACTED,
+            $value,
+        ) ?? $value;
+
+        return preg_replace(
+            '#(/download/)(?:[0-9a-f]{64}(?=[/?\#\s"\']|$)|(?!(?:link|bild|pin|email|vorbereiten|mail)(?:[/?\#\s"\']|$))[^/?\#\s"\']+(?=/?(?:[?\#\s"\']|$)))#i',
+            '$1'.self::REDACTED,
+            $value,
+        ) ?? $value;
     }
 
     private function scrubBreadcrumb(Breadcrumb $crumb): Breadcrumb

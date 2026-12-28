@@ -123,11 +123,12 @@ class GalleryDownloadController extends Controller
             ? null
             : $this->ownList($gallery, $validated['list']);
 
-        $waiterEmail = $claims->verifiedEmail($gallery) ?? $this->clientEmail($gallery);
+        $waiterEmail = $this->visitor->isClient($gallery)
+            ? ($this->clientEmail($gallery) ?? $claims->verifiedEmail($gallery))
+            : $claims->verifiedEmail($gallery);
 
-        // Die fertige Mail geht an diese Adresse; ohne Mail-Pflicht hat der Gast sie nur genannt.
-        if ($waiterEmail !== null && ! $this->visitor->isClient($gallery)) {
-            $retryAfter = $this->emailRetryAfter($gallery, $waiterEmail, 'gallery-zip');
+        if ($waiterEmail !== null) {
+            $retryAfter = self::claimEmailQuota($gallery, $waiterEmail, 'gallery-download');
 
             if ($retryAfter !== null) {
                 return $this->throttled($request, $retryAfter, 'email');
@@ -191,7 +192,7 @@ class GalleryDownloadController extends Controller
     ): RedirectResponse|JsonResponse {
         $validated = $request->validate(['email' => ['required', 'email', 'max:255']]);
 
-        $retryAfter = $this->emailRetryAfter($gallery, $validated['email'], 'gallery-email');
+        $retryAfter = self::claimEmailQuota($gallery, $validated['email'], 'gallery-email');
 
         if ($retryAfter !== null) {
             return $this->throttled($request, $retryAfter, 'email');
@@ -217,20 +218,28 @@ class GalleryDownloadController extends Controller
         return back()->with('status', __('gallery.email_link_sent'));
     }
 
-    /** Sekunden bis zum nächsten Versuch, sonst null; zählt den Versuch mit. */
-    private function emailRetryAfter(Gallery $gallery, string $email, string $scope): ?int
-    {
+    /** Sekunden bis zum nächsten Versuch, sonst null; zählt den Versuch atomar über RateLimiter::hit mit. */
+    public static function claimEmailQuota(
+        Gallery $gallery,
+        string $email,
+        string $scope,
+        int $perEmail = self::EMAIL_REQUESTS_PER_HOUR,
+        int $perGallery = self::EMAIL_REQUESTS_PER_GALLERY_HOUR,
+    ): ?int {
         $emailKey = $scope.':'.$gallery->public_id.':'.mb_strtolower(trim($email));
         $galleryKey = $scope.'-gallery:'.$gallery->public_id;
 
-        foreach ([[$emailKey, self::EMAIL_REQUESTS_PER_HOUR], [$galleryKey, self::EMAIL_REQUESTS_PER_GALLERY_HOUR]] as [$limit, $max]) {
-            if (RateLimiter::tooManyAttempts($limit, $max)) {
-                return RateLimiter::availableIn($limit);
-            }
+        if (RateLimiter::tooManyAttempts($galleryKey, $perGallery)) {
+            return max(1, RateLimiter::availableIn($galleryKey));
         }
 
-        RateLimiter::hit($emailKey, 3600);
-        RateLimiter::hit($galleryKey, 3600);
+        if (RateLimiter::hit($emailKey, 3600) > $perEmail) {
+            return max(1, RateLimiter::availableIn($emailKey));
+        }
+
+        if (RateLimiter::hit($galleryKey, 3600) > $perGallery) {
+            return max(1, RateLimiter::availableIn($galleryKey));
+        }
 
         return null;
     }

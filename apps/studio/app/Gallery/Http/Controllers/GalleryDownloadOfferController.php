@@ -15,7 +15,6 @@ use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\ZipBuildPart;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 
@@ -53,20 +52,18 @@ class GalleryDownloadOfferController extends Controller
             return response()->json(['message' => __('gallery.pin_wrong'), 'errors' => ['pin' => [__('gallery.pin_wrong')]]], 422);
         }
 
-        $key = 'gallery-download:'.$gallery->public_id.':'.mb_strtolower(trim($validated['email']));
-        $galleryKey = 'gallery-download-gallery:'.$gallery->public_id;
+        $retryAfter = GalleryDownloadController::claimEmailQuota(
+            $gallery,
+            $validated['email'],
+            'gallery-download',
+            self::REQUESTS_PER_HOUR,
+            self::REQUESTS_PER_GALLERY_HOUR,
+        );
 
-        foreach ([[$key, self::REQUESTS_PER_HOUR], [$galleryKey, self::REQUESTS_PER_GALLERY_HOUR]] as [$limit, $max]) {
-            if (RateLimiter::tooManyAttempts($limit, $max)) {
-                $retryAfter = RateLimiter::availableIn($limit);
-
-                return response()->json(['sent' => false, 'retryAfter' => $retryAfter], 429)
-                    ->header('Retry-After', (string) $retryAfter);
-            }
+        if ($retryAfter !== null) {
+            return response()->json(['sent' => false, 'retryAfter' => $retryAfter], 429)
+                ->header('Retry-After', (string) $retryAfter);
         }
-
-        RateLimiter::hit($key, 3600);
-        RateLimiter::hit($galleryKey, 3600);
 
         $start($gallery->currentVersion, ZipBuildSize::from($validated['size']), null, $validated['email'], GalleryDownloadController::PARTS_LIVE_HOURS, guests: true);
 

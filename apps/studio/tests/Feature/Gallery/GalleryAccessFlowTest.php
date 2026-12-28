@@ -344,3 +344,66 @@ it('stops sending the archive-ready mail to one address after three prepares an 
 
     Bus::assertDispatchedTimes(SendMailNotification::class, 2);
 });
+
+it('limits a signed-in portal client and prevents redirecting archive-ready mails to a third-party address', function () {
+    Queue::fake();
+    Bus::fake();
+
+    $contact = Contact::factory()->create(['email' => 'kunde@example.test']);
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $gallery = Gallery::factory()->for($project, 'case')->create();
+    Asset::factory()->for($gallery)->create(['key' => 'galleries/g/a.jpg']);
+    $gallery->publish();
+
+    // Portal client attempts to leave a third-party address via download/email and then spam prepare.
+    test()->actingAs($contact, 'portal')
+        ->post("/galerien/{$gallery->public_id}/download/email", ['email' => 'opfer@example.test'])
+        ->assertSessionHasNoErrors();
+
+    test()->actingAs($contact, 'portal')
+        ->post("/galerien/{$gallery->public_id}/download/vorbereiten", ['size' => 'original'])
+        ->assertSessionHasNoErrors();
+
+    ZipBuild::sole()->update(['status' => ZipBuildStatus::Ready]);
+
+    foreach (range(1, 2) as $ignored) {
+        test()->actingAs($contact, 'portal')
+            ->post("/galerien/{$gallery->public_id}/download/vorbereiten", ['size' => 'original'])
+            ->assertSessionHasNoErrors();
+    }
+
+    test()->actingAs($contact, 'portal')
+        ->post("/galerien/{$gallery->public_id}/download/vorbereiten", ['size' => 'original'])
+        ->assertSessionHasErrors('email');
+
+    Bus::assertDispatchedTimes(SendMailNotification::class, 2);
+    Bus::assertNotDispatched(SendMailNotification::class, fn (SendMailNotification $job) => data_get($job->notifiable, 'routes.mail') === 'opfer@example.test');
+});
+
+it('shares the archive-ready rate limit across portal prepare and guest API download link', function () {
+    Queue::fake();
+    Bus::fake();
+
+    $gallery = Gallery::factory()->create();
+    Asset::factory()->for($gallery)->create(['key' => 'galleries/g/a.jpg']);
+    $gallery->publish();
+    leaveAddress($gallery, 'shared@example.test');
+
+    test()->post("/galerien/{$gallery->public_id}/download/vorbereiten", ['size' => 'original'])
+        ->assertSessionHasNoErrors();
+    test()->post("/galerien/{$gallery->public_id}/download/vorbereiten", ['size' => 'original'])
+        ->assertSessionHasNoErrors();
+
+    useSurface(Surface::API);
+    test()->postJson("/api/galleries/{$gallery->public_id}/download/link", [
+        'email' => 'shared@example.test',
+        'size' => 'original',
+    ])->assertStatus(202);
+
+    test()->postJson("/api/galleries/{$gallery->public_id}/download/link", [
+        'email' => 'shared@example.test',
+        'size' => 'original',
+    ])->assertStatus(429);
+});

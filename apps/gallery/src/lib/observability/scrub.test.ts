@@ -47,6 +47,7 @@ describe('scrubUrl edge forms', () => {
     expect(scrubUrl('/x/y/download/opaque-token-123/')).toBe('/x/y/download/[Filtered]/')
     expect(scrubUrl('/g?%70ass=secret&w=1')).toBe('/g?pass=[Filtered]&w=1')
     expect(scrubUrl('/g?pass[]=secret&w=1')).toBe('/g?pass[]=[Filtered]&w=1')
+    expect(scrubUrl('/g?pass%5B%5D=secret&w=1')).toBe('/g?pass[]=[Filtered]&w=1')
     expect(scrubUrl('code=123456&token=abc&w=1')).toBe('code=[Filtered]&token=[Filtered]&w=1')
     expect(scrubUrl('/galerien/g/download/mail/mail-tok-1')).toBe('/galerien/g/download/mail/[Filtered]')
     expect(scrubUrl('/galerien/g/download/email/mail-tok-2?x=1')).toBe('/galerien/g/download/email/[Filtered]?x=1')

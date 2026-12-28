@@ -122,3 +122,37 @@ it('strips gallery access keys from url, referer, message, exception, breadcrumb
         ->and($scrubbed->getRequest()['query_string'])->toContain('page=2')
         ->and($scrubbed->getMessage())->toContain('failed');
 });
+
+it('redacts /download/{token} referers, percent-encoded and array query keys, code=, tags and contexts while keeping action subpaths', function () {
+    $token = 'dlTok9876543210';
+    $event = Event::createEvent();
+    $event->setRequest([
+        'url' => 'https://studio.test/galerien/abc/download/vorbereiten?%70ass=p1&pass%5B%5D=p2&code=c3&page=1',
+        'query_string' => '%70review=prv1&%62estaetigung=bst1&pass[]=p4',
+        'headers' => [
+            'Referer' => "https://galerie.test/p/hochzeit/download/{$token}",
+        ],
+    ]);
+    $event->setTags(['referer' => "https://galerie.test/p/hochzeit/download/{$token}/"]);
+    $event->setContext('gallery', ['url' => "https://galerie.test/p/s?%70ass={$token}", 'token' => 'secret-ctx-tok']);
+
+    $scrubbed = (new ScrubSensitiveData)($event);
+    $serialized = json_encode([
+        $scrubbed->getRequest(),
+        $scrubbed->getTags(),
+        $scrubbed->getContexts(),
+    ]);
+
+    expect($serialized)
+        ->not->toContain($token)
+        ->not->toContain('p1')
+        ->not->toContain('p2')
+        ->not->toContain('c3')
+        ->not->toContain('prv1')
+        ->not->toContain('bst1')
+        ->not->toContain('p4')
+        ->not->toContain('secret-ctx-tok')
+        ->and($scrubbed->getRequest()['url'])->toContain('/galerien/abc/download/vorbereiten')->toContain('page=1')
+        ->and($scrubbed->getRequest()['headers']['Referer'])->toBe('https://galerie.test/p/hochzeit/download/[Filtered]')
+        ->and($scrubbed->getTags()['referer'])->toBe('https://galerie.test/p/hochzeit/download/[Filtered]/');
+});
