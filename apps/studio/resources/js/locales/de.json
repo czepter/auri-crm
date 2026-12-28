@@ -994,6 +994,7 @@
     "waiting": "seit 1 Tag | seit {count} Tagen",
     "reply": "Antwort",
     "send": "Senden",
+    "sendFailed": "Nicht gesendet",
     "draftsTitle": "Entwürfe",
     "tabInbox": "Eingang",
     "discard": "Verwerfen",
