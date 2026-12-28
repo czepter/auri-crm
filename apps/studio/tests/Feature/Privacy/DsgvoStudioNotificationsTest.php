@@ -33,10 +33,12 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\Studio\QuoteAccepted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    Storage::fake('media');
     $this->owner = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
 });
 
