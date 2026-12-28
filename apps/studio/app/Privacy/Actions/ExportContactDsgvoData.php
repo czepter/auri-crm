@@ -18,6 +18,7 @@ use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
+use App\Engagement\Models\ThreadParticipant;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\AssetHide;
@@ -581,10 +582,19 @@ class ExportContactDsgvoData
 
     private function thread(Thread $thread, Contact $contact): array
     {
+        $participant = ThreadParticipant::query()
+            ->where('thread_id', $thread->id)
+            ->where('contact_id', $contact->id)
+            ->first();
+
+        $messages = $participant !== null
+            ? Message::query()->visibleToParticipant($participant)->orderBy('id')->get()
+            : $thread->messages;
+
         return [
             'id' => $thread->public_id,
             'subject' => $thread->subject,
-            'messages' => $thread->messages
+            'messages' => $messages
                 // Only this contact's own words and the studio's replies —
                 // never another contact's message (see class docblock).
                 ->filter(fn (Message $m) => $m->contact_id === $contact->id || $m->author_id !== null)
