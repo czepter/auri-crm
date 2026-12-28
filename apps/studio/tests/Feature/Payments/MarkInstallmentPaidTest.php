@@ -66,7 +66,7 @@ it('reports a payment for a rate cancelled after the snapshot was taken', functi
     $installment = PaymentInstallment::factory()->create();
     PaymentInstallment::whereKey($installment->id)->update(['status' => PaymentInstallmentStatus::Cancelled, 'cancelled_at' => now()]);
 
-    app(MarkInstallmentPaid::class)($installment, SettledVia::Stripe, '2026-09-01', 'cs_test_1');
+    app(MarkInstallmentPaid::class)($installment, SettledVia::Stripe, '2026-09-01', 'pi_test_1', checkoutSessionId: 'cs_test_1');
 
     expect($installment->fresh()->status)->toBe(PaymentInstallmentStatus::Cancelled)
         ->and($installment->fresh()->paid_amount)->toBe(0);

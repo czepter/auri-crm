@@ -20,6 +20,7 @@ class InvoiceDetailData extends Data
     /**
      * @param  list<array{title: string, description: ?string, quantity: int, unitPrice: int, total: int, gross: int}>  $items
      * @param  list<TimelineEntryData>  $timeline  next steps first, then newest first
+     * @param  list<array{id: string, label: string, paidOn: string}>  $editableTicks
      */
     public function __construct(
         public InvoiceRowData $row,
@@ -39,8 +40,7 @@ class InvoiceDetailData extends Data
         // Wie in InvoiceSent: config('portal.url') statt route(), die
         // Portal-Route existiert im Admin-Prozess nicht.
         public ?string $portalUrl,
-        public ?string $editableTickId = null,
-        public ?string $editableTickPaidOn = null,
+        public array $editableTicks = [],
     ) {}
 
     /** @param  list<TimelineEntryData>  $reminders  what Automation knows about this invoice, which Payments may not read itself */
@@ -57,9 +57,17 @@ class InvoiceDetailData extends Data
             ->latest('accepted_at')
             ->first();
 
-        $editableTick = $invoice->isCancelled()
-            ? null
-            : $invoice->installments->first(fn (PaymentInstallment $row) => $row->isEditableTick() && ! $row->isUndatedTick());
+        $editableTicks = $invoice->isCancelled()
+            ? []
+            : $invoice->installments
+                ->filter(fn (PaymentInstallment $row) => $row->isEditableTick() && ! $row->isUndatedTick())
+                ->map(fn (PaymentInstallment $row) => [
+                    'id' => $row->public_id,
+                    'label' => PaymentPlanData::labelForInstallment($row),
+                    'paidOn' => $row->paid_on->format('Y-m-d'),
+                ])
+                ->values()
+                ->all();
 
         return new self(
             row: InvoiceRowData::fromModel($invoice),
@@ -88,8 +96,7 @@ class InvoiceDetailData extends Data
             portalUrl: ! $invoice->isImported() && $invoice->case?->portal_visible
                 ? config('portal.url')."/projekte/{$invoice->case->public_id}/zahlungen/{$invoice->public_id}"
                 : null,
-            editableTickId: $editableTick?->public_id,
-            editableTickPaidOn: $editableTick?->paid_on?->format('Y-m-d'),
+            editableTicks: $editableTicks,
         );
     }
 
