@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUpdate, onMounted, ref, useSlots, useTemplateRef, watch } from 'vue'
-import { useResizeObserver, useScroll } from '@vueuse/core'
+import { computed, onBeforeUpdate, ref, useSlots, useTemplateRef, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import Page from '@/ui/page/Page.vue'
 import ProjectQueue from '@/admin/components/crm/ProjectQueue.vue'
@@ -19,7 +18,7 @@ import { Switch } from '@/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { toast } from 'vue-sonner'
-import { SlidingIndicator, useSlidingIndicator } from '@/ui/sliding-indicator'
+import { SectionTabs } from '@/ui/section-tabs'
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
 
 /*
@@ -33,23 +32,18 @@ import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, Ale
  */
 const props = defineProps<{ header: App.Crm.Screens.CaseHeaderData; active: string }>()
 
-const tabNav = useTemplateRef<HTMLElement>('tabNav')
-// Fonts change the tab widths; centering before they load clips the last tab.
-onMounted(() => document.fonts.ready.then(() => tabNav.value?.querySelector('[aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'instant' })))
+const { t } = useI18n()
 
 // An inquiry has no tab of its own for shoots, tasks or notes; they sit under Übersicht.
 const lit = computed(() => (props.header.tabs.some((tab) => tab.key === props.active) ? props.active : 'overview'))
-
-// A tab cut off at either edge fades out there, so the row reads as scrollable.
-const { arrivedState: tabEdge, measure: measureTabs } = useScroll(tabNav)
-useResizeObserver(tabNav, () => measureTabs())
-const tabMask = computed(() => {
-  const edge = (arrived: boolean) => (arrived ? '#000' : 'transparent')
-
-  return `linear-gradient(to right, ${edge(tabEdge.left)}, #000 24px, #000 calc(100% - 24px), ${edge(tabEdge.right)})`
-})
-
-const { rect: tabRect, animate: tabAnimate } = useSlidingIndicator(tabNav, () => lit.value, { selector: '[aria-current]', key: 'project-tabs' })
+const sectionTabs = computed(() =>
+  props.header.tabs.map((tab) => ({
+    key: tab.key,
+    label: t(tab.label),
+    href: tab.href,
+    count: tab.count,
+  })),
+)
 
 const booking = ref(false)
 const bookButton = useTemplateRef<{ $el: HTMLElement }>('bookButton')
@@ -101,7 +95,6 @@ function destroy() {
   router.delete(`/auftraege/${props.header.id}`, { onError: (errors) => toast.error(errors.project), onFinish: ignoreLive })
 }
 
-const { t } = useI18n()
 const slots = useSlots()
 const staged = ref(!!slots.stage)
 onBeforeUpdate(() => (staged.value = !!slots.stage))
@@ -226,30 +219,8 @@ usePageCommands(() => {
 
         <StageTrack class="mt-4" :steps="header.track" />
 
-        <!-- The track scrolls once the tabs outgrow the column; a local
-             background paints its whole scroll width, not only what shows. -->
         <div class="mt-4 max-[640px]:sticky max-[640px]:top-0 max-[640px]:z-[5] max-[640px]:-mx-4 max-[640px]:mt-2 max-[640px]:bg-background max-[640px]:px-4 max-[640px]:py-2">
-        <nav ref="tabNav" :style="{ maskImage: tabMask }" class="relative flex max-w-full overflow-x-auto text-small font-semibold border-b border-rule [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[640px]:after:w-6 max-[640px]:after:flex-none max-[640px]:after:content-['']">
-          <SlidingIndicator
-            :rect="tabRect"
-            :animate="tabAnimate"
-            class="[background:linear-gradient(var(--ink),var(--ink))_bottom/100%_2px_no-repeat]"
-          />
-          <Link
-            v-for="tab in header.tabs"
-            :key="tab.key"
-            :href="tab.href"
-            class="relative inline-flex min-h-10 flex-none items-center px-3 whitespace-nowrap no-underline"
-            :class="[
-              tab.key === lit
-                ? ['font-semibold text-foreground', !tabRect && '[background:linear-gradient(var(--ink),var(--ink))_bottom/100%_2px_no-repeat]']
-                : 'text-ink-2 hover:text-foreground',
-            ]"
-            :aria-current="tab.key === lit ? 'page' : undefined"
-          >
-            {{ $t(tab.label) }}<span v-if="tab.count" class="ml-1 text-small">{{ tab.count }}</span>
-          </Link>
-        </nav>
+          <SectionTabs :tabs="sectionTabs" :active="lit" />
         </div>
       </div>
 
