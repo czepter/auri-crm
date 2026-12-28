@@ -12,6 +12,7 @@ use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Actions\UpdatePaymentPlan;
 use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Data\InvoiceRowData;
@@ -744,14 +745,17 @@ it('edits paid_on of a dated tick across settled plan, issued Schlussrechnung, S
         ->and($rows[$inv2->number][8])->toBe('06.08.2026')
         ->and($rows[$inv1->number][8])->toBe('12.08.2026');
 
-    // Visible Studio invoice page shows corrected date in settledOn and editableTickPaidOn.
+    // Visible Studio invoice page shows corrected date in settledOn and editableTicks.
     $this->actingAs($admin, 'staff')
         ->get("/rechnungen/{$inv0->public_id}")
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->where('invoice.row.settledOn', '2026-08-05')
-            ->where('invoice.editableTickId', $r0->public_id)
-            ->where('invoice.editableTickPaidOn', '2026-08-05'));
+            ->where('invoice.editableTicks', [[
+                'id' => $r0->public_id,
+                'label' => 'Anzahlung',
+                'paidOn' => '2026-08-05',
+            ]]));
 
     // Visible Studio project page shows corrected paidOn on the settled plan.
     $this->actingAs($admin, 'staff')
@@ -761,3 +765,118 @@ it('edits paid_on of a dated tick across settled plan, issued Schlussrechnung, S
             ->where('header.paymentPlan.installments.0.paidOn', '2026-08-05')
             ->where('header.paymentPlan.installments.2.paidOn', '2026-08-06'));
 })->with(['standard', 'small_business']);
+
+it('exposes every dated tick on a Sammelrechnung and lets each be edited independently', function () {
+    [, $plan] = tickPlan();
+    $r0 = tickRow($plan, 0);
+    $r1 = tickRow($plan, 1);
+    $r2 = tickRow($plan, 2);
+
+    tickInPlan($plan, [0 => 'paid'], '2026-08-04')->assertSessionHasNoErrors();
+    $r1->update([
+        'status' => PaymentInstallmentStatus::Paid,
+        'paid_on' => '2026-08-08',
+        'paid_amount' => 35_700,
+        'settled_via' => null,
+    ]);
+
+    $invoice = app(IssueInvoice::class)(collect([$r0->fresh(), $r1->fresh(), $r2->fresh()]))->fresh();
+    app(MarkInstallmentPaid::class)($r2->fresh(), SettledVia::Stripe, '2026-08-07', 'pi_sammel_777');
+
+    $admin = staffMember(StaffRole::Admin);
+
+    $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('invoice.editableTicks', [
+                ['id' => $r0->public_id, 'label' => 'Anzahlung', 'paidOn' => '2026-08-04'],
+                ['id' => $r1->public_id, 'label' => '2. Rate', 'paidOn' => '2026-08-08'],
+            ]));
+
+    $this->actingAs($admin, 'staff')->patch("/raten/{$r0->public_id}/eingang", ['paid_on' => '2026-08-02'])->assertSessionHasNoErrors();
+    $this->actingAs($admin, 'staff')->patch("/raten/{$r1->public_id}/eingang", ['paid_on' => '2026-08-11'])->assertSessionHasNoErrors();
+    $this->actingAs($admin, 'staff')->patch("/raten/{$r2->public_id}/eingang", ['paid_on' => '2026-08-01'])->assertStatus(422);
+
+    expect($r0->fresh()->paid_on->toDateString())->toBe('2026-08-02')
+        ->and($r1->fresh()->paid_on->toDateString())->toBe('2026-08-11')
+        ->and($r2->fresh()->paid_on->toDateString())->toBe('2026-08-07');
+
+    $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('invoice.row.settledOn', '2026-08-11')
+            ->where('invoice.editableTicks', [
+                ['id' => $r0->public_id, 'label' => 'Anzahlung', 'paidOn' => '2026-08-02'],
+                ['id' => $r1->public_id, 'label' => '2. Rate', 'paidOn' => '2026-08-11'],
+            ]));
+
+    expect(exportedRows()[$invoice->number][8])->toBe('11.08.2026');
+});
+
+it('locks date editing on rates cancelled via CancelInvoice while keeping live dated ticks editable', function () {
+    [$project, $plan] = tickPlan();
+    $r0 = tickRow($plan, 0);
+    $r1 = tickRow($plan, 1);
+    $r2 = tickRow($plan, 2);
+
+    tickInPlan($plan, [0 => 'paid', 1 => 'paid'], '2026-08-10')->assertSessionHasNoErrors();
+    $inv0 = app(IssueInvoice::class)($r0->fresh())->fresh();
+    $inv1 = app(IssueInvoice::class)($r1->fresh())->fresh();
+    $inv2 = app(IssueInvoice::class)($r2->fresh())->fresh();
+
+    // Paid dated tick refuses Storno directly.
+    expect(fn () => app(CancelInvoice::class)($inv0->fresh(), CancellationKind::Void, 'Fehler'))
+        ->toThrow(ValidationException::class, __('payments.cancelPaidRefused'));
+
+    // Real Storno (Correction) after Undo on a previously dated tick, plus real Storno (Void) on an open rate.
+    app(UndoInstallmentPayment::class)($r1->fresh());
+    app(CancelInvoice::class)($inv1->fresh(), CancellationKind::Correction, 'Falscher Empfänger');
+    app(CancelInvoice::class)($inv2->fresh(), CancellationKind::Void, 'Entfällt');
+
+    $admin = staffMember(StaffRole::Admin);
+
+    foreach ([$r1, $r2] as $cancelledRate) {
+        $this->actingAs($admin, 'staff')
+            ->patch("/raten/{$cancelledRate->public_id}/eingang", ['paid_on' => '2026-08-05'])
+            ->assertStatus(422);
+
+        expect($cancelledRate->fresh()->paid_on)->toBeNull()
+            ->and($cancelledRate->fresh()->status)->toBe(PaymentInstallmentStatus::Cancelled);
+    }
+
+    foreach ([$inv1, $inv2] as $cancelledInvoice) {
+        $this->actingAs($admin, 'staff')
+            ->get("/rechnungen/{$cancelledInvoice->public_id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('invoice.row.status', 'cancelled')
+                ->where('invoice.editableTicks', []));
+    }
+
+    // Live dated tick on the same plan stays editable even after Storno and settlement.
+    $plan->forceFill(['settled_at' => now()])->save();
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/raten/{$r0->public_id}/eingang", ['paid_on' => '2026-08-04'])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$inv0->public_id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('invoice.row.settledOn', '2026-08-04')
+            ->where('invoice.editableTicks', [[
+                'id' => $r0->public_id,
+                'label' => 'Anzahlung',
+                'paidOn' => '2026-08-04',
+            ]]));
+
+    $rows = exportedRows();
+    expect($rows[$inv0->number][8])->toBe('04.08.2026')
+        ->and($rows[$inv1->number][8])->toBe('')
+        ->and($rows[$inv1->number][9])->toBe('Storniert')
+        ->and($rows[$inv2->number][8])->toBe('')
+        ->and($rows[$inv2->number][9])->toBe('Storniert');
+});
