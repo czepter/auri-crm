@@ -206,17 +206,12 @@ class StudioSettingsController extends Controller
     }
 
     /**
-     * Serves the one stored logo — the same file RenderContractJob's
-     * `studio.logoPath` merge field points at — behind the settings screen's
-     * own auth gate rather than a public path a filename could be guessed
-     * against. A future portal-branding read (T-08's Impressum) reaches the
-     * same StudioSettings' logo_path this does; nothing here is
-     * admin-specific beyond the gate itself.
+     * Every authenticated staff member sees the studio logo in the sidebar, so
+     * routes/admin.php's `audience:staff` middleware is the gate rather than
+     * manage_settings.
      */
     public function logo(): StreamedResponse
     {
-        $this->authorizeSettings();
-
         $path = StudioSettings::current()->logo_path;
 
         abort_if($path === null, 404);

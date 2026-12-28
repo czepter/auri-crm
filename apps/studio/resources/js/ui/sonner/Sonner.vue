@@ -29,7 +29,7 @@ const props = defineProps<ToasterProps>()
       '--error-border': 'var(--line-hover)',
 
       '--info-bg': 'var(--accent-bg)',
-      '--info-text': 'var(--accent)',
+      '--info-text': 'var(--ring, var(--accent))',
       '--info-border': 'var(--line-hover)',
     }"
     v-bind="props"

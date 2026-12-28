@@ -23,6 +23,7 @@
  */
 @theme inline {
   --radius-md: var(--r);
+  --radius-lg: var(--r-lg, var(--r));
   --font-sans: var(--font);
   /* #234's display pair, as a utility. Which family it resolves to is the
      studio's setting, so a screen writes `font-serif` and never a family. */
@@ -61,6 +62,9 @@
      to press, kept apart from --accent so the two stop colliding. */
   --color-action: var(--accent);
   --color-action-foreground: var(--bg);
+  --color-accent-bg: var(--accent-bg);
+  --color-control: var(--control, var(--input, var(--line)));
+  --color-scrim: var(--scrim, rgba(21, 26, 34, 0.32));
 
   /* The admin's own five. crm.css declares them on :root and only admin.css
      imports it, so they are the admin's everywhere and absent from the portal
@@ -79,6 +83,8 @@
   --color-due: var(--due);
   --color-due-bg: var(--due-bg);
   --color-late-bg: var(--late-bg);
+  --color-info: var(--info, #1B4A80);
+  --color-info-bg: var(--info-bg, #E4EDF8);
 
   /* The measure a case is read at. Past it a row is wider than it is
      readable: the eye loses the line between a task and its date, and six
@@ -175,12 +181,15 @@ html[data-text-size="small"] {
  */
 @keyframes nl-overlay-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes nl-panel-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes nl-slide-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 
 [data-slot="dialog-overlay"][data-state="open"],
-[data-slot="alert-dialog-overlay"][data-state="open"] { animation: nl-overlay-in .12s ease-out; }
+[data-slot="alert-dialog-overlay"][data-state="open"],
+[data-slot="slide-over-overlay"][data-state="open"] { animation: nl-overlay-in .12s ease-out; }
 [data-slot="dialog-panel"][data-state="open"],
 [data-slot="alert-dialog-panel"][data-state="open"],
 [data-slot="popover-panel"][data-state="open"] { animation: nl-panel-in .12s ease-out; }
+[data-slot="slide-over-panel"][data-state="open"] { animation: nl-slide-in .12s ease-out; }
 
 @keyframes nl-menu-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes nl-menu-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.98); } }
@@ -196,8 +205,10 @@ html[data-text-size="small"] {
   [data-slot="context-menu-panel"] { animation: none !important; }
   [data-slot="dialog-overlay"][data-state="open"],
   [data-slot="alert-dialog-overlay"][data-state="open"],
+  [data-slot="slide-over-overlay"][data-state="open"],
   [data-slot="dialog-panel"][data-state="open"],
   [data-slot="alert-dialog-panel"][data-state="open"],
+  [data-slot="slide-over-panel"][data-state="open"],
   [data-slot="popover-panel"][data-state="open"] { animation: none; }
 }
 
