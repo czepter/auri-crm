@@ -82,15 +82,15 @@ watch(branding, applyAccent)
           : 'border-b border-border bg-[var(--bg)]'
       "
     >
-      <div class="mx-auto flex max-w-[var(--page)] items-center gap-6 px-6 py-4">
+      <div class="mx-auto flex max-w-[var(--page)] flex-wrap items-center gap-x-6 gap-y-2 px-6 py-4">
         <component
           :is="nav ? Link : 'span'"
-          class="flex flex-none items-center gap-2 text-body  font-semibold  text-inherit no-underline"
+          class="flex min-w-0 items-center gap-2 text-body font-semibold text-inherit no-underline"
           :href="nav ? '/' : undefined"
         >
           <img v-if="branding?.logoUrl" :src="branding.logoUrl" alt="" class="h-[18px] w-auto" />
           <i v-else class="size-[7px] flex-none rounded-full bg-action" />
-          <span>{{ branding?.displayName }}</span>
+          <span class="truncate">{{ branding?.displayName }}</span>
         </component>
 
         <!-- The way back to the other bookings, named after the one you
@@ -103,13 +103,13 @@ watch(branding, applyAccent)
           v-if="switcher?.toAll"
           href="/"
           :class="[
-            'inline-flex flex-none items-center gap-2 rounded-[var(--r-pill)] border px-4 py-2 text-small  font-semibold whitespace-nowrap no-underline',
+            'inline-flex max-w-full min-w-0 items-center gap-2 rounded-[var(--r-pill)] border px-4 py-2 text-small font-semibold no-underline',
             over
               ? 'border-white/28 bg-[rgba(12,10,9,.28)] text-white backdrop-blur-[10px] hover:bg-[rgba(12,10,9,.5)]'
               : 'border-line-hover text-foreground hover:bg-sunk',
           ]"
         >
-          {{ switcher.label }}
+          <span class="truncate">{{ switcher.label }}</span>
         </Link>
 
         <nav

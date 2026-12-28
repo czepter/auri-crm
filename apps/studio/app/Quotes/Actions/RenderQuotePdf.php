@@ -241,7 +241,7 @@ class RenderQuotePdf
         $discount = match (true) {
             $quote->discount_hidden || $quote->discount_type === null => '',
             $accepted => $quote->discount_amount > 0
-                ? $this->row('Zwischensumme', $this->money($quote->total)).$this->row('Rabatt', '−'.$this->money($quote->discount_amount))
+                ? $this->row('Zwischensumme', $this->money($quote->subtotal())).$this->row('Rabatt', '−'.$this->money($quote->discount_amount))
                 : '',
             default => $this->row('Rabatt', $quote->discount_type === DiscountType::Percentage
                 ? VatLines::percent((int) $quote->discount_value).' %'

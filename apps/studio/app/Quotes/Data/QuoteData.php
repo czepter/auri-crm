@@ -166,7 +166,7 @@ class QuoteData extends Data
             acceptedAt: $quote->accepted_at?->toIso8601String(),
             createdAt: $quote->created_at?->toIso8601String(),
             sentChannel: $quote->sent_channel,
-            total: $quote->total,
+            total: $quote->subtotal(),
             discountType: $quote->discount_type?->value,
             discountValue: $quote->discount_value,
             discountAmount: $quote->discount_amount,

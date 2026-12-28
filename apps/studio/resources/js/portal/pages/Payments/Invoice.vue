@@ -50,8 +50,8 @@ function payNow() {
     <PortalWrap class="pb-12">
       <section class="pt-[var(--band)]">
         <PortalBack :href="`/projekte/${project.id}/zahlungen`" />
-        <p class="animate-rise motion-reduce:animate-none mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ project.name }}</p>
-        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
+        <p class="animate-rise motion-reduce:animate-none mb-4 text-small font-semibold uppercase break-words text-muted-foreground">{{ project.name }}</p>
+        <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display font-normal [overflow-wrap:anywhere]">
           {{ $t('portal.invoiceTitle', { number: invoice.number }) }}
         </h1>
       </section>
@@ -78,17 +78,17 @@ function payNow() {
               :is="note.hasDocument ? 'a' : 'span'"
               :href="note.hasDocument ? `/projekte/${project.id}/zahlungen/${invoice.id}/gutschrift/${note.id}` : undefined"
               :target="note.hasDocument ? '_blank' : undefined"
-              class="text-muted-foreground"
+              class="min-w-0 [overflow-wrap:anywhere] text-muted-foreground"
               :class="note.hasDocument && 'hover:text-foreground'"
             >{{ $t('portal.creditNote', { number: note.number }) }} · {{ dayDate(note.issuedOn) }}</component>
-            <span>−{{ formatEuros(note.amount) }}</span>
+            <span class="shrink-0 whitespace-nowrap">−{{ formatEuros(note.amount) }}</span>
           </p>
         </div>
 
         <div class="mt-8 flex flex-wrap items-center gap-4">
           <a
             v-if="invoice.hasDocument"
-            class="text-small whitespace-nowrap text-muted-foreground hover:text-foreground"
+            class="text-small [overflow-wrap:anywhere] text-muted-foreground hover:text-foreground"
             :href="`/projekte/${project.id}/zahlungen/${invoice.id}/rechnung`"
             target="_blank"
           >{{ $t('portal.invoiceDownload', { number: invoice.number }) }}</a>
