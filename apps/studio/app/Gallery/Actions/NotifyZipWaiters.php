@@ -31,6 +31,11 @@ class NotifyZipWaiters
         }
 
         $gallery = $zipBuild->galleryVersion->gallery;
+
+        if ($gallery->isWithdrawn() || $gallery->isExpired()) {
+            return;
+        }
+
         $parts = $zipBuild->parts()->count();
 
         ZipBuildWaiter::query()

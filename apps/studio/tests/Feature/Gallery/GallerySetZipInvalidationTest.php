@@ -1,6 +1,7 @@
 <?php
 
 use App\Gallery\Actions\BuildGalleryZip;
+use App\Gallery\Actions\DeleteGallerySet;
 use App\Gallery\Actions\NotifyZipWaiters;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GallerySet;
@@ -89,4 +90,52 @@ it('does not notify waiters when a zip build is stale', function () {
 
     Notification::assertNothingSent();
     expect($build->fresh()->status)->toBe(ZipBuildStatus::Stale);
+});
+
+it('keeps assets hidden from guests when an internal set is deleted into another internal set and invalidates guest zips across access boundaries', function () {
+    $gallery = Gallery::factory()->create();
+    $publicSet = $gallery->sets()->first();
+    $publicSet->update(['access' => GallerySet::GUESTS, 'name' => 'Öffentlich']);
+
+    $internalA = $gallery->sets()->create(['name' => 'Intern A', 'position' => 1, 'access' => GallerySet::INTERNAL]);
+    $internalB = $gallery->sets()->create(['name' => 'Intern B', 'position' => 2, 'access' => GallerySet::INTERNAL]);
+
+    Asset::factory()->create(['gallery_id' => $gallery->id, 'gallery_set_id' => $publicSet->id, 'key' => 'galleries/g/pub.jpg', 'status' => AssetStatus::Ready]);
+    Asset::factory()->create(['gallery_id' => $gallery->id, 'gallery_set_id' => $internalA->id, 'key' => 'galleries/g/secret.jpg', 'status' => AssetStatus::Ready]);
+
+    $version = $gallery->fresh()->publish();
+    $guestZip = ZipBuild::factory()->for($version, 'galleryVersion')->create([
+        'scope' => ZipBuildScope::All, 'size' => ZipBuildSize::Original, 'status' => ZipBuildStatus::Ready, 'guests' => true,
+    ]);
+
+    app(DeleteGallerySet::class)($internalA, $internalB);
+
+    expect(collect($version->fresh()->assetsFor(false))->pluck('key')->all())->toBe(['galleries/g/pub.jpg'])
+        ->and($guestZip->fresh()->status)->toBe(ZipBuildStatus::Ready);
+
+    app(DeleteGallerySet::class)($publicSet, $internalB);
+
+    expect($version->fresh()->assetsFor(false))->toBe([])
+        ->and($guestZip->fresh()->status)->toBe(ZipBuildStatus::Stale);
+});
+
+it('does not notify waiters when the gallery expired or was withdrawn while building', function () {
+    Notification::fake();
+    $gallery = Gallery::factory()->create(['expires_at' => now()->subDay()->toDateString()]);
+    $set = $gallery->sets()->first();
+    $set->update(['access' => GallerySet::GUESTS]);
+    Asset::factory()->create(['gallery_id' => $gallery->id, 'gallery_set_id' => $set->id, 'key' => 'galleries/g/a.jpg', 'status' => AssetStatus::Ready]);
+    $version = $gallery->fresh()->publish();
+
+    $build = ZipBuild::factory()->for($version, 'galleryVersion')->create([
+        'scope' => ZipBuildScope::All, 'size' => ZipBuildSize::Original, 'status' => ZipBuildStatus::Ready, 'guests' => true,
+    ]);
+    ZipBuildPart::factory()->for($build)->create(['part_number' => 1]);
+    [$guest] = confirmedGuest($gallery, 'anna@example.test');
+    $waiter = ZipBuildWaiter::create(['zip_build_id' => $build->id, 'gallery_guest_id' => $guest->id]);
+
+    app(NotifyZipWaiters::class)($build);
+
+    Notification::assertNothingSent();
+    expect($waiter->fresh()->notified_at)->toBeNull();
 });
