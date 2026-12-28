@@ -822,25 +822,28 @@ class EraseContactDsgvo
 
     private function hasShareTokens(ClientCase $project): bool
     {
-        return $project->quotes()->whereNotNull('share_token')->exists()
-            || $project->formInstances()->whereNotNull('share_token')->exists();
+        return $project->quotes()->whereNotNull('share_token')->whereNotNull('sent_at')->exists()
+            || $project->formInstances()->whereNotNull('share_token')->whereNotNull('shared_at')->exists();
     }
 
     /** Past the model: sent and accepted quotes refuse Eloquent updates. */
     private function rotateShareTokens(ClientCase $project, ?User $actor): void
     {
-        $rotated = 0;
+        $notifiable = 0;
 
-        foreach (['quotes', 'formInstances'] as $relation) {
-            $ids = $project->{$relation}()->whereNotNull('share_token')->pluck('id');
+        foreach (['quotes' => 'sent_at', 'formInstances' => 'shared_at'] as $relation => $sharedColumn) {
+            $rows = $project->{$relation}()->whereNotNull('share_token')->get(['id', $sharedColumn]);
 
-            foreach ($ids as $id) {
-                $project->{$relation}()->whereKey($id)->toBase()->update(['share_token' => Str::random(40)]);
-                $rotated++;
+            foreach ($rows as $row) {
+                $project->{$relation}()->whereKey($row->id)->toBase()->update(['share_token' => Str::random(40)]);
+
+                if ($row->{$sharedColumn} !== null) {
+                    $notifiable++;
+                }
             }
         }
 
-        if ($rotated > 0) {
+        if ($notifiable > 0) {
             $this->recordShareLinksRotated($project, $actor);
         }
     }
@@ -945,10 +948,10 @@ class EraseContactDsgvo
                         $value = str_replace($oldProjectName, $newProjectName, $value);
                     }
 
-                    if (! $nameSharedOnProject && $contact->name !== '' && str_contains($value, $contact->name)) {
+                    if (! $nameSharedOnProject && $contact->name !== '') {
                         $value = $value === $contact->name
                             ? $nameReplacement
-                            : str_replace($contact->name, '[gelöscht]', $value);
+                            : $this->replaceWholeWord($value, $contact->name, '[gelöscht]');
                     }
 
                     if (filled($contact->email) && stripos($value, trim($contact->email)) !== false) {
@@ -1053,8 +1056,8 @@ class EraseContactDsgvo
             }
         }
 
-        if (! $nameShared && $contact->name !== '' && str_contains($value, $contact->name)) {
-            $value = str_replace($contact->name, '[gelöscht]', $value);
+        if (! $nameShared && $contact->name !== '') {
+            $value = $this->replaceWholeWord($value, $contact->name, '[gelöscht]');
         }
 
         if (filled($contact->email) && stripos($value, trim($contact->email)) !== false) {
@@ -1062,6 +1065,11 @@ class EraseContactDsgvo
         }
 
         return $value;
+    }
+
+    private function replaceWholeWord(string $text, string $term, string $replacement): string
+    {
+        return preg_replace('/(?<![\pL\pN])'.preg_quote($term, '/').'(?![\pL\pN])/u', $replacement, $text) ?? $text;
     }
 
     /**

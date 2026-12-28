@@ -609,7 +609,7 @@ class ExportContactDsgvoData
             'quotes' => $project->quotes->map(fn ($quote) => [
                 'id' => $quote->public_id,
                 'status' => $quote->status?->value,
-                'total' => $quote->total,
+                'total' => $quote->subtotal(),
                 'sent_at' => $quote->sent_at?->toIso8601String(),
                 'accepted_at' => $quote->accepted_by_contact_id === $contact->id ? $quote->accepted_at?->toIso8601String() : null,
                 'accepted_ip' => $quote->accepted_by_contact_id === $contact->id ? $quote->accepted_ip : null,

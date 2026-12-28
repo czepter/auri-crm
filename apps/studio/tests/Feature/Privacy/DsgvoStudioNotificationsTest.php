@@ -203,3 +203,31 @@ it('removes automatic gallery titles and erased comments from studio notificatio
     expect($favs->firstWhere('data.gallery_public_id', $autoGallery->public_id)->data['gallery_title'])->toBe('[gelöscht]')
         ->and($favs->firstWhere('data.gallery_public_id', $bookedGallery->public_id)->data['gallery_title'])->toBe('[gelöscht]');
 });
+
+it('replaces erased names only as whole words so other contacts in telegram or notifications stay intact', function () {
+    $jan = Contact::factory()->create(['name' => 'Jan', 'email' => 'jan@example.test']);
+    $janine = Contact::factory()->create(['name' => 'Janine Müller', 'email' => 'janine@example.test']);
+
+    TelegramPending::create([
+        'user_id' => $this->owner->id,
+        'event' => TelegramEvent::Reply,
+        'title' => 'Nachricht von Janine Müller',
+        'line' => 'Janine Müller hat geschrieben',
+        'url' => "/kontakte/{$janine->public_id}",
+    ]);
+    TelegramPending::create([
+        'user_id' => $this->owner->id,
+        'event' => TelegramEvent::Reply,
+        'title' => 'Nachricht von Jan',
+        'line' => 'Jan hat geantwortet',
+        'url' => '/posteingang',
+    ]);
+
+    app(EraseContactDsgvo::class)($jan, $this->owner);
+
+    $rows = TelegramPending::query()->orderBy('id')->get();
+    expect($rows[0]->title)->toBe('Nachricht von Janine Müller')
+        ->and($rows[0]->line)->toBe('Janine Müller hat geschrieben')
+        ->and($rows[1]->title)->toBe('Nachricht von [gelöscht]')
+        ->and($rows[1]->line)->toBe('[gelöscht] hat geantwortet');
+});

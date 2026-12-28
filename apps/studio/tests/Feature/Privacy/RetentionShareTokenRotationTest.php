@@ -13,6 +13,7 @@ use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\Models\InAppNotification;
+use App\Portal\Models\EmailChange;
 use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Data\RetentionPolicyData;
 use App\Privacy\Notifications\Studio\ShareLinksInvalidated;
@@ -186,4 +187,52 @@ it('leaves full sole-contact project deletion unchanged when policy->order is tr
         ->and(Quote::whereKey($quote->id)->exists())->toBeFalse()
         ->and(AuditLog::where('event', 'project.share_links_rotated')->exists())->toBeFalse()
         ->and(InAppNotification::where('type', ShareLinksInvalidated::class)->exists())->toBeFalse();
+});
+
+it('rotates tokens without notifying the studio when no quote or form was ever shared', function () {
+    $leaving = Contact::factory()->create(['name' => 'Lena Meier']);
+    $staying = Contact::factory()->create(['name' => 'Tom Kowalski']);
+    $project = ClientCase::factory()->create(['name' => 'Hochzeit']);
+    $project->attachContact($leaving, CaseContactRole::Primary);
+    $project->attachContact($staying, CaseContactRole::Partner);
+
+    $draftQuote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft, 'sent_at' => null]);
+    $unsharedForm = FormInstance::factory()->for($project, 'case')->create(['shared_at' => null]);
+    $oldQuoteToken = $draftQuote->share_token;
+    $oldFormToken = $unsharedForm->share_token;
+
+    app(EraseContactDsgvo::class)($leaving, $this->owner);
+
+    expect($draftQuote->fresh()->share_token)->not->toBe($oldQuoteToken)
+        ->and($unsharedForm->fresh()->share_token)->not->toBe($oldFormToken)
+        ->and(AuditLog::where('event', 'project.share_links_rotated')->exists())->toBeFalse()
+        ->and(InAppNotification::where('type', ShareLinksInvalidated::class)->exists())->toBeFalse();
+});
+
+it('refuses to confirm a pending email change once the contact was DSGVO-erased', function () {
+    $contact = Contact::factory()->create(['name' => 'Lena Meier', 'email' => 'lena@example.test']);
+    $rawToken = 'confirm-after-erasure-token';
+    EmailChange::create([
+        'contact_id' => $contact->id,
+        'new_email' => 'lena-neu@example.test',
+        'token_hash' => hash('sha256', $rawToken),
+        'expires_at' => now()->addHour(),
+    ]);
+
+    app(EraseContactDsgvo::class)($contact, $this->owner);
+
+    // Even if a stale row survived or raced with erasure, confirming an erased contact must fail.
+    EmailChange::create([
+        'contact_id' => $contact->id,
+        'new_email' => 'lena-neu@example.test',
+        'token_hash' => hash('sha256', $rawToken),
+        'expires_at' => now()->addHour(),
+    ]);
+
+    useSurface(Surface::PORTAL);
+    $this->get("/e-mail-bestaetigen/{$rawToken}")
+        ->assertRedirect('/anmelden')
+        ->assertSessionHas('status', __('portal.link_dead'));
+
+    expect($contact->fresh()->email)->toBeNull();
 });
