@@ -15,7 +15,7 @@ const delegatedProps = reactiveOmit(props, "class")
   <AlertDialogCancel
     data-slot="alert-dialog-cancel"
     v-bind="delegatedProps"
-    :class="cn(buttonVariants({ variant: 'ghost' }), props.class)"
+    :class="cn(buttonVariants({ variant: 'outline' }), props.class)"
   >
     <slot />
   </AlertDialogCancel>

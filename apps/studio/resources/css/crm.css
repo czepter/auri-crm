@@ -28,48 +28,80 @@
 }
 
 :root {
-  /* Auri: zinc neutrals, ink acts, petrol only marks focus. Source: the
-     "Auri" design system (https://claude.ai/artifact/JARFDFBYnf4B3sWSxsAj9c). */
-  --font: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  color-scheme: light;
+
+  --font: 'Hanken Grotesk', system-ui, sans-serif;
   --font-display: var(--font);
   --font-mono: 'Geist Mono', ui-monospace, monospace;
 
   --bg: #FFFFFF;
   --paper: #FFFFFF;
-  --sunk: #F4F4F5;
-  --sunk-2: #EBEBED;
-  --hover: #F0F0F1;
+  --sunk: #F0F3F5;
+  --sunk-2: #E2E7EB;
+  --hover: #F0F3F5;
 
-  --ink: #18181B;
-  --ink-2: #616169;
-  --muted: #616169;
-  --faint: #66666F;
-  --mark: #D4D4D8;
+  --ink: #151A22;
+  --ink-2: #626B78;
+  --muted: #626B78;
+  --faint: #626B78;
+  --mark: #CFD6DB;
 
-  /* Lines only where they order a list: rows of a table, items of a
-     quote. Light, so they separate without framing; controls keep the
-     stronger --input outline (3:1). */
-  --rule: #E4E4E7;
-  --line: #E4E4E7;
-  --line-hover: #D4D4D8;
-  --input: #8F8F98;
+  --rule: #E2E7EB;
+  --line: #E2E7EB;
+  --line-hover: #CFD6DB;
+  --input: #808996;
+  --control: #808996;
 
-  --accent: #18181B;
+  --accent: #151A22;
   --accent-bg: #E7F1F2;
   --ring: #1C6870;
 
-  --ok: #2D6A3E;    --ok-bg: #E8F3EB;
-  --due: #865600;   --due-bg: #FBF1DC;
-  --late: #C0262D;  --late-bg: #FDEDED;
+  --ok: #3F6B4A;    --ok-bg: #EDF3EE;
+  --due: #8A6212;   --due-bg: #FAF3E4;
+  --late: #B3261E;  --late-bg: #FCF0EF;
+  --info: #1B4A80;  --info-bg: #E4EDF8;
+  --scrim: rgba(21, 26, 34, 0.32);
 
   --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px;
   --s5: 24px; --s6: 32px; --s7: 48px;
 
-  --r: 12px;
+  --r: 8px;
+  --r-lg: 12px;
   --r-sm: 6px;
   --r-pill: 980px;
-  /* Buttons the portal shares round to a pill there; here they are controls. */
-  --r-control: var(--r-sm);
+  --r-control: var(--r);
+}
+
+html.dark {
+  color-scheme: dark;
+
+  --bg: #12161C;
+  --paper: #12161C;
+  --sunk: #1D232B;
+  --sunk-2: #252C36;
+  --hover: #1D232B;
+
+  --ink: #E9EDF1;
+  --ink-2: #A0A9B5;
+  --muted: #A0A9B5;
+  --faint: #A0A9B5;
+  --mark: #3C4652;
+
+  --rule: #2B333D;
+  --line: #2B333D;
+  --line-hover: #3C4652;
+  --input: #6D7785;
+  --control: #6D7785;
+
+  --accent: #E9EDF1;
+  --accent-bg: #17333A;
+  --ring: #6FC0C9;
+
+  --ok: #8FC79C;    --ok-bg: #19281D;
+  --due: #E0B65C;   --due-bg: #2D2614;
+  --late: #FF9A92;  --late-bg: #35191A;
+  --info: #8BB8F0;  --info-bg: #162436;
+  --scrim: rgba(0, 0, 0, 0.56);
 }
 
 /* Not on :root with the values above — tokens.css sets the same shorthand on
@@ -77,4 +109,5 @@
    order of the sheets. */
 body {
   font:400 var(--text-body)/var(--text-body--line-height) var(--font);
+  font-variant-numeric: tabular-nums;
 }

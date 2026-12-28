@@ -23,13 +23,13 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "h-8 gap-2 rounded-[var(--r-sm)] border-0 bg-action px-4 text-small font-semibold whitespace-nowrap text-action-foreground transition-[filter,background-color] duration-[.12s] ease-out hover:brightness-[1.08] disabled:bg-sunk-2 disabled:text-ink-2 disabled:opacity-100 [&_svg]:size-[15px]",
+          "min-h-10 max-[640px]:min-h-11 justify-center gap-2 rounded-[var(--r)] border border-transparent bg-action px-4 text-body font-semibold whitespace-nowrap text-action-foreground transition-[opacity,background-color] duration-[.12s] ease-out hover:opacity-90 disabled:bg-sunk disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4",
         secondary:
-          "h-8 gap-2 rounded-[var(--r-sm)] border-0 bg-sunk-2 px-4 text-small font-semibold whitespace-nowrap text-foreground transition-[filter,background-color] duration-[.12s] ease-out hover:bg-line-hover disabled:text-ink-2 disabled:opacity-100 [&_svg]:size-[15px]",
+          "min-h-10 max-[640px]:min-h-11 justify-center gap-2 rounded-[var(--r)] border border-transparent bg-sunk px-4 text-body font-semibold whitespace-nowrap text-foreground transition-colors duration-[.12s] ease-out hover:bg-border disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4",
         outline:
-          "h-8 gap-2 rounded-[var(--r-sm)] border border-line-hover bg-background px-4 text-small font-semibold whitespace-nowrap text-foreground transition-colors duration-[.12s] ease-out hover:border-faint disabled:border-line-hover disabled:text-ink-2 disabled:opacity-100 [&_svg]:size-[15px]",
+          "min-h-10 max-[640px]:min-h-11 justify-center gap-2 rounded-[var(--r)] border border-line-hover bg-background px-4 text-body font-semibold whitespace-nowrap text-foreground transition-colors duration-[.12s] ease-out hover:bg-sunk disabled:border-line-hover disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4",
         ghost:
-          "h-8 rounded-[var(--r-sm)] border-0 bg-transparent px-0 text-small font-semibold  text-muted-foreground hover:text-foreground disabled:text-ink-2 disabled:opacity-100 disabled:no-underline [&_svg]:size-[15px] [&_svg]:opacity-80",
+          "min-h-10 max-[640px]:min-h-11 justify-center rounded-[var(--r)] border border-transparent bg-transparent px-2 text-body font-semibold text-muted-foreground transition-colors duration-[.12s] ease-out hover:bg-sunk hover:text-foreground disabled:text-muted-foreground disabled:opacity-100 disabled:no-underline [&_svg]:size-4 [&_svg]:opacity-80",
         /*
          * mockups/redesign/tokens.css .btn and .btn.ghost — the portal's own
          * pair. Ink, not the warm accent: on that surface the accent is a
@@ -63,7 +63,8 @@ export const buttonVariants = cva(
       },
       size: {
         default: "",
-        icon: "size-8 justify-center px-0 [&_svg]:size-4",
+        sm: "min-h-8 max-[640px]:min-h-11 px-3 text-small [&_svg]:size-[15px]",
+        icon: "size-8 min-h-0 max-[640px]:min-h-0 justify-center px-0 [&_svg]:size-4",
       },
       tone: {
         default: "",
@@ -82,7 +83,17 @@ export const buttonVariants = cva(
       {
         variant: "default",
         tone: "destructive",
-        class: "bg-destructive",
+        class: "bg-destructive text-destructive-foreground hover:opacity-90 disabled:bg-sunk disabled:text-muted-foreground",
+      },
+      {
+        variant: "outline",
+        tone: "destructive",
+        class: "border-destructive/40 text-destructive hover:bg-late-bg",
+      },
+      {
+        variant: "ghost",
+        tone: "destructive",
+        class: "text-destructive hover:bg-late-bg hover:text-destructive",
       },
     ],
     defaultVariants: {

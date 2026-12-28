@@ -9,7 +9,7 @@ const props = defineProps<{ class?: HTMLAttributes["class"] }>()
   <div
     data-slot="alert-dialog-footer"
     :class="cn(
-      'flex items-center gap-[var(--s4)] px-[var(--s5)] pb-[var(--s5)]',
+      'flex items-center justify-end gap-2 px-[var(--s5)] pb-[var(--s5)] max-[640px]:flex-col-reverse max-[640px]:items-stretch',
       props.class,
     )"
   >
