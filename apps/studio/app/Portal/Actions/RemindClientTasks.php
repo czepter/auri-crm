@@ -14,6 +14,8 @@ use App\Support\FibonacciReminderSchedule;
 
 class RemindClientTasks
 {
+    public const CEILING_DAYS = 80;
+
     public function __construct(
         private readonly NotificationService $notifications,
         private readonly ClientAudience $clients,
@@ -42,10 +44,11 @@ class RemindClientTasks
             ->with('case')
             ->orderBy('due_on')
             ->get()
-            ->reject(fn (Task $task) => $task->isBlocked())
+            ->reject(fn (Task $task) => $task->isBlocked() || $task->case === null || $task->case->isClosed())
             ->filter(fn (Task $task) => FibonacciReminderSchedule::isDue(
                 $task->due_on->toImmutable(),
                 $task->client_reminders_sent,
+                ceilingDays: self::CEILING_DAYS,
             ));
 
         foreach ($due as $task) {
@@ -66,7 +69,10 @@ class RemindClientTasks
             }
 
             $task->forceFill([
-                'client_reminders_sent' => FibonacciReminderSchedule::reachedRungs($task->due_on->toImmutable()),
+                'client_reminders_sent' => FibonacciReminderSchedule::reachedRungs(
+                    $task->due_on->toImmutable(),
+                    ceilingDays: self::CEILING_DAYS,
+                ),
             ])->save();
         }
     }

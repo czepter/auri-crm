@@ -31,7 +31,10 @@ export function vatOf(gross: number, rate: number): number {
 export function importPayload(state: ImportState) {
   const gross = eurosToCents(state.gross)
   const vat = eurosToCents(state.vat)
-  const edited = state.mode === 'total' && gross !== null && vat !== null && vat !== vatOf(gross, state.rate)
+  const edited = state.mode === 'total'
+    && gross !== null && !Number.isNaN(gross)
+    && vat !== null && !Number.isNaN(vat)
+    && vat !== vatOf(gross, state.rate)
 
   return {
     number: state.number,

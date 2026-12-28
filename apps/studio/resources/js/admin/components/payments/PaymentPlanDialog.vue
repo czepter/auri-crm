@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
 import PaymentInstallmentsEditor, { type PaymentInstallmentRow } from '@/admin/components/payments/PaymentInstallmentsEditor.vue'
 import { Button } from '@/ui/button'
 import {
@@ -18,6 +19,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { centsToEuros, eurosToCents } from '@/lib/money'
 
 const props = defineProps<{ plan: App.Payments.Data.PaymentPlanData }>()
+const { t } = useI18n()
 
 const open = ref(false)
 
@@ -50,17 +52,39 @@ function reset(isOpen: boolean) {
 }
 
 function submit() {
+  form.clearErrors()
+  const total = eurosToCents(form.total)
+  let invalid = false
+
+  if (total === null || Number.isNaN(total)) {
+    form.setError('total', t('common.invalid.amount'))
+    invalid = true
+  }
+
+  const installments = form.installments.map((installment, index) => {
+    const amount = eurosToCents(installment.amount)
+
+    if (amount === null || Number.isNaN(amount)) {
+      form.setError(`installments.${index}.amount` as never, t('common.invalid.amount'))
+      invalid = true
+    }
+
+    return {
+      public_id: installment.id,
+      due_on: installment.dueOn,
+      amount: amount ?? 0,
+      // An issued row keeps its own status; the controller accepts none for it.
+      status: installment.invoiceNumber === null ? installment.status : null,
+      paid_on: installment.paidOn || null,
+    }
+  })
+
+  if (invalid) return
+
   form
-    .transform((data) => ({
-      total: eurosToCents(data.total) ?? 0,
-      installments: data.installments.map((installment) => ({
-        public_id: installment.id,
-        due_on: installment.dueOn,
-        amount: eurosToCents(installment.amount) ?? 0,
-        // An issued row keeps its own status; the controller accepts none for it.
-        status: installment.invoiceNumber === null ? installment.status : null,
-        paid_on: installment.paidOn || null,
-      })),
+    .transform(() => ({
+      total: total!,
+      installments,
     }))
     .patch(`/zahlungsplaene/${props.plan.id}`, {
       preserveScroll: true,

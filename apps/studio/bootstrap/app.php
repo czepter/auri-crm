@@ -7,6 +7,8 @@ use App\Automation\Console\Commands\StartYearlyWorkflowsCommand;
 use App\Automation\Console\Commands\TickWorkflowRunsCommand;
 use App\Automation\Console\Commands\WorkflowDraftStatsCommand;
 use App\Automation\Jobs\DispatchWorkflowEvents;
+use App\Crm\Console\Commands\RemindDueTasksCommand;
+use App\Crm\Console\Commands\RemindStalledLeadsCommand;
 use App\Crm\Console\Commands\SyncExternalCalendarsCommand;
 use App\Engagement\Console\Commands\PollInboundMailbox;
 use App\Gallery\Console\Commands\ImportLegacyGalleriesCommand;
@@ -46,7 +48,9 @@ use App\Portal\Support\ReturnTo;
 use App\Privacy\Console\Commands\DeleteDueStudio;
 use App\Privacy\Console\Commands\EraseExpiredInquiries;
 use App\Quotes\Console\Commands\ExpireQuotesCommand;
+use App\Releases\Console\Commands\FetchReleasesCommand;
 use App\Staff\Console\Commands\RemindOnboardingCommand;
+use App\Staff\Console\Commands\SendMorningBriefingCommand;
 use App\Staff\Console\Commands\SendStudioDigestsCommand;
 use App\Support\Surface;
 use Aws\Exception\AwsException;
@@ -89,15 +93,20 @@ return Application::configure(basePath: dirname(__DIR__))
         RotateIntegrationKeyCommand::class,
         BuildMailTemplatesCommand::class,
         RemindOnboardingCommand::class,
+        SendMorningBriefingCommand::class,
         SendStudioDigestsCommand::class,
         DeleteDueStudio::class,
         EraseExpiredInquiries::class,
+        RemindDueTasksCommand::class,
+        RemindStalledLeadsCommand::class,
         SyncExternalCalendarsCommand::class,
+        RecoverWorkflowRunsCommand::class,
         TickWorkflowRunsCommand::class,
         StartYearlyWorkflowsCommand::class,
         RunStudioWorkflowsCommand::class,
         ActivateWaveOneWorkflowsCommand::class,
         WorkflowDraftStatsCommand::class,
+        FetchReleasesCommand::class,
         SendTelegramBundlesCommand::class,
         SetTelegramWebhookCommand::class,
     ])

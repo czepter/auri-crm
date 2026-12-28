@@ -30,7 +30,10 @@
       "vatId": "Ungültige USt-IdNr.",
       "taxNumber": "Ungültige Steuernummer",
       "color": "Farbe als #RRGGBB",
-      "phone": "Ungültige Telefonnummer"
+      "phone": "Ungültige Telefonnummer",
+      "amount": "Ungültiger Betrag",
+      "percent": "Ungültiger Prozentsatz",
+      "discount": "Ungültiger Rabatt"
     },
     "cancel": "Abbrechen",
     "deleted": "Gelöscht",
@@ -308,6 +311,9 @@
     "expiresOn": "läuft {date} ab",
     "connected": "Verbunden",
     "portalReset": "Zurücksetzen",
+    "portalSaveOffline": "Keine Verbindung. Änderung nicht gespeichert.",
+    "portalSaveFailed": "Portal-Einstellungen nicht gespeichert.",
+    "portalSaveRetry": "Erneut versuchen",
     "role": {
       "primary": "Hauptkontakt",
       "partner": "Partner",

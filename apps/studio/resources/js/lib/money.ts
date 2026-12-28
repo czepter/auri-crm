@@ -4,11 +4,65 @@
  * boundary is crossed, so a euro string never reaches the form's own state.
  */
 
-/** A form field's euro string into minor units, or null for "included". */
-export function eurosToCents(value: string): number | null {
-  const trimmed = value.trim().replace(',', '.')
+const PLAIN_INT = /^\d+$/
+const SIMPLE_DECIMAL = /^(\d+)[.,](\d{1,2})$/
+const GERMAN_THOUSANDS = /^([1-9]\d{0,2}(?:\.\d{3})+)(?:,(\d{1,2}))?$/
+const PERCENT = /^(\d+)(?:[.,](\d{1,2}))?$/
 
-  return trimmed === '' ? null : Math.round(parseFloat(trimmed) * 100)
+/** A form field's euro string into minor units, null for empty, or NaN for invalid. */
+export function eurosToCents(value: string): number | null {
+  const trimmed = value.trim()
+
+  if (trimmed === '') {
+    return null
+  }
+
+  const negative = trimmed.startsWith('-')
+  const body = negative ? trimmed.slice(1) : trimmed
+
+  let eurosPart: string
+  let centsPart = ''
+
+  if (PLAIN_INT.test(body)) {
+    eurosPart = body
+  } else {
+    const decimal = SIMPLE_DECIMAL.exec(body)
+
+    if (decimal) {
+      eurosPart = decimal[1]!
+      centsPart = decimal[2]!
+    } else {
+      const grouped = GERMAN_THOUSANDS.exec(body)
+
+      if (!grouped) {
+        return Number.NaN
+      }
+
+      eurosPart = grouped[1]!.replaceAll('.', '')
+      centsPart = grouped[2] ?? ''
+    }
+  }
+
+  const cents = Number(eurosPart) * 100 + Number(centsPart.padEnd(2, '0'))
+
+  if (!Number.isSafeInteger(cents)) {
+    return Number.NaN
+  }
+
+  return negative && cents !== 0 ? -cents : cents
+}
+
+/** Parsed cents for live display totals, never NaN. */
+export function validCents(value: string): number {
+  const parsed = eurosToCents(value)
+
+  return parsed === null || Number.isNaN(parsed) ? 0 : parsed
+}
+
+export function isInvalidEuro(value: string): boolean {
+  const parsed = eurosToCents(value)
+
+  return parsed !== null && Number.isNaN(parsed)
 }
 
 /** The inverse, for pre-filling a form from a stored minor-unit price. */
@@ -36,9 +90,21 @@ export function formatEurosRounded(cents: number): string {
  * percentages too. These two are the only place that boundary is crossed.
  */
 export function percentToBasisPoints(value: string): number | null {
-  const trimmed = value.trim().replace(',', '.')
+  const trimmed = value.trim()
 
-  return trimmed === '' ? null : Math.round(parseFloat(trimmed) * 100)
+  if (trimmed === '') {
+    return null
+  }
+
+  const match = PERCENT.exec(trimmed)
+
+  if (!match) {
+    return Number.NaN
+  }
+
+  const bps = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
+
+  return Number.isSafeInteger(bps) ? bps : Number.NaN
 }
 
 export function basisPointsToPercent(bps: number | null): string {
@@ -67,9 +133,11 @@ export function parseDiscount(input: string): DiscountField {
   const number = percent ? trimmed.slice(0, -1) : trimmed
   const parsed = percent ? percentToBasisPoints(number) : eurosToCents(number)
 
-  return parsed === null || Number.isNaN(parsed)
-    ? { type: '', value: null }
-    : { type: percent ? 'percentage' : 'amount', value: parsed }
+  if (parsed === null || Number.isNaN(parsed) || parsed < 0) {
+    return { type: percent ? 'percentage' : 'amount', value: Number.NaN }
+  }
+
+  return { type: percent ? 'percentage' : 'amount', value: parsed }
 }
 
 export function formatDiscount(type: string | null, value: number | null): string {

@@ -1,5 +1,5 @@
 import { matched } from '@/admin/lib/insert'
-import { centsToEuros, eurosToCents, formatEurosRounded } from '@/lib/money'
+import { centsToEuros, formatEurosRounded, validCents } from '@/lib/money'
 
 export type PackageItemRow = {
   // Leer bei einer neuen Zeile: das Bild haengt an einer Zeile, die es in
@@ -58,5 +58,5 @@ export function newPackageItemRow(title: string): PackageItemRow {
 }
 
 export function lineTotal(row: PackageItemRow): number {
-  return (eurosToCents(row.unitPrice) ?? 0) * row.quantity
+  return validCents(row.unitPrice) * row.quantity
 }

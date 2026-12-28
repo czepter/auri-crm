@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue'
+import { useI18n } from 'vue-i18n'
 import type { SliderDraft } from './quotePayload'
 import { eurosToCents } from '@/lib/money'
 import { Input } from '@/ui/input'
@@ -10,7 +11,9 @@ import { Textarea } from '@/ui/textarea'
 const timeTitle = defineModel<string | null>('timeTitle', { required: true })
 const timeDescription = defineModel<string | null>('timeDescription', { required: true })
 const slider = defineModel<SliderDraft>('slider', { required: true })
+const props = defineProps<{ errors?: Record<string, string | undefined> }>()
 const emit = defineEmits<{ change: [] }>()
+const { t } = useI18n()
 
 const uid = useId()
 
@@ -32,9 +35,18 @@ const descriptionField = computed({
   set: (value: string) => (timeDescription.value = value === '' ? null : value),
 })
 
-const rate = computed(() => eurosToCents(slider.value.hourlyRate) ?? 0)
+const parsedRate = computed(() => eurosToCents(slider.value.hourlyRate))
+const rateError = computed(() => {
+  if (parsedRate.value !== null && Number.isNaN(parsedRate.value)) {
+    return t('common.invalid.amount')
+  }
 
-const rateInvalid = computed(() => slider.value.hourlyRate !== '' && rate.value <= 0)
+  if (slider.value.hourlyRate.trim() !== '' && (parsedRate.value ?? 0) <= 0) {
+    return t('quotes.rateInvalid')
+  }
+
+  return props.errors?.hourly_rate
+})
 const minHoursInvalid = computed(() => slider.value.minHours !== null && slider.value.minHours < 1)
 const maxBelowMin = computed(
   () => slider.value.minHours !== null && slider.value.maxHours !== null && slider.value.maxHours < slider.value.minHours,
@@ -65,10 +77,10 @@ const imagesPerHourInvalid = computed(() => slider.value.imagesPerHour !== null 
       <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('quotes.hourlyRate') }}</Label>
         <InputGroup>
-          <InputGroupInput v-model="slider.hourlyRate" class="tabular-nums" type="text" inputmode="decimal" @blur="emit('change')" />
+          <InputGroupInput v-model="slider.hourlyRate" class="tabular-nums" type="text" inputmode="decimal" :aria-invalid="!!rateError || undefined" @blur="emit('change')" />
           <InputGroupAddon align="inline-end">€</InputGroupAddon>
         </InputGroup>
-        <p v-if="rateInvalid" class="text-small text-destructive">{{ $t('quotes.rateInvalid') }}</p>
+        <p v-if="rateError" role="alert" class="text-small text-destructive">{{ rateError }}</p>
       </div>
       <div class="flex min-w-0 flex-col gap-2">
         <Label>{{ $t('quotes.minHours') }}</Label>
