@@ -59,11 +59,20 @@ class ListOrphanedFiles extends Command
             return true;
         });
 
+        // Contracts are never auto-deleted by a sweep: a signed PDF cannot be regenerated.
+        $this->sweep($documents, 'contracts/', function (string $key) {
+            if (preg_match('#^contracts/[^/]+/([^/]+)\.pdf$#', $key, $match) !== 1) {
+                return null;
+            }
+
+            return $this->owned('contracts', $match[1]);
+        }, deletable: false);
+
         return $this->failed ? self::FAILURE : self::SUCCESS;
     }
 
     /** @param  callable(string): ?bool  $owned  null for a key it cannot read */
-    private function sweep(FilesystemAdapter $disk, string $prefix, callable $owned): void
+    private function sweep(FilesystemAdapter $disk, string $prefix, callable $owned, bool $deletable = true): void
     {
         $orphans = 0;
 
@@ -84,7 +93,7 @@ class ListOrphanedFiles extends Command
 
             $orphans++;
 
-            if (! $this->option('delete')) {
+            if (! $deletable || ! $this->option('delete')) {
                 $this->line("orphan: {$item->path()}");
             } elseif ($disk->delete($item->path())) {
                 $this->line("deleted: {$item->path()}");
