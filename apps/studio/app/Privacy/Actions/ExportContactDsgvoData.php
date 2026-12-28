@@ -2,6 +2,8 @@
 
 namespace App\Privacy\Actions;
 
+use App\Automation\Models\AutomationRun;
+use App\Automation\Models\WorkflowDraft;
 use App\Catalog\Models\ServiceSuggestion;
 use App\Contracts\Models\ContractSignature;
 use App\Crm\Enums\CaseContactRole;
@@ -30,6 +32,7 @@ use App\Gallery\Models\GalleryPrereleaseSignup;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Models\GalleryView;
 use App\Gallery\Models\PrivateAsset;
+use App\Media\Models\DownloadEvent;
 use App\Models\AuditLog;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
@@ -303,6 +306,47 @@ class ExportContactDsgvoData
                     'set_by' => $asset->set_by,
                     'created_at' => $asset->created_at?->toIso8601String(),
                 ])->all(),
+            'download_events' => DownloadEvent::query()
+                ->where(function ($q) use ($guestMatches) {
+                    $q->whereRaw('false');
+                    foreach ($guestMatches as [$versionIds, $identifier]) {
+                        $q->orWhere(fn ($dq) => $dq
+                            ->whereIn('gallery_version_id', $versionIds)
+                            ->where('requester_identifier', $identifier));
+                    }
+                })
+                ->orderBy('id')
+                ->get()
+                ->map(fn (DownloadEvent $event) => [
+                    'id' => $event->public_id,
+                    'asset_key' => $event->asset_key,
+                    'ip' => $event->ip,
+                    'request_date' => $event->request_date?->toDateString(),
+                    'created_at' => $event->created_at?->toIso8601String(),
+                ])->all(),
+            'workflow_drafts' => WorkflowDraft::query()
+                ->whereJsonContains('contact_ids', $contact->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (WorkflowDraft $draft) => [
+                    'id' => $draft->public_id,
+                    'channel' => $draft->channel,
+                    'subject' => $draft->subject,
+                    'body' => $draft->body,
+                    'status' => $draft->status,
+                    'created_at' => $draft->created_at?->toIso8601String(),
+                ])->all(),
+            'automation_runs' => AutomationRun::query()
+                ->whereJsonContains('contact_ids', $contact->id)
+                ->orderBy('id')
+                ->get()
+                ->map(fn (AutomationRun $run) => [
+                    'id' => $run->public_id,
+                    'status' => $run->status?->value,
+                    'subject' => $run->subject,
+                    'body' => $run->body,
+                    'fired_at' => $run->fired_at?->toIso8601String(),
+                ])->all(),
             'gallery_views' => GalleryView::query()
                 ->where('contact_id', $contact->id)
                 ->with('gallery')
@@ -528,6 +572,8 @@ class ExportContactDsgvoData
             ] : null,
             'booked_at' => $project->booked_at?->toIso8601String(),
             'booked_via' => $project->booked_via?->value,
+            'close_reason' => $shared ? null : $project->close_reason,
+            'field_values' => $shared ? null : $project->field_values,
             'payment_plan' => $project->paymentPlan ? [
                 'total' => $project->paymentPlan->total,
                 'reference' => $project->paymentPlan->reference,
@@ -566,6 +612,12 @@ class ExportContactDsgvoData
                 'total' => $quote->total,
                 'sent_at' => $quote->sent_at?->toIso8601String(),
                 'accepted_at' => $quote->accepted_by_contact_id === $contact->id ? $quote->accepted_at?->toIso8601String() : null,
+                'accepted_ip' => $quote->accepted_by_contact_id === $contact->id ? $quote->accepted_ip : null,
+                'recipient' => $quote->recipient_contact_id === $contact->id ? [
+                    'street' => $quote->recipient_street,
+                    'postcode' => $quote->recipient_postcode,
+                    'city' => $quote->recipient_city,
+                ] : null,
                 'file_name' => $quote->file_name,
                 'items' => $quote->items->map(fn ($item) => [
                     'title' => $item->title, 'quantity' => $item->quantity, 'unit_price' => $item->unit_price,
