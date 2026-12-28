@@ -98,6 +98,9 @@ it('preserves safe data-uri and public http(s) images with sizing and alignment 
         .'<img src="'.$png.'" alt="Studio Logo" title="Logo" width="180" height="56" align="right" class="doc-logo" style="max-width:200px;float:right;object-fit:contain">'
         .'<img src="https://studio.test/banner.jpg" alt="Banner" width="100%" onerror="alert(1)" onclick="evil()">'
         .'<img src="http://cdn.studio.test/photo.webp" alt="">'
+        .'<img src="https://fotostudio-müller.de/logo.png" alt="Umlaut">'
+        .'<img src="https://GRÜSSE-STRASSE.de/bild.png" alt="Gross">'
+        .'<img src="https://straße.test/icon.png" alt="Eszett">'
         .'</figure>';
 
     $clean = InlineHtmlSanitizer::document($html);
@@ -113,6 +116,9 @@ it('preserves safe data-uri and public http(s) images with sizing and alignment 
         ->toContain('style="max-width:200px;float:right;object-fit:contain"')
         ->toContain('<img src="https://studio.test/banner.jpg" alt="Banner" width="100%">')
         ->toContain('<img src="http://cdn.studio.test/photo.webp" alt="">')
+        ->toContain('<img src="https://fotostudio-müller.de/logo.png" alt="Umlaut">')
+        ->toContain('<img src="https://GRÜSSE-STRASSE.de/bild.png" alt="Gross">')
+        ->toContain('<img src="https://straße.test/icon.png" alt="Eszett">')
         ->not->toContain('onerror')
         ->not->toContain('onclick');
 });
@@ -139,6 +145,11 @@ it('drops images with unsafe, relative, SVG, or internal/private src in document
         '<img src="http://localhost:8000/secret.png">',
         '<img src="http://gotenberg:3000/health">',
         '<img src="http://0177.0.0.1/secret">',
+        '<img src="http://127.0.0.1\.studio.test/x.png">',
+        '<img src="https://studio.test/a\b.png">',
+        '<img src="http://%31%32%37.0.0.1/x.png">',
+        '<img src="http://１２７.0.0.1/x.png">',
+        '<img src="http://１２７.０.０.１/x.png">',
         '<img src="http://user:pass@studio.test/a.png">',
     ];
 

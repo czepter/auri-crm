@@ -363,7 +363,7 @@ class InlineHtmlSanitizer
 
     private static function isPublicHttpUrl(string $url): bool
     {
-        if (preg_match('/^https?:\/\//i', $url) !== 1) {
+        if (preg_match('/^https?:\/\//i', $url) !== 1 || str_contains($url, '\\')) {
             return false;
         }
 
@@ -373,18 +373,25 @@ class InlineHtmlSanitizer
             return false;
         }
 
-        $host = strtolower(rtrim((string) ($parts['host'] ?? ''), '.'));
+        $host = mb_strtolower(rtrim((string) ($parts['host'] ?? ''), '.'), 'UTF-8');
 
         if ($host === '') {
             return false;
         }
 
-        $ipCandidate = str_starts_with($host, '[') && str_ends_with($host, ']')
-            ? substr($host, 1, -1)
-            : $host;
+        if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
+            $ipv6 = substr($host, 1, -1);
 
-        if (filter_var($ipCandidate, FILTER_VALIDATE_IP) !== false) {
-            return self::isPublicIp($ipCandidate);
+            return filter_var($ipv6, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false
+                && self::isPublicIp($ipv6);
+        }
+
+        if (preg_match('/^[a-z0-9._\-äöüß]+$/iu', $host) !== 1) {
+            return false;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return self::isPublicIp($host);
         }
 
         if (preg_match('/^(?:0x[0-9a-f]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]+|\d+))*$/i', $host) === 1) {
