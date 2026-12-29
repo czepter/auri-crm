@@ -33,6 +33,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -740,3 +741,59 @@ it('blocks client writes on eure-auswahl, ausblenden and privat when gallery is 
     'withdrawn' => ['withdrawn', 404],
     'locked' => ['locked', 403],
 ]);
+
+// ---------- Follow-up Finding 4 (Mittel): StudioDigest loses no events past 200 ----------
+
+it('does not drop digest events beyond 200 and renders legacy favorites without duplicate gallery title', function () {
+    Notification::fake();
+    $staff = staffMember(StaffRole::Admin);
+    $staff->forceFill(['digest_frequency' => 'daily', 'digest_sent_at' => now()->subDays(2)])->save();
+
+    $prefs = app(NotificationPreferences::class);
+    $prefs->setMode($staff, AssetFavorited::class, NotificationMode::Digest);
+    $prefs->setMode($staff, AssetCommented::class, NotificationMode::Digest);
+
+    $earlier = now()->subMinutes(10);
+    $rows = [];
+    for ($i = 1; $i <= 200; $i++) {
+        $rows[] = [
+            'tenant_id' => $staff->tenant_id,
+            'public_id' => Str::lower(Str::random(24)),
+            'notifiable_type' => $staff->getMorphClass(),
+            'notifiable_id' => $staff->getKey(),
+            'type' => AssetFavorited::class,
+            'data' => json_encode([
+                'gallery_public_id' => 'gal-200',
+                'gallery_title' => 'Hochzeit Sommer',
+                'asset_key' => "galleries/g/{$i}.jpg",
+            ], JSON_THROW_ON_ERROR),
+            'created_at' => $earlier,
+            'updated_at' => $earlier,
+        ];
+    }
+    InAppNotification::insert($rows);
+
+    $later = now()->subMinute();
+    InAppNotification::create([
+        'notifiable_type' => $staff->getMorphClass(),
+        'notifiable_id' => $staff->getKey(),
+        'type' => AssetCommented::class,
+        'data' => [
+            'title' => 'Neuer Kommentar',
+            'body' => '201. Ereignis darf nicht verloren gehen',
+            'gallery_public_id' => 'gal-200',
+            'gallery_title' => 'Hochzeit Sommer',
+        ],
+    ])->forceFill(['created_at' => $later, 'updated_at' => $later])->save();
+
+    expect(app(SendStudioDigests::class)())->toBe(1);
+
+    Notification::assertSentTo($staff, StudioDigest::class, function (StudioDigest $digest) use ($staff) {
+        $mail = $digest->toMail($staff);
+        $lines = implode("\n", $mail->introLines);
+
+        return str_contains($mail->subject, '201 Ereignisse')
+            && str_contains($lines, '201. Ereignis darf nicht verloren gehen')
+            && ! str_contains($lines, 'Hochzeit Sommer: Hochzeit Sommer');
+    });
+});
