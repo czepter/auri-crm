@@ -24,6 +24,7 @@ use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Actions\StartThread;
 use App\Engagement\Data\MessageData;
 use App\Engagement\Models\Message;
+use App\Engagement\Models\MessageDelivery;
 use App\Engagement\Models\Thread;
 use App\Engagement\Notifications\StaffReplyPosted;
 use App\Enums\Capability;
@@ -32,18 +33,23 @@ use App\Enums\WorkflowEventType;
 use App\Integration\Mcp\ApiTool;
 use App\Integration\Mcp\CrmServer;
 use App\Integration\Models\ApiToken;
+use App\Media\Enums\ZipBuildStatus;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
 use App\Privacy\Actions\ExportContactDsgvoData;
+use App\Privacy\Actions\PackStudioExport;
+use App\Privacy\Models\StudioExport;
 use App\Settings\Actions\UpdateStudioSetting;
+use App\Settings\Enums\StudioExportKind;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Mcp\Request as McpRequest;
 
 uses(RefreshDatabase::class);
@@ -856,13 +862,26 @@ it('N-1: retries partial delivery only to failed recipients without double-sendi
     expect($sentIds)->toBe([$first->id])
         ->and($message->delivery_state)->toBe('failed');
 
-    // Attempt 2 (Web retry after reload with new replyToken and updated latestMessageId): must only deliver to $second.
+    // Redirect back to Leads/Show after mail error preserves replyToken for retry; a fresh GET gets a new UUID.
+    $retryProps = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($retryProps['replyToken'])->toBe('partial-retry-1');
+
+    $freshProps = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($freshProps['replyToken'])->not->toBe('partial-retry-1');
+
+    // Attempt 2 (Web retry with the preserved send_token): must only deliver to $second.
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$case->public_id}")
         ->post("/anfragen/{$case->public_id}/antworten", [
             'subject' => 'Teilversand',
             'body' => 'Antwort an beide.',
-            'send_token' => 'partial-retry-2',
+            'send_token' => 'partial-retry-1',
             'expected_latest_message_id' => $message->public_id,
         ])
         ->assertRedirect("/anfragen/{$case->public_id}")
@@ -1037,7 +1056,7 @@ it('N-1 (crash mid-delivery & pre-Tx2): persists per-recipient delivery immediat
 
     expect($sentIds)->toBe([$first->id]);
 
-    // Even after Cache flush and with a new send_token, retry must only deliver to $second.
+    // Even after Cache flush, retry with the same send_token must only deliver to $second.
     Cache::flush();
 
     $result = app(ReplyToInquiry::class)(
@@ -1045,7 +1064,7 @@ it('N-1 (crash mid-delivery & pre-Tx2): persists per-recipient delivery immediat
         $this->staff,
         'Teil-Absturz',
         'Antwort an beide.',
-        'mid-crash-tok-2',
+        'mid-crash-tok',
     );
 
     expect($result)->not->toBeNull()
@@ -1093,7 +1112,7 @@ it('N-1 (crash mid-delivery & pre-Tx2): persists per-recipient delivery immediat
         $this->staff,
         'Absage',
         'Leider vergeben.',
-        'pre-tx2-tok-retry',
+        'pre-tx2-tok',
         decline: true,
     );
 
@@ -1137,9 +1156,9 @@ it('N-1 (partial failure retries): never double-sends after text edit, reload, c
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$case1->public_id}")
         ->post("/anfragen/{$case1->public_id}/antworten", [
-            'subject' => 'Geänderter Betreff nach Reload/Korrektur',
+            'subject' => 'Geänderter Betreff nach Korrektur',
             'body' => 'Geänderter Text im Editor.',
-            'send_token' => 'edit-tok-2',
+            'send_token' => 'edit-tok-1',
             'expected_latest_message_id' => $failed1->public_id,
         ])
         ->assertSessionHasNoErrors();
@@ -1203,13 +1222,13 @@ it('N-1 (partial failure retries): never double-sends after text edit, reload, c
         ])
         ->assertSessionHasErrors('reply');
 
-    // Reloaded tab (holding $clientReply as latest) resumes $failed2 only for $second2.
+    // Retry holding $clientReply as latest with the same send_token resumes $failed2 only for $second2.
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$case2->public_id}")
         ->post("/anfragen/{$case2->public_id}/antworten", [
             'subject' => 'Antwort vor Kundenrückmeldung',
             'body' => 'Hallo ihr zwei.',
-            'send_token' => 'client-reply-tok-reloaded',
+            'send_token' => 'client-reply-tok-1',
             'expected_latest_message_id' => $clientReply->public_id,
         ])
         ->assertSessionHasNoErrors();
@@ -1217,4 +1236,364 @@ it('N-1 (partial failure retries): never double-sends after text edit, reload, c
     expect($sent2)->toBe([$first2->id, $second2->id])
         ->and(Message::query()->where('thread_id', $thread2->id)->whereNotNull('author_id')->count())->toBe(1)
         ->and($failed2->fresh()->delivery_state)->toBe('sent');
+});
+
+it('H1: treats a reply with a new send_token as a new message instead of resuming an earlier partial failure and never overwrites legacy failed messages without send_tokens', function () {
+    // Part A: Day 1 partial failure -> Day 3 client reply -> Day 3 brand-new staff reply with a new send_token.
+    [$case, , $c1] = openInquiry(email: 'h1-c1@example.test');
+    $c2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'h1-c2@example.test']);
+    $case->attachContact($c2, CaseContactRole::Partner);
+
+    $deliveredPayloads = [];
+    $failC2Once = true;
+    $mock = $this->mock(NotificationService::class);
+    $mock->shouldReceive('send')->zeroOrMoreTimes();
+    $mock->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact, StaffReplyPosted $notification) use (&$deliveredPayloads, &$failC2Once, $c2) {
+            if ($contact->id === $c2->id && $failC2Once) {
+                $failC2Once = false;
+                throw new RuntimeException('SMTP refused c2 on Day 1');
+            }
+            $mail = $notification->toMail($contact);
+            $deliveredPayloads[] = [
+                'contact_id' => $contact->id,
+                'subject' => $mail->subject,
+                'body' => $mail->introLines[0] ?? null,
+            ];
+        });
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Tag 1 Betreff',
+            'body' => 'Tag 1 Text',
+            'send_token' => 'h1-day1-tok',
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $thread = $case->latestThread()->firstOrFail();
+    $day1Message = Message::query()->where('thread_id', $thread->id)->sole();
+    $clientReply = app(PostMessage::class)($thread, $c1, 'Danke, wann ist das Album fertig?');
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Tag 3 Album-Update',
+            'body' => 'NEUER WICHTIGER ALBUM-TEXT',
+            'send_token' => 'h1-day3-tok',
+            'expected_latest_message_id' => $clientReply->public_id,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($day1Message->fresh()->delivery_state)->toBe('failed')
+        ->and($day1Message->fresh()->body)->toBe('Tag 1 Text')
+        ->and(Message::query()->where('thread_id', $thread->id)->whereNotNull('author_id')->count())->toBe(2)
+        ->and($deliveredPayloads)->toBe([
+            ['contact_id' => $c1->id, 'subject' => 'Tag 1 Betreff', 'body' => 'Tag 1 Text'],
+            ['contact_id' => $c1->id, 'subject' => 'Tag 3 Album-Update', 'body' => 'NEUER WICHTIGER ALBUM-TEXT'],
+            ['contact_id' => $c2->id, 'subject' => 'Tag 3 Album-Update', 'body' => 'NEUER WICHTIGER ALBUM-TEXT'],
+        ]);
+
+    // Part B: Legacy failed message without send_tokens (e.g. pre-migration or SendStaffReply) is never overwritten.
+    [$legacyCase, , $legacyContact] = openInquiry(email: 'h1-legacy@example.test');
+    $legacyThread = app(StartThread::class)($legacyCase, $legacyContact, 'Alt', 'Hallo');
+    $legacyFailed = $legacyThread->messages()->create([
+        'author_id' => $this->staff->id,
+        'subject' => 'Alter Betreff',
+        'body' => 'Alte fehlgeschlagene Nachricht',
+    ]);
+    $legacyFailed->forceFill(['delivery_state' => 'failed', 'send_tokens' => null])->save();
+
+    $deliveredPayloads = [];
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$legacyCase->public_id}/antworten", [
+            'subject' => 'Neue Antwort',
+            'body' => 'Neuer Text nach Alt-Fehler',
+            'send_token' => 'h1-after-legacy-tok',
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($legacyFailed->fresh()->body)->toBe('Alte fehlgeschlagene Nachricht')
+        ->and($legacyFailed->fresh()->delivery_state)->toBe('failed')
+        ->and($legacyFailed->fresh()->send_tokens)->toBeNull()
+        ->and(Message::query()->where('thread_id', $legacyThread->id)->whereNotNull('author_id')->count())->toBe(2)
+        ->and($deliveredPayloads)->toBe([
+            ['contact_id' => $legacyContact->id, 'subject' => 'Neue Antwort', 'body' => 'Neuer Text nach Alt-Fehler'],
+        ]);
+});
+
+it('H2: enforces mail_clients_enabled, primary fallback, and never marks zero-delivery messages sent or closes on decline', function () {
+    // Part A: crash before any delivery -> mail_clients_enabled turned off -> retry with same send_token must fail, not mark sent or close.
+    [$case1, , $c1] = openInquiry(email: 'h2-c1@example.test');
+    $crashed1 = false;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function () use (&$crashed1) {
+            if (! $crashed1) {
+                $crashed1 = true;
+                Fiber::suspend();
+            }
+        });
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case1,
+        $this->staff,
+        'Absage',
+        'Leider vergeben.',
+        'h2-mailoff-tok',
+        decline: true,
+    )))->start();
+
+    $inFlight1 = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case1->id))->sole();
+    app(UpdateStudioSetting::class)('mail_clients_enabled', false);
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'Absage',
+            'body' => 'Leider vergeben.',
+            'send_token' => 'h2-mailoff-tok',
+            'then' => 'decline',
+        ])
+        ->assertSessionHasErrors('recipient');
+
+    expect($inFlight1->fresh()->delivery_state)->toBe('sending')
+        ->and($case1->fresh()->isClosed())->toBeFalse();
+
+    // Part B: crash before any delivery -> email cleared -> retry with same send_token must fail, never mark sent or close.
+    app(UpdateStudioSetting::class)('mail_clients_enabled', true);
+    [$case2, , $c2] = openInquiry(email: 'h2-c2@example.test');
+    $crashed2 = false;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function () use (&$crashed2) {
+            if (! $crashed2) {
+                $crashed2 = true;
+                Fiber::suspend();
+            }
+        });
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case2,
+        $this->staff,
+        'Absage',
+        'Leider vergeben.',
+        'h2-noemail-tok',
+        decline: true,
+    )))->start();
+
+    $inFlight2 = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case2->id))->sole();
+    $c2->update(['email' => null]);
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case2->public_id}")
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'Absage',
+            'body' => 'Leider vergeben.',
+            'send_token' => 'h2-noemail-tok',
+            'then' => 'decline',
+        ])
+        ->assertSessionHasErrors('recipient');
+
+    expect($inFlight2->fresh()->delivery_state)->toBe('sending')
+        ->and($case2->fresh()->isClosed())->toBeFalse();
+
+    // Part C: crash before any delivery -> old primary removed & new primary attached -> retry delivers to new primary.
+    [$case3, , $oldPrimary] = openInquiry(email: 'h2-old@example.test');
+    $sent3 = [];
+    $crashed3 = false;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sent3, &$crashed3) {
+            if (! $crashed3) {
+                $crashed3 = true;
+                Fiber::suspend();
+            }
+            $sent3[] = $contact->id;
+        });
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case3,
+        $this->staff,
+        'Absage',
+        'Leider vergeben.',
+        'h2-swap-tok',
+        decline: true,
+    )))->start();
+
+    $newPrimary = Contact::factory()->create(['name' => 'Neue Hauptperson', 'email' => 'h2-new@example.test']);
+    $case3->attachContact($newPrimary, CaseContactRole::Partner);
+    app(RemoveCaseContact::class)($case3, $oldPrimary);
+    $case3->setContactRole($newPrimary, CaseContactRole::Primary->value);
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case3->public_id}")
+        ->post("/anfragen/{$case3->public_id}/antworten", [
+            'subject' => 'Absage',
+            'body' => 'Leider vergeben.',
+            'send_token' => 'h2-swap-tok',
+            'then' => 'decline',
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($sent3)->toBe([$newPrimary->id])
+        ->and($case3->fresh()->isClosed())->toBeTrue();
+});
+
+it('H3: rejects a stale second tab with a different send_token when tab 1 left a partial failure', function () {
+    [$case, , $c1] = openInquiry(email: 'h3-c1@example.test');
+    $c2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'h3-c2@example.test']);
+    $case->attachContact($c2, CaseContactRole::Partner);
+
+    $sentIds = [];
+    $failC2Once = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sentIds, &$failC2Once, $c2) {
+            if ($contact->id === $c2->id && $failC2Once) {
+                $failC2Once = false;
+                throw new RuntimeException('SMTP refused c2');
+            }
+            $sentIds[] = $contact->id;
+        });
+
+    // Tab 1: Zusage (decline = false), hits partial failure (c1 delivered, c2 failed).
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Zusage',
+            'body' => 'Euer Termin ist frei.',
+            'send_token' => 'h3-tab-1-tok',
+            'expected_latest_message_id' => '',
+        ])
+        ->assertSessionHasErrors('mail');
+
+    // Stale Tab 2: different send_token, stale expected_latest_message_id = '', decline = true -> MUST be rejected.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Absage',
+            'body' => 'Leider vergeben.',
+            'send_token' => 'h3-tab-2-tok',
+            'expected_latest_message_id' => '',
+            'then' => 'decline',
+        ])
+        ->assertSessionHasErrors('reply');
+
+    expect($sentIds)->toBe([$c1->id])
+        ->and($case->fresh()->isClosed())->toBeFalse()
+        ->and(Message::query()->sole()->delivery_state)->toBe('failed');
+});
+
+it('M6: hides unsent sending-only threads and sending messages across portal, admin inbox, DSGVO export, and studio export', function () {
+    Storage::fake('documents');
+    Storage::fake('media');
+
+    // Scenario A: brand-new thread created in Tx1, worker crashes before sendNow().
+    [$case1, , $contact1] = openInquiry(email: 'm6-c1@example.test');
+    $m6Mock = $this->mock(NotificationService::class);
+    $m6Mock->shouldReceive('send')->zeroOrMoreTimes();
+    $m6Mock->shouldReceive('sendNow')->andReturnUsing(fn () => Fiber::suspend());
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case1,
+        $this->staff,
+        'GEHEIMER UNVERSENDETER BETREFF',
+        'GEHEIMER UNVERSENDETER TEXT',
+        'm6-crash-tok-1',
+    )))->start();
+
+    // Scenario B: existing thread with a client message, then staff reply crashes in 'sending'.
+    [$case2, , $contact2] = openInquiry(email: 'm6-c2@example.test');
+    $existingThread = app(StartThread::class)($case2, $contact2, 'Bestehende Frage', 'Kundenfrage bleibt sichtbar');
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case2,
+        $this->staff,
+        'Antwort im Absturz',
+        'UNVERSENDETE ANTWORT IM BESTEHENDEN THREAD',
+        'm6-crash-tok-2',
+    )))->start();
+
+    // 1. Admin Posteingang: must not list the sending-only thread (e.g. under erledigt) and must not expose sending body in existing thread.
+    $inbox = $this->actingAs($this->staff, 'staff')
+        ->get("/posteingang?unterhaltung={$existingThread->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $inboxJson = json_encode($inbox, JSON_UNESCAPED_UNICODE);
+    expect($inboxJson)->not->toContain('GEHEIMER UNVERSENDETER BETREFF')
+        ->and($inboxJson)->not->toContain('GEHEIMER UNVERSENDETER TEXT')
+        ->and($inboxJson)->not->toContain('UNVERSENDETE ANTWORT IM BESTEHENDEN THREAD')
+        ->and($inboxJson)->toContain('Kundenfrage bleibt sichtbar');
+
+    // 2. DSGVO Export: must not expose the sending-only thread subject or sending body.
+    $dsgvo1 = json_encode((new ExportContactDsgvoData)($contact1), JSON_UNESCAPED_UNICODE);
+    $dsgvo2 = json_encode((new ExportContactDsgvoData)($contact2), JSON_UNESCAPED_UNICODE);
+    expect($dsgvo1)->not->toContain('GEHEIMER UNVERSENDETER BETREFF')
+        ->and($dsgvo1)->not->toContain('GEHEIMER UNVERSENDETER TEXT')
+        ->and($dsgvo2)->not->toContain('UNVERSENDETE ANTWORT IM BESTEHENDEN THREAD');
+
+    // 3. Studio Data Export (PackStudioExport): nachrichten.json must not expose sending-only thread or sending message.
+    $export = StudioExport::query()->create([
+        'kind' => StudioExportKind::Daten,
+        'status' => ZipBuildStatus::Building,
+        'requested_by' => $this->staff->id,
+    ]);
+    app(PackStudioExport::class)($export);
+    $zipPath = tempnam(sys_get_temp_dir(), 'm6-export-');
+    file_put_contents($zipPath, Storage::disk('documents')->get($export->fresh()->path));
+    $zip = new ZipArchive;
+    $zip->open($zipPath);
+    $nachrichtenJson = (string) $zip->getFromName('nachrichten.json');
+    $zip->close();
+    @unlink($zipPath);
+
+    expect($nachrichtenJson)->not->toContain('GEHEIMER UNVERSENDETER BETREFF')
+        ->and($nachrichtenJson)->not->toContain('GEHEIMER UNVERSENDETER TEXT')
+        ->and($nachrichtenJson)->not->toContain('UNVERSENDETE ANTWORT IM BESTEHENDEN THREAD')
+        ->and($nachrichtenJson)->toContain('Kundenfrage bleibt sichtbar');
+
+    // 4. Portal /nachrichten: must not list the sending-only thread or leak its subject.
+    useSurface(Surface::PORTAL);
+    $portal = $this->actingAs($contact1, 'portal')
+        ->get('/nachrichten')
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $portalJson = json_encode($portal, JSON_UNESCAPED_UNICODE);
+    expect($portal['threads'])->toBe([])
+        ->and($portal['openThread'])->toBeNull()
+        ->and($portalJson)->not->toContain('GEHEIMER UNVERSENDETER BETREFF')
+        ->and($portalJson)->not->toContain('GEHEIMER UNVERSENDETER TEXT');
+});
+
+it('N7: preserves emitted ClientDeepLink and Message when MessageDelivery persistence fails after sendNow succeeded', function () {
+    [$case, , $contact] = openInquiry(email: 'n7@example.test');
+
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->once();
+
+    $failDeliveryOnce = true;
+    MessageDelivery::creating(function () use (&$failDeliveryOnce) {
+        if ($failDeliveryOnce) {
+            $failDeliveryOnce = false;
+            throw new RuntimeException('DB write failed after SMTP');
+        }
+    });
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'N7 Betreff',
+            'body' => 'Mail ging raus, DB danach tot.',
+            'send_token' => 'n7-tok',
+        ])
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasErrors('mail');
+
+    $message = Message::query()->sole();
+    expect($message->delivery_state)->toBe('failed')
+        ->and(ClientDeepLink::query()->where('contact_id', $contact->id)->exists())->toBeTrue();
 });
