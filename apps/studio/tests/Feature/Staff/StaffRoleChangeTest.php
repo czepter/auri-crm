@@ -271,3 +271,30 @@ it('revokes all user tokens on role downgrade', function () {
         $this->withHeader('Authorization', $bearer)->getJson('/api/contacts')->assertUnauthorized();
     }
 });
+
+it('records exactly one role_changed audit entry without plaintext emails when downgrading an admin', function () {
+    $admin = User::factory()->withMfa()->create([
+        'role' => StaffRole::Admin,
+        'email' => 'actor-admin@example.test',
+    ]);
+    $otherAdmin = User::factory()->withMfa()->create([
+        'role' => StaffRole::Admin,
+        'email' => 'target-admin@example.test',
+    ]);
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/team/{$otherAdmin->public_id}/rolle", ['role' => StaffRole::Manager->value])
+        ->assertRedirect();
+
+    $audit = AuditLog::where('event', 'staff.role_changed')->sole();
+
+    expect($audit->actor_id)->toBe($admin->id)
+        ->and($audit->subject)->toBe($otherAdmin->public_id)
+        ->and($audit->context)->toEqual([
+            'from' => StaffRole::Admin->value,
+            'to' => StaffRole::Manager->value,
+        ])
+        ->and(AuditLog::query()->get()->toJson())
+        ->not->toContain('actor-admin@example.test')
+        ->not->toContain('target-admin@example.test');
+});
