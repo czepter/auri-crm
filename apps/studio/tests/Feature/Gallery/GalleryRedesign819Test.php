@@ -154,7 +154,8 @@ it('blocks portal, api, image and preview access for an expired gallery', functi
         ->assertJson(['message' => __('gallery.password_wrong')]);
     $this->withToken($viewPass)->postJson("/api/galleries/{$gallery->public_id}/download/link", ['email' => 'gast@example.test', 'size' => 'web'])->assertNotFound();
     $this->get("/api/gallery-versions/{$version->public_id}/images/{$key}?w=400&fmt=jpeg&pass=".urlencode($imagePass))->assertNotFound();
-    $this->getJson("/api/galleries/address/{$gallery->public_id}")->assertNotFound();
+    $this->getJson("/api/gallery-address/{$gallery->public_id}")->assertNotFound();
+    $this->getJson("/api/gallery-address/{$gallery->reference()}")->assertNotFound();
 
     app(RecordGalleryView::class)($gallery, 'visitor-expired', null);
     expect(GalleryView::count())->toBe(0);

@@ -6,7 +6,7 @@ import { galleryRef, unlockedRedirect } from '../../lib/address'
 import { callApi } from '../../lib/apiClient'
 import { buyPass, passCookieName, PASS_MAX_AGE_SECONDS } from '../../lib/viewPass'
 import { isPrerelease, signUpForPrerelease, type PrereleaseSignupResult } from '../../lib/prerelease'
-import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, nameFromEmail, requestCode, signinTitle } from '../../lib/guest'
+import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, requestCode, signinTitle } from '../../lib/guest'
 import { requestDownloadLink, type DownloadLinkResult } from '../../lib/download'
 import { tileStyle } from '../../lib/tile'
 import { SLIDE_MS } from '../../lib/slideshow'
@@ -67,6 +67,7 @@ interface PublishedGallery {
   permissions: { favorites: boolean; comments: boolean; hide: boolean; share: boolean }
   intro: boolean
   locked: boolean
+  requiresVerifiedEmail?: boolean
   downloads: boolean
   downloadSizes: ('original' | 'web')[]
   downloadPin: boolean
@@ -112,7 +113,7 @@ let downloadResult: DownloadLinkResult | null = null
 let downloadEmail = ''
 let downloadSize = ''
 
-function rememberGuest(identity: { name: string; email: string; pass: string }) {
+function rememberGuest(identity: { name: string | null; email: string; pass: string }) {
   const options = {
     path: basePath,
     httpOnly: true,
@@ -122,10 +123,11 @@ function rememberGuest(identity: { name: string; email: string; pass: string }) 
   }
 
   guestPass = identity.pass
-  guestName = identity.name
+  guestName = identity.name || null
   guestEmail = identity.email
   Astro.cookies.set(guestCookie, identity.pass, options)
-  Astro.cookies.set(guestNameCookie, identity.name, options)
+  if (guestName) Astro.cookies.set(guestNameCookie, guestName, options)
+  else Astro.cookies.delete(guestNameCookie, { path: basePath })
   Astro.cookies.set(guestMailCookie, identity.email, options)
 }
 
@@ -146,7 +148,7 @@ if (Astro.request.method === 'POST') {
 
   if (intent === 'anmelden') {
     pendingEmail = String(form.get('gast_email') ?? '')
-    const name = String(form.get('gast_name') ?? '') || nameFromEmail(pendingEmail)
+    const name = String(form.get('gast_name') ?? '').trim() || null
 
     codeSent = await requestCode(apiBase, ref, requestId, pendingEmail, name, pass)
     tooManyCodes = !codeSent
@@ -320,6 +322,7 @@ const activeSet = picked.set
 const assets = gallery ? assetsOf(gallery.version.assets, activeSet) : []
 const reach = gallery && !gallery.draft ? reachOf(gallery.restricted, gallery.version.assets.length, gallery.locked) : 'all'
 const can = gallery?.permissions ?? { favorites: false, comments: false, hide: false, share: false }
+const requiresVerifiedEmail = Boolean(gallery?.requiresVerifiedEmail)
 const showDownload = Boolean(gallery?.downloads && assets.length > 0 && gallery.downloadSizes.includes('original'))
 const introLines = introRows(can)
 const shareUrl = `${Astro.url.origin}${basePath}${activeSet ? `?set=${activeSet.id}` : ''}`
@@ -464,7 +467,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             !gallery.draft && (
               <div class="bar">
                 <span class="who"><b>{gallery.title}</b>{gallery.downloadAfterPayment && ' · Download nach Zahlung'}</span>
-                {reach !== 'signin' && guestPass === null && (can.favorites || can.comments) && <button class="txtbtn" type="button" data-signin-open aria-controls="anmelden">{gallery.restricted ? 'Als Gast anmelden' : 'Anmelden'}</button>}
+                {reach !== 'signin' && guestPass === null && requiresVerifiedEmail && (can.favorites || can.comments) && <button class="txtbtn" type="button" data-signin-open aria-controls="anmelden">{gallery.restricted ? 'Als Gast anmelden' : 'Anmelden'}</button>}
                 {assets.length > 0 && <button class="txtbtn" type="button" data-slideshow-start><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Diashow</button>}
                 {can.share && <button class="txtbtn" type="button" data-share><span data-share-label>Teilen</span></button>}
                 {gallery.downloads && assets.length > 0 && (
@@ -514,7 +517,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                 {
                   // R31: no GalleryVersion means no AssetFavoriteController
                   // to toggle against — the draft grid is view-only.
-                  !gallery.draft && can.favorites && guestPass !== null && (
+                  !gallery.draft && can.favorites && (!requiresVerifiedEmail || guestPass !== null) && (
                     <button class="fav" type="button" data-fav aria-label={`Bild ${i + 1} von ${assets.length} als Favorit markieren`} aria-pressed="false">
                       <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
                     </button>
@@ -613,14 +616,29 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
 
                           <div class="write">
                             {
-                              guestPass === null ? (
-                                <a href="#anmelden">Zum Kommentieren anmelden</a>
+                              requiresVerifiedEmail && guestPass === null ? (
+                                <a href="#anmelden" data-signin-open>Zum Kommentieren anmelden</a>
                               ) : (
-                                <form class="writeform" data-lb-comment-form>
-                                  <input type="text" data-lb-comment-input aria-label="Kommentar" placeholder="Kommentar schreiben …" />
-                                  <button class="sendbtn" type="submit" aria-label="Senden"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg></button>
-                                </form>
-                                <p class="cstatus" role="status" data-lb-comment-status />
+                                <>
+                                  <form class="commentform" data-lb-comment-form>
+                                    {(!guestName || guestPass === null) && (
+                                      <input
+                                        type="text"
+                                        class="nameinput"
+                                        data-lb-comment-name
+                                        aria-label="Name"
+                                        placeholder="Dein Name"
+                                        autocomplete="name"
+                                        maxlength="120"
+                                      />
+                                    )}
+                                    <div class="writeform">
+                                      <input type="text" data-lb-comment-input aria-label="Kommentar" placeholder="Kommentar schreiben …" />
+                                      <button class="sendbtn" type="submit" aria-label="Senden"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg></button>
+                                    </div>
+                                  </form>
+                                  <p class="cstatus" role="status" data-lb-comment-status />
+                                </>
                               )
                             }
                           </div>
@@ -706,7 +724,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                     <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
                   </a>
                 </div>
-                <p class="reason" data-signin-reason hidden>Zum Markieren brauchen wir deinen Namen und deine E-Mail.</p>
+                <p class="reason" data-signin-reason hidden>Zum Markieren brauchen wir deine E-Mail.</p>
                 {
                   codeSent ? (
                     <form method="POST">
@@ -737,11 +755,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                       <input type="hidden" name="absicht" value="anmelden" />
                       <div class="field">
                         <label for="anmelden-email">E-Mail</label>
-                        <input id="anmelden-email" type="email" name="gast_email" autocomplete="email" required data-email-source />
-                      </div>
-                      <div class="field">
-                        <label for="anmelden-name">Name</label>
-                        <input id="anmelden-name" type="text" name="gast_name" autocomplete="name" required data-name-target />
+                        <input id="anmelden-email" type="email" name="gast_email" autocomplete="email" required />
                       </div>
                       {tooManyCodes && <p class="err">Zu viele Anfragen. Versuch es später noch einmal.</p>}
                       <button class="barbtn solid" type="submit">Anmelden</button>
@@ -867,26 +881,6 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
               field.value = localStorage.getItem('gallery_guest_id') ?? ''
             })
 
-            // Der Namensvorschlag entsteht beim Tippen der Adresse und nur,
-            // solange niemand das Namensfeld angefasst hat.
-            const source = document.querySelector('[data-email-source]')
-            const target = document.querySelector('[data-name-target]')
-
-            if (source && target) {
-              target.addEventListener('input', () => (target.dataset.touched = '1'))
-              source.addEventListener('input', () => {
-                if (target.dataset.touched) return
-
-                const local = source.value.split('@')[0] ?? ''
-                target.value = local
-                  .split(/[._+-]+/)
-                  .map((part) => part.replace(/\d+$/, ''))
-                  .filter(Boolean)
-                  .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-                  .join(' ')
-              })
-            }
-
             const signin = document.getElementById('anmelden')
             const download = document.getElementById('herunterladen')
 
@@ -898,7 +892,12 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
               if (!sheet.hidden) sheet.querySelector('input:not([type=hidden])')?.focus()
             }
 
-            document.querySelector('[data-signin-open]')?.addEventListener('click', () => toggleSheet(signin, download))
+            document.querySelectorAll('[data-signin-open]').forEach((el) =>
+              el.addEventListener('click', (event) => {
+                event.preventDefault()
+                toggleSheet(signin, download)
+              }),
+            )
 
             document.querySelector('[data-download-open]')?.addEventListener('click', (event) => {
               if (!download) return
@@ -931,11 +930,11 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
           <footer class="gfoot">
             <span>{gallery.title}</span>
             {
-              guestName === null ? (
+              guestPass === null ? (
                 reach !== 'signin' && <span>{assets.length} Bilder</span>
               ) : (
                 <span class="who">
-                  Angemeldet als <b>{guestName}</b>
+                  Angemeldet als <b>{guestName || guestEmail}</b>
                   <form method="POST">
                     <input type="hidden" name="absicht" value="abmelden" />
                     <button class="txtbtn" type="submit">Abmelden</button>
@@ -961,6 +960,8 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             versionPublicId: gallery.draft ? null : gallery.version.public_id,
             pass,
             guestPass,
+            guestName,
+            requiresVerifiedEmail,
             downloadUrl,
             downloadPin: gallery.downloadPin,
             shareUrl,
@@ -969,7 +970,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             introOn: gallery.intro && !gallery.draft,
             introLines,
           }}>
-            window.__lightboxData = { assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref: introRef, downloadUrl, downloadPin }
+            window.__lightboxData = { assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, guestName, requiresVerifiedEmail, ref: introRef, downloadUrl, downloadPin }
             window.__pageData = { shareUrl, title, introRef, introOn, introLines }
           </script>
           <script>

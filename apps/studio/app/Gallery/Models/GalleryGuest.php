@@ -33,6 +33,8 @@ class GalleryGuest extends Model
         return $this->belongsTo(Gallery::class);
     }
 
+    public const ANONYMOUS_PREFIX = 'anon:';
+
     /**
      * Die Kennung, unter der Herzen und Kommentare liegen.
      *
@@ -42,6 +44,15 @@ class GalleryGuest extends Model
     public static function identifierFor(Gallery $gallery, string $email): string
     {
         return hash_hmac('sha256', mb_strtolower(trim($email)), $gallery->public_id);
+    }
+
+    public static function anonymousIdentifierFor(Gallery $gallery, string $rawGuestId): string
+    {
+        return self::ANONYMOUS_PREFIX.substr(
+            hash_hmac('sha256', trim($rawGuestId), $gallery->public_id.'|'.(string) config('app.key')),
+            0,
+            59,
+        );
     }
 
     /**

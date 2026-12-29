@@ -45,6 +45,8 @@ class GalleryEngagementController extends Controller
     /** This visitor's own hearts on the published version, plus every comment on it. */
     public function index(Request $request, Gallery $gallery): JsonResponse
     {
+        abort_if($gallery->view_mode === 'locked', 403);
+
         $version = $gallery->currentVersion;
 
         abort_if($version === null, 404);
@@ -71,6 +73,7 @@ class GalleryEngagementController extends Controller
 
     public function toggleFavorite(Request $request, Gallery $gallery): JsonResponse
     {
+        abort_if($gallery->view_mode === 'locked', 403);
         $this->abortUnlessEmailConfirmed($gallery);
         $version = $this->versionWithAsset($gallery, $key = $this->assetKey($request));
         $guestId = $this->visitor->guestId();
@@ -110,6 +113,7 @@ class GalleryEngagementController extends Controller
 
     public function storeComment(Request $request, Gallery $gallery): JsonResponse
     {
+        abort_if($gallery->view_mode === 'locked', 403);
         $this->abortUnlessEmailConfirmed($gallery);
         $version = $this->versionWithAsset($gallery, $key = $this->assetKey($request));
         $client = $this->visitor->client($gallery);
@@ -159,7 +163,12 @@ class GalleryEngagementController extends Controller
             'author' => $comment->user_id !== null
                 ? StudioSettings::current()->display_name
                 : ($comment->contact?->name ?? $comment->author_name ?? __('gallery.guest')),
-            'own' => $comment->contact_id !== null && $comment->contact_id === auth('portal')->id(),
+            'own' => $comment->user_id === null && (
+                $comment->contact_id !== null
+                    ? $comment->contact_id === auth('portal')->id()
+                    : $comment->guest_identifier === $this->visitor->guestId()
+            ),
+            'studio' => $comment->user_id !== null,
             'createdAt' => $comment->created_at->toIso8601String(),
         ];
     }

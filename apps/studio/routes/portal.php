@@ -370,10 +370,10 @@ Route::prefix('galerien/{gallery}')->group(function () {
         Route::get('/beteiligung', [GalleryEngagementController::class, 'index'])
             ->name('gallery.engagement.index');
         Route::post('/favorit', [GalleryEngagementController::class, 'toggleFavorite'])
-            ->middleware('gallery.feature:lists')
+            ->middleware(['gallery.feature:lists', 'throttle:gallery-favorite'])
             ->name('gallery.favorite.toggle');
         Route::post('/kommentar', [GalleryEngagementController::class, 'storeComment'])
-            ->middleware('gallery.feature:comments')
+            ->middleware(['gallery.feature:comments', 'throttle:gallery-comment'])
             ->name('gallery.comment.store');
         Route::post('/ausblenden', [AssetHideController::class, 'toggle'])
             ->middleware('gallery.feature:hide')

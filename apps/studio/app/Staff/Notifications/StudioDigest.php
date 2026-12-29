@@ -36,7 +36,9 @@ class StudioDigest extends Notification implements Transactional
             ->greeting("Hallo {$notifiable->name},");
 
         foreach ($this->rows as $row) {
-            $message->line("{$row->data['title']}: {$row->data['body']}");
+            $title = $row->data['title'] ?? $row->data['gallery_title'] ?? class_basename($row->type);
+            $body = $row->data['body'] ?? $row->data['gallery_title'] ?? '';
+            $message->line($body !== '' ? "{$title}: {$body}" : (string) $title);
         }
 
         $message->action('Im Studio ansehen', url('/benachrichtigungen'));

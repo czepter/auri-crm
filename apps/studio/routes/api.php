@@ -180,6 +180,7 @@ Route::middleware('gallery.pass')->group(function () {
             ->name('api.gallery-versions.favorites.index');
         Route::post('/gallery-versions/{galleryVersion:public_id}/favorites/{key}', [AssetFavoriteController::class, 'toggle'])
             ->where('key', '.*')
+            ->middleware('throttle:gallery-favorite')
             ->name('api.gallery-versions.favorites.toggle');
     });
 
@@ -192,6 +193,7 @@ Route::middleware('gallery.pass')->group(function () {
         Route::get('/gallery-versions/{galleryVersion:public_id}/comments', [AssetCommentController::class, 'index'])
             ->name('api.gallery-versions.comments.index');
         Route::post('/gallery-versions/{galleryVersion:public_id}/comments', [AssetCommentController::class, 'store'])
+            ->middleware('throttle:gallery-comment')
             ->name('api.gallery-versions.comments.store');
     });
 });

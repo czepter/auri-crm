@@ -49,11 +49,12 @@ class GalleryHomeController extends Controller
             [$prefix, $slug] = array_pad(explode('/', $address, 2), 2, '');
 
             $gallery = Gallery::query()->whereNull('unpublished_at')->where('prefix', $prefix)->where('slug', $slug)->with('currentVersion')->first();
+            $visible = $gallery !== null && ! $gallery->isExpired();
 
             return [
                 'mode' => 'overview',
                 'studio' => ['name' => $settings->display_name ?? config('app.name')],
-                'title' => $gallery === null ? null : ($gallery->currentVersion?->title ?? $gallery->title),
+                'title' => $visible ? ($gallery->currentVersion?->title ?? $gallery->title) : null,
             ];
         }
 

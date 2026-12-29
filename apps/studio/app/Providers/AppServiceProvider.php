@@ -176,6 +176,28 @@ class AppServiceProvider extends ServiceProvider
         // principal, and an ApiToken is no Authenticatable.
         RateLimiter::for('legacy-document-uploads', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
 
+        RateLimiter::for('gallery-favorite', function (Request $request) {
+            $scope = $request->route('gallery')?->public_id
+                ?? $request->route('galleryVersion')?->public_id
+                ?? (string) ($request->route('gallery') ?? $request->route('galleryVersion') ?? 'global');
+
+            return [
+                Limit::perMinute(30)->by('fav:'.$scope.':'.$request->ip()),
+                Limit::perMinute(180)->by('fav-gallery:'.$scope),
+            ];
+        });
+
+        RateLimiter::for('gallery-comment', function (Request $request) {
+            $scope = $request->route('gallery')?->public_id
+                ?? $request->route('galleryVersion')?->public_id
+                ?? (string) ($request->route('gallery') ?? $request->route('galleryVersion') ?? 'global');
+
+            return [
+                Limit::perMinute(10)->by('cmt:'.$scope.':'.$request->ip()),
+                Limit::perMinute(60)->by('cmt-gallery:'.$scope),
+            ];
+        });
+
         // #324: the e2e suite pins the clock for the seeder and every server,
         // or seeded dates and pixel baselines age by a day each night.
         if (config('app.e2e_now') !== null && ! $this->app->isProduction()) {

@@ -75,7 +75,10 @@ class GalleryGuestController extends Controller
             return response()->json(['confirmed' => false], 422);
         }
 
-        $confirm->adopt($guest, (string) ($validated['anonymous_id'] ?? ''));
+        $rawAnonymousId = trim((string) ($validated['anonymous_id'] ?? ''));
+        if ($rawAnonymousId !== '') {
+            $confirm->adopt($guest, GalleryGuest::anonymousIdentifierFor($gallery, $rawAnonymousId));
+        }
 
         return response()->json([
             'confirmed' => true,

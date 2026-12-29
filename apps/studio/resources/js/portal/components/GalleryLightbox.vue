@@ -11,7 +11,7 @@ import { Checkbox } from '@/ui/checkbox'
 import { Input } from '@/ui/input'
 
 type Asset = { key: string; width: number | null; height: number | null; src: string }
-type Comment = { key: string; body: string; author: string; own: boolean; createdAt: string }
+type Comment = { key: string; body: string; author: string; own: boolean; studio?: boolean; createdAt: string }
 type List = { id: string; name: string | null; keys: string[]; limit?: number | null; locked?: boolean }
 
 const props = defineProps<{
@@ -40,6 +40,8 @@ const shareNote = ref<string | null>(null)
 
 const comments = ref<Comment[]>([])
 const draft = ref('')
+const authorName = ref(typeof localStorage !== 'undefined' ? (localStorage.getItem('gallery_guest_name') ?? '') : '')
+const commentError = ref<string | null>(null)
 const listsOpen = ref(false)
 const sending = ref(false)
 const sent = ref(false)
@@ -48,6 +50,8 @@ const lastIndex = ref(0)
 const root = ref<HTMLElement | null>(null)
 const listsRoot = ref<HTMLElement | null>(null)
 const strip = ref<HTMLElement | null>(null)
+
+const needsName = computed(() => props.lists === null)
 
 // Keeps the last picture on screen while the overlay fades out.
 const at = computed(() => open.value ?? lastIndex.value)
@@ -127,19 +131,37 @@ function togglePrivate() {
 
 async function sendComment() {
   if (!asset.value || sending.value || draft.value.trim() === '') return
+  if (needsName.value && authorName.value.trim() === '') return
 
   sending.value = true
+  commentError.value = null
 
   try {
-    const response = await post('/kommentar', { key: asset.value.key, body: draft.value })
+    const payload: Record<string, string> = { key: asset.value.key, body: draft.value }
+    if (needsName.value) payload.name = authorName.value.trim()
 
-    if (!response.ok) return
+    const response = await post('/kommentar', payload)
+
+    if (!response.ok) {
+      commentError.value = response.status === 403
+        ? t('gallery.commentEmailRequired')
+        : response.status === 429
+          ? t('gallery.commentRateLimited')
+          : t('gallery.commentFailed')
+      return
+    }
+
+    if (needsName.value && typeof localStorage !== 'undefined') {
+      localStorage.setItem('gallery_guest_name', authorName.value.trim())
+    }
 
     const { comment } = await response.json()
     comments.value = [...comments.value, comment]
     draft.value = ''
     sent.value = true
     setTimeout(() => (sent.value = false), 2000)
+  } catch {
+    commentError.value = t('gallery.commentFailed')
   } finally {
     sending.value = false
   }
@@ -296,6 +318,7 @@ watch(open, async (value, previous) => {
   // the picture it was typed under would file against the next one.
   draft.value = ''
   sent.value = false
+  commentError.value = null
 
   // Fetched once the first picture opens rather than on page load: a visitor
   // who only scrolls the grid never asks for either.
@@ -518,10 +541,12 @@ function time(iso: string) {
           <div v-for="(comment, index) in forAsset" :key="`${comment.createdAt}-${index}`">
             <!-- tokens.css .who decides the face here too — gallery.css only lays the row out. -->
             <div
-              class="mb-1 flex items-baseline gap-2 pr-4 text-small  font-semibold  [&_b]:text-small [&_b]: [&_span]:text-small [&_span]: [&_span]:font-normal [&_span]:tabular-nums [&_span]:text-faint"
-              :class="comment.own ? '[&_b]:font-semibold [&_b]:text-foreground' : '[&_b]:font-semibold [&_b]:text-muted-foreground!'"
+              class="mb-1 flex flex-wrap items-baseline gap-2 pr-4 text-small  font-semibold  [&_b]:text-small [&_b]: [&_span]:text-small [&_span]: [&_span]:font-normal [&_span]:tabular-nums [&_span]:text-faint"
+              :class="comment.own || comment.studio ? '[&_b]:font-semibold [&_b]:text-foreground' : '[&_b]:font-semibold [&_b]:text-muted-foreground!'"
             >
-              <b>{{ comment.author }}</b><span>{{ time(comment.createdAt) }}</span>
+              <b>{{ comment.author }}</b>
+              <em v-if="comment.studio" data-studio-badge class="rounded-[var(--r-sm)] border border-border px-2 text-small font-semibold not-italic text-foreground">{{ $t('gallery.studioBadge') }}</em>
+              <span>{{ time(comment.createdAt) }}</span>
             </div>
             <p class="m-0 text-small  font-normal text-foreground">{{ comment.body }}</p>
           </div>
@@ -530,28 +555,42 @@ function time(iso: string) {
           </p>
         </TransitionGroup>
 
-        <form v-if="offers.comments" class="relative" @submit.prevent="sendComment">
+        <form v-if="offers.comments" class="flex flex-col gap-2" @submit.prevent="sendComment">
           <Input
-            v-model="draft"
+            v-if="needsName"
+            v-model="authorName"
+            data-testid="comment-name"
             :readonly="sending"
-            :aria-busy="sending"
-            class="pr-12 transition-opacity"
-            :class="sending && 'opacity-60'"
             type="text"
-            :aria-label="$t('gallery.commentLabel')"
-            :placeholder="$t('gallery.commentPlaceholder')"
+            autocomplete="name"
+            maxlength="120"
+            :aria-label="$t('gallery.commentNameLabel')"
+            :placeholder="$t('gallery.commentNamePlaceholder')"
           />
-          <button
-            type="submit"
-            :class="FOCUS"
-            class="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-foreground text-background hover:bg-action disabled:cursor-default disabled:opacity-40 disabled:hover:bg-foreground [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-2 [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
-            :aria-label="$t('gallery.send')"
-            :disabled="sending || draft.trim() === ''"
-          >
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
-          </button>
+          <div class="relative">
+            <Input
+              v-model="draft"
+              :readonly="sending"
+              :aria-busy="sending"
+              class="pr-12 transition-opacity"
+              :class="sending && 'opacity-60'"
+              type="text"
+              :aria-label="$t('gallery.commentLabel')"
+              :placeholder="$t('gallery.commentPlaceholder')"
+            />
+            <button
+              type="submit"
+              :class="FOCUS"
+              class="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-foreground text-background hover:bg-action disabled:cursor-default disabled:opacity-40 disabled:hover:bg-foreground [&_svg]:size-4 [&_svg]:fill-none [&_svg]:stroke-current [&_svg]:stroke-2 [&_svg]:[stroke-linecap:round] [&_svg]:[stroke-linejoin:round]"
+              :aria-label="$t('gallery.send')"
+              :disabled="sending || draft.trim() === '' || (needsName && authorName.trim() === '')"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+            </button>
+          </div>
         </form>
-        <p role="status" class="text-small text-muted-foreground">{{ sent ? $t('gallery.commentSent') : '' }}</p>
+        <p v-if="commentError" role="alert" class="text-small text-destructive">{{ commentError }}</p>
+        <p v-else role="status" class="text-small text-muted-foreground">{{ sent ? $t('gallery.commentSent') : '' }}</p>
       </aside>
     </div>
 

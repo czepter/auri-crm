@@ -4,6 +4,7 @@ namespace App\Gallery\Http\Controllers;
 
 use App\Gallery\Actions\NotifyStudioOfEngagement;
 use App\Gallery\Models\AssetFavorite;
+use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Notifications\AssetFavorited;
 use App\Gallery\Support\IdentifiesGalleryGuest;
@@ -11,6 +12,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * G-09: the lightbox's favorite toggle. A gallery guest has no account, and
@@ -40,10 +42,12 @@ class AssetFavoriteController extends Controller
     /** The current guest's favorited asset keys within one version. */
     public function index(Request $request, GalleryVersion $galleryVersion): JsonResponse
     {
+        abort_if($galleryVersion->gallery->view_mode === 'locked', 403);
+
         $gateOn = $galleryVersion->gallery->requiresVerifiedEmail();
         $identifier = $gateOn || $this->hasGuestPass($request)
             ? $this->guest($request, $galleryVersion)?->identifier
-            : $this->guestId($request);
+            : $this->anonymousIdentifier($request, $galleryVersion);
 
         $keys = $identifier === null
             ? collect()
@@ -58,14 +62,33 @@ class AssetFavoriteController extends Controller
 
     public function toggle(Request $request, GalleryVersion $galleryVersion, string $key): JsonResponse
     {
+        abort_if($galleryVersion->gallery->view_mode === 'locked', 403);
+
         $gateOn = $galleryVersion->gallery->requiresVerifiedEmail();
+        $me = null;
 
         if ($gateOn || $this->hasGuestPass($request)) {
             $me = $this->guest($request, $galleryVersion);
             abort_if($me === null, 403);
+        }
+
+        $validated = $request->validate([
+            'guest_pass' => ['nullable', 'string', 'max:512'],
+            'guest_id' => ['nullable', 'string', 'max:64'],
+            'favorited' => ['nullable', 'boolean'],
+        ]);
+
+        if ($me !== null) {
             $identifier = $me->identifier;
         } else {
-            $identifier = trim($request->validate(['guest_id' => ['required', 'string', 'max:64']])['guest_id']);
+            $rawGuestId = trim((string) ($validated['guest_id'] ?? ''));
+            if ($rawGuestId === '') {
+                throw ValidationException::withMessages([
+                    'guest_id' => [__('validation.required', ['attribute' => 'guest_id'])],
+                ]);
+            }
+
+            $identifier = GalleryGuest::anonymousIdentifierFor($galleryVersion->gallery, $rawGuestId);
         }
 
         abort_unless($galleryVersion->sees($key, false), 404);

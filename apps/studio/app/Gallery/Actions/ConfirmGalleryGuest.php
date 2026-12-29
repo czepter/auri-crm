@@ -102,7 +102,21 @@ class ConfirmGalleryGuest
      */
     public function adopt(GalleryGuest $guest, string $anonymousId): void
     {
-        if ($anonymousId === '' || $anonymousId === $guest->identifier) {
+        if (
+            $anonymousId === ''
+            || $anonymousId === $guest->identifier
+            || str_starts_with($anonymousId, 'client-')
+            || preg_match('/^[0-9a-f]{64}$/i', $anonymousId) === 1
+        ) {
+            return;
+        }
+
+        $belongsToGuest = GalleryGuest::query()
+            ->where('gallery_id', $guest->gallery_id)
+            ->where('identifier', $anonymousId)
+            ->exists();
+
+        if ($belongsToGuest) {
             return;
         }
 
@@ -112,6 +126,7 @@ class ConfirmGalleryGuest
             AssetFavorite::query()
                 ->whereIn('gallery_version_id', $versionIds)
                 ->where('guest_identifier', $anonymousId)
+                ->whereNull('contact_id')
                 ->get()
                 ->each(function (AssetFavorite $favorite) use ($guest) {
                     $taken = AssetFavorite::query()
@@ -128,6 +143,8 @@ class ConfirmGalleryGuest
             AssetComment::query()
                 ->whereIn('gallery_version_id', $versionIds)
                 ->where('guest_identifier', $anonymousId)
+                ->whereNull('contact_id')
+                ->whereNull('user_id')
                 ->update(['guest_identifier' => $guest->identifier]);
         });
     }

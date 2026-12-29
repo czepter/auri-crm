@@ -12,6 +12,7 @@ use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * G-12: the lightbox's comment rail (mockup 10, `.cmts`/`.lbwrite`) — same
@@ -34,11 +35,14 @@ class AssetCommentController extends Controller
     /** Every comment left on one asset within one version, oldest first. */
     public function index(Request $request, GalleryVersion $galleryVersion): JsonResponse
     {
-        $key = (string) $request->query('asset_key', '');
+        abort_if($galleryVersion->gallery->view_mode === 'locked', 403);
+
+        $rawKey = $request->query('asset_key');
+        $key = is_string($rawKey) ? $rawKey : '';
         $gateOn = $galleryVersion->gallery->requiresVerifiedEmail();
         $identifier = $gateOn || $this->hasGuestPass($request)
             ? $this->guest($request, $galleryVersion)?->identifier
-            : $this->guestId($request);
+            : $this->anonymousIdentifier($request, $galleryVersion);
 
         // Namen für alle Absender dieses Bildes auf einmal, statt je Zeile
         // nachzuschlagen. Die Adresse bleibt hier: sichtbar ist der Name.
@@ -59,7 +63,8 @@ class AssetCommentController extends Controller
                     'author' => $comment->user_id !== null
                         ? StudioSettings::current()->display_name
                         : ($comment->author_name ?? $names[$comment->guest_identifier] ?? null),
-                    'own' => $identifier !== null && $comment->guest_identifier === $identifier,
+                    'own' => $comment->user_id === null && $identifier !== null && $comment->guest_identifier === $identifier,
+                    'studio' => $comment->user_id !== null,
                     'created_at' => $comment->created_at->toIso8601String(),
                 ])
             : collect();
@@ -69,40 +74,55 @@ class AssetCommentController extends Controller
 
     public function store(Request $request, GalleryVersion $galleryVersion): JsonResponse
     {
+        abort_if($galleryVersion->gallery->view_mode === 'locked', 403);
+
         $gateOn = $galleryVersion->gallery->requiresVerifiedEmail();
+        $me = null;
 
         if ($gateOn || $this->hasGuestPass($request)) {
             $me = $this->guest($request, $galleryVersion);
             abort_if($me === null, 403);
+        }
 
+        $validated = $request->validate([
+            'asset_key' => ['required', 'string'],
+            'body' => ['required', 'string', 'max:2000'],
+            'guest_pass' => ['nullable', 'string', 'max:512'],
+            'guest_id' => ['nullable', 'string', 'max:64'],
+            'name' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        if ($me !== null) {
             $needsName = trim((string) ($me->name ?? '')) === '';
-            $validated = $needsName
-                ? $request->validate([
-                    'asset_key' => ['required', 'string'],
-                    'body' => ['required', 'string', 'max:2000'],
-                    'name' => ['required', 'string', 'max:120'],
-                ])
-                : $request->validate([
-                    'asset_key' => ['required', 'string'],
-                    'body' => ['required', 'string', 'max:2000'],
-                    'name' => ['nullable', 'string', 'max:120'],
+            $providedName = trim((string) ($validated['name'] ?? ''));
+
+            if ($needsName && $providedName === '') {
+                throw ValidationException::withMessages([
+                    'name' => [__('validation.required', ['attribute' => 'name'])],
                 ]);
+            }
 
             $identifier = $me->identifier;
-            $authorName = filled($validated['name'] ?? null) ? trim($validated['name']) : (string) $me->name;
+            $authorName = $providedName !== '' ? $providedName : (string) $me->name;
             if ($needsName) {
                 $me->update(['name' => $authorName]);
             }
         } else {
-            $validated = $request->validate([
-                'asset_key' => ['required', 'string'],
-                'body' => ['required', 'string', 'max:2000'],
-                'guest_id' => ['required', 'string', 'max:64'],
-                'name' => ['required', 'string', 'max:120'],
-            ]);
+            $rawGuestId = trim((string) ($validated['guest_id'] ?? ''));
+            $authorName = trim((string) ($validated['name'] ?? ''));
+            $errors = [];
 
-            $identifier = trim($validated['guest_id']);
-            $authorName = trim($validated['name']);
+            if ($rawGuestId === '') {
+                $errors['guest_id'] = [__('validation.required', ['attribute' => 'guest_id'])];
+            }
+            if ($authorName === '') {
+                $errors['name'] = [__('validation.required', ['attribute' => 'name'])];
+            }
+            if ($errors !== []) {
+                throw ValidationException::withMessages($errors);
+            }
+
+            $identifier = GalleryGuest::anonymousIdentifierFor($galleryVersion->gallery, $rawGuestId);
         }
 
         abort_unless($galleryVersion->sees($validated['asset_key'], false), 404);
@@ -122,6 +142,7 @@ class AssetCommentController extends Controller
                 'body' => $comment->body,
                 'author' => $authorName,
                 'own' => true,
+                'studio' => false,
                 'created_at' => $comment->created_at->toIso8601String(),
             ],
         ], 201);

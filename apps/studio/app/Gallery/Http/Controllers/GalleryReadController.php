@@ -145,6 +145,7 @@ class GalleryReadController extends Controller
             'permissions' => $gallery->permissionsFor(false),
             'intro' => $gallery->intro_enabled,
             'locked' => $gallery->view_mode === 'locked',
+            'requiresVerifiedEmail' => $gallery->requiresVerifiedEmail(),
             'downloads' => GalleryDownloadGate::allows($gallery),
             'downloadSizes' => array_map(fn (ZipBuildSize $size) => $size->value, GalleryDownloadGate::sizes($gallery)),
             'downloadPin' => $gallery->requiresDownloadPin(),

@@ -56,18 +56,17 @@ class SendStudioDigests
                 ->where('created_at', '>=', $since)
                 ->whereIn('type', $this->digested($user))
                 ->orderBy('created_at')
+                ->limit(200)
                 ->get();
 
-            // Stamped either way: an empty week must not make the next digest
-            // reach back two.
-            $user->forceFill(['digest_sent_at' => now()])->save();
-
-            if ($rows->isEmpty()) {
-                continue;
+            if ($rows->isNotEmpty()) {
+                $this->notifications->send($user, new StudioDigest($rows));
+                $sent++;
             }
 
-            $this->notifications->send($user, new StudioDigest($rows));
-            $sent++;
+            // Stamped after send so a failed delivery does not drop the window,
+            // and stamped even when empty so an empty period does not reach back two.
+            $user->forceFill(['digest_sent_at' => now()])->save();
         }
 
         return $sent;
