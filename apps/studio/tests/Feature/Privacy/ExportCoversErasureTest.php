@@ -34,6 +34,7 @@ use App\Gallery\Models\GalleryVersion;
 use App\Media\Models\DownloadEvent;
 use App\Payments\Models\CreditNoteDraft;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\InvoiceDraft;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Privacy\Actions\EraseContactDsgvo;
@@ -460,4 +461,98 @@ it('exports v0.28 gallery fields, message subjects, all erased automation runs a
         ->not->toContain('Galerie-Draft-Text')
         ->not->toContain('Task-Lauf-Text')
         ->not->toContain('Raten-Mahnung-Text');
+});
+
+it('AURIC-618: filters third-party workflow_drafts on sole cases and exports project-bound invoice_drafts without leaking removed co-contacts', function () {
+    $lena = Contact::factory()->create(['name' => 'Lena Meier', 'email' => 'lena@example.test']);
+    $tom = Contact::factory()->create(['name' => 'Tom Kowalski', 'email' => 'tom@example.test']);
+
+    $case = ClientCase::factory()->create(['name' => 'Projekt Lena & Tom']);
+    $case->attachContact($lena, CaseContactRole::Primary);
+    $case->attachContact($tom, CaseContactRole::Partner);
+
+    $definition = WorkflowDefinition::create([
+        'key' => 'dsgvo-sole-filter-test',
+        'name' => 'DSGVO Filter Test',
+        'mode' => WorkflowMode::Draft,
+    ]);
+    $version = $definition->versions()->create([
+        'version' => 1,
+        'status' => WorkflowVersionStatus::Published,
+        'published_at' => now(),
+        'graph' => ['schema_version' => 1, 'nodes' => []],
+    ]);
+    $run = WorkflowRun::create([
+        'workflow_definition_id' => $definition->id,
+        'workflow_version_id' => $version->id,
+        'case_id' => $case->id,
+        'dedupe_key' => 'dsgvo-sole-filter-run',
+        'status' => WorkflowRunStatus::Waiting,
+    ]);
+
+    WorkflowDraft::create([
+        'workflow_run_id' => $run->id,
+        'case_id' => $case->id,
+        'node_id' => 'node-tom',
+        'effect_key' => 'eff-tom-only',
+        'channel' => 'mail',
+        'subject' => 'Nur an Tom',
+        'body' => 'Toms privater Workflow-Entwurf',
+        'contact_ids' => [$tom->id],
+        'missing' => [],
+        'status' => 'open',
+    ]);
+    WorkflowDraft::create([
+        'workflow_run_id' => $run->id,
+        'case_id' => $case->id,
+        'node_id' => 'node-all',
+        'effect_key' => 'eff-project-wide',
+        'channel' => 'mail',
+        'subject' => 'Projektinfo',
+        'body' => 'Allgemeiner Projekt-Entwurf',
+        'contact_ids' => [],
+        'missing' => [],
+        'status' => 'open',
+    ]);
+
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => null,
+        'payload' => [
+            'intro' => 'Projektgebundener Rechnungsentwurf ohne Kontakt',
+            'contact' => ['name' => 'Lena'],
+            'items' => [],
+        ],
+    ]);
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => $tom->id,
+        'payload' => [
+            'intro' => 'Toms Rechnungsentwurf nach Austritt',
+            'contact' => ['name' => 'Tom', 'email' => 'tom@example.test'],
+            'items' => [],
+        ],
+    ]);
+
+    // Remove Tom so $case now becomes a sole case for Lena.
+    app(RemoveCaseContact::class)($case, $tom);
+
+    $lenaExport = (new ExportContactDsgvoData)($lena);
+    $lenaJson = json_encode($lenaExport, JSON_UNESCAPED_UNICODE);
+
+    expect($lenaJson)
+        ->toContain('Allgemeiner Projekt-Entwurf')
+        ->toContain('Projektgebundener Rechnungsentwurf ohne Kontakt')
+        ->not->toContain('Toms privater Workflow-Entwurf')
+        ->not->toContain('Toms Rechnungsentwurf nach Austritt');
+
+    $tomJson = json_encode((new ExportContactDsgvoData)($tom), JSON_UNESCAPED_UNICODE);
+    expect($tomJson)
+        ->toContain('Toms privater Workflow-Entwurf')
+        ->toContain('Toms Rechnungsentwurf nach Austritt')
+        ->not->toContain('Projektgebundener Rechnungsentwurf ohne Kontakt');
+
+    app(EraseContactDsgvo::class)($lena->fresh());
+    expect(json_encode((new ExportContactDsgvoData)($lena->fresh()), JSON_UNESCAPED_UNICODE))
+        ->not->toContain('Projektgebundener Rechnungsentwurf ohne Kontakt');
 });
