@@ -79,6 +79,10 @@ const needsRolePassword = computed(() =>
   changingRole.value !== null && requiresPasswordForRoleChange(changingRole.value.role, roleForm.role),
 )
 
+const canSubmitRoleChange = computed(() =>
+  changingRole.value !== null && roleForm.role !== changingRole.value.role,
+)
+
 watch(needsRolePassword, (needed) => {
   if (!needed) {
     roleForm.current_password = ''
@@ -94,7 +98,7 @@ function openRoleChange(member: Member) {
 }
 
 function submitRoleChange() {
-  if (!changingRole.value) return
+  if (!changingRole.value || !canSubmitRoleChange.value) return
   roleForm
     .transform((data) => (needsRolePassword.value ? data : { role: data.role }))
     .patch(`/team/${changingRole.value.id}/rolle`, {
@@ -441,7 +445,7 @@ function actionsFor(member: Member) {
             <DialogClose as-child>
               <Button variant="secondary" type="button">{{ $t('common.cancel') }}</Button>
             </DialogClose>
-            <Button type="submit" form="team-role-form" :disabled="roleForm.processing">
+            <Button type="submit" form="team-role-form" :disabled="roleForm.processing || !canSubmitRoleChange">
               {{ $t('team.changeRoleSave') }}
             </Button>
           </DialogFooter>
