@@ -31,6 +31,7 @@ use App\Crm\Http\Controllers\FormTemplateController;
 use App\Crm\Http\Controllers\InquiryCaptureController;
 use App\Crm\Http\Controllers\InternalNoteController;
 use App\Crm\Http\Controllers\LeadBoardController;
+use App\Crm\Http\Controllers\LeadBookingController;
 use App\Crm\Http\Controllers\LeadCaseController;
 use App\Crm\Http\Controllers\LeadContactController;
 use App\Crm\Http\Controllers\LeadStageController;
@@ -782,6 +783,9 @@ Route::middleware('audience:staff')->group(function () {
         // AURIC-814: Direktantwort auf eine Anfrage.
         Route::post('/anfragen/{case}/antworten', [LeadCaseController::class, 'reply'])
             ->name('leads.reply');
+        // AURIC-815: Angenommenes Angebot in einem Schritt buchen.
+        Route::post('/anfragen/{case}/buchen', [LeadBookingController::class, 'store'])
+            ->name('leads.book');
         Route::post('/anfragen/{case}/schliessen', [LeadStageController::class, 'close'])
             ->name('leads.close');
         Route::post('/anfragen/{case}/wieder-oeffnen', [LeadStageController::class, 'reopen'])

@@ -12,6 +12,8 @@ import LeadRail from "@/admin/components/crm/LeadRail.vue";
 import CappedList from "@/admin/components/crm/CappedList.vue";
 import Composer from "@/admin/components/crm/Composer.vue";
 import BookDialog from "@/admin/components/crm/BookDialog.vue";
+import BookingWorkspace from "@/admin/components/crm/BookingWorkspace.vue";
+import type { BookingPreview } from "@/admin/components/crm/BookingWorkspace.vue";
 import EmptyTiles from "@/admin/components/crm/EmptyTiles.vue";
 import MetricBand from "@/admin/components/crm/MetricBand.vue";
 import type { BandMetric } from "@/admin/components/crm/MetricBand.vue";
@@ -83,10 +85,12 @@ const props = withDefaults(defineProps<{
     mailTemplates?: App.Documents.Data.MailTemplateData[];
     replyToken?: string;
     replyBlocker?: string | null;
+    booking?: BookingPreview | null;
 }>(), {
     mailTemplates: () => [],
     replyToken: "",
     replyBlocker: null,
+    booking: null,
 });
 
 const quoteTab = computed(() => `/anfragen/${props.lead.id}/angebot`);
@@ -346,6 +350,7 @@ function addTask() {
 
 const { t } = useI18n();
 const page = usePage();
+const canManageSettings = computed(() => (page.props.auth?.can ?? []).includes("manage_settings"));
 const byline = (author: string | null) =>
     page.props.soloStudio && author === page.props.auth.user?.name ? null : author;
 const base = computed(() => `/auftraege/${props.lead.id}`);
@@ -571,6 +576,16 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
             </AlertDialog>
 
             <template v-if="tab === 'overview'">
+                <BookingWorkspace
+                    v-if="props.booking"
+                    class="mb-6"
+                    :lead-id="lead.id"
+                    :lead-name="lead.name"
+                    :can-book="header.canBook"
+                    :can-manage-settings="canManageSettings"
+                    :booking="props.booking"
+                />
+
                 <InquiryReplyWorkspace
                     :lead="{ ...lead, waitingDays }"
                     :primary-date="primary?.date ?? header.primaryDate"

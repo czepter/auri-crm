@@ -5,6 +5,7 @@ use App\Automation\Notifications\DraftWaiting;
 use App\Automation\Notifications\PaymentReminderMail;
 use App\Contracts\Notifications\ContractSent;
 use App\Contracts\Notifications\Studio\ContractSigned;
+use App\Crm\Notifications\BookingConfirmed;
 use App\Crm\Notifications\QuestionnaireShared;
 use App\Crm\Notifications\Studio\InquiryReceived;
 use App\Crm\Notifications\Studio\LeadStalled;
@@ -56,6 +57,7 @@ $mayWait = [
     PaymentReminderMail::class,
     ContractSent::class,
     ContractSigned::class,
+    BookingConfirmed::class,
     InquiryReceived::class,
     LeadStalled::class,
     TasksDue::class,

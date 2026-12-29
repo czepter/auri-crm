@@ -120,9 +120,11 @@ class AutomationRun extends Model
             return __('automation.rule');
         }
 
-        return $this->anchorable instanceof Gallery
-            ? __('automation.album_selection_reminder')
-            : __('automation.reminder');
+        return match (true) {
+            $this->anchorable instanceof Gallery => __('automation.album_selection_reminder'),
+            $this->anchorable instanceof ClientCase => __('automation.booking_decline_draft'),
+            default => __('automation.reminder'),
+        };
     }
 
     public function anchorable(): MorphTo

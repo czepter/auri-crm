@@ -212,6 +212,7 @@ class CaseController extends Controller
                 'capturedAt' => $case->lead->captured_at->toIso8601String(),
             ]),
             'stalled' => LiveUpdate::live($this->stalled($case)),
+            'bookingResult' => LiveUpdate::live(fn () => LeadBookingController::pendingResultFor(auth('staff')->user(), $case) ?? request()->session()->get('bookingResult')),
         ]);
     }
 

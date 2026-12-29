@@ -22,6 +22,7 @@ use App\Crm\Models\ProjectType;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
 use App\Crm\Screens\CaseHeaderData;
+use App\Crm\Screens\ReadBookingPreview;
 use App\Crm\Support\CrmVocabulary;
 use App\Crm\Support\MailRecipient;
 use App\Crm\Support\OtherSuggestions;
@@ -160,6 +161,7 @@ class LeadCaseController extends Controller
             )),
             'replyToken' => (string) Str::uuid(),
             'replyBlocker' => LiveUpdate::live(MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker),
+            'booking' => LiveUpdate::live(app(ReadBookingPreview::class)($case)),
         ]);
     }
 

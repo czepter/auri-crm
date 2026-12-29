@@ -104,6 +104,77 @@ class CreatePaymentPlan
     }
 
     /**
+     * AURIC-815: fallback plan from the studio's default deposit percentage
+     * (basis points, e.g. 3000 = 30%) when the accepted quote carries no stages.
+     */
+    public function fromDepositPercentage(
+        ClientCase $project,
+        int $total,
+        int $depositBasisPoints,
+        string $depositDueOn,
+        string $restDueOn,
+        ?string $bookingQuote = null,
+    ): ?PaymentPlan {
+        if ($depositBasisPoints <= 0 || $total <= 0) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($project, $total, $depositBasisPoints, $depositDueOn, $restDueOn, $bookingQuote) {
+            ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
+
+            abort_if($project->paymentPlan()->exists(), 422, 'This project already has a payment plan.');
+
+            $quote = $this->acceptedQuoteFor($project);
+
+            abort_if($quote === null, 422, 'A payment plan requires an accepted quote.');
+
+            if ($quote->gross() > 0 && QuoteLines::openGross($quote) <= 0) {
+                throw ValidationException::withMessages(['total' => __('payments.quoteNothingOpen')]);
+            }
+
+            $deposit = $depositBasisPoints >= 10_000
+                ? $total
+                : (int) round($total * $depositBasisPoints / 10_000);
+
+            if ($deposit <= 0) {
+                return null;
+            }
+
+            $rows = $deposit >= $total
+                ? [['amount' => $total, 'title' => 'Anzahlung', 'due_on' => $depositDueOn]]
+                : [
+                    ['amount' => $deposit, 'title' => 'Anzahlung', 'due_on' => $depositDueOn],
+                    ['amount' => $total - $deposit, 'title' => 'Restbetrag', 'due_on' => $restDueOn],
+                ];
+
+            $plan = PaymentPlan::create(['case_id' => $project->id, 'total' => $total]);
+
+            foreach ($rows as $index => $row) {
+                $installment = $plan->installments()->create([
+                    'amount' => $row['amount'],
+                    'due_on' => $row['due_on'],
+                    'sort_order' => $index,
+                    'title' => $row['title'],
+                    'note' => null,
+                    'quote_id' => $quote->id,
+                ]);
+
+                WorkflowEvent::record(WorkflowEventType::InstallmentCreated, $project->id, ['installment' => $installment->public_id]);
+            }
+
+            AuditLogger::record(
+                event: 'payment_plan.created',
+                actor: auth('staff')->user(),
+                context: ['total' => $total, 'installments' => count($rows), ...$bookingQuote === null ? [] : ['booking_quote' => $bookingQuote]],
+                subject: $plan->public_id,
+                projectId: $project->id,
+            );
+
+            return $plan;
+        });
+    }
+
+    /**
      * Read off the quote rather than copied onto the project: the quote is the
      * document the client agreed to, and it is the only place that answers
      * what was agreed.

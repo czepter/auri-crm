@@ -26,6 +26,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import ProjectFields from "@/admin/components/crm/ProjectFields.vue";
 import type { ProjectFieldValues } from "@/admin/components/crm/ProjectFields.vue";
 import ProjectShell from "@/admin/components/crm/ProjectShell.vue";
+import BookingResultPanel from "@/admin/components/crm/BookingResultPanel.vue";
+import type { BookingResult } from "@/admin/components/crm/BookingResultPanel.vue";
 import TaskCreateDialog from "@/admin/components/crm/TaskCreateDialog.vue";
 import InstallmentInvoiceDialog from "@/admin/components/payments/InstallmentInvoiceDialog.vue";
 import QuotePaymentHints from "@/admin/components/payments/QuotePaymentHints.vue";
@@ -98,8 +100,10 @@ const props = withDefaults(defineProps<{
         status: string;
         since: string | null;
     } | null;
+    bookingResult?: BookingResult | null;
 }>(), {
     documents: () => [],
+    bookingResult: null,
 });
 
 const { t } = useI18n();
@@ -418,6 +422,14 @@ function complete(row: App.Crm.Data.TaskRowData) {
                     </Button>
                 </div>
             </template>
+
+            <BookingResultPanel
+                v-if="bookingResult"
+                class="mb-4"
+                :result="bookingResult"
+                :can-book="header.canBook"
+                :show-project-link="false"
+            />
 
             <Alert
                 v-if="stalled"

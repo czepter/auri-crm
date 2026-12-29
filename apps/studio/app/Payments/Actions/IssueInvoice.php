@@ -67,7 +67,7 @@ class IssueInvoice
      * @param  iterable<PaymentInstallment>|PaymentInstallment  $installments
      * @param  array{intro?: ?string, outro?: ?string}  $texts
      */
-    public function __invoke(iterable|PaymentInstallment $installments, ?User $actor = null, array $texts = []): Invoice
+    public function __invoke(iterable|PaymentInstallment $installments, ?User $actor = null, array $texts = [], bool $dispatchRender = true): Invoice
     {
         $installments = Collection::wrap($installments)->values();
 
@@ -98,6 +98,7 @@ class IssueInvoice
             null,
             $texts,
             $actor,
+            $dispatchRender,
         );
     }
 
@@ -111,7 +112,7 @@ class IssueInvoice
      * @param  list<array{title: string, description?: ?string, quantity?: int, unit_price?: ?int, discount_type?: ?string, discount_value?: ?int, vat_rate?: ?int, installment?: ?PaymentInstallment, quote_item_id?: ?int, time_quote_id?: ?int}>  $positions
      * @param  array{issued_on?: ?string, intro?: ?string, outro?: ?string, discount_type?: ?string, discount_value?: ?int}  $attributes
      */
-    public function positions(?Contact $contact, ?ClientCase $project, array $positions, ?string $dueOn, array $attributes = [], ?User $actor = null): Invoice
+    public function positions(?Contact $contact, ?ClientCase $project, array $positions, ?string $dueOn, array $attributes = [], ?User $actor = null, bool $dispatchRender = true): Invoice
     {
         self::ensureRecipient($contact, $project);
 
@@ -235,6 +236,7 @@ class IssueInvoice
                 ];
             },
             $free->isEmpty() ? ($picked->first()['installment'] ?? null)?->assignedQuote() : null,
+            $dispatchRender,
         );
     }
 
@@ -412,7 +414,7 @@ class IssueInvoice
     }
 
     /** @param  array<string, mixed>  $attributes */
-    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard, ?Quote $quote = null): Invoice
+    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard, ?Quote $quote = null, bool $dispatchRender = true): Invoice
     {
         // Ahead of the transaction: a number drawn for a document that cannot
         // be issued would leave a gap in the tenant's invoice sequence.
@@ -477,7 +479,7 @@ class IssueInvoice
             return $invoice;
         }, 3);
 
-        if ($template !== null) {
+        if ($template !== null && $dispatchRender) {
             RenderInvoiceJob::dispatch($invoice);
         }
 

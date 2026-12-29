@@ -2,7 +2,6 @@
 
 namespace App\Portal\Http\Controllers;
 
-use App\Crm\Actions\BookOnClientAcceptance;
 use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
@@ -167,19 +166,19 @@ class QuoteController extends Controller
      * handed the screen — so a quote invalidated in the gap between the two
      * requests is refused here regardless of what was on screen.
      */
-    public function accept(Request $request, string $case, AcceptQuote $accept, BookOnClientAcceptance $book): RedirectResponse
+    public function accept(Request $request, string $case, AcceptQuote $accept): RedirectResponse
     {
         $found = auth('portal')->user()->visibleProjects()->where('cases.public_id', $case)->firstOrFail();
 
-        return $this->submit($request, $found, $accept, $book);
+        return $this->submit($request, $found, $accept);
     }
 
-    public function acceptLinked(Request $request, ClientDeepLink $link, AcceptQuote $accept, BookOnClientAcceptance $book): RedirectResponse
+    public function acceptLinked(Request $request, ClientDeepLink $link, AcceptQuote $accept): RedirectResponse
     {
-        return $this->submit($request, LinkedCase::for($link, DeepLinkTarget::Quote), $accept, $book);
+        return $this->submit($request, LinkedCase::for($link, DeepLinkTarget::Quote), $accept);
     }
 
-    private function submit(Request $request, ClientCase $found, AcceptQuote $accept, BookOnClientAcceptance $book): RedirectResponse
+    private function submit(Request $request, ClientCase $found, AcceptQuote $accept): RedirectResponse
     {
         $contact = auth('portal')->user();
 
@@ -214,8 +213,6 @@ class QuoteController extends Controller
             userAgent: $request->userAgent(),
             via: session('portal_session_via') === 'deep_link' ? 'deep_link' : 'sign_in',
         );
-
-        $book($found);
 
         // A doubled submit finds the quote accepted and sends no second mail.
         return $open ? back()->with(ReadQuoteAcceptance::FLASH, [
