@@ -50,6 +50,20 @@ class User extends Authenticatable
      */
     protected $guard_name = 'staff';
 
+    private static bool $suppressRoleChangeAudit = false;
+
+    public static function withoutRoleChangeAudit(callable $callback): mixed
+    {
+        $previous = self::$suppressRoleChangeAudit;
+        self::$suppressRoleChangeAudit = true;
+
+        try {
+            return $callback();
+        } finally {
+            self::$suppressRoleChangeAudit = $previous;
+        }
+    }
+
     protected static function booted(): void
     {
         static::saved(function (User $user) {
@@ -59,7 +73,8 @@ class User extends Authenticatable
         });
 
         static::updated(function (User $user) {
-            if ($user->wasChanged('role')
+            if (! self::$suppressRoleChangeAudit
+                && $user->wasChanged('role')
                 && $user->getRawOriginal('role') === StaffRole::Admin->value
                 && $user->role !== StaffRole::Admin) {
                 AuditLogger::record(

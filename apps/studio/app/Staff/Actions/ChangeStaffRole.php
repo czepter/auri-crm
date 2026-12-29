@@ -59,7 +59,7 @@ class ChangeStaffRole
                 }
             }
 
-            $lockedTarget->update(['role' => $newRole]);
+            User::withoutRoleChangeAudit(fn () => $lockedTarget->update(['role' => $newRole]));
             $lockedTarget->tokens()->delete();
             $promotedToAdmin = $previous !== StaffRole::Admin && $newRole === StaffRole::Admin;
 
