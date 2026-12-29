@@ -106,7 +106,7 @@ class QuoteController extends Controller
         if ($quote->isImported()) {
             $plannedReminder = app(ReadQuoteReminder::class)($quote);
 
-        return Inertia::render('Quotes/Show', [
+            return Inertia::render('Quotes/Show', [
                 'projectId' => $quote->case->public_id,
                 'projectName' => LiveUpdate::live($quote->case->name),
                 'projectIsBooked' => LiveUpdate::live($quote->case->isBooked()),
