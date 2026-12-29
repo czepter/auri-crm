@@ -289,3 +289,33 @@ it('isolates per-recipient failures so other digest recipients still receive the
         ->and($failingUser->fresh()->digest_sent_at->toDateTimeString())->toBe($failingBefore)
         ->and($healthyUser->fresh()->digest_sent_at->gt(now()->subMinute()))->toBeTrue();
 });
+
+// Nachtrag (a): Markdown-Links und Tracking-Pixel aus Gast-Kommentaren als reiner Text ausgeben
+it('renders markdown links and image trackers in digest comment lines as plain text', function () {
+    Notification::fake();
+    $user = digestRecipient([AssetCommented::class]);
+
+    insertDigestRows($user, 1, AssetCommented::class, fn () => [
+        'title' => 'Neuer Kommentar',
+        'body' => 'Bitte prüfen: [Rechnung öffnen](https://evil.example/phish) ![tracker](https://evil.example/pixel.png) <https://evil.example/auto>',
+        'gallery_public_id' => 'gal-1',
+        'gallery_title' => 'Hochzeit',
+    ]);
+
+    expect(app(SendStudioDigests::class)())->toBe(1);
+
+    $sent = Notification::sent($user, StudioDigest::class);
+    expect($sent)->toHaveCount(1);
+
+    /** @var StudioDigest $digest */
+    $digest = $sent->first();
+    $mail = $digest->toMail($user);
+    $html = (string) $mail->render();
+
+    expect($html)
+        ->not->toContain('<a href="https://evil.example/phish"')
+        ->not->toContain('<img src="https://evil.example/pixel.png"')
+        ->not->toContain('<a href="https://evil.example/auto"')
+        ->toContain('[Rechnung öffnen](https://evil.example/phish)')
+        ->toContain('![tracker](https://evil.example/pixel.png)');
+});
