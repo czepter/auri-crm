@@ -12,6 +12,7 @@ use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GallerySet;
 use App\Gallery\Notifications\AssetCommented;
 use App\Gallery\Notifications\AssetFavorited;
+use App\Gallery\Notifications\GalleryEmailVerificationLink;
 use App\Gallery\Notifications\GalleryGuestCode;
 use App\Gallery\Support\GalleryAccessSession;
 use App\Media\Enums\ZipBuildStatus;
@@ -598,4 +599,95 @@ it('never overwrites or injects a confirmed gallery guest name via unconfirmed c
         'asset_key' => $key,
         'body' => 'Noch ohne Name',
     ])->assertUnprocessable()->assertJsonValidationErrors('name');
+});
+
+// ---------- Follow-up Finding 2 (Mittel): Portal guest email confirmation independent of download_rule / PIN ----------
+
+it('gives portal guests an email confirmation path independent of download_rule and download PIN without loosening gates', function () {
+    Notification::fake();
+    [$gallery] = reviewGallery(requiresVerifiedEmail: true, overrides: [
+        'download_rule' => 'off',
+    ]);
+    $gallery->rotateViewPassword('geheim');
+    $key = 'galleries/sec/a.jpg';
+
+    useSurface(Surface::PORTAL);
+
+    // View gate is still enforced on the guest email route
+    $this->postJson("/galerien/{$gallery->public_id}/gast/email", ['email' => 'gast@example.test'])
+        ->assertRedirect("/galerien/{$gallery->public_id}");
+
+    // Unlock view gate; gallery opens with needsEmailVerification = true
+    $this->post("/galerien/{$gallery->public_id}/passwort", ['password' => 'geheim'])
+        ->assertRedirect("/galerien/{$gallery->public_id}");
+
+    $this->get("/galerien/{$gallery->public_id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('unlocked', true)
+            ->where('needsEmailVerification', true));
+
+    // Before confirmation, favorite & comment remain blocked (403)
+    $this->postJson("/galerien/{$gallery->public_id}/favorit", ['key' => $key])->assertForbidden();
+    $this->postJson("/galerien/{$gallery->public_id}/kommentar", ['key' => $key, 'name' => 'Erna', 'body' => 'Hi'])->assertForbidden();
+
+    // Request confirmation link even though download_rule is off
+    $this->postJson("/galerien/{$gallery->public_id}/gast/email", ['email' => 'gast@example.test'])
+        ->assertOk()
+        ->assertJson(['sent' => true]);
+
+    $verifyUrl = null;
+    Notification::assertSentOnDemand(GalleryEmailVerificationLink::class, function ($notification, $channels, $notifiable) use (&$verifyUrl) {
+        $verifyUrl = $notification->toMail($notifiable)->actionUrl;
+
+        return true;
+    });
+    expect($verifyUrl)->toContain("/galerien/{$gallery->public_id}/gast/email/");
+
+    $token = (string) str($verifyUrl)->afterLast('/');
+    $this->get("/galerien/{$gallery->public_id}/gast/email/{$token}")
+        ->assertRedirect("/galerien/{$gallery->public_id}");
+
+    expect(GalleryGuest::where('email', 'gast@example.test')->sole()->name)->toBeNull();
+
+    $this->get("/galerien/{$gallery->public_id}")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('needsEmailVerification', false));
+
+    // Favorite works without name; comment still requires name
+    $this->postJson("/galerien/{$gallery->public_id}/favorit", ['key' => $key])
+        ->assertOk()
+        ->assertJson(['favorited' => true]);
+    $this->postJson("/galerien/{$gallery->public_id}/kommentar", ['key' => $key, 'body' => 'Ohne Name'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('name');
+    $this->postJson("/galerien/{$gallery->public_id}/kommentar", ['key' => $key, 'name' => 'Tante Erna', 'body' => 'Mit Name'])
+        ->assertCreated();
+
+    // Download rule 'off' is NOT loosened
+    $this->get("/galerien/{$gallery->public_id}/download")->assertForbidden();
+
+    // Also works when download PIN is set, without bypassing the PIN gate
+    Notification::fake();
+    [$pinGallery] = reviewGallery(requiresVerifiedEmail: true, overrides: ['download_rule' => 'open']);
+    $pinGallery->rotateDownloadPin('4821');
+
+    $this->postJson("/galerien/{$pinGallery->public_id}/gast/email", ['email' => 'pin@example.test'])
+        ->assertOk()
+        ->assertJson(['sent' => true]);
+
+    $pinUrl = null;
+    Notification::assertSentOnDemand(GalleryEmailVerificationLink::class, function ($notification, $channels, $notifiable) use (&$pinUrl) {
+        $pinUrl = $notification->toMail($notifiable)->actionUrl;
+
+        return true;
+    });
+    $pinToken = (string) str($pinUrl)->afterLast('/');
+    $this->get("/galerien/{$pinGallery->public_id}/gast/email/{$pinToken}")
+        ->assertRedirect("/galerien/{$pinGallery->public_id}");
+
+    $this->postJson("/galerien/{$pinGallery->public_id}/favorit", ['key' => $key])->assertOk();
+    $this->get("/galerien/{$pinGallery->public_id}/download")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page->where('step', 'pin'));
 });

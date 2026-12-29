@@ -12,6 +12,8 @@ vi.mock('@inertiajs/vue3', () => ({
 function mountLightbox(options: {
   lists?: { id: string; name: string | null; keys: string[] }[] | null
   comments?: { key: string; body: string; author: string; own: boolean; studio?: boolean; createdAt: string }[]
+  needsEmailVerification?: boolean
+  onRequestEmail?: () => void
   postResponse?: () => Response
 } = {}) {
   const calls: { url: string; init?: RequestInit }[] = []
@@ -51,6 +53,8 @@ function mountLightbox(options: {
         shareUrl: 'https://example.test/g',
         unhiding: false,
         hearted: () => false,
+        needsEmailVerification: options.needsEmailVerification ?? false,
+        onRequestEmail: options.onRequestEmail,
       })
     },
   })
@@ -152,6 +156,24 @@ describe('GalleryLightbox guest engagement & studio replies', () => {
     const badges = mounted.container.querySelectorAll('[data-studio-badge]')
     expect(badges).toHaveLength(1)
     expect(badges[0].closest('div')?.parentElement?.textContent).toContain('Echte Antwort')
+
+    mounted.unmount()
+  })
+
+  it('offers an email confirmation action in the lightbox when guest email verification is required', async () => {
+    const requested = vi.fn()
+    const mounted = mountLightbox({
+      lists: null,
+      needsEmailVerification: true,
+      onRequestEmail: requested,
+    })
+    await mounted.openFirst()
+
+    const btn = mounted.container.querySelector<HTMLButtonElement>('[data-testid="request-email"]')
+    expect(btn).not.toBeNull()
+    btn!.click()
+    await nextTick()
+    expect(requested).toHaveBeenCalledTimes(1)
 
     mounted.unmount()
   })
