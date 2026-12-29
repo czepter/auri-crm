@@ -32,7 +32,7 @@ class GalleryList extends Model
 
     public const ALBUM = 'Album';
 
-    protected $fillable = ['gallery_id', 'contact_id', 'name', 'is_album', 'sent_at', 'sent_by_contact_id', 'accepted_at', 'accepted_by_user_id'];
+    protected $fillable = ['gallery_id', 'contact_id', 'name', 'is_album', 'sent_at', 'sent_by_contact_id', 'accepted_at', 'accepted_by_user_id', 'submitted_note'];
 
     protected function casts(): array
     {
@@ -73,10 +73,9 @@ class GalleryList extends Model
         };
     }
 
-    /** Once the studio has accepted, the couple asks for changes by message. */
     public function isLocked(): bool
     {
-        return $this->accepted_at !== null;
+        return $this->sent_at !== null || $this->accepted_at !== null;
     }
 
     /**

@@ -94,7 +94,13 @@ class AutomationRun extends Model
 
     public function label(): string
     {
-        return $this->automation_rule_id === null ? __('automation.reminder') : __('automation.rule');
+        if ($this->automation_rule_id !== null) {
+            return __('automation.rule');
+        }
+
+        return $this->anchorable instanceof Gallery
+            ? __('automation.album_selection_reminder')
+            : __('automation.reminder');
     }
 
     public function anchorable(): MorphTo

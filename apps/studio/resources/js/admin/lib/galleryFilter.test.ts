@@ -84,7 +84,7 @@ describe('Board 50 gallery filtering, grouping, notes and actions (819-G1, 819-D
 
     const submitted = row({ id: 'g-sub', status: 'published', actionGroup: 'studio', albumListStatus: 'submitted', albumSelectedCount: 30 })
     expect(galleryRowNote(submitted)).toEqual({ kind: 'albumSubmitted', count: 30 })
-    expect(galleryRowAction(submitted)).toEqual({ kind: 'selection', href: '/galerien/g-sub/aktivitaet', primary: false })
+    expect(galleryRowAction(submitted)).toEqual({ kind: 'selection', href: '/galerien/g-sub/auswahl', primary: false })
 
     const blocked = row({
       id: 'g-pay',

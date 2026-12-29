@@ -35,6 +35,7 @@ import GallerySendDialog from '@/admin/components/gallery/GallerySendDialog.vue'
 import { showPublish as showPublishRule, shareNotice as shareNoticeRule, showWithdraw as showWithdrawRule } from '@/admin/lib/galleryPublish'
 import { xsrfHeader } from '@/admin/lib/multipartUpload'
 import Images from '@/admin/pages/Galleries/panes/Images.vue'
+import Selection, { type AlbumSelectionData } from '@/admin/pages/Galleries/panes/Selection.vue'
 import Activity, { type ActivityData, type GalleryListRow } from '@/admin/pages/Galleries/panes/Activity.vue'
 import Settings from '@/admin/pages/Galleries/panes/Settings.vue'
 
@@ -54,6 +55,7 @@ const props = withDefaults(defineProps<{
     requiresVerifiedEmail: boolean
     expiresAt: string | null
     design: Record<string, string> | null
+    hasCover?: boolean
     coverFocal: { x: number; y: number } | null
     offers: { downloads: boolean; lists: boolean; comments: boolean }
     permissions: Permissions
@@ -71,6 +73,9 @@ const props = withDefaults(defineProps<{
     isExpired?: boolean
     preset?: GalleryPresetStatus | null
     albumLimit: number | null
+    albumDeadlineOn?: string | null
+    albumExtraPriceCents?: number | null
+    albumReminderAfterDays?: number | null
     invoices: { id: string; number: string; status: string; openAmount?: number }[]
     followsPlan: boolean
     deviates: boolean
@@ -110,12 +115,13 @@ const props = withDefaults(defineProps<{
   versions?: { version: number; publishedAt: string | null; assetCount: number }[]
   builds?: { id: string; size: string; status: string; parts: number; bytes: number }[]
   lists?: GalleryListRow[]
+  albumSelection?: AlbumSelectionData | null
   activity?: ActivityData
   favoriteKeys?: string[] | null
   failedAssets?: { publicId: string; filename: string; error: string }[]
   pendingUploads?: { id: string; setId: string; filename: string; stage: 'transferring' | 'processing' | 'stalled'; size: number; modifiedAt: number }[]
   nav: App.Gallery.Data.GalleryNavData
-  area: 'bilder' | 'gestaltung' | 'einstellungen' | 'aktivitaet'
+  area: 'bilder' | 'auswahl' | 'gestaltung' | 'einstellungen' | 'aktivitaet'
   activeSetId: string | null
   settingsSection: string
 }>(), {
@@ -124,6 +130,7 @@ const props = withDefaults(defineProps<{
   versions: () => [],
   builds: () => [],
   lists: () => [],
+  albumSelection: null,
   activity: () => ({ counts: { favorites: 0, comments: 0, hidden: 0, downloads: 0 }, events: [], favorites: [], hidden: [], task: { available: false, url: null } }),
   favoriteKeys: null,
   failedAssets: () => [],
@@ -132,7 +139,7 @@ const props = withDefaults(defineProps<{
 
 const tab = computed(() => props.area)
 
-const TAB_ORDER = ['bilder', 'aktivitaet', 'einstellungen', 'gestaltung'] as const
+const TAB_ORDER = ['bilder', 'auswahl', 'einstellungen', 'gestaltung'] as const
 
 const sectionTabs = computed<SectionTab[]>(() => {
   const byKey = new Map(props.nav.tabs.map((row) => [row.key, row]))
@@ -143,7 +150,7 @@ const sectionTabs = computed<SectionTab[]>(() => {
       key: row.key,
       label: t(row.label),
       href: row.href,
-      count: row.key === 'aktivitaet' ? row.count : null,
+      count: row.key === 'auswahl' ? row.count : null,
     }))
 })
 
@@ -338,7 +345,7 @@ const imagesPane = useTemplateRef<InstanceType<typeof Images>>('imagesPane')
 const setDialogs = useTemplateRef<InstanceType<typeof GallerySetDialogs>>('setDialogs')
 
 const HEAD: Record<HeadAction, () => unknown> = {
-  share: () => openSend('link'),
+  share: () => openSend(props.gallery.canMail ? 'mail' : 'link'),
   publish,
   withdraw: () => (withdrawing.value = true),
   previewLink: createPreviewLink,
@@ -354,6 +361,18 @@ const HEAD: Record<HeadAction, () => unknown> = {
   resumeCopy,
   upload: () => imagesPane.value?.triggerUpload(),
   changeCover: () => (changingCover.value = true),
+  acceptSelection: () => {
+    const url = props.albumSelection?.list?.acceptUrl
+    if (url) router.post(url, {}, { preserveScroll: true })
+  },
+  reopenSelection: () => {
+    const url = props.albumSelection?.list?.reopenUrl
+    if (url) router.post(url, {}, { preserveScroll: true })
+  },
+  downloadSelection: () => {
+    const url = props.albumSelection?.list?.downloadUrl
+    if (url) router.post(url, {}, { preserveScroll: true })
+  },
 }
 
 function onHead(name: HeadAction, from: HTMLElement | null) {
@@ -410,6 +429,7 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
           :publishable="showPublish"
           :withdrawable="showWithdraw"
           :has-presets="presets.length > 0"
+          :album-selection="albumSelection"
           :status="actionStatus"
           @action="onHead"
         />
@@ -578,6 +598,13 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
               @set-action="setDialogs?.run($event)"
               @add-set="setDialogs?.add($event)"
               @open-qr="showingQr = true"
+            />
+          </template>
+          <template v-else-if="tab === 'auswahl'">
+            <Selection
+              v-if="albumSelection"
+              :gallery-id="gallery.id"
+              :selection="albumSelection"
             />
           </template>
           <div v-else-if="tab === 'gestaltung'" class="flex min-w-0 flex-auto max-[640px]:flex-col">

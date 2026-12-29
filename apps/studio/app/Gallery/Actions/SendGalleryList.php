@@ -19,17 +19,19 @@ class SendGalleryList
 {
     public function __construct(private readonly CreateTask $createTask) {}
 
-    public function __invoke(GalleryList $list, Contact $contact): GalleryList
+    public function __invoke(GalleryList $list, Contact $contact, ?string $submittedNote = null): GalleryList
     {
         abort_unless($list->is_album, 404);
         abort_if($list->isLocked(), 409);
 
-        if ($list->sent_at !== null) {
-            return $list;
-        }
+        return DB::transaction(function () use ($list, $contact, $submittedNote) {
+            $note = filled($submittedNote) ? trim($submittedNote) : null;
 
-        return DB::transaction(function () use ($list, $contact) {
-            $list->update(['sent_at' => now(), 'sent_by_contact_id' => $contact->id]);
+            $list->update([
+                'sent_at' => now(),
+                'sent_by_contact_id' => $contact->id,
+                'submitted_note' => $note,
+            ]);
 
             $this->createTask->forCase($list->gallery->case, [
                 'title' => __('gallery.album_sent_task', ['count' => $list->pictureCount()]),

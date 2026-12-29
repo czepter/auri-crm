@@ -40,7 +40,7 @@ class GalleryPreset extends Model
         'name', 'design', 'expiry_mode', 'expiry_days', 'is_default',
         'downloads_enabled', 'lists_enabled', 'comments_enabled',
         'sets', 'view_mode', 'download_rule', 'download_sizes', 'permissions', 'intro_enabled', 'expiry_reminder',
-        'mail_template_family_id',
+        'mail_template_family_id', 'album_extra_price_cents',
     ];
 
     protected function casts(): array
@@ -96,6 +96,7 @@ class GalleryPreset extends Model
         $attributes = $this->only([
             'design', 'downloads_enabled', 'lists_enabled', 'comments_enabled',
             'view_mode', 'download_rule', 'download_sizes', 'permissions', 'intro_enabled', 'expiry_reminder',
+            'album_extra_price_cents',
         ]);
 
         // Vorlagen von vor der Regel kennen nur den Schalter.

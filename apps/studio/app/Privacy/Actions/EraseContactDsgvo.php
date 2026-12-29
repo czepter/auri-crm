@@ -135,7 +135,7 @@ class EraseContactDsgvo
             AssetComment::where('contact_id', $contact->id)->delete();
             AssetFavorite::where('contact_id', $contact->id)->delete();
             GalleryList::where('contact_id', $contact->id)->delete();
-            GalleryList::where('sent_by_contact_id', $contact->id)->update(['sent_by_contact_id' => null]);
+            GalleryList::where('sent_by_contact_id', $contact->id)->update(['sent_by_contact_id' => null, 'submitted_note' => null]);
             GalleryView::where('contact_id', $contact->id)->delete();
             ClientAccess::where('contact_id', $contact->id)->delete();
             ClientDeepLink::where('contact_id', $contact->id)->delete();

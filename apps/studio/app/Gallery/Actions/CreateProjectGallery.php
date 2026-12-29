@@ -35,6 +35,7 @@ class CreateProjectGallery
                 // AURIC-134: a copy, not a link. Changing the package later
                 // leaves galleries already made alone.
                 'album_limit' => $package?->album_limit,
+                'album_extra_price_cents' => $package?->album_extra_price_cents ?? $preset?->album_extra_price_cents,
             ],
             $case,
             $shoot?->public_id,

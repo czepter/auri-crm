@@ -43,7 +43,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/ui/alert-dialog'
-import { albumLabel, albumOver } from '@/portal/lib/galleryAlbum'
+import { albumLabel, albumOver, albumSurchargeCents } from '@/portal/lib/galleryAlbum'
 
 type Branding = { displayName: string | null }
 type Asset = { key: string; width: number | null; height: number | null; src: string; private?: boolean }
@@ -56,7 +56,20 @@ type List = {
   changedAt: string | null
   locked?: boolean
 }
-type Album = { count: number; limit: number | null; status: 'draft' | 'sent' | 'accepted'; sentAt: string | null; acceptedAt: string | null }
+type Album = {
+  count: number
+  limit: number | null
+  status: 'draft' | 'sent' | 'accepted'
+  locked?: boolean
+  deadlineOn?: string | null
+  deadlinePassed?: boolean
+  extraPriceCents?: number | null
+  extraCount?: number
+  surchargeCents?: number
+  sentAt: string | null
+  acceptedAt: string | null
+  submittedNote?: string | null
+}
 
 const props = defineProps<{
   gallery: {
@@ -478,8 +491,34 @@ function remove(list: List) {
   router.delete(`${actions.value}/listen/${list.listId}`, { preserveScroll: true })
 }
 
+const albumNote = ref('')
+
+const albumLocked = computed(() =>
+  !!props.album && (props.album.locked ?? (props.album.status === 'sent' || props.album.status === 'accepted')),
+)
+
+const albumSurcharge = computed(() => {
+  if (!props.album) return 0
+  if (typeof props.album.surchargeCents === 'number') return props.album.surchargeCents
+
+  return albumSurchargeCents({
+    count: props.album.count,
+    limit: props.album.limit,
+    extraPriceCents: props.album.extraPriceCents ?? null,
+  })
+})
+
 function sendAlbum() {
-  router.post(`${actions.value}/listen/album/senden`, {}, { preserveScroll: true })
+  router.post(
+    `${actions.value}/listen/album/senden`,
+    { submitted_note: albumNote.value.trim() || null },
+    {
+      preserveScroll: true,
+      onSuccess: () => {
+        albumNote.value = ''
+      },
+    },
+  )
 }
 
 function onList(list: List, key: string) {
@@ -1006,30 +1045,64 @@ const COVER_INPUT = [
               </template>
             </div>
 
-            <div v-if="list.id === 'album' && album" class="mb-4 flex flex-wrap items-center gap-4 text-small text-muted-foreground">
-              <template v-if="album.status === 'accepted'">
-                <span>{{ $t('gallery.albumAccepted', { date: dayDate(album.acceptedAt!) }) }}</span>
-                <Button v-if="messaging" as="a" variant="portal-ghost" href="/nachrichten">{{ $t('gallery.albumRequestChange') }}</Button>
-              </template>
-              <template v-else>
-                <span v-if="album.status === 'sent'">{{ $t('gallery.albumSent', { date: dayDate(album.sentAt!) }) }}</span>
-                <span v-if="albumOver(album)" class="text-due">{{ $t('gallery.albumOver', { over: albumOver(album) }) }}</span>
-                <AlertDialog v-if="album.status === 'draft' && album.count">
-                  <AlertDialogTrigger as-child>
-                    <Button variant="portal" type="button">{{ $t('gallery.albumSend') }}</Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>{{ $t('gallery.albumSendTitle', { count: album.count }) }}</AlertDialogTitle>
-                      <AlertDialogDescription>{{ $t('gallery.albumSendBody') }}</AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>{{ $t('gallery.albumSendCancel') }}</AlertDialogCancel>
-                      <AlertDialogAction @click="sendAlbum">{{ $t('gallery.albumSendAction', { count: album.count }) }}</AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </template>
+            <div v-if="list.id === 'album' && album" class="mb-4 flex flex-col gap-2 text-small text-muted-foreground">
+              <div v-if="album.deadlineOn || album.extraPriceCents != null" class="flex flex-wrap items-center gap-4">
+                <span v-if="album.deadlinePassed && album.status === 'draft'" data-testid="album-deadline-expired" class="font-semibold text-due">
+                  {{ $t('gallery.albumDeadlineExpired') }}
+                </span>
+                <span v-else-if="album.deadlineOn">
+                  {{ $t('gallery.albumDeadline', { date: dayDate(album.deadlineOn) }) }}
+                </span>
+                <span v-if="album.extraPriceCents != null && albumSurcharge === 0 && album.limit !== null">
+                  {{ $t('gallery.albumExtraPrice', { price: formatEuros(album.extraPriceCents) }) }}
+                </span>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-4">
+                <template v-if="albumLocked">
+                  <span v-if="album.status === 'accepted' && album.acceptedAt">{{ $t('gallery.albumAccepted', { date: dayDate(album.acceptedAt) }) }}</span>
+                  <span v-else-if="album.sentAt">{{ $t('gallery.albumSent', { date: dayDate(album.sentAt) }) }}</span>
+                  <span data-testid="album-locked">{{ $t('gallery.albumLocked') }}</span>
+                  <span v-if="albumSurcharge > 0 && albumOver(album) > 0" data-testid="album-surcharge" class="font-semibold text-foreground">
+                    {{ $t('gallery.albumSurcharge', { count: albumOver(album), amount: formatEuros(albumSurcharge) }, albumOver(album)) }}
+                  </span>
+                  <Button v-if="messaging" as="a" variant="portal-ghost" href="/nachrichten">{{ $t('gallery.albumRequestChange') }}</Button>
+                </template>
+                <template v-else>
+                  <span v-if="albumSurcharge > 0 && albumOver(album) > 0" data-testid="album-surcharge" class="font-semibold text-due">
+                    {{ $t('gallery.albumSurcharge', { count: albumOver(album), amount: formatEuros(albumSurcharge) }, albumOver(album)) }}
+                  </span>
+                  <span v-else-if="albumOver(album)" class="text-due">{{ $t('gallery.albumOver', { over: albumOver(album) }) }}</span>
+                  <AlertDialog v-if="album.status === 'draft' && album.count">
+                    <AlertDialogTrigger as-child>
+                      <Button variant="portal" type="button">{{ $t('gallery.albumSend') }}</Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>{{ $t('gallery.albumSendTitle', { count: album.count }) }}</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          {{ $t('gallery.albumSendBody') }}
+                          <template v-if="albumSurcharge > 0 && albumOver(album) > 0">
+                            {{ ' ' }}{{ $t('gallery.albumSurcharge', { count: albumOver(album), amount: formatEuros(albumSurcharge) }, albumOver(album)) }}
+                          </template>
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <div class="flex flex-col gap-2 py-2">
+                        <Label for="album-submitted-note">{{ $t('gallery.albumNoteLabel') }}</Label>
+                        <Input id="album-submitted-note" v-model="albumNote" type="text" maxlength="2000" />
+                      </div>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>{{ $t('gallery.albumSendCancel') }}</AlertDialogCancel>
+                        <AlertDialogAction @click="sendAlbum">{{ $t('gallery.albumSendAction', { count: album.count }) }}</AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </template>
+              </div>
+
+              <p v-if="albumLocked && album.submittedNote" class="m-0 text-small text-foreground">
+                {{ album.submittedNote }}
+              </p>
             </div>
 
             <div
@@ -1098,8 +1171,9 @@ const COVER_INPUT = [
           <button
             v-for="list in lists?.filter((l) => l.name !== null)"
             :key="list.id"
-            class="min-h-11 cursor-pointer border-0 bg-transparent p-0 text-left text-body text-foreground"
+            class="min-h-11 cursor-pointer border-0 bg-transparent p-0 text-left text-body text-foreground disabled:cursor-default disabled:opacity-40"
             type="button"
+            :disabled="list.locked"
             @click="addSelectedTo(list)"
           >
             {{ list.name }}

@@ -30,6 +30,7 @@ class PackageData extends Data
         public int $showcaseCount = 0,
         public ?string $galleryPresetId = null,
         public ?int $albumLimit = null,
+        public ?int $albumExtraPriceCents = null,
     ) {}
 
     public static function fromModel(Package $package): self
@@ -64,6 +65,7 @@ class PackageData extends Data
             // Nur wo geladen (Editor, Api): die Listen brauchen es nicht und lüden es pro Zeile nach.
             galleryPresetId: $package->relationLoaded('galleryPreset') ? $package->galleryPreset?->public_id : null,
             albumLimit: $package->album_limit,
+            albumExtraPriceCents: $package->album_extra_price_cents,
         );
     }
 }

@@ -136,12 +136,18 @@ class GalleryController extends Controller
         return $request->expectsJson() ? response()->json(['on' => $on]) : back();
     }
 
-    /** AURIC-134: the album selection goes to the studio. Over the limit is allowed; the studio sorts out extra pages. */
-    public function sendList(string $gallery, SendGalleryList $send): RedirectResponse
+    public function sendList(Request $request, string $gallery, SendGalleryList $send): RedirectResponse
     {
         $found = $this->find($gallery);
+        $validated = $request->validate([
+            'submitted_note' => ['nullable', 'string', 'max:2000'],
+        ]);
 
-        $send(GalleryList::albumFor($found, auth('portal')->user()), auth('portal')->user());
+        $send(
+            GalleryList::albumFor($found, auth('portal')->user()),
+            auth('portal')->user(),
+            $validated['submitted_note'] ?? null,
+        );
 
         return back();
     }

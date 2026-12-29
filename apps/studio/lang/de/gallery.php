@@ -51,6 +51,10 @@ return [
     'deleted_note_untitled' => 'Galerie gelöscht. Favoriten und Kommentare: :path',
 
     'mail_password' => 'Passwort: :password',
+    'published_subject' => 'Eure Galerie ist da',
+    'album_reminder_subject' => 'Eure Albumauswahl: :title',
+    'album_reminder_intro' => 'eure Galerie wartet noch auf eure Auswahl von :count Bildern fürs Album.',
+    'album_reminder_deadline' => 'Die Frist dafür ist der :date.',
 
     'mail_sent' => 'E-Mail gesendet.',
     'published' => 'Galerie veröffentlicht.',

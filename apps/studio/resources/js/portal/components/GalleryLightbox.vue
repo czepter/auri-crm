@@ -256,7 +256,7 @@ function onKey(event: KeyboardEvent) {
     if (props.needsEmailVerification && props.lists === null) emit('requestEmail')
     else emit('favorite', asset.value.key)
   }
-  if (intent === 'list' && listButton.value === 'album') toggleList(album.value!)
+  if (intent === 'list' && listButton.value === 'album' && !album.value!.locked) toggleList(album.value!)
   if (intent === 'list' && listButton.value === 'menu') listsOpen.value = !listsOpen.value
   if (intent === 'private' && privateOffered.value) togglePrivate()
 }

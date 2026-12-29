@@ -64,7 +64,8 @@ class Gallery extends Model
         'permissions', 'intro_enabled',
         'view_mode', 'watermark_text', 'download_rule', 'download_invoice_id', 'download_sizes', 'expiry_reminder',
         'gallery_preset_id', 'copy_source_id', 'copy_total', 'copy_asset_ids',
-        'listed_on_home', 'home_pinned', 'project_type_id', 'album_limit',
+        'listed_on_home', 'home_pinned', 'project_type_id',
+        'album_limit', 'album_deadline_on', 'album_extra_price_cents', 'album_reminder_after_days',
     ];
 
     protected $attributes = [
@@ -113,6 +114,8 @@ class Gallery extends Model
             'requires_verified_email' => 'boolean',
             'expires_at' => 'immutable_datetime',
             'event_date' => 'immutable_date',
+            'album_deadline_on' => 'immutable_date',
+            'album_reminder_sent_at' => 'immutable_datetime',
             'unpublished_at' => 'immutable_datetime',
             'prerelease_at' => 'immutable_datetime',
         ];
@@ -385,6 +388,24 @@ class Gallery extends Model
     {
         return $this->expires_at !== null
             && $this->expires_at->utc()->toDateString() < now(StudioSettings::current()->localTimezone())->toDateString();
+    }
+
+    public function isAlbumDeadlinePassed(): bool
+    {
+        return $this->album_deadline_on !== null
+            && $this->album_deadline_on->toDateString() < now(StudioSettings::current()->localTimezone())->toDateString();
+    }
+
+    public function albumExtraCount(int $selected): int
+    {
+        return $this->album_limit === null ? 0 : max(0, $selected - $this->album_limit);
+    }
+
+    public function albumSurchargeCents(int $selected): int
+    {
+        return $this->album_extra_price_cents === null
+            ? 0
+            : $this->albumExtraCount($selected) * $this->album_extra_price_cents;
     }
 
     public function expiringWithinDays(int $threshold = RemindGalleryExpiry::DAYS_AHEAD): ?int

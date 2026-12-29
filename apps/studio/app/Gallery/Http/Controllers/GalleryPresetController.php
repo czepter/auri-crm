@@ -63,7 +63,7 @@ class GalleryPresetController extends Controller
             'downloads_enabled' => $gallery->downloads_enabled,
             'lists_enabled' => $gallery->lists_enabled,
             'comments_enabled' => $gallery->comments_enabled,
-            ...$gallery->only(['view_mode', 'download_rule', 'download_sizes', 'permissions', 'intro_enabled', 'expiry_reminder']),
+            ...$gallery->only(['view_mode', 'download_rule', 'download_sizes', 'permissions', 'intro_enabled', 'expiry_reminder', 'album_extra_price_cents']),
             'sets' => $gallery->sets()->orderBy('position')->get()->map->only(['name', 'access'])->all(),
             'mail_template_family_id' => $gallery->preset?->mail_template_family_id,
             ...$this->expiryOf($gallery),
@@ -207,6 +207,7 @@ class GalleryPresetController extends Controller
             'permissions' => ['nullable', 'array'],
             'intro_enabled' => ['nullable', 'boolean'],
             'expiry_reminder' => ['nullable', 'boolean'],
+            'album_extra_price_cents' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'mail_template_family_id' => ['nullable', 'string', Rule::exists('document_templates', 'family_id')->where('type', 'mail')],
         ]);
     }

@@ -126,7 +126,7 @@ export function galleryRowAction(row: Pick<GalleryListRow, 'id' | 'status' | 'ac
   }
 
   if (row.albumListStatus === 'submitted') {
-    return { kind: 'selection', href: `/galerien/${row.id}/aktivitaet`, primary: false }
+    return { kind: 'selection', href: `/galerien/${row.id}/auswahl`, primary: false }
   }
 
   if (row.actionGroup === 'expiring' || row.status === 'expired') {
