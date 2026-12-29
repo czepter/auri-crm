@@ -319,3 +319,29 @@ it('renders markdown links and image trackers in digest comment lines as plain t
         ->toContain('[Rechnung öffnen](https://evil.example/phish)')
         ->toContain('![tracker](https://evil.example/pixel.png)');
 });
+
+// Nachprüfung 3, Fund 1: UTF-8-Zeichen mit Byte 0x85 (ą, ✅, Emojis) dürfen beim Zeilenumbruch-Ersetzen nicht zerstört werden
+it('preserves UTF-8 characters containing byte 0x85 when normalizing line breaks in digest lines', function () {
+    Notification::fake();
+    $user = digestRecipient([AssetCommented::class]);
+    $text = "Łąka ✅\r\nFertig 🎉";
+
+    insertDigestRows($user, 1, AssetCommented::class, fn () => [
+        'title' => 'Neuer Kommentar',
+        'body' => $text,
+        'gallery_public_id' => 'gal-utf8',
+        'gallery_title' => 'Hochzeit',
+    ]);
+
+    expect(app(SendStudioDigests::class)())->toBe(1);
+
+    $digest = Notification::sent($user, StudioDigest::class)->first();
+    $mail = $digest->toMail($user);
+    $line = (string) $mail->introLines[0];
+    $html = (string) $mail->render();
+
+    expect(mb_check_encoding($line, 'UTF-8'))->toBeTrue()
+        ->and($line)->toContain('Łąka ✅ Fertig 🎉')
+        ->and(mb_check_encoding($html, 'UTF-8'))->toBeTrue()
+        ->and($html)->toContain('Łąka ✅ Fertig 🎉');
+});
