@@ -19,7 +19,10 @@ use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
 use App\Crm\Support\CrmVocabulary;
 use App\Documents\Actions\SeedStarterTemplates;
+use App\Engagement\Actions\PostMessage;
+use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Actions\StartThread;
+use App\Engagement\Data\MessageData;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use App\Engagement\Notifications\StaffReplyPosted;
@@ -33,6 +36,7 @@ use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
+use App\Privacy\Actions\ExportContactDsgvoData;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -945,4 +949,271 @@ it('N-1 (#6): keeps message invisible during SMTP delivery and preserves newly c
     expect($visibleDuringSend)->toBe(0)
         ->and($case->latestThread()->exists())->toBeTrue()
         ->and(Message::query()->pluck('body')->all())->toBe(['Gleichzeitige Antwort']);
+});
+
+it('N-1 (crash before any delivery): keeps unsent message invisible in portal and DSGVO even after 10 min, never marks it scheduled, and does not swallow retry with same send_token', function () {
+    [$case, , $first] = openInquiry(email: 'first@example.test');
+    $second = Contact::factory()->create(['name' => 'Paul Vehse', 'email' => 'second@example.test']);
+    $case->attachContact($second, CaseContactRole::Partner);
+    $thread = app(StartThread::class)($case, $first, 'Hochzeit', 'Kundenfrage');
+    $thread->participants()->firstOrCreate(['contact_id' => $second->id]);
+
+    $sentIds = [];
+    $crashed = false;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sentIds, &$crashed) {
+            if (! $crashed) {
+                $crashed = true;
+                Fiber::suspend();
+            }
+            $sentIds[] = $contact->id;
+        });
+
+    $crashedWorker = new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'Re: Hochzeit',
+        'Unversendeter Text nach Absturz',
+        'crash-same-tok',
+    ));
+    $crashedWorker->start();
+
+    // 10 minutes pass after worker died between Tx1 and Tx2: unsent message must NEVER surface in portal, DSGVO, workState, or as scheduled.
+    $this->travel(10)->minutes();
+
+    $inFlight = Message::query()->whereNotNull('author_id')->sole();
+    $participant = $thread->participants()->where('contact_id', $first->id)->sole();
+    $visibleBodies = Message::query()->visibleToParticipant($participant)->pluck('body')->all();
+    $dsgvoJson = json_encode((new ExportContactDsgvoData)($first), JSON_UNESCAPED_UNICODE);
+
+    expect($visibleBodies)->toBe(['Kundenfrage'])
+        ->and($dsgvoJson)->not->toContain('Unversendeter Text nach Absturz')
+        ->and(MessageData::fromModel($inFlight->load('author'))->scheduledFor)->toBeNull()
+        ->and($thread->fresh()->workState())->toBe('unbeantwortet');
+
+    // Retry with the exact same send_token must NOT be swallowed; it must resume and deliver to both recipients.
+    $delivered = app(ReplyToInquiry::class)(
+        $case->fresh(),
+        $this->staff,
+        'Re: Hochzeit',
+        'Unversendeter Text nach Absturz',
+        'crash-same-tok',
+    );
+
+    expect($delivered)->not->toBeNull()
+        ->and($delivered->id)->toBe($inFlight->id)
+        ->and($delivered->fresh()->delivery_state)->toBe('sent')
+        ->and($sentIds)->toBe([$first->id, $second->id])
+        ->and(Message::query()->whereNotNull('author_id')->count())->toBe(1);
+});
+
+it('N-1 (crash mid-delivery & pre-Tx2): persists per-recipient delivery immediately so retry never double-sends after crash', function () {
+    [$case, , $first] = openInquiry(email: 'first@example.test');
+    $second = Contact::factory()->create(['name' => 'Paul Vehse', 'email' => 'second@example.test']);
+    $case->attachContact($second, CaseContactRole::Partner);
+
+    // Part A: worker delivers to $first, then crashes before $second is reached.
+    $sentIds = [];
+    $crashedOnSecond = false;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sentIds, &$crashedOnSecond, $second) {
+            if ($contact->id === $second->id && ! $crashedOnSecond) {
+                $crashedOnSecond = true;
+                Fiber::suspend();
+            }
+            $sentIds[] = $contact->id;
+        });
+
+    $crashedWorker = new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'Teil-Absturz',
+        'Antwort an beide.',
+        'mid-crash-tok',
+    ));
+    $crashedWorker->start();
+
+    expect($sentIds)->toBe([$first->id]);
+
+    // Even after Cache flush and with a new send_token, retry must only deliver to $second.
+    Cache::flush();
+
+    $result = app(ReplyToInquiry::class)(
+        $case->fresh(),
+        $this->staff,
+        'Teil-Absturz',
+        'Antwort an beide.',
+        'mid-crash-tok-2',
+    );
+
+    expect($result)->not->toBeNull()
+        ->and($sentIds)->toBe([$first->id, $second->id])
+        ->and(Message::count())->toBe(1)
+        ->and($result->fresh()->delivery_state)->toBe('sent')
+        ->and(WorkflowEvent::query()->where('case_id', $case->id)->where('type', WorkflowEventType::StudioReplied)->count())->toBe(1);
+
+    // Part B: all recipients delivered, then Tx2 aborts before committing -> retry sends ZERO duplicate mails and finishes decline.
+    [$case2, , $c1] = openInquiry(email: 'c1@example.test');
+    $c2 = Contact::factory()->create(['name' => 'Klara', 'email' => 'c2@example.test']);
+    $case2->attachContact($c2, CaseContactRole::Partner);
+
+    $sentIds2 = [];
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sentIds2) {
+            $sentIds2[] = $contact->id;
+        });
+
+    $failTx2Once = true;
+    WorkflowEvent::creating(function () use (&$failTx2Once) {
+        if ($failTx2Once) {
+            $failTx2Once = false;
+            throw new RuntimeException('DB connection lost before Tx2');
+        }
+    });
+
+    expect(fn () => app(ReplyToInquiry::class)(
+        $case2,
+        $this->staff,
+        'Absage',
+        'Leider vergeben.',
+        'pre-tx2-tok',
+        decline: true,
+    ))->toThrow(RuntimeException::class, 'DB connection lost before Tx2');
+
+    expect($sentIds2)->toBe([$c1->id, $c2->id])
+        ->and($case2->fresh()->isClosed())->toBeFalse();
+
+    Cache::flush();
+
+    $finished = app(ReplyToInquiry::class)(
+        $case2->fresh(),
+        $this->staff,
+        'Absage',
+        'Leider vergeben.',
+        'pre-tx2-tok-retry',
+        decline: true,
+    );
+
+    expect($finished)->not->toBeNull()
+        ->and($sentIds2)->toBe([$c1->id, $c2->id])
+        ->and(Message::query()->where('thread_id', $finished->thread_id)->count())->toBe(1)
+        ->and($finished->fresh()->delivery_state)->toBe('sent')
+        ->and($case2->fresh()->isClosed())->toBeTrue();
+});
+
+it('N-1 (partial failure retries): never double-sends after text edit, reload, client reply, or cache flush, and persists send_token deduplication without cache', function () {
+    // 1. Retry after text edit + Cache flush + new send_token (reload): resumes same message, no duplicate to $first.
+    [$case1, , $first1] = openInquiry(email: 'edit1@example.test');
+    $second1 = Contact::factory()->create(['name' => 'Paul', 'email' => 'edit2@example.test']);
+    $case1->attachContact($second1, CaseContactRole::Partner);
+
+    $sent1 = [];
+    $fail1 = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sent1, &$fail1, $second1) {
+            if ($contact->id === $second1->id && $fail1) {
+                $fail1 = false;
+                throw new RuntimeException('SMTP refused second');
+            }
+            $sent1[] = $contact->id;
+        });
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'Ursprünglicher Betreff',
+            'body' => 'Ursprünglicher Text.',
+            'send_token' => 'edit-tok-1',
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $failed1 = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case1->id))->sole();
+    Cache::flush();
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'Geänderter Betreff nach Reload/Korrektur',
+            'body' => 'Geänderter Text im Editor.',
+            'send_token' => 'edit-tok-2',
+            'expected_latest_message_id' => $failed1->public_id,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($sent1)->toBe([$first1->id, $second1->id])
+        ->and(Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case1->id))->count())->toBe(1)
+        ->and($failed1->fresh()->delivery_state)->toBe('sent');
+
+    // Completed send_token deduplication must survive Cache::flush().
+    Cache::flush();
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'Ursprünglicher Betreff',
+            'body' => 'Ursprünglicher Text.',
+            'send_token' => 'edit-tok-1',
+        ])
+        ->assertSessionHasNoErrors();
+    expect($sent1)->toBe([$first1->id, $second1->id]);
+
+    // 2. Retry after recipient 1 already replied in the meantime: stale tab rejected, reloaded tab resumes same failed message only to $second2.
+    [$case2, , $first2] = openInquiry(email: 'reply1@example.test');
+    $second2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'reply2@example.test']);
+    $case2->attachContact($second2, CaseContactRole::Partner);
+
+    $sent2 = [];
+    $fail2 = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sent2, &$fail2, $second2) {
+            if ($contact->id === $second2->id && $fail2) {
+                $fail2 = false;
+                throw new RuntimeException('SMTP refused second');
+            }
+            $sent2[] = $contact->id;
+        });
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case2->public_id}")
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'Antwort vor Kundenrückmeldung',
+            'body' => 'Hallo ihr zwei.',
+            'send_token' => 'client-reply-tok-1',
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $thread2 = $case2->latestThread()->firstOrFail();
+    $failed2 = Message::query()->where('thread_id', $thread2->id)->sole();
+    $clientReply = app(PostMessage::class)($thread2, $first2, 'Danke, ich habe deine Mail schon bekommen!');
+
+    Cache::flush();
+
+    // Stale tab (still holding $failed2 as latest) is refused.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case2->public_id}")
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'Antwort vor Kundenrückmeldung',
+            'body' => 'Hallo ihr zwei.',
+            'send_token' => 'client-reply-tok-stale',
+            'expected_latest_message_id' => $failed2->public_id,
+        ])
+        ->assertSessionHasErrors('reply');
+
+    // Reloaded tab (holding $clientReply as latest) resumes $failed2 only for $second2.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case2->public_id}")
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'Antwort vor Kundenrückmeldung',
+            'body' => 'Hallo ihr zwei.',
+            'send_token' => 'client-reply-tok-reloaded',
+            'expected_latest_message_id' => $clientReply->public_id,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($sent2)->toBe([$first2->id, $second2->id])
+        ->and(Message::query()->where('thread_id', $thread2->id)->whereNotNull('author_id')->count())->toBe(1)
+        ->and($failed2->fresh()->delivery_state)->toBe('sent');
 });
