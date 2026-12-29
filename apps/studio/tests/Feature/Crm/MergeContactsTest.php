@@ -150,18 +150,25 @@ it('keeps one case row with the more significant role, audits the email and caps
     $case->attachContact($survivor, CaseContactRole::Partner);
     $case->attachContact($duplicate, CaseContactRole::Primary);
 
-    $this->actingAs(User::factory()->withMfa()->create(['role' => StaffRole::Admin]), 'staff')
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+
+    $this->actingAs($admin, 'staff')
         ->post("/kontakte/{$survivor->public_id}/zusammenfuehren", ['duplicate' => $duplicate->public_id, 'choices' => ['email' => 'duplicate']])
         ->assertRedirect();
 
     $rows = DB::table('case_contacts')->where('case_id', $case->id)->get();
+    $emailAudit = AuditLog::where('event', 'contact.email_changed')->sole();
 
     expect($rows)->toHaveCount(1)
         ->and($rows->sole()->contact_id)->toBe($survivor->id)
         ->and($rows->sole()->role)->toBe('primary')
         ->and($survivor->fresh()->social_profiles)->toHaveCount(10)
         ->and($survivor->fresh()->social_profiles[0])->toEqual(['platform' => 'instagram', 'value' => '@a1'])
-        ->and(AuditLog::where('event', 'contact.email_changed')->sole()->context)->toEqual(['from' => 'a@example.test', 'to' => 'b@example.test']);
+        ->and($emailAudit->actor_id)->toBe($admin->id)
+        ->and($emailAudit->subject)->toBe($survivor->public_id)
+        ->and($emailAudit->created_at)->not->toBeNull()
+        ->and($emailAudit->context)->toBe([])
+        ->and(AuditLog::query()->get()->toJson())->not->toContain('a@example.test')->not->toContain('b@example.test');
 });
 
 it('refuses a manager without the DSGVO capability', function () {
