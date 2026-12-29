@@ -9,6 +9,7 @@ use App\Privacy\Actions\RequestStudioExport;
 use App\Privacy\Models\StudioExport;
 use App\Settings\Enums\StudioExportKind;
 use App\Support\AuditLogger;
+use App\Support\SettingsAccessDeniedException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -51,6 +52,8 @@ class StudioExportController extends Controller
 
     private static function authorizeOwner(): void
     {
-        abort_unless(auth('staff')->user()?->role === StaffRole::Admin, 404);
+        if (auth('staff')->user()?->role !== StaffRole::Admin) {
+            throw new SettingsAccessDeniedException;
+        }
     }
 }

@@ -1,7 +1,6 @@
 <?php
 
 use App\Automation\Console\Commands\ActivateWaveOneWorkflowsCommand;
-use App\Enums\Capability;
 use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
 use App\Automation\Console\Commands\RunStudioWorkflowsCommand;
 use App\Automation\Console\Commands\StartYearlyWorkflowsCommand;
@@ -49,6 +48,7 @@ use App\Privacy\Console\Commands\EraseExpiredInquiries;
 use App\Quotes\Console\Commands\ExpireQuotesCommand;
 use App\Staff\Console\Commands\RemindOnboardingCommand;
 use App\Staff\Console\Commands\SendStudioDigestsCommand;
+use App\Support\SettingsAccessDeniedException;
 use App\Support\Surface;
 use Aws\Exception\AwsException;
 use Illuminate\Console\Scheduling\Schedule;
@@ -262,13 +262,12 @@ return Application::configure(basePath: dirname(__DIR__))
                     ->setStatusCode($status);
             }
 
-            if (Surface::current() === Surface::ADMIN && $request->isMethod('GET') && $request->hasSession() && ($user = $request->user('staff')) !== null) {
-                $isSettingsPath = $request->is('einstellungen', 'einstellungen/*');
-                $isTeamPath = $request->is('team', 'team/*');
-                $lacksSettings = $isSettingsPath && ! $user->can(Capability::ManageSettings->value);
-                $lacksTeam = $isTeamPath && ! $user->can(Capability::ManageStaff->value);
-                $forbidden = $status === 403 || $lacksSettings || $lacksTeam;
-                $area = $isSettingsPath ? 'settings' : ($isTeamPath ? 'team' : null);
+            if (Surface::current() === Surface::ADMIN && $request->isMethod('GET') && $request->hasSession() && $request->user('staff') !== null) {
+                $isSettingsDenied = $exception instanceof SettingsAccessDeniedException;
+                $forbidden = $status === 403 || $isSettingsDenied;
+                $area = $isSettingsDenied
+                    ? 'settings'
+                    : ($request->is('team', 'team/*') ? 'team' : null);
 
                 Inertia::setRootView('app-'.Surface::ADMIN);
                 Inertia::share(app(HandleInertiaRequests::class)->share($request));

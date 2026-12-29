@@ -13,6 +13,7 @@ use App\Payments\Models\Invoice;
 use App\Privacy\Actions\StudioDeletionConfirmation;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\LiveUpdate;
+use App\Support\SettingsAccessDeniedException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -72,6 +73,8 @@ class StudioDeletionController extends Controller
 
     private static function authorizeOwner(): void
     {
-        abort_unless(auth('staff')->user()?->role === StaffRole::Admin, 404);
+        if (auth('staff')->user()?->role !== StaffRole::Admin) {
+            throw new SettingsAccessDeniedException;
+        }
     }
 }
