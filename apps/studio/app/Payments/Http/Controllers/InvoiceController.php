@@ -2,6 +2,10 @@
 
 namespace App\Payments\Http\Controllers;
 
+use App\Automation\Actions\SendFirstPaymentReminder;
+use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Models\AutomationRun;
+use App\Automation\Notifications\PaymentReminderMail;
 use App\Catalog\Data\CatalogItemData;
 use App\Catalog\Data\PackageData;
 use App\Catalog\Models\CatalogItem;
@@ -30,12 +34,14 @@ use App\Notifications\Support\MailPreview;
 use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\RecordInvoicePayment;
 use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Enums\SettledVia;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteDraft;
 use App\Payments\Models\Invoice;
@@ -45,10 +51,13 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Notifications\CreditNoteSent;
 use App\Payments\Notifications\InvoiceSent;
+use App\Payments\Notifications\PaymentReminder;
 use App\Payments\Screens\ReadInvoiceReminders;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceFigures;
+use App\Payments\Support\InvoiceMailRecipient;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PdfFilename;
 use App\Payments\Support\QuoteDeviation;
@@ -91,7 +100,7 @@ class InvoiceController extends Controller
 
         $invoices = Invoice::query()
             ->where(fn ($query) => $query->whereNull('case_id')->orWhereHas('case', fn ($project) => $project->visibleTo($viewer)))
-            ->with(['installments', 'creditNotes', 'contact', 'case', 'views'])
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views'])
             ->orderByDesc('issued_at')
             ->orderByDesc('id')
             ->get();
@@ -935,11 +944,152 @@ class InvoiceController extends Controller
         );
     }
 
+    public function reminderPreview(Invoice $invoice): JsonResponse
+    {
+        self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
+
+        $invoice->loadMissing([
+            'installments.plan.case',
+            'installments.stripeCheckoutSessions',
+            'installments.stripeCheckoutSettlements',
+            'contact',
+            'case',
+            'views',
+        ]);
+
+        $timezone = StudioSettings::current()->localTimezone();
+        $openRates = $invoice->isCancelled()
+            ? collect()
+            : $invoice->installments
+                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
+                ->values();
+
+        $target = $openRates->first(fn (PaymentInstallment $row) => $row->first_reminder_sent_at !== null)
+            ?? $openRates->first(fn (PaymentInstallment $row) => $row->isLate())
+            ?? $openRates->first()
+            ?? $invoice->installments->first(fn (PaymentInstallment $row) => $row->first_reminder_sent_at !== null);
+
+        $recipient = self::mailRecipient($invoice, PaymentReminderMail::class);
+        $hasPendingStripe = $target !== null && InvoicePaymentRule::hasPendingStripePayment($target);
+        $existingDraft = $target === null ? null : AutomationRun::query()
+            ->whereMorphedTo('anchorable', $target)
+            ->where('status', AutomationRunStatus::AwaitingApproval)
+            ->latest('id')
+            ->first();
+
+        $draft = $target !== null && $recipient->contact !== null
+            ? ($existingDraft !== null
+                ? ['subject' => $existingDraft->subject, 'body' => $existingDraft->body]
+                : (new PaymentReminder($target))->draft($recipient->contact))
+            : ['subject' => '', 'body' => ''];
+
+        $dueOn = $target?->payableOn();
+
+        return response()->json([
+            'installmentId' => $target?->public_id,
+            'installmentLabel' => $target === null ? null : PaymentPlanData::labelForInstallment($target),
+            'amount' => $invoice->amount(),
+            'openAmount' => $invoice->openAmount(),
+            'dueOn' => $dueOn?->format('Y-m-d'),
+            'overdueDays' => $target !== null && $target->isLate() ? (int) abs($dueOn->diffInDays(today())) : null,
+            'sentOn' => $invoice->sent_at?->format('Y-m-d'),
+            'viewedOn' => $invoice->views->where('counts', true)->min('viewed_at')?->format('Y-m-d'),
+            'recipientName' => $recipient->contact?->name ?? $invoice->contact?->name,
+            'recipientEmail' => $recipient->blocker === null ? $recipient->contact?->email : null,
+            'blocker' => $hasPendingStripe ? __('payments.reminderBlockedByActiveStripe') : $recipient->blocker,
+            'hasPendingStripePayment' => $hasPendingStripe,
+            'subject' => $draft['subject'],
+            'message' => $draft['body'],
+            'sendToken' => (string) Str::uuid(),
+            'firstReminderSentAt' => $target?->first_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+            'secondReminderSentAt' => $target?->second_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+            'reminderPausedAt' => $target?->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
+            'reminderEscalatedAt' => $target?->reminder_escalated_at?->setTimezone($timezone)->toIso8601String(),
+            'nextReminderOn' => $target?->nextSecondReminderDate($timezone)?->toDateString(),
+            'escalateOn' => $target?->nextEscalationDate($timezone)?->toDateString(),
+            'portalVisible' => (bool) $invoice->case?->portal_visible,
+        ]);
+    }
+
+    public function sendReminder(
+        Request $request,
+        Invoice $invoice,
+        SendFirstPaymentReminder $sendReminder,
+    ): JsonResponse|RedirectResponse {
+        self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
+
+        $validated = $request->validate([
+            'subject' => ['required', 'string', 'max:255'],
+            'message' => ['required', 'string', 'max:20000'],
+            'installment_id' => ['nullable', 'string'],
+            'send_token' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $outcome = $sendReminder(
+            $invoice,
+            $request->user('staff'),
+            $validated['subject'],
+            $validated['message'],
+            $validated['installment_id'] ?? null,
+            $validated['send_token'] ?? null,
+        );
+
+        if ($request->expectsJson()) {
+            $timezone = StudioSettings::current()->localTimezone();
+            $rate = $outcome['installment'];
+            $recipient = self::mailRecipient($invoice->fresh(['contact', 'case']), PaymentReminderMail::class);
+
+            return response()->json([
+                'sent' => $outcome['sent'],
+                'installmentId' => $rate->public_id,
+                'recipientEmail' => $recipient->contact?->email,
+                'firstReminderSentAt' => $rate->first_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+                'secondReminderSentAt' => $rate->second_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+                'reminderPausedAt' => $rate->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
+                'reminderEscalatedAt' => $rate->reminder_escalated_at?->setTimezone($timezone)->toIso8601String(),
+                'nextReminderOn' => $rate->nextSecondReminderDate($timezone)?->toDateString(),
+                'escalateOn' => $rate->nextEscalationDate($timezone)?->toDateString(),
+            ]);
+        }
+
+        return back();
+    }
+
+    public function recordPayment(
+        Request $request,
+        Invoice $invoice,
+        RecordInvoicePayment $recordPayment,
+    ): RedirectResponse {
+        self::authorizeProject($invoice->case);
+
+        $validated = $request->validate([
+            'paid_on' => ['required', 'date', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
+            'method' => ['required', Rule::enum(SettledVia::class)],
+            'reference' => ['nullable', 'string', 'max:255'],
+            'amount' => ['nullable', 'integer', 'min:1'],
+            'expected_remaining' => ['nullable', 'integer', 'min:0'],
+            'send_thanks' => ['sometimes', 'boolean'],
+        ]);
+
+        $recordPayment(
+            $invoice,
+            SettledVia::from($validated['method']),
+            $validated['paid_on'],
+            $validated['reference'] ?? null,
+            auth('staff')->user(),
+            $validated['amount'] ?? null,
+            $validated['expected_remaining'] ?? null,
+            $request->boolean('send_thanks'),
+        );
+
+        return back();
+    }
+
     /** Only an erased or missing invoice contact hands the mail to the project's primary; the document keeps its own. */
     public static function mailRecipient(Invoice $invoice, string $notification = InvoiceSent::class): MailRecipient
     {
-        return $invoice->contact !== null && $invoice->contact->dsgvo_erased_at === null
-            ? MailRecipient::of($invoice->contact, $notification)
-            : MailRecipient::primaryOf($invoice->case, $notification);
+        return InvoiceMailRecipient::for($invoice, $notification);
     }
 }

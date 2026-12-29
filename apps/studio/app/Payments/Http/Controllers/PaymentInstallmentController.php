@@ -12,7 +12,10 @@ use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Models\Quote;
+use App\Support\AuditLogger;
+use App\Support\LiveUpdate;
 use DomainException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -37,6 +40,7 @@ class PaymentInstallmentController extends Controller
             'reference' => ['nullable', 'string', 'max:255'],
             'amount' => ['nullable', 'integer', 'min:1'],
             'expected_remaining' => ['nullable', 'integer', 'min:0'],
+            'send_thanks' => ['sometimes', 'boolean'],
         ]);
 
         $markPaid(
@@ -47,7 +51,49 @@ class PaymentInstallmentController extends Controller
             auth('staff')->user(),
             $validated['amount'] ?? null,
             expectedRemaining: $validated['expected_remaining'] ?? null,
+            sendThanks: $request->boolean('send_thanks'),
         );
+
+        return back();
+    }
+
+    public function toggleReminderAutomation(Request $request, PaymentInstallment $installment): JsonResponse|RedirectResponse
+    {
+        InvoiceController::authorizeProject($installment->case());
+
+        $validated = $request->validate([
+            'paused' => ['required', 'boolean'],
+        ]);
+
+        $paused = (bool) $validated['paused'];
+        $installment->forceFill([
+            'reminder_automation_paused_at' => $paused ? now('UTC') : null,
+        ])->save();
+
+        AuditLogger::record(
+            event: 'payments.reminder.automation_toggled',
+            actor: $request->user('staff'),
+            context: [
+                'paused' => $paused,
+                'number' => $installment->invoice?->number,
+            ],
+            subject: $installment->public_id,
+            projectId: $installment->case()?->id,
+        );
+
+        LiveUpdate::publish();
+
+        if ($request->expectsJson()) {
+            $timezone = StudioSettings::current()->localTimezone();
+            $fresh = $installment->fresh();
+
+            return response()->json([
+                'installmentId' => $fresh->public_id,
+                'reminderPausedAt' => $fresh->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
+                'nextReminderOn' => $fresh->nextSecondReminderDate($timezone)?->toDateString(),
+                'escalateOn' => $fresh->nextEscalationDate($timezone)?->toDateString(),
+            ]);
+        }
 
         return back();
     }

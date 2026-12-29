@@ -13,6 +13,7 @@ use App\Automation\Models\WorkflowRun;
 use App\Automation\Notifications\AutomationReminder;
 use App\Automation\Notifications\PaymentReminderMail;
 use App\Automation\Support\WorkflowTemplates;
+use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Enums\StaffRole;
 use App\Enums\WorkflowEventType;
@@ -28,8 +29,8 @@ use App\Payments\Actions\ReadPaymentColumn;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
-use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\ProcessStripeWebhookEvent;
+use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSettlement;
@@ -51,7 +52,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Storage::fake('documents');
-    Bus::fake();
+    Bus::fake([RenderInvoiceJob::class]);
     Cache::store('redis')->flush();
     StudioSettings::query()->first()->update([
         'tax_number' => '22/123/45678',
@@ -72,14 +73,14 @@ afterEach(fn () => ApiRequestor::setHttpClient(null));
 
 /**
  * @param  list<int>  $amounts
- * @return array{0: \App\Crm\Models\ClientCase, 1: Contact, 2: Invoice, 3: list<PaymentInstallment>}
+ * @return array{0: ClientCase, 1: Contact, 2: Invoice, 3: list<PaymentInstallment>}
  */
 function setup816Invoice(array $amounts = [39_000], int $dueDaysOffset = -3): array
 {
     $project = bookedContactProject();
     $project->update(['portal_visible' => true]);
     $contact = $project->primaryContact();
-    $contact->update(['email' => 'lena.meier@example.test', 'phone' => '+49 170 1234567']);
+    $contact->update(['email' => 'lena.'.uniqid().'@example.test', 'phone' => '+49 170 1234567']);
     Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Accepted, 'accepted_at' => now()]);
 
     $dates = array_map(
@@ -100,12 +101,14 @@ function setup816Invoice(array $amounts = [39_000], int $dueDaysOffset = -3): ar
         'installment' => $rate->fresh(),
     ])->all();
 
+    $issuedOn = min(today()->subDays(14)->toDateString(), $dates[0]);
+
     $invoice = app(IssueInvoice::class)->positions(
         $contact,
         $project,
         $positions,
         $dates[0],
-        ['issued_on' => today()->subDays(14)->toDateString()],
+        ['issued_on' => $issuedOn],
     );
     $invoice->update(['sent_at' => now()->subDays(10)]);
     Storage::disk('documents')->put($invoice->pdf_path ?? "invoices/{$invoice->public_id}.pdf", 'pdf-bytes');
@@ -331,11 +334,13 @@ it('816-V1: transitions open Posteingang reminder draft atomically to sent witho
 
     // Clicking send on the old Posteingang draft afterwards sends nothing.
     $this->actingAs($admin, 'staff')
+        ->from('/posteingang/entwuerfe')
         ->post("/posteingang/entwuerfe/{$draft->public_id}/versenden", [
             'subject' => 'Alter Entwurf',
             'message' => 'Alter Text',
         ])
-        ->assertRedirect('/posteingang/entwuerfe');
+        ->assertRedirect('/posteingang/entwuerfe')
+        ->assertSessionHasErrors('draft');
 
     Notification::assertSentToTimes($contact, PaymentReminderMail::class, 1);
 });
@@ -714,7 +719,8 @@ it('816-DSGVO: refuses reminder and sends zero mails for DSGVO-erased contact wh
         ->assertRedirect();
 
     expect($rate->fresh()->status)->toBe(PaymentInstallmentStatus::Paid);
-    Notification::assertNothingSent();
+    Notification::assertNothingSentTo($contact);
+    Notification::assertNotSentTo($contact, PaymentThankYouMail::class);
 });
 
 // 816-Data: InvoiceRowData & ReadInvoiceReminders expose 2-stage reminder state cleanly

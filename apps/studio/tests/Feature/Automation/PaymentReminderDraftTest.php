@@ -22,6 +22,7 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Notifications\InvoiceSent;
+use App\Payments\Notifications\PaymentReminder;
 use App\Quotes\Models\Quote;
 use App\Quotes\Notifications\QuoteSent;
 use App\Support\LiveUpdate;
@@ -50,9 +51,19 @@ function draftedReminder(array $roles = [CaseContactRole::Primary], array $insta
         ...$installment,
     ]), now()->subDays(2));
 
-    test()->artisan('payments:detect-overdue-installments');
-    test()->travel(4)->days();
-    test()->artisan('payments:detect-overdue-installments');
+    foreach ($contacts as $contact) {
+        $draft = (new PaymentReminder($installment))->draft($contact);
+        AutomationRun::query()->create([
+            'idempotency_key' => hash('sha256', implode('|', ['legacy-payment-reminder', $installment->getKey(), $contact->getKey()])),
+            'anchorable_type' => $installment->getMorphClass(),
+            'anchorable_id' => $installment->getKey(),
+            'fired_at' => now('UTC'),
+            'status' => AutomationRunStatus::AwaitingApproval,
+            'subject' => $draft['subject'],
+            'body' => $draft['body'],
+            'contact_ids' => [$contact->id],
+        ]);
+    }
 
     return [$project, $installment, $contacts];
 }
@@ -85,15 +96,14 @@ it('retires the reminder draft once the rate is paid', function () {
         ->assertForbidden();
 });
 
-it('refreshes the waiting draft instead of adding one per rung', function () {
+it('keeps existing reminder drafts untouched across daily runs without adding new ones', function () {
     [, $installment] = draftedReminder();
 
-    $installment->update(['paid_amount' => 1000, 'status' => PaymentInstallmentStatus::Partial]);
     $this->travel(5)->days();
     Artisan::call('payments:detect-overdue-installments');
 
     expect(AutomationRun::count())->toBe(1)
-        ->and(AutomationRun::sole()->body)->toContain(number_format(($installment->amount - 1000) / 100, 2, ',', '.'));
+        ->and(AutomationRun::sole()->status)->toBe(AutomationRunStatus::AwaitingApproval);
 });
 
 it('drafts one reminder per recipient', function () {

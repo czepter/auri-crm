@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import de from '@/locales/de.json'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
+import InvoiceReminderDrawer from '@/admin/components/payments/InvoiceReminderDrawer.vue'
 
 type PostOptions = {
   preserveScroll?: boolean
@@ -135,6 +136,141 @@ describe('AURIC-816 Board 42 InstallmentPaidDialog', () => {
       }),
       { preserveScroll: true },
     )
+    app.unmount()
+  })
+})
+
+describe('AURIC-816 Boards 02/03/10 InvoiceReminderDrawer', () => {
+  it('loads preview, allows editing text, sends 1st reminder, transitions to Board 03 timeline, and toggles rate automation pause', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          installmentId: 'ra-816',
+          installmentLabel: 'Anzahlung',
+          amount: 119_000,
+          openAmount: 119_000,
+          dueOn: '2026-12-25',
+          overdueDays: 3,
+          sentOn: '2026-12-10',
+          viewedOn: '2026-12-11',
+          recipientName: 'Meier & Kowalski',
+          recipientEmail: 'lena.meier@example.com',
+          blocker: null,
+          hasPendingStripePayment: false,
+          subject: 'Kleine Erinnerung zur Anzahlung',
+          message: 'Liebe Lena, die Anzahlung war fällig.',
+          sendToken: 'tok-ui-1',
+          firstReminderSentAt: null,
+          secondReminderSentAt: null,
+          reminderPausedAt: null,
+          reminderEscalatedAt: null,
+          nextReminderOn: null,
+          escalateOn: null,
+          portalVisible: true,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          sent: true,
+          installmentId: 'ra-816',
+          recipientEmail: 'lena.meier@example.com',
+          firstReminderSentAt: '2026-12-28T19:30:00+01:00',
+          secondReminderSentAt: null,
+          reminderPausedAt: null,
+          reminderEscalatedAt: null,
+          nextReminderOn: '2027-01-04',
+          escalateOn: '2027-01-11',
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          installmentId: 'ra-816',
+          reminderPausedAt: '2026-12-28T19:31:00+01:00',
+          nextReminderOn: null,
+          escalateOn: null,
+        }),
+      })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    const invoice: App.Payments.Data.InvoiceRowData = {
+      id: 'inv-14',
+      number: 'RE-2026-14',
+      issuedOn: '2026-12-10',
+      projectId: 'p-1',
+      projectName: 'Hochzeit Meier & Kowalski',
+      contact: 'Meier & Kowalski',
+      amount: 119_000,
+      paidAmount: 0,
+      openAmount: 119_000,
+      overdueAmount: 119_000,
+      credited: 0,
+      dueOn: '2026-12-25',
+      status: 'overdue',
+      statusLabel: 'Überfällig',
+      overdueDays: 3,
+      settledOn: null,
+      cancelledOn: null,
+      sentOn: '2026-12-10',
+      viewedOn: '2026-12-11',
+      views: [],
+      hasDocument: true,
+      imported: false,
+      fileName: null,
+      openInstallments: [{ id: 'ra-816', remaining: 119_000 }],
+      creditNotes: [],
+      hasUndatedTick: false,
+      hasPaidInstallment: false,
+      firstReminderSentAt: null,
+      secondReminderSentAt: null,
+      lastRemindedAt: null,
+      reminderPausedAt: null,
+      reminderEscalatedAt: null,
+      nextReminderOn: null,
+      escalateOn: null,
+      reminderInstallmentId: 'ra-816',
+      hasPendingStripePayment: false,
+      mailRecipientName: 'Meier & Kowalski',
+      mailRecipientEmail: 'lena.meier@example.com',
+      mailBlocker: null,
+    }
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => h(InvoiceReminderDrawer, {
+        open: true,
+        invoice,
+      }),
+    })
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(root)
+    await settle()
+
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(dialog.textContent).toContain('Kleine Erinnerung zur Anzahlung')
+    expect(dialog.textContent).toContain('lena.meier@example.com')
+
+    const sendButton = [...dialog.querySelectorAll('button')].find((b) => b.textContent?.includes('Erinnerung senden'))!
+    sendButton.click()
+    await settle()
+
+    expect(dialog.textContent).toContain('Erinnerung ist unterwegs')
+    expect(dialog.textContent).toContain('04.01.2027')
+    expect(dialog.textContent).toContain('11.01.2027')
+    expect(dialog.textContent).toContain('Automatik für diese Rate anhalten')
+
+    const pauseButton = [...dialog.querySelectorAll('button')].find((b) => b.textContent?.includes('Automatik für diese Rate anhalten'))!
+    pauseButton.click()
+    await settle()
+
+    expect(dialog.textContent).toContain('Angehalten')
+    expect(dialog.textContent).toContain('Automatik fortsetzen')
+
+    vi.unstubAllGlobals()
     app.unmount()
   })
 })

@@ -2,20 +2,26 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Actions\NotifyStudio;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
 use App\Documents\Support\DocumentMergeData;
 use App\Enums\WorkflowEventType;
 use App\Models\User;
 use App\Models\WorkflowEvent;
+use App\Notifications\NotificationService;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Events\InstallmentPaid;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Notifications\PaymentThankYouMail;
 use App\Payments\Notifications\Studio\StripePaymentConflict;
+use App\Payments\Support\InvoiceMailRecipient;
 use App\Payments\Support\InvoicePaymentRule;
+use App\Portal\Support\PortalSettings;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -51,10 +57,11 @@ class MarkInstallmentPaid
         ?string $checkoutSessionId = null,
         ?int $expectedRemaining = null,
         bool $exactAmount = false,
+        bool $sendThanks = false,
     ): PaymentInstallment {
         $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
 
-        $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId, $expectedRemaining, $exactAmount) {
+        $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId, $expectedRemaining, $exactAmount, $sendThanks) {
             // IssueInvoice's order: project, invoice, rate, so locks across payment actions cannot deadlock.
             if ($caseId !== null) {
                 ClientCase::query()->whereKey($caseId)->lockForUpdate()->first();
@@ -242,10 +249,20 @@ class MarkInstallmentPaid
             );
 
             if ($status === PaymentInstallmentStatus::Paid && ! $current->invoice?->isImported() && $current->case() !== null) {
-                WorkflowEvent::record(WorkflowEventType::PaymentReceived, $current->case()->id, ['installment' => $current->public_id]);
+                WorkflowEvent::record(WorkflowEventType::PaymentReceived, $current->case()->id, [
+                    'installment' => $current->public_id,
+                    'source' => $checkoutSessionId === null ? 'manual' : 'stripe',
+                    'thank_you_sent' => $sendThanks,
+                ]);
             }
 
-            return ['recorded' => true, 'status' => $status, 'conflict' => null];
+            return [
+                'recorded' => true,
+                'status' => $status,
+                'conflict' => null,
+                'booked' => $booked,
+                'remaining' => max(0, (int) $current->amount - $paidAmount),
+            ];
         }, 3);
 
         $installment = $installment->fresh();
@@ -262,6 +279,24 @@ class MarkInstallmentPaid
 
         if ($result['recorded'] && $result['status'] === PaymentInstallmentStatus::Paid && ! $installment->invoice?->isImported()) {
             InstallmentPaid::dispatch($installment);
+        }
+
+        if ($checkoutSessionId === null && $sendThanks && $result['recorded'] && $installment->invoice !== null && ! $installment->invoice->isImported()) {
+            $invoice = $installment->invoice->fresh(['installments', 'contact', 'case']);
+            $recipient = InvoiceMailRecipient::for($invoice, PaymentThankYouMail::class);
+
+            if ($recipient->blocker === null) {
+                $link = $invoice->case !== null
+                    && $invoice->case->portal_visible
+                    && app(PortalSettings::class)->paymentStatusEnabled($recipient->contact)
+                    ? app(IssueClientDeepLink::class)($recipient->contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id)
+                    : null;
+
+                app(NotificationService::class)->send(
+                    $recipient->contact,
+                    new PaymentThankYouMail($invoice, $result['booked'], $invoice->openAmount(), $link),
+                );
+            }
         }
 
         return $installment;

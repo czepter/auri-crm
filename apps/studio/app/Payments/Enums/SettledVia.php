@@ -17,6 +17,8 @@ enum SettledVia: string
 {
     case Stripe = 'stripe';
     case Transfer = 'transfer';
+    case Cash = 'cash';
+    case Paypal = 'paypal';
     case Manual = 'manual';
 
     public function label(): string
@@ -24,6 +26,8 @@ enum SettledVia: string
         return match ($this) {
             self::Stripe => 'Stripe',
             self::Transfer => 'Überweisung',
+            self::Cash => 'Bar',
+            self::Paypal => 'PayPal',
             self::Manual => 'Manuell',
         };
     }

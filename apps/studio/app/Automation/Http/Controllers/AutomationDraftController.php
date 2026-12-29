@@ -16,6 +16,7 @@ use App\Payments\Notifications\PaymentReminder;
 use App\Support\LiveUpdate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
@@ -55,11 +56,21 @@ class AutomationDraftController extends Controller
             'message' => ['required', 'string', 'max:20000'],
         ]);
 
-        // Claimed before sending: a second click finds nothing left to send.
-        $claimed = AutomationRun::query()
-            ->whereKey($automationRun->getKey())
-            ->where('status', AutomationRunStatus::AwaitingApproval)
-            ->update(['status' => AutomationRunStatus::Sent, 'subject' => $validated['subject'], 'body' => $validated['message']]);
+        // Claimed before sending: a second click or the new invoice reminder drawer finds nothing left to send.
+        $claimed = DB::transaction(function () use ($automationRun, $validated): int {
+            $installment = $automationRun->anchorable instanceof PaymentInstallment
+                ? PaymentInstallment::query()->lockForUpdate()->find($automationRun->anchorable_id)
+                : null;
+
+            if ($installment !== null && $installment->first_reminder_sent_at !== null) {
+                return 0;
+            }
+
+            return AutomationRun::query()
+                ->whereKey($automationRun->getKey())
+                ->where('status', AutomationRunStatus::AwaitingApproval)
+                ->update(['status' => AutomationRunStatus::Sent, 'subject' => $validated['subject'], 'body' => $validated['message']]);
+        });
 
         if ($claimed === 0) {
             WorkflowDraftController::gone();

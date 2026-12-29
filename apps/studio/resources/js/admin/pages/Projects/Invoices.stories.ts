@@ -27,6 +27,18 @@ const rechnung = (
     creditNotes: [],
     hasUndatedTick: false,
     hasPaidInstallment: false,
+    firstReminderSentAt: null,
+    secondReminderSentAt: null,
+    lastRemindedAt: null,
+    reminderPausedAt: null,
+    reminderEscalatedAt: null,
+    nextReminderOn: null,
+    escalateOn: null,
+    reminderInstallmentId: null,
+    hasPendingStripePayment: false,
+    mailRecipientName: 'Jana Rahn',
+    mailRecipientEmail: 'jana.rahn@example.de',
+    mailBlocker: null,
     ...row,
 })
 

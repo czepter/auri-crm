@@ -1114,6 +1114,18 @@ fileName: string | null,
 }[],
 hasUndatedTick: boolean,
 hasPaidInstallment: boolean,
+firstReminderSentAt: string | null,
+secondReminderSentAt: string | null,
+lastRemindedAt: string | null,
+reminderPausedAt: string | null,
+reminderEscalatedAt: string | null,
+nextReminderOn: string | null,
+escalateOn: string | null,
+reminderInstallmentId: string | null,
+hasPendingStripePayment: boolean,
+mailRecipientName: string | null,
+mailRecipientEmail: string | null,
+mailBlocker: string | null,
 };
 export type PaymentInstallmentData = {
 id: string,
@@ -1278,7 +1290,7 @@ namespace Enums {
 export type CancellationKind = 'correction' | 'void';
 export type OverdueReason = 'due_date_passed' | 'payment_failed';
 export type PaymentInstallmentStatus = 'scheduled' | 'paid' | 'invoiced' | 'cancelled' | 'partial';
-export type SettledVia = 'stripe' | 'transfer' | 'manual';
+export type SettledVia = 'stripe' | 'transfer' | 'cash' | 'paypal' | 'manual';
 }
 }
 namespace Privacy {

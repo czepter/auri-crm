@@ -4,84 +4,184 @@ namespace App\Automation\Actions;
 
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
+use App\Automation\Notifications\PaymentReminderMail;
 use App\Models\StudioSettings;
+use App\Notifications\NotificationService;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Notifications\PaymentReminder;
-use App\Portal\Support\ClientAudience;
-use App\Support\FibonacciReminderSchedule;
+use App\Payments\Support\InvoiceMailRecipient;
+use App\Payments\Support\InvoicePaymentRule;
+use App\Support\AuditLogger;
+use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
- * T-25: the client's own ladder, one rung behind the studio's. A day late
- * is a transfer in flight; the studio may know that earlier and more
- * often than the client is asked about it. The reminder waits in the
- * Posteingang as a draft: nothing reaches a client without the studio.
+ * AURIC-816: two-stage payment reminders replace the old Fibonacci draft ladder.
+ * Stage 1 is sent manually from the invoice drawer (stamping first_reminder_sent_at).
+ * Stage 2 goes out automatically 7 days later when still open and unpaused.
+ * 7 days after Stage 2, still-open unpaused installments escalate to "Anrufen" on the studio list.
  *
- * Nothing is drafted while the portal is closed for maintenance — the link
- * would land on the closure page.
- *
- * AURIC-326: nor for a rate without an issued invoice, which the portal
- * shows as planned. The ladder counts from owedFrom(), so an invoice issued
- * late starts it on its own day rather than catching up on every rung.
+ * Legacy rows carrying only client_reminders_sent (first_reminder_sent_at === null)
+ * are never touched and existing AutomationRun drafts are never deleted.
  */
 class DraftPaymentReminders
 {
-    public function __construct(private readonly ClientAudience $clients) {}
+    private const SECOND_REMINDER_DAYS = 7;
+
+    private const ESCALATION_DAYS = 7;
+
+    public function __construct(
+        private readonly NotificationService $notifications,
+    ) {}
 
     public function __invoke(): void
     {
-        if (! (bool) StudioSettings::current()->payments_reminders_enabled || (bool) StudioSettings::current()->portal_maintenance_enabled) {
+        $settings = StudioSettings::current();
+
+        if (! (bool) $settings->payments_reminders_enabled || (bool) $settings->portal_maintenance_enabled) {
             return;
         }
 
-        $due = PaymentInstallment::query()
-            ->overdue()
+        $timezone = $settings->localTimezone();
+        $cutoffDate = now($timezone)->startOfDay()->subDays(self::SECOND_REMINDER_DAYS)->toDateString();
+        $escalationCutoffDate = now($timezone)->startOfDay()->subDays(self::ESCALATION_DAYS)->toDateString();
+
+        $this->sendSecondReminders($timezone, $cutoffDate);
+        $this->escalateUnpaid($timezone, $escalationCutoffDate);
+    }
+
+    private function sendSecondReminders(string $timezone, string $cutoffDate): void
+    {
+        $candidates = PaymentInstallment::query()
+            ->whereIn('status', PaymentInstallmentStatus::open())
+            ->whereNull('cancelled_at')
             ->invoiced()
-            ->with('plan.case', 'invoice')
+            ->own()
+            ->whereNotNull('first_reminder_sent_at')
+            ->whereNull('second_reminder_sent_at')
+            ->whereNull('reminder_automation_paused_at')
+            ->where(fn ($q) => $q->whereNull('payment_plan_id')->orWhereHas('plan', fn ($plan) => $plan->whereNull('settled_at')))
+            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at'))
+            ->with(['invoice.contact', 'invoice.case', 'invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
             ->get()
-            ->filter(fn (PaymentInstallment $installment) => FibonacciReminderSchedule::isDue(
-                $installment->owedFrom(),
-                $installment->client_reminders_sent,
-            ));
+            ->filter(fn (PaymentInstallment $installment) => $installment->first_reminder_sent_at->setTimezone($timezone)->toDateString() <= $cutoffDate);
 
-        foreach ($due as $installment) {
-            $recipients = $this->clients->forCase($installment->plan->case);
+        foreach ($candidates as $candidate) {
+            try {
+                DB::transaction(function () use ($candidate, $timezone, $cutoffDate): void {
+                    $locked = PaymentInstallment::query()
+                        ->with(['invoice.contact', 'invoice.case', 'invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
+                        ->lockForUpdate()
+                        ->find($candidate->id);
 
-            if ($recipients->isEmpty()) {
+                    if ($locked === null
+                        || $locked->isCancelled()
+                        || ! in_array($locked->status, PaymentInstallmentStatus::open(), true)
+                        || $locked->remaining() <= 0
+                        || $locked->invoice === null
+                        || $locked->invoice->isCancelled()
+                        || $locked->invoice->isImported()
+                        || $locked->plan?->settled_at !== null
+                        || $locked->first_reminder_sent_at === null
+                        || $locked->first_reminder_sent_at->setTimezone($timezone)->toDateString() > $cutoffDate
+                        || $locked->second_reminder_sent_at !== null
+                        || $locked->reminder_automation_paused_at !== null
+                        || InvoicePaymentRule::hasPendingStripePayment($locked)) {
+                        return;
+                    }
+
+                    $recipient = InvoiceMailRecipient::for($locked->invoice, PaymentReminderMail::class);
+
+                    if ($recipient->blocker !== null) {
+                        return;
+                    }
+
+                    $contact = $recipient->contact;
+                    $now = now('UTC');
+                    $draft = (new PaymentReminder($locked))->secondDraft($contact);
+
+                    AutomationRun::query()
+                        ->whereMorphedTo('anchorable', $locked)
+                        ->where('status', AutomationRunStatus::AwaitingApproval)
+                        ->lockForUpdate()
+                        ->update([
+                            'status' => AutomationRunStatus::Sent,
+                            'subject' => $draft['subject'],
+                            'body' => $draft['body'],
+                        ]);
+
+                    $locked->forceFill([
+                        'second_reminder_sent_at' => $now,
+                        'last_reminded_at' => $now,
+                    ])->save();
+
+                    $mailBody = (new PaymentReminder($locked))->withInvoiceLink($draft['body'], $contact);
+                    $this->notifications->sendNow(
+                        $contact,
+                        new PaymentReminderMail($draft['subject'], $draft['body'], $locked->invoice, $mailBody),
+                    );
+
+                    AuditLogger::record(
+                        event: 'payments.reminder.second_sent',
+                        actor: null,
+                        context: [
+                            'number' => $locked->invoice->number,
+                            'installment' => $locked->public_id,
+                            'recipient' => $contact->email,
+                        ],
+                        subject: $locked->public_id,
+                        projectId: $locked->case()?->id,
+                    );
+                }, 3);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+    }
+
+    private function escalateUnpaid(string $timezone, string $cutoffDate): void
+    {
+        $candidates = PaymentInstallment::query()
+            ->whereIn('status', PaymentInstallmentStatus::open())
+            ->whereNull('cancelled_at')
+            ->invoiced()
+            ->own()
+            ->whereNotNull('second_reminder_sent_at')
+            ->whereNull('reminder_escalated_at')
+            ->whereNull('reminder_automation_paused_at')
+            ->where(fn ($q) => $q->whereNull('payment_plan_id')->orWhereHas('plan', fn ($plan) => $plan->whereNull('settled_at')))
+            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at'))
+            ->with(['invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
+            ->get()
+            ->filter(fn (PaymentInstallment $installment) => $installment->second_reminder_sent_at->setTimezone($timezone)->toDateString() <= $cutoffDate);
+
+        foreach ($candidates as $candidate) {
+            if (InvoicePaymentRule::hasPendingStripePayment($candidate)) {
                 continue;
             }
 
-            $open = AutomationRun::query()
-                ->whereMorphedTo('anchorable', $installment)
-                ->where('status', AutomationRunStatus::AwaitingApproval)
-                ->get();
+            $updated = PaymentInstallment::query()
+                ->whereKey($candidate->id)
+                ->whereIn('status', PaymentInstallmentStatus::open())
+                ->whereNull('cancelled_at')
+                ->whereNotNull('second_reminder_sent_at')
+                ->whereNull('reminder_escalated_at')
+                ->whereNull('reminder_automation_paused_at')
+                ->update(['reminder_escalated_at' => now('UTC')]);
 
-            foreach ($recipients as $contact) {
-                $draft = (new PaymentReminder($installment))->draft($contact);
-                $waiting = $open->first(fn (AutomationRun $run) => $run->contact_ids === [$contact->id]);
-
-                if ($waiting !== null) {
-                    $waiting->update(['subject' => $draft['subject'], 'body' => $draft['body']]);
-
-                    continue;
-                }
-
-                AutomationRun::query()->firstOrCreate(
-                    ['idempotency_key' => hash('sha256', implode('|', ['payment-reminder', $installment->getKey(), $contact->getKey(), now('UTC')->toDateString()]))],
-                    [
-                        'anchorable_type' => $installment->getMorphClass(),
-                        'anchorable_id' => $installment->getKey(),
-                        'fired_at' => now('UTC'),
-                        'status' => AutomationRunStatus::AwaitingApproval,
-                        'subject' => $draft['subject'],
-                        'body' => $draft['body'],
-                        'contact_ids' => [$contact->id],
+            if ($updated > 0) {
+                AuditLogger::record(
+                    event: 'payments.reminder.escalated',
+                    actor: null,
+                    context: [
+                        'number' => $candidate->invoice?->number,
+                        'installment' => $candidate->public_id,
                     ],
+                    subject: $candidate->public_id,
+                    projectId: $candidate->case()?->id,
                 );
             }
-
-            $installment->forceFill([
-                'client_reminders_sent' => FibonacciReminderSchedule::reachedRungs($installment->owedFrom()),
-            ])->save();
         }
     }
 }

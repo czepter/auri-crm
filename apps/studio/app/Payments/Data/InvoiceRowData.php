@@ -3,10 +3,13 @@
 namespace App\Payments\Data;
 
 use App\Documents\Data\DocumentViewData;
+use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Notifications\PaymentThankYouMail;
+use App\Payments\Support\InvoiceMailRecipient;
 use App\Payments\Support\InvoicePaymentRule;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
@@ -48,6 +51,18 @@ class InvoiceRowData extends Data
         public array $creditNotes,
         public bool $hasUndatedTick = false,
         public bool $hasPaidInstallment = false,
+        public ?string $firstReminderSentAt = null,
+        public ?string $secondReminderSentAt = null,
+        public ?string $lastRemindedAt = null,
+        public ?string $reminderPausedAt = null,
+        public ?string $reminderEscalatedAt = null,
+        public ?string $nextReminderOn = null,
+        public ?string $escalateOn = null,
+        public ?string $reminderInstallmentId = null,
+        public bool $hasPendingStripePayment = false,
+        public ?string $mailRecipientName = null,
+        public ?string $mailRecipientEmail = null,
+        public ?string $mailBlocker = null,
     ) {}
 
     /** Days since the earliest rate that is late; null while nothing is. */
@@ -60,6 +75,26 @@ class InvoiceRowData extends Data
 
     public static function fromModel(Invoice $invoice): self
     {
+        $timezone = StudioSettings::current()->localTimezone();
+
+        $openRates = $invoice->isCancelled()
+            ? collect()
+            : $invoice->installments
+                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
+                ->values();
+
+        $reminderRate = $openRates->first(fn (PaymentInstallment $row) => $row->first_reminder_sent_at !== null)
+            ?? $openRates->first(fn (PaymentInstallment $row) => $row->isLate())
+            ?? $openRates->first()
+            ?? $invoice->installments->first(fn (PaymentInstallment $row) => $row->first_reminder_sent_at !== null);
+
+        $hasPendingStripe = ! $invoice->isCancelled()
+            && $openRates->contains(fn (PaymentInstallment $row) => InvoicePaymentRule::hasPendingStripePayment($row));
+
+        $recipient = $invoice->isImported()
+            ? null
+            : InvoiceMailRecipient::for($invoice, PaymentThankYouMail::class);
+
         return new self(
             id: $invoice->public_id,
             number: $invoice->number,
@@ -101,6 +136,18 @@ class InvoiceRowData extends Data
             ])->all(),
             hasUndatedTick: $invoice->installments->contains->isUndatedTick(),
             hasPaidInstallment: $invoice->installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid),
+            firstReminderSentAt: $reminderRate?->first_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+            secondReminderSentAt: $reminderRate?->second_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+            lastRemindedAt: $reminderRate?->last_reminded_at?->setTimezone($timezone)->toIso8601String(),
+            reminderPausedAt: $reminderRate?->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
+            reminderEscalatedAt: $reminderRate?->reminder_escalated_at?->setTimezone($timezone)->toIso8601String(),
+            nextReminderOn: $reminderRate?->nextSecondReminderDate($timezone)?->toDateString(),
+            escalateOn: $reminderRate?->nextEscalationDate($timezone)?->toDateString(),
+            reminderInstallmentId: $reminderRate?->public_id,
+            hasPendingStripePayment: $hasPendingStripe,
+            mailRecipientName: $recipient?->contact?->name,
+            mailRecipientEmail: $recipient?->blocker === null ? $recipient?->contact?->email : null,
+            mailBlocker: $recipient?->blocker,
         );
     }
 }

@@ -17523,6 +17523,8 @@
                 "enum": [
                     "stripe",
                     "transfer",
+                    "cash",
+                    "paypal",
                     "manual"
                 ],
                 "title": "SettledVia"

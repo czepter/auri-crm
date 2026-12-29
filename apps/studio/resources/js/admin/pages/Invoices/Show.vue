@@ -10,6 +10,7 @@ import Chip from '@/ui/page/Chip.vue'
 import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
+import InvoiceReminderDrawer from '@/admin/components/payments/InvoiceReminderDrawer.vue'
 import TickDateDialog from '@/admin/components/payments/TickDateDialog.vue'
 import InstallmentStornoDialog from '@/admin/components/payments/InstallmentStornoDialog.vue'
 import CreditNoteImportDialog from '@/admin/components/payments/CreditNoteImportDialog.vue'
@@ -52,6 +53,9 @@ const removeNote = (note: (typeof row.value.creditNotes)[number]) => {
 }
 
 const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/bezahlt`, { preserveScroll: true })
+const reminderOpen = ref(false)
+const paidOpen = ref(false)
+const remindable = computed(() => live.value && unpaid.value && !row.value.imported && !row.value.hasPendingStripePayment)
 </script>
 
 <template>
@@ -70,13 +74,32 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
             <Button v-if="live && unpaid && !row.imported" :as="Link" :variant="sendFirst ? 'default' : 'outline'" :href="`/rechnungen/${row.id}/versenden`">
               {{ $t(row.sentOn ? 'invoiceDetail.sendAgain' : 'invoicesOverview.send') }}
             </Button>
+            <Button
+              v-if="remindable && (row.status === 'overdue' || row.firstReminderSentAt)"
+              :variant="row.status === 'overdue' && !row.firstReminderSentAt ? 'default' : 'outline'"
+              type="button"
+              @click="reminderOpen = true"
+            >
+              {{ row.firstReminderSentAt ? $t('invoicesOverview.reminderStatus') : $t('invoicesOverview.remind') }}
+            </Button>
             <InstallmentPaidDialog
-              v-if="live && unpaid"
+              v-if="live && unpaid && !row.hasPendingStripePayment"
+              v-model:open="paidOpen"
+              :invoice-id="row.id"
               :installment-id="row.openInstallments[0].id"
               :subject="row.number"
-              :recipient="invoice.recipient"
-              :remaining="row.openInstallments[0].remaining"
-              :primary="!sendFirst"
+              :recipient="row.mailRecipientName ?? invoice.recipient"
+              :recipient-email="row.mailRecipientEmail"
+              :mail-blocker="row.mailBlocker"
+              :imported="row.imported"
+              :remaining="remaining"
+              :primary="!sendFirst && !(row.status === 'overdue' && !row.firstReminderSentAt)"
+            />
+            <InvoiceReminderDrawer
+              v-if="remindable"
+              v-model:open="reminderOpen"
+              :invoice="row"
+              @switch-to-payment="paidOpen = true"
             />
             <DropdownMenu v-if="row.imported && !row.creditNotes.some((note) => !note.imported)">
               <DropdownMenuTrigger as-child>

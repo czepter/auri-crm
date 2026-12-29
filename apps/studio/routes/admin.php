@@ -1157,6 +1157,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('payment-installments.undo-paid');
         Route::patch('/raten/{installment}/eingang', [PaymentInstallmentController::class, 'dateTick'])
             ->name('payment-installments.date-tick');
+        Route::patch('/raten/{installment}/erinnerung-automatik', [PaymentInstallmentController::class, 'toggleReminderAutomation'])
+            ->name('payment-installments.reminder-automation');
 
         // M-06's "Fällig stellen" for one rate on its own invoice.
         Route::post('/raten/{installment}/rechnung', [PaymentInstallmentController::class, 'issueInvoice'])
@@ -1195,6 +1197,9 @@ Route::middleware('audience:staff')->group(function () {
         // first; nothing sends on its own.
         Route::get('/rechnungen/{invoice}/versenden', [InvoiceController::class, 'sendView'])->name('invoices.send-view');
         Route::post('/rechnungen/{invoice}/versenden', [InvoiceController::class, 'send'])->name('invoices.send');
+        Route::get('/rechnungen/{invoice}/erinnerung', [InvoiceController::class, 'reminderPreview'])->name('invoices.reminder.preview');
+        Route::post('/rechnungen/{invoice}/erinnern', [InvoiceController::class, 'sendReminder'])->name('invoices.reminder.send');
+        Route::post('/rechnungen/{invoice}/zahlung', [InvoiceController::class, 'recordPayment'])->name('invoices.record-payment');
 
         // #408: the only way back out of an issued invoice. #409: what money
         // already received gets instead.
