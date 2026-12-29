@@ -164,6 +164,9 @@ class ExportContactDsgvoData
                     ->when($normalizedEmail !== null, fn ($q) => $q->orWhereRaw(
                         "lower(trim(payload->'contact'->>'email')) = ?",
                         [$normalizedEmail]
+                    ))
+                    ->when($soleCaseIds->isNotEmpty(), fn ($q) => $q->orWhere(
+                        fn ($sole) => $sole->whereIn('case_id', $soleCaseIds)->whereNull('contact_id')
                     )))
                 ->with('case')
                 ->orderBy('id')
@@ -389,6 +392,9 @@ class ExportContactDsgvoData
                     ->when($soleCaseIds->isNotEmpty(), fn ($q) => $q->orWhereIn('case_id', $soleCaseIds)))
                 ->orderBy('id')
                 ->get()
+                ->filter(fn (WorkflowDraft $draft) => $draft->contact_ids === null
+                    || $draft->contact_ids === []
+                    || in_array($contact->id, $draft->contact_ids, true))
                 ->map(fn (WorkflowDraft $draft) => [
                     'id' => $draft->public_id,
                     'channel' => $draft->channel,
@@ -396,7 +402,7 @@ class ExportContactDsgvoData
                     'body' => $draft->body,
                     'status' => $draft->status,
                     'created_at' => $draft->created_at?->toIso8601String(),
-                ])->all(),
+                ])->values()->all(),
             'automation_runs' => AutomationRun::query()
                 ->where(function (Builder $q) use ($contact, $soleCaseIds) {
                     $q->whereJsonContains('contact_ids', $contact->id)
