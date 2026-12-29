@@ -5,10 +5,13 @@ use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use App\Models\StaffInvitation;
 use App\Models\User;
+use App\Staff\Notifications\StaffAdminGranted;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -149,4 +152,59 @@ it('revokes mcp tokens on role change and reflects the new role on the api surfa
     $updated = collect($staffList)->firstWhere('id', $otherAdmin->public_id);
 
     expect($updated['role'])->toBe(StaffRole::Reader->value);
+});
+
+it('requires current_password when promoting a member to admin and notifies both sides', function () {
+    Notification::fake();
+
+    $admin = User::factory()->withMfa()->create([
+        'role' => StaffRole::Admin,
+        'password' => Hash::make('correct-horse'),
+    ]);
+    $member = staffMember(StaffRole::Manager);
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/team/{$member->public_id}/rolle", ['role' => StaffRole::Admin->value])
+        ->assertSessionHasErrors('current_password');
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/team/{$member->public_id}/rolle", [
+            'role' => StaffRole::Admin->value,
+            'current_password' => 'wrong-password',
+        ])
+        ->assertSessionHasErrors('current_password');
+
+    expect($member->fresh()->role)->toBe(StaffRole::Manager);
+    Notification::assertNothingSent();
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/team/{$member->public_id}/rolle", [
+            'role' => StaffRole::Admin->value,
+            'current_password' => 'correct-horse',
+        ])
+        ->assertRedirect();
+
+    expect($member->fresh()->role)->toBe(StaffRole::Admin)
+        ->and(AuditLog::where('event', 'staff.role_changed')->where('subject', $member->public_id)->exists())->toBeTrue();
+
+    Notification::assertSentTo([$admin, $member], StaffAdminGranted::class);
+
+    $mail = new StaffAdminGranted($admin->fresh(), $member->fresh());
+    expect((string) $mail->toMail($member)->render())->toContain('Admin-Rechte')
+        ->and((string) $mail->toMail($admin)->render())->toContain($member->name);
+});
+
+it('does not require current_password or send admin notice for non-admin role changes', function () {
+    Notification::fake();
+
+    $admin = staffMember(StaffRole::Admin);
+    $member = staffMember(StaffRole::Contributor);
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/team/{$member->public_id}/rolle", ['role' => StaffRole::Manager->value])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($member->fresh()->role)->toBe(StaffRole::Manager);
+    Notification::assertNothingSent();
 });

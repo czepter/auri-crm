@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { memberActions, teamHeadlineState } from './staffTeam'
+import { memberActions, requiresPasswordForRoleChange, teamHeadlineState } from './staffTeam'
 
 describe('staffTeam (Board 15)', () => {
   it('prioritises expiring invitations, then pending invitations, then member count', () => {
@@ -14,5 +14,14 @@ describe('staffTeam (Board 15)', () => {
     expect(memberActions({ isSelf: false, canChangeRole: true, transferable: true })).toEqual(['change_role', 'transfer_ownership'])
     expect(memberActions({ isSelf: false, canChangeRole: true, transferable: false })).toEqual(['change_role'])
     expect(memberActions({ isSelf: false, canChangeRole: false, transferable: false })).toEqual([])
+  })
+
+  it('requires current password only when promoting a non-admin to admin', () => {
+    expect(requiresPasswordForRoleChange('manager', 'admin')).toBe(true)
+    expect(requiresPasswordForRoleChange('contributor', 'admin')).toBe(true)
+    expect(requiresPasswordForRoleChange('reader', 'admin')).toBe(true)
+    expect(requiresPasswordForRoleChange('admin', 'admin')).toBe(false)
+    expect(requiresPasswordForRoleChange('contributor', 'manager')).toBe(false)
+    expect(requiresPasswordForRoleChange('admin', 'reader')).toBe(false)
   })
 })
