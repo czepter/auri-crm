@@ -25,7 +25,7 @@ class RecordGalleryView
 {
     public function __invoke(Gallery $gallery, string $visitor, ?Contact $contact = null): void
     {
-        if ($gallery->isWithdrawn() || $gallery->expires_at?->isPast() || $gallery->view_mode === 'locked'
+        if ($gallery->isWithdrawn() || $gallery->isExpired() || $gallery->view_mode === 'locked'
             || ($gallery->currentVersion?->assetsFor($contact !== null) ?? []) === []) {
             return;
         }

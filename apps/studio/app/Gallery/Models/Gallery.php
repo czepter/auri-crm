@@ -8,11 +8,13 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\ProjectType;
 use App\Crm\Models\Shoot;
+use App\Gallery\Actions\RemindGalleryExpiry;
 use App\Gallery\Support\GalleryPermissions;
 use App\Gallery\Support\GallerySettings;
 use App\Gallery\Support\GallerySlug;
 use App\Media\Models\Asset;
 use App\Media\Models\MultipartUpload;
+use App\Models\StudioSettings;
 use App\Payments\Models\Invoice;
 use App\Portal\Support\ReturnTo;
 use App\Support\RecordVisit;
@@ -287,6 +289,16 @@ class Gallery extends Model
         return $this->hasMany(Asset::class);
     }
 
+    public function views(): HasMany
+    {
+        return $this->hasMany(GalleryView::class);
+    }
+
+    public function lists(): HasMany
+    {
+        return $this->hasMany(GalleryList::class);
+    }
+
     /** Kopierte Bilder gegen die Zahl, die die Kopie bekommen soll; null, wenn die Galerie keine Kopie ist oder fertig. */
     public function copyProgress(): ?array
     {
@@ -369,6 +381,27 @@ class Gallery extends Model
         return $this->unpublished_at !== null;
     }
 
+    public function isExpired(): bool
+    {
+        return $this->expires_at !== null
+            && $this->expires_at->utc()->toDateString() < now(StudioSettings::current()->localTimezone())->toDateString();
+    }
+
+    public function expiringWithinDays(int $threshold = RemindGalleryExpiry::DAYS_AHEAD): ?int
+    {
+        if ($this->expires_at === null || $this->lifecycle() !== 'published') {
+            return null;
+        }
+
+        $today = CarbonImmutable::parse(
+            now(StudioSettings::current()->localTimezone())->toDateString(),
+            'UTC',
+        );
+        $days = (int) $today->diffInDays($this->expires_at->utc()->startOfDay(), false);
+
+        return $days >= 0 && $days <= $threshold ? $days : null;
+    }
+
     /**
      * R39: prerelease_at only means anything while nobody has published
      * yet — a version, once it exists, is the real thing to show, and a
@@ -394,7 +427,7 @@ class Gallery extends Model
     {
         return match (true) {
             $this->isWithdrawn() => 'withdrawn',
-            $this->expires_at?->isPast() === true => 'expired',
+            $this->isExpired() => 'expired',
             $this->is_external || ! empty($this->currentVersion?->assets) => 'published',
             $this->isInPrerelease() => 'prerelease',
             default => 'draft',
@@ -404,10 +437,15 @@ class Gallery extends Model
     /** Die Übersicht der Startseite: eingetragen, veröffentlicht, nicht zurückgezogen oder abgelaufen, nicht gesperrt, nicht extern. */
     public function scopeListedOnHome(Builder $query): void
     {
+        $todayStartUtc = CarbonImmutable::parse(
+            now(StudioSettings::current()->localTimezone())->toDateString(),
+            'UTC',
+        );
+
         $query->where('galleries.listed_on_home', true)
             ->whereHas('versions')
             ->whereNull('galleries.unpublished_at')
-            ->where(fn (Builder $q) => $q->whereNull('galleries.expires_at')->orWhere('galleries.expires_at', '>', now()))
+            ->where(fn (Builder $q) => $q->whereNull('galleries.expires_at')->orWhere('galleries.expires_at', '>=', $todayStartUtc))
             ->where('galleries.view_mode', '<>', 'locked')
             ->where('galleries.is_external', false);
     }
@@ -434,7 +472,7 @@ class Gallery extends Model
             $this->view_mode === 'locked' => 'locked',
             $this->currentVersion === null => 'draft',
             $this->isWithdrawn() => 'withdrawn',
-            $this->expires_at !== null && ! $this->expires_at->isFuture() => 'expired',
+            $this->isExpired() => 'expired',
             default => null,
         };
     }
@@ -490,7 +528,7 @@ class Gallery extends Model
                 // restart the clock: the client has had the photographs since
                 // version one, and a re-publish to fix a caption is not a new
                 // delivery.
-                $this->update(['expires_at' => now()->addDays((int) $retention)]);
+                $this->update(['expires_at' => now(StudioSettings::current()->localTimezone())->addDays((int) $retention)->toDateString()]);
             }
 
             $next = 1 + (int) $this->versions()->max('version');
@@ -541,10 +579,14 @@ class Gallery extends Model
     {
         $this->refuseClient();
 
-        $this->forceFill([
-            'view_password' => $password,
-            'view_password_version' => $this->view_password_version + 1,
-        ])->save();
+        DB::transaction(function () use ($password) {
+            $locked = static::query()->whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $locked->forceFill([
+                'view_password' => $password,
+                'view_password_version' => $locked->view_password_version + 1,
+            ])->save();
+            $this->setRawAttributes($locked->getAttributes(), true);
+        });
     }
 
     /** Same shape as rotateViewPassword(), for the independent download gate. */
@@ -552,10 +594,14 @@ class Gallery extends Model
     {
         $this->refuseClient();
 
-        $this->forceFill([
-            'download_pin' => $pin,
-            'download_pin_version' => $this->download_pin_version + 1,
-        ])->save();
+        DB::transaction(function () use ($pin) {
+            $locked = static::query()->whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $locked->forceFill([
+                'download_pin' => $pin,
+                'download_pin_version' => $locked->download_pin_version + 1,
+            ])->save();
+            $this->setRawAttributes($locked->getAttributes(), true);
+        });
     }
 
     /**
@@ -568,10 +614,14 @@ class Gallery extends Model
     {
         $this->refuseClient();
 
-        $this->forceFill([
-            'requires_verified_email' => $required,
-            'email_verification_version' => $this->email_verification_version + 1,
-        ])->save();
+        DB::transaction(function () use ($required) {
+            $locked = static::query()->whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $locked->forceFill([
+                'requires_verified_email' => $required,
+                'email_verification_version' => $locked->email_verification_version + 1,
+            ])->save();
+            $this->setRawAttributes($locked->getAttributes(), true);
+        });
     }
 
     /**

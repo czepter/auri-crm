@@ -68,7 +68,7 @@ class GalleryActivity
             ->merge($comments->map(fn (AssetComment $comment) => ($p = $photo($comment->asset_key)) === null ? null : [
                 'type' => 'comment', 'at' => $comment->created_at->toIso8601String(),
                 'id' => $comment->public_id, 'studio' => $comment->user_id !== null,
-                'who' => $comment->user?->name ?? $comment->contact?->name ?? $guests[$comment->guest_identifier] ?? null, 'photo' => $p, 'text' => $comment->body,
+                'who' => $comment->user?->name ?? $comment->contact?->name ?? $comment->author_name ?? $guests[$comment->guest_identifier] ?? null, 'photo' => $p, 'text' => $comment->body,
             ]))
             ->merge($favorites
                 ->groupBy(fn (AssetFavorite $favorite) => ($favorite->contact_id ?? $favorite->guest_identifier).'|'.$favorite->created_at->format('Y-m-d'))

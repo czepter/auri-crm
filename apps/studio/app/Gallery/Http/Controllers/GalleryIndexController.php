@@ -43,8 +43,11 @@ class GalleryIndexController extends Controller
         $mayManage = auth('staff')->user()?->can(Capability::ManageSettings->value) ?? false;
 
         $galleries = Gallery::query()
-            ->with(['case', 'currentVersion', 'coverAsset'])
-            ->withCount(['assets as asset_count' => fn ($query) => $query->inDraft()])
+            ->with(['case', 'shoot', 'currentVersion', 'coverAsset', 'downloadInvoice.installments'])
+            ->withCount([
+                'assets as asset_count' => fn ($query) => $query->inDraft(),
+                'views',
+            ])
             // Die eine Ausnahme von der Projektsichtbarkeit: eine Galerie ohne
             // Buchung hat nichts, woran ein Filter greifen könnte.
             ->where(fn ($query) => $query
@@ -54,7 +57,7 @@ class GalleryIndexController extends Controller
             ->get();
 
         return Inertia::render('Galleries/Index', [
-            'galleries' => LiveUpdate::live(GalleryRowData::collect($galleries)),
+            'galleries' => LiveUpdate::live(GalleryRowData::collectFor($galleries)),
             'settings' => LiveUpdate::live($mayManage ? GallerySettingsData::current() : null),
             'presets' => LiveUpdate::live($mayManage
                 ? GalleryPresetData::collect(GalleryPreset::query()->orderBy('name')->get())
@@ -79,8 +82,11 @@ class GalleryIndexController extends Controller
 
         $siblings = $project
             ? Gallery::query()
-                ->with(['case', 'currentVersion', 'coverAsset'])
-                ->withCount(['assets as asset_count' => fn ($query) => $query->inDraft()])
+                ->with(['case', 'shoot', 'currentVersion', 'coverAsset', 'downloadInvoice.installments'])
+                ->withCount([
+                    'assets as asset_count' => fn ($query) => $query->inDraft(),
+                    'views',
+                ])
                 ->where('case_id', $project->id)
                 ->latest()
                 ->get()
@@ -89,7 +95,7 @@ class GalleryIndexController extends Controller
         $host = preg_replace('#^https?://#', '', rtrim((string) config('services.gallery.url'), '/'));
 
         return Inertia::render('Galleries/Create', [
-            'siblings' => GalleryRowData::collect($siblings),
+            'siblings' => GalleryRowData::collectFor($siblings),
             // Das Präfix teilen sich alle Galerien eines Projekts; den Slug vergibt erst das Anlegen.
             'address' => $siblings->isEmpty() ? $host : $host.'/'.$siblings->first()->prefix,
             'mode' => $request->query('art') === 'extern' ? 'external' : 'internal',

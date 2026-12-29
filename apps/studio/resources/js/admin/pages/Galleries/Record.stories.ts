@@ -103,7 +103,7 @@ const meta = {
     gallery,
     siblings: [{ id: 'g-rahn-trauung', title: 'Rahn — Trauung', assetCount: 96, open: false }],
     presets: [],
-    figures: { published: 3, assets: 412, expiresAt: '2026-11-30', marked: 64, downloaded: 21, viewed: 96 },
+    figures: { published: 3, assets: 412, expiresAt: '2026-11-30', marked: 64, downloaded: 21, viewed: 96, recent: { viewed: 14, marked: 31, downloaded: 6 } },
     sets,
     assets,
     versions: [

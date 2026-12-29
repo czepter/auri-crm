@@ -17,6 +17,8 @@ class PrivateAssetController extends Controller
     {
         $contact = $visitor->client($gallery);
         abort_if($contact === null, 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired(), 404);
+        abort_if($gallery->view_mode === 'locked', 403);
 
         $validated = $request->validate([
             'keys' => ['required', 'array', 'min:1', 'max:500'],

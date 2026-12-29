@@ -9,6 +9,7 @@ use App\Documents\Support\DocumentMergeData;
 use App\Gallery\Actions\CopyGalleryAssets;
 use App\Gallery\Actions\DeleteGallery;
 use App\Gallery\Actions\DuplicateGallery;
+use App\Gallery\Actions\ExtendGalleryExpiry;
 use App\Gallery\Actions\UpdateGallery;
 use App\Gallery\Data\GalleryNavData;
 use App\Gallery\Data\GalleryPresetData;
@@ -27,6 +28,7 @@ use App\Gallery\Support\GalleryActivity;
 use App\Gallery\Support\GalleryDesign;
 use App\Gallery\Support\GalleryDownloadGate;
 use App\Gallery\Support\GalleryPermissions;
+use App\Gallery\Support\GalleryPresetDeviation;
 use App\Gallery\Support\GallerySlug;
 use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
@@ -70,7 +72,7 @@ use Inertia\Response;
 class GalleryRecordController extends Controller
 {
     /** Die Abschnitte der Einstellungen. Kein Modell, nur fünf Wörter. */
-    private const SECTIONS = ['zugang', 'download', 'darstellung'];
+    private const SECTIONS = ['zugang', 'ansehen', 'download', 'erlaubt', 'ablauf', 'darstellung'];
 
     public function __construct(private readonly DocumentMergeData $mergeData) {}
 
@@ -234,8 +236,13 @@ class GalleryRecordController extends Controller
                 'watermarkText' => $gallery->watermark_text,
                 'downloadRule' => $gallery->download_rule,
                 'downloadInvoiceId' => $gallery->downloadInvoice?->public_id,
+                'downloadBlockedByPayment' => $gallery->download_rule === 'after_payment' && ! GalleryDownloadGate::allows($gallery),
+                'downloadInvoiceOpenAmount' => GalleryDownloadGate::openAmount($gallery),
                 'downloadSizes' => $gallery->download_sizes,
                 'expiryReminder' => $gallery->expiry_reminder,
+                'status' => $gallery->lifecycle(),
+                'isExpired' => $gallery->isExpired(),
+                'preset' => GalleryPresetDeviation::for($gallery->loadMissing('preset')),
                 'albumLimit' => $gallery->album_limit,
                 'followsPlan' => GalleryDownloadGate::followsPlan($gallery),
                 'invoices' => $gallery->case_id === null ? [] : Invoice::query()
@@ -247,6 +254,7 @@ class GalleryRecordController extends Controller
                         'id' => $invoice->public_id,
                         'number' => $invoice->number,
                         'status' => $invoice->status(),
+                        'openAmount' => (int) $invoice->installments->sum(fn ($row) => $row->remaining()),
                     ])
                     ->all(),
                 'offers' => [
@@ -284,14 +292,23 @@ class GalleryRecordController extends Controller
             // gallery that already exists (GalleryPresetController::
             // applyToGallery).
             'presets' => GalleryPresetData::collect(GalleryPreset::query()->orderBy('name')->get()),
-            'figures' => LiveUpdate::live([
-                'published' => $version?->version,
-                'assets' => $sets->sum('assets_count'),
-                'expiresAt' => $gallery->expires_at?->format('Y-m-d'),
-                'marked' => $version === null ? 0 : AssetFavorite::query()->where('gallery_version_id', $version->id)->count(),
-                'downloaded' => $version === null ? 0 : DownloadEvent::query()->where('gallery_version_id', $version->id)->count(),
-                'viewed' => GalleryView::query()->where('gallery_id', $gallery->id)->count(),
-            ]),
+            'figures' => LiveUpdate::live((function () use ($gallery, $version, $sets): array {
+                $since = now()->subDay();
+
+                return [
+                    'published' => $version?->version,
+                    'assets' => $sets->sum('assets_count'),
+                    'expiresAt' => $gallery->expires_at?->format('Y-m-d'),
+                    'marked' => $version === null ? 0 : AssetFavorite::query()->where('gallery_version_id', $version->id)->count(),
+                    'downloaded' => $version === null ? 0 : DownloadEvent::query()->where('gallery_version_id', $version->id)->count(),
+                    'viewed' => GalleryView::query()->where('gallery_id', $gallery->id)->count(),
+                    'recent' => [
+                        'viewed' => GalleryView::query()->where('gallery_id', $gallery->id)->where('created_at', '>=', $since)->count(),
+                        'marked' => $version === null ? 0 : AssetFavorite::query()->where('gallery_version_id', $version->id)->where('created_at', '>=', $since)->count(),
+                        'downloaded' => $version === null ? 0 : DownloadEvent::query()->where('gallery_version_id', $version->id)->where('created_at', '>=', $since)->count(),
+                    ],
+                ];
+            })()),
             'sets' => LiveUpdate::live($sets->map(fn ($set) => [
                 'id' => $set->public_id,
                 'name' => $set->name,
@@ -498,6 +515,25 @@ class GalleryRecordController extends Controller
         }
 
         $updateGallery($gallery, $fields);
+
+        return back();
+    }
+
+    public function extendExpiry(Request $request, Gallery $gallery, ExtendGalleryExpiry $extend): RedirectResponse
+    {
+        $this->authorize('manageMedia', $gallery);
+
+        $validated = $request->validate([
+            'days' => ['required_without:expires_at', 'prohibits:expires_at', 'integer', 'min:1', 'max:3650'],
+            'expires_at' => ['required_without:days', 'prohibits:days', 'date'],
+        ]);
+
+        $extend(
+            $gallery,
+            isset($validated['days']) ? (int) $validated['days'] : null,
+            $validated['expires_at'] ?? null,
+            auth('staff')->user(),
+        );
 
         return back();
     }

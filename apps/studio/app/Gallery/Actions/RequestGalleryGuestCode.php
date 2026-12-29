@@ -4,7 +4,6 @@ namespace App\Gallery\Actions;
 
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryEmailVerification;
-use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Notifications\GalleryGuestCode;
 use App\Notifications\Jobs\SendMailNotification;
 use App\Support\AuditLogger;
@@ -23,13 +22,10 @@ use Illuminate\Support\Facades\Notification;
  */
 class RequestGalleryGuestCode
 {
-    public function __invoke(Gallery $gallery, string $email, string $name): GalleryEmailVerification
+    public function __invoke(Gallery $gallery, string $email, ?string $name = null): GalleryEmailVerification
     {
         $email = mb_strtolower(trim($email));
-
-        // Der Name wird bei jeder Anforderung mitgeführt: wer sich vertippt
-        // hat, korrigiert ihn, indem er es noch einmal versucht.
-        GalleryGuest::forGallery($gallery, $email, $name);
+        $cleanName = $name !== null && trim($name) !== '' ? trim($name) : null;
 
         $token = bin2hex(random_bytes(32));
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -37,6 +33,7 @@ class RequestGalleryGuestCode
         $verification = GalleryEmailVerification::create([
             'gallery_id' => $gallery->id,
             'email' => $email,
+            'pending_name' => $cleanName,
             'token_hash' => GalleryEmailVerification::hash($token),
             'code_hash' => GalleryEmailVerification::hash($code),
             'expires_at' => now()->addMinutes(GalleryEmailVerification::VALID_FOR_MINUTES),

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, wa
 import { useElementBounding, useMediaQuery, useWindowSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { router, useForm, usePage } from '@inertiajs/vue3'
+import GalleryEmailSheet from '@/portal/components/GalleryEmailSheet.vue'
 import GalleryGates from '@/portal/components/GalleryGates.vue'
 import type { VisitOptions } from '@inertiajs/core'
 import GalleryIntro from '@/portal/components/GalleryIntro.vue'
@@ -76,6 +77,7 @@ const props = defineProps<{
   offers: { downloads: boolean; original: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
   intro: boolean
   locked: boolean
+  needsEmailVerification?: boolean
   downloadAfterPayment: boolean
   // Nur für den Kunden: die Rechnung, die den Download freigibt.
   payUrl: string | null
@@ -328,6 +330,7 @@ const selected = ref(new Set<string>())
 const chosen = computed(() => [...selected.value])
 const allPrivate = computed(() => chosen.value.length > 0 && chosen.value.every((key) => isPrivate.value.has(key)))
 const sheetOpen = ref(false)
+const emailSheetOpen = ref(false)
 const listPicker = ref(false)
 const toast = ref<{ text: string; undo: string[] | null } | null>(null)
 let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -581,6 +584,13 @@ function noteHeart(text: string) {
 }
 
 async function heart(key: string) {
+  if (!props.lists && props.needsEmailVerification) {
+    slideshow.value = null
+    emailSheetOpen.value = true
+
+    return
+  }
+
   const server = isFavourite(key)
   const want = !server
 
@@ -789,6 +799,10 @@ const COVER_INPUT = [
 
         <span v-if="offers.lists && album" data-testid="album-counter" class="text-body font-semibold tabular-nums whitespace-nowrap">{{ albumLabel(album, t) }}</span>
 
+        <Button v-if="needsEmailVerification && (offers.lists || offers.comments)" data-testid="bar-request-email" class="min-h-11 max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="emailSheetOpen = true">
+          {{ $t('gallery.emailConfirmAction') }}
+        </Button>
+
         <Button v-if="lists && shown.length" class="min-h-11 max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="startSelecting()">
           {{ $t('gallery.select') }}
         </Button>
@@ -944,9 +958,11 @@ const COVER_INPUT = [
         :unhiding="active === HIDDEN"
         :hearted="isFavourite"
         :private-keys="lists ? isPrivate : null"
-        :paused="sheetOpen"
+        :needs-email-verification="needsEmailVerification"
+        :paused="sheetOpen || emailSheetOpen"
         @favorite="heart"
         @private="privateFromView"
+        @request-email="emailSheetOpen = true"
         @slideshow="(i) => { openAt = null; slideshow = { index: i, from: 'single' } }"
       />
 
@@ -958,6 +974,7 @@ const COVER_INPUT = [
         :label="slideshowLabel"
         :favorites="offers.lists"
         :hearted="isFavourite"
+        :paused="emailSheetOpen || sheetOpen"
         @favorite="heart"
         @end="endSlideshow"
       />
@@ -1106,6 +1123,7 @@ const COVER_INPUT = [
       </div>
 
       <GalleryPrivateSheet v-if="sheetOpen" :count="toChange(chosen, isPrivate, true).length" @confirm="confirmSheet" @cancel="sheetOpen = false" />
+      <GalleryEmailSheet v-if="emailSheetOpen" :gallery-id="gallery.id" @close="emailSheetOpen = false" />
 
       <!-- Die Live-Region steht vor ihrem Text; erst dann sagt ein Screenreader ihn an. -->
       <div role="status" aria-live="polite" data-tokens class="pointer-events-none fixed inset-x-0 z-60 flex justify-center px-4" :style="{ bottom: toastBottom }">

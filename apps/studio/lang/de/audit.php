@@ -49,6 +49,7 @@ return [
     'gallery.duplicated' => 'Galerie dupliziert',
     'gallery.email_verification_issued' => 'Galerie: Bestätigungscode gesendet',
     'gallery.email_verified' => 'Galerie: E-Mail bestätigt',
+    'gallery.expiry_extended' => 'Galerie-Laufzeit verlängert',
     'gallery.guest_code_issued' => 'Galerie: Gästecode ausgestellt',
     'gallery.guest_confirmed' => 'Galerie: Gast bestätigt',
     'gallery.list.accepted' => 'Album-Auswahl übernommen',

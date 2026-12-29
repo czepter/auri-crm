@@ -18,7 +18,7 @@ const meta = {
     mode: 'internal',
     project,
     shootId: 's-rahn',
-    siblings: [{ id: 'g-rahn', title: 'Getting Ready', projectName: 'Hochzeit Rahn', projectType: 'wedding', projectTypeLabel: 'Hochzeit', assetCount: 48, version: 1, expiresAt: '2027-02-01', cover: null, status: 'published', downloadRule: 'open' }],
+    siblings: [{ id: 'g-rahn', title: 'Getting Ready', projectName: 'Hochzeit Rahn', projectType: 'wedding', projectTypeLabel: 'Hochzeit', assetCount: 48, version: 1, expiresAt: '2027-02-01', cover: null, status: 'published', downloadRule: 'open', eventDate: '2026-09-19', actionGroup: 'client', albumListStatus: null, albumSelectedCount: null, albumLimit: null, downloadBlockedByPayment: false, downloadInvoiceOpenAmount: null, viewCount: 0, downloadCount: 0, neverViewed: true, neverDownloaded: true, expiringWithinDays: null }],
     address: 'galerie.example/hochzeit-rahn',
   },
 } satisfies Meta<typeof Create>

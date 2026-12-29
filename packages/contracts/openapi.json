@@ -26,6 +26,13 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "name": "asset_key",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -55,6 +62,9 @@
                                                             "own": {
                                                                 "type": "boolean"
                                                             },
+                                                            "studio": {
+                                                                "type": "boolean"
+                                                            },
                                                             "created_at": {
                                                                 "type": "string"
                                                             }
@@ -63,6 +73,7 @@
                                                             "body",
                                                             "author",
                                                             "own",
+                                                            "studio",
                                                             "created_at"
                                                         ]
                                                     }
@@ -78,6 +89,28 @@
                                     },
                                     "required": [
                                         "comments"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                ""
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
                                     ]
                                 }
                             }
@@ -117,6 +150,27 @@
                                     "body": {
                                         "type": "string",
                                         "maxLength": 2000
+                                    },
+                                    "guest_pass": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 512
+                                    },
+                                    "guest_id": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 64
+                                    },
+                                    "name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 120
                                     }
                                 },
                                 "required": [
@@ -147,6 +201,9 @@
                                                 "own": {
                                                     "type": "boolean"
                                                 },
+                                                "studio": {
+                                                    "type": "boolean"
+                                                },
                                                 "created_at": {
                                                     "type": "string"
                                                 }
@@ -155,6 +212,7 @@
                                                 "body",
                                                 "author",
                                                 "own",
+                                                "studio",
                                                 "created_at"
                                             ]
                                         }
@@ -179,6 +237,25 @@
                                             "examples": [
                                                 ""
                                             ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview."
                                         }
                                     },
                                     "required": [
@@ -235,6 +312,28 @@
                             }
                         }
                     },
+                    "403": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                ""
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     }
@@ -266,6 +365,37 @@
                         }
                     }
                 ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "guest_pass": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 512
+                                    },
+                                    "guest_id": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 64
+                                    },
+                                    "favorited": {
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "200": {
                         "description": "",
@@ -306,6 +436,28 @@
                                 }
                             }
                         }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
@@ -4901,13 +5053,15 @@
                                         "maxLength": 255
                                     },
                                     "name": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "maxLength": 120
                                     }
                                 },
                                 "required": [
-                                    "email",
-                                    "name"
+                                    "email"
                                 ]
                             }
                         }
@@ -5033,7 +5187,10 @@
                                             "type": "boolean"
                                         },
                                         "name": {
-                                            "type": "string"
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
                                         },
                                         "email": {
                                             "type": "string"
@@ -5840,6 +5997,9 @@
                                                         "locked": {
                                                             "type": "boolean"
                                                         },
+                                                        "requiresVerifiedEmail": {
+                                                            "type": "boolean"
+                                                        },
                                                         "downloads": {
                                                             "type": "boolean"
                                                         },
@@ -5952,6 +6112,7 @@
                                                         "permissions",
                                                         "intro",
                                                         "locked",
+                                                        "requiresVerifiedEmail",
                                                         "downloads",
                                                         "downloadSizes",
                                                         "downloadPin",
@@ -6061,6 +6222,9 @@
                                                             "type": "boolean"
                                                         },
                                                         "locked": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "requiresVerifiedEmail": {
                                                             "type": "boolean"
                                                         },
                                                         "downloads": {
@@ -6173,6 +6337,7 @@
                                                         "permissions",
                                                         "intro",
                                                         "locked",
+                                                        "requiresVerifiedEmail",
                                                         "downloads",
                                                         "downloadSizes",
                                                         "downloadPin",

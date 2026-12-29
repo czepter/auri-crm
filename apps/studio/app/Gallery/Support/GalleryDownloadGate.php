@@ -32,6 +32,28 @@ final class GalleryDownloadGate
         };
     }
 
+    public static function openAmount(Gallery $gallery): ?int
+    {
+        if ($gallery->download_rule !== 'after_payment' || self::allows($gallery)) {
+            return null;
+        }
+
+        $rows = self::planRows($gallery);
+        if ($rows !== null) {
+            $sum = (int) $rows
+                ->reject(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid)
+                ->sum(fn (PaymentInstallment $row) => $row->remaining());
+
+            return $sum > 0 ? $sum : null;
+        }
+
+        $sum = (int) self::unpaid($gallery)
+            ->flatMap(fn (Invoice $invoice) => $invoice->installments)
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+
+        return $sum > 0 ? $sum : null;
+    }
+
     /** Die Rechnung, die der Kunde als Nächstes bezahlen muss, oder null. */
     public static function invoiceToPay(Gallery $gallery): ?Invoice
     {

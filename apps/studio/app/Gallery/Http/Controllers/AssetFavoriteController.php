@@ -4,6 +4,7 @@ namespace App\Gallery\Http\Controllers;
 
 use App\Gallery\Actions\NotifyStudioOfEngagement;
 use App\Gallery\Models\AssetFavorite;
+use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Notifications\AssetFavorited;
 use App\Gallery\Support\IdentifiesGalleryGuest;
@@ -11,6 +12,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * G-09: the lightbox's favorite toggle. A gallery guest has no account, and
@@ -40,13 +42,18 @@ class AssetFavoriteController extends Controller
     /** The current guest's favorited asset keys within one version. */
     public function index(Request $request, GalleryVersion $galleryVersion): JsonResponse
     {
-        $me = $this->guest($request, $galleryVersion);
+        abort_if($galleryVersion->gallery->view_mode === 'locked', 403);
 
-        $keys = $me === null
+        $gateOn = $galleryVersion->gallery->requiresVerifiedEmail();
+        $identifier = $gateOn || $this->hasGuestPass($request)
+            ? $this->guest($request, $galleryVersion)?->identifier
+            : $this->anonymousIdentifier($request, $galleryVersion);
+
+        $keys = $identifier === null
             ? collect()
             : AssetFavorite::query()
                 ->where('gallery_version_id', $galleryVersion->id)
-                ->where('guest_identifier', $me->identifier)
+                ->where('guest_identifier', $identifier)
                 ->whereIn('asset_key', array_column($galleryVersion->assetsFor(false), 'key'))
                 ->pluck('asset_key');
 
@@ -55,18 +62,41 @@ class AssetFavoriteController extends Controller
 
     public function toggle(Request $request, GalleryVersion $galleryVersion, string $key): JsonResponse
     {
-        // Kein Herz ohne Absender. Wer es setzt, soll es auf dem naechsten
-        // Geraet wiederfinden — und das geht nur ueber eine bestaetigte
-        // Adresse.
-        $me = $this->guest($request, $galleryVersion);
-        abort_if($me === null, 403);
+        abort_if($galleryVersion->gallery->view_mode === 'locked', 403);
+
+        $gateOn = $galleryVersion->gallery->requiresVerifiedEmail();
+        $me = null;
+
+        if ($gateOn || $this->hasGuestPass($request)) {
+            $me = $this->guest($request, $galleryVersion);
+            abort_if($me === null, 403);
+        }
+
+        $validated = $request->validate([
+            'guest_pass' => ['nullable', 'string', 'max:512'],
+            'guest_id' => ['nullable', 'string', 'max:64'],
+            'favorited' => ['nullable', 'boolean'],
+        ]);
+
+        if ($me !== null) {
+            $identifier = $me->identifier;
+        } else {
+            $rawGuestId = trim((string) ($validated['guest_id'] ?? ''));
+            if ($rawGuestId === '') {
+                throw ValidationException::withMessages([
+                    'guest_id' => [__('validation.required', ['attribute' => 'guest_id'])],
+                ]);
+            }
+
+            $identifier = GalleryGuest::anonymousIdentifierFor($galleryVersion->gallery, $rawGuestId);
+        }
 
         abort_unless($galleryVersion->sees($key, false), 404);
 
         $favorite = AssetFavorite::query()
             ->where('gallery_version_id', $galleryVersion->id)
             ->where('asset_key', $key)
-            ->where('guest_identifier', $me->identifier)
+            ->where('guest_identifier', $identifier)
             ->first();
 
         // AURIC-111: a tap held over the sign-in sets rather than flips, so a
@@ -87,7 +117,7 @@ class AssetFavoriteController extends Controller
             $created = AssetFavorite::create([
                 'gallery_version_id' => $galleryVersion->id,
                 'asset_key' => $key,
-                'guest_identifier' => $me->identifier,
+                'guest_identifier' => $identifier,
             ]);
 
             // G-12: reaches the studio through the unread stream — only on

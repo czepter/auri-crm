@@ -23,7 +23,7 @@ class GalleryEmailVerification extends Model
 
     public const VALID_FOR_MINUTES = 30;
 
-    protected $fillable = ['gallery_id', 'email', 'token_hash', 'code_hash', 'expires_at'];
+    protected $fillable = ['gallery_id', 'email', 'pending_name', 'token_hash', 'code_hash', 'expires_at'];
 
     protected $hidden = ['token_hash', 'code_hash'];
 

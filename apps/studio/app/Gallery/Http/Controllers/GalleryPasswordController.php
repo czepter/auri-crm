@@ -56,7 +56,7 @@ class GalleryPasswordController extends Controller
         // G-14: withdrawn closes this entry point too — it is the one this
         // whole screen exists behind, so a link that still resolves the
         // model must not still resolve the gate.
-        abort_if($gallery->isWithdrawn(), 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired(), 404);
 
         $unlocked = $claims->viewGranted($gallery);
         $version = $unlocked ? $gallery->currentVersion : null;
@@ -118,6 +118,9 @@ class GalleryPasswordController extends Controller
             ],
             'intro' => $gallery->intro_enabled,
             'locked' => $gallery->view_mode === 'locked',
+            'needsEmailVerification' => ! $isClient
+                && $gallery->requiresVerifiedEmail()
+                && ! $claims->has($gallery, GalleryAccessSession::EMAIL, $gallery->email_verification_version),
             'downloadAfterPayment' => $gallery->download_rule === 'after_payment' && ! GalleryDownloadGate::allows($gallery),
             'payUrl' => $payUrl,
             // AURIC-122: what the banner above the grid names; null whenever
@@ -190,7 +193,7 @@ class GalleryPasswordController extends Controller
         // enumerate withdrawn ids. Falling through with $model nulled reuses
         // the exact same "nonexistent" branch below rather than a second one
         // that could drift from it.
-        if ($model?->isWithdrawn()) {
+        if ($model?->isWithdrawn() || $model?->isExpired()) {
             $model = null;
         }
 

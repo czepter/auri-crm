@@ -1,21 +1,20 @@
-import { passHeader } from './favorites'
+import { guestId, passHeader } from './favorites'
 
 /**
  * G-12: the lightbox's comment rail — mockup 10's `.cmts`/`.lbwrite`, cut
  * from G-09 to this story.
- *
- * Der Absender steht seit der Gast-Identität fest: der signierte Pass aus
- * guest.ts weist ihn aus, und die api schickt den Namen zurück, den er beim
- * Bestätigen hinterlegt hat. Die Adresse bleibt dabei auf dem Server —
- * sichtbar ist der Name.
  */
 export interface GalleryComment {
   body: string
-  /** G-01 (#229): a signed-in client's own name, or "Gast". Always the latter here. */
   author: string
   own: boolean
+  studio: boolean
   createdAt: string
 }
+
+export type PostCommentResult =
+  | { ok: true; comment: GalleryComment }
+  | { ok: false; status: number; reason: 'signin' | 'validation' | 'throttled' | 'failed' }
 
 function commentsPath(versionPublicId: string): string {
   return `/api/gallery-versions/${versionPublicId}/comments`
@@ -27,21 +26,28 @@ export async function fetchComments(
   versionPublicId: string,
   key: string,
   pass?: string | null,
+  guestPass?: string | null,
+  requiresVerifiedEmail = true,
 ): Promise<GalleryComment[]> {
   try {
+    const params = new URLSearchParams({ asset_key: key })
+    if (guestPass) params.set('guest_pass', guestPass)
+    else if (!requiresVerifiedEmail) params.set('guest_id', guestId())
+
     const response = await fetch(
-      `${apiBase}${commentsPath(versionPublicId)}?asset_key=${encodeURIComponent(key)}`,
+      `${apiBase}${commentsPath(versionPublicId)}?${params.toString()}`,
       { headers: passHeader(pass) },
     )
     if (!response.ok) return []
 
-    const body: { comments: { body: string; author?: string; own?: boolean; created_at: string }[] } =
+    const body: { comments: { body: string; author?: string; own?: boolean; studio?: boolean; created_at: string }[] } =
       await response.json()
 
     return body.comments.map((comment) => ({
       body: comment.body,
       author: comment.author ?? 'Gast',
       own: comment.own ?? false,
+      studio: Boolean(comment.studio),
       createdAt: comment.created_at,
     }))
   } catch {
@@ -49,7 +55,7 @@ export async function fetchComments(
   }
 }
 
-/** Posts one comment as this guest; resolves to it as stored, or null on failure. */
+/** Posts one comment as this guest; returns the stored comment or a structured failure reason. */
 export async function postComment(
   apiBase: string,
   versionPublicId: string,
@@ -57,27 +63,52 @@ export async function postComment(
   body: string,
   pass?: string | null,
   guestPass?: string | null,
-): Promise<GalleryComment | null> {
-  if (!guestPass) return null
+  options?: { name?: string | null; requiresVerifiedEmail?: boolean },
+): Promise<PostCommentResult> {
+  const requiresVerifiedEmail = options?.requiresVerifiedEmail ?? true
+  const name = options?.name?.trim() ?? ''
+
+  const payload = guestPass
+    ? { guest_pass: guestPass, asset_key: key, body, ...(name !== '' ? { name } : {}) }
+    : !requiresVerifiedEmail
+      ? { guest_id: guestId(), asset_key: key, body, name }
+      : null
+
+  if (!payload) return { ok: false, status: 403, reason: 'signin' }
 
   try {
     const response = await fetch(`${apiBase}${commentsPath(versionPublicId)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...passHeader(pass) },
-      body: JSON.stringify({ guest_pass: guestPass, asset_key: key, body }),
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...passHeader(pass) },
+      body: JSON.stringify(payload),
     })
-    if (!response.ok) return null
 
-    const json: { comment: { body: string; author?: string; own?: boolean; created_at: string } } =
+    if (!response.ok) {
+      const reason = response.status === 401 || response.status === 403
+        ? 'signin'
+        : response.status === 422
+          ? 'validation'
+          : response.status === 429
+            ? 'throttled'
+            : 'failed'
+
+      return { ok: false, status: response.status, reason }
+    }
+
+    const json: { comment: { body: string; author?: string; own?: boolean; studio?: boolean; created_at: string } } =
       await response.json()
 
     return {
-      body: json.comment.body,
-      author: json.comment.author ?? 'Gast',
-      own: json.comment.own ?? false,
-      createdAt: json.comment.created_at,
+      ok: true,
+      comment: {
+        body: json.comment.body,
+        author: json.comment.author ?? 'Gast',
+        own: json.comment.own ?? false,
+        studio: Boolean(json.comment.studio),
+        createdAt: json.comment.created_at,
+      },
     }
   } catch {
-    return null
+    return { ok: false, status: 0, reason: 'failed' }
   }
 }

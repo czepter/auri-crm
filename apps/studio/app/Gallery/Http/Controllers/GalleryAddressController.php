@@ -22,7 +22,7 @@ class GalleryAddressController extends Controller
             ? Gallery::findByReference($reference) ?? Gallery::findByFormerAddress(...explode('~', $reference, 2))
             : Gallery::query()->where('public_id', $reference)->first() ?? Gallery::findByLegacySlug($reference);
 
-        abort_if($gallery === null || $gallery->isWithdrawn(), 404);
+        abort_if($gallery === null || $gallery->isWithdrawn() || $gallery->isExpired(), 404);
         abort_if($address && $gallery->currentVersion === null && ! $gallery->requiresViewPassword(), 404);
 
         return response()->json(['path' => "{$gallery->prefix}/{$gallery->slug}"]);

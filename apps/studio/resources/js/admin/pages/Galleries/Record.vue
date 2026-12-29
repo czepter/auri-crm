@@ -8,6 +8,7 @@ import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { Button } from '@/ui/button'
+import { SectionTabs, type SectionTab } from '@/ui/section-tabs'
 import { copyText } from '@/ui/copy-button'
 import { HoldToConfirm } from '@/ui/hold-to-confirm'
 import { AlertDialog, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
@@ -24,10 +25,13 @@ import { copyCount, copyIds } from '@/admin/lib/galleryCopySelection'
 import { titleMatches } from '@/admin/lib/galleryDelete'
 import type { SelectionState } from '@/admin/lib/gallerySelection'
 import GalleryCoverDialog from '@/admin/components/gallery/GalleryCoverDialog.vue'
+import GalleryExtendDialog from '@/admin/components/gallery/GalleryExtendDialog.vue'
 import GalleryHead, { type HeadAction } from '@/admin/components/gallery/GalleryHead.vue'
+import GalleryQrDialog from '@/admin/components/gallery/GalleryQrDialog.vue'
+import GallerySetDialogs, { type ManagedSet } from '@/admin/components/gallery/GallerySetDialogs.vue'
 import type { Permissions } from '@/admin/lib/galleryPermissions'
+import type { GalleryPresetStatus } from '@/admin/lib/gallerySummary'
 import GallerySendDialog from '@/admin/components/gallery/GallerySendDialog.vue'
-import GalleryNav from '@/admin/components/gallery/GalleryNav.vue'
 import { showPublish as showPublishRule, shareNotice as shareNoticeRule, showWithdraw as showWithdrawRule } from '@/admin/lib/galleryPublish'
 import { xsrfHeader } from '@/admin/lib/multipartUpload'
 import Images from '@/admin/pages/Galleries/panes/Images.vue'
@@ -36,9 +40,6 @@ import Settings from '@/admin/pages/Galleries/panes/Settings.vue'
 
 const { t } = useI18n()
 
-// Was nicht zum offenen Bereich gehört, reist nicht mit — Inertia holt es
-// beim Wechsel als Teillieferung nach. Deshalb sind diese Blätter optional
-// und nicht etwa manchmal leer.
 const props = withDefaults(defineProps<{
   gallery: {
     id: string
@@ -62,10 +63,15 @@ const props = withDefaults(defineProps<{
     watermarkText: string | null
     downloadRule: 'open' | 'after_payment' | 'off'
     downloadInvoiceId: string | null
+    downloadBlockedByPayment?: boolean
+    downloadInvoiceOpenAmount?: number | null
     downloadSizes: ('original' | 'web')[]
     expiryReminder: boolean
+    status?: string
+    isExpired?: boolean
+    preset?: GalleryPresetStatus | null
     albumLimit: number | null
-    invoices: { id: string; number: string; status: string }[]
+    invoices: { id: string; number: string; status: string; openAmount?: number }[]
     followsPlan: boolean
     deviates: boolean
     withdrawn: boolean
@@ -97,6 +103,7 @@ const props = withDefaults(defineProps<{
     marked: number
     downloaded: number
     viewed: number
+    recent?: { viewed: number; marked: number; downloaded: number }
   }
   sets: { id: string; name: string; count: number; sortKey: string; sortDir: string; density: string; access: 'internal' | 'guests'; url: string }[]
   assets?: { id: string; key: string; setId: string; src: string; filename: string; width: number | null; height: number | null; isCover: boolean; favorites: number; published: boolean; private?: boolean }[]
@@ -107,12 +114,10 @@ const props = withDefaults(defineProps<{
   favoriteKeys?: string[] | null
   failedAssets?: { publicId: string; filename: string; error: string }[]
   pendingUploads?: { id: string; setId: string; filename: string; stage: 'transferring' | 'processing' | 'stalled'; size: number; modifiedAt: number }[]
-  // Bereich, Set und Abschnitt kommen aus dem Pfad. Als ref() warf jedes
-  // Neuladen den Menschen zurück auf Bilder/Alle.
   nav: App.Gallery.Data.GalleryNavData
   area: 'bilder' | 'gestaltung' | 'einstellungen' | 'aktivitaet'
   activeSetId: string | null
-  settingsSection: 'zugang' | 'download' | 'darstellung'
+  settingsSection: string
 }>(), {
   siblings: () => [],
   assets: () => [],
@@ -127,10 +132,33 @@ const props = withDefaults(defineProps<{
 
 const tab = computed(() => props.area)
 
-// Was der Gast oben sieht, ist das Titelbild — nicht das erste Bild der
-// Liste. Solange keins gesetzt ist, greift dieselbe Regel wie im Betrachter:
-// das erste. Der Rest der Vorschau ist die Reihe darunter, also alles ohne
-// das Titelbild.
+const TAB_ORDER = ['bilder', 'aktivitaet', 'einstellungen', 'gestaltung'] as const
+
+const sectionTabs = computed<SectionTab[]>(() => {
+  const byKey = new Map(props.nav.tabs.map((row) => [row.key, row]))
+  return TAB_ORDER
+    .map((key) => byKey.get(key))
+    .filter((row): row is NonNullable<typeof row> => Boolean(row))
+    .map((row) => ({
+      key: row.key,
+      label: t(row.label),
+      href: row.href,
+      count: row.key === 'aktivitaet' ? row.count : null,
+    }))
+})
+
+const managedSets = computed<ManagedSet[]>(() => {
+  const bilder = props.nav.tabs.find((row) => row.key === 'bilder')
+  return (bilder?.children ?? [])
+    .filter((child) => child.reorderable)
+    .map((child) => ({
+      key: child.key,
+      label: child.label,
+      count: child.count,
+      description: child.description,
+    }))
+})
+
 const cover = computed(() => props.assets.find((asset) => asset.isCover) ?? props.assets[0])
 const beneath = computed(() => props.assets.filter((asset) => asset.id !== cover.value?.id).slice(0, 6))
 
@@ -146,8 +174,9 @@ const showWithdraw = computed(() => props.gallery.canPublish && showWithdrawRule
 
 const sharing = ref(false)
 const sendTab = ref<'mail' | 'link'>('link')
+const showingQr = ref(false)
+const extendingExpiry = ref(false)
 
-// Wer aus einem Menü kommt, hat nach dem Schließen nur noch dessen Auslöser.
 let opener: HTMLElement | null = null
 
 function returnFocus(event: Event) {
@@ -182,12 +211,10 @@ function withdraw() {
     onError: (bag) => toast.error(Object.values(bag)[0] ?? t('galleryRecord.actionFailed')),
     onHttpException: () => {
       toast.error(t('galleryRecord.withdrawFailed'))
-
       return false
     },
     onNetworkError: () => {
       toast.error(t('galleryRecord.withdrawUnknown'), { action: { label: t('galleryRecord.reload'), onClick: () => router.reload() } })
-
       return false
     },
   })
@@ -195,11 +222,9 @@ function withdraw() {
 
 const choosingPrerelease = ref(false)
 const prereleaseMode = ref<'version' | 'own'>('version')
-
 const prereleaseSelection = ref<SelectionState>({ selected: new Set(), anchor: null })
 const allAssetIds = computed(() => props.assets.map((asset) => asset.id))
 
-// Die Bilder gehören nur zu zwei Bereichen; hier werden sie erst bei Bedarf nachgeladen.
 watch([choosingPrerelease, prereleaseMode], ([open, mode]) => {
   if (open && mode === 'own' && props.assets.length === 0 && props.figures.assets > 0) router.reload({ only: ['assets'] })
 })
@@ -232,8 +257,6 @@ function stopPrerelease() {
   router.delete(`/galerien/${props.gallery.id}/pre-release`, { preserveScroll: true })
 }
 
-// R31: JSON, not Inertia — each mints a pass and hands back the guest url,
-// nothing here reloads the page.
 async function mintPreviewUrl(path: string): Promise<string | null> {
   const response = await fetch(`/galerien/${props.gallery.id}/${path}`, {
     method: 'POST',
@@ -243,13 +266,6 @@ async function mintPreviewUrl(path: string): Promise<string | null> {
   return response.ok ? ((await response.json()) as { url: string }).url : null
 }
 
-// Minor (fix round 1): a failed mint (403, stale CSRF, network) used to be a
-// silent no-op — no tab, nothing copied, nothing said — and a successful
-// copy gave no confirmation either, so the studio could not tell one from
-// the other. actionStatus is the one place both outcomes surface, next to
-// the buttons that triggered them. `url` is set only when a link exists but
-// could not be copied — shown selectable rather than lost, and left on
-// screen (no auto-clear) until the next action replaces it.
 const actionStatus = ref<{ ok: boolean; message: string; url?: string } | null>(null)
 let actionStatusTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -261,14 +277,6 @@ function flashStatus(ok: boolean, message: string, url?: string) {
   }
 }
 
-// Fix round 3: `await navigator.clipboard?.writeText(url)` used to await
-// undefined outright when the browser offered no Clipboard API (any
-// non-secure context) — the optional chain short-circuits the call, but
-// `await` sits outside it, so execution reached flashStatus(true, …)
-// regardless and reported a copy that never happened, onto a link that
-// then existed nowhere at all. Checked explicitly instead, and the link
-// itself is shown when it cannot be copied — a link the studio can select
-// beats a message about one it cannot.
 async function createPreviewLink() {
   const url = await mintPreviewUrl('vorschau-link')
   if (!url) {
@@ -293,11 +301,6 @@ function saveAsPreset() {
 const applyingPreset = ref(false)
 const applyForm = useForm({ gallery_preset_id: '' })
 
-// Important (fix round 1): downloads/lists/comments go live the instant
-// this posts on an already-published gallery — unlike design, which only
-// creates a draft deviation until the next Veröffentlichen. The dialog
-// names exactly what the chosen preset will overwrite, the same way
-// Create.vue's own fields already do by reflecting the preset's values.
 const selectedPreset = computed(() => props.presets.find((row) => row.id === applyForm.gallery_preset_id) ?? null)
 const presetChanges = computed(() => {
   const preset = selectedPreset.value
@@ -331,6 +334,8 @@ function saveFocal(focal: { x: number; y: number }) {
 }
 
 const changingCover = ref(false)
+const imagesPane = useTemplateRef<InstanceType<typeof Images>>('imagesPane')
+const setDialogs = useTemplateRef<InstanceType<typeof GallerySetDialogs>>('setDialogs')
 
 const HEAD: Record<HeadAction, () => unknown> = {
   share: () => openSend('link'),
@@ -347,6 +352,8 @@ const HEAD: Record<HeadAction, () => unknown> = {
     deleting.value = true
   },
   resumeCopy,
+  upload: () => imagesPane.value?.triggerUpload(),
+  changeCover: () => (changingCover.value = true),
 }
 
 function onHead(name: HeadAction, from: HTMLElement | null) {
@@ -355,7 +362,6 @@ function onHead(name: HeadAction, from: HTMLElement | null) {
 }
 
 const online = useOnline()
-const galleryNav = useTemplateRef<InstanceType<typeof GalleryNav>>('galleryNav')
 
 const loading = ref(false)
 const failedVisit = ref<URL | null>(null)
@@ -390,163 +396,160 @@ const stopListening = [
 onUnmounted(() => stopListening.forEach((stop) => stop()))
 
 const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5]
-
 </script>
 
 <template>
   <AdminLayout active="galerien">
     <Page wide>
-    <div data-tokens class="flex h-screen min-w-0 flex-1 flex-col max-[640px]:h-auto">
-      <GalleryHead
-        :gallery="gallery"
-        :state="publishState"
-        :expires-at="figures.expiresAt"
-        :publishable="showPublish"
-        :withdrawable="showWithdraw"
-        :has-presets="presets.length > 0"
-        :status="actionStatus"
-        @action="onHead"
-      />
-
-      <GallerySendDialog
-        v-model:open="sharing"
-        v-model:tab="sendTab"
-        :gallery="gallery"
-        :sets="sets"
-        :total="figures.assets"
-        :recipient="gallery.recipient"
-        :publishable="showPublish"
-        :notice="shareNotice"
-        @close-auto-focus="returnFocus"
-      />
-      <GalleryCoverDialog v-model:open="changingCover" :gallery-id="gallery.id" :assets="assets" />
-
-      <AlertDialog v-model:open="withdrawing">
-        <AlertDialogContent @close-auto-focus="returnFocus">
-          <AlertDialogHeader>
-            <AlertDialogTitle>{{ $t('galleryRecord.withdrawTitle') }}</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogBody>{{ $t('galleryRecord.withdrawBody') }}</AlertDialogBody>
-          <AlertDialogFooter>
-            <Button type="button" tone="destructive" @click="withdrawing = false; withdraw()">{{ $t('galleryRecord.withdraw') }}</Button>
-            <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog v-model:open="deleting">
-        <AlertDialogContent @close-auto-focus="returnFocus">
-          <AlertDialogHeader>
-            <AlertDialogTitle>{{ $t('galleryRecord.deleteTitle') }}</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogBody class="flex flex-col gap-2">
-            <Button type="button" variant="outline" class="self-start" @click="requestArchive">{{ $t('galleryRecord.deleteArchive') }}</Button>
-            <div v-if="gallery.title" class="flex flex-col gap-2">
-              <Label for="gallery-delete-title">{{ $t('galleryRecord.deleteConfirm', { title: gallery.title }) }}</Label>
-              <Input id="gallery-delete-title" v-model="typedTitle" type="text" autocomplete="off" />
-            </div>
-          </AlertDialogBody>
-          <AlertDialogFooter>
-            <HoldToConfirm tone="destructive" :disabled="!titleMatches(typedTitle, gallery.title)" @confirm="deleting = false; destroy()">{{ $t('common.delete') }}</HoldToConfirm>
-            <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <Dialog v-model:open="choosingPrerelease">
-        <DialogContent @close-auto-focus="returnFocus">
-          <DialogHeader>
-            <DialogTitle>{{ $t('galleryRecord.prerelease') }}</DialogTitle>
-          </DialogHeader>
-
-          <DialogBody>
-            <ChoiceGroup
-              v-model="prereleaseMode"
-              :options="(['version', 'own'] as const).map((value) => ({ value, label: $t(`galleryRecord.prereleaseMode.${value}`) }))"
-            />
-            <template v-if="prereleaseMode === 'own' && assets.length">
-              <p class="mt-4 text-small text-ink-2">{{ $t('galleryRecord.prereleasePick', { count: copyCount(prereleaseSelection.selected, allAssetIds) }) }}</p>
-              <GalleryAssetPicker v-model="prereleaseSelection" :assets="assets" class="mt-2" />
-            </template>
-          </DialogBody>
-
-          <DialogFooter>
-            <Button class="ml-auto" type="button" @click="startPrerelease">{{ $t('galleryRecord.prereleaseStart') }}</Button>
-            <DialogClose as-child>
-              <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
-            </DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog v-model:open="savingPreset">
-        <DialogContent @close-auto-focus="returnFocus">
-          <DialogHeader>
-            <DialogTitle>{{ $t('galleryRecord.saveAsPreset') }}</DialogTitle>
-          </DialogHeader>
-
-          <DialogBody>
-            <form id="gallery-preset-form" class="flex flex-col gap-2" @submit.prevent="saveAsPreset">
-              <Label for="preset-name">{{ $t('galleryPresets.nameField') }}</Label>
-              <Input id="preset-name" v-model="presetForm.name" type="text" maxlength="120" required />
-              <p v-if="presetForm.errors.name" class="text-small  text-destructive">{{ presetForm.errors.name }}</p>
-            </form>
-          </DialogBody>
-
-          <DialogFooter>
-            <Button class="ml-auto" type="submit" form="gallery-preset-form" :disabled="presetForm.processing">
-              {{ $t('common.save') }}
-            </Button>
-            <DialogClose as-child>
-              <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
-            </DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog v-model:open="applyingPreset">
-        <DialogContent @close-auto-focus="returnFocus">
-          <DialogHeader>
-            <DialogTitle>{{ $t('galleryRecord.applyPreset') }}</DialogTitle>
-          </DialogHeader>
-
-          <DialogBody>
-            <form id="gallery-preset-apply-form" class="flex flex-col gap-2" @submit.prevent="applyPreset">
-              <Label for="preset-apply">{{ $t('galleryRecord.applyPresetField') }}</Label>
-              <Select v-model="applyForm.gallery_preset_id" required>
-                <SelectTrigger id="preset-apply"><SelectValue :placeholder="$t('galleryRecord.applyPresetPlaceholder')" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="preset in presets" :key="preset.id" :value="preset.id">{{ preset.name }}</SelectItem>
-                </SelectContent>
-              </Select>
-              <p v-if="presetChanges.length" class="text-small  text-faint">
-                {{ $t('galleryRecord.applyPresetChanges') }} {{ presetChanges.join(' · ') }}
-              </p>
-            </form>
-          </DialogBody>
-
-          <DialogFooter>
-            <Button class="ml-auto" type="submit" form="gallery-preset-apply-form" :disabled="applyForm.processing">
-              {{ $t('galleryRecord.applyPreset') }}
-            </Button>
-            <DialogClose as-child>
-              <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
-            </DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <div class="flex min-h-0 flex-1 max-[640px]:flex-col">
-        <GalleryNav
-          ref="galleryNav"
-          :nav="nav"
+      <div data-tokens class="flex min-h-screen min-w-0 flex-1 flex-col">
+        <GalleryHead
+          :gallery="gallery"
           :area="area"
-          :active-set-id="activeSetId"
-          :gallery-id="gallery.id"
-          @change-cover="changingCover = true"
+          :state="publishState"
+          :expires-at="figures.expiresAt"
+          :publishable="showPublish"
+          :withdrawable="showWithdraw"
+          :has-presets="presets.length > 0"
+          :status="actionStatus"
+          @action="onHead"
         />
 
-        <div class="flex min-w-0 flex-1 flex-col overflow-y-auto max-[640px]:overflow-visible">
+        <div class="px-8 max-[640px]:px-4">
+          <SectionTabs :tabs="sectionTabs" :active="area" :aria-label="gallery.title ?? $t('galleries.title')" />
+        </div>
+
+        <GallerySendDialog
+          v-model:open="sharing"
+          v-model:tab="sendTab"
+          :gallery="gallery"
+          :sets="sets"
+          :total="figures.assets"
+          :recipient="gallery.recipient"
+          :publishable="showPublish"
+          :notice="shareNotice"
+          @close-auto-focus="returnFocus"
+        />
+        <GalleryQrDialog v-model:open="showingQr" :gallery="gallery" />
+        <GalleryExtendDialog v-model:open="extendingExpiry" :gallery="gallery" />
+        <GalleryCoverDialog v-model:open="changingCover" :gallery-id="gallery.id" :assets="assets" />
+        <GallerySetDialogs ref="setDialogs" :gallery-id="gallery.id" :sets="managedSets" :active-set-id="activeSetId" />
+
+        <AlertDialog v-model:open="withdrawing">
+          <AlertDialogContent @close-auto-focus="returnFocus">
+            <AlertDialogHeader>
+              <AlertDialogTitle>{{ $t('galleryRecord.withdrawTitle') }}</AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogBody>{{ $t('galleryRecord.withdrawBody') }}</AlertDialogBody>
+            <AlertDialogFooter>
+              <Button type="button" tone="destructive" @click="withdrawing = false; withdraw()">{{ $t('galleryRecord.withdraw') }}</Button>
+              <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog v-model:open="deleting">
+          <AlertDialogContent @close-auto-focus="returnFocus">
+            <AlertDialogHeader>
+              <AlertDialogTitle>{{ $t('galleryRecord.deleteTitle') }}</AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogBody class="flex flex-col gap-2">
+              <Button type="button" variant="outline" class="self-start" @click="requestArchive">{{ $t('galleryRecord.deleteArchive') }}</Button>
+              <div v-if="gallery.title" class="flex flex-col gap-2">
+                <Label for="gallery-delete-title">{{ $t('galleryRecord.deleteConfirm', { title: gallery.title }) }}</Label>
+                <Input id="gallery-delete-title" v-model="typedTitle" type="text" autocomplete="off" />
+              </div>
+            </AlertDialogBody>
+            <AlertDialogFooter>
+              <HoldToConfirm tone="destructive" :disabled="!titleMatches(typedTitle, gallery.title)" @confirm="deleting = false; destroy()">{{ $t('common.delete') }}</HoldToConfirm>
+              <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <Dialog v-model:open="choosingPrerelease">
+          <DialogContent @close-auto-focus="returnFocus">
+            <DialogHeader>
+              <DialogTitle>{{ $t('galleryRecord.prerelease') }}</DialogTitle>
+            </DialogHeader>
+
+            <DialogBody>
+              <ChoiceGroup
+                v-model="prereleaseMode"
+                :options="(['version', 'own'] as const).map((value) => ({ value, label: $t(`galleryRecord.prereleaseMode.${value}`) }))"
+              />
+              <template v-if="prereleaseMode === 'own' && assets.length">
+                <p class="mt-4 text-small text-ink-2">{{ $t('galleryRecord.prereleasePick', { count: copyCount(prereleaseSelection.selected, allAssetIds) }) }}</p>
+                <GalleryAssetPicker v-model="prereleaseSelection" :assets="assets" class="mt-2" />
+              </template>
+            </DialogBody>
+
+            <DialogFooter>
+              <Button class="ml-auto" type="button" @click="startPrerelease">{{ $t('galleryRecord.prereleaseStart') }}</Button>
+              <DialogClose as-child>
+                <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog v-model:open="savingPreset">
+          <DialogContent @close-auto-focus="returnFocus">
+            <DialogHeader>
+              <DialogTitle>{{ $t('galleryRecord.saveAsPreset') }}</DialogTitle>
+            </DialogHeader>
+
+            <DialogBody>
+              <form id="gallery-preset-form" class="flex flex-col gap-2" @submit.prevent="saveAsPreset">
+                <Label for="preset-name">{{ $t('galleryPresets.nameField') }}</Label>
+                <Input id="preset-name" v-model="presetForm.name" type="text" maxlength="120" required />
+                <p v-if="presetForm.errors.name" class="text-small text-destructive">{{ presetForm.errors.name }}</p>
+              </form>
+            </DialogBody>
+
+            <DialogFooter>
+              <Button class="ml-auto" type="submit" form="gallery-preset-form" :disabled="presetForm.processing">
+                {{ $t('common.save') }}
+              </Button>
+              <DialogClose as-child>
+                <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog v-model:open="applyingPreset">
+          <DialogContent @close-auto-focus="returnFocus">
+            <DialogHeader>
+              <DialogTitle>{{ $t('galleryRecord.applyPreset') }}</DialogTitle>
+            </DialogHeader>
+
+            <DialogBody>
+              <form id="gallery-preset-apply-form" class="flex flex-col gap-2" @submit.prevent="applyPreset">
+                <Label for="preset-apply">{{ $t('galleryRecord.applyPresetField') }}</Label>
+                <Select v-model="applyForm.gallery_preset_id" required>
+                  <SelectTrigger id="preset-apply"><SelectValue :placeholder="$t('galleryRecord.applyPresetPlaceholder')" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem v-for="preset in presets" :key="preset.id" :value="preset.id">{{ preset.name }}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p v-if="presetChanges.length" class="text-small text-ink-2">
+                  {{ $t('galleryRecord.applyPresetChanges') }} {{ presetChanges.join(', ') }}
+                </p>
+              </form>
+            </DialogBody>
+
+            <DialogFooter>
+              <Button class="ml-auto" type="submit" form="gallery-preset-apply-form" :disabled="applyForm.processing">
+                {{ $t('galleryRecord.applyPreset') }}
+              </Button>
+              <DialogClose as-child>
+                <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <div class="flex min-w-0 flex-1 flex-col">
           <div v-if="failedVisit" class="m-auto flex flex-col items-center gap-4 p-6 text-center" role="alert">
             <h2 class="m-0 text-title font-semibold">{{ $t('galleryRecord.errorTitle') }}</h2>
             <Button type="button" class="text-body max-[640px]:h-11" @click="router.visit(failedVisit.href)">{{ $t('galleryRecord.errorRetry') }}</Button>
@@ -562,6 +565,7 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
           <template v-else-if="tab === 'bilder'">
             <Images
               v-if="!gallery.isExternal"
+              ref="imagesPane"
               :gallery="gallery"
               :sets="sets"
               :assets="assets"
@@ -569,13 +573,13 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
               :failed-assets="failedAssets"
               :pending-uploads="pendingUploads"
               :favorite-keys="favoriteKeys"
+              :recent="figures.recent"
               :online="online"
-              @set-action="galleryNav?.run($event)"
-              @add-set="galleryNav?.add($event)"
+              @set-action="setDialogs?.run($event)"
+              @add-set="setDialogs?.add($event)"
+              @open-qr="showingQr = true"
             />
           </template>
-          <!-- Gestaltung: choosing without seeing is guessing, so the choice is
-               on the left and the result on the right. -->
           <div v-else-if="tab === 'gestaltung'" class="flex min-w-0 flex-auto max-[640px]:flex-col">
             <div class="w-[360px] flex-none pt-4 pr-4 pb-6 pl-8 max-[640px]:w-auto max-[640px]:pl-4">
               <GalleryDesignFields
@@ -596,23 +600,31 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
               />
 
               <div class="mt-4 flex items-center gap-2">
-                <a class="ml-auto text-small  whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ $t('galleryRecord.openLive') }}</a>
+                <a class="ml-auto text-small whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ $t('galleryRecord.openLive') }}</a>
               </div>
             </div>
           </div>
 
-          <!-- Einstellungen: Pixieset's General Settings shape — a
-               sub-navigation in the rail, one labelled section at a time here. -->
-          <div v-else-if="tab === 'einstellungen'" class="flex min-w-0 px-6 pt-6 pb-8">
-            <Settings :gallery="gallery" :siblings="siblings" :settings-section="settingsSection" />
+          <div v-else-if="tab === 'einstellungen'" class="flex min-w-0 flex-1">
+            <Settings
+              :gallery="gallery"
+              :siblings="siblings"
+              :settings-section="settingsSection"
+              :has-presets="presets.length > 0"
+              :can-prerelease="figures.published === null"
+              @apply-preset="applyingPreset = true"
+              @save-preset="savingPreset = true"
+              @start-prerelease="choosingPrerelease = true"
+              @stop-prerelease="stopPrerelease"
+              @extend-expiry="extendingExpiry = true"
+            />
           </div>
 
-          <div v-else class="flex min-w-0 px-6 pt-6 pb-8">
+          <div v-else class="flex min-w-0 px-8 pt-6 pb-8 max-[640px]:px-4">
             <Activity :gallery-id="gallery.id" :activity="activity" :builds="builds" :lists="lists" :versions="versions" :figures="figures" />
           </div>
         </div>
       </div>
-    </div>
     </Page>
   </AdminLayout>
 </template>

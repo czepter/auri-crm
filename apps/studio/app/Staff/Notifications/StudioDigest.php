@@ -3,11 +3,11 @@
 namespace App\Staff\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
+use App\Models\User;
+use App\Notifications\Contracts\ReportsDeliveryFailure;
 use App\Notifications\Contracts\Transactional;
-use App\Notifications\Models\InAppNotification;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Collection;
 
 /**
  * What happened since the last one, in one mail. Transactional: the per-event
@@ -15,13 +15,33 @@ use Illuminate\Support\Collection;
  * the digest by them a second time would silence exactly the events it exists
  * to carry.
  *
- * @param  Collection<int, InAppNotification>  $rows
+ * Carries pre-aggregated scalar lines rather than an Eloquent collection so
+ * queue serialization and mail rendering stay bounded regardless of event volume.
  */
-class StudioDigest extends Notification implements Transactional
+class StudioDigest extends Notification implements ReportsDeliveryFailure, Transactional
 {
     use AppliesStudioMailIdentity;
 
-    public function __construct(private readonly Collection $rows) {}
+    /** @param  list<string>  $lines */
+    public function __construct(
+        private readonly int $totalCount,
+        private readonly array $lines,
+        private readonly ?int $userId = null,
+        private readonly ?string $previousSentAt = null,
+        private readonly ?string $claimedSentAt = null,
+    ) {}
+
+    public function deliveryFailed(): void
+    {
+        if ($this->userId === null || $this->claimedSentAt === null) {
+            return;
+        }
+
+        User::query()
+            ->whereKey($this->userId)
+            ->where('digest_sent_at', $this->claimedSentAt)
+            ->update(['digest_sent_at' => $this->previousSentAt]);
+    }
 
     /** @return list<string> */
     public function via(object $notifiable): array
@@ -32,16 +52,17 @@ class StudioDigest extends Notification implements Transactional
     public function toMail(object $notifiable): MailMessage
     {
         $message = (new MailMessage)
-            ->subject('Zusammenfassung — '.$this->rows->count().' Ereignisse')
+            ->subject('Zusammenfassung — '.$this->totalCount.' Ereignisse')
             ->greeting("Hallo {$notifiable->name},");
 
-        foreach ($this->rows as $row) {
-            $message->line("{$row->data['title']}: {$row->data['body']}");
+        foreach ($this->lines as $line) {
+            $message->line(preg_replace('/\R+/', ' ', $line) ?? $line);
         }
 
         $message->action('Im Studio ansehen', url('/benachrichtigungen'));
 
         $message->viewData['address'] = 'du';
+        $message->viewData['plainIntroLines'] = true;
 
         return $this->appendStudioMailIdentity($message);
     }

@@ -32,6 +32,8 @@ class GalleryDraftImageController extends Controller
 {
     public function __invoke(Request $request, Gallery $gallery, string $key, GalleryPreviewPass $pass): Response
     {
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired(), 404);
+
         // is_string(), not a raw query('preview'): a ?preview[]=x arrives as an
         // array, and opens(?string) exploding one would fatal into a 500 — the
         // uniform-failure rule this stage worked to establish. Treated the same
