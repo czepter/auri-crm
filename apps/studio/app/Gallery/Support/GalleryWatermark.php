@@ -21,13 +21,17 @@ final class GalleryWatermark
         }
 
         $studio = StudioSettings::current();
-        $text = trim((string) ($gallery->watermark_text ?: $studio->display_name));
+        $text = trim((string) ($gallery->watermark_text ?: $studio->gallery_watermark_text ?: $studio->display_name));
 
-        $path = $gallery->view_mode === 'logo' ? $studio->logo_path : null;
+        $path = $gallery->view_mode === 'logo' ? $studio->gallery_watermark_logo_path : null;
         $logo = $path !== null && ! str_ends_with($path, '.svg') && Storage::disk('documents')->exists($path)
             ? Storage::disk('documents')->get($path)
             : null;
 
-        return new Watermark($text, $logo);
+        $position = in_array($studio->gallery_watermark_position, Watermark::POSITIONS, true)
+            ? $studio->gallery_watermark_position
+            : 'tiled';
+
+        return new Watermark($text, $logo, $position);
     }
 }

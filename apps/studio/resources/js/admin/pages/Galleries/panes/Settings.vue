@@ -410,7 +410,7 @@ const segmentClass = (active: boolean) => [
                 <Link
                   v-if="gallery.homeMode !== 'overview'"
                   class="text-small text-ink-2 no-underline hover:underline"
-                  href="/galerien?einstellungen=startseite"
+                  href="/einstellungen/galerie-vorlagen#startseite"
                 >
                   {{ $t('galleryRecord.homeOff') }} →
                 </Link>

@@ -25,7 +25,7 @@ class MoveDocuments extends Command
         'legacy_documents' => ['file_path'],
         'contracts' => ['artifact_path'],
         'form_instance_files' => ['path'],
-        'studio_settings' => ['logo_path', 'portal_contact_avatar_path'],
+        'studio_settings' => ['logo_path', 'portal_contact_avatar_path', 'gallery_watermark_logo_path'],
         'package_items' => ['image_path'],
         'quote_items' => ['image_path'],
         'packages' => ['showcase_paths', 'portal_image_path'],

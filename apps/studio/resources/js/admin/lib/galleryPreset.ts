@@ -25,6 +25,7 @@ export const DEFAULT_RELEASE: PresetRelease = {
 
 type Row = {
   viewMode: string | null
+  watermarkText?: string | null
   downloadRule: string | null
   downloadSizes: string[] | null
   permissions: Record<string, Record<string, boolean>> | null
@@ -44,6 +45,7 @@ export function releaseOf(row: Row): PresetRelease | null {
   return {
     ...DEFAULT_RELEASE,
     ...(row.viewMode === null ? {} : { view_mode: row.viewMode as PresetRelease['view_mode'] }),
+    ...(row.watermarkText === undefined ? {} : { watermark_text: row.watermarkText }),
     ...(row.downloadRule === null ? {} : { download_rule: row.downloadRule as PresetRelease['download_rule'] }),
     ...(row.downloadSizes === null ? {} : { download_sizes: row.downloadSizes as PresetRelease['download_sizes'] }),
     ...(row.permissions === null ? {} : { permissions: row.permissions as Permissions }),
@@ -68,4 +70,52 @@ export function withAccess(sets: PresetSet[], index: number, access: PresetSet['
 
 export function withoutSet(sets: PresetSet[], index: number): PresetSet[] {
   return sets.filter((_, at) => at !== index)
+}
+
+export function formatPresetSets(sets: PresetSet[] | null | undefined): string {
+  return (sets ?? []).map((set) => set.name).join(', ')
+}
+
+export function parsePresetSets(raw: string, existing: PresetSet[] | null | undefined): PresetSet[] {
+  const byName = new Map((existing ?? []).map((set) => [set.name.toLowerCase(), set.access]))
+  const seen = new Set<string>()
+  const out: PresetSet[] = []
+
+  for (const part of raw.split(',')) {
+    const name = part.trim()
+    const key = name.toLowerCase()
+    if (name === '' || seen.has(key)) continue
+    seen.add(key)
+    out.push({ name, access: byName.get(key) ?? 'internal' })
+  }
+
+  return out
+}
+
+export function clientPermissionsEnabled(permissions: Permissions | null | undefined): boolean {
+  const client = permissions?.client
+  if (!client) return true
+
+  return Boolean(client.favorites || client.comments || client.hide || client.share)
+}
+
+export function guestPermissionsEnabled(permissions: Permissions | null | undefined): boolean {
+  const guest = permissions?.guest
+  if (!guest) return true
+
+  return Boolean(guest.favorites || guest.share)
+}
+
+export function withClientPermissions(permissions: Permissions, enabled: boolean): Permissions {
+  return {
+    ...permissions,
+    client: { favorites: enabled, comments: enabled, hide: enabled, share: enabled },
+  }
+}
+
+export function withGuestPermissions(permissions: Permissions, enabled: boolean): Permissions {
+  return {
+    ...permissions,
+    guest: { favorites: enabled, comments: permissions.guest.comments && enabled, hide: false, share: enabled },
+  }
 }

@@ -15,7 +15,7 @@ import { stateKey, type PublishState } from '@/admin/lib/galleryPublish'
 export type HeadAction =
   | 'share' | 'publish' | 'withdraw' | 'previewLink' | 'duplicate' | 'savePreset'
   | 'applyPreset' | 'startPrerelease' | 'stopPrerelease' | 'delete' | 'resumeCopy'
-  | 'upload' | 'changeCover'
+  | 'upload' | 'changeCover' | 'resetDesign' | 'saveDesign'
 
 const props = defineProps<{
   gallery: {
@@ -34,6 +34,8 @@ const props = defineProps<{
   publishable: boolean
   withdrawable: boolean
   hasPresets: boolean
+  designDirty?: boolean
+  designProcessing?: boolean
   status: { ok: boolean; message: string; url?: string } | null
 }>()
 
@@ -52,6 +54,10 @@ const empty = computed(() => props.state.assets === 0)
 const subtitle = computed(() => {
   if (props.area === 'einstellungen') {
     return t('galleryRecord.settingsAutosave')
+  }
+
+  if (props.area === 'gestaltung') {
+    return t('galleryRecord.designPreviewHint')
   }
 
   const parts: string[] = []
@@ -80,7 +86,7 @@ const fromMore = (name: HeadAction) => emit('action', name, moreButton.value?.$e
 </script>
 
 <template>
-  <header class="flex flex-none flex-wrap items-start justify-between gap-4 px-8 pt-6 pb-4 max-[640px]:px-4 max-[640px]:pt-4">
+  <header class="flex flex-none flex-wrap items-start justify-between gap-4 px-8 pt-6 pb-4 max-[640px]:flex-col max-[640px]:items-stretch max-[640px]:px-4 max-[640px]:pt-4">
     <div class="min-w-0 flex-1">
       <Link
         href="/galerien"
@@ -117,40 +123,64 @@ const fromMore = (name: HeadAction) => emit('action', name, moreButton.value?.$e
 
     <div class="flex flex-wrap items-center gap-2">
       <HelpButton />
-      <form
-        ref="previewForm"
-        :action="`/galerien/${gallery.id}/vorschau`"
-        method="post"
-        target="_blank"
-        class="inline-flex"
-      >
-        <input type="hidden" name="_token" :value="csrf">
-        <Button type="submit" variant="secondary" class="max-[640px]:h-11" :disabled="empty && !gallery.isExternal">
-          {{ $t('galleryRecord.preview') }}
+
+      <template v-if="area === 'gestaltung'">
+        <Button
+          type="button"
+          variant="secondary"
+          class="max-[640px]:h-11"
+          :disabled="!designDirty || designProcessing"
+          @click="emit('action', 'resetDesign', $event.currentTarget as HTMLElement)"
+        >
+          {{ $t('galleryDesign.reset') }}
         </Button>
-      </form>
+        <Button
+          type="button"
+          variant="default"
+          class="max-[640px]:h-11"
+          :disabled="!designDirty || designProcessing"
+          @click="emit('action', 'saveDesign', $event.currentTarget as HTMLElement)"
+        >
+          {{ $t('common.save') }}
+        </Button>
+      </template>
 
-      <Button
-        v-if="area === 'bilder' && !gallery.isExternal"
-        type="button"
-        variant="secondary"
-        class="max-[640px]:h-11"
-        :disabled="!online"
-        @click="emit('action', 'upload', $event.currentTarget as HTMLElement)"
-      >
-        {{ $t('media.upload') }}
-      </Button>
+      <template v-else>
+        <form
+          ref="previewForm"
+          :action="`/galerien/${gallery.id}/vorschau`"
+          method="post"
+          target="_blank"
+          class="inline-flex"
+        >
+          <input type="hidden" name="_token" :value="csrf">
+          <Button type="submit" variant="secondary" class="max-[640px]:h-11" :disabled="empty && !gallery.isExternal">
+            {{ $t('galleryRecord.preview') }}
+          </Button>
+        </form>
 
-      <Button
-        v-if="area !== 'einstellungen'"
-        type="button"
-        :variant="empty ? 'secondary' : 'default'"
-        class="max-[640px]:h-11"
-        :disabled="empty || !online"
-        @click="emit('action', 'share', $event.currentTarget as HTMLElement)"
-      >
-        {{ $t('galleryRecord.sendToCouple') }}
-      </Button>
+        <Button
+          v-if="area === 'bilder' && !gallery.isExternal"
+          type="button"
+          variant="secondary"
+          class="max-[640px]:h-11"
+          :disabled="!online"
+          @click="emit('action', 'upload', $event.currentTarget as HTMLElement)"
+        >
+          {{ $t('media.upload') }}
+        </Button>
+
+        <Button
+          v-if="area !== 'einstellungen'"
+          type="button"
+          :variant="empty ? 'secondary' : 'default'"
+          class="max-[640px]:h-11"
+          :disabled="empty || !online"
+          @click="emit('action', 'share', $event.currentTarget as HTMLElement)"
+        >
+          {{ $t('galleryRecord.sendToCouple') }}
+        </Button>
+      </template>
 
       <!-- R36: modal (reka-ui's default) runs useHideOthers() the moment
            force-mount mounts the content, aria-hiding #app from page load. -->

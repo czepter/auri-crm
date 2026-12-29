@@ -275,7 +275,7 @@ watch(() => form.data(), autosave, { deep: true })
               </SelectContent>
             </Select>
           </Field>
-          <Link v-if="form.gallery_preset_id !== NO_PRESET" class="mt-2 inline-block text-small" :href="`/galerien?einstellungen=vorlagen&vorlage=${form.gallery_preset_id}`">
+          <Link v-if="form.gallery_preset_id !== NO_PRESET" class="mt-2 inline-block text-small" :href="`/einstellungen/galerie-vorlagen?vorlage=${form.gallery_preset_id}`">
             {{ $t('packages.openPreset') }}
           </Link>
 

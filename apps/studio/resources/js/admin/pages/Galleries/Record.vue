@@ -323,10 +323,33 @@ function applyPreset() {
   })
 }
 
+const savedDesign = ref(complete(props.gallery.design))
 const design = useForm({ design: complete(props.gallery.design) })
+const designDirty = computed(() => JSON.stringify(design.design) !== JSON.stringify(savedDesign.value))
+
+watch(
+  () => props.gallery.design,
+  (next) => {
+    const resolved = complete(next)
+    if (!designDirty.value) {
+      design.design = { ...resolved }
+    }
+    savedDesign.value = { ...resolved }
+  },
+  { deep: true },
+)
+
+function resetDesign() {
+  design.design = { ...savedDesign.value }
+}
 
 function saveDesign() {
-  design.patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
+  design.patch(`/galerien/${props.gallery.id}`, {
+    preserveScroll: true,
+    onSuccess: () => {
+      savedDesign.value = { ...design.design }
+    },
+  })
 }
 
 function saveFocal(focal: { x: number; y: number }) {
@@ -354,6 +377,8 @@ const HEAD: Record<HeadAction, () => unknown> = {
   resumeCopy,
   upload: () => imagesPane.value?.triggerUpload(),
   changeCover: () => (changingCover.value = true),
+  resetDesign,
+  saveDesign,
 }
 
 function onHead(name: HeadAction, from: HTMLElement | null) {
@@ -410,6 +435,8 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
           :publishable="showPublish"
           :withdrawable="showWithdraw"
           :has-presets="presets.length > 0"
+          :design-dirty="designDirty"
+          :design-processing="design.processing"
           :status="actionStatus"
           @action="onHead"
         />
@@ -580,17 +607,16 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
               @open-qr="showingQr = true"
             />
           </template>
-          <div v-else-if="tab === 'gestaltung'" class="flex min-w-0 flex-auto max-[640px]:flex-col">
-            <div class="w-[360px] flex-none pt-4 pr-4 pb-6 pl-8 max-[640px]:w-auto max-[640px]:pl-4">
+          <div v-else-if="tab === 'gestaltung'" class="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_380px] items-start gap-8 px-8 pt-6 pb-12 max-[1024px]:grid-cols-1 max-[640px]:px-4 max-[640px]:pt-4">
+            <section class="min-w-0">
               <GalleryDesignFields
                 v-model="design.design"
                 :cover="cover?.src ? { src: cover.src, focal: gallery.coverFocal } : null"
                 @focal="saveFocal"
-                @update:model-value="saveDesign"
               />
-            </div>
+            </section>
 
-            <div class="min-w-0 flex-1 bg-sunk px-6 pt-4 pb-6">
+            <div class="min-w-0">
               <GalleryPreview
                 :design="design.design"
                 :offers="gallery.offers"
@@ -599,8 +625,8 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
                 :url="gallery.url"
               />
 
-              <div class="mt-4 flex items-center gap-2">
-                <a class="ml-auto text-small whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ $t('galleryRecord.openLive') }}</a>
+              <div class="mt-4 flex items-center justify-end">
+                <a class="text-small whitespace-nowrap text-ring no-underline hover:underline" :href="gallery.url">{{ $t('galleryRecord.openLive') }}</a>
               </div>
             </div>
           </div>
