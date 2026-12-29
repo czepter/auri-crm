@@ -5,8 +5,11 @@ use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\Lead;
 use App\Crm\Models\Task;
+use App\Crm\Models\Voucher;
 use App\Engagement\Actions\PostMessage;
+use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Actions\StartThread;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\ThreadParticipant;
@@ -22,6 +25,7 @@ use App\Models\AuditLog;
 use App\Models\RecentView;
 use App\Models\User;
 use App\Portal\Models\ClientAccess;
+use App\Privacy\Actions\ExportContactDsgvoData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -378,4 +382,127 @@ it('B-5: merges contacts sharing a case with custom free-text roles without thro
 
     expect(DB::table('case_contacts')->where('case_id', $case->id)->sole()->role)->toBe('Trauredner')
         ->and(DB::table('case_contacts')->where('case_id', $case2->id)->sole()->role)->toBe(CaseContactRole::Partner->value);
+});
+
+it('N-4b: keeps open ThreadParticipantGaps open when the merged contact only holds the Beschenkt role on the case', function () {
+    Notification::fake();
+    $staff = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $buyer = Contact::factory()->create(['email' => 'buyer@example.test']);
+
+    // Direction 1: survivor has open gap, duplicate is only Beschenkt on the case.
+    $survivor1 = Contact::factory()->create(['email' => 's1@example.test']);
+    $duplicate1 = Contact::factory()->create(['email' => 'd1@example.test']);
+    $case1 = ClientCase::factory()->create();
+    $case1->attachContact($buyer, CaseContactRole::Primary);
+    $case1->attachContact($survivor1, CaseContactRole::Partner);
+    $thread1 = app(StartThread::class)($case1, $survivor1, 'Gutschein 1', 'Vor Entfernung');
+    app(RemoveCaseContact::class)($case1, $survivor1);
+    $case1->attachContact($duplicate1, Voucher::RECIPIENT_ROLE);
+
+    app(MergeContacts::class)($survivor1, $duplicate1, []);
+
+    $p1 = ThreadParticipant::query()->where('thread_id', $thread1->id)->where('contact_id', $survivor1->id)->sole();
+    expect($p1->isActive())->toBeFalse();
+
+    app(PostMessage::class)($thread1, $staff, 'Nur für Käufer 1');
+    Notification::assertNotSentTo($survivor1->fresh(), StaffReplyPosted::class);
+
+    // Direction 2: duplicate has open gap, survivor is only Beschenkt on the case.
+    $survivor2 = Contact::factory()->create(['email' => 's2@example.test']);
+    $duplicate2 = Contact::factory()->create(['email' => 'd2@example.test']);
+    $case2 = ClientCase::factory()->create();
+    $case2->attachContact($buyer, CaseContactRole::Primary);
+    $case2->attachContact($duplicate2, CaseContactRole::Partner);
+    $thread2 = app(StartThread::class)($case2, $duplicate2, 'Gutschein 2', 'Vor Entfernung 2');
+    app(RemoveCaseContact::class)($case2, $duplicate2);
+    $case2->attachContact($survivor2, Voucher::RECIPIENT_ROLE);
+
+    app(MergeContacts::class)($survivor2, $duplicate2, []);
+
+    $p2 = ThreadParticipant::query()->where('thread_id', $thread2->id)->where('contact_id', $survivor2->id)->sole();
+    expect($p2->isActive())->toBeFalse();
+});
+
+it('N-4b: keeps same-second ReplyToInquiry staff reply visible after merging survivor with open gap and duplicate participant', function () {
+    Notification::fake();
+    $staff = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $survivor = Contact::factory()->create(['name' => 'Lena Alt', 'email' => 'lena.alt@example.test']);
+    $duplicate = Contact::factory()->create(['name' => 'Lena Neu', 'email' => 'lena.neu@example.test']);
+
+    $this->travelTo('2026-08-20 10:00:00');
+    $case = ClientCase::factory()->create();
+    Lead::factory()->for($case, 'case')->create();
+    $case->attachContact($survivor, CaseContactRole::Primary);
+
+    $thread = app(StartThread::class)($case, $survivor, 'Hochzeit', 'Erste Nachricht');
+    app(RemoveCaseContact::class)($case, $survivor);
+
+    $this->travelTo('2026-08-20 10:00:05');
+    Message::factory()->for($thread)->fromStaff($staff)->create(['body' => 'Geheim während Lücke']);
+
+    $this->travelTo('2026-08-20 10:00:10');
+    $case->attachContact($duplicate, CaseContactRole::Primary);
+    // ReplyToInquiry creates duplicate's ThreadParticipant AND the staff reply in the exact same second.
+    app(ReplyToInquiry::class)($case, $staff, 'Re: Hochzeit', 'Antwort ans Duplikat');
+
+    app(MergeContacts::class)($survivor, $duplicate, []);
+
+    $participant = ThreadParticipant::query()
+        ->where('thread_id', $thread->id)
+        ->where('contact_id', $survivor->id)
+        ->sole();
+
+    $visibleBodies = Message::query()->visibleToParticipant($participant)->pluck('body')->all();
+    expect($participant->isActive())->toBeTrue()
+        ->and($visibleBodies)->toContain('Erste Nachricht', 'Antwort ans Duplikat')
+        ->and($visibleBodies)->not->toContain('Geheim während Lücke');
+
+    $exportedBodies = collect(app(ExportContactDsgvoData::class)($survivor->fresh())['projects'])
+        ->flatMap(fn (array $p) => $p['threads'])
+        ->flatMap(fn (array $t) => $t['messages'])
+        ->pluck('body')
+        ->all();
+    expect($exportedBodies)->toContain('Erste Nachricht', 'Antwort ans Duplikat')
+        ->and($exportedBodies)->not->toContain('Geheim während Lücke');
+});
+
+it('N-4b: preserves closed gaps held by both survivor and duplicate when both already have thread_participants rows', function () {
+    Notification::fake();
+    $staff = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $survivor = Contact::factory()->create(['email' => 's@example.test']);
+    $duplicate = Contact::factory()->create(['email' => 'd@example.test']);
+    $other = Contact::factory()->create(['email' => 'other@example.test']);
+
+    $this->travelTo('2026-08-20 10:00:00');
+    $case = ClientCase::factory()->create();
+    $case->attachContact($survivor, CaseContactRole::Primary);
+    $case->attachContact($duplicate, CaseContactRole::Partner);
+    $case->attachContact($other, CaseContactRole::Partner);
+
+    $thread = app(StartThread::class)($case, $survivor, 'Projekt', 'Startnachricht');
+    $thread->participants()->firstOrCreate(['contact_id' => $duplicate->id]);
+
+    // Both contacts are removed -> both get open gaps after M1.
+    app(RemoveCaseContact::class)($case, $survivor);
+    app(RemoveCaseContact::class)($case, $duplicate);
+
+    $this->travelTo('2026-08-20 10:00:05');
+    Message::factory()->for($thread)->fromStaff($staff)->create(['body' => 'Geheim während beide weg waren']);
+
+    // Duplicate is re-attached -> duplicate's gap closes (M1, M2], survivor's stays open (M1, ∞).
+    $this->travelTo('2026-08-20 10:00:10');
+    $case->attachContact($duplicate, CaseContactRole::Partner);
+    app(PostMessage::class)($thread, $staff, 'Nach Wiederaufnahme');
+
+    app(MergeContacts::class)($survivor, $duplicate, []);
+
+    $participant = ThreadParticipant::query()
+        ->where('thread_id', $thread->id)
+        ->where('contact_id', $survivor->id)
+        ->sole();
+
+    $visibleBodies = Message::query()->visibleToParticipant($participant)->pluck('body')->all();
+    expect($participant->isActive())->toBeTrue()
+        ->and($visibleBodies)->toContain('Startnachricht', 'Nach Wiederaufnahme')
+        ->and($visibleBodies)->not->toContain('Geheim während beide weg waren');
 });
