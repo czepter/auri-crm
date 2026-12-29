@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Automation\Actions\DeliverWorkflowEvent;
 use App\Automation\Actions\MoveWaitingRunsToZone;
 use App\Automation\Actions\NotifyDraftWaiting;
 use App\Automation\Actions\RescheduleWaitingRuns;
@@ -12,6 +13,7 @@ use App\Automation\Actions\Workflow\NotifyTeamAction;
 use App\Automation\Actions\Workflow\ReleaseQuestionnaireAction;
 use App\Automation\Actions\Workflow\SetStatusAction;
 use App\Automation\Actions\Workflow\TaskAction;
+use App\Automation\Enums\WorkflowReason;
 use App\Automation\Jobs\DispatchWorkflowEvents;
 use App\Automation\Models\WorkflowDraft;
 use App\Automation\Support\WorkflowActions;
@@ -329,8 +331,17 @@ class AppServiceProvider extends ServiceProvider
 
         WorkflowDraft::created(fn (WorkflowDraft $draft) => app(NotifyDraftWaiting::class)($draft));
 
-        // AURIC-161: an outbox row is delivered once the change that wrote it commits.
-        WorkflowEvent::created(fn () => DispatchWorkflowEvents::dispatch()->afterCommit());
+        // AURIC-161 / AURIC-814: mark open drafts stale inside the same transaction
+        // so no draft can slip out before the queued outbox worker runs.
+        WorkflowEvent::created(function (WorkflowEvent $event) {
+            if ($event->type === WorkflowEventType::StudioReplied) {
+                DeliverWorkflowEvent::markDraftsStale($event->case_id, $event->occurred_at, WorkflowReason::StudioReplied);
+            } elseif ($event->type === WorkflowEventType::CaseClosed) {
+                DeliverWorkflowEvent::markDraftsStale($event->case_id, $event->occurred_at, WorkflowReason::CaseClosed);
+            }
+
+            DispatchWorkflowEvents::dispatch()->afterCommit();
+        });
 
         // The Gate resolves users from the *default* guard, which ships as
         // `web`, while every staff session lives on `staff`. Left alone, every

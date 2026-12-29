@@ -1,9 +1,11 @@
 <?php
 
+use App\Automation\Enums\WorkflowReason;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowVersion;
+use App\Automation\Notifications\AutomationReminder;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\LeadStage;
@@ -316,8 +318,23 @@ it('enforces authorization and tenant isolation on admin inquiry replies', funct
         ->post("/anfragen/{$foreignCase->public_id}/antworten", ['subject' => 'Hi', 'body' => 'Text'])
         ->assertNotFound();
 
+    // Same authorization and tenant isolation on then=decline.
+    $this->actingAs($reader, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", ['subject' => 'Hi', 'body' => 'Text', 'then' => 'decline'])
+        ->assertForbidden();
+
+    $this->actingAs($uncrewed, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", ['subject' => 'Hi', 'body' => 'Text', 'then' => 'decline'])
+        ->assertForbidden();
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$foreignCase->public_id}/antworten", ['subject' => 'Hi', 'body' => 'Text', 'then' => 'decline'])
+        ->assertNotFound();
+
     Notification::assertNothingSent();
-    expect(Message::count())->toBe(0);
+    expect(Message::count())->toBe(0)
+        ->and($case->fresh()->isClosed())->toBeFalse()
+        ->and($foreignCase->fresh()->isClosed())->toBeFalse();
 });
 
 it('exposes resolved inquiry mail templates, replyToken, and replyBlocker on LeadCaseController::show', function () {
@@ -554,11 +571,10 @@ it('keeps the inquiry open and preserves text when delivery fails on then=declin
         ->and(Message::count())->toBe(1);
 });
 
-it('never deletes or silently discards waiting workflow drafts when replying or declining an inquiry', function (string $mode) {
-    [$case, , $contact] = openInquiry();
-
+function makeOpenWorkflowDraft(ClientCase $case, Contact $contact, string $suffix): WorkflowDraft
+{
     $definition = WorkflowDefinition::query()->create([
-        'key' => 'anfrage-test-'.$mode,
+        'key' => 'anfrage-test-'.$suffix,
         'name' => 'Anfrage',
         'mode' => 'draft',
     ]);
@@ -567,21 +583,37 @@ it('never deletes or silently discards waiting workflow drafts when replying or 
         'version' => 1,
         'status' => 'published',
         'published_at' => now(),
-        'graph' => ['schema_version' => 1, 'nodes' => []],
+        'graph' => [
+            'schema_version' => 1,
+            'nodes' => [
+                [
+                    'id' => 'eingang',
+                    'type' => 'action',
+                    'params' => [
+                        'kind' => 'message',
+                        'channel' => 'mail',
+                        'subject' => 'Deine Anfrage',
+                        'body' => 'Danke für deine Anfrage.',
+                        'stop_on_reply' => false,
+                    ],
+                ],
+            ],
+        ],
     ]);
     $run = WorkflowRun::query()->create([
         'workflow_definition_id' => $definition->id,
         'workflow_version_id' => $version->id,
         'case_id' => $case->id,
-        'dedupe_key' => 'ev-'.$mode,
+        'dedupe_key' => 'ev-'.$suffix,
         'status' => 'waiting',
         'current_node_id' => 'eingang',
     ]);
-    $draft = WorkflowDraft::query()->create([
+
+    return WorkflowDraft::query()->create([
         'workflow_run_id' => $run->id,
         'case_id' => $case->id,
         'node_id' => 'eingang',
-        'effect_key' => 'eff-'.$mode,
+        'effect_key' => 'eff-'.$suffix,
         'channel' => 'mail',
         'subject' => 'Deine Anfrage',
         'body' => 'Danke für deine Anfrage.',
@@ -589,16 +621,119 @@ it('never deletes or silently discards waiting workflow drafts when replying or 
         'missing' => [],
         'status' => 'open',
     ]);
+}
+
+it('marks open workflow drafts of the same case stale on reply, decline, or close without deleting them, leaves other cases untouched, and blocks send until consciously reactivated', function (string $mode) {
+    [$case, , $contact] = openInquiry();
+    [$otherCase, , $otherContact] = openInquiry();
+
+    $draft = makeOpenWorkflowDraft($case, $contact, $mode.'-a');
+    $otherDraft = makeOpenWorkflowDraft($otherCase, $otherContact, $mode.'-b');
+
+    if ($mode === 'close') {
+        $this->actingAs($this->staff, 'staff')
+            ->post("/anfragen/{$case->public_id}/schliessen", [
+                'outcome' => LeadOutcome::Declined->value,
+                'reason' => 'Termin vergeben',
+            ])
+            ->assertSessionHasNoErrors();
+    } else {
+        $this->actingAs($this->staff, 'staff')
+            ->post("/anfragen/{$case->public_id}/antworten", [
+                'subject' => 'Antwort',
+                'body' => 'Hallo Charlotte.',
+                ...($mode === 'decline' ? ['then' => 'decline'] : []),
+            ])
+            ->assertSessionHasNoErrors();
+    }
+
+    $fresh = WorkflowDraft::query()->find($draft->id);
+    $otherFresh = WorkflowDraft::query()->find($otherDraft->id);
+    $expectedReason = $mode === 'reply' ? WorkflowReason::StudioReplied : WorkflowReason::CaseClosed;
+
+    expect($fresh)->not->toBeNull()
+        ->and($fresh->status)->toBe('open')
+        ->and($fresh->stale_at)->not->toBeNull()
+        ->and($fresh->stale_reason)->toBe($expectedReason)
+        ->and($otherFresh)->not->toBeNull()
+        ->and($otherFresh->status)->toBe('open')
+        ->and($otherFresh->stale_at)->toBeNull()
+        ->and($otherFresh->stale_reason)->toBeNull();
+
+    // Accidental send without conscious reactivation is blocked.
+    $this->actingAs($this->staff, 'staff')
+        ->post("/posteingang/workflow-entwuerfe/{$fresh->public_id}/senden", [
+            'subject' => $fresh->subject,
+            'body' => $fresh->body,
+        ])
+        ->assertSessionHasErrors('body');
+
+    Notification::assertNotSentTo($contact, AutomationReminder::class);
+    expect($fresh->fresh()->status)->toBe('open');
+
+    // Conscious reactivation via renew clears stale_at and lets the user send deliberately.
+    $this->actingAs($this->staff, 'staff')
+        ->post("/posteingang/workflow-entwuerfe/{$fresh->public_id}/erneuern")
+        ->assertSessionHasNoErrors();
+
+    expect($fresh->fresh()->stale_at)->toBeNull()
+        ->and($fresh->fresh()->stale_reason)->toBeNull();
 
     $this->actingAs($this->staff, 'staff')
+        ->post("/posteingang/workflow-entwuerfe/{$fresh->public_id}/senden", [
+            'subject' => $fresh->fresh()->subject,
+            'body' => $fresh->fresh()->body,
+        ])
+        ->assertSessionHasNoErrors();
+
+    Notification::assertSentToTimes($contact, AutomationReminder::class, 1);
+    expect($fresh->fresh()->status)->toBe('sent');
+})->with(['reply', 'decline', 'close']);
+
+it('does not mark workflow drafts stale when inquiry reply mail delivery fails', function (string $mode) {
+    [$case, , $contact] = openInquiry();
+    $draft = makeOpenWorkflowDraft($case, $contact, 'fail-'.$mode);
+
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->once()
+        ->andThrow(new RuntimeException('SMTP refused'));
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
         ->post("/anfragen/{$case->public_id}/antworten", [
             'subject' => 'Antwort',
             'body' => 'Hallo Charlotte.',
             ...($mode === 'decline' ? ['then' => 'decline'] : []),
         ])
-        ->assertSessionHasNoErrors();
+        ->assertSessionHasErrors('mail');
 
-    $fresh = WorkflowDraft::query()->find($draft->id);
-    expect($fresh)->not->toBeNull()
-        ->and($fresh->status)->toBe('open');
+    $fresh = $draft->fresh();
+    expect($fresh->status)->toBe('open')
+        ->and($fresh->stale_at)->toBeNull()
+        ->and($fresh->stale_reason)->toBeNull();
 })->with(['reply', 'decline']);
+
+it('marks open workflow drafts of the same case stale when replying via API while leaving other cases untouched', function () {
+    [$case, , $contact] = openInquiry();
+    [$otherCase, , $otherContact] = openInquiry();
+
+    $draft = makeOpenWorkflowDraft($case, $contact, 'api-a');
+    $otherDraft = makeOpenWorkflowDraft($otherCase, $otherContact, 'api-b');
+
+    useSurface(Surface::API);
+    $staffBearer = 'Bearer '.$this->staff->createToken('mcp', [Capability::ManageMessages->value, Capability::ManageLeads->value])->plainTextToken;
+
+    $this->withHeader('Authorization', $staffBearer)
+        ->withHeader('Idempotency-Key', 'api-stale-draft-1')
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", [
+            'subject' => 'API Antwort',
+            'body' => 'Hallo Charlotte.',
+        ])
+        ->assertCreated();
+
+    expect($draft->fresh()->status)->toBe('open')
+        ->and($draft->fresh()->stale_at)->not->toBeNull()
+        ->and($draft->fresh()->stale_reason)->toBe(WorkflowReason::StudioReplied)
+        ->and($otherDraft->fresh()->stale_at)->toBeNull();
+});

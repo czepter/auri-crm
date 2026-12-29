@@ -18,6 +18,7 @@ enum WorkflowReason: string implements HasLabel
     case Unsubscribed = 'unsubscribed';
     case CaseClosed = 'case_closed';
     case CustomerReplied = 'customer_replied';
+    case StudioReplied = 'studio_replied';
     case CaseSettled = 'case_settled';
     case ConditionUnknown = 'condition_unknown';
     case WaitUnsupported = 'wait_unsupported';
@@ -60,6 +61,7 @@ enum WorkflowReason: string implements HasLabel
             self::Unsubscribed => 'Abgemeldet',
             self::CaseClosed => 'Fall geschlossen',
             self::CustomerReplied => 'Kunde hat geantwortet',
+            self::StudioReplied => 'Studio hat geantwortet',
             self::CaseSettled => 'Sache geklärt',
             self::ConditionUnknown => 'Bedingung nicht prüfbar',
             self::WaitUnsupported => 'Warten nicht möglich',
