@@ -76,7 +76,9 @@ class ContactController extends Controller
             $validated['social_profiles'] = SocialProfiles::normalize($validated['social_profiles']);
         }
 
-        $updateContact($contact, $validated);
+        $principal = $request->user('api');
+
+        $updateContact($contact, $validated, $principal instanceof User ? $principal : null);
 
         return response()->json($this->body($contact));
     }

@@ -444,16 +444,7 @@ class ContactController extends Controller
             $validated['social_profiles'] = SocialProfiles::normalize($validated['social_profiles']);
         }
 
-        if (array_key_exists('email', $validated) && $validated['email'] !== $contact->email) {
-            AuditLogger::record(
-                event: 'contact.email_changed',
-                actor: auth('staff')->user(),
-                context: ['from' => $contact->email, 'to' => $validated['email']],
-                subject: $contact->public_id,
-            );
-        }
-
-        $updateContact($contact, $validated);
+        $updateContact($contact, $validated, auth('staff')->user());
 
         return redirect("/kontakte/{$contact->public_id}");
     }
