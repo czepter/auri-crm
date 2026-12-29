@@ -20,6 +20,7 @@ use App\Enums\StaffRole;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryEmailVerification;
 use App\Gallery\Models\GalleryPrereleaseSignup;
 use App\Gallery\Models\GalleryVersion;
 use App\Media\Models\Asset;
@@ -400,4 +401,54 @@ it('deletes a kept uploaded contract of an erased contact on request', function 
 
     expect(LegacyDocument::query()->exists())->toBeFalse();
     Storage::disk('documents')->assertMissing($contract->file_path);
+});
+
+// Nachprüfung 3, Fund 2: gallery_email_verifications (inkl. pending_name) werden bei DSGVO-Löschung im eigenen Tenant entfernt
+it('deletes gallery email verifications with pending_name for the erased contact email within the own tenant only', function () {
+    $contact = Contact::factory()->create(['email' => 'Anna.Meier@Example.Test']);
+    $otherProjectGallery = Gallery::factory()->create();
+    $otherTenantId = '00000000-0000-4000-8000-000000000099';
+
+    $ownLower = GalleryEmailVerification::create([
+        'gallery_id' => $otherProjectGallery->id,
+        'email' => 'anna.meier@example.test',
+        'pending_name' => 'Anna Meier',
+        'token_hash' => GalleryEmailVerification::hash('tok-own-lower'),
+        'expires_at' => now()->addMinutes(30),
+    ]);
+
+    $ownMixed = GalleryEmailVerification::create([
+        'gallery_id' => $otherProjectGallery->id,
+        'email' => 'Anna.Meier@Example.Test',
+        'pending_name' => 'Anna Alt',
+        'token_hash' => GalleryEmailVerification::hash('tok-own-mixed'),
+        'expires_at' => now()->addMinutes(30),
+    ]);
+
+    $otherEmail = GalleryEmailVerification::create([
+        'gallery_id' => $otherProjectGallery->id,
+        'email' => 'jemand@example.test',
+        'pending_name' => 'Jemand Anders',
+        'token_hash' => GalleryEmailVerification::hash('tok-other-email'),
+        'expires_at' => now()->addMinutes(30),
+    ]);
+
+    $otherTenant = (new GalleryEmailVerification)->forceFill([
+        'tenant_id' => $otherTenantId,
+        'gallery_id' => $otherProjectGallery->id,
+        'email' => 'anna.meier@example.test',
+        'pending_name' => 'Anna Fremder Tenant',
+        'token_hash' => GalleryEmailVerification::hash('tok-other-tenant'),
+        'expires_at' => now()->addMinutes(30),
+    ]);
+    $otherTenant->save();
+
+    $this->actingAs($this->owner, 'staff')
+        ->post("/kontakte/{$contact->public_id}/dsgvo/loeschen")
+        ->assertRedirect('/kontakte');
+
+    expect(GalleryEmailVerification::withoutGlobalScope('tenant')->find($ownLower->id))->toBeNull()
+        ->and(GalleryEmailVerification::withoutGlobalScope('tenant')->find($ownMixed->id))->toBeNull()
+        ->and(GalleryEmailVerification::withoutGlobalScope('tenant')->find($otherEmail->id))->not->toBeNull()
+        ->and(GalleryEmailVerification::withoutGlobalScope('tenant')->find($otherTenant->id))->not->toBeNull();
 });

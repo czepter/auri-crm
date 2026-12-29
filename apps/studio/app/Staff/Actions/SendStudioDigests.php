@@ -221,7 +221,7 @@ class SendStudioDigests
     {
         $title = $this->titleFor($type, $data);
         $rawBody = (string) ($data['body'] ?? $data['gallery_title'] ?? '');
-        $body = Str::limit(trim((string) preg_replace('/\R+/', ' ', $rawBody)), self::MAX_BODY_CHARS);
+        $body = Str::limit(trim((string) preg_replace('/\R+/u', ' ', $rawBody)), self::MAX_BODY_CHARS);
 
         return $body !== '' && $body !== $title ? "{$title}: {$body}" : $title;
     }
