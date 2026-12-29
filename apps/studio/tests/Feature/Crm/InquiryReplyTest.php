@@ -818,3 +818,131 @@ it('N-1: delivers outside the database transaction so partial failure keeps the 
     expect($message->delivery_state)->toBe('failed')
         ->and(ClientDeepLink::query()->where('contact_id', $first->id)->exists())->toBeTrue();
 });
+
+it('N-1: retries partial delivery only to failed recipients without double-sending to already-delivered contacts', function () {
+    [$case, , $first] = openInquiry(email: 'first@example.test');
+    $second = Contact::factory()->create(['name' => 'Paul Vehse', 'email' => 'second@example.test']);
+    $case->attachContact($second, CaseContactRole::Partner);
+
+    $sentIds = [];
+    $failedOnce = false;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sentIds, &$failedOnce, $second) {
+            if ($contact->id === $second->id && ! $failedOnce) {
+                $failedOnce = true;
+                throw new RuntimeException('SMTP refused second recipient');
+            }
+            $sentIds[] = $contact->id;
+        });
+
+    // Attempt 1: first succeeds, second fails.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Teilversand',
+            'body' => 'Antwort an beide.',
+            'send_token' => 'partial-retry-1',
+            'expected_latest_message_id' => '',
+        ])
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasErrors('mail');
+
+    $message = Message::query()->sole();
+    expect($sentIds)->toBe([$first->id])
+        ->and($message->delivery_state)->toBe('failed');
+
+    // Attempt 2 (Web retry after reload with new replyToken and updated latestMessageId): must only deliver to $second.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Teilversand',
+            'body' => 'Antwort an beide.',
+            'send_token' => 'partial-retry-2',
+            'expected_latest_message_id' => $message->public_id,
+        ])
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasNoErrors();
+
+    expect($sentIds)->toBe([$first->id, $second->id])
+        ->and(Message::count())->toBe(1)
+        ->and($message->fresh()->delivery_state)->toBe('sent');
+});
+
+it('N-1: keeps inquiry open on partial decline failure so retry reaches the failed recipient and then closes the inquiry', function () {
+    [$case, , $first] = openInquiry(email: 'first@example.test');
+    $second = Contact::factory()->create(['name' => 'Paul Vehse', 'email' => 'second@example.test']);
+    $case->attachContact($second, CaseContactRole::Partner);
+
+    $sentIds = [];
+    $failedOnce = false;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sentIds, &$failedOnce, $second) {
+            if ($contact->id === $second->id && ! $failedOnce) {
+                $failedOnce = true;
+                throw new RuntimeException('SMTP refused second recipient');
+            }
+            $sentIds[] = $contact->id;
+        });
+
+    $payload = [
+        'subject' => 'Absage Wunschtermin',
+        'body' => 'Leider sind wir an eurem Datum schon gebucht.',
+        'send_token' => 'decline-partial-tok',
+        'expected_latest_message_id' => '',
+        'then' => 'decline',
+    ];
+
+    // Attempt 1: first receives decline, second fails -> inquiry MUST remain open for retry.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", $payload)
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasErrors('mail');
+
+    expect($case->fresh()->isClosed())->toBeFalse()
+        ->and($sentIds)->toBe([$first->id]);
+
+    // Attempt 2 (same send_token + original expected_latest_message_id as in Uebersicht/API retry): delivers only to second and closes case.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", $payload)
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasNoErrors();
+
+    expect($case->fresh()->isClosed())->toBeTrue()
+        ->and($sentIds)->toBe([$first->id, $second->id])
+        ->and(Message::count())->toBe(1)
+        ->and(Message::query()->sole()->delivery_state)->toBe('sent');
+});
+
+it('N-1 (#6): keeps message invisible during SMTP delivery and preserves newly created thread if a concurrent message arrives before total failure', function () {
+    [$case, , $contact] = openInquiry(email: 'client@example.test');
+    $visibleDuringSend = null;
+
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->once()
+        ->andReturnUsing(function () use ($case, $contact, &$visibleDuringSend) {
+            $thread = $case->latestThread()->firstOrFail();
+            $participant = $thread->participants()->where('contact_id', $contact->id)->firstOrFail();
+            $visibleDuringSend = Message::query()->visibleToParticipant($participant)->count();
+            Message::factory()->for($thread)->for($contact)->create(['body' => 'Gleichzeitige Antwort']);
+            throw new RuntimeException('SMTP down');
+        });
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Antwort',
+            'body' => 'Geht nicht raus.',
+            'send_token' => 'concurrent-fail-tok',
+        ])
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasErrors('mail');
+
+    expect($visibleDuringSend)->toBe(0)
+        ->and($case->latestThread()->exists())->toBeTrue()
+        ->and(Message::query()->pluck('body')->all())->toBe(['Gleichzeitige Antwort']);
+});
