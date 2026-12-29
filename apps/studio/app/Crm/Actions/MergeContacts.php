@@ -236,7 +236,12 @@ class MergeContacts
         $lists = fn (int $contact) => DB::table('gallery_lists')->where('tenant_id', config('tenancy.tenant_id'))->where('contact_id', $contact)->orderBy('id')->get();
         $unnamed = fn ($list) => $list->name === null && ! $list->is_album;
         $kept = $lists($survivor->id);
-        $rank = fn ($list) => $list->accepted_at !== null ? 2 : ($list->sent_at !== null ? 1 : 0);
+        $rank = fn ($list): array => match (true) {
+            $list->accepted_at !== null => [3, 0],
+            $list->sent_at !== null => [2, 0],
+            $list->reopened_at !== null => [1, strtotime((string) $list->reopened_at) ?: 0],
+            default => [0, 0],
+        };
 
         foreach ($lists($duplicate->id) as $theirs) {
             $mine = $kept->first(fn ($list) => $list->gallery_id === $theirs->gallery_id

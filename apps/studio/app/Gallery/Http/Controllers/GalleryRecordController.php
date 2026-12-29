@@ -493,7 +493,7 @@ class GalleryRecordController extends Controller
                 'extraCount' => $gallery->albumExtraCount($count),
                 'surchargeCents' => $gallery->albumSurchargeCents($count),
                 'sentAt' => $album->sent_at?->toIso8601String(),
-                'sentBy' => $album->sentBy?->name ?? $album->contact?->name,
+                'sentBy' => $album->sentBy?->name,
                 'acceptedAt' => $album->accepted_at?->toIso8601String(),
                 'acceptedBy' => $album->acceptedBy?->name,
                 'submittedNote' => $album->submitted_note,

@@ -9,6 +9,7 @@ use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDraft;
 use App\Catalog\Models\ServiceSuggestion;
 use App\Crm\Actions\RemoveCaseContact;
+use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
@@ -98,7 +99,10 @@ class EraseContactDsgvo
 
             $policy->name && $this->deleteOpenDrafts($contact, $policy);
 
+            $handledProjectIds = [];
+
             foreach ($contact->cases()->get() as $project) {
+                $handledProjectIds[] = $project->id;
                 $sharedWithSomeoneElse = $project->contacts()->whereKeyNot($contact->id)->exists();
 
                 if ($sharedWithSomeoneElse) {
@@ -130,6 +134,8 @@ class EraseContactDsgvo
             if (! $policy->name) {
                 return;
             }
+
+            $this->handDetachedAlbumsOverFrom($contact, $handledProjectIds);
 
             $this->purgeLegacyDocuments($contact);
             $this->scrubImportedFileNames($contact);
@@ -383,28 +389,28 @@ class EraseContactDsgvo
     }
 
     /**
-     * Hands the couple's shared (or locked legacy) album selection on a shared
-     * project over to a remaining partner before personal GalleryLists are
-     * deleted, while scrubbing any personal reference or note from the erased
-     * contact.
+     * Hands the couple's shared (or locked/reopened legacy) album selection on a
+     * shared project over to an eligible remaining contact (client-side roles
+     * first, never voucher recipients or revoked contacts) before personal
+     * GalleryLists are deleted, while scrubbing any sender link or note PII.
      */
     private function handSharedAlbumsOverFrom(ClientCase $project, Contact $leaving): void
     {
-        $remaining = $project->contacts()
-            ->whereKeyNot($leaving->id)
-            ->whereNull('dsgvo_erased_at')
-            ->orderByRaw("CASE WHEN case_contacts.role = 'primary' THEN 0 ELSE 1 END")
-            ->orderBy('contacts.id')
-            ->first();
-
-        if ($remaining === null) {
-            return;
-        }
-
         $galleryIds = $project->galleries()->pluck('id');
         if ($galleryIds->isEmpty()) {
             return;
         }
+
+        $remaining = $project->clientContacts()
+            ->whereKeyNot($leaving->id)
+            ->whereNull('contacts.dsgvo_erased_at')
+            ->whereNull('contacts.portal_access_revoked_at')
+            ->orderByRaw(
+                'CASE case_contacts.role WHEN ? THEN 0 WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END',
+                [CaseContactRole::Primary->value, CaseContactRole::Partner->value, CaseContactRole::Payer->value],
+            )
+            ->orderBy('contacts.id')
+            ->first();
 
         $albums = GalleryList::query()
             ->whereIn('gallery_id', $galleryIds)
@@ -413,21 +419,37 @@ class EraseContactDsgvo
             ->lockForUpdate()
             ->get();
 
+        if ($albums->isEmpty()) {
+            return;
+        }
+
         $mentions = $this->mentionMatcher($leaving, $project);
 
         foreach ($albums->groupBy('gallery_id') as $galleryAlbums) {
-            $remainingHasOwn = $galleryAlbums->contains(fn (GalleryList $list) => $list->contact_id === $remaining->id);
+            $remainingHasOwn = $remaining !== null
+                && $galleryAlbums->contains(fn (GalleryList $list) => $list->contact_id === $remaining->id);
 
             foreach ($galleryAlbums as $album) {
+                $scrubSender = $album->sent_by_contact_id === $leaving->id;
+                $scrubNote = $scrubSender
+                    || ($album->contact_id === $leaving->id && $album->sent_by_contact_id === null)
+                    || (filled($album->submitted_note) && $mentions($album->submitted_note));
+
                 if ($album->contact_id === $leaving->id) {
-                    if ($remainingHasOwn && ! $album->isLocked()) {
+                    $keep = $remaining !== null
+                        && (! $remainingHasOwn || $album->isLocked() || $album->reopened_at !== null);
+
+                    if (! $keep) {
                         continue;
                     }
 
                     $changes = ['contact_id' => $remaining->id];
 
-                    if ($album->sent_by_contact_id === $leaving->id || $album->sent_by_contact_id === null) {
+                    if ($scrubSender) {
                         $changes['sent_by_contact_id'] = null;
+                    }
+
+                    if ($scrubNote) {
                         $changes['submitted_note'] = null;
                     }
 
@@ -436,11 +458,58 @@ class EraseContactDsgvo
                     continue;
                 }
 
-                if ($album->sent_by_contact_id === null && filled($album->submitted_note) && $mentions($album->submitted_note)) {
-                    $album->forceFill(['submitted_note' => null])->save();
+                $changes = [];
+
+                if ($scrubSender) {
+                    $changes['sent_by_contact_id'] = null;
+                }
+
+                if ($scrubNote) {
+                    $changes['submitted_note'] = null;
+                }
+
+                if ($changes !== []) {
+                    $album->forceFill($changes)->save();
                 }
             }
         }
+    }
+
+    /**
+     * Projects from which $leaving was previously detached via RemoveCaseContact
+     * may still hold shared album lists referencing $leaving as owner or sender.
+     *
+     * @param  list<int>  $handledProjectIds
+     */
+    private function handDetachedAlbumsOverFrom(Contact $leaving, array $handledProjectIds): void
+    {
+        $galleryIds = GalleryList::query()
+            ->where('is_album', true)
+            ->where(fn ($q) => $q->where('contact_id', $leaving->id)
+                ->orWhere('sent_by_contact_id', $leaving->id))
+            ->distinct()
+            ->pluck('gallery_id');
+
+        if ($galleryIds->isEmpty()) {
+            return;
+        }
+
+        $projectIds = Gallery::query()
+            ->whereIn('id', $galleryIds)
+            ->whereNotNull('case_id')
+            ->when($handledProjectIds !== [], fn ($q) => $q->whereNotIn('case_id', $handledProjectIds))
+            ->distinct()
+            ->pluck('case_id');
+
+        if ($projectIds->isEmpty()) {
+            return;
+        }
+
+        ClientCase::query()
+            ->whereIn('id', $projectIds)
+            ->orderBy('id')
+            ->get()
+            ->each(fn (ClientCase $project) => $this->handSharedAlbumsOverFrom($project, $leaving));
     }
 
     /** @return Closure(string): bool */
