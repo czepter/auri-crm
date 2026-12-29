@@ -2,6 +2,7 @@
 
 use App\Crm\Actions\CreateTask;
 use App\Crm\Enums\CaseContactRole;
+use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\LeadStage;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
@@ -198,27 +199,28 @@ it('813-D1: ranks Heute erledigen in strict priority order, highlights only posi
     $expiringCase = ClientCase::factory()->create(['name' => 'Reuter & Sölter']);
     Lead::factory()->for($expiringCase, 'case')->create(['stage' => LeadStage::QuoteSent]);
     $expiringQuote = Quote::factory()->for($expiringCase, 'case')->create([
-        'status' => QuoteStatus::Sent,
-        'sent_at' => now()->subDays(5),
+        'status' => QuoteStatus::Draft,
         'valid_until' => '2026-12-31',
         'number' => 'AN-2026-EXP',
     ]);
     QuoteItem::factory()->for($expiringQuote)->create(['quantity' => 1, 'unit_price' => 248_000]);
     $expiringQuote->recalculateTotal();
+    $expiringQuote->forceFill(['status' => QuoteStatus::Sent, 'sent_at' => now()->subDays(5)])->save();
 
     // 3. Accepted unbooked quote
     $acceptedCase = ClientCase::factory()->create(['name' => 'Angenommen Ungebucht']);
     Lead::factory()->for($acceptedCase, 'case')->create(['stage' => LeadStage::QuoteAccepted]);
     $acceptedQuote = Quote::factory()->for($acceptedCase, 'case')->create([
-        'status' => QuoteStatus::Accepted,
-        'accepted_at' => now()->subDay(),
+        'status' => QuoteStatus::Draft,
         'number' => 'AN-2026-ACC',
     ]);
     QuoteItem::factory()->for($acceptedQuote)->create(['quantity' => 1, 'unit_price' => 180_000]);
     $acceptedQuote->recalculateTotal();
+    $acceptedQuote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()->subDay()])->save();
 
     // Booked shoot on 2027-06-12 to cause a conflict on inquiry below.
     $bookedBlocker = ClientCase::factory()->booked()->create(['name' => 'Bestehende Hochzeit']);
+    Lead::factory()->for($bookedBlocker, 'case')->create(['stage' => LeadStage::Booked]);
     Shoot::factory()->for($bookedBlocker, 'case')->primary()->create(['date' => '2027-06-12']);
 
     // 2b. Open inquiry WITHOUT conflict (older: waiting 10 days)
@@ -331,11 +333,11 @@ it('813-D2: aggregates 18 AssetFavorite rows, includes client DocumentView, igno
     // Client DocumentView (counts = true) on Quote Y vs Studio preview (counts = false) on Quote Z.
     $caseY = ClientCase::factory()->create(['name' => 'Angebot Y Kunde']);
     $quoteY = Quote::factory()->for($caseY, 'case')->create(['status' => QuoteStatus::Sent, 'sent_at' => now()->subDay()]);
-    DocumentView::create(['quote_id' => $quoteY->id, 'counts' => true, 'viewed_at' => now()->subHours(1)]);
+    DocumentView::create(['quote_id' => $quoteY->id, 'via' => 'link', 'counts' => true, 'viewed_at' => now()->subHours(1)]);
 
     $caseZ = ClientCase::factory()->create(['name' => 'Angebot Z Vorschau']);
     $quoteZ = Quote::factory()->for($caseZ, 'case')->create(['status' => QuoteStatus::Sent, 'sent_at' => now()->subDay()]);
-    DocumentView::create(['quote_id' => $quoteZ->id, 'counts' => false, 'viewed_at' => now()->subMinutes(30)]);
+    DocumentView::create(['quote_id' => $quoteZ->id, 'via' => 'link', 'counts' => false, 'viewed_at' => now()->subMinutes(30)]);
 
     $props = $this->actingAs($admin, 'staff')->get('/')->assertOk()->viewData('page')['props'];
     $items = collect($props['sinceYesterday']);
@@ -356,9 +358,10 @@ it('813-D3: handles Pipeline leer with lastInquiryAt, dormant contacts excluding
     $admin = staffMember(StaffRole::Admin);
 
     // Closed historical lead 19 days ago (so OpenLeads = 0, lastInquiryAt = 19 days ago).
-    $closedCase = ClientCase::factory()->create(['name' => 'Alte Anfrage', 'closed_at' => now()->subDays(18)]);
+    $closedCase = ClientCase::factory()->create(['name' => 'Alte Anfrage']);
+    $closedCase->forceFill(['closed_at' => now()->subDays(18), 'close_outcome' => LeadOutcome::Lost])->save();
     Lead::factory()->for($closedCase, 'case')->create([
-        'stage' => LeadStage::Lost,
+        'stage' => LeadStage::New,
         'captured_at' => CarbonImmutable::parse('2026-12-09 10:00:00', 'Europe/Berlin'),
     ]);
 
@@ -374,6 +377,10 @@ it('813-D3: handles Pipeline leer with lastInquiryAt, dormant contacts excluding
     $caseBOld->attachContact($contactB, CaseContactRole::Primary);
     Shoot::factory()->for($caseBOld, 'case')->primary()->create(['date' => now()->subDays(400)->toDateString()]);
     $caseBNew = ClientCase::factory()->booked()->create(['name' => 'Shooting Berta Neu']);
+    Lead::factory()->for($caseBNew, 'case')->create([
+        'stage' => LeadStage::Booked,
+        'captured_at' => CarbonImmutable::parse('2026-12-01 10:00:00', 'Europe/Berlin'),
+    ]);
     $caseBNew->attachContact($contactB, CaseContactRole::Primary);
     Shoot::factory()->for($caseBNew, 'case')->primary()->create(['date' => '2027-01-02']); // Also books S1!
 
@@ -459,9 +466,10 @@ it('813-D4: enforces role permissions across Admin, Manager, Contributor and Rea
     Lead::factory()->for($leadCase, 'case')->create(['stage' => LeadStage::New]);
     $acceptedCase = ClientCase::factory()->create(['name' => 'Bereit zum Buchen']);
     Lead::factory()->for($acceptedCase, 'case')->create(['stage' => LeadStage::QuoteAccepted]);
-    $accQuote = Quote::factory()->for($acceptedCase, 'case')->create(['status' => QuoteStatus::Accepted, 'accepted_at' => now()]);
+    $accQuote = Quote::factory()->for($acceptedCase, 'case')->create(['status' => QuoteStatus::Draft]);
     QuoteItem::factory()->for($accQuote)->create(['quantity' => 1, 'unit_price' => 100_000]);
     $accQuote->recalculateTotal();
+    $accQuote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
 
     // Contributor: no KPIs, only Shoot 1 (without paymentSummary), only Shoot 1's task.
     $contribProps = $this->actingAs($contributor, 'staff')->get('/')->assertOk()->viewData('page')['props'];

@@ -40,6 +40,7 @@ use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use App\Support\RecordVisit;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -162,6 +163,61 @@ class LeadCaseController extends Controller
             'replyToken' => (string) Str::uuid(),
             'replyBlocker' => LiveUpdate::live(MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker),
             'booking' => LiveUpdate::live(app(ReadBookingPreview::class)($case)),
+        ]);
+    }
+
+    public function replyPreview(Request $request, ClientCase $case): JsonResponse
+    {
+        $this->authorize('view', $case);
+        abort_if($case->isBooked(), 404);
+
+        $lead = $case->lead()->firstOrFail();
+        $case->load(['contacts', 'shoots', 'primaryShoot']);
+        $primary = $case->primaryShoot;
+        $viewer = $request->user('staff');
+
+        $conversation = $case->activeThread()->with('messages')->first()
+            ?? $case->latestThread()->with('messages')->first();
+
+        $primaryContact = $case->primaryContact();
+        if ($primaryContact !== null && $primaryContact->isDsgvoErased()) {
+            $primaryContact = null;
+        }
+
+        return response()->json([
+            'lead' => [
+                'id' => $case->public_id,
+                'projectId' => $case->public_id,
+                'name' => $case->name,
+                'typeLabel' => $case->typeLabel(),
+                'sourceLabel' => $lead->sourceLabel(),
+                'inquiryText' => $lead->inquiry_text,
+                'outcomeLabel' => $case->closeLabel(),
+                'waitingDays' => (int) $lead->stage_entered_at->startOfDay()->diffInDays(now()->startOfDay()),
+            ],
+            'primaryDate' => $primary?->date?->format('Y-m-d'),
+            'primaryVenue' => $primary?->venue(),
+            'primaryContact' => $primaryContact === null ? null : [
+                'id' => $primaryContact->public_id,
+                'name' => $primaryContact->name,
+                'email' => $primaryContact->email,
+                'phone' => $primaryContact->phone,
+            ],
+            'conflicts' => array_map(
+                fn ($conflict) => $conflict->toArray(),
+                $this->availability->forDate($primary?->date?->format('Y-m-d'), $case),
+            ),
+            'week' => $this->week($case, $primary?->date?->format('Y-m-d')),
+            'mailTemplates' => array_map(
+                fn (MailTemplateData $template) => $template->toArray(),
+                MailTemplateData::forCompose($primary?->kind, app(DocumentMergeData::class)->forCase($case)),
+            ),
+            'replyToken' => (string) Str::uuid(),
+            'replyBlocker' => MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker,
+            'latestMessageId' => $conversation?->messages?->last()?->public_id,
+            'canManageMessages' => $viewer->can('manageMessages', $case) && $viewer->can('update', $lead),
+            'canManageQuotes' => $viewer->can('manageQuotes', $case),
+            'canManageShoots' => $viewer->can('manageShoots', $case),
         ]);
     }
 

@@ -10,7 +10,12 @@ import { Button } from '@/ui/button'
 import { groupContacts } from '@/admin/lib/contactQueue'
 import { shortDate } from '@/admin/lib/dates'
 
-const props = defineProps<{ contacts: App.Crm.Data.ContactRowData[] }>()
+const props = withDefaults(defineProps<{
+  contacts: App.Crm.Data.ContactRowData[]
+  filter?: 'inaktiv' | null
+}>(), {
+  filter: null,
+})
 
 // C-15 (#251): grouped by standing, not alphabetically. Who the studio is
 // working with right now is the question this screen is opened with.
@@ -37,6 +42,11 @@ function day(iso: string) {
           <Button :as="Link" class="ml-auto" variant="outline" href="/kontakte/import">{{ $t('contacts.import') }}</Button>
           <Button :as="Link" variant="default" href="/kontakte/neu">{{ $t('contacts.create') }}</Button>
         </PageHead>
+
+        <div v-if="filter === 'inaktiv'" class="mx-6 mt-4 flex items-center justify-between gap-4 rounded-[var(--r)] border border-border bg-sunk px-4 py-2">
+          <span class="text-small font-semibold text-foreground">{{ $t('contacts.filterDormant') }}</span>
+          <Link class="text-small text-ring no-underline hover:underline" href="/kontakte">{{ $t('contacts.showAll') }}</Link>
+        </div>
 
         <Empty v-if="!contacts.length" :text="$t('contacts.empty')">
           <Button :as="Link" variant="outline" href="/kontakte/import">{{ $t('contacts.import') }}</Button>
