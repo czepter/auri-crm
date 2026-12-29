@@ -44,6 +44,7 @@ use App\Privacy\Models\StudioExport;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Settings\Enums\StudioExportKind;
 use App\Support\Surface;
+use Aws\S3\S3Client;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -1538,11 +1539,14 @@ it('M6: hides unsent sending-only threads and sending messages across portal, ad
     $export = StudioExport::query()->create([
         'kind' => StudioExportKind::Daten,
         'status' => ZipBuildStatus::Building,
-        'requested_by' => $this->staff->id,
+        'requested_by_id' => $this->staff->id,
     ]);
+    $captured = [];
+    $aborted = [];
+    app()->instance(S3Client::class, zipMultipartMock($captured, $aborted));
     app(PackStudioExport::class)($export);
     $zipPath = tempnam(sys_get_temp_dir(), 'm6-export-');
-    file_put_contents($zipPath, Storage::disk('documents')->get($export->fresh()->path));
+    file_put_contents($zipPath, assembledUpload($captured, array_key_first($captured)));
     $zip = new ZipArchive;
     $zip->open($zipPath);
     $nachrichtenJson = (string) $zip->getFromName('nachrichten.json');
@@ -1555,6 +1559,8 @@ it('M6: hides unsent sending-only threads and sending messages across portal, ad
         ->and($nachrichtenJson)->toContain('Kundenfrage bleibt sichtbar');
 
     // 4. Portal /nachrichten: must not list the sending-only thread or leak its subject.
+    StudioSettings::query()->update(['portal_messaging_mode' => 'any']);
+    StudioSettings::forgetCurrent();
     useSurface(Surface::PORTAL);
     $portal = $this->actingAs($contact1, 'portal')
         ->get('/nachrichten')

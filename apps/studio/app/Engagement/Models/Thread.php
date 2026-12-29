@@ -94,6 +94,26 @@ class Thread extends Model
         );
     }
 
+    public function scopeVisible(Builder $query): void
+    {
+        $query->where(fn (Builder $q) => $q
+            ->whereDoesntHave('messages', fn (Builder $m) => $m->where('delivery_state', 'sending'))
+            ->orWhereHas('messages', fn (Builder $m) => $m->whereNull('delivery_state')->orWhere('delivery_state', '!=', 'sending')));
+    }
+
+    public function isUnsentOnly(): bool
+    {
+        if ($this->relationLoaded('messages')) {
+            return $this->messages->isNotEmpty()
+                && $this->messages->every(fn (Message $message) => $message->delivery_state === 'sending');
+        }
+
+        return $this->messages()->where('delivery_state', 'sending')->exists()
+            && ! $this->messages()
+                ->where(fn (Builder $q) => $q->whereNull('delivery_state')->orWhere('delivery_state', '!=', 'sending'))
+                ->exists();
+    }
+
     public function tasks(): HasMany
     {
         return $this->hasMany(Task::class);

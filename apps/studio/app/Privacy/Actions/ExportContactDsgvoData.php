@@ -206,6 +206,7 @@ class ExportContactDsgvoData
                     'updated_at' => $draft->updated_at?->toIso8601String(),
                 ])->all(),
             'threads' => Thread::query()
+                ->visible()
                 ->where(fn (Builder $q) => $q
                     ->whereHas('participants', fn (Builder $p) => $p->where('contact_id', $contact->id))
                     ->orWhereHas('messages', fn (Builder $m) => $m->where('contact_id', $contact->id)))
@@ -803,6 +804,7 @@ class ExportContactDsgvoData
                 ])->values()->all(),
             ])->all(),
             'threads' => $project->threads
+                ->reject(fn (Thread $thread) => $thread->isUnsentOnly())
                 ->filter(fn (Thread $thread) => ! $shared
                     || $thread->participants()->where('contact_id', $contact->id)->exists()
                     || $thread->messages()->where('contact_id', $contact->id)->exists())

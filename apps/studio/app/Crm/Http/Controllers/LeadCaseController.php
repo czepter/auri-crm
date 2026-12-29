@@ -100,6 +100,13 @@ class LeadCaseController extends Controller
         $primary = $case->primaryShoot;
         $conversation = $case->activeThread()->with('messages.contact', 'messages.author')->first()
             ?? $case->latestThread()->with('messages.contact', 'messages.author')->first();
+        if ($conversation?->isUnsentOnly()) {
+            $conversation = null;
+        }
+
+        $retryToken = request()->session()->get('errors')?->has('mail')
+            ? request()->old('send_token')
+            : null;
 
         return Inertia::render('Leads/Show', [
             'tab' => $tab,
@@ -161,7 +168,7 @@ class LeadCaseController extends Controller
                 $primary?->kind,
                 app(DocumentMergeData::class)->forCase($case),
             )),
-            'replyToken' => (string) Str::uuid(),
+            'replyToken' => is_string($retryToken) && $retryToken !== '' ? $retryToken : (string) Str::uuid(),
             'replyBlocker' => LiveUpdate::live(MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker),
             'booking' => LiveUpdate::live(
                 auth('staff')->user()?->can('book', $case)

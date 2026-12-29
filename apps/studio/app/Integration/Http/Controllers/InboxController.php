@@ -31,6 +31,7 @@ class InboxController extends Controller
         $user = EnsureApiTokenScope::userOf($request->user('api'));
 
         $threads = Thread::query()
+            ->visible()
             ->when($user !== null, fn ($query) => $query->where(
                 fn ($visible) => $visible->whereDoesntHave('case')
                     ->orWhereHas('case', fn ($case) => $case->visibleTo($user))

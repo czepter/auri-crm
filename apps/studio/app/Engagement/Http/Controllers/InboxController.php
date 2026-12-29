@@ -52,6 +52,7 @@ class InboxController extends Controller
             ->orWhereIn('case_id', ClientCase::query()->visibleTo($user)->select('cases.id'));
 
         $threads = Thread::query()
+            ->visible()
             ->where($visible)
             ->with(['case.primaryShoot', 'latestMessage', 'participants.contact', 'participants.user', 'participants.gaps'])
             ->withExists(['messages as from_mail' => fn ($query) => $query->whereNotNull('contact_id')])
@@ -134,6 +135,7 @@ class InboxController extends Controller
             // with a client on them. A thread with no contact participant has
             // nobody the mail could have come from.
             'threads' => LiveUpdate::live(Thread::query()
+                ->visible()
                 ->where($visible)
                 ->whereHas('participants', fn ($query) => $query->active()->whereNotNull('contact_id'))
                 ->with('case')
@@ -204,13 +206,16 @@ class InboxController extends Controller
                 ->filter()
                 ->values()
                 ->all(),
-            'messages' => $thread->messages->map(fn ($message) => [
-                'id' => $message->public_id,
-                'who' => $message->contact?->name ?? $message->author?->name ?? '',
-                'own' => $message->contact_id === null,
-                'body' => $message->body,
-                'at' => $message->created_at->toIso8601String(),
-            ])->all(),
+            'messages' => $thread->messages
+                ->reject(fn ($message) => $message->delivery_state === 'sending')
+                ->values()
+                ->map(fn ($message) => [
+                    'id' => $message->public_id,
+                    'who' => $message->contact?->name ?? $message->author?->name ?? '',
+                    'own' => $message->contact_id === null,
+                    'body' => $message->body,
+                    'at' => $message->created_at->toIso8601String(),
+                ])->all(),
         ];
     }
 

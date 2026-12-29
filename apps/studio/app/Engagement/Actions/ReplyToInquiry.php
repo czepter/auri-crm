@@ -133,11 +133,14 @@ class ReplyToInquiry
                 }
 
                 $latestVisible = $thread?->latestMessage()->first();
-                $incomplete = $thread?->messages()
-                    ->whereNotNull('author_id')
-                    ->whereIn('delivery_state', ['sending', 'failed'])
-                    ->latest('id')
-                    ->first();
+                $incomplete = ($sendToken !== null && $thread !== null)
+                    ? $thread->messages()
+                        ->whereNotNull('author_id')
+                        ->whereIn('delivery_state', ['sending', 'failed'])
+                        ->whereJsonContains('send_tokens', $sendToken)
+                        ->latest('id')
+                        ->first()
+                    : null;
 
                 if ($checkExpectedLatestMessage) {
                     $actualLatest = $latestVisible?->public_id;
@@ -162,37 +165,51 @@ class ReplyToInquiry
                     }
                 }
 
+                $primary = MailRecipient::primaryOf($locked, StaffReplyPosted::class)->orFail('recipient');
+
                 if ($incomplete !== null) {
                     $alreadyDeliveredIds = $incomplete->deliveries()
                         ->pluck('contact_id')
                         ->map(fn ($id) => (int) $id)
                         ->all();
 
-                    $tokens = array_values(array_unique([
-                        ...($incomplete->send_tokens ?? []),
-                        ...($sendToken !== null ? [$sendToken] : []),
-                    ]));
+                    $hasMailableParticipant = $thread->participants()
+                        ->active()
+                        ->whereNotNull('contact_id')
+                        ->whereHas('contact', fn ($q) => $q->whereNull('dsgvo_erased_at')->whereNotNull('email'))
+                        ->exists();
 
-                    $updates = ['send_tokens' => $tokens];
-
-                    if ($alreadyDeliveredIds === []) {
-                        $updates['subject'] = $subject;
-                        $updates['body'] = $body;
-                        $updates['delivery_state'] = 'sending';
+                    if (! $hasMailableParticipant) {
+                        $thread->participants()->firstOrCreate(['contact_id' => $primary->id]);
                     }
 
-                    $incomplete->forceFill($updates)->save();
+                    if ($alreadyDeliveredIds === []) {
+                        $incomplete->forceFill([
+                            'subject' => $subject,
+                            'body' => $body,
+                            'delivery_state' => 'sending',
+                        ])->save();
+
+                        if ($thread->messages()->count() === 1) {
+                            $thread->forceFill(['subject' => $subject])->save();
+                        }
+                    }
+
                     $thread->participants()->firstOrCreate(['user_id' => $actor->id]);
 
                     $recipients = $this->recipients($thread)
                         ->reject(fn (Contact $contact) => in_array($contact->id, $alreadyDeliveredIds, true))
                         ->values();
+
+                    if ($recipients->isEmpty() && $alreadyDeliveredIds === []) {
+                        throw ValidationException::withMessages(['recipient' => __('crm.noRecipient')]);
+                    }
+
                     $incomplete->setRelation('thread', $thread);
 
                     return [$locked, $lead, $thread, $incomplete, $recipients, false, true, $alreadyDeliveredIds];
                 }
 
-                $primary = MailRecipient::primaryOf($locked, StaffReplyPosted::class)->orFail('recipient');
                 $createdThread = false;
 
                 if ($thread === null) {
@@ -253,6 +270,10 @@ class ReplyToInquiry
         }
 
         if ($resumed && $recipients->isEmpty()) {
+            if ($alreadyDeliveredIds === []) {
+                throw ValidationException::withMessages(['recipient' => __('crm.noRecipient')]);
+            }
+
             DB::transaction(function () use ($locked, $lead, $message, $actor, $decline, $declineReason) {
                 $message->forceFill(['delivery_state' => 'sent'])->save();
                 $this->recordStudioRepliedOnce($locked, $message);
@@ -272,10 +293,10 @@ class ReplyToInquiry
         $hasAnyDelivery = $alreadyDeliveredIds !== [] || $deliveredContacts !== [];
 
         if (! $hasAnyDelivery) {
-            DB::transaction(function () use ($message, $thread, $createdThread) {
+            DB::transaction(function () use ($message, $thread, $createdThread, $resumed) {
                 $message->delete();
 
-                if ($createdThread) {
+                if ($createdThread || $resumed) {
                     $lockedThread = Thread::query()->lockForUpdate()->find($thread->id);
 
                     if ($lockedThread !== null && ! $lockedThread->messages()->exists()) {
@@ -379,6 +400,7 @@ class ReplyToInquiry
 
         foreach ($recipients as $contact) {
             $link = null;
+            $sent = false;
 
             try {
                 $link = $case->contacts()->whereKey($contact->id)->exists()
@@ -386,19 +408,29 @@ class ReplyToInquiry
                     : null;
 
                 $this->notifications->sendNow($contact, new StaffReplyPosted($message, $replyTo, $link));
-
-                MessageDelivery::query()->firstOrCreate(
-                    ['message_id' => $message->id, 'contact_id' => $contact->id],
-                    ['delivered_at' => now()],
-                );
-
-                $delivered[] = ['id' => $contact->id, 'public_id' => $contact->public_id];
+                $sent = true;
             } catch (Throwable $e) {
                 if ($link !== null && str_contains($link->url, '#')) {
                     $rawToken = explode('#', $link->url, 2)[1];
                     ClientDeepLink::query()->where('token_hash', ClientDeepLink::hash($rawToken))->delete();
                 }
 
+                report($e);
+                $firstError ??= $e;
+            }
+
+            if (! $sent) {
+                continue;
+            }
+
+            $delivered[] = ['id' => $contact->id, 'public_id' => $contact->public_id];
+
+            try {
+                MessageDelivery::query()->firstOrCreate(
+                    ['message_id' => $message->id, 'contact_id' => $contact->id],
+                    ['delivered_at' => now()],
+                );
+            } catch (Throwable $e) {
                 report($e);
                 $firstError ??= $e;
             }
