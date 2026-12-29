@@ -1,5 +1,6 @@
 <?php
 
+use App\Automation\Actions\DraftAlbumSelectionReminders;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
 use App\Crm\Enums\CaseContactRole;
@@ -14,6 +15,7 @@ use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryListItem;
 use App\Gallery\Models\GallerySet;
+use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Notifications\GalleryPublished;
 use App\Media\Enums\AssetStatus;
 use App\Media\Enums\ZipBuildScope;
@@ -504,3 +506,49 @@ it('821-D2 exports filenames and builds original ZIP exclusively from the album 
         ->get("/galerien/{$gallery->public_id}/listen/{$album->public_id}/download/{$part->public_id}")
         ->assertForbidden();
 });
+
+it('821-819 blocks album writes and album selection reminder drafts on expired, withdrawn and locked galleries', function (string $state, int $expectedStatus) {
+    $overrides = match ($state) {
+        'expired' => ['expires_at' => now()->subDay()->toDateString()],
+        'withdrawn' => ['unpublished_at' => now()],
+        'locked' => ['view_mode' => 'locked'],
+    };
+
+    [$gallery, $contact, , $assets] = albumGallery821(
+        attributes: [
+            'album_limit' => 20,
+            'album_reminder_after_days' => 7,
+            ...$overrides,
+        ],
+        filenames: ['IMG_0001.jpg', 'IMG_0002.jpg'],
+    );
+
+    GalleryVersion::query()->where('gallery_id', $gallery->id)->update(['published_at' => now()->subDays(10)]);
+
+    $album = GalleryList::albumFor($gallery, $contact);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+
+    useSurface(Surface::PORTAL);
+    $this->actingAs($contact, 'portal');
+
+    $this->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/bild", ['key' => $assets[1]->key])
+        ->assertStatus($expectedStatus);
+    $this->postJson("/galerien/{$gallery->public_id}/eure-auswahl/listen/{$album->public_id}/bild", ['key' => $assets[0]->key, 'on' => false])
+        ->assertStatus($expectedStatus);
+    $this->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden", ['submitted_note' => 'Nicht erlaubt'])
+        ->assertStatus($expectedStatus);
+
+    expect($album->fresh()->items()->pluck('asset_key')->all())->toBe([$assets[0]->key])
+        ->and($album->fresh()->sent_at)->toBeNull()
+        ->and($album->fresh()->submitted_note)->toBeNull();
+
+    $drafted = app(DraftAlbumSelectionReminders::class)();
+
+    expect($drafted)->toBe(0)
+        ->and(AutomationRun::query()->where('anchorable_id', $gallery->id)->count())->toBe(0)
+        ->and($gallery->fresh()->album_reminder_sent_at)->toBeNull();
+})->with([
+    'expired' => ['expired', 404],
+    'withdrawn' => ['withdrawn', 404],
+    'locked' => ['locked', 403],
+]);

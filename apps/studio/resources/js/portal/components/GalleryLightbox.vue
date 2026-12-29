@@ -117,7 +117,7 @@ async function post(path: string, payload: Record<string, string>) {
 // The same checkbox set the grid tile opens, so a picture lands on a list
 // from wherever the client happens to be looking at it.
 function toggleList(list: List) {
-  if (!asset.value) return
+  if (!asset.value || list.locked) return
 
   router.post(
     `${base.value}/eure-auswahl/listen/${list.id}/bild`,

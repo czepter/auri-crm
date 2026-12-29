@@ -457,6 +457,8 @@ function favoriteSelected() {
 }
 
 function addSelectedTo(list: List) {
+  if (list.locked) return
+
   return guard.run(async () => {
     const send = listSender(actions.value, list.id)
     const result = await listSelection(chosen.value, list.keys, (key) => send(key, true))
@@ -525,7 +527,9 @@ function onList(list: List, key: string) {
   return list.keys.includes(key)
 }
 
-function toggle(list: Pick<List, 'id'>, key: string, options: VisitOptions = {}) {
+function toggle(list: Pick<List, 'id' | 'locked'>, key: string, options: VisitOptions = {}) {
+  if (list.locked) return
+
   router.post(
     `${actions.value}/listen/${list.id}/bild`,
     { key },

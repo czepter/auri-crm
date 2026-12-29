@@ -17,6 +17,7 @@ class DraftAlbumSelectionReminders
 
         Gallery::query()
             ->where('is_external', false)
+            ->where('view_mode', '!=', 'locked')
             ->whereNull('unpublished_at')
             ->whereNull('album_reminder_sent_at')
             ->where('album_limit', '>', 0)
