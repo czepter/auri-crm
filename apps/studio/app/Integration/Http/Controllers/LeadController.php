@@ -212,13 +212,32 @@ class LeadController extends Controller
             throw ValidationException::withMessages(['actor' => 'Nachrichten senden braucht einen Zugang mit Mitarbeiter.']);
         }
 
+        $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));
+        $sendToken = $idempotencyKey === ''
+            ? null
+            : 'api:'.hash('sha256', $actor->getKey().'|'.$idempotencyKey);
+
+        if ($sendToken !== null) {
+            $existing = $case->latestThread()->first()?->messages()
+                ->whereNotNull('author_id')
+                ->whereJsonContains('send_tokens', $sendToken)
+                ->latest('id')
+                ->first();
+
+            if ($existing !== null && ($existing->subject !== $validated['subject'] || $existing->body !== $validated['body'])) {
+                return response()->json([
+                    'message' => 'This Idempotency-Key was already used with a different request.',
+                ], 422);
+            }
+        }
+
         try {
             $message = $reply(
                 $case,
                 $actor,
                 $validated['subject'],
                 $validated['body'],
-                null,
+                $sendToken,
                 $request->exists('expected_latest_message_id'),
                 $validated['expected_latest_message_id'] ?? null,
             );
@@ -227,6 +246,14 @@ class LeadController extends Controller
                 'message' => $e->getMessage(),
                 'errors' => ['mail' => [$e->getMessage()]],
             ], 502);
+        }
+
+        if ($message === null && $sendToken !== null) {
+            $message = $case->latestThread()->firstOrFail()->messages()
+                ->whereNotNull('author_id')
+                ->whereJsonContains('send_tokens', $sendToken)
+                ->latest('id')
+                ->firstOrFail();
         }
 
         $lead = $case->lead()->firstOrFail();
