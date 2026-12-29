@@ -10,7 +10,11 @@
 @endif
 
 @foreach ($introLines as $line)
+@if (! empty($plainIntroLines))
+<p>{{ $line }}</p>
+@else
 {{ $line }}
+@endif
 
 @endforeach
 

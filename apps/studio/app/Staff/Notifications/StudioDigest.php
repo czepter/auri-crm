@@ -56,12 +56,13 @@ class StudioDigest extends Notification implements ReportsDeliveryFailure, Trans
             ->greeting("Hallo {$notifiable->name},");
 
         foreach ($this->lines as $line) {
-            $message->line($line);
+            $message->line(preg_replace('/\R+/', ' ', $line) ?? $line);
         }
 
         $message->action('Im Studio ansehen', url('/benachrichtigungen'));
 
         $message->viewData['address'] = 'du';
+        $message->viewData['plainIntroLines'] = true;
 
         return $this->appendStudioMailIdentity($message);
     }
