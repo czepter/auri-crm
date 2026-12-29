@@ -141,4 +141,10 @@ describe('Board 55 Selection header & pane (AURIC-821)', () => {
     const buttons = [...emptyLocked.root.querySelectorAll('button')].map((b) => b.textContent?.trim())
     expect(buttons).toContain('Auswahl wieder öffnen')
   })
+
+  it('R3-M1 shows neutral sentOn text without sender name when sentBy is null after DSGVO erasure', () => {
+    const erasedSender = mountHead(selection({ status: 'sent', locked: true, sentBy: null }))
+    expect(erasedSender.root.textContent).toContain('Gesendet am')
+    expect(erasedSender.root.textContent).not.toContain('Gesendet von')
+  })
 })

@@ -3,10 +3,13 @@
 use App\Automation\Actions\DraftAlbumSelectionReminders;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
+use App\Crm\Actions\MergeContacts;
+use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Task;
+use App\Crm\Models\Voucher;
 use App\Enums\StaffRole;
 use App\Enums\WorkflowEventType;
 use App\Gallery\Actions\BuildGalleryZip;
@@ -757,3 +760,418 @@ it('N-Neu-1 keeps studio and both partners on the reopened second legacy album l
         ->and($listA->fresh()->items()->pluck('asset_key')->all())->toBe([$assets[0]->key])
         ->and($listB->fresh()->items()->pluck('asset_key')->all())->toEqualCanonicalizing([$assets[1]->key, $assets[2]->key]);
 });
+
+it('R3-H1-M1 scrubs erased PII from submitted_note regardless of owner/sender/state and shows neutral sentBy when sender is erased', function (string $state, string $ownerKind, string $senderKind, string $noteKind) {
+    $case = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Anna & Bert']);
+    $erased = Contact::factory()->create(['name' => 'Anna Maria Beispiel', 'email' => 'anna.erased@example.test']);
+    $remaining = Contact::factory()->create(['name' => 'Bert Beispiel', 'email' => 'bert@example.test']);
+    $third = Contact::factory()->create(['name' => 'Clara Planung', 'email' => 'clara@example.test']);
+    $case->attachContact($erased, CaseContactRole::Primary);
+    $case->attachContact($remaining, CaseContactRole::Partner);
+    $case->attachContact($third, CaseContactRole::Planner);
+
+    $gallery = Gallery::factory()->for($case, 'case')->create([
+        'title' => 'Anna & Bert',
+        'album_limit' => 20,
+    ]);
+    $set = GallerySet::query()->where('gallery_id', $gallery->id)->firstOrFail();
+    $asset = Asset::factory()->create([
+        'gallery_id' => $gallery->id,
+        'gallery_set_id' => $set->id,
+        'key' => 'originals/r3-h1/a.jpg',
+        'filename' => 'a.jpg',
+        'status' => AssetStatus::Ready,
+    ]);
+    $gallery->fresh()->publish();
+
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $owner = $ownerKind === 'erased' ? $erased : $remaining;
+
+    $album = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $owner->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $asset->key, 'position' => 1]);
+
+    $note = match ($noteKind) {
+        'name' => 'Porträt von Anna Maria aufs Cover',
+        'email' => 'Rückfragen an anna.erased@example.test bitte',
+        default => 'Bitte 30x30 Leinen natur',
+    };
+
+    $sender = match ($senderKind) {
+        'erased' => $erased,
+        'remaining' => $remaining,
+        'third' => $third,
+        default => $remaining,
+    };
+
+    app(SendGalleryList::class)($album->fresh(), $sender, $note);
+    if ($state === 'accepted') {
+        $album->fresh()->update(['accepted_at' => now(), 'accepted_by_user_id' => $admin->id]);
+    } elseif ($state === 'reopened') {
+        app(ReopenGalleryList::class)($album->fresh(), $admin);
+    }
+
+    app(EraseContactDsgvo::class)($erased, $admin, RetentionPolicyData::everything());
+
+    $fresh = GalleryList::query()->whereKey($album->id)->first();
+    expect($fresh)->not->toBeNull()
+        ->and($fresh->contact_id)->toBe($remaining->id)
+        ->and($fresh->items()->pluck('asset_key')->all())->toBe([$asset->key]);
+
+    $expectScrubbed = $senderKind === 'erased'
+        || ($ownerKind === 'erased' && $state === 'reopened')
+        || $noteKind !== 'neutral';
+
+    if ($expectScrubbed) {
+        expect($fresh->submitted_note)->toBeNull();
+    } else {
+        expect($fresh->submitted_note)->toBe('Bitte 30x30 Leinen natur');
+    }
+
+    if ($state === 'reopened' || $senderKind === 'erased') {
+        expect($fresh->sent_by_contact_id)->toBeNull();
+    } else {
+        expect($fresh->sent_by_contact_id)->toBe($sender->id);
+    }
+
+    useSurface(Surface::ADMIN);
+    $studioProps = $this->actingAs($admin, 'staff')
+        ->get("/galerien/{$gallery->public_id}/auswahl")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $expectedSentBy = match (true) {
+        $state === 'reopened', $senderKind === 'erased' => null,
+        default => $sender->name,
+    };
+
+    expect($studioProps['albumSelection']['list']['sentBy'])->toBe($expectedSentBy);
+    if ($expectScrubbed) {
+        expect($studioProps['albumSelection']['list']['submittedNote'])->toBeNull();
+    }
+})->with([
+    'sent, owner erased, sender remaining, note mentions name' => ['sent', 'erased', 'remaining', 'name'],
+    'sent, owner erased, sender remaining, note mentions email' => ['sent', 'erased', 'remaining', 'email'],
+    'sent, owner remaining, sender remaining, note mentions name' => ['sent', 'remaining', 'remaining', 'name'],
+    'sent, owner remaining, sender remaining, note mentions email' => ['sent', 'remaining', 'remaining', 'email'],
+    'accepted, owner remaining, sender third, note mentions name' => ['accepted', 'remaining', 'third', 'name'],
+    'accepted, owner erased, sender third, note mentions email' => ['accepted', 'erased', 'third', 'email'],
+    'reopened, owner remaining, sender null, note mentions email' => ['reopened', 'remaining', 'null', 'email'],
+    'reopened, owner remaining, sender null, neutral note stays' => ['reopened', 'remaining', 'null', 'neutral'],
+    'sent, owner erased, sender erased -> studio sentBy neutral' => ['sent', 'erased', 'erased', 'neutral'],
+    'sent, owner remaining, sender erased -> studio sentBy neutral' => ['sent', 'remaining', 'erased', 'neutral'],
+    'sent, owner erased, sender remaining, neutral note stays' => ['sent', 'erased', 'remaining', 'neutral'],
+]);
+
+it('R3-H2 hands shared album to client side (partner then payer) and never to voucher recipients or revoked contacts', function (array $others, ?string $expectedWinnerKey) {
+    $case = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Hochzeit Rollen']);
+    $leaving = Contact::factory()->create(['name' => 'Eva Ausscheidet', 'email' => 'eva-h2@example.test']);
+    $case->attachContact($leaving, CaseContactRole::Primary);
+
+    // Create lower-priority contacts BEFORE higher-priority ones so contacts.id order fights role priority.
+    $byKey = [];
+    foreach ($others as $key => [$role, $revoked]) {
+        $contact = Contact::factory()->create([
+            'name' => "Kontakt {$key}",
+            'email' => "{$key}-h2@example.test",
+            'portal_access_revoked_at' => $revoked ? now()->subDay() : null,
+        ]);
+        $case->attachContact($contact, $role);
+        $byKey[$key] = $contact;
+    }
+
+    $gallery = Gallery::factory()->for($case, 'case')->create(['title' => 'Hochzeit Rollen', 'album_limit' => 20]);
+    $set = GallerySet::query()->where('gallery_id', $gallery->id)->firstOrFail();
+    $asset = Asset::factory()->create([
+        'gallery_id' => $gallery->id,
+        'gallery_set_id' => $set->id,
+        'key' => 'originals/r3-h2/a.jpg',
+        'filename' => 'a.jpg',
+        'status' => AssetStatus::Ready,
+    ]);
+    $gallery->fresh()->publish();
+
+    $album = GalleryList::albumFor($gallery, $leaving);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $asset->key, 'position' => 1]);
+    app(SendGalleryList::class)($album->fresh(), $leaving, 'Notiz von Eva');
+
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    app(EraseContactDsgvo::class)($leaving, $admin, RetentionPolicyData::everything());
+
+    $fresh = GalleryList::query()->whereKey($album->id)->first();
+    if ($expectedWinnerKey === null) {
+        expect($fresh)->toBeNull();
+    } else {
+        expect($fresh)->not->toBeNull()
+            ->and($fresh->contact_id)->toBe($byKey[$expectedWinnerKey]->id)
+            ->and($fresh->isLocked())->toBeTrue()
+            ->and($fresh->sent_by_contact_id)->toBeNull()
+            ->and($fresh->submitted_note)->toBeNull();
+    }
+})->with([
+    'planner (low id) + partner (high id) -> partner' => [
+        ['planner' => [CaseContactRole::Planner, false], 'partner' => [CaseContactRole::Partner, false]],
+        'partner',
+    ],
+    'vendor (low id) + payer (high id) -> payer' => [
+        ['vendor' => [CaseContactRole::Vendor, false], 'payer' => [CaseContactRole::Payer, false]],
+        'payer',
+    ],
+    'payer (low id) + partner (high id) -> partner' => [
+        ['payer' => [CaseContactRole::Payer, false], 'partner' => [CaseContactRole::Partner, false]],
+        'partner',
+    ],
+    'free-text Trauredner (low id) + partner (high id) -> partner' => [
+        ['trauredner' => ['Trauredner', false], 'partner' => [CaseContactRole::Partner, false]],
+        'partner',
+    ],
+    'voucher recipient (low id) + partner (high id) -> partner' => [
+        ['voucher' => [Voucher::RECIPIENT_ROLE, false], 'partner' => [CaseContactRole::Partner, false]],
+        'partner',
+    ],
+    'voucher recipient (low id) + payer (high id) -> payer' => [
+        ['voucher' => [Voucher::RECIPIENT_ROLE, false], 'payer' => [CaseContactRole::Payer, false]],
+        'payer',
+    ],
+    'only voucher recipient -> album deleted, never transferred' => [
+        ['voucher' => [Voucher::RECIPIENT_ROLE, false]],
+        null,
+    ],
+    'revoked partner (low id) + active payer (high id) -> payer' => [
+        ['partner' => [CaseContactRole::Partner, true], 'payer' => [CaseContactRole::Payer, false]],
+        'payer',
+    ],
+    'only revoked partner -> album deleted, never transferred' => [
+        ['partner' => [CaseContactRole::Partner, true]],
+        null,
+    ],
+    'only planner with gallery access -> planner fallback' => [
+        ['planner' => [CaseContactRole::Planner, false]],
+        'planner',
+    ],
+    'only free-text role with gallery access -> free-text fallback' => [
+        ['trauredner' => ['Trauredner', false]],
+        'trauredner',
+    ],
+]);
+
+it('R3-H2-revoked-note scrubs erased PII from a revoked partner album note even when no active heir exists', function () {
+    $case = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Eva & Paul']);
+    $leaving = Contact::factory()->create(['name' => 'Eva Muster', 'email' => 'eva-rev@example.test']);
+    $revoked = Contact::factory()->create([
+        'name' => 'Paul Muster',
+        'email' => 'paul-rev@example.test',
+        'portal_access_revoked_at' => now()->subDay(),
+    ]);
+    $case->attachContact($leaving, CaseContactRole::Primary);
+    $case->attachContact($revoked, CaseContactRole::Partner);
+
+    $gallery = Gallery::factory()->for($case, 'case')->create(['title' => 'Eva & Paul', 'album_limit' => 20]);
+    $set = GallerySet::query()->where('gallery_id', $gallery->id)->firstOrFail();
+    $asset = Asset::factory()->create([
+        'gallery_id' => $gallery->id,
+        'gallery_set_id' => $set->id,
+        'key' => 'originals/r3-rev/a.jpg',
+        'filename' => 'a.jpg',
+        'status' => AssetStatus::Ready,
+    ]);
+    $gallery->fresh()->publish();
+
+    $album = GalleryList::albumFor($gallery, $revoked);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $asset->key, 'position' => 1]);
+    app(SendGalleryList::class)($album->fresh(), $revoked, 'Eva Muster wünscht 30x30');
+
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    app(EraseContactDsgvo::class)($leaving, $admin, RetentionPolicyData::everything());
+
+    expect($album->fresh()->submitted_note)->toBeNull()
+        ->and($album->fresh()->isLocked())->toBeTrue();
+});
+
+it('R3-M2 preserves album list and lock on a previously detached project (RemoveCaseContact) while scrubbing erased PII', function (string $scenario) {
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+
+    $p1 = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Leas Solo']);
+    $p2 = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Lea & Tim']);
+    $lea = Contact::factory()->create(['name' => 'Lea Muster', 'email' => 'lea-m2@example.test']);
+    $tim = Contact::factory()->create(['name' => 'Tim Partner', 'email' => 'tim-m2@example.test']);
+
+    $p1->attachContact($lea, CaseContactRole::Primary);
+    $p2->attachContact($lea, CaseContactRole::Primary);
+    $p2->attachContact($tim, $scenario === 'voucher_only' ? Voucher::RECIPIENT_ROLE : CaseContactRole::Partner);
+
+    $gallery = Gallery::factory()->for($p2, 'case')->create(['title' => 'Lea & Tim', 'album_limit' => 20]);
+    $set = GallerySet::query()->where('gallery_id', $gallery->id)->firstOrFail();
+    $asset = Asset::factory()->create([
+        'gallery_id' => $gallery->id,
+        'gallery_set_id' => $set->id,
+        'key' => 'originals/r3-m2/a.jpg',
+        'filename' => 'a.jpg',
+        'status' => AssetStatus::Ready,
+    ]);
+    $gallery->fresh()->publish();
+
+    $owner = $scenario === 'tim_owns_lea_sent' ? $tim : $lea;
+    $album = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $owner->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $asset->key, 'position' => 1]);
+
+    if ($scenario === 'lea_owns_reopened_with_legacy_dup') {
+        $legacyTim = GalleryList::create([
+            'gallery_id' => $gallery->id,
+            'contact_id' => $tim->id,
+            'name' => GalleryList::ALBUM,
+            'is_album' => true,
+        ]);
+        app(SendGalleryList::class)($album->fresh(), $lea, 'Notiz von Lea Muster');
+        app(ReopenGalleryList::class)($album->fresh(), $admin);
+    } elseif ($scenario === 'lea_owns_tim_sent_neutral') {
+        app(SendGalleryList::class)($album->fresh(), $tim, 'Bitte Mattpapier');
+    } elseif ($scenario === 'lea_owns_tim_sent_pii') {
+        app(SendGalleryList::class)($album->fresh(), $tim, 'Für Lea Muster, lea-m2@example.test');
+    } elseif ($scenario === 'lea_owns_lea_sent' || $scenario === 'tim_owns_lea_sent') {
+        app(SendGalleryList::class)($album->fresh(), $lea, 'Bitte Leineneinband');
+    }
+
+    // Detach Lea from p2 BEFORE erasing her later.
+    app(RemoveCaseContact::class)($p2, $lea);
+
+    app(EraseContactDsgvo::class)($lea, $admin, RetentionPolicyData::everything());
+
+    $fresh = GalleryList::query()->whereKey($album->id)->first();
+
+    if ($scenario === 'voucher_only') {
+        expect($fresh)->toBeNull();
+
+        return;
+    }
+
+    expect($fresh)->not->toBeNull()
+        ->and($fresh->contact_id)->toBe($tim->id)
+        ->and($fresh->items()->pluck('asset_key')->all())->toBe([$asset->key]);
+
+    if ($scenario === 'lea_owns_reopened_with_legacy_dup') {
+        expect($fresh->reopened_at)->not->toBeNull()
+            ->and($fresh->submitted_note)->toBeNull()
+            ->and(GalleryList::activeAlbumFor($gallery->fresh())->id)->toBe($album->id);
+    } elseif ($scenario === 'lea_owns_tim_sent_neutral') {
+        expect($fresh->isLocked())->toBeTrue()
+            ->and($fresh->sent_by_contact_id)->toBe($tim->id)
+            ->and($fresh->submitted_note)->toBe('Bitte Mattpapier');
+    } elseif ($scenario === 'lea_owns_tim_sent_pii') {
+        expect($fresh->isLocked())->toBeTrue()
+            ->and($fresh->sent_by_contact_id)->toBe($tim->id)
+            ->and($fresh->submitted_note)->toBeNull();
+    } else {
+        expect($fresh->isLocked())->toBeTrue()
+            ->and($fresh->sent_by_contact_id)->toBeNull()
+            ->and($fresh->submitted_note)->toBeNull();
+    }
+})->with([
+    'lea owns, tim sent neutral' => ['lea_owns_tim_sent_neutral'],
+    'lea owns, tim sent with PII' => ['lea_owns_tim_sent_pii'],
+    'lea owns, lea sent' => ['lea_owns_lea_sent'],
+    'tim owns, lea sent' => ['tim_owns_lea_sent'],
+    'lea owns reopened with legacy duplicate on tim' => ['lea_owns_reopened_with_legacy_dup'],
+    'detached project with only voucher recipient deletes album' => ['voucher_only'],
+]);
+
+it('R3-N1-dsgvo preserves an active reopened legacy album list on DSGVO erasure even when partner holds an untouched legacy duplicate', function () {
+    [$gallery, $primary, $partner, , $assets] = coupleGallery821();
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+
+    $reopened = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $primary->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $reopened->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+    GalleryListItem::create(['gallery_list_id' => $reopened->id, 'asset_key' => $assets[1]->key, 'position' => 2]);
+
+    $untouched = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $partner->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $untouched->id, 'asset_key' => $assets[2]->key, 'position' => 1]);
+
+    app(SendGalleryList::class)($reopened->fresh(), $primary, 'Notiz von Lena');
+    app(ReopenGalleryList::class)($reopened->fresh(), $admin);
+
+    app(EraseContactDsgvo::class)($primary, $admin, RetentionPolicyData::everything());
+
+    expect(GalleryList::query()->whereKey($reopened->id)->exists())->toBeTrue()
+        ->and($reopened->fresh()->contact_id)->toBe($partner->id)
+        ->and($reopened->fresh()->reopened_at)->not->toBeNull()
+        ->and($reopened->fresh()->submitted_note)->toBeNull()
+        ->and($reopened->fresh()->items()->pluck('asset_key')->all())->toEqualCanonicalizing([$assets[0]->key, $assets[1]->key])
+        ->and($untouched->fresh()->items()->pluck('asset_key')->all())->toBe([$assets[2]->key])
+        ->and(GalleryList::activeAlbumFor($gallery->fresh())->id)->toBe($reopened->id)
+        ->and(GalleryList::findAlbumFor($gallery->fresh(), $partner->fresh())->id)->toBe($reopened->id);
+});
+
+it('R3-N1-merge ranks reopened album lists ahead of untouched drafts and below sent lists in MergeContacts', function (string $mode) {
+    [$gallery, $survivor, $duplicate, , $assets] = coupleGallery821();
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+
+    $listS = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $survivor->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $listS->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+
+    $listD = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $duplicate->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $listD->id, 'asset_key' => $assets[1]->key, 'position' => 1]);
+
+    if ($mode === 'dup_reopened_vs_survivor_draft') {
+        app(SendGalleryList::class)($listD->fresh(), $duplicate);
+        app(ReopenGalleryList::class)($listD->fresh(), $admin);
+    } elseif ($mode === 'survivor_reopened_vs_dup_draft') {
+        app(SendGalleryList::class)($listS->fresh(), $survivor);
+        app(ReopenGalleryList::class)($listS->fresh(), $admin);
+    } elseif ($mode === 'dup_sent_vs_survivor_reopened') {
+        app(SendGalleryList::class)($listS->fresh(), $survivor);
+        app(ReopenGalleryList::class)($listS->fresh(), $admin);
+        app(SendGalleryList::class)($listD->fresh(), $duplicate);
+    }
+
+    app(MergeContacts::class)($survivor, $duplicate, [], $admin);
+
+    if ($mode === 'dup_reopened_vs_survivor_draft') {
+        expect($listD->fresh()->is_album)->toBeTrue()
+            ->and($listD->fresh()->contact_id)->toBe($survivor->id)
+            ->and($listD->fresh()->reopened_at)->not->toBeNull()
+            ->and($listS->fresh()->is_album)->toBeFalse()
+            ->and($listS->fresh()->items()->pluck('asset_key')->all())->toBe([$assets[0]->key]);
+    } elseif ($mode === 'survivor_reopened_vs_dup_draft') {
+        expect($listS->fresh()->is_album)->toBeTrue()
+            ->and($listS->fresh()->reopened_at)->not->toBeNull()
+            ->and($listD->fresh()->is_album)->toBeFalse();
+    } else {
+        expect($listD->fresh()->is_album)->toBeTrue()
+            ->and($listD->fresh()->isLocked())->toBeTrue()
+            ->and($listS->fresh()->is_album)->toBeFalse()
+            ->and($listS->fresh()->reopened_at)->toBeNull();
+    }
+})->with([
+    'duplicate reopened beats survivor draft' => ['dup_reopened_vs_survivor_draft'],
+    'survivor reopened beats duplicate draft' => ['survivor_reopened_vs_dup_draft'],
+    'duplicate sent beats survivor reopened' => ['dup_sent_vs_survivor_reopened'],
+]);
