@@ -652,3 +652,45 @@ it('AURIC-618: exports sole-project invoice_drafts without recipient or matching
         ->not->toContain('Entwurf gleicher Name fremde Mail')
         ->not->toContain('Entwurf nur fremde Adresse');
 });
+
+it('M4: excludes sole-project invoice_drafts whose inline recipient shares the contact name without email but carries a foreign address', function () {
+    $lena = Contact::factory()->create([
+        'name' => 'Lena Meier',
+        'email' => 'lena@example.test',
+        'street' => 'Hafenstraße 5',
+        'postcode' => '20457',
+        'city' => 'Hamburg',
+    ]);
+    $case = ClientCase::factory()->create(['name' => 'Lena Meier — Portrait']);
+    $case->attachContact($lena, CaseContactRole::Primary);
+
+    // Same name, no email, foreign street/city -> MUST NOT leak.
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => null,
+        'payload' => [
+            'intro' => 'Entwurf gleicher Name fremde Adresse',
+            'contact' => ['name' => 'Lena Meier', 'street' => 'Fremdstraße 99', 'city' => 'München'],
+            'items' => [],
+        ],
+    ]);
+
+    // Same name, no email, matching address -> exported.
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => null,
+        'payload' => [
+            'intro' => 'Entwurf gleicher Name eigene Adresse',
+            'contact' => ['name' => 'Lena Meier', 'street' => 'Hafenstraße 5', 'postcode' => '20457', 'city' => 'Hamburg'],
+            'items' => [],
+        ],
+    ]);
+
+    $lenaJson = json_encode((new ExportContactDsgvoData)($lena), JSON_UNESCAPED_UNICODE);
+
+    expect($lenaJson)
+        ->toContain('Entwurf gleicher Name eigene Adresse')
+        ->not->toContain('Entwurf gleicher Name fremde Adresse')
+        ->not->toContain('Fremdstraße 99')
+        ->not->toContain('München');
+});
