@@ -56,10 +56,6 @@ const subtitle = computed(() => {
     return t('galleryRecord.settingsAutosave')
   }
 
-  if (props.area === 'gestaltung') {
-    return t('galleryRecord.designPreviewHint')
-  }
-
   const parts: string[] = []
 
   if (props.gallery.isExpired && props.expiresAt) {

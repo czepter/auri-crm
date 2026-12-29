@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { router, useForm } from '@inertiajs/vue3'
+import { router, useForm, usePage } from '@inertiajs/vue3'
 import { EllipsisVertical } from 'lucide-vue-next'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
@@ -46,6 +46,10 @@ const props = defineProps<{
 function day(iso: string) {
   return shortDate(iso)
 }
+
+const canManageSettings = computed(() =>
+  ((usePage().props.auth as { can?: string[] } | undefined)?.can ?? []).includes('manage_settings'),
+)
 
 const NO_PRESET = 'none'
 
@@ -275,7 +279,7 @@ watch(() => form.data(), autosave, { deep: true })
               </SelectContent>
             </Select>
           </Field>
-          <Link v-if="form.gallery_preset_id !== NO_PRESET" class="mt-2 inline-block text-small" :href="`/einstellungen/galerie-vorlagen?vorlage=${form.gallery_preset_id}`">
+          <Link v-if="canManageSettings && form.gallery_preset_id !== NO_PRESET" class="mt-2 inline-block text-small" :href="`/einstellungen/galerie-vorlagen?vorlage=${form.gallery_preset_id}`">
             {{ $t('packages.openPreset') }}
           </Link>
 

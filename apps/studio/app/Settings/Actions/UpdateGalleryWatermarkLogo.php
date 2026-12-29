@@ -27,7 +27,7 @@ class UpdateGalleryWatermarkLogo
             Storage::disk('documents')->put($path, ImageVariant::fromFile($file->getRealPath(), 800, 'webp'));
         }
 
-        if ($old !== null && $old !== $path) {
+        if ($old !== null && $old !== $path && $old !== $row->logo_path) {
             Storage::disk('documents')->delete($old);
         }
 

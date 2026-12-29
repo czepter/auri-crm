@@ -1406,6 +1406,7 @@ homeNoindex: boolean,
 watermarkText: string | null,
 watermarkPosition: string,
 hasWatermarkLogo: boolean,
+hasCustomWatermarkLogo: boolean,
 watermarkLogoUrl: string | null,
 };
 export type NumberRangeData = {

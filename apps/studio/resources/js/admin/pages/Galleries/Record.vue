@@ -620,6 +620,8 @@ const SKELETON = [1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 0.67, 1.5, 1.5, 0.67, 1.5, 1.5
               <GalleryPreview
                 :design="design.design"
                 :offers="gallery.offers"
+                :asset-count="figures.assets"
+                :can-share="gallery.permissions.client.share || gallery.permissions.guest.share"
                 :photos="cover?.src ? { cover: `${cover.src}?w=1200&fmt=jpeg`, focal: gallery.coverFocal, rest: beneath.map((asset) => `${asset.src}?w=400&fmt=jpeg`) } : null"
                 :title="gallery.title ?? ''"
                 :url="gallery.url"

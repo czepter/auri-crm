@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Link, router, useForm } from '@inertiajs/vue3'
+import { Link, router, useForm, usePage } from '@inertiajs/vue3'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { CopyButton } from '@/ui/copy-button'
@@ -26,6 +26,11 @@ import {
 } from '@/admin/lib/gallerySummary'
 import { shortDate } from '@/admin/lib/dates'
 import { formatEuros } from '@/lib/money'
+
+const page = usePage()
+const canManageSettings = computed(() =>
+  ((page.props.auth as { can?: string[] } | undefined)?.can ?? []).includes('manage_settings'),
+)
 
 const props = withDefaults(defineProps<{
   gallery: {
@@ -408,12 +413,15 @@ const segmentClass = (active: boolean) => [
               <Label variant="inline" for="cb-home-listed">{{ $t('galleryRecord.listedOnHome') }}</Label>
               <template v-if="home.listed_on_home">
                 <Link
-                  v-if="gallery.homeMode !== 'overview'"
+                  v-if="gallery.homeMode !== 'overview' && canManageSettings"
                   class="text-small text-ink-2 no-underline hover:underline"
                   href="/einstellungen/galerie-vorlagen#startseite"
                 >
                   {{ $t('galleryRecord.homeOff') }} →
                 </Link>
+                <span v-else-if="gallery.homeMode !== 'overview'" class="text-small text-ink-2">
+                  {{ $t('galleryRecord.homeOff') }}
+                </span>
                 <Chip v-else-if="gallery.homeBlocker" tone="warn">
                   {{ $t('galleryRecord.homeHidden', { reason: $t(`galleryRecord.homeBlocker.${gallery.homeBlocker}`) }) }}
                 </Chip>

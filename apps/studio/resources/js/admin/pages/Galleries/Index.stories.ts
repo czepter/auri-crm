@@ -20,6 +20,7 @@ const settings: App.Settings.Data.GallerySettingsData = {
   watermarkText: '© Nordlicht Fotografie',
   watermarkPosition: 'tiled',
   hasWatermarkLogo: false,
+  hasCustomWatermarkLogo: false,
   watermarkLogoUrl: null,
 }
 

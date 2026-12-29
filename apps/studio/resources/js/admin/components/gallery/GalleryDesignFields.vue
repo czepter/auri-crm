@@ -37,7 +37,6 @@ const segClass = (active: boolean) => [
 
 <template>
   <div class="flex flex-col gap-6">
-    <!-- Titelbild -->
     <div :class="ROW">
       <span id="design-cover-label" :class="LABEL">{{ $t('galleryDesign.cover') }}</span>
       <div class="flex flex-col gap-2">
@@ -66,7 +65,6 @@ const segClass = (active: boolean) => [
       </div>
     </div>
 
-    <!-- Stil -->
     <div :class="ROW">
       <span id="design-style-label" :class="LABEL">{{ $t('galleryDesign.style') }}</span>
       <div role="radiogroup" aria-labelledby="design-style-label" class="flex flex-wrap gap-2">
@@ -93,7 +91,6 @@ const segClass = (active: boolean) => [
       </div>
     </div>
 
-    <!-- Schrift -->
     <div :class="ROW">
       <span id="design-type-label" :class="LABEL">{{ $t('galleryDesign.type') }}</span>
       <div role="radiogroup" aria-labelledby="design-type-label" class="flex flex-wrap gap-2">
@@ -112,7 +109,6 @@ const segClass = (active: boolean) => [
       </div>
     </div>
 
-    <!-- Farbe -->
     <div :class="ROW">
       <span id="design-colour-label" :class="LABEL">
         {{ $t('galleryDesign.colour') }}
@@ -137,7 +133,6 @@ const segClass = (active: boolean) => [
       </div>
     </div>
 
-    <!-- Bildgröße -->
     <div :class="ROW">
       <span id="design-size-label" :class="LABEL">{{ $t('galleryDesign.size') }}</span>
       <div role="radiogroup" aria-labelledby="design-size-label" class="flex flex-wrap gap-2">
@@ -155,7 +150,6 @@ const segClass = (active: boolean) => [
       </div>
     </div>
 
-    <!-- Abstand -->
     <div :class="ROW">
       <span id="design-spacing-label" :class="LABEL">{{ $t('galleryDesign.spacing') }}</span>
       <div role="radiogroup" aria-labelledby="design-spacing-label" class="flex flex-wrap gap-2">
@@ -173,7 +167,6 @@ const segClass = (active: boolean) => [
       </div>
     </div>
 
-    <!-- Anordnung -->
     <div :class="ROW">
       <span id="design-flow-label" :class="LABEL">{{ $t('galleryDesign.flow') }}</span>
       <div role="radiogroup" aria-labelledby="design-flow-label" class="flex flex-wrap gap-2">

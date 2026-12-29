@@ -3,7 +3,9 @@
 namespace App\Settings\Data;
 
 use App\Gallery\Support\GallerySettings;
+use App\Gallery\Support\GalleryWatermark;
 use App\Models\StudioSettings;
+use Illuminate\Support\Facades\Storage;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -24,13 +26,25 @@ class GallerySettingsData extends Data
         public ?string $watermarkText,
         public string $watermarkPosition,
         public bool $hasWatermarkLogo,
+        public bool $hasCustomWatermarkLogo,
         public ?string $watermarkLogoUrl,
     ) {}
 
     public static function current(): self
     {
         $studio = StudioSettings::current();
-        $hasLogo = $studio->gallery_watermark_logo_path !== null;
+        $effectivePath = GalleryWatermark::effectiveLogoPath($studio);
+        $hasLogo = $effectivePath !== null;
+        $hasCustomLogo = $studio->gallery_watermark_logo_path !== null;
+        $logoUrl = null;
+
+        if ($effectivePath !== null) {
+            $disk = Storage::disk('documents');
+            $version = $disk->exists($effectivePath)
+                ? substr(sha1((string) $disk->get($effectivePath)), 0, 12)
+                : (string) ($studio->updated_at?->timestamp ?? 0);
+            $logoUrl = route('settings.galleries.watermark-logo', ['v' => $version]);
+        }
 
         return new self(
             id: $studio->public_id,
@@ -45,7 +59,8 @@ class GallerySettingsData extends Data
             watermarkText: $studio->gallery_watermark_text,
             watermarkPosition: $studio->gallery_watermark_position ?? 'tiled',
             hasWatermarkLogo: $hasLogo,
-            watermarkLogoUrl: $hasLogo ? route('settings.galleries.watermark-logo') : null,
+            hasCustomWatermarkLogo: $hasCustomLogo,
+            watermarkLogoUrl: $logoUrl,
         );
     }
 }

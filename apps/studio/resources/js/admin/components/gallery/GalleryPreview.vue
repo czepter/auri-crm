@@ -7,9 +7,13 @@ const props = withDefaults(defineProps<{
   offers: { downloads: boolean; lists: boolean; comments: boolean }
   title: string
   url: string
+  assetCount?: number
+  canShare?: boolean
   photos?: { cover: string; focal: { x: number; y: number } | null; rest: string[] } | null
   initialDevice?: 'phone' | 'desktop'
 }>(), {
+  assetCount: 0,
+  canShare: false,
   initialDevice: 'phone',
 })
 
@@ -99,7 +103,6 @@ const deviceBtnClass = (active: boolean) => [
         :class="phone ? 'min-h-[600px]' : 'min-h-[420px]'"
         :style="{ background: scheme.bg, color: scheme.ink }"
       >
-        <!-- Titelbild: zentriert, links, rahmen (wie echte Gäste-Galerie) -->
         <div
           v-if="look.cover !== 'geteilt'"
           data-preview-cover
@@ -129,10 +132,10 @@ const deviceBtnClass = (active: boolean) => [
               {{ title }}
             </div>
             <div class="mt-1 text-small text-white/80">
-              {{ $t('galleryRecord.imageCount', { count: 128 }, 128) }}
+              {{ $t('galleryRecord.imageCount', { count: assetCount }, assetCount) }}
             </div>
           </div>
-          <div class="relative mt-2 flex items-center justify-center gap-1 text-small font-semibold uppercase text-white/85">
+          <div data-preview-scroll-cue class="relative mt-2 flex items-center justify-center gap-1 text-small font-semibold uppercase text-white/85">
             <span>{{ $t('gallery.scrollCue') }}</span>
             <svg aria-hidden="true" class="size-3 fill-none stroke-current stroke-[1.6]" viewBox="0 0 24 24">
               <path d="M12 5v14M6 13l6 6 6-6" />
@@ -140,7 +143,6 @@ const deviceBtnClass = (active: boolean) => [
           </div>
         </div>
 
-        <!-- Titelbild: geteilt -->
         <div
           v-else
           data-preview-cover
@@ -161,15 +163,17 @@ const deviceBtnClass = (active: boolean) => [
               {{ title }}
             </div>
             <div class="mt-1 text-small" :style="{ color: scheme.muted }">
-              {{ $t('galleryRecord.imageCount', { count: 128 }, 128) }}
+              {{ $t('galleryRecord.imageCount', { count: assetCount }, assetCount) }}
             </div>
-            <div class="mt-4 inline-flex items-center gap-1 text-small font-semibold uppercase" :style="{ color: scheme.muted }">
+            <div data-preview-scroll-cue class="mt-4 inline-flex items-center gap-1 text-small font-semibold uppercase" :style="{ color: scheme.muted }">
               <span>{{ $t('gallery.scrollCue') }}</span>
+              <svg aria-hidden="true" class="size-3 fill-none stroke-current stroke-[1.6]" viewBox="0 0 24 24">
+                <path d="M12 5v14M6 13l6 6 6-6" />
+              </svg>
             </div>
           </div>
         </div>
 
-        <!-- Aktionsleiste wie in der echten Galerie (.bar) -->
         <div
           data-preview-bar
           class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2"
@@ -179,11 +183,11 @@ const deviceBtnClass = (active: boolean) => [
             {{ title }}
           </span>
           <span class="flex items-center gap-4 text-small" :style="{ color: scheme.muted }">
-            <span>{{ $t('galleryRecord.permission.share') }}</span>
-            <span v-if="offers.lists">{{ $t('galleryRecord.permission.favorites') }}</span>
+            <span v-if="assetCount > 0">{{ $t('gallery.slideshow') }}</span>
+            <span v-if="canShare">{{ $t('galleryRecord.permission.share') }}</span>
           </span>
           <span
-            v-if="offers.downloads"
+            v-if="offers.downloads && assetCount > 0"
             class="inline-flex items-center gap-1 rounded-md px-3 py-1 text-small font-semibold"
             :style="{ background: scheme.ink, color: scheme.bg }"
           >
@@ -191,7 +195,6 @@ const deviceBtnClass = (active: boolean) => [
           </span>
         </div>
 
-        <!-- Raster: zeilen oder spalten -->
         <div
           v-if="rows"
           data-preview-grid

@@ -2910,7 +2910,6 @@
     "replaceLogo": "Logo ersetzen",
     "removeLogo": "Logo entfernen",
     "watermarkLogoAlt": "Wasserzeichen-Logo",
-    "noLogoHint": "Noch kein Logo, „Mit Logo“ ist erst danach wählbar",
     "homeSection": "Studio-Startseite",
     "homeListPublicly": "Galerien öffentlich auflisten"
   },
@@ -3495,7 +3494,6 @@
     "headPublished": "Veröffentlicht",
     "headExpiredOn": "Abgelaufen am {date}",
     "settingsAutosave": "Änderungen speichern sofort",
-    "designPreviewHint": "Die Vorschau zeigt das Handy des Paars",
     "addSetShort": "+ Set",
     "setVisibilityLabel": "Dieses Set sehen",
     "setVisibility": {

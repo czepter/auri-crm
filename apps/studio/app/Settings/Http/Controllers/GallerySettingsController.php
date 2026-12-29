@@ -4,9 +4,9 @@ namespace App\Settings\Http\Controllers;
 
 use App\Concerns\AuthorizesStaffSettings;
 use App\Gallery\Data\GalleryPresetData;
-use App\Gallery\Http\Controllers\GalleryIndexController;
 use App\Gallery\Models\GalleryPreset;
 use App\Gallery\Support\GalleryDesign;
+use App\Gallery\Support\GalleryWatermark;
 use App\Http\Controllers\Controller;
 use App\Media\Support\Watermark;
 use App\Models\StudioSettings;
@@ -36,7 +36,6 @@ class GallerySettingsController extends Controller
             'presets' => LiveUpdate::live(
                 GalleryPresetData::collect(GalleryPreset::query()->orderBy('name')->get()),
             ),
-            'mailTemplates' => LiveUpdate::live(GalleryIndexController::mailTemplates()),
             'galleryHost' => preg_replace('#^https?://#', '', rtrim((string) config('services.gallery.url'), '/')),
             'studioName' => StudioSettings::current()->display_name,
             'selectedPresetId' => is_string($request->query('vorlage')) ? $request->query('vorlage') : null,
@@ -111,7 +110,7 @@ class GallerySettingsController extends Controller
     {
         $this->authorizeSettings();
 
-        $path = StudioSettings::current()->gallery_watermark_logo_path;
+        $path = GalleryWatermark::effectiveLogoPath(StudioSettings::current());
 
         abort_if($path === null, 404);
 

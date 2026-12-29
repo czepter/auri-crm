@@ -34,7 +34,6 @@ import type { Permissions } from '@/admin/lib/galleryPermissions'
 const props = defineProps<{
   settings: App.Settings.Data.GallerySettingsData
   presets: App.Gallery.Data.GalleryPresetData[]
-  mailTemplates: { id: string; name: string }[]
   galleryHost: string
   studioName: string | null
   selectedPresetId: string | null
@@ -97,14 +96,40 @@ function presetState(row: App.Gallery.Data.GalleryPresetData | null) {
   }
 }
 
+const presetInitial = ref(presetState(activePreset.value))
 const presetForm = useForm(presetState(activePreset.value))
 const presetBaseline = ref(JSON.stringify(presetState(activePreset.value)))
+const setAccessOverrides = ref<Record<string, PresetSet['access']>>({})
+
+const parsedSets = computed<PresetSet[]>(() => {
+  const existing = (activePreset.value?.sets ?? []) as PresetSet[]
+  const merged = existing.map((set) => {
+    const override = setAccessOverrides.value[set.name.toLowerCase()]
+    return override ? { ...set, access: override } : set
+  })
+  const extra: PresetSet[] = Object.entries(setAccessOverrides.value)
+    .filter(([key]) => !merged.some((set) => set.name.toLowerCase() === key))
+    .map(([name, access]) => ({ name, access }))
+
+  return parsePresetSets(presetForm.setsText, [...merged, ...extra])
+})
+
+function toggleSetAccess(name: string) {
+  const key = name.toLowerCase()
+  const current = parsedSets.value.find((set) => set.name.toLowerCase() === key)?.access ?? 'internal'
+  setAccessOverrides.value = {
+    ...setAccessOverrides.value,
+    [key]: current === 'guests' ? 'internal' : 'guests',
+  }
+}
 
 watch(activePreset, (row) => {
   const next = presetState(row)
+  presetInitial.value = JSON.parse(JSON.stringify(next))
+  setAccessOverrides.value = {}
   presetForm.defaults(next)
   presetForm.reset()
-  presetBaseline.value = JSON.stringify(next)
+  presetBaseline.value = JSON.stringify({ ...next, sets: (row?.sets ?? []) as PresetSet[] })
 })
 
 const currentStyle = computed(() => styleOf(presetForm.design))
@@ -129,6 +154,7 @@ const studioState = () => ({
   gallery_watermark_text: props.settings.watermarkText ?? '',
   gallery_watermark_position: props.settings.watermarkPosition ?? 'tiled',
   gallery_home_mode: props.settings.homeMode,
+  gallery_home_redirect_url: props.settings.homeRedirectUrl ?? '',
   gallery_home_noindex: props.settings.homeNoindex,
 })
 
@@ -162,8 +188,14 @@ const presetDirty = computed(() => {
     intro_enabled: presetForm.intro_enabled,
     expiry_reminder: presetForm.expiry_reminder,
     mail_template_family_id: presetForm.mail_template_family_id,
+    sets: parsedSets.value,
   }
   return JSON.stringify(current) !== presetBaseline.value
+})
+
+presetBaseline.value = JSON.stringify({
+  ...presetInitial.value,
+  sets: (activePreset.value?.sets ?? []) as PresetSet[],
 })
 
 const studioDirty = computed(() => {
@@ -171,6 +203,7 @@ const studioDirty = computed(() => {
     gallery_watermark_text: studioForm.gallery_watermark_text,
     gallery_watermark_position: studioForm.gallery_watermark_position,
     gallery_home_mode: studioForm.gallery_home_mode,
+    gallery_home_redirect_url: studioForm.gallery_home_redirect_url,
     gallery_home_noindex: studioForm.gallery_home_noindex,
   }
   return JSON.stringify(current) !== studioBaseline.value
@@ -188,47 +221,81 @@ function showSaved() {
 }
 
 function submitStudio() {
+  const base = studioState()
+
   studioForm
-    .transform((data) => ({
-      gallery_watermark_text: data.gallery_watermark_text.trim() === '' ? null : data.gallery_watermark_text.trim(),
-      gallery_watermark_position: data.gallery_watermark_position,
-      gallery_home_mode: data.gallery_home_mode,
-      gallery_home_noindex: data.gallery_home_noindex,
-    }))
+    .transform((data) => {
+      const payload: Record<string, unknown> = {
+        gallery_watermark_text: data.gallery_watermark_text.trim() === '' ? null : data.gallery_watermark_text.trim(),
+        gallery_watermark_position: data.gallery_watermark_position,
+      }
+
+      if (data.gallery_home_mode !== base.gallery_home_mode) {
+        payload.gallery_home_mode = data.gallery_home_mode
+        if (data.gallery_home_mode === 'redirect' && props.settings.homeRedirectUrl) {
+          payload.gallery_home_redirect_url = props.settings.homeRedirectUrl
+        }
+      }
+
+      if (data.gallery_home_noindex !== base.gallery_home_noindex) {
+        payload.gallery_home_noindex = data.gallery_home_noindex
+      }
+
+      return payload
+    })
     .patch('/einstellungen/galerien', {
       preserveScroll: true,
       onSuccess: () => {
-        studioBaseline.value = JSON.stringify(studioState())
+        studioBaseline.value = JSON.stringify({
+          gallery_watermark_text: studioForm.gallery_watermark_text,
+          gallery_watermark_position: studioForm.gallery_watermark_position,
+          gallery_home_mode: studioForm.gallery_home_mode,
+          gallery_home_redirect_url: studioForm.gallery_home_redirect_url,
+          gallery_home_noindex: studioForm.gallery_home_noindex,
+        })
         showSaved()
       },
     })
 }
 
+function preserveNull<T>(original: unknown, current: T, initial: T): T | null {
+  if (original === null && JSON.stringify(current) === JSON.stringify(initial)) {
+    return null
+  }
+
+  return current
+}
+
 function submitPreset(after?: () => void) {
   if (!activePreset.value) return
 
-  const existingSets = (activePreset.value.sets ?? []) as PresetSet[]
+  const row = activePreset.value
+  const initial = presetInitial.value
+  const sets = parsedSets.value
 
   presetForm
     .transform((data) => ({
       name: data.name.trim() || t('galleryPresets.untitled'),
-      view_mode: data.view_mode,
+      view_mode: preserveNull(row.viewMode, data.view_mode, initial.view_mode),
       watermark_text: data.watermark_text,
-      download_rule: data.download_rule,
-      download_sizes: data.download_sizes,
-      design: data.design,
+      download_rule: preserveNull(row.downloadRule, data.download_rule, initial.download_rule),
+      download_sizes: preserveNull(row.downloadSizes, data.download_sizes, initial.download_sizes),
+      design: preserveNull(row.design, data.design, initial.design),
       expiry_mode: data.expiry_mode,
       expiry_days: data.expiry_mode === 'days' && data.expiry_days !== '' ? Number(data.expiry_days) : null,
-      sets: parsePresetSets(data.setsText, existingSets),
-      permissions: data.permissions,
-      intro_enabled: data.intro_enabled,
-      expiry_reminder: data.expiry_reminder,
+      sets: row.sets === null && sets.length === 0 ? null : sets,
+      permissions: preserveNull(row.permissions, data.permissions, initial.permissions),
+      intro_enabled: preserveNull(row.introEnabled, data.intro_enabled, initial.intro_enabled),
+      expiry_reminder: preserveNull(row.expiryReminder, data.expiry_reminder, initial.expiry_reminder),
       mail_template_family_id: data.mail_template_family_id,
     }))
-    .patch(`/einstellungen/galerie-vorlagen/${activePreset.value.id}`, {
+    .patch(`/einstellungen/galerie-vorlagen/${row.id}`, {
       preserveScroll: true,
       onSuccess: () => {
-        presetBaseline.value = JSON.stringify(presetState(activePreset.value))
+        const next = presetState(activePreset.value)
+        presetInitial.value = JSON.parse(JSON.stringify(next))
+        setAccessOverrides.value = {}
+        presetBaseline.value = JSON.stringify({ ...next, sets: (activePreset.value?.sets ?? []) as PresetSet[] })
         if (after) after()
         else showSaved()
       },
@@ -316,7 +383,8 @@ function removeLogo() {
 }
 
 function toggleHomeOverview(checked: boolean | 'indeterminate') {
-  studioForm.gallery_home_mode = checked === true ? 'overview' : 'none'
+  const offMode = props.settings.homeMode === 'redirect' ? 'redirect' : 'none'
+  studioForm.gallery_home_mode = checked === true ? 'overview' : offMode
 }
 
 function jumpTo(id: string) {
@@ -362,7 +430,6 @@ function jumpTo(id: string) {
         </header>
 
         <div class="mt-6 grid min-w-0 grid-cols-[196px_minmax(0,1fr)] items-start gap-8 max-[900px]:grid-cols-1 max-[900px]:gap-6">
-          <!-- Left navigation -->
           <nav
             :aria-label="$t('galleryPresets.pageTitle')"
             class="sticky top-6 flex flex-col gap-2 max-[900px]:static max-[900px]:flex-row max-[900px]:flex-wrap max-[900px]:gap-2 max-[900px]:border-b max-[900px]:border-border max-[900px]:pb-4"
@@ -406,9 +473,7 @@ function jumpTo(id: string) {
             </div>
           </nav>
 
-          <!-- Main sections -->
           <div class="flex min-w-0 max-w-[760px] flex-col gap-8">
-            <!-- 1. Selected preset -->
             <section id="vorlage" class="flex flex-col gap-4 border-b border-border pb-8">
               <template v-if="activePreset">
                 <div class="flex flex-wrap items-center justify-between gap-4">
@@ -523,6 +588,19 @@ function jumpTo(id: string) {
                     type="text"
                     :placeholder="$t('galleryPresets.setsPlaceholder')"
                   />
+                  <div v-if="parsedSets.length > 0" class="flex flex-wrap gap-2">
+                    <button
+                      v-for="set in parsedSets"
+                      :key="set.name"
+                      type="button"
+                      :data-set-access="set.name"
+                      class="inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-lg border border-border bg-paper px-3 py-1 text-small text-foreground transition-colors hover:bg-sunk focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[640px]:min-h-11"
+                      @click="toggleSetAccess(set.name)"
+                    >
+                      <span class="font-semibold">{{ set.name }}</span>
+                      <span class="text-ink-2">{{ $t(`galleryRecord.setVisibility.${set.access}`) }}</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div class="flex flex-col gap-2 pt-2">
@@ -554,7 +632,6 @@ function jumpTo(id: string) {
               </div>
             </section>
 
-            <!-- 2. Watermark (studio-wide) -->
             <section id="wasserzeichen" class="flex flex-col gap-4 border-b border-border pb-8">
               <h2 class="m-0 text-title font-semibold text-foreground">
                 {{ $t('galleryPresets.watermarkSection') }}
@@ -607,6 +684,7 @@ function jumpTo(id: string) {
                     class="flex h-12 min-w-20 items-center justify-center rounded-lg border border-border bg-sunk px-3 py-1"
                   >
                     <img
+                      :key="settings.watermarkLogoUrl"
                       :src="settings.watermarkLogoUrl"
                       :alt="$t('galleryPresets.watermarkLogoAlt')"
                       class="max-h-10 max-w-[140px] object-contain"
@@ -624,7 +702,7 @@ function jumpTo(id: string) {
                   </Button>
 
                   <Button
-                    v-if="settings.hasWatermarkLogo"
+                    v-if="settings.hasCustomWatermarkLogo"
                     type="button"
                     variant="ghost"
                     class="max-[640px]:h-11"
@@ -632,10 +710,6 @@ function jumpTo(id: string) {
                   >
                     {{ $t('galleryPresets.removeLogo') }}
                   </Button>
-
-                  <span v-else class="text-body text-ink-2">
-                    {{ $t('galleryPresets.noLogoHint') }}
-                  </span>
                 </div>
 
                 <p v-if="logoForm.errors.logo" role="alert" class="m-0 text-small text-destructive">
@@ -644,7 +718,6 @@ function jumpTo(id: string) {
               </div>
             </section>
 
-            <!-- 3. Studio-Startseite -->
             <section id="startseite" class="flex flex-col gap-4 pb-4">
               <h2 class="m-0 text-title font-semibold text-foreground">
                 {{ $t('galleryPresets.homeSection') }}
@@ -660,6 +733,12 @@ function jumpTo(id: string) {
                   {{ $t('galleryPresets.homeListPublicly') }}
                 </Label>
               </div>
+              <p v-if="studioForm.errors.gallery_home_mode" class="m-0 text-small text-destructive">
+                {{ studioForm.errors.gallery_home_mode }}
+              </p>
+              <p v-if="studioForm.errors.gallery_home_redirect_url" class="m-0 text-small text-destructive">
+                {{ studioForm.errors.gallery_home_redirect_url }}
+              </p>
 
               <div v-if="studioForm.gallery_home_mode === 'overview'" class="flex items-center gap-2 pl-6">
                 <Checkbox

@@ -14,6 +14,17 @@ use Illuminate\Support\Facades\Storage;
  */
 final class GalleryWatermark
 {
+    public static function effectiveLogoPath(StudioSettings $studio): ?string
+    {
+        if ($studio->gallery_watermark_logo_path !== null) {
+            return $studio->gallery_watermark_logo_path;
+        }
+
+        $logo = $studio->logo_path;
+
+        return $logo !== null && ! str_ends_with($logo, '.svg') ? $logo : null;
+    }
+
     public static function for(Gallery $gallery): ?Watermark
     {
         if (! in_array($gallery->view_mode, ['text', 'logo'], true)) {
@@ -23,7 +34,7 @@ final class GalleryWatermark
         $studio = StudioSettings::current();
         $text = trim((string) ($gallery->watermark_text ?: $studio->gallery_watermark_text ?: $studio->display_name));
 
-        $path = $gallery->view_mode === 'logo' ? $studio->gallery_watermark_logo_path : null;
+        $path = $gallery->view_mode === 'logo' ? self::effectiveLogoPath($studio) : null;
         $logo = $path !== null && ! str_ends_with($path, '.svg') && Storage::disk('documents')->exists($path)
             ? Storage::disk('documents')->get($path)
             : null;

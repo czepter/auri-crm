@@ -149,7 +149,10 @@ final class Watermark
 
     private function tile(GdImage $image, GdImage $mark): void
     {
-        foreach ($this->grid($image, imagesx($mark) * 2, imagesy($mark) * 2) as [$x, $y]) {
+        $stepX = max(1, imagesx($mark) * 2);
+        $stepY = max(1, imagesy($mark) * 2);
+
+        foreach ($this->grid($image, $stepX, $stepY) as [$x, $y]) {
             imagecopy($image, $mark, $x, $y - imagesy($mark), 0, 0, imagesx($mark), imagesy($mark));
         }
     }
@@ -191,11 +194,11 @@ final class Watermark
         $srcH = max(1, imagesy($logo));
         $targetW = max(48, (int) round(imagesx($image) * $widthRatio));
         $maxH = max(24, (int) round(imagesy($image) * $maxHeightRatio));
-        $targetH = (int) round($srcH * ($targetW / $srcW));
+        $targetH = max(1, (int) round($srcH * ($targetW / $srcW)));
 
         if ($targetH > $maxH) {
-            $targetH = $maxH;
-            $targetW = max(24, (int) round($srcW * ($targetH / $srcH)));
+            $targetH = max(1, $maxH);
+            $targetW = max(1, (int) round($srcW * ($targetH / $srcH)));
         }
 
         $scaled = imagescale($logo, $targetW, $targetH);
