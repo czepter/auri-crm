@@ -95,7 +95,8 @@ class LeadCaseController extends Controller
 
         $case->load(['contacts', 'shoots.crew.user', 'primaryShoot', 'tasks.case', 'tasks.assignee', 'notes.author']);
         $primary = $case->primaryShoot;
-        $conversation = $case->latestThread()->with('messages.contact', 'messages.author')->first();
+        $conversation = $case->activeThread()->with('messages.contact', 'messages.author')->first()
+            ?? $case->latestThread()->with('messages.contact', 'messages.author')->first();
 
         return Inertia::render('Leads/Show', [
             'tab' => $tab,

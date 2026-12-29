@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
-import { router, useForm } from '@inertiajs/vue3'
+import { computed, nextTick, reactive, ref } from 'vue'
+import { router } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
@@ -111,14 +111,57 @@ function lack(id: string) {
 const NOTICEABLE_DAYS = 3
 
 const { t } = useI18n()
-const reply = useForm({ body: '' })
+const drafts = reactive<Record<string, string>>({})
+const errors = reactive<Record<string, string | undefined>>({})
+const sending = reactive<Record<string, boolean>>({})
+
+const replyBody = computed({
+  get: () => (props.open ? (drafts[props.open.id] ?? '') : ''),
+  set: (value: string) => {
+    if (!props.open) return
+    drafts[props.open.id] = value
+    if (errors[props.open.id]) errors[props.open.id] = undefined
+  },
+})
+
+const replyError = computed(() => (props.open ? errors[props.open.id] : undefined))
+const replySending = computed(() => (props.open ? Boolean(sending[props.open.id]) : false))
 
 function send() {
   if (!props.open) return
+  const threadId = props.open.id
+  if (sending[threadId]) return
+  const sentBody = drafts[threadId] ?? ''
 
-  reply.post(`/posteingang/unterhaltung/${props.open.id}/antwort`, {
+  sending[threadId] = true
+  errors[threadId] = undefined
+
+  router.post(`/posteingang/unterhaltung/${threadId}/antwort`, { body: sentBody }, {
+    preserveState: true,
     preserveScroll: true,
-    onSuccess: () => reply.reset(),
+    onSuccess: () => {
+      if ((drafts[threadId] ?? '') === sentBody) {
+        delete drafts[threadId]
+      }
+      errors[threadId] = undefined
+    },
+    onError: (bag) => {
+      errors[threadId] = bag.body ?? Object.values(bag)[0] ?? t('inbox.sendFailed')
+    },
+    onHttpException: () => {
+      errors[threadId] = t('inbox.sendFailed')
+      return false
+    },
+    onNetworkError: () => {
+      errors[threadId] = t('inbox.sendFailed')
+      return false
+    },
+    onCancel: () => {
+      sending[threadId] = false
+    },
+    onFinish: () => {
+      sending[threadId] = false
+    },
   })
 }
 
@@ -130,6 +173,7 @@ function close(thread: { id: string; state: string; subject: string }) {
 }
 
 function show(id: string) {
+  if (id === props.open?.id) return
   router.get('/posteingang', { unterhaltung: id }, { preserveScroll: true, preserveState: true })
 }
 
@@ -212,11 +256,11 @@ function receivedAt(iso: string) {
           </div>
 
           <form class="mt-4 pt-1 pb-1" @submit.prevent="send">
-            <Field v-slot="{ id }" dense :label="$t('inbox.reply')">
-              <Textarea :id="id" v-model="reply.body" rows="3" class="mb-4" required />
+            <Field :key="open.id" v-slot="{ id }" dense :label="$t('inbox.reply')" :error="replyError">
+              <Textarea :id="id" v-model="replyBody" rows="3" class="mb-4" required />
             </Field>
             <div class="mt-2 flex items-center gap-2">
-              <Button variant="default" class="ml-auto" type="submit" :disabled="reply.processing" :state="reply.processing ? 'loading' : 'idle'">
+              <Button variant="default" class="ml-auto" type="submit" :disabled="replySending" :state="replySending ? 'loading' : 'idle'">
                 {{ $t('inbox.send') }}
               </Button>
             </div>

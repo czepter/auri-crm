@@ -237,9 +237,10 @@ it('requires every amountless paid rate on a multi-rate invoice to be undoable b
     $invoice = app(IssueInvoice::class)($rates);
     [$first, $second] = $rates->map->fresh()->all();
 
-    // First is undoable (settled_via = null), second is Stripe (not undoable).
+    // First is undoable (settled_via = null), second is genuine Stripe Checkout (not undoable).
     $first->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-07-01', 'paid_amount' => 0, 'settled_via' => null]);
     $second->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-07-02', 'paid_amount' => 0, 'settled_via' => SettledVia::Stripe]);
+    $second->stripeCheckoutSettlements()->create(['session_id' => 'cs_storno_amountless']);
 
     expect(fn () => app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Fehler'))
         ->toThrow(ValidationException::class, __('payments.cancelAmountlessRefused'));

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
 /*
  * #419. Die Rechnung als Seite, mit denselben ROW-Klassen wie Quotes/Show.vue:
  * was im PDF in der Summenkette steht, steht hier in derselben Reihenfolge.
@@ -9,8 +11,12 @@ export type InvoicePage = {
   description: string
   lines: { title: string; quantity: string; unitPrice: string; discount: string; total: string; vatRate: string }[]
   deposits: { title: string; number: string; date: string; net: string; vat: string; gross: string }[]
+  depositsVat?: string | null
+  gross?: string
   totalGross: string
   deviation?: string
+  smallBusiness?: boolean
+  showVatRates?: boolean
   summaryRows: [string, string, boolean][]
   vatNote: string
   paymentLines: string[]
@@ -18,18 +24,42 @@ export type InvoicePage = {
   outro: string
 }
 
-defineProps<{ invoice: InvoicePage }>()
+const props = defineProps<{ invoice: InvoicePage }>()
 
-const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:whitespace-nowrap'
+const { t } = useI18n()
+
+function lineDetail(line: InvoicePage['lines'][number]): string {
+  return [
+    line.unitPrice ? `${line.quantity} × ${line.unitPrice}` : null,
+    line.discount ? `${t('quotes.discount')} ${line.discount}` : null,
+    props.invoice.showVatRates && line.vatRate ? line.vatRate : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function depositDetail(deposit: InvoicePage['deposits'][number]): string {
+  return [
+    t('portal.invoiceDeposit', { number: deposit.number, date: deposit.date }),
+    !props.invoice.smallBusiness && deposit.net && deposit.vat
+      ? t('portal.invoiceDepositTax', { net: deposit.net, vat: deposit.vat })
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td:first-child]:pr-4 [&>td:first-child]:[overflow-wrap:anywhere] [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:whitespace-nowrap'
+const META_ROW = '[&>td]:py-1 [&>td]:align-top [&>td]:text-body [&>td]:text-muted-foreground [&>td:first-child]:pr-4 [&>td:first-child]:[overflow-wrap:anywhere] [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:[overflow-wrap:anywhere]'
 </script>
 
 <template>
   <div>
     <!-- #480: bereinigtes Editor.js-HTML, Felder escaped (InvoiceDocument). -->
-    <div v-if="invoice.intro" class="mt-8 max-w-[62ch] text-body  [&_p+*]:mt-4 [&_*+p]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4" v-html="invoice.intro" />
+    <div v-if="invoice.intro" class="mt-8 max-w-[62ch] text-body [overflow-wrap:anywhere] [&_p+*]:mt-4 [&_*+p]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4" v-html="invoice.intro" />
 
     <table class="mt-8 w-full max-w-[420px] border-collapse">
-      <tr v-for="row in invoice.metaRows" :key="row[0]" :class="[ROW, '[&>td]:py-1! [&>td]:text-muted-foreground']">
+      <tr v-for="row in invoice.metaRows" :key="row[0]" :class="META_ROW">
         <td>{{ row[0] }}</td>
         <td>{{ row[1] }}</td>
       </tr>
@@ -42,8 +72,8 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
         <tr v-for="(line, index) in invoice.lines" :key="`line-${index}`" :class="ROW">
           <td>
             {{ line.title }}
-            <span v-if="line.unitPrice" class="block text-small text-muted-foreground">
-              {{ line.quantity }} × {{ line.unitPrice }}<template v-if="line.discount"> · {{ $t('quotes.discount') }} {{ line.discount }}</template>
+            <span v-if="lineDetail(line)" class="block text-small text-muted-foreground">
+              {{ lineDetail(line) }}
             </span>
           </td>
           <td>{{ line.total }}</td>
@@ -60,9 +90,17 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
           <tr v-for="deposit in invoice.deposits" :key="deposit.number" :class="[ROW, '[&>td]:py-1! [&>td]:text-muted-foreground']">
             <td>
               {{ $t('portal.invoiceDeduction', { title: deposit.title }) }}
-              <span class="block text-small">{{ $t('portal.invoiceDeposit', { number: deposit.number, date: deposit.date }) }}</span>
+              <span class="block text-small">{{ depositDetail(deposit) }}</span>
             </td>
             <td>−{{ deposit.gross }}</td>
+          </tr>
+          <tr v-if="!invoice.smallBusiness && invoice.depositsVat" :class="[ROW, '[&>td]:py-1! [&>td]:text-muted-foreground']">
+            <td>{{ $t('portal.invoiceDepositsVat') }}</td>
+            <td>{{ invoice.depositsVat }}</td>
+          </tr>
+          <tr :class="[ROW, '[&>td]:pt-2! [&>td]:font-semibold']">
+            <td>{{ $t('portal.invoiceRemaining') }}</td>
+            <td>{{ invoice.gross || invoice.summaryRows[invoice.summaryRows.length - 1]?.[1] }}</td>
           </tr>
         </template>
       </template>
@@ -86,8 +124,8 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
         <td>{{ row[1] }}</td>
       </tr>
 
-      <tr v-if="invoice.vatNote" :class="[ROW, '[&>td]:py-1! [&>td]:text-small! [&>td]:text-muted-foreground']">
-        <td colspan="2">{{ invoice.vatNote }}</td>
+      <tr v-if="invoice.vatNote">
+        <td colspan="2" class="py-1 align-top text-small text-muted-foreground [overflow-wrap:anywhere]">{{ invoice.vatNote }}</td>
       </tr>
     </table>
 
@@ -102,6 +140,6 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
       </tr>
     </table>
 
-    <div v-if="invoice.outro" class="mt-8 max-w-[62ch] text-body  [&_p+*]:mt-4 [&_*+p]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4" v-html="invoice.outro" />
+    <div v-if="invoice.outro" class="mt-8 max-w-[62ch] text-body [overflow-wrap:anywhere] [&_p+*]:mt-4 [&_*+p]:mt-4 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4" v-html="invoice.outro" />
   </div>
 </template>

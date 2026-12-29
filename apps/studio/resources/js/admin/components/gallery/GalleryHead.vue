@@ -120,7 +120,7 @@ const subtitle = computed(() => {
 
   const parts: string[] = []
 
-  if (props.gallery.isExpired && props.expiresAt) {
+  if ((props.gallery.isExpired || key.value === 'expired') && props.expiresAt) {
     parts.push(t('galleryRecord.headExpiredOn', { date: shortDate(props.expiresAt) }))
   } else if (key.value === 'online') {
     parts.push(t('galleryRecord.headPublished'))

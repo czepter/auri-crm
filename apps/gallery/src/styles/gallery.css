@@ -395,7 +395,7 @@ img { max-width: 100%; height: auto; }
 
 /* ── download ─────────────────────────────────────────────────────────── */
 .dl { list-style: none; margin: 0 auto; padding: 0; width: min(420px, 100%); text-align: left; }
-.dl li { display: flex; align-items: center; gap: var(--s4); padding: var(--s4) 0; border-bottom: 1px solid rgba(246,241,235,.2); }
+.dl li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); padding: var(--s4) 0; border-bottom: 1px solid rgba(246,241,235,.2); }
 .dl-name { flex: 1; color: #fff; font-weight: 600; }
 .dl-size, .dl-state { color: rgba(246,241,235,.66); font-size: var(--text-small); }
 .dl-parts { display: flex; flex-wrap: wrap; gap: var(--s2); }

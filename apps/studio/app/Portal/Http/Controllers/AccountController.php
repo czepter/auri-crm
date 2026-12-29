@@ -19,6 +19,7 @@ use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -120,16 +121,35 @@ class AccountController extends Controller
             return redirect('/anmelden')->with('status', __('portal.link_dead'));
         }
 
-        // Somebody else may have taken the address in the meantime; the
-        // client is told to try again rather than shown a database error.
-        if (Contact::query()->where('email', $change->new_email)->whereKeyNot($change->contact_id)->exists()) {
-            return redirect('/anmelden')->with('status', __('portal.email_taken'));
+        $outcome = DB::transaction(function () use ($change) {
+            $contact = Contact::query()->whereKey($change->contact_id)->lockForUpdate()->first();
+            $pending = EmailChange::query()->whereKey($change->id)->whereNull('consumed_at')->lockForUpdate()->first();
+
+            if ($contact === null || $contact->isDsgvoErased() || $pending === null) {
+                return 'dead';
+            }
+
+            // Somebody else may have taken the address in the meantime; the
+            // client is told to try again rather than shown a database error.
+            if (Contact::query()->where('email', $pending->new_email)->whereKeyNot($contact->id)->exists()) {
+                return 'taken';
+            }
+
+            $contact->update(['email' => $pending->new_email]);
+            $pending->forceFill(['consumed_at' => now()])->save();
+
+            AuditLogger::record('portal.account.email_changed', null, [], $contact->public_id);
+
+            return 'ok';
+        });
+
+        if ($outcome === 'dead') {
+            return redirect('/anmelden')->with('status', __('portal.link_dead'));
         }
 
-        $change->contact->update(['email' => $change->new_email]);
-        $change->forceFill(['consumed_at' => now()])->save();
-
-        AuditLogger::record('portal.account.email_changed', null, [], $change->contact->public_id);
+        if ($outcome === 'taken') {
+            return redirect('/anmelden')->with('status', __('portal.email_taken'));
+        }
 
         return redirect('/einstellungen');
     }

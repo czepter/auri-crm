@@ -26,7 +26,10 @@ class RecordMessage
     public function __invoke(ClientCase $project, Contact|User $author, string $body, CarbonInterface $sentAt): Message
     {
         return DB::transaction(function () use ($project, $author, $body, $sentAt) {
-            $thread = $project->latestThread()->first()
+            $thread = $project->activeThread()->first()
+                ?? ($author instanceof User
+                    ? ($project->openThreadForActiveContacts() ?? $project->latestThread()->first())
+                    : null)
                 ?? Thread::create(['case_id' => $project->id, 'subject' => $project->name]);
 
             $thread->participants()->firstOrCreate(

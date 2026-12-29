@@ -2,8 +2,10 @@
 
 namespace App\Gallery\Notifications;
 
+use App\Crm\Models\ClientCase;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
+use App\Notifications\Contracts\AboutCase;
 use Illuminate\Notifications\Notification;
 
 /**
@@ -12,7 +14,7 @@ use Illuminate\Notifications\Notification;
  * (AssetFavoriteController::toggle()'s `true` branch) — a guest un-marking
  * one is not itself an event the studio needs surfaced.
  */
-class AssetFavorited extends Notification
+class AssetFavorited extends Notification implements AboutCase
 {
     public function __construct(
         private readonly Gallery $gallery,
@@ -23,6 +25,11 @@ class AssetFavorited extends Notification
     public function via(object $notifiable): array
     {
         return ['in_app'];
+    }
+
+    public function case(): ?ClientCase
+    {
+        return $this->gallery->case;
     }
 
     public function toArray(object $notifiable): array

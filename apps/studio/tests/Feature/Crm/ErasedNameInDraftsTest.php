@@ -133,7 +133,11 @@ it('matches unique name parts as whole words without matching particles or conju
 })->with([
     'same first name' => ['Lena Meier', 'Lena Schmidt', 'Frau Meier kommt.', 'Hallo Lena,'],
     'hyphenated' => ['Anna-Lena Meier', 'Lena Schulz', 'Hallo Anna-Lena,', 'Hallo Lena,'],
-    'umlauts case-insensitive' => ['Jürgen Öztürk', 'Tom Meier', 'HERR ÖZTÜRK', 'Hallo Jürgens,'],
+    'hyphenated part' => ['Anna-Lena Meier', 'Tom Kowalski', 'Hallo Anna,', 'Hallo Annabelle,'],
+    'umlauts case-insensitive' => ['Jürgen Öztürk', 'Tom Meier', 'HERR ÖZTÜRK', 'Hallo Jürgenfeld,'],
+    'genitive suffix' => ['Jürgen Öztürk', 'Tom Meier', 'Jürgens Hochzeit', 'Hallo Jürg,'],
+    'genitive apostrophe' => ['Lena Meier', 'Tom Kowalski', "Lena's Hochzeit", 'Hallo Tom,'],
+    'genitive spared when partner carries +s' => ['Jürgen Öztürk', 'Tom Jürgens', 'Hallo Jürgen,', 'Hallo Jürgens,'],
     'particle ignored' => ['Lena von Meier', 'Tom Kowalski', 'Frau Meier kommt.', 'Die Bilder von gestern sind da.'],
     'conjunction ignored' => ['Anna und Tom Berg', 'Lena Kowalski', 'Anna kommt mit.', 'Bilder und Rechnung kommen morgen.'],
 ]);

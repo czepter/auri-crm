@@ -116,9 +116,21 @@ class ContractController extends Controller
         $template = DocumentTemplate::current()->ofType(DocumentTemplateType::Contract)
             ->where('public_id', $validated['template'])->firstOrFail();
 
+        $escapeClause = static fn (string $value): string => str_replace(
+            "\n",
+            '<br>',
+            htmlspecialchars(str_replace(["\r\n", "\r"], "\n", $value), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+        );
+
         $blocks = isset($validated['clauses'])
             ? InlineHtmlSanitizer::blocks(['blocks' => array_map(
-                fn (array $clause) => ['type' => 'clause', 'data' => ['title' => $clause['title'], 'text' => $clause['text']]],
+                fn (array $clause) => [
+                    'type' => 'clause',
+                    'data' => [
+                        'title' => $escapeClause($clause['title']),
+                        'text' => $escapeClause($clause['text']),
+                    ],
+                ],
                 array_values($validated['clauses']),
             )])
             : null;

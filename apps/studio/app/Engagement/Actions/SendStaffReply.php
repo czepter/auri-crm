@@ -40,6 +40,7 @@ class SendStaffReply
     public function __invoke(Message $message): void
     {
         $recipients = $message->thread->participants()
+            ->active()
             ->whereNotNull('contact_id')
             ->with('contact')
             ->get()
@@ -47,6 +48,8 @@ class SendStaffReply
             ->filter(fn ($contact) => $contact !== null && filled($contact->email));
 
         if ($recipients->isEmpty()) {
+            $message->forceFill(['delivery_state' => 'failed'])->save();
+
             return;
         }
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Payments\Actions\CreateInstallmentCheckoutSession;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Payments\Support\PaymentSettings;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
@@ -38,12 +39,7 @@ class PaymentCheckoutController extends Controller
         $visible = $contact->visibleProjects()->where('cases.public_id', $case)->exists();
         abort_unless($visible, 404);
         abort_unless($installment->plan?->case?->public_id === $case, 404);
-        // AURIC-94: only a rate on an issued invoice is owed. A session
-        // opened before stays with Stripe and its webhook, which book what
-        // arrives without asking this.
-        abort_unless($installment->isOwedInPortal(), 404);
-        // #418: a settled plan takes no more money.
-        abort_if($installment->plan->isSettled(), 404);
+        abort_unless(InvoicePaymentRule::allowsStripeCheckout($installment), 404);
 
         // A literal path, not route(): App\Portal\Http\Controllers\
         // ContractController's own download link is built the same way — the

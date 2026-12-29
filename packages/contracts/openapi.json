@@ -4873,43 +4873,85 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "state": {
-                                            "type": "string",
-                                            "const": "expired"
-                                        },
-                                        "gallery": {
+                                    "anyOf": [
+                                        {
                                             "type": "object",
                                             "properties": {
-                                                "id": {
-                                                    "type": "string"
+                                                "state": {
+                                                    "type": "string",
+                                                    "const": "stale"
                                                 },
-                                                "title": {
-                                                    "type": [
-                                                        "string",
-                                                        "null"
+                                                "gallery": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "string"
+                                                        },
+                                                        "title": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "cover": {
+                                                            "type": "null"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "title",
+                                                        "cover"
                                                     ]
                                                 },
-                                                "cover": {
-                                                    "type": "null"
+                                                "again": {
+                                                    "type": "string"
                                                 }
                                             },
                                             "required": [
-                                                "id",
-                                                "title",
-                                                "cover"
+                                                "state",
+                                                "gallery",
+                                                "again"
                                             ]
                                         },
-                                        "again": {
-                                            "type": "string",
-                                            "description": "Ein Portal-Bau wird im Portal neu angefordert, ein Gast-Bau auf der Galerie."
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "state": {
+                                                    "type": "string",
+                                                    "const": "expired"
+                                                },
+                                                "gallery": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "id": {
+                                                            "type": "string"
+                                                        },
+                                                        "title": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "cover": {
+                                                            "type": "null"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "id",
+                                                        "title",
+                                                        "cover"
+                                                    ]
+                                                },
+                                                "again": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "state",
+                                                "gallery",
+                                                "again"
+                                            ]
                                         }
-                                    },
-                                    "required": [
-                                        "state",
-                                        "gallery",
-                                        "again"
                                     ]
                                 }
                             }
@@ -4948,7 +4990,6 @@
                     {
                         "name": "preview",
                         "in": "query",
-                        "description": "is_string(), not a raw query('preview'): a ?preview[]=x arrives as an\n array, and opens(?string) exploding one would fatal into a 500 \u2014 the\n uniform-failure rule this stage worked to establish. Treated the same\n as no token at all, not coerced (PHP's array-to-string cast raises a\n warning PHPUnit's own handler turns back into a fatal).",
                         "schema": {
                             "type": "string"
                         }
@@ -6364,6 +6405,69 @@
                 }
             }
         },
+        "/galleries/{gallery}/studio-preview": {
+            "post": {
+                "operationId": "galleries.studio-preview",
+                "tags": [
+                    "GalleryStudioPreview"
+                ],
+                "parameters": [
+                    {
+                        "name": "gallery",
+                        "in": "path",
+                        "required": true,
+                        "description": "The gallery public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "token": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "pass": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "gallery": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "pass",
+                                        "gallery"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
         "/galleries/{gallery}/aufruf": {
             "post": {
                 "operationId": "galleries.view",
@@ -7467,10 +7571,44 @@
                                     "properties": {
                                         "data": {
                                             "$ref": "#/components/schemas/InvoiceDetailData"
+                                        },
+                                        "warnings": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "code": {
+                                                        "type": "string",
+                                                        "const": "double_billing"
+                                                    },
+                                                    "quote": {
+                                                        "type": "string"
+                                                    },
+                                                    "gross": {
+                                                        "type": "integer"
+                                                    },
+                                                    "billed": {},
+                                                    "excess": {
+                                                        "type": "number"
+                                                    },
+                                                    "message": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "code",
+                                                    "quote",
+                                                    "gross",
+                                                    "billed",
+                                                    "excess",
+                                                    "message"
+                                                ]
+                                            }
                                         }
                                     },
                                     "required": [
-                                        "data"
+                                        "data",
+                                        "warnings"
                                     ]
                                 }
                             }
@@ -7551,10 +7689,44 @@
                                     "properties": {
                                         "data": {
                                             "$ref": "#/components/schemas/InvoiceDetailData"
+                                        },
+                                        "warnings": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "code": {
+                                                        "type": "string",
+                                                        "const": "double_billing"
+                                                    },
+                                                    "quote": {
+                                                        "type": "string"
+                                                    },
+                                                    "gross": {
+                                                        "type": "integer"
+                                                    },
+                                                    "billed": {},
+                                                    "excess": {
+                                                        "type": "number"
+                                                    },
+                                                    "message": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "code",
+                                                    "quote",
+                                                    "gross",
+                                                    "billed",
+                                                    "excess",
+                                                    "message"
+                                                ]
+                                            }
                                         }
                                     },
                                     "required": [
-                                        "data"
+                                        "data",
+                                        "warnings"
                                     ]
                                 }
                             }
@@ -10727,6 +10899,20 @@
                                             "null"
                                         ],
                                         "maxLength": 255
+                                    },
+                                    "amount": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 1
+                                    },
+                                    "expected_remaining": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 0
                                     }
                                 },
                                 "required": [
@@ -10792,6 +10978,100 @@
                                     "properties": {
                                         "data": {
                                             "$ref": "#/components/schemas/PaymentInstallmentData"
+                                        },
+                                        "warnings": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "code": {
+                                                        "type": "string",
+                                                        "const": "double_billing"
+                                                    },
+                                                    "quote": {
+                                                        "type": "string"
+                                                    },
+                                                    "gross": {
+                                                        "type": "integer"
+                                                    },
+                                                    "billed": {},
+                                                    "excess": {
+                                                        "type": "number"
+                                                    },
+                                                    "message": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "required": [
+                                                    "code",
+                                                    "quote",
+                                                    "gross",
+                                                    "billed",
+                                                    "excess",
+                                                    "message"
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "data",
+                                        "warnings"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
+        "/payment-installments/{installment}/quote": {
+            "patch": {
+                "operationId": "payment-installments.assign-quote",
+                "tags": [
+                    "Payment"
+                ],
+                "parameters": [
+                    {
+                        "name": "installment",
+                        "in": "path",
+                        "required": true,
+                        "description": "The installment public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "quote_id": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "quote_id"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/PaymentInstallmentData"
                                         }
                                     },
                                     "required": [
@@ -10801,8 +11081,33 @@
                             }
                         }
                     },
+                    "403": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                ""
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             }

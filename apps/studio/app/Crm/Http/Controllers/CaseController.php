@@ -536,7 +536,8 @@ class CaseController extends Controller
     ): Response {
         $this->authorize('view', $case);
 
-        $thread = $case->latestThread()->with('messages.contact', 'messages.author')->first();
+        $thread = $case->activeThread()->with('messages.contact', 'messages.author')->first()
+            ?? $case->latestThread()->with('messages.contact', 'messages.author')->first();
 
         return Inertia::render('Projects/Messages', [
             'header' => LiveUpdate::live($this->header($case)),

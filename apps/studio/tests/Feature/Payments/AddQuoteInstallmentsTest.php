@@ -20,6 +20,7 @@ use App\Payments\Enums\SettledVia;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteLines;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -235,10 +236,18 @@ function auric444aRefused(Quote $quote, string $reason): void
 }
 
 it('keeps the acceptance once a rate without a quote is billed', function () {
-    [, $a, , $plan] = auric444aUnclear();
-    app(IssueInvoice::class)($plan->installments()->first());
+    $project = ClientCase::factory()->create();
+    $project->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+    Lead::factory()->for($project, 'case')->atStage(LeadStage::QuoteSent)->create();
+    $a = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Sent, 'number' => 'AN-8', 'net' => 100_000, 'total' => 100_000]);
+    QuotePaymentStage::factory()->for($a)->create(['percent' => 100, 'minimum' => 0, 'sort_order' => 0]);
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post("/auftraege/{$project->public_id}/buchung", ['quote' => $a->public_id])->assertSessionHasNoErrors();
+    DB::table('payment_installments')->update(['quote_id' => null]);
+    app(IssueInvoice::class)($project->paymentPlan()->firstOrFail()->installments()->first());
+    $b = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Sent, 'number' => 'AN-9', 'net' => 50_000, 'total' => 50_000]);
+    $this->post("/angebote/{$b->public_id}/angenommen")->assertSessionHasNoErrors();
 
-    auric444aRefused($a, 'invoiced');
+    auric444aRefused($a->fresh(), 'invoiced');
 });
 
 it('removes the untouched booking plan of rates without a quote', function () {
@@ -324,9 +333,21 @@ it('plans only the open amount across multiple free invoices, mixed VAT rates an
     expect($invoiceA->amount())->toBe($a->gross())
         ->and($pdfA)->toContain($vatMode === 'small_business' ? '1.000,00' : '1.190,00');
 
-    // Quote B's single rate is blocked from issuing as Schlussrechnung while its free invoices stand.
+    // Quote B's remaining-open rate renders only unbilled Pos 3 with its own VAT rate and matches Portal & PDF.
     $rateB = PaymentInstallment::query()->where('quote_id', $b->id)->sole();
-    expect(fn () => app(IssueInvoice::class)($rateB))->toThrow(ValidationException::class);
+    $invoiceB = app(IssueInvoice::class)($rateB)->fresh(['items.installment', 'installments', 'contact', 'case']);
+    $pdfB = app(RenderInvoicePdf::class)->forInvoice($invoiceB);
+    $figuresB = InvoiceFigures::forInvoice($invoiceB);
+
+    expect($invoiceB->was_final)->toBeTrue()
+        ->and($invoiceB->amount())->toBe($gross3)
+        ->and($figuresB->net)->toBe(30_000)
+        ->and($figuresB->vat)->toBe($vatMode === 'small_business' ? 0 : 5_700)
+        ->and($figuresB->rates)->toBe([['rate' => $vatMode === 'small_business' ? 0 : 1900, 'net' => 30_000, 'vat' => $vatMode === 'small_business' ? 0 : 5_700]])
+        ->and($pdfB)->toContain('Pos 3')
+        ->and($pdfB)->not->toContain('Pos 1')
+        ->and($pdfB)->not->toContain('Pos 2')
+        ->and(PortalPaymentPlanData::forCase($project->fresh())->total)->toBe($a->gross() + $gross1 + $gross2 + $gross3);
 })->with(['standard', 'small_business']);
 
 it('excludes cancelled free invoices and credit notes from billed amount and creates no rate when nothing is open', function () {

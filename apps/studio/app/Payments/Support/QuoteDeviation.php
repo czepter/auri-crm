@@ -5,6 +5,7 @@ namespace App\Payments\Support;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
+use Illuminate\Support\Collection;
 
 /**
  * How far a quote's rates, less what was credited, are off the quote. The
@@ -61,9 +62,13 @@ final class QuoteDeviation
         }
 
         $group = $rate->groupRows();
-        $credited = $group->pluck('invoice')->filter()->unique('id')->sum(fn (Invoice $invoice) => $invoice->creditedAmount());
+        $credited = (int) $group
+            ->filter(fn (PaymentInstallment $row) => $row->invoice !== null)
+            ->groupBy('invoice_id')
+            ->sum(fn (Collection $rows) => InvoiceFigures::rateCreditedAmount($rows->first()->invoice, (int) $rows->sum('amount')));
+        $freeBilled = (int) QuoteLines::freeInvoiceBilling($quote)->sum('billed');
 
-        return (int) $group->sum('amount') - (int) $credited - $quote->gross();
+        return (int) $group->sum('amount') - $credited + $freeBilled - $quote->gross();
     }
 
     private static function confirmed(PaymentInstallment $rate): ?int

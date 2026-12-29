@@ -92,7 +92,7 @@ class EnsureApiTokenScope
         return match (true) {
             $bound instanceof ClientCase => $bound,
             $bound instanceof CrewAssignment, $bound instanceof TimelineEntry, $bound instanceof ShotListItem => $bound->shoot->case,
-            $bound instanceof Message, $bound instanceof InboundMessage => $bound->thread->case,
+            $bound instanceof Message, $bound instanceof InboundMessage => $bound->thread?->case,
             $bound instanceof FormInstanceField => $bound->formInstance->case,
             $bound instanceof PaymentInstallment => $bound->case(),
             $bound instanceof CreditNote => $bound->invoice->case,

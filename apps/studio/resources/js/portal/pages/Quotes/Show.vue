@@ -182,7 +182,7 @@ watch(
   { immediate: true, flush: 'post' }
 )
 
-const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:whitespace-nowrap'
+const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td:first-child]:pr-4 [&>td:first-child]:[overflow-wrap:anywhere] [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:whitespace-nowrap'
 </script>
 
 <template>
@@ -257,7 +257,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
 
             <tr :class="[ROW, '[&>td]:border-t [&>td]:border-border [&>td]:pt-3! [&>td]:font-semibold']">
               <td>{{ $t(quote.discountAmount ? 'quotes.subtotal' : quote.vatMode === 'standard' ? 'quotes.net' : 'quotes.total') }}</td>
-              <td>{{ formatEuros(quote.total) }}</td>
+              <td>{{ formatEuros(quote.net + quote.discountAmount) }}</td>
             </tr>
             <template v-if="quote.discountAmount">
               <tr :class="[ROW, '[&>td]:py-1! [&>td]:text-muted-foreground']">
@@ -265,13 +265,13 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td]: [&>td:last-ch
                 <td>−{{ formatEuros(quote.discountAmount) }}</td>
               </tr>
               <tr :class="[ROW, '[&>td]:pt-2! [&>td]:font-serif [&>td]:text-title!']">
-                <td>{{ $t('quotes.net') }}</td>
+                <td>{{ $t(quote.vatMode === 'standard' ? 'quotes.net' : 'quotes.total') }}</td>
                 <td>{{ formatEuros(quote.net) }}</td>
               </tr>
             </template>
 
-            <tr v-if="quote.vatMode === 'small_business'" :class="[ROW, '[&>td]:py-1! [&>td]:text-small! [&>td]:text-muted-foreground']">
-              <td colspan="2">{{ quote.vatNote }}</td>
+            <tr v-if="quote.vatMode === 'small_business' && quote.vatNote">
+              <td colspan="2" class="py-1 align-top text-small text-muted-foreground [overflow-wrap:anywhere]">{{ quote.vatNote }}</td>
             </tr>
             <template v-else-if="quote.vatMode === 'standard'">
               <!-- #412: eine Zeile je Steuersatz (§ 14 Abs. 4 Nr. 7 UStG). -->

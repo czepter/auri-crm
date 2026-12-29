@@ -9,6 +9,7 @@ use App\Crm\Screens\OpenCases;
 use App\Data\StaffProfileData;
 use App\Documents\Support\DocumentBlockCatalog;
 use App\Documents\Support\MergeFieldVocabulary;
+use App\Engagement\Models\ThreadParticipant;
 use App\Enums\Capability;
 use App\Help\Support\HelpIndex;
 use App\Models\StudioSettings;
@@ -218,11 +219,15 @@ class HandleInertiaRequests extends Middleware
             return null;
         }
 
-        $unread = $contact->threads()
-            ->with('latestMessage')
+        $unread = ThreadParticipant::query()
+            ->where('contact_id', $contact->id)
+            ->active()
             ->get()
-            ->filter(fn ($thread) => $thread->latestMessage !== null
-                && $thread->latestMessage->contact_id === null)
+            ->filter(function (ThreadParticipant $participant) {
+                $latest = $participant->latestVisibleMessage();
+
+                return $latest !== null && $latest->contact_id === null;
+            })
             ->count();
 
         return [

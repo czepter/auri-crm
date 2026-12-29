@@ -2,9 +2,11 @@
 
 namespace App\Payments\Data;
 
+use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\QuoteDeviation;
+use App\Payments\Support\QuoteLines;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -73,6 +75,10 @@ class PaymentInstallmentData extends Data
         // The Schlussrate is off its quote and nobody confirmed that yet.
         /** @var ?array{quote: string, billed: int, gross: int, difference: int, invoiceId: ?string} */
         public ?array $deviation,
+        /** @var ?array{quote: string, billed: int, gross: int, excess: int} */
+        public ?array $doubleBilling = null,
+        public bool $covered = false,
+        public bool $undoable = false,
     ) {}
 
     /**
@@ -80,7 +86,7 @@ class PaymentInstallmentData extends Data
      * being derived here — naming "Anzahlung" versus "Restbetrag" needs the
      * whole plan's installment count, which one row alone does not have.
      */
-    public static function fromModel(PaymentInstallment $installment, string $label): static
+    public static function fromModel(PaymentInstallment $installment, string $label, bool $includeStudioSignals = true): static
     {
         return new static(
             id: $installment->public_id,
@@ -115,6 +121,9 @@ class PaymentInstallmentData extends Data
             quoteNumber: $installment->assignedQuote()?->number,
             unclear: $installment->hasUnclearQuote(),
             deviation: QuoteDeviation::for($installment),
+            doubleBilling: $includeStudioSignals ? QuoteLines::doubleBillingForInstallment($installment) : null,
+            covered: $includeStudioSignals && $installment->isCoveredByFreeInvoices(),
+            undoable: $includeStudioSignals && UndoInstallmentPayment::allowed($installment),
         );
     }
 }

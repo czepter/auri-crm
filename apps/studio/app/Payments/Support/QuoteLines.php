@@ -2,6 +2,7 @@
 
 namespace App\Payments\Support;
 
+use App\Documents\Support\DocumentMergeData;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
@@ -14,6 +15,7 @@ use App\Quotes\Support\VatLines;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -80,6 +82,15 @@ final class QuoteLines
      */
     private static function offered(Quote $quote): Collection
     {
+        return self::offeredEntries($quote)
+            ->map(fn (array $entry) => self::line($quote, $entry['item'], $entry['hours'], $entry['share']));
+    }
+
+    /**
+     * @return Collection<int, array{item: ?QuoteItem, rate: int, share: int, hours: int}>
+     */
+    private static function offeredEntries(Quote $quote): Collection
+    {
         $rate = (int) $quote->vat_rate;
         $charged = $quote->items->filter(fn (QuoteItem $item) => $item->isCharged())->values();
         $entries = $charged->map(fn (QuoteItem $item) => [
@@ -104,7 +115,12 @@ final class QuoteLines
             $shares = array_replace($shares, DiscountCalculator::spread($positive, ($nets[$key] ?? 0) - $deductions));
         }
 
-        return collect($entries)->map(fn (array $entry, int $index) => self::line($quote, $entry['item'], $hours, $shares[$index]));
+        return collect($entries)->map(fn (array $entry, int $index) => [
+            'item' => $entry['item'],
+            'rate' => (int) $entry['rate'],
+            'share' => (int) $shares[$index],
+            'hours' => $hours,
+        ]);
     }
 
     /** @return array<string, mixed> */
@@ -212,13 +228,15 @@ final class QuoteLines
      *
      * @return Collection<int, array{invoice: Invoice, billed: int}>
      */
-    public static function freeInvoiceBilling(Quote $quote): Collection
+    public static function freeInvoiceBilling(Quote $quote, ?int $beforeInvoiceId = null): Collection
     {
+        $quote->loadMissing('items');
         $itemIds = $quote->items->pluck('id')->all();
 
         $invoices = Invoice::query()
             ->own()
             ->whereNull('cancelled_at')
+            ->when($beforeInvoiceId !== null, fn (Builder $query) => $query->where('id', '<', $beforeInvoiceId))
             ->whereHas('items', fn (Builder $item) => $item
                 ->when($itemIds !== [], fn (Builder $query) => $query->whereIn('quote_item_id', $itemIds))
                 ->when($itemIds !== [], fn (Builder $query) => $query->orWhere('time_quote_id', $quote->id), fn (Builder $query) => $query->where('time_quote_id', $quote->id)))
@@ -303,6 +321,335 @@ final class QuoteLines
     public static function openGross(Quote $quote): int
     {
         return max(0, $quote->gross() - self::billedGross($quote));
+    }
+
+    /**
+     * Remaining unbilled quote lines and VAT split when standing free invoices
+     * already bill parts of this quote. Null when no standing free invoice
+     * touches the quote (caller renders the whole quote as usual).
+     *
+     * @return array{
+     *     lines: list<array<string, string>>,
+     *     vatLines: list<array{rate: int, net: int, vat: int}>,
+     *     net: int,
+     *     vat: int,
+     *     gross: int,
+     * }|null
+     */
+    public static function remainingForFinal(Quote $quote, ?Invoice $invoice = null): ?array
+    {
+        $freeBilling = self::freeInvoiceBilling($quote, $invoice?->exists ? $invoice->id : null);
+
+        if ($freeBilling->isEmpty()) {
+            return null;
+        }
+
+        $quote->loadMissing('items');
+        $quoteItemIds = $quote->items->pluck('id')->all();
+        $billedItemIds = [];
+        $timeBilled = false;
+
+        foreach ($freeBilling as ['invoice' => $freeInvoice]) {
+            foreach ($freeInvoice->items as $item) {
+                if ($item->quote_item_id !== null && in_array($item->quote_item_id, $quoteItemIds, true)) {
+                    $billedItemIds[$item->quote_item_id] = true;
+                }
+
+                if ($item->time_quote_id === $quote->id) {
+                    $timeBilled = true;
+                }
+            }
+        }
+
+        $remaining = self::offeredEntries($quote)
+            ->reject(fn (array $entry) => $entry['item'] === null
+                ? $timeBilled
+                : isset($billedItemIds[$entry['item']->id]))
+            ->values();
+
+        if ($remaining->isEmpty()) {
+            return ['lines' => [], 'vatLines' => [], 'net' => 0, 'vat' => 0, 'gross' => 0];
+        }
+
+        $standard = $quote->vat_mode === 'standard';
+        $vatLines = $standard
+            ? $remaining
+                ->groupBy('rate')
+                ->map(fn (Collection $group, int|string $rate) => [
+                    'rate' => (int) $rate,
+                    'net' => (int) $group->sum('share'),
+                    'vat' => DiscountCalculator::resolve((int) $group->sum('share'), DiscountType::Percentage, (int) $rate),
+                ])
+                ->sortByDesc('net')
+                ->values()
+                ->all()
+            : [];
+
+        $lines = $remaining->map(function (array $entry) use ($quote): array {
+            $line = self::line($quote, $entry['item'], $entry['hours'], $entry['share']);
+            $discount = ($line['discountValue'] ?? 0) > 0 ? '−'.DocumentMergeData::money((int) $line['discountValue']) : '';
+            $rate = (int) ($line['vatRate'] ?? $quote->vat_rate);
+
+            return [
+                'title' => $entry['item'] !== null && ! $quote->discount_hidden ? $entry['item']->label() : (string) $line['title'],
+                'description' => (string) ($line['description'] ?? ''),
+                'quantity' => (string) $line['quantity'],
+                'unitPrice' => DocumentMergeData::money((int) $line['unitPrice']),
+                'discount' => $discount,
+                'total' => DocumentMergeData::money($entry['share']),
+                'vatRate' => VatLines::percent($rate).' %',
+            ];
+        })->all();
+
+        $net = (int) $remaining->sum('share');
+        $vat = $standard ? array_sum(array_column($vatLines, 'vat')) : 0;
+
+        return [
+            'lines' => $lines,
+            'vatLines' => $vatLines,
+            'net' => $net,
+            'vat' => $vat,
+            'gross' => $net + $vat,
+        ];
+    }
+
+    /**
+     * Uncapped per-quote billing summary across standing free invoices and
+     * standing plan rates/invoices (net of credit notes, excluding cancelled
+     * invoices). Triggers overbilled when endTotal exceeds quote gross by more
+     * than 1 cent and at least one free invoice participates.
+     *
+     * @return array{
+     *     quote: string,
+     *     gross: int,
+     *     freeBilled: int,
+     *     planInvoiced: int,
+     *     planScheduled: int,
+     *     planTotal: int,
+     *     alreadyBilled: int,
+     *     endTotal: int,
+     *     excess: int,
+     *     overbilled: bool,
+     * }
+     */
+    public static function billingSummary(Quote $quote, int $additionalFree = 0): array
+    {
+        $quote->loadMissing('items');
+        $gross = $quote->gross();
+        $freeBilled = (int) self::freeInvoiceBilling($quote)->sum('billed');
+
+        $sole = Quote::query()
+            ->own()
+            ->where('case_id', $quote->case_id)
+            ->where('status', QuoteStatus::Accepted)
+            ->count() === 1;
+
+        $planRows = PaymentInstallment::query()
+            ->whereNull('cancelled_at')
+            ->whereHas('plan', fn (Builder $plan) => $plan->where('case_id', $quote->case_id))
+            ->where(fn (Builder $rate) => $rate->where('quote_id', $quote->id)
+                ->when($sole, fn (Builder $rate) => $rate->orWhereNull('quote_id')))
+            ->with(['invoice.creditNotes', 'invoice.installments', 'plan'])
+            ->get()
+            ->reject(fn (PaymentInstallment $row) => ! $row->isInvoiced() && $row->plan?->isSettled());
+
+        $invoicedRows = $planRows->filter(fn (PaymentInstallment $row) => $row->isInvoiced() && ! $row->invoice?->isCancelled());
+        $scheduledRows = $planRows->reject->isInvoiced();
+
+        $planCredited = (int) $invoicedRows
+            ->groupBy('invoice_id')
+            ->sum(fn (Collection $rows): int => $rows->first()->invoice === null
+                ? 0
+                : InvoiceFigures::rateCreditedAmount($rows->first()->invoice, (int) $rows->sum('amount')));
+
+        $planInvoiced = max(0, (int) $invoicedRows->sum('amount') - $planCredited);
+        $planScheduled = (int) $scheduledRows->sum('amount');
+        $planTotal = $planInvoiced + $planScheduled;
+        $alreadyBilled = $freeBilled + $planInvoiced;
+        $endTotal = $freeBilled + $additionalFree + $planTotal;
+        $excess = $endTotal - $gross;
+        $overbilled = $gross > 0 && $excess > 1 && ($freeBilled + $additionalFree) > 0;
+
+        return [
+            'quote' => (string) $quote->number,
+            'gross' => $gross,
+            'freeBilled' => $freeBilled,
+            'planInvoiced' => $planInvoiced,
+            'planScheduled' => $planScheduled,
+            'planTotal' => $planTotal,
+            'alreadyBilled' => $alreadyBilled,
+            'endTotal' => $endTotal,
+            'excess' => $excess,
+            'overbilled' => $overbilled,
+        ];
+    }
+
+    /**
+     * Non-blocking warning for an uninvoiced plan rate whose quote is already
+     * over-billed across standing free invoices + plan rates.
+     *
+     * @return ?array{quote: string, billed: int, gross: int, excess: int}
+     */
+    public static function doubleBillingForInstallment(PaymentInstallment $rate): ?array
+    {
+        if ($rate->isInvoiced() || $rate->isCancelled() || $rate->plan === null) {
+            return null;
+        }
+
+        $quote = $rate->assignedQuote();
+
+        if ($quote?->status !== QuoteStatus::Accepted) {
+            return null;
+        }
+
+        $summary = self::billingSummary($quote);
+
+        if (! $summary['overbilled']) {
+            return null;
+        }
+
+        return [
+            'quote' => $summary['quote'],
+            'billed' => $summary['alreadyBilled'],
+            'gross' => $summary['gross'],
+            'excess' => $summary['excess'],
+        ];
+    }
+
+    /**
+     * Non-blocking double-billing warnings for every accepted quote touched by
+     * a newly issued invoice (both free -> rate and rate -> free orders).
+     *
+     * @return list<array{code: string, quote: string, gross: int, billed: int, excess: int, message: string}>
+     */
+    public static function warningsForInvoice(Invoice $invoice): array
+    {
+        if ($invoice->isImported() || $invoice->isCancelled()) {
+            return [];
+        }
+
+        $invoice->loadMissing(['items.quoteItem.quote.items', 'items.timeQuote.items', 'installments.plan.case', 'installments.quote.items']);
+
+        $quotes = collect();
+
+        foreach ($invoice->items as $item) {
+            if ($item->quoteItem?->quote?->status === QuoteStatus::Accepted) {
+                $quotes->push($item->quoteItem->quote);
+            }
+
+            if ($item->timeQuote?->status === QuoteStatus::Accepted) {
+                $quotes->push($item->timeQuote);
+            }
+        }
+
+        foreach ($invoice->installments as $rate) {
+            $quote = $rate->assignedQuote();
+
+            if ($quote?->status === QuoteStatus::Accepted) {
+                $quotes->push($quote);
+            }
+        }
+
+        $warnings = [];
+
+        foreach ($quotes->unique('id') as $quote) {
+            $summary = self::billingSummary($quote);
+
+            if (! $summary['overbilled']) {
+                continue;
+            }
+
+            $freeOnThis = (int) (self::freeInvoiceBilling($quote)->firstWhere('invoice.id', $invoice->id)['billed'] ?? 0);
+            $ratesOnThis = (int) $invoice->installments
+                ->filter(fn (PaymentInstallment $row) => $row->payment_plan_id !== null && $row->assignedQuote()?->is($quote))
+                ->sum('amount');
+            $priorBilled = max(0, $summary['alreadyBilled'] - $freeOnThis - $ratesOnThis);
+            $reportedBilled = $priorBilled > 0 ? $priorBilled : $summary['planTotal'];
+            $key = $priorBilled > 0 ? 'payments.doubleBillingWarning' : 'payments.doubleBillingPlannedWarning';
+
+            $warnings[] = [
+                'code' => 'double_billing',
+                'quote' => $summary['quote'],
+                'gross' => $summary['gross'],
+                'billed' => $reportedBilled,
+                'excess' => $summary['excess'],
+                'message' => __($key, [
+                    'number' => $summary['quote'],
+                    'billed' => DocumentMergeData::money($reportedBilled),
+                    'excess' => DocumentMergeData::money($summary['excess']),
+                ]),
+            ];
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * Accepted quotes currently covered by standing free invoices (openGross <= 1),
+     * plus case IDs where such a quote is the case's sole accepted quote.
+     *
+     * @return array{quoteIds: list<int>, soleCaseIds: list<int>}
+     */
+    public static function coveredByFreeInvoices(): array
+    {
+        $standingItemQuotes = DB::table('invoice_items')
+            ->join('invoices', 'invoices.id', '=', 'invoice_items.invoice_id')
+            ->join('quote_items', 'quote_items.id', '=', 'invoice_items.quote_item_id')
+            ->whereNull('invoices.cancelled_at')
+            ->whereNull('invoices.imported_at')
+            ->where('invoices.tenant_id', config('tenancy.tenant_id'))
+            ->distinct()
+            ->pluck('quote_items.quote_id');
+
+        $standingTimeQuotes = DB::table('invoice_items')
+            ->join('invoices', 'invoices.id', '=', 'invoice_items.invoice_id')
+            ->whereNotNull('invoice_items.time_quote_id')
+            ->whereNull('invoices.cancelled_at')
+            ->whereNull('invoices.imported_at')
+            ->where('invoices.tenant_id', config('tenancy.tenant_id'))
+            ->distinct()
+            ->pluck('invoice_items.time_quote_id');
+
+        $candidateIds = $standingItemQuotes->merge($standingTimeQuotes)->unique()->values()->all();
+
+        if ($candidateIds === []) {
+            return ['quoteIds' => [], 'soleCaseIds' => []];
+        }
+
+        $covered = Quote::query()
+            ->own()
+            ->where('status', QuoteStatus::Accepted)
+            ->whereIn('id', $candidateIds)
+            ->with('items')
+            ->get()
+            ->filter(fn (Quote $quote) => $quote->gross() > 0
+                && self::freeInvoiceBilling($quote)->isNotEmpty()
+                && self::openGross($quote) <= 1);
+
+        if ($covered->isEmpty()) {
+            return ['quoteIds' => [], 'soleCaseIds' => []];
+        }
+
+        $caseIds = $covered->pluck('case_id')->unique()->all();
+        $acceptedCounts = Quote::query()
+            ->own()
+            ->where('status', QuoteStatus::Accepted)
+            ->whereIn('case_id', $caseIds)
+            ->selectRaw('case_id, count(*) as total')
+            ->groupBy('case_id')
+            ->pluck('total', 'case_id');
+
+        $soleCaseIds = $covered
+            ->pluck('case_id')
+            ->unique()
+            ->filter(fn (int $caseId) => (int) ($acceptedCounts[$caseId] ?? 0) === 1)
+            ->values()
+            ->all();
+
+        return [
+            'quoteIds' => $covered->pluck('id')->values()->all(),
+            'soleCaseIds' => $soleCaseIds,
+        ];
     }
 
     /**

@@ -5,9 +5,10 @@ import { draftImageBase, FORMATS, imageUrl, passGate, previewGate, srcSet, versi
 import { galleryRef, unlockedRedirect } from '../../lib/address'
 import { callApi } from '../../lib/apiClient'
 import { buyPass, passCookieName, PASS_MAX_AGE_SECONDS } from '../../lib/viewPass'
+import { isStudioHandoff, redeemStudioHandoff, STUDIO_PREVIEW_MAX_AGE_SECONDS, studioPreviewCookieName } from '../../lib/studioPreview'
 import { isPrerelease, signUpForPrerelease, type PrereleaseSignupResult } from '../../lib/prerelease'
-import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, requestCode, signinTitle } from '../../lib/guest'
-import { requestDownloadLink, type DownloadLinkResult } from '../../lib/download'
+import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, requestCode, signinTitle, type GuestCodeResult } from '../../lib/guest'
+import { requestDownloadLink, throttleMessage, type DownloadLinkResult } from '../../lib/download'
 import { tileStyle } from '../../lib/tile'
 import { SLIDE_MS } from '../../lib/slideshow'
 import { gateTitle } from '../../lib/home'
@@ -106,7 +107,7 @@ let guestEmail = Astro.cookies.get(guestMailCookie)?.value ?? null
 let pendingEmail: string | null = null
 let codeSent = false
 let codeWrong = false
-let tooManyCodes = false
+let guestCodeResult: GuestCodeResult | null = null
 // Das Download-Blatt steht offen, wenn der Link es verlangt oder ein Absenden es beantwortet.
 let downloadOpen = Astro.url.searchParams.has('herunterladen')
 let downloadResult: DownloadLinkResult | null = null
@@ -150,8 +151,8 @@ if (Astro.request.method === 'POST') {
     pendingEmail = String(form.get('gast_email') ?? '')
     const name = String(form.get('gast_name') ?? '').trim() || null
 
-    codeSent = await requestCode(apiBase, ref, requestId, pendingEmail, name, pass)
-    tooManyCodes = !codeSent
+    guestCodeResult = await requestCode(apiBase, ref, requestId, pendingEmail, name, pass)
+    codeSent = guestCodeResult.status === 'sent'
   } else if (intent === 'bestaetigen') {
     pendingEmail = String(form.get('gast_email') ?? '')
 
@@ -250,15 +251,39 @@ if (confirmToken !== null) {
   }
 }
 
-const previewToken = Astro.url.searchParams.get('preview')
+const rawPreview = Astro.url.searchParams.get('preview')
+const studioPreviewCookie = studioPreviewCookieName(ref)
+
+if (isStudioHandoff(rawPreview)) {
+  const studioPass = await redeemStudioHandoff(apiBase, ref, requestId, rawPreview)
+
+  if (studioPass !== null) {
+    Astro.cookies.set(studioPreviewCookie, studioPass, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: import.meta.env.PROD,
+      maxAge: STUDIO_PREVIEW_MAX_AGE_SECONDS,
+    })
+  }
+
+  return Astro.redirect(basePath, 303)
+}
+
+const previewToken = rawPreview
+const studioPreview = Astro.cookies.get(studioPreviewCookie)?.value ?? null
 const readPath = `/api/galleries/${ref}${previewToken ? `?preview=${encodeURIComponent(previewToken)}` : ''}`
+const readHeaders: Record<string, string> = {
+  Accept: 'application/json',
+  ...(studioPreview ? { 'X-Studio-Preview': studioPreview } : {}),
+}
 
 // G-13: every outgoing call this SSR page makes to the api surface goes
 // through callApi, which forwards this request's own X-Request-Id
 // (src/middleware.ts) and reports a 5xx or a timeout as the gallery outage
 // it is from a guest's side — see src/lib/apiClient.ts's own doc comment.
 let response = await callApi(apiBase, readPath, requestId, {
-  headers: { Accept: 'application/json' },
+  headers: readHeaders,
 }, pass)
 
 // A gallery with no gate hands out a pass for the asking, so one attempt
@@ -270,7 +295,7 @@ if (response.status === 404 && pass === null) {
   if (free !== null) {
     pass = free
     response = await callApi(apiBase, readPath, requestId, {
-      headers: { Accept: 'application/json' },
+      headers: readHeaders,
     }, pass)
   }
 }
@@ -339,8 +364,16 @@ const design = gallery?.design ?? GATE_DESIGN
 // R31: the one branch point every image URL on this page goes through —
 // see images.ts's own doc comment on why `base`/`gate` are pre-built here
 // rather than every call site re-deciding "draft or not".
-const imageBase = gallery === null ? '' : gallery.draft ? draftImageBase(gallery.public_id) : versionImageBase(gallery.version.public_id!)
-const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.image_pass)
+const isStudioDraft = Boolean(gallery?.draft && studioPreview && !previewToken)
+const imageOrigin = isStudioDraft ? '' : publicApi
+const imageBase = gallery === null
+  ? ''
+  : isStudioDraft
+    ? `/_studio-preview/${encodeURIComponent(ref)}`
+    : gallery.draft
+      ? draftImageBase(gallery.public_id)
+      : versionImageBase(gallery.version.public_id!)
+const gate = isStudioDraft ? '' : gallery?.draft ? previewGate(previewToken) : passGate(gallery?.image_pass)
 ---
 
 {offline ? <GalleryOffline /> : (
@@ -438,7 +471,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
           <header class="cover">
             {cover && (
               <img
-                src={imageUrl(publicApi, imageBase, cover.key, 2400, 'jpeg', gate)}
+                src={imageUrl(imageOrigin, imageBase, cover.key, 2400, 'jpeg', gate)}
                 style={`object-position:${objectPosition(gallery.cover.focal)}`}
                 alt=""
               />
@@ -500,13 +533,13 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   {FORMATS.filter((f) => f !== 'jpeg').map((format) => (
                     <source
                       type={`image/${format}`}
-                      srcset={srcSet(publicApi, imageBase, asset.key, format, gate)}
+                      srcset={srcSet(imageOrigin, imageBase, asset.key, format, gate)}
                       sizes={SIZES}
                     />
                   ))}
                   <img
-                    src={imageUrl(publicApi, imageBase, asset.key, FALLBACK_WIDTH, 'jpeg', gate)}
-                    srcset={srcSet(publicApi, imageBase, asset.key, 'jpeg', gate)}
+                    src={imageUrl(imageOrigin, imageBase, asset.key, FALLBACK_WIDTH, 'jpeg', gate)}
+                    srcset={srcSet(imageOrigin, imageBase, asset.key, 'jpeg', gate)}
                     sizes={SIZES}
                     width={asset.width ?? undefined}
                     height={asset.height ?? undefined}
@@ -655,7 +688,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                 <a href="#" data-lb-thumb data-index={i} aria-label={`Bild ${i + 1}`}>
                   <svg class="thumbfav" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
                   <img
-                    src={imageUrl(publicApi, imageBase, asset.key, 400, 'jpeg', gate)}
+                    src={imageUrl(imageOrigin, imageBase, asset.key, 400, 'jpeg', gate)}
                     alt=""
                     loading="lazy"
                   />
@@ -717,7 +750,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
             // und unter jedem Kommentar stünde wieder „Gast". Auch mit
             // Gastpass gerendert: ist er abgelaufen, öffnet das Herz dieses Blatt.
             !gallery.draft && (can.favorites || can.comments) && (
-              <section class="signin" id="anmelden" aria-labelledby="anmelden-titel" hidden={!codeSent && !tooManyCodes}>
+              <section class="signin" id="anmelden" aria-labelledby="anmelden-titel" hidden={!codeSent && guestCodeResult === null}>
                 <div class="sheethead">
                   <h2 id="anmelden-titel">{signinTitle(can)}</h2>
                   <a class="close" href={basePath} aria-label="Schließen" data-sheet-close>
@@ -757,7 +790,8 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                         <label for="anmelden-email">E-Mail</label>
                         <input id="anmelden-email" type="email" name="gast_email" autocomplete="email" required />
                       </div>
-                      {tooManyCodes && <p class="err">Zu viele Anfragen. Versuch es später noch einmal.</p>}
+                      {guestCodeResult?.status === 'throttled' && <p class="err">{throttleMessage(guestCodeResult.retryAfter)}</p>}
+                      {guestCodeResult?.status === 'failed' && <p class="err">Anfrage fehlgeschlagen. Bitte erneut versuchen.</p>}
                       <button class="barbtn solid" type="submit">Anmelden</button>
                     </form>
                   )
@@ -776,7 +810,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                   </a>
                 </div>
                 {
-                  downloadResult === 'sent' ? (
+                  downloadResult?.status === 'sent' ? (
                     <p>Der Link kommt per E-Mail an {downloadEmail}.</p>
                   ) : (
                     <form method="POST">
@@ -807,13 +841,14 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
                             inputmode="numeric"
                             autocomplete="off"
                             required
-                            aria-invalid={downloadResult === 'pin' ? 'true' : undefined}
-                            aria-describedby={downloadResult === 'pin' ? 'herunterladen-pin-fehler' : undefined}
+                            aria-invalid={downloadResult?.status === 'pin' ? 'true' : undefined}
+                            aria-describedby={downloadResult?.status === 'pin' ? 'herunterladen-pin-fehler' : undefined}
                           />
-                          {downloadResult === 'pin' && <p class="err" id="herunterladen-pin-fehler">Dieser Code stimmt nicht.</p>}
+                          {downloadResult?.status === 'pin' && <p class="err" id="herunterladen-pin-fehler">Dieser Code stimmt nicht.</p>}
                         </div>
                       )}
-                      {downloadResult === 'throttled' && <p class="err">Zu viele Anfragen. Versuch es später noch einmal.</p>}
+                      {downloadResult?.status === 'throttled' && <p class="err">{throttleMessage(downloadResult.retryAfter)}</p>}
+                      {downloadResult?.status === 'failed' && <p class="err">Anfrage fehlgeschlagen. Bitte erneut versuchen.</p>}
                       <button class="barbtn solid" type="submit">Download-Link erstellen</button>
                     </form>
                   )
@@ -954,7 +989,7 @@ const gate = gallery?.draft ? previewGate(previewToken) : passGate(gallery?.imag
           }
           <script is:inline define:vars={{
             assets,
-            apiBase: publicApi,
+            apiBase: imageOrigin,
             imageBase,
             gate,
             versionPublicId: gallery.draft ? null : gallery.version.public_id,

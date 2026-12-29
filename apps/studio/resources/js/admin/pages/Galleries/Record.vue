@@ -80,6 +80,7 @@ const props = withDefaults(defineProps<{
     followsPlan: boolean
     deviates: boolean
     withdrawn: boolean
+    expired?: boolean
     prerelease: boolean
     isExternal: boolean
     externalUrl: string | null
@@ -172,6 +173,7 @@ const beneath = computed(() => props.assets.filter((asset) => asset.id !== cover
 const publishState = computed(() => ({
   deviates: props.gallery.deviates,
   withdrawn: props.gallery.withdrawn,
+  expired: props.gallery.expired,
   published: props.figures.published,
   assets: props.figures.assets,
 }))

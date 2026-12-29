@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, onUnmounted, ref, watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { toast } from 'vue-sonner'
 import { Button } from '@/ui/button'
 import {
   Dialog,
@@ -19,11 +20,20 @@ import { isPriorYear } from '@/admin/lib/dates'
 const props = defineProps<{ installmentId: string; currentDate?: string | null; label?: string }>()
 
 const open = ref(false)
-const form = useForm({ paid_on: props.currentDate ?? '' })
+const form = useForm({
+  paid_on: props.currentDate ?? '',
+  expected_paid_on: (props.currentDate ?? null) as string | null,
+})
+let unmounted = false
+
+onUnmounted(() => {
+  unmounted = true
+})
 
 watch(open, (isOpen) => {
   if (!isOpen) return
   form.paid_on = props.currentDate ?? ''
+  form.expected_paid_on = props.currentDate ?? null
   form.clearErrors()
 })
 
@@ -31,6 +41,23 @@ function submit() {
   form.patch(`/raten/${props.installmentId}/eingang`, {
     preserveScroll: true,
     onSuccess: () => (open.value = false),
+    onError: (errors) => {
+      if (errors.installment) {
+        open.value = false
+        toast.error(errors.installment)
+        return
+      }
+
+      nextTick(() => {
+        if (unmounted) {
+          const message = errors.paid_on ?? Object.values(errors)[0]
+          if (message) toast.error(message)
+          return
+        }
+
+        form.expected_paid_on = props.currentDate ?? null
+      })
+    },
   })
 }
 </script>
@@ -38,7 +65,7 @@ function submit() {
 <template>
   <Dialog v-model:open="open">
     <DialogTrigger as-child>
-      <Button variant="outline" type="button">{{ label ?? $t('payments.tickDateAdd') }}</Button>
+      <Button variant="outline" type="button" class="max-[640px]:min-h-11">{{ label ?? $t('payments.tickDateAdd') }}</Button>
     </DialogTrigger>
 
     <DialogContent>
@@ -58,9 +85,9 @@ function submit() {
       </DialogBody>
 
       <DialogFooter>
-        <Button class="ml-auto" type="submit" :form="`tick-date-form-${installmentId}`" :disabled="form.processing || !form.paid_on">{{ $t('common.save') }}</Button>
+        <Button class="ml-auto max-[640px]:min-h-11" type="submit" :form="`tick-date-form-${installmentId}`" :disabled="form.processing || !form.paid_on">{{ $t('common.save') }}</Button>
         <DialogClose as-child>
-          <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
+          <Button variant="ghost" type="button" class="max-[640px]:min-h-11 max-[640px]:px-3">{{ $t('common.cancel') }}</Button>
         </DialogClose>
       </DialogFooter>
     </DialogContent>

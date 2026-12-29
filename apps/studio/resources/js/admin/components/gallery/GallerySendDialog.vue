@@ -45,7 +45,7 @@ const props = defineProps<{
   total: number
   recipient: { name: string; email: string } | null
   publishable: boolean
-  notice: 'empty' | 'draft' | 'withdrawn' | null
+  notice: 'empty' | 'draft' | 'withdrawn' | 'expired' | null
 }>()
 
 const open = defineModel<boolean>('open', { required: true })

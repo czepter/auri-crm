@@ -18,6 +18,7 @@ use App\Gallery\Http\Controllers\GalleryImageDownloadController;
 use App\Gallery\Http\Controllers\GalleryPassController;
 use App\Gallery\Http\Controllers\GalleryPrereleaseSignupController;
 use App\Gallery\Http\Controllers\GalleryReadController;
+use App\Gallery\Http\Controllers\GalleryStudioPreviewController;
 use App\Gallery\Http\Controllers\GalleryViewController;
 use App\Http\Controllers\GuestIdentityController;
 use App\Http\Controllers\HealthController;
@@ -114,6 +115,9 @@ Route::post('/galleries/{gallery}/benachrichtigung', GalleryPrereleaseSignupCont
 Route::get('/galleries/{gallery}/entwurf-bilder/{key}', GalleryDraftImageController::class)
     ->where('key', '.*')
     ->name('api.galleries.draft-images.show');
+
+Route::post('/galleries/{gallery}/studio-preview', GalleryStudioPreviewController::class)
+    ->name('api.galleries.studio-preview');
 
 // Implicit binding, not {gallery:public_id}: apps/gallery's
 // `/{prefix}/{slug}` route reads with `prefix~slug`, its `/{public_id}`
@@ -541,6 +545,8 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageContracts->value, 
         ->name('api.payment-installments.paid');
     Route::post('/payment-installments/{installment:public_id}/invoice', [PaymentController::class, 'issueInvoice'])
         ->name('api.payment-installments.invoice');
+    Route::patch('/payment-installments/{installment:public_id}/quote', [PaymentController::class, 'assignQuote'])
+        ->name('api.payment-installments.assign-quote');
 });
 
 // The invoice as a document of its own, its drafts and its Gutschriften —

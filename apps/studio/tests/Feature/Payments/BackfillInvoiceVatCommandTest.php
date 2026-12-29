@@ -574,3 +574,31 @@ it('leaves an invoice NULL when a studio_settings change happened in the exact s
     expect($invoice->fresh()->vat_mode)->toBeNull()
         ->and($invoice->fresh()->vat_rate)->toBeNull();
 });
+
+it('reports an invoice with filled vat_mode but unclear quote and missing tax_lines as unresolved instead of already filled', function () {
+    $project = bookedContactProject();
+    $quoteA = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft, 'number' => 'AN-A']);
+    $quoteA->items()->create(['title' => 'A', 'quantity' => 1, 'unit_price' => 100_000, 'sort_order' => 0]);
+    $quoteA->recalculateTotal();
+    $quoteA->refresh()->snapshotVat();
+    $quoteA->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $plan = PaymentPlan::factory()->for($project, 'case')->create(['total' => 50_000]);
+    $installment = PaymentInstallment::factory()->for($plan, 'plan')->create([
+        'amount' => 50_000,
+        'due_on' => '2026-09-03',
+        'quote_id' => null,
+    ]);
+    $invoice = app(IssueInvoice::class)($installment);
+    DB::table('invoices')->where('id', $invoice->id)->update(['tax_lines' => null]);
+
+    $quoteB = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft, 'number' => 'AN-B']);
+    $quoteB->items()->create(['title' => 'B', 'quantity' => 1, 'unit_price' => 50_000, 'sort_order' => 0]);
+    $quoteB->recalculateTotal();
+    $quoteB->refresh()->snapshotVat();
+    $quoteB->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()->addMinute()])->save();
+
+    $this->artisan('invoices:backfill-vat')
+        ->expectsOutputToContain('1 offen (NULL), 0 bereits gefüllt')
+        ->assertSuccessful();
+});

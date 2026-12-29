@@ -8,13 +8,14 @@ use App\Documents\Models\DocumentTemplate;
 use App\Models\User;
 use App\Numbering\Actions\AllocateDocumentNumber;
 use App\Numbering\Enums\DocumentType;
-use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Support\PaymentSettings;
 use App\Support\AuditLogger;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Stripe\StripeClient;
@@ -93,7 +94,13 @@ class IssueCreditNote
                 }
             }
 
-            $installments = $locked->installments()->orderBy('id')->lockForUpdate()->get();
+            $installments = $locked->installments()->with(['stripeCheckoutSettlements', 'plan.case'])->orderBy('id')->lockForUpdate()->get();
+            $hasFrozenVat = $locked->vat_mode !== null || (is_array($locked->tax_lines) && $locked->tax_lines !== []);
+
+            if (! $hasFrozenVat && $installments->contains(fn (PaymentInstallment $row) => $row->hasUnclearQuote())) {
+                throw ValidationException::withMessages(['amount' => __('payments.unclearQuoteNotIssuable')]);
+            }
+
             $remaining = (int) $installments->sum('paid_amount') - (int) $locked->creditNotes()->sum('amount');
 
             if ($amount > $remaining) {
@@ -115,22 +122,22 @@ class IssueCreditNote
                 'settlement_key' => $settlementKey,
             ]);
 
-            $stripe = ($refundInstallment === null ? null : $installments->firstWhere('id', $refundInstallment->id))
-                ?? $installments->first(fn (PaymentInstallment $row) => $row->settled_via === SettledVia::Stripe);
+            $refundResult = $this->refundSettlements($installments, $refundInstallment, $creditNote, $amount, $idempotencyKey);
 
-            if ($stripe?->settled_via === SettledVia::Stripe) {
-                $creditNote->update(['stripe_refund_id' => $this->refund($stripe, $creditNote, $amount, $idempotencyKey)]);
+            if ($refundResult['ids'] !== []) {
+                $creditNote->update(['stripe_refund_id' => implode(',', $refundResult['ids'])]);
             }
 
             AuditLogger::record(
                 event: 'payments.credit_note.issued',
                 actor: $actor,
-                context: [
+                context: array_filter([
                     'number' => $number,
                     'invoice_number' => $locked->number,
                     'amount' => $amount,
                     'reason' => $reason,
-                ],
+                    'stripe_refunded' => $refundResult['hasStripe'] ? $refundResult['refunded'] : null,
+                ], fn (mixed $value) => $value !== null),
                 subject: $creditNote->public_id,
                 projectId: $locked->case_id,
             );
@@ -146,32 +153,87 @@ class IssueCreditNote
     }
 
     /**
-     * MarkInstallmentPaid stored the PaymentIntent id as the installment's
-     * payment_reference (ConfirmInstallmentCheckoutSession passes it), which
-     * is the only handle Stripe needs to refund against.
+     * Refunds up to $amount across every applied Stripe Checkout settlement on
+     * the target installment(s) that still has unrefunded balance, so split
+     * Stripe payments and mixed Stripe+transfer rates never over-refund one PI.
      *
-     * ponytail: the idempotency key is the credit note's own public_id, so a
-     * retried request cannot double-refund. A refund that succeeds and whose
-     * transaction then fails to commit is still refunded with no row naming
-     * it — reconcile against Stripe if that ever shows up. An invoice carrying
-     * several Stripe-paid rates refunds against the first; Stripe refuses an
-     * amount larger than that one payment.
+     * @param  Collection<int, PaymentInstallment>  $installments
+     * @return array{ids: list<string>, refunded: int, hasStripe: bool}
      */
-    private function refund(PaymentInstallment $installment, CreditNote $creditNote, int $amount, ?string $idempotencyKey = null): string
-    {
-        $intent = $installment->payment_reference;
+    private function refundSettlements(
+        Collection $installments,
+        ?PaymentInstallment $refundInstallment,
+        CreditNote $creditNote,
+        int $amount,
+        ?string $idempotencyKey = null,
+    ): array {
+        $targets = $refundInstallment !== null
+            ? collect([$installments->firstWhere('id', $refundInstallment->id)])->filter()
+            : $installments;
 
-        if (! is_string($intent) || $intent === '') {
-            throw ValidationException::withMessages(['amount' => __('payments.creditNoteNoStripePayment')]);
+        $targets = $targets->filter(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled())->keyBy('id');
+
+        if ($targets->isEmpty()) {
+            return ['ids' => [], 'refunded' => 0, 'hasStripe' => false];
         }
 
-        $refund = (new StripeClient(PaymentSettings::activeStripeSecretKey()))->refunds->create([
-            'payment_intent' => $intent,
-            'amount' => $amount,
-        ], [
-            'idempotency_key' => $idempotencyKey ?? $creditNote->public_id,
-        ]);
+        $settlements = StripeCheckoutSettlement::query()
+            ->whereIn('payment_installment_id', $targets->keys()->all())
+            ->where('applied', true)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
 
-        return $refund->id;
+        $plan = [];
+        $remaining = $amount;
+
+        foreach ($settlements as $settlement) {
+            if ($remaining <= 0) {
+                break;
+            }
+
+            $installment = $targets->get($settlement->payment_installment_id);
+            $cap = (int) ($settlement->amount ?? $installment?->paid_amount ?? 0);
+            $available = max(0, $cap - (int) $settlement->refunded_amount);
+
+            if ($available <= 0) {
+                continue;
+            }
+
+            $intent = $settlement->payment_intent_id ?: $installment?->payment_reference;
+
+            if (! is_string($intent) || $intent === '') {
+                throw ValidationException::withMessages(['amount' => __('payments.creditNoteNoStripePayment')]);
+            }
+
+            $chunk = min($remaining, $available);
+            $plan[] = ['settlement' => $settlement, 'intent' => $intent, 'amount' => $chunk];
+            $remaining -= $chunk;
+        }
+
+        if ($plan === []) {
+            return ['ids' => [], 'refunded' => 0, 'hasStripe' => true];
+        }
+
+        $client = new StripeClient(PaymentSettings::activeStripeSecretKey());
+        $baseKey = $idempotencyKey ?? $creditNote->public_id;
+        $ids = [];
+        $refunded = 0;
+
+        foreach ($plan as $step) {
+            $stepKey = count($plan) === 1 ? $baseKey : "{$baseKey}:{$step['settlement']->id}";
+            $refund = $client->refunds->create([
+                'payment_intent' => $step['intent'],
+                'amount' => $step['amount'],
+            ], [
+                'idempotency_key' => $stepKey,
+            ]);
+
+            $step['settlement']->increment('refunded_amount', $step['amount']);
+            $ids[] = $refund->id;
+            $refunded += $step['amount'];
+        }
+
+        return ['ids' => $ids, 'refunded' => $refunded, 'hasStripe' => true];
     }
 }

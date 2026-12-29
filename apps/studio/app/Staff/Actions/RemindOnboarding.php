@@ -6,8 +6,8 @@ use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\NotificationService;
-use App\Settings\Actions\UpdateStudioSetting;
 use App\Staff\Notifications\StudioSetupPending;
+use App\Support\AuditLogger;
 
 /**
  * The two-day nudge, run daily. Only ever fires once per studio —
@@ -22,7 +22,9 @@ class RemindOnboarding
 
     public function __invoke(): int
     {
-        if (StudioSettings::current()->onboardingCompleted() || StudioSettings::current()->onboardingReminderSent()) {
+        $settings = StudioSettings::current();
+
+        if ($settings->onboardingCompleted() || $settings->onboardingReminderSent()) {
             return 0;
         }
 
@@ -32,8 +34,27 @@ class RemindOnboarding
             return 0;
         }
 
+        $sentAt = now();
+        $claimed = StudioSettings::query()
+            ->whereKey($settings->id)
+            ->whereNull('onboarding_completed_at')
+            ->whereNull('onboarding_reminder_sent_at')
+            ->update(['onboarding_reminder_sent_at' => $sentAt]);
+
+        if ($claimed === 0) {
+            return 0;
+        }
+
+        StudioSettings::forgetCurrent();
+
+        AuditLogger::record(
+            event: 'studio_settings.updated',
+            actor: null,
+            context: ['key' => 'onboarding_reminder_sent_at', 'old' => null, 'new' => $sentAt],
+            subject: $settings->public_id,
+        );
+
         $this->notifications->send($owner, new StudioSetupPending($owner->name));
-        app(UpdateStudioSetting::class)('onboarding_reminder_sent_at', now(), null);
 
         return 1;
     }

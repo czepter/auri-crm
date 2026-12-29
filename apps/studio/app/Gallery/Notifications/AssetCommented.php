@@ -2,8 +2,10 @@
 
 namespace App\Gallery\Notifications;
 
+use App\Crm\Models\ClientCase;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\Gallery;
+use App\Notifications\Contracts\AboutCase;
 use Illuminate\Notifications\Notification;
 
 /**
@@ -13,7 +15,7 @@ use Illuminate\Notifications\Notification;
  * codebase to address a staff member about a business event rather than a
  * client.
  */
-class AssetCommented extends Notification
+class AssetCommented extends Notification implements AboutCase
 {
     public function __construct(
         private readonly Gallery $gallery,
@@ -24,6 +26,11 @@ class AssetCommented extends Notification
     public function via(object $notifiable): array
     {
         return ['in_app'];
+    }
+
+    public function case(): ?ClientCase
+    {
+        return $this->gallery->case;
     }
 
     public function toArray(object $notifiable): array

@@ -18,15 +18,26 @@ beforeEach(function () {
     $this->gallery = Gallery::factory()->create();
 });
 
-it('mints a short-lived preview pass for the head button as json', function () {
+it('mints a single-use studio handoff for the head button as json that cannot be reused or passed in query string', function () {
     $url = $this->postJson("/galerien/{$this->gallery->public_id}/vorschau")
         ->assertOk()
         ->json('url');
 
-    expect($url)->toStartWith($this->gallery->publicUrl().'?preview=');
+    expect($url)->toStartWith($this->gallery->publicUrl().'?preview=studio-once.');
 
-    $token = explode('preview=', $url)[1];
-    expect(app(GalleryPreviewPass::class)->opens($this->gallery, $token))->toBeTrue();
+    $handoff = explode('preview=', $url)[1];
+    $pass = app(GalleryPreviewPass::class);
+
+    // Handoff tokens are never valid directly in ?preview= on read/image routes.
+    expect($pass->opens($this->gallery, $handoff))->toBeFalse();
+
+    $studioPass = $pass->redeemStudioHandoff($this->gallery, $handoff);
+    expect($studioPass)->not->toBeNull()
+        ->and($pass->opensStudio($this->gallery, $studioPass))->toBeTrue()
+        // Studio session passes also never work in ?preview= query strings.
+        ->and($pass->opens($this->gallery, $studioPass))->toBeFalse()
+        // Reusing or forwarding the handoff fails on second attempt.
+        ->and($pass->redeemStudioHandoff($this->gallery, $handoff))->toBeNull();
 });
 
 it('refuses preview routes for a role without manageMedia/publish', function () {
@@ -57,11 +68,17 @@ it('refuses both preview routes for an external gallery, leaving the pass untouc
 // included if one happened to still be open.
 it('revokes every earlier preview pass when a new link is generated', function () {
     $buttonUrl = $this->postJson("/galerien/{$this->gallery->public_id}/vorschau")->json('url');
-    $buttonToken = explode('preview=', $buttonUrl)[1];
+    $buttonHandoff = explode('preview=', $buttonUrl)[1];
+    $studioPass = app(GalleryPreviewPass::class)->redeemStudioHandoff($this->gallery, $buttonHandoff);
+
+    $secondUrl = $this->postJson("/galerien/{$this->gallery->public_id}/vorschau")->json('url');
+    $unredeemedHandoff = explode('preview=', $secondUrl)[1];
 
     $this->postJson("/galerien/{$this->gallery->public_id}/vorschau-link")->assertOk();
 
-    expect(app(GalleryPreviewPass::class)->opens($this->gallery->fresh(), $buttonToken))->toBeFalse();
+    $fresh = $this->gallery->fresh();
+    expect(app(GalleryPreviewPass::class)->opensStudio($fresh, $studioPass))->toBeFalse()
+        ->and(app(GalleryPreviewPass::class)->redeemStudioHandoff($fresh, $unredeemedHandoff))->toBeNull();
 });
 
 it('serves draft image bytes to a request carrying a valid preview pass', function () {

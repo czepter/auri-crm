@@ -15,7 +15,7 @@ const props = defineProps<{
   shoots: App.Crm.Data.ShootData[]
 }>()
 
-const TONE: Record<string, ChipTone> = { draft: 'neutral', prerelease: 'warn', published: 'success', withdrawn: 'neutral' }
+const TONE: Record<string, ChipTone> = { draft: 'neutral', prerelease: 'warn', published: 'success', withdrawn: 'neutral', expired: 'warn' }
 
 // Eine Galerie ohne Shooting gehört dem ganzen Auftrag und deckt jedes Shooting ab.
 const withoutGallery = computed(() => {

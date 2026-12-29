@@ -8,6 +8,8 @@ use App\Automation\Console\Commands\StartYearlyWorkflowsCommand;
 use App\Automation\Console\Commands\TickWorkflowRunsCommand;
 use App\Automation\Console\Commands\WorkflowDraftStatsCommand;
 use App\Automation\Jobs\DispatchWorkflowEvents;
+use App\Crm\Console\Commands\RemindDueTasksCommand;
+use App\Crm\Console\Commands\RemindStalledLeadsCommand;
 use App\Crm\Console\Commands\SyncExternalCalendarsCommand;
 use App\Engagement\Console\Commands\PollInboundMailbox;
 use App\Gallery\Console\Commands\ImportLegacyGalleriesCommand;
@@ -47,7 +49,9 @@ use App\Portal\Support\ReturnTo;
 use App\Privacy\Console\Commands\DeleteDueStudio;
 use App\Privacy\Console\Commands\EraseExpiredInquiries;
 use App\Quotes\Console\Commands\ExpireQuotesCommand;
+use App\Releases\Console\Commands\FetchReleasesCommand;
 use App\Staff\Console\Commands\RemindOnboardingCommand;
+use App\Staff\Console\Commands\SendMorningBriefingCommand;
 use App\Staff\Console\Commands\SendStudioDigestsCommand;
 use App\Support\SettingsAccessDeniedException;
 use App\Support\Surface;
@@ -92,15 +96,20 @@ return Application::configure(basePath: dirname(__DIR__))
         RotateIntegrationKeyCommand::class,
         BuildMailTemplatesCommand::class,
         RemindOnboardingCommand::class,
+        SendMorningBriefingCommand::class,
         SendStudioDigestsCommand::class,
         DeleteDueStudio::class,
         EraseExpiredInquiries::class,
+        RemindDueTasksCommand::class,
+        RemindStalledLeadsCommand::class,
         SyncExternalCalendarsCommand::class,
+        RecoverWorkflowRunsCommand::class,
         TickWorkflowRunsCommand::class,
         StartYearlyWorkflowsCommand::class,
         RunStudioWorkflowsCommand::class,
         ActivateWaveOneWorkflowsCommand::class,
         WorkflowDraftStatsCommand::class,
+        FetchReleasesCommand::class,
         SendTelegramBundlesCommand::class,
         SetTelegramWebhookCommand::class,
     ])
@@ -115,7 +124,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // must not have a second one reading the same unread messages behind
         // it. Harmless if it did — ingest is idempotent on Message-ID — but
         // two IMAP sessions against one mailbox is a way to get locked out.
-        $schedule->command(PollInboundMailbox::class)->everyMinute()->withoutOverlapping();
+        $schedule->command(PollInboundMailbox::class)
+            ->everyMinute()
+            ->withoutOverlapping()
+            ->createMutexNameUsing(fn () => 'mail-poll-inbound');
+        $schedule->command(PollInboundMailbox::class, ['--recover-seen'])
+            ->hourly()
+            ->withoutOverlapping()
+            ->createMutexNameUsing(fn () => 'mail-poll-inbound');
 
         // AURIC-157: a run whose worker died stays leased until this picks it up.
         $schedule->command(RecoverWorkflowRunsCommand::class)->everyMinute()->withoutOverlapping();

@@ -608,6 +608,7 @@ id: string,
 number: string | null,
 gross: number,
 }[],
+paymentPlanQuote: App.Payments.Data.QuoteOfferData | null,
 };
 }
 }
@@ -1153,6 +1154,14 @@ gross: number,
 difference: number,
 invoiceId: string | null,
 } | null,
+doubleBilling: {
+quote: string,
+billed: number,
+gross: number,
+excess: number,
+} | null,
+covered: boolean,
+undoable: boolean,
 };
 export type PaymentPlanData = {
 id: string,
@@ -1164,9 +1173,22 @@ installments: App.Payments.Data.PaymentInstallmentData[],
 hints: App.Payments.Data.QuotePaymentHintData[],
 offers: App.Payments.Data.QuoteOfferData[],
 takesNewRates: boolean,
+waivableQuotes: {
+quoteId: string,
+number: string | null,
+amount: number,
+count: number,
+}[],
+acceptedQuotes: {
+id: string,
+number: string | null,
+gross: number,
+}[],
 };
 export type PortalInstallmentData = {
 portalState: string,
+stripePayable: boolean,
+stripeProcessing: boolean,
 id: string,
 amount: number,
 dueOn: string,
@@ -1205,6 +1227,14 @@ gross: number,
 difference: number,
 invoiceId: string | null,
 } | null,
+doubleBilling: {
+quote: string,
+billed: number,
+gross: number,
+excess: number,
+} | null,
+covered: boolean,
+undoable: boolean,
 };
 export type PortalPaymentPlanData = {
 paidTotal: number,
@@ -1217,6 +1247,17 @@ installments: App.Payments.Data.PaymentInstallmentData[],
 hints: App.Payments.Data.QuotePaymentHintData[],
 offers: App.Payments.Data.QuoteOfferData[],
 takesNewRates: boolean,
+waivableQuotes: {
+quoteId: string,
+number: string | null,
+amount: number,
+count: number,
+}[],
+acceptedQuotes: {
+id: string,
+number: string | null,
+gross: number,
+}[],
 };
 export type QuoteOfferData = {
 id: string,

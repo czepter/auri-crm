@@ -59,6 +59,7 @@ const build = computed(() =>
 )
 
 const prepareForm = useForm({})
+const prepareError = computed(() => (prepareForm.errors as Record<string, string | undefined>).email)
 
 function prepare() {
   prepareForm
@@ -173,6 +174,8 @@ const OPT = [
         </Button>
       </form>
 
+      <div v-if="emailForm.errors.email" role="alert" class="mt-4 rounded-md border border-destructive/30 bg-due-bg px-4 py-3 text-left text-small font-semibold text-destructive">{{ emailForm.errors.email }}</div>
+
       <Button as="a" variant="portal-ghost" class="mt-4 w-full justify-center" :href="`/galerien/${gallery.id}`">
         {{ $t('gallery.backToGallery') }}
       </Button>
@@ -264,6 +267,7 @@ const OPT = [
         >
           {{ build?.status === 'building' ? $t('gallery.preparing') : $t('gallery.prepare') }}
         </Button>
+        <div v-if="prepareError" role="alert" class="mt-4 rounded-md border border-destructive/30 bg-due-bg px-4 py-3 text-small font-semibold text-destructive">{{ prepareError }}</div>
       </section>
 
       <!-- There are parts, not a file: BuildGalleryZip plans volumes, and one

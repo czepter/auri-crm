@@ -11,6 +11,7 @@ use App\Crm\Models\Contact;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Data\PaymentPlanData;
+use App\Payments\Support\QuotePayments;
 use App\Quotes\Data\QuoteData;
 
 /**
@@ -27,6 +28,9 @@ class ReadQuoteWorkspace
             ),
             'paymentPlan' => $project->paymentPlan
                 ? PaymentPlanData::fromModel($project->paymentPlan->load('installments.invoice.creditNotes', 'installments.invoice.installments'))
+                : null,
+            'paymentPlanQuote' => $project->paymentPlan === null && ($user?->can('managePaymentPlan', $project) ?? false)
+                ? QuotePayments::forNewPlan($project)
                 : null,
             // Beide Listen als Prop statt als Suchendpunkt: ein Studio führt
             // zweistellige Mengen, gefiltert wird in der Suchzeile selbst.

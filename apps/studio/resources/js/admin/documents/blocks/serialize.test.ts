@@ -98,6 +98,22 @@ describe('safety and unknown input', () => {
     expect(stripUnsafeHrefs('<a href = "javascript:alert(1)">x</a>')).toBe('<a>x</a>')
   })
 
+  it('neutralizes slash-separated, mixed-case, entity-encoded, and control-char href bypasses and drops script/style', () => {
+    expect(stripUnsafeHrefs('<a/href="javascript:alert(1)">x</a>')).toBe('<a>x</a>')
+    expect(stripUnsafeHrefs('<a href="JaVaScRiPt:alert(1)">x</a>')).toBe('<a>x</a>')
+    expect(stripUnsafeHrefs('<a href="&#106;avascript:alert(1)">x</a>')).toBe('<a>x</a>')
+    expect(stripUnsafeHrefs('<a href="&#x6a;avascript:alert(1)">x</a>')).toBe('<a>x</a>')
+    expect(stripUnsafeHrefs('<a href="java&#x09;script:alert(1)">x</a>')).toBe('<a>x</a>')
+    expect(stripUnsafeHrefs('<a href="java&#x0a;script:alert(1)">x</a>')).toBe('<a>x</a>')
+    expect(stripUnsafeHrefs('<a href="java&#x0d;script:alert(1)">x</a>')).toBe('<a>x</a>')
+    expect(stripUnsafeHrefs('<a href="java\nscript:alert(1)">x</a>')).toBe('<a>x</a>')
+    expect(stripUnsafeHrefs('<a href="\x01javascript:alert(1)">x</a>')).toBe('<a>x</a>')
+    expect(stripUnsafeHrefs('<a href="http:alert(1)">x</a>')).toBe('<a>x</a>')
+    expect(stripUnsafeHrefs('Hallo <script>alert(1)</script><style>body{color:red}</style>Welt')).toBe('Hallo Welt')
+    expect(stripUnsafeHrefs('<a href="http://x.test">a</a><a href="https://x.test/?a=1&amp;b=2">b</a><a href="mailto:a@b.test">c</a>'))
+      .toBe('<a href="http://x.test">a</a><a href="https://x.test/?a=1&amp;b=2">b</a><a href="mailto:a@b.test">c</a>')
+  })
+
   it('keeps a safe href regardless of how it is quoted', () => {
     expect(stripUnsafeHrefs(`<a href='https://x.test'>x</a>`)).toBe(`<a href='https://x.test'>x</a>`)
     expect(stripUnsafeHrefs('<a href=https://x.test>x</a>')).toBe('<a href=https://x.test>x</a>')

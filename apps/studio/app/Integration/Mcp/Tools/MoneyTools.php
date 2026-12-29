@@ -55,7 +55,7 @@ final class MoneyTools
             new ToolDefinition(
                 name: 'record_payment',
                 title: 'Record a payment',
-                description: 'Mark one installment paid, with the date, method and reference staff actually have in hand. Idempotent: an installment already paid is returned as-is.',
+                description: 'Mark one installment paid, with the date, method and reference staff actually have in hand. Without amount an installment already paid is returned as-is; with amount it must equal the open remaining amount, which is 0 once paid, otherwise the call is rejected.',
                 method: 'POST',
                 path: '/payment-installments/{installment}/paid',
                 schema: fn (JsonSchema $schema) => [
@@ -63,6 +63,8 @@ final class MoneyTools
                     'paid_on' => $schema->string()->description('YYYY-MM-DD, never in the future')->required(),
                     'method' => $schema->string()->enum(['stripe', 'transfer', 'manual'])->required(),
                     'reference' => $schema->string()->max(255)->nullable(),
+                    'amount' => $schema->integer()->min(1)->description('Cents; if given, must match the open remaining amount')->nullable(),
+                    'expected_remaining' => $schema->integer()->min(0)->description('Cents; if given, rejects the call if the open remaining amount changed')->nullable(),
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,
@@ -79,6 +81,7 @@ final class MoneyTools
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,
+                structure: fn (array $body) => ['installment' => $body['data'], 'warnings' => $body['warnings'] ?? []],
             ),
 
         ];

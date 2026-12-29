@@ -35,7 +35,7 @@ class GalleryPreviewController extends Controller
         $this->authorize('manageMedia', $gallery);
         $pass->refuseExternal($gallery);
 
-        $url = $this->url($gallery, $pass->issue($gallery, GalleryPreviewPass::BUTTON_MINUTES));
+        $url = $this->url($gallery, $pass->issueStudioHandoff($gallery));
 
         if (request()->expectsJson()) {
             return response()->json(['url' => $url]);

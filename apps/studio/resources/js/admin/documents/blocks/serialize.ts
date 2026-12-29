@@ -14,15 +14,50 @@ import type { EditorBlock, EditorDocument, SerializeProfile } from './types'
 // serializer's input is not guaranteed to have come from the editor.
 
 const SPACER_HEIGHTS: Record<string, string> = { s: '12px', m: '24px', l: '48px' }
-const SAFE_URL = /^(https?:|mailto:)/i
-const HREF = /\s+href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
+const SAFE_URL = /^(?:https?:\/\/|mailto:)/i
+const HREF = /(?:[\s/]+|(?<=["']))href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/gi
+const DROP_RAWTEXT = /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi
+const NAMED_URL_ENTITIES: Record<string, string> = {
+  amp: '&',
+  colon: ':',
+  tab: '\t',
+  newline: '\n',
+}
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+
+  return false
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|colon|tab|newline));?/gi, (_match, hex?: string, dec?: string, named?: string) => {
+    if (named !== undefined) return NAMED_URL_ENTITIES[named.toLowerCase()] ?? ''
+
+    const code = hex !== undefined ? parseInt(hex, 16) : parseInt(dec!, 10)
+
+    return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd'
+  })
+}
+
+function isSafeUrl(raw: string): boolean {
+  const decoded = decodeHtmlEntities(raw)
+
+  if (hasControlChar(decoded)) return false
+
+  return SAFE_URL.test(decoded.trim())
+}
 
 export function stripUnsafeHrefs(html: string): string {
-  return html.replace(HREF, (match, double: string, single: string, bare: string) => {
-    const url = (double ?? single ?? bare ?? '').trim()
-
-    return SAFE_URL.test(url) ? match : ''
-  })
+  return html
+    .replace(DROP_RAWTEXT, '')
+    .replace(HREF, (match, double: string, single: string, bare: string) =>
+      isSafeUrl(double ?? single ?? bare ?? '') ? match : '',
+    )
 }
 
 function escapeText(value: string): string {
@@ -124,7 +159,7 @@ function serializeBlock(block: EditorBlock, profile: SerializeProfile): string {
     case 'image': {
       const url = String(data.url ?? '').trim()
 
-      if (!SAFE_URL.test(url)) return ''
+      if (!isSafeUrl(url)) return ''
 
       const caption = escapeText(String(data.caption ?? ''))
       const figcaption = caption === '' ? '' : `<figcaption>${caption}</figcaption>`

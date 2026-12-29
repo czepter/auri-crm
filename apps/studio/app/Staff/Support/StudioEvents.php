@@ -12,6 +12,7 @@ use App\Gallery\Notifications\AssetFavorited;
 use App\Payments\Notifications\Studio\InstallmentDueSoon;
 use App\Payments\Notifications\Studio\InstallmentOverdue;
 use App\Payments\Notifications\Studio\InstallmentPaid;
+use App\Payments\Notifications\Studio\StripePaymentConflict;
 use App\Portal\Notifications\Studio\QuestionnaireSubmitted;
 use App\Privacy\Notifications\Studio\DsgvoRequested;
 use App\Quotes\Notifications\Studio\QuoteAccepted;
@@ -36,6 +37,7 @@ final class StudioEvents
         'contractSigned' => ContractSigned::class,
         'questionnaireSubmitted' => QuestionnaireSubmitted::class,
         'installmentPaid' => InstallmentPaid::class,
+        'stripePaymentConflict' => StripePaymentConflict::class,
         'installmentDueSoon' => InstallmentDueSoon::class,
         'installmentOverdue' => InstallmentOverdue::class,
         'tasksDue' => TasksDue::class,

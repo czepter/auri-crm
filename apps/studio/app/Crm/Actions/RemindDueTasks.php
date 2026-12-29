@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Support\FibonacciReminderSchedule;
 use Illuminate\Support\Collection;
+use Throwable;
 
 /**
  * T-19: the daily pass over what the studio owes itself.
@@ -41,17 +42,33 @@ class RemindDueTasks
             return 0;
         }
 
-        $recipients = $this->group($due);
+        // Atomically claim each rung before mailing so overlapping runs or a mid-run failure never resend.
+        $claimed = $due->filter(function (Task $task) {
+            $nextRung = self::rungs($task);
+
+            return Task::query()
+                ->whereKey($task->id)
+                ->where('reminders_sent', '<', $nextRung)
+                ->update(['reminders_sent' => $nextRung]) > 0;
+        })->values();
+
+        if ($claimed->isEmpty()) {
+            return 0;
+        }
+
+        $recipients = $this->group($claimed);
+        $sent = 0;
 
         foreach ($recipients as [$user, $tasks]) {
-            $this->notifications->send($user, new TasksDue($tasks));
+            try {
+                $this->notifications->send($user, new TasksDue($tasks));
+                $sent++;
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
 
-        foreach ($due as $task) {
-            $task->forceFill(['reminders_sent' => self::rungs($task)])->save();
-        }
-
-        return count($recipients);
+        return $sent;
     }
 
     /**

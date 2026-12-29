@@ -18,7 +18,7 @@ class StudioWelcome extends Notification
     {
         return (new MailMessage)
             ->subject('Willkommen bei Auri CRM')
-            ->view('mail.blocks-message', [
+            ->markdown('mail.blocks-message', [
                 'brand' => 'Auri CRM',
                 'blocks' => [
                     [

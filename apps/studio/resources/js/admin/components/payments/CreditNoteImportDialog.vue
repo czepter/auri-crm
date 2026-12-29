@@ -66,12 +66,20 @@ function pick([file]: File[]) {
 }
 
 function submit() {
+  const amount = eurosToCents(form.amount)
+
+  if (amount === null || Number.isNaN(amount)) {
+    form.setError('amount', t('common.invalid.amount'))
+    return
+  }
+
+  form.clearErrors('amount')
   const base = `/rechnungen/${props.invoiceId}/gutschrift`
 
   form
     .transform((data) => ({
       ...data,
-      amount: eurosToCents(data.amount),
+      amount,
       reason: data.reason || null,
       ...(props.creditNote ? { _method: 'put' } : {}),
     }))
@@ -113,7 +121,7 @@ function submit() {
 
           <Field v-slot="{ id }" :label="$t('payments.creditNoteAmount')" :error="form.errors.amount">
             <InputGroup>
-              <InputGroupInput :id="id" v-model="form.amount" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" required />
+              <InputGroupInput :id="id" v-model="form.amount" class="tabular-nums" type="text" inputmode="decimal" required />
               <InputGroupAddon align="inline-end">€</InputGroupAddon>
             </InputGroup>
           </Field>

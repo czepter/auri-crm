@@ -45,12 +45,12 @@ final class PaymentSettings
      */
     public static function payableNow(PortalInstallmentData $row): bool
     {
-        if (! in_array($row->portalState, ['open', 'overdue'], true)) {
+        if (! in_array($row->portalState, ['open', 'overdue'], true) || $row->stripeProcessing) {
             return false;
         }
 
         $settings = StudioSettings::current();
-        $stripe = (bool) $settings->payments_stripe_enabled;
+        $stripe = (bool) $settings->payments_stripe_enabled && $row->stripePayable;
         $iban = filled($settings->bank_iban);
 
         return ($stripe || $iban)

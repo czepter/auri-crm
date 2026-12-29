@@ -5,7 +5,6 @@ namespace App\Payments\Actions;
 use App\Crm\Models\ClientCase;
 use App\Models\User;
 use App\Payments\Enums\PaymentInstallmentStatus;
-use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Support\AuditLogger;
 use DomainException;
@@ -24,7 +23,7 @@ class UndoInstallmentPayment
         $invoice = $installment->invoice;
 
         return in_array($installment->status, [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial], true)
-            && $installment->settled_via !== SettledVia::Stripe
+            && ! $installment->isStripeCheckoutSettled()
             && $installment->plan?->settled_at === null
             && ($invoice === null || (! $invoice->isCancelled() && $invoice->creditNotes->isEmpty()));
     }

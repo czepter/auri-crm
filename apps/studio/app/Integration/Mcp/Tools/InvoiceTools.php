@@ -51,7 +51,7 @@ final class InvoiceTools
                 schema: fn (JsonSchema $schema) => self::invoiceFields($schema, issue: true),
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,
-                structure: fn (array $body) => ['invoice' => $body['data']],
+                structure: fn (array $body) => ['invoice' => $body['data'], 'warnings' => $body['warnings'] ?? []],
             ),
 
             new ToolDefinition(
@@ -185,7 +185,7 @@ final class InvoiceTools
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,
-                structure: fn (array $body) => ['invoice' => $body['data']],
+                structure: fn (array $body) => ['invoice' => $body['data'], 'warnings' => $body['warnings'] ?? []],
             ),
 
             new ToolDefinition(

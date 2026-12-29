@@ -127,7 +127,7 @@ it('keeps 7 % on the replacement rate after a Korrektur', function () {
 it('nets a 19 % rate from before the update against 7 % in the transition', function () {
     [, $plan] = auric444vPlan();
     $deposit = auric444vIssue($plan, 0);
-    DB::table('invoices')->where('id', $deposit->id)->update(['was_final' => null]);
+    DB::table('invoices')->where('id', $deposit->id)->update(['was_final' => null, 'tax_lines' => null]);
     $final = auric444vIssue($plan, 1);
     $merge = auric444vMerge($final);
     $html = app(RenderInvoicePdf::class)->forInvoice($final->fresh());

@@ -1136,6 +1136,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('payment-plans.from-quote');
         Route::post('/auftraege/{case}/angebote/{quote}/raten', [PaymentPlanController::class, 'addRates'])
             ->name('payment-plans.add-rates');
+        Route::post('/auftraege/{case}/angebote/{quote}/raten-erledigen', [PaymentPlanController::class, 'waiveRemaining'])
+            ->name('payment-plans.waive-remaining');
         Route::post('/auftraege/{case}/angebote/{quote}/nicht-noetig', [PaymentPlanController::class, 'waive'])
             ->name('payment-plans.waive');
         Route::post('/auftraege/{case}/zahlungen/nicht-noetig', [PaymentPlanController::class, 'waive'])
@@ -1159,6 +1161,8 @@ Route::middleware('audience:staff')->group(function () {
         // M-06's "Fällig stellen" for one rate on its own invoice.
         Route::post('/raten/{installment}/rechnung', [PaymentInstallmentController::class, 'issueInvoice'])
             ->name('payment-installments.issue-invoice');
+        Route::patch('/raten/{installment}/angebot', [PaymentInstallmentController::class, 'assignQuote'])
+            ->name('payment-installments.assign-quote');
 
         // #480: the invoice as a document of its own. /rechnungen/neu stays
         // above /rechnungen/{invoice}.

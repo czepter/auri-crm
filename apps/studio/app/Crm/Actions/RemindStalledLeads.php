@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Support\FibonacciReminderSchedule;
 use Illuminate\Support\Collection;
+use Throwable;
 
 /**
  * T-20: the daily pass over inquiries nobody has touched.
@@ -49,20 +50,36 @@ class RemindStalledLeads
             return 0;
         }
 
-        $byRecipient = $this->group($due);
+        // Atomically claim each rung before mailing so overlapping runs or a mid-run failure never resend.
+        $claimed = $due->filter(function (Lead $lead) {
+            $nextRung = FibonacciReminderSchedule::reachedRungs($lead->stage_entered_at, ceilingDays: self::CEILING_DAYS);
+
+            return Lead::query()
+                ->whereKey($lead->id)
+                ->where('stalled_reminders_sent', '<', $nextRung)
+                ->update([
+                    'stalled_reminders_sent' => $nextRung,
+                    'stalled_reminded_at' => now(),
+                ]) > 0;
+        })->values();
+
+        if ($claimed->isEmpty()) {
+            return 0;
+        }
+
+        $byRecipient = $this->group($claimed);
+        $sent = 0;
 
         foreach ($byRecipient as [$user, $leads]) {
-            $this->notifications->send($user, new LeadStalled($leads));
+            try {
+                $this->notifications->send($user, new LeadStalled($leads));
+                $sent++;
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
 
-        foreach ($due as $lead) {
-            $lead->forceFill([
-                'stalled_reminders_sent' => FibonacciReminderSchedule::reachedRungs($lead->stage_entered_at, ceilingDays: self::CEILING_DAYS),
-                'stalled_reminded_at' => now(),
-            ])->save();
-        }
-
-        return count($byRecipient);
+        return $sent;
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Notifications\Studio;
 use App\Support\FibonacciReminderSchedule;
 use Illuminate\Support\Collection;
+use Throwable;
 
 /**
  * T-07's scheduled scan: every still-scheduled installment whose due date
@@ -60,7 +61,9 @@ class DetectOverdueInstallments
             ->lateOrLacksInvoice()
             ->whereNull('overdue_notified_at')
             ->onLivePlan()
-            ->get();
+            ->with(['plan.case', 'quote'])
+            ->get()
+            ->reject->isCoveredByFreeInvoices();
 
         foreach ($installments as $installment) {
             $this->markOverdue($installment);
@@ -98,12 +101,21 @@ class DetectOverdueInstallments
             return;
         }
 
-        foreach ($this->group($soon) as [$user, $installments]) {
-            $this->notifications->send($user, new Studio\InstallmentDueSoon($installments));
+        $claimed = $soon->filter(fn (PaymentInstallment $installment) => PaymentInstallment::query()
+            ->whereKey($installment->id)
+            ->whereNull('before_due_reminder_sent_at')
+            ->update(['before_due_reminder_sent_at' => now('UTC')]) > 0)->values();
+
+        if ($claimed->isEmpty()) {
+            return;
         }
 
-        foreach ($soon as $installment) {
-            $installment->forceFill(['before_due_reminder_sent_at' => now('UTC')])->save();
+        foreach ($this->group($claimed) as [$user, $installments]) {
+            try {
+                $this->notifications->send($user, new Studio\InstallmentDueSoon($installments));
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
     }
 
@@ -118,8 +130,9 @@ class DetectOverdueInstallments
             ->lateOrLacksInvoice()
             ->whereNotNull('overdue_notified_at')
             ->onLivePlan()
-            ->with(['plan.case', 'invoice'])
+            ->with(['plan.case', 'invoice', 'quote'])
             ->get()
+            ->reject->isCoveredByFreeInvoices()
             ->filter(fn (PaymentInstallment $installment) => FibonacciReminderSchedule::isDue(
                 $installment->payableOn()->toImmutable(),
                 $installment->overdue_reminders_sent,
@@ -129,14 +142,25 @@ class DetectOverdueInstallments
             return;
         }
 
-        foreach ($this->group($due) as [$user, $installments]) {
-            $this->notifications->send($user, new Studio\InstallmentOverdue($installments));
+        $claimed = $due->filter(function (PaymentInstallment $installment) {
+            $nextRung = FibonacciReminderSchedule::reachedRungs($installment->payableOn()->toImmutable());
+
+            return PaymentInstallment::query()
+                ->whereKey($installment->id)
+                ->where('overdue_reminders_sent', '<', $nextRung)
+                ->update(['overdue_reminders_sent' => $nextRung]) > 0;
+        })->values();
+
+        if ($claimed->isEmpty()) {
+            return;
         }
 
-        foreach ($due as $installment) {
-            $installment->forceFill([
-                'overdue_reminders_sent' => FibonacciReminderSchedule::reachedRungs($installment->payableOn()->toImmutable()),
-            ])->save();
+        foreach ($this->group($claimed) as [$user, $installments]) {
+            try {
+                $this->notifications->send($user, new Studio\InstallmentOverdue($installments));
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
     }
 
@@ -169,7 +193,9 @@ class DetectOverdueInstallments
         PaymentInstallment $installment,
         OverdueReason $reason = OverdueReason::DueDatePassed,
     ): void {
-        if (! in_array($installment->status, PaymentInstallmentStatus::open(), true) || $installment->overdue_notified_at !== null) {
+        if (! in_array($installment->status, PaymentInstallmentStatus::open(), true)
+            || $installment->overdue_notified_at !== null
+            || $installment->isCoveredByFreeInvoices()) {
             return;
         }
 

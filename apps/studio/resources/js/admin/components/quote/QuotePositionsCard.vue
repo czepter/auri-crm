@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import type { PricingMode, QuoteDraft, QuoteRow, VatSettings } from './quotePayload'
 import { quoteRowToLine } from './quotePayload'
 import { applyDiscount, lineAmount, span, subtotal, vatLines } from '@/lib/quoteTotals'
-import { eurosToCents, formatEuros, formatPercent, parseDiscount } from '@/lib/money'
+import { formatEuros, formatPercent, parseDiscount, validCents } from '@/lib/money'
 import { moveRow, rowKey } from '@/admin/lib/rows'
 import { Label } from '@/ui/label'
 import { Switch } from '@/ui/switch'
@@ -20,6 +20,7 @@ const props = defineProps<{
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatSettings: VatSettings
   invoice?: boolean
+  errors?: Record<string, string | undefined>
 }>()
 
 const draft = defineModel<QuoteDraft>({ required: true })
@@ -36,7 +37,7 @@ function setOpen(index: number, value: boolean) {
   openIndex.value = value ? index : null
 }
 
-const rate = computed(() => eurosToCents(draft.value.slider.hourlyRate) ?? 0)
+const rate = computed(() => validCents(draft.value.slider.hourlyRate))
 const hours = computed(() => draft.value.slider.hours ?? draft.value.slider.minHours ?? 0)
 const timeTotal = computed(() => hours.value * rate.value)
 
@@ -167,10 +168,18 @@ const tiles = computed(() => {
   }
 })
 
-const discountArg = computed(() => ({
-  type: quoteDiscount.value.type || null,
-  value: quoteDiscount.value.type === 'percentage' && quoteDiscount.value.value !== null ? quoteDiscount.value.value / 100 : quoteDiscount.value.value,
-}))
+const discountArg = computed(() => {
+  const { type, value } = quoteDiscount.value
+
+  if (value === null || Number.isNaN(value)) {
+    return { type: null, value: null }
+  }
+
+  return {
+    type: type || null,
+    value: type === 'percentage' ? value / 100 : value,
+  }
+})
 
 const total = computed(() => applyDiscount(quoteSubtotal.value, discountArg.value))
 
@@ -237,6 +246,8 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
         :row="entry.row"
         :vat-mode="vatSettings.mode"
         :invoice="invoice"
+        :unit-price-error="errors?.[`items.${entry.index}.unit_price`]"
+        :discount-error="errors?.[`items.${entry.index}.discount`] ?? errors?.[`items.${entry.index}.discount_value`]"
         :open="isOpen(entry.index)"
         @update:open="(value) => setOpen(entry.index, value)"
         @change="emit('change')"
@@ -263,9 +274,9 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
           <span>{{ $t('quotes.subtotal') }}</span>
           <span class="tabular-nums">{{ formatEuros(quoteSubtotal) }}</span>
         </div>
-        <div class="flex items-center justify-between gap-2 text-small text-ink-2">
-          <span>{{ $t('quotes.discount') }}</span>
-          <DiscountInput v-model="draft.discount" class="w-32" @change="emit('change')" />
+        <div class="flex items-start justify-between gap-2 text-small text-ink-2">
+          <span class="pt-2">{{ $t('quotes.discount') }}</span>
+          <DiscountInput v-model="draft.discount" class="w-32" :error="errors?.discount ?? errors?.discount_value" @change="emit('change')" />
         </div>
         <div v-if="draft.discount || draft.rows.some((row) => row.discount)" class="flex items-center justify-between gap-2">
           <Label for="discount-hidden" variant="inline" class="text-small text-ink-2">{{ $t('quotes.discountHidden') }}</Label>

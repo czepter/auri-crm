@@ -22,6 +22,8 @@ use App\Contracts\Events\ContractSigned;
 use App\Contracts\Listeners\BookOnContractSigned;
 use App\Crm\Actions\RescheduleAnchoredTasks;
 use App\Crm\Events\CaseBooked;
+use App\Crm\Events\CaseContactAttached;
+use App\Crm\Events\CaseContactRemoved;
 use App\Crm\Events\LeadCaptured;
 use App\Crm\Events\LeadStageChanged;
 use App\Crm\Events\ShootStatusChanged;
@@ -43,6 +45,7 @@ use App\Crm\Support\CrmVocabulary;
 use App\Documents\Contracts\MergeDataProvider;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\FallbackAdapter;
+use App\Engagement\Listeners\TrackThreadParticipantGaps;
 use App\Enums\WorkflowEventType;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryMergeData;
@@ -206,18 +209,6 @@ class AppServiceProvider extends ServiceProvider
             Carbon::setTestNow(config('app.e2e_now'));
         }
 
-        // The 'mail::' namespace (<x-mail::layout>, <x-mail::button>) only
-        // exists while Illuminate\Mail\Markdown::render() is on the stack —
-        // it registers it there and nowhere else, pointed at
-        // config('mail.markdown.paths').'/html' (see Markdown::
-        // htmlComponentPaths()). That covers every notification using the
-        // default markdown template, but
-        // mail.product-message/mail.blocks-message are rendered through
-        // MailMessage::view(), which never touches Markdown::render() at
-        // all. Registered permanently at the same path, so both routes
-        // resolve the one compiled layout.
-        View::addNamespace('mail', resource_path('views/vendor/mail/html'));
-
         // Studio-branded by default: every existing notification's mail keeps
         // working unmodified, because this only fires when nobody has already
         // passed an explicit brand. The four product mails set 'brand'
@@ -290,6 +281,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(CaseBooked::class, ApplyTemplatesOnBooking::class);
         Event::listen(CaseBooked::class, RevealCaseOnBooking::class);
         Event::listen(CaseBooked::class, CreatePaymentPlanOnBooking::class);
+        Event::listen(CaseContactRemoved::class, [TrackThreadParticipantGaps::class, 'handleRemoved']);
+        Event::listen(CaseContactAttached::class, [TrackThreadParticipantGaps::class, 'handleAttached']);
 
         Event::listen(ContractSigned::class, BookOnContractSigned::class);
 

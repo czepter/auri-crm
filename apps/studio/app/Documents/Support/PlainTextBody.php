@@ -25,11 +25,13 @@ class PlainTextBody
         // between them, the way they read on screen; list rows and explicit
         // breaks get a single one, because a bulleted list with a gap
         // between every item is not what the template author drew.
+        $cleaned = preg_replace('#<(style|script|head)\b[^>]*>.*?</\1>#is', '', $html) ?? $html;
+
         $withBreaks = preg_replace(
             ['#</(p|div|h[1-6]|blockquote)>#i', '#<br\s*/?>#i', '#</(li|tr)>#i'],
             ["\n\n", "\n", "\n"],
-            $html,
-        ) ?? $html;
+            $cleaned,
+        ) ?? $cleaned;
 
         $text = html_entity_decode(strip_tags($withBreaks), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 

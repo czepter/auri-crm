@@ -3,7 +3,9 @@
 namespace App\Gallery\Support;
 
 use App\Gallery\Models\Gallery;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -44,7 +46,10 @@ class GalleryPreviewPass
     /** Record.vue's head button — a self-check, gone before anyone thinks to forward it. */
     public const BUTTON_MINUTES = 30;
 
-    /** "Vorschaulink erzeugen" — long enough to reach a couple or a second shooter; dies only on regeneration. */
+    /** Single-use handoff window from the signed-in studio button to the viewer's HttpOnly cookie. */
+    public const HANDOFF_SECONDS = 60;
+
+    /** "Vorschaulink erzeugen" — long enough to reach a couple or a second shooter; dies on expiry or regeneration. */
     public const LINK_MINUTES = 30 * 24 * 60;
 
     public function refuseExternal(Gallery $gallery): void
@@ -56,18 +61,92 @@ class GalleryPreviewPass
 
     public function issue(Gallery $gallery, int $minutes): string
     {
+        return $this->mint('preview', $gallery, now()->addMinutes($minutes)->timestamp);
+    }
+
+    /** Single-use handoff minted only for signed-in studio staff; redeemed once into a studio session pass. */
+    public function issueStudioHandoff(Gallery $gallery): string
+    {
+        $nonce = Str::random(32);
+        $expires = now()->addSeconds(self::HANDOFF_SECONDS)->timestamp;
         $payload = implode('.', [
-            'preview',
+            'studio-once',
             $gallery->public_id,
             $gallery->preview_pass_version,
-            now()->addMinutes($minutes)->timestamp,
+            $expires,
+            $nonce,
+        ]);
+
+        Cache::put($this->handoffKey($nonce), $gallery->public_id, self::HANDOFF_SECONDS);
+
+        return $payload.'.'.$this->sign($payload);
+    }
+
+    /** Consumes a single-use studio handoff and returns a studio-only session pass. */
+    public function redeemStudioHandoff(Gallery $gallery, ?string $token): ?string
+    {
+        if ($token === null || $gallery->isWithdrawn()) {
+            return null;
+        }
+
+        $parts = explode('.', $token);
+
+        if (count($parts) !== 6 || $parts[0] !== 'studio-once') {
+            return null;
+        }
+
+        [, $galleryId, $version, $expires, $nonce, $signature] = $parts;
+
+        if (! hash_equals($this->sign("studio-once.{$galleryId}.{$version}.{$expires}.{$nonce}"), $signature)) {
+            return null;
+        }
+
+        if ($galleryId !== $gallery->public_id
+            || (int) $version !== $gallery->preview_pass_version
+            || (int) $expires <= now()->timestamp) {
+            return null;
+        }
+
+        if (Cache::pull($this->handoffKey($nonce)) !== $gallery->public_id) {
+            return null;
+        }
+
+        return $this->mint('studio', $gallery, now()->addMinutes(self::BUTTON_MINUTES)->timestamp);
+    }
+
+    /** Shareable preview link (`?preview=`): closed once the gallery is withdrawn or expired. */
+    public function opens(Gallery $gallery, ?string $token): bool
+    {
+        if ($gallery->isWithdrawn() || $gallery->isExpired()) {
+            return false;
+        }
+
+        return $this->verify('preview', $gallery, $token);
+    }
+
+    /** Studio-only session pass (carried in `X-Studio-Preview`, never in a URL): works even after expiry. */
+    public function opensStudio(Gallery $gallery, ?string $token): bool
+    {
+        if ($gallery->isWithdrawn()) {
+            return false;
+        }
+
+        return $this->verify('studio', $gallery, $token);
+    }
+
+    private function mint(string $kind, Gallery $gallery, int $expires): string
+    {
+        $payload = implode('.', [
+            $kind,
+            $gallery->public_id,
+            $gallery->preview_pass_version,
+            $expires,
         ]);
 
         return $payload.'.'.$this->sign($payload);
     }
 
-    /** Same uniform-failure rule as GalleryViewPass::opens() — a stale pass and a forged one answer alike. */
-    public function opens(Gallery $gallery, ?string $token): bool
+    private function verify(string $kind, Gallery $gallery, ?string $token): bool
     {
         if ($token === null) {
             return false;
@@ -75,19 +154,24 @@ class GalleryPreviewPass
 
         $parts = explode('.', $token);
 
-        if (count($parts) !== 5 || $parts[0] !== 'preview') {
+        if (count($parts) !== 5 || $parts[0] !== $kind) {
             return false;
         }
 
         [, $galleryId, $version, $expires, $signature] = $parts;
 
-        if (! hash_equals($this->sign("preview.{$galleryId}.{$version}.{$expires}"), $signature)) {
+        if (! hash_equals($this->sign("{$kind}.{$galleryId}.{$version}.{$expires}"), $signature)) {
             return false;
         }
 
         return $galleryId === $gallery->public_id
             && (int) $version === $gallery->preview_pass_version
             && (int) $expires > now()->timestamp;
+    }
+
+    private function handoffKey(string $nonce): string
+    {
+        return 'gallery-studio-preview:'.$nonce;
     }
 
     private function sign(string $payload): string

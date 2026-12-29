@@ -50,6 +50,7 @@ const props = defineProps<{
   contacts: QuoteContact[]
   canManageCatalog: boolean
   paymentPlan: App.Payments.Data.PaymentPlanData | null
+  paymentPlanQuote?: App.Payments.Data.QuoteOfferData | null
   recipientName: string | null
   views: App.Documents.Data.DocumentViewData[]
   plannedReminder?: PlannedReminder
@@ -219,6 +220,7 @@ function when(iso: string) {
         :contacts="contacts"
         :can-manage-catalog="canManageCatalog"
         :payment-plan="paymentPlan"
+        :payment-plan-quote="paymentPlanQuote"
         :vat-settings="vatSettings"
       />
     </FormShell>

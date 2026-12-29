@@ -3,6 +3,7 @@
 namespace App\Gallery\Actions;
 
 use App\Gallery\Notifications\GalleryZipReady;
+use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\ZipBuild;
 use App\Media\Models\ZipBuildWaiter;
 use App\Notifications\Jobs\SendMailNotification;
@@ -23,7 +24,18 @@ class NotifyZipWaiters
 
     public function __invoke(ZipBuild $zipBuild): void
     {
+        $zipBuild->refresh();
+
+        if ($zipBuild->status !== ZipBuildStatus::Ready) {
+            return;
+        }
+
         $gallery = $zipBuild->galleryVersion->gallery;
+
+        if ($gallery->isWithdrawn() || $gallery->isExpired()) {
+            return;
+        }
+
         $parts = $zipBuild->parts()->count();
 
         ZipBuildWaiter::query()

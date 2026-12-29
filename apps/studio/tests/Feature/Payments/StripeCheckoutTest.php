@@ -3,18 +3,27 @@
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Enums\StaffRole;
+use App\Models\AuditLog;
 use App\Models\StudioSettings;
+use App\Notifications\Models\InAppNotification;
 use App\Payments\Actions\ConfirmInstallmentCheckoutSession;
 use App\Payments\Actions\CreateInstallmentCheckoutSession;
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\UndoInstallmentPayment;
+use App\Payments\Data\InvoiceDetailData;
+use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Events\InstallmentPaid;
 use App\Payments\Jobs\ProcessStripeWebhookEvent;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Notifications\Studio\StripePaymentConflict;
+use App\Staff\Support\StudioEvents;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -23,6 +32,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Stripe\ApiRequestor;
 use Tests\Support\FakeStripeHttpClient;
 
@@ -139,27 +149,24 @@ it('reuses the stored session on a repeat call while it is still open, rather th
         ->and($fake->requests[1]['method'])->toBe('get');
 });
 
-it('charges the remainder after a part payment, and keys the session on it', function () {
+it('refuses Stripe Checkout once a manual partial payment exists on the rate (AURIC-810)', function () {
     [, , , $installment] = m04PlanWithInstallment(45000);
     $installment->update(['paid_amount' => 15000, 'status' => PaymentInstallmentStatus::Partial]);
 
-    $fake = new FakeStripeHttpClient([m04CheckoutSessionResponse(amountTotal: 30000)]);
+    $fake = new FakeStripeHttpClient([]);
     ApiRequestor::setHttpClient($fake);
 
-    app(CreateInstallmentCheckoutSession::class)($installment, 'https://portal.test/success', 'https://portal.test/cancel');
+    expect(fn () => app(CreateInstallmentCheckoutSession::class)($installment, 'https://portal.test/success', 'https://portal.test/cancel'))
+        ->toThrow(ValidationException::class);
 
-    $sent = $fake->requests[0];
-    expect($sent['params']['line_items'][0]['price_data']['unit_amount'])->toBe(30000)
-        ->and($sent['headers'])->toContain('Idempotency-Key: '.$installment->public_id.':30000');
+    expect($fake->requests)->toBeEmpty();
 });
 
-it('creates a fresh session when the stored one no longer matches the payable', function () {
+it('refuses creating a fresh Stripe session once a part payment was booked after the first session (AURIC-810)', function () {
     [, , , $installment] = m04PlanWithInstallment(45000);
 
     $fake = new FakeStripeHttpClient([
         m04CheckoutSessionResponse(id: 'cs_test_first'),
-        m04CheckoutSessionResponse(id: 'cs_test_first'),
-        m04CheckoutSessionResponse(id: 'cs_test_second', amountTotal: 30000),
     ]);
     ApiRequestor::setHttpClient($fake);
 
@@ -167,10 +174,9 @@ it('creates a fresh session when the stored one no longer matches the payable', 
     $create($installment, 'https://portal.test/success', 'https://portal.test/cancel');
 
     $installment->fresh()->update(['paid_amount' => 15000, 'status' => PaymentInstallmentStatus::Partial]);
-    $second = $create($installment->fresh(), 'https://portal.test/success', 'https://portal.test/cancel');
 
-    expect($second)->toBe('https://checkout.stripe.com/c/pay/cs_test_second')
-        ->and($fake->requests[2]['params']['line_items'][0]['price_data']['unit_amount'])->toBe(30000);
+    expect(fn () => $create($installment->fresh(), 'https://portal.test/success', 'https://portal.test/cancel'))
+        ->toThrow(ValidationException::class);
 });
 
 it('creates a fresh session when the stored one is no longer open', function () {
@@ -244,6 +250,13 @@ it('is idempotent: confirming an already-paid installment calls Stripe nothing n
         'settled_via' => SettledVia::Stripe,
         'paid_on' => '2026-08-01',
     ]);
+    StripeCheckoutSettlement::create([
+        'session_id' => 'cs_test_123',
+        'payment_installment_id' => $installment->id,
+        'payment_intent_id' => 'pi_test_123',
+        'amount' => $installment->amount,
+        'applied' => true,
+    ]);
 
     $fake = new FakeStripeHttpClient([]);
     ApiRequestor::setHttpClient($fake);
@@ -254,15 +267,208 @@ it('is idempotent: confirming an already-paid installment calls Stripe nothing n
     Event::assertNotDispatched(InstallmentPaid::class);
 });
 
-it('books a Checkout Session exactly once across webhook and return URL even when status stays Partial', function () {
+it('persists the Stripe PaymentIntent, notifies the studio, and keeps manual undo and credit notes working when a real Stripe payment arrives on a manually paid rate', function (string $via) {
+    Event::fake([InstallmentPaid::class]);
+    $admin = staffMember(StaffRole::Admin);
+    [, , , $installment] = m04InvoicedPlan(45_000);
+    $invoice = $installment->invoice;
+    $installment->update(['stripe_checkout_session_id' => 'cs_conflict_500']);
+
+    // Staff manually marks the rate paid via transfer while Checkout is still open (expiring the open session).
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        m04CheckoutSessionResponse(id: 'cs_conflict_500', status: 'open', paymentStatus: 'unpaid', amountTotal: 45_000),
+        m04CheckoutSessionResponse(id: 'cs_conflict_500', status: 'expired', paymentStatus: 'unpaid', amountTotal: 45_000),
+    ]));
+    app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-08-19', 'UEB-1', actor: $admin);
+
+    if ($via === 'return') {
+        $fake = new FakeStripeHttpClient([
+            m04CheckoutSessionResponse(id: 'cs_conflict_500', paymentStatus: 'paid', amountTotal: 45_000),
+        ]);
+        ApiRequestor::setHttpClient($fake);
+
+        app(ConfirmInstallmentCheckoutSession::class)($installment->fresh(), 'cs_conflict_500');
+        // Second return redirect is idempotent and does not call Stripe or notify again.
+        app(ConfirmInstallmentCheckoutSession::class)($installment->fresh(), 'cs_conflict_500');
+        expect($fake->requests)->toHaveCount(1);
+        $expectedIntent = 'pi_test_456';
+    } else {
+        $webhook = new ProcessStripeWebhookEvent([
+            'id' => 'evt_conflict_500',
+            'type' => 'checkout.session.completed',
+            'data' => [
+                'object' => [
+                    'id' => 'cs_conflict_500',
+                    'payment_status' => 'paid',
+                    'payment_intent' => 'pi_real_500',
+                    'amount_total' => 45_000,
+                ],
+            ],
+        ]);
+        app()->call([$webhook, 'handle']);
+        // Replay does not duplicate notifications or audit logs.
+        app()->call([$webhook, 'handle']);
+        $expectedIntent = 'pi_real_500';
+    }
+
+    $settlement = StripeCheckoutSettlement::query()->where('session_id', 'cs_conflict_500')->sole();
+    expect($settlement->payment_intent_id)->toBe($expectedIntent)
+        ->and($settlement->amount)->toBe(45_000)
+        ->and($settlement->applied)->toBeFalse();
+
+    $audit = AuditLog::query()->where('event', 'payment_installment.stripe_overpaid')->where('subject', $installment->public_id)->sole();
+    expect($audit->context['payment_intent'])->toBe($expectedIntent)
+        ->and($audit->context['session_id'])->toBe('cs_conflict_500')
+        ->and($audit->context['amount'])->toBe(45_000);
+
+    $notifications = InAppNotification::query()
+        ->where('type', StripePaymentConflict::class)
+        ->where('notifiable_id', $admin->id)
+        ->get();
+    expect($notifications)->toHaveCount(1)
+        ->and($notifications[0]->data['body'])->toContain($expectedIntent);
+
+    // Manual transfer remains undoable AND creditable without hitting Stripe refunds API.
+    expect($installment->fresh()->isStripeCheckoutSettled())->toBeFalse()
+        ->and(UndoInstallmentPayment::allowed($installment->fresh()))->toBeTrue();
+
+    $refundClient = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($refundClient);
+    $note = app(IssueCreditNote::class)($invoice->fresh(), 10_000, 'Korrektur');
+    expect($note->stripe_refund_id)->toBeNull()
+        ->and($refundClient->requests)->toBeEmpty();
+})->with(['return', 'webhook']);
+
+it('records a conflict without overwriting a partial manual payment or plan openTotal when Stripe pays more than remaining, and surfaces it in StudioEvents and invoice timeline', function () {
+    Event::fake([InstallmentPaid::class]);
+    $admin = staffMember(StaffRole::Admin);
+    [$project, , $plan, $first] = m04InvoicedPlan(50_000);
+    $plan->update(['total' => 100_000]);
+    PaymentInstallment::factory()->for($plan, 'plan')->create(['amount' => 50_000, 'sort_order' => 1]);
+    $invoice = $first->invoice;
+
+    $first->update(['stripe_checkout_session_id' => 'cs_partial_overpay']);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        m04CheckoutSessionResponse(id: 'cs_partial_overpay', status: 'open', paymentStatus: 'unpaid', amountTotal: 50_000),
+        m04CheckoutSessionResponse(id: 'cs_partial_overpay', status: 'expired', paymentStatus: 'unpaid', amountTotal: 50_000),
+    ]));
+    app(MarkInstallmentPaid::class)($first->fresh(), SettledVia::Transfer, '2026-08-19', 'UEB-2026-99', actor: $admin, amount: 20_000);
+
+    $webhook = new ProcessStripeWebhookEvent([
+        'id' => 'evt_partial_overpay',
+        'type' => 'checkout.session.completed',
+        'data' => [
+            'object' => [
+                'id' => 'cs_partial_overpay',
+                'payment_status' => 'paid',
+                'payment_intent' => 'pi_overpay_partial',
+                'amount_total' => 50_000,
+            ],
+        ],
+    ]);
+    app()->call([$webhook, 'handle']);
+
+    $fresh = $first->fresh();
+    expect($fresh->status)->toBe(PaymentInstallmentStatus::Partial)
+        ->and((int) $fresh->paid_amount)->toBe(20_000)
+        ->and($fresh->settled_via)->toBe(SettledVia::Transfer)
+        ->and($fresh->payment_reference)->toBe('UEB-2026-99')
+        ->and(PaymentPlanData::fromModel($plan->fresh('installments'))->openTotal)->toBe(80_000)
+        ->and(UndoInstallmentPayment::allowed($fresh))->toBeTrue();
+
+    $settlement = StripeCheckoutSettlement::query()->where('session_id', 'cs_partial_overpay')->sole();
+    expect($settlement->payment_intent_id)->toBe('pi_overpay_partial')
+        ->and($settlement->amount)->toBe(50_000)
+        ->and($settlement->applied)->toBeFalse();
+
+    $notification = InAppNotification::query()
+        ->where('type', StripePaymentConflict::class)
+        ->where('notifiable_id', $admin->id)
+        ->sole();
+    expect($notification->data['body'])->toContain('pi_overpay_partial');
+
+    // N4: registered in StudioEvents::ALL and visible in the invoice's own timeline.
+    expect(StudioEvents::ALL['stripePaymentConflict'] ?? null)->toBe(StripePaymentConflict::class);
+
+    $conflictEntry = collect(InvoiceDetailData::fromModel($invoice->fresh())->timeline)
+        ->firstWhere('kind', 'stripeConflict');
+    expect($conflictEntry)->not->toBeNull()
+        ->and($conflictEntry->detail)->toBe('pi_overpay_partial')
+        ->and($conflictEntry->amount)->toBe(50_000);
+});
+
+it('tracks earlier Checkout Sessions so a payment on an overwritten session still records its reference and notifies the studio', function (string $via) {
+    Event::fake([InstallmentPaid::class]);
+    $admin = staffMember(StaffRole::Admin);
+    [$project, $contact, , $installment] = m04InvoicedPlan(50_000);
+
+    // 1. Open cs_first_500 for 500 EUR (e.g. SEPA in-flight), then open cs_second_500.
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        m04CheckoutSessionResponse(id: 'cs_first_500', status: 'open', paymentStatus: 'unpaid', amountTotal: 50_000),
+    ]));
+    app(CreateInstallmentCheckoutSession::class)($installment->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        m04CheckoutSessionResponse(id: 'cs_first_500', status: 'expired', paymentStatus: 'unpaid', amountTotal: 50_000),
+        m04CheckoutSessionResponse(id: 'cs_second_500', status: 'open', paymentStatus: 'unpaid', amountTotal: 50_000),
+    ]));
+    app(CreateInstallmentCheckoutSession::class)($installment->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    expect($installment->fresh()->stripe_checkout_session_id)->toBe('cs_second_500');
+
+    // 2. Manual 200 EUR partial payment expires the open sessions cleanly.
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        m04CheckoutSessionResponse(id: 'cs_first_500', status: 'expired', paymentStatus: 'unpaid', amountTotal: 50_000),
+        m04CheckoutSessionResponse(id: 'cs_second_500', status: 'open', paymentStatus: 'unpaid', amountTotal: 50_000),
+        m04CheckoutSessionResponse(id: 'cs_second_500', status: 'expired', paymentStatus: 'unpaid', amountTotal: 50_000),
+    ]));
+    app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-08-19', 'UEB-N3', actor: $admin, amount: 20_000);
+
+    // 3. Late payment completes on the earlier cs_first_500 -> tracked and recorded as unapplied conflict.
+    if ($via === 'webhook') {
+        $webhook = new ProcessStripeWebhookEvent([
+            'id' => 'evt_earlier_session',
+            'type' => 'checkout.session.completed',
+            'data' => [
+                'object' => [
+                    'id' => 'cs_first_500',
+                    'payment_status' => 'paid',
+                    'payment_intent' => 'pi_from_first_500',
+                    'amount_total' => 50_000,
+                ],
+            ],
+        ]);
+        app()->call([$webhook, 'handle']);
+        $expectedIntent = 'pi_from_first_500';
+    } else {
+        ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+            m04CheckoutSessionResponse(id: 'cs_first_500', status: 'complete', paymentStatus: 'paid', amountTotal: 50_000),
+        ]));
+        $this->actingAs($contact, 'portal')
+            ->get("/projekte/{$project->public_id}/zahlungen?status=success&session_id=cs_first_500")
+            ->assertOk();
+        $expectedIntent = 'pi_test_456';
+    }
+
+    $settlement = StripeCheckoutSettlement::query()->where('session_id', 'cs_first_500')->sole();
+    expect($settlement->payment_intent_id)->toBe($expectedIntent)
+        ->and($settlement->amount)->toBe(50_000)
+        ->and($settlement->applied)->toBeFalse()
+        ->and((int) $installment->fresh()->paid_amount)->toBe(20_000)
+        ->and($installment->fresh()->payment_reference)->toBe('UEB-N3');
+
+    $notification = InAppNotification::query()
+        ->where('type', StripePaymentConflict::class)
+        ->where('notifiable_id', $admin->id)
+        ->sole();
+    expect($notification->data['body'])->toContain($expectedIntent);
+})->with(['webhook', 'return']);
+
+it('books a full Checkout Session exactly once across webhook and return URL and rejects mismatched partial amount as conflict', function () {
     Event::fake([InstallmentPaid::class]);
     [, , , $installment] = m04InvoicedPlan(45_000);
-
-    // Rate 450, Teilzahlung 150, Checkout 300, Rückgängig, Zahlung (Webhook + Erfolgs-URL).
-    app(MarkInstallmentPaid::class)($installment, SettledVia::Transfer, '2026-08-18', null, amount: 15_000);
     $installment->update(['stripe_checkout_session_id' => 'cs_test_300']);
-    app(UndoInstallmentPayment::class)($installment->fresh());
 
+    // Partial 300 EUR on 450 EUR invoice must be recorded as unapplied conflict (AURIC-810), never booked.
     $webhook = new ProcessStripeWebhookEvent([
         'id' => 'evt_test_partial_300',
         'type' => 'checkout.session.completed',
@@ -285,19 +491,18 @@ it('books a Checkout Session exactly once across webhook and return URL even whe
     app(ConfirmInstallmentCheckoutSession::class)($installment->fresh(), 'cs_test_300');
 
     $fresh = $installment->fresh();
-    expect($fresh->status)->toBe(PaymentInstallmentStatus::Partial)
-        ->and((int) $fresh->paid_amount)->toBe(30_000)
-        ->and($fresh->remaining())->toBe(15_000);
+    expect($fresh->status)->toBe(PaymentInstallmentStatus::Invoiced)
+        ->and((int) $fresh->paid_amount)->toBe(0)
+        ->and(StripeCheckoutSettlement::query()->where('session_id', 'cs_test_300')->sole()->applied)->toBeFalse();
     Event::assertNotDispatched(InstallmentPaid::class);
 });
 
-it('books a Checkout Session exactly once when return URL runs before webhook on a Partial rate', function () {
+it('records a mismatched partial Checkout Session once when return URL runs before webhook (AURIC-810)', function () {
     Event::fake([InstallmentPaid::class]);
     [, , , $installment] = m04InvoicedPlan(45_000);
     $installment->update(['stripe_checkout_session_id' => 'cs_test_300_b']);
 
     $fake = new FakeStripeHttpClient([
-        m04CheckoutSessionResponse(id: 'cs_test_300_b', paymentStatus: 'paid', amountTotal: 30_000),
         m04CheckoutSessionResponse(id: 'cs_test_300_b', paymentStatus: 'paid', amountTotal: 30_000),
     ]);
     ApiRequestor::setHttpClient($fake);
@@ -320,9 +525,10 @@ it('books a Checkout Session exactly once when return URL runs before webhook on
     app()->call([$webhook, 'handle']);
 
     $fresh = $installment->fresh();
-    expect($fresh->status)->toBe(PaymentInstallmentStatus::Partial)
-        ->and((int) $fresh->paid_amount)->toBe(30_000)
-        ->and($fresh->remaining())->toBe(15_000);
+    expect($fresh->status)->toBe(PaymentInstallmentStatus::Invoiced)
+        ->and((int) $fresh->paid_amount)->toBe(0)
+        ->and(StripeCheckoutSettlement::query()->where('session_id', 'cs_test_300_b')->count())->toBe(1)
+        ->and(StripeCheckoutSettlement::query()->where('session_id', 'cs_test_300_b')->sole()->applied)->toBeFalse();
     Event::assertNotDispatched(InstallmentPaid::class);
 });
 
@@ -408,7 +614,7 @@ it('never puts the Stripe secret key anywhere in the checkout redirect response'
     expect($response->getContent())->not->toContain('sk_test_abc123');
 });
 
-it('records a genuine Stripe checkout session even when paid_amount changed between load and lock, and reports overpayment on an already-paid rate', function () {
+it('records a late Stripe checkout session as an unapplied conflict when a concurrent manual partial payment arrived between load and lock (AURIC-810)', function () {
     Exceptions::fake();
     [, , , $installment] = m04PlanWithInstallment(45_000);
     // Load the installment before a concurrent manual partial payment arrives.
@@ -416,7 +622,7 @@ it('records a genuine Stripe checkout session even when paid_amount changed betw
 
     app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-08-19', 'PARTIAL', amount: 15_000);
 
-    // Stripe paid 300 EUR for session cs_concurrent_1 — must NOT be silently dropped due to stale paid_amount.
+    // Stripe paid 300 EUR for session cs_concurrent_1 — recorded as unapplied conflict (never mixed or silently dropped).
     app(MarkInstallmentPaid::class)(
         $stale,
         SettledVia::Stripe,
@@ -426,20 +632,11 @@ it('records a genuine Stripe checkout session even when paid_amount changed betw
         checkoutSessionId: 'cs_concurrent_1',
     );
 
-    expect($installment->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
-        ->and((int) $installment->fresh()->paid_amount)->toBe(45_000);
+    expect($installment->fresh()->status)->toBe(PaymentInstallmentStatus::Partial)
+        ->and((int) $installment->fresh()->paid_amount)->toBe(15_000)
+        ->and(StripeCheckoutSettlement::query()->where('session_id', 'cs_concurrent_1')->sole()->applied)->toBeFalse();
 
-    // A second DISTINCT Stripe session arriving when the rate is already Paid must be reported (not silently ignored).
-    app(MarkInstallmentPaid::class)(
-        $stale,
-        SettledVia::Stripe,
-        '2026-08-20',
-        'pi_overpay_2',
-        amount: 30_000,
-        checkoutSessionId: 'cs_overpay_2',
-    );
-
-    Exceptions::assertReported(fn (RuntimeException $e) => str_contains($e->getMessage(), 'cs_overpay_2'));
+    Exceptions::assertReported(fn (RuntimeException $e) => str_contains($e->getMessage(), 'cs_concurrent_1'));
 });
 
 it('scopes stripe_checkout_settlements deduplication per tenant', function () {

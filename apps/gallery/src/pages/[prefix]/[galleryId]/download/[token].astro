@@ -4,7 +4,7 @@ import { markOffline } from '../../../../lib/offline'
 import { galleryRef } from '../../../../lib/address'
 import { formatBytes, formatValidUntil, readDownloadLink } from '../../../../lib/download'
 import { imageUrl, passGate, versionImageBase } from '../../../../lib/images'
-import { objectPosition } from '../../../../lib/design'
+import { designAttrs, GATE_DESIGN, objectPosition } from '../../../../lib/design'
 import '../../../../styles/app.css'
 
 Astro.response.headers.set('Cache-Control', 'no-store')
@@ -14,22 +14,23 @@ const publicApi = process.env.PUBLIC_API_URL ?? apiBase
 const { prefix, galleryId: slug, token } = Astro.params
 const page = await readDownloadLink(apiBase, galleryRef(prefix!, slug!), Astro.locals.requestId, token!)
 
+const closed = page !== null && (page.state === 'expired' || page.state === 'stale') ? page : null
+
 if (page === null) {
   markOffline(Astro.response)
-} else if (page.state === 'expired') {
+} else if (closed !== null) {
   Astro.response.status = 410
 }
 
 const SIZE_LABEL = { original: 'Original', web: 'Web' } as const
 const cover = page?.gallery.cover
-const live = page === null || page.state === 'expired' ? null : page
-const again = page?.state === 'expired' ? page.again : undefined
+const live = page?.state === 'ready' || page?.state === 'preparing' ? page : null
 const ready = live?.state === 'ready' ? live : null
 const label = live === null ? '' : live.list ? `${live.list} · ${SIZE_LABEL[live.size]}` : SIZE_LABEL[live.size]
 ---
 
 {page === null ? <GalleryOffline /> : (
-<html lang="de">
+<html lang="de" {...designAttrs(GATE_DESIGN)}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -50,9 +51,9 @@ const label = live === null ? '' : live.list ? `${live.list} · ${SIZE_LABEL[liv
         <h1 class="display">{page.gallery.title}</h1>
         {live === null ? (
           <>
-            <p class="meta">Link abgelaufen</p>
+            <p class="meta">{closed?.state === 'stale' ? 'Die Bildauswahl wurde geändert.' : 'Link abgelaufen'}</p>
             <div>
-              <a class="barbtn solid" href={again}>Bilder neu anfordern</a>
+              <a class="barbtn solid" href={closed?.again}>Bilder neu anfordern</a>
             </div>
           </>
         ) : (

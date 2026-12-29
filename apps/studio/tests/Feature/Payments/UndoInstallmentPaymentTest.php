@@ -26,8 +26,8 @@ it('takes a recorded payment back and leaves an audit entry', function () {
     expect($log->context['method'])->toBe('transfer');
 });
 
-it('refuses a Stripe payment', function () {
-    $installment = creditableInstallment(SettledVia::Stripe);
+it('refuses a Stripe checkout payment', function () {
+    $installment = creditableInstallment(SettledVia::Stripe, 'pi_test_undo', 'cs_test_undo');
 
     $this->actingAs(staffMember(), 'staff')->delete("/raten/{$installment->public_id}/bezahlt")->assertSessionHasErrors('installment');
 
