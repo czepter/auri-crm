@@ -5,7 +5,8 @@ test('a staff user without MFA signs in straight to the dashboard', async ({ pag
   await submitLogin(page, ACCOUNTS.basic)
 
   await expect(page).toHaveURL('/')
-  await expect(page.getByRole('heading', { name: 'Übersicht' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: /Guten (Morgen|Tag|Abend), E2E/ })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2, name: 'Dein Tag' })).toBeVisible()
 })
 
 test('a wrong password shows an error and stays on the login page', async ({ page }) => {

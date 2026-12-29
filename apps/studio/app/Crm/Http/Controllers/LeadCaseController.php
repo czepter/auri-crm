@@ -33,6 +33,7 @@ use App\Engagement\Data\ThreadData;
 use App\Engagement\Exceptions\InquiryReplyDeliveryException;
 use App\Engagement\Notifications\StaffReplyPosted;
 use App\Http\Controllers\Controller;
+use App\Models\StudioSettings;
 use App\Quotes\Actions\ReadCaseQuote;
 use App\Quotes\Screens\ReadQuoteList;
 use App\Settings\Rules\ValidFormat;
@@ -184,6 +185,9 @@ class LeadCaseController extends Controller
             $primaryContact = null;
         }
 
+        $timezone = StudioSettings::current()->localTimezone();
+        $waitingDays = max(0, (int) $lead->stage_entered_at->copy()->setTimezone($timezone)->startOfDay()->diffInDays(now($timezone)->startOfDay()));
+
         return response()->json([
             'lead' => [
                 'id' => $case->public_id,
@@ -193,7 +197,7 @@ class LeadCaseController extends Controller
                 'sourceLabel' => $lead->sourceLabel(),
                 'inquiryText' => $lead->inquiry_text,
                 'outcomeLabel' => $case->closeLabel(),
-                'waitingDays' => (int) $lead->stage_entered_at->startOfDay()->diffInDays(now()->startOfDay()),
+                'waitingDays' => $waitingDays,
             ],
             'primaryDate' => $primary?->date?->format('Y-m-d'),
             'primaryVenue' => $primary?->venue(),

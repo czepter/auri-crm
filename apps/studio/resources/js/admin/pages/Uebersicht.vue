@@ -721,7 +721,7 @@ function complete(task: App.Crm.Data.TaskRowData) {
                       v-if="primaryTodo.canComplete"
                       :model-value="false"
                       class="mt-1"
-                      :aria-label="$t('dashboard.done')"
+                      :aria-label="$t('dashboard.markTaskDone', { title: primaryTodo.title })"
                       @update:model-value="complete(primaryTodo.task)"
                     />
                     <div class="min-w-0 flex-1">
@@ -747,7 +747,7 @@ function complete(task: App.Crm.Data.TaskRowData) {
                   <Checkbox
                     v-if="item.kind === 'task' && item.canComplete"
                     :model-value="false"
-                    :aria-label="$t('dashboard.done')"
+                    :aria-label="$t('dashboard.markTaskDone', { title: item.title })"
                     @update:model-value="complete(item.task)"
                   />
                   <div class="min-w-0 flex-1">
@@ -872,7 +872,7 @@ function complete(task: App.Crm.Data.TaskRowData) {
                   <div class="text-body font-semibold tabular-nums text-foreground">{{ formatWeekDate(group.date) }}</div>
                   <div v-for="entry in group.items" :key="entry.key" class="mt-1">
                     <Link :href="entry.href" class="block text-small text-ink-2 no-underline hover:text-foreground hover:underline">
-                      <template v-if="entry.time">{{ entry.time }} · </template>{{ entry.title }}
+                      <span v-if="entry.time" class="mr-2 tabular-nums">{{ entry.time }}</span>{{ entry.title }}
                     </Link>
                   </div>
                 </li>

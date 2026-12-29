@@ -1154,9 +1154,11 @@ class InvoiceController extends Controller
 
         $result = DB::transaction(function () use ($invoice, $actor, $prefix, $createTask): array {
             $locked = Invoice::query()
-                ->with(['case', 'contact'])
+                ->with(['case', 'contact', 'installments'])
                 ->lockForUpdate()
                 ->findOrFail($invoice->id);
+
+            abort_if($locked->isCancelled() || $locked->openAmount() === 0, 422);
 
             $existing = Task::query()
                 ->open()
@@ -1175,18 +1177,11 @@ class InvoiceController extends Controller
                 ];
             }
 
-            $priorCount = Task::query()
-                ->whereNotNull('workflow_effect_key')
-                ->where(fn ($q) => $q
-                    ->where('workflow_effect_key', $prefix)
-                    ->orWhere('workflow_effect_key', 'like', "{$prefix}:%"))
-                ->count();
-
-            $effectKey = $priorCount === 0 ? $prefix : "{$prefix}:".($priorCount + 1);
+            $effectKey = "{$prefix}:".Str::lower((string) Str::ulid());
             $contact = $locked->contact !== null && ! $locked->contact->isDsgvoErased() ? $locked->contact : null;
             $title = __('dashboard.callTaskTitle', ['number' => $locked->number]);
             $description = $contact !== null && filled($contact->phone)
-                ? "{$contact->name} · {$contact->phone}"
+                ? "{$contact->name}, {$contact->phone}"
                 : $contact?->name;
 
             $task = $createTask([

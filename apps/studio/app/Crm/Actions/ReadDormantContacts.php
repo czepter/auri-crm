@@ -37,19 +37,19 @@ class ReadDormantContacts
                 $case->whereNull('cases.booked_at')->whereNull('cases.closed_at');
             })
             ->whereDoesntHave('cases', function (Builder $case) use ($cutoffDate) {
+                $case->whereHas('shoots', fn (Builder $shoot) => $shoot
+                    ->uncancelled()
+                    ->whereNotNull('date')
+                    ->whereDate('date', '>=', $cutoffDate));
+            })
+            ->whereDoesntHave('cases', function (Builder $case) use ($cutoffDate) {
                 $case->booked()
                     ->whereNull('cases.closed_at')
                     ->whereNull('cases.completed_at')
-                    ->where(function (Builder $active) use ($cutoffDate) {
-                        $active->whereHas('shoots', fn (Builder $shoot) => $shoot
-                            ->uncancelled()
-                            ->whereNotNull('date')
-                            ->whereDate('date', '>=', $cutoffDate))
-                            ->orWhereDoesntHave('shoots', fn (Builder $shoot) => $shoot
-                                ->uncancelled()
-                                ->whereNotNull('date')
-                                ->whereDate('date', '<', $cutoffDate));
-                    });
+                    ->whereDoesntHave('shoots', fn (Builder $shoot) => $shoot
+                        ->uncancelled()
+                        ->whereNotNull('date')
+                        ->whereDate('date', '<', $cutoffDate));
             })
             ->whereNotExists(function ($sub) use ($cutoffAt) {
                 $sub->select(DB::raw(1))

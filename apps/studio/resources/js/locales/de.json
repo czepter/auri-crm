@@ -1339,6 +1339,7 @@
     "followUp": "Nachfassen",
     "openItem": "Öffnen",
     "viewItem": "Ansehen",
+    "markTaskDone": "{title} als erledigt markieren",
     "sinceYesterday": "Neu seit gestern",
     "nothingNew": "Nichts Neues",
     "thisWeekEmpty": "Keine Termine, keine Fristen",

@@ -70,7 +70,7 @@ class ReadStartOfDay
 
         $kpis = $canSeeStudioFinances ? $this->kpis($viewer, $now) : null;
         $day = $this->day($viewer, $today);
-        $todoItems = $this->todoItems($viewer, $today);
+        $todoItems = $this->todoItems($viewer, $now, $today);
         $sinceYesterday = $this->sinceYesterday($viewer, $now);
         $thisWeek = $this->thisWeek($viewer, $now);
 
@@ -170,6 +170,7 @@ class ReadStartOfDay
 
         // paid_on is a date column without per-tranche ledger; single payments, partial payments and credit notes are exact in studio TZ.
         $paidRates = PaymentInstallment::query()
+            ->own()
             ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
             ->whereNull('cancelled_at')
             ->whereNotNull('paid_on')
@@ -184,6 +185,7 @@ class ReadStartOfDay
         $receivedCount = $paidRates->filter(fn (PaymentInstallment $rate) => $rate->effectivePaidAmount() > 0)->count();
 
         $creditedSum = (int) CreditNote::query()
+            ->own()
             ->where('issued_at', '>=', $monthStart->utc())
             ->where('issued_at', '<', $nextMonthStart->utc())
             ->sum('amount');
@@ -207,8 +209,9 @@ class ReadStartOfDay
             ->with([
                 'case.clientContacts',
                 'case.notes' => fn ($query) => $query->latest()->limit(1),
-                'case.paymentPlan.installments',
+                'case.paymentPlan.installments.quote',
                 'case.invoices.installments',
+                'case.invoices.creditNotes',
             ])
             ->whereIn('shoots.case_id', $visibleBooked)
             ->uncancelled()
@@ -291,10 +294,15 @@ class ReadStartOfDay
         $rates = collect();
 
         if ($case->paymentPlan !== null) {
-            $rates = $rates->concat($case->paymentPlan->installments->reject->isCancelled());
+            $planSettled = $case->paymentPlan->settled_at !== null;
+            $planRates = $case->paymentPlan->installments
+                ->reject->isCancelled()
+                ->reject(fn (PaymentInstallment $rate) => ! $rate->isInvoiced() && ($planSettled || $rate->isCoveredByFreeInvoices()));
+            $rates = $rates->concat($planRates);
         }
 
-        foreach ($case->invoices->reject->isCancelled() as $invoice) {
+        $standingInvoices = $case->invoices->reject->isCancelled();
+        foreach ($standingInvoices as $invoice) {
             $rates = $rates->concat($invoice->installments->reject->isCancelled());
         }
 
@@ -304,16 +312,18 @@ class ReadStartOfDay
         }
 
         $paid = (int) $rates->sum(fn (PaymentInstallment $rate) => $rate->effectivePaidAmount());
+        $credited = (int) $standingInvoices->sum(fn (Invoice $invoice) => $invoice->creditedAmount());
+        $netPaid = max(0, $paid - $credited);
         $open = (int) $rates
-            ->filter(fn (PaymentInstallment $rate) => in_array($rate->status, PaymentInstallmentStatus::open(), true))
+            ->filter(fn (PaymentInstallment $rate) => in_array($rate->status, PaymentInstallmentStatus::open(), true) && ! $rate->isCoveredByFreeInvoices())
             ->sum(fn (PaymentInstallment $rate) => $rate->remaining());
 
-        if ($open === 0 && $paid > 0) {
-            return ['status' => 'paid', 'amount' => $paid];
+        if ($open === 0 && $netPaid > 0) {
+            return ['status' => 'paid', 'amount' => $netPaid];
         }
 
-        if ($paid > 0 && $open > 0) {
-            return ['status' => 'partial', 'paid' => $paid, 'open' => $open];
+        if ($netPaid > 0 && $open > 0) {
+            return ['status' => 'partial', 'paid' => $netPaid, 'open' => $open];
         }
 
         return $open > 0 ? ['status' => 'open', 'amount' => $open] : null;
@@ -322,6 +332,10 @@ class ReadStartOfDay
     /** @return list<array{key: string, title: string, subtitle: ?string, href: string, actionLabel: string, assetCount: ?int}> */
     private function laterWork(User $viewer, string $today): array
     {
+        if (! $viewer->can(Capability::ManageShoots->value)) {
+            return [];
+        }
+
         $draftGalleries = Gallery::query()
             ->whereIn('case_id', $this->visibleCases($viewer))
             ->where('is_external', false)
@@ -353,11 +367,11 @@ class ReadStartOfDay
     }
 
     /** @return list<array<string, mixed>> */
-    private function todoItems(User $viewer, string $today): array
+    private function todoItems(User $viewer, CarbonImmutable $now, string $today): array
     {
         $items = collect()
             ->concat($this->overdueInvoiceItems($viewer))
-            ->concat($this->openInquiryItems($viewer))
+            ->concat($this->openInquiryItems($viewer, $now))
             ->concat($this->acceptedQuoteItems($viewer))
             ->concat($this->expiringQuoteItems($viewer, $today))
             ->concat($this->todayTaskItems($viewer, $today))
@@ -478,7 +492,7 @@ class ReadStartOfDay
     }
 
     /** @return Collection<int, array<string, mixed>> */
-    private function openInquiryItems(User $viewer): Collection
+    private function openInquiryItems(User $viewer, CarbonImmutable $now): Collection
     {
         if (! $viewer->can(Capability::ViewAllCases->value)) {
             return collect();
@@ -493,7 +507,7 @@ class ReadStartOfDay
 
         $caseMap = ClientCase::query()
             ->whereIn('public_id', $cards->pluck('id')->all())
-            ->with(['primaryShoot'])
+            ->with(['primaryShoot', 'lead'])
             ->get()
             ->keyBy('public_id');
 
@@ -501,7 +515,7 @@ class ReadStartOfDay
             && $viewer->can(Capability::ManageLeads->value);
 
         return $cards
-            ->map(function ($card) use ($caseMap, $canManageMessages) {
+            ->map(function ($card) use ($caseMap, $canManageMessages, $now) {
                 /** @var ClientCase|null $case */
                 $case = $caseMap->get($card->id);
                 $conflicts = collect($card->conflicts ?? []);
@@ -525,7 +539,10 @@ class ReadStartOfDay
                     $statusPart,
                 ])->filter()->implode(', ');
 
-                $waiting = (int) $card->daysInStage;
+                $enteredAt = $case?->lead?->stage_entered_at;
+                $waiting = $enteredAt !== null
+                    ? max(0, (int) $enteredAt->copy()->setTimezone($now->timezone)->startOfDay()->diffInDays($now->startOfDay()))
+                    : (int) $card->daysInStage;
                 $name = $card->names;
                 $isPluralSubject = str_contains($name, '&') || str_contains($name, ',') || preg_match('/\bund\b/i', $name) === 1;
                 $waitingKey = $isPluralSubject ? 'dashboard.inquiryWaitingPlural' : 'dashboard.inquiryWaitingSingular';
@@ -588,7 +605,7 @@ class ReadStartOfDay
                     'kind' => 'accepted_quote',
                     'key' => "book:{$case->public_id}",
                     'caseId' => $case->public_id,
-                    'title' => "{$case->name} · Angebot angenommen",
+                    'title' => "{$case->name}, Angebot angenommen",
                     'amount' => $amount,
                     'detail' => $detail,
                     'canBook' => $viewer->can('book', $case),
@@ -662,10 +679,12 @@ class ReadStartOfDay
                     ? 'überfällig seit '.$task->due_on->format('d.m.')
                     : 'heute fällig';
 
-                $detail = collect([$subject, $dueText])->filter()->implode(' · ');
+                $detail = collect([$subject, $dueText])->filter()->implode(', ');
                 $href = $task->case !== null
                     ? "/auftraege/{$task->case->public_id}/aufgaben"
-                    : ($task->contact !== null && ! $task->contact->isDsgvoErased() ? "/kontakte/{$task->contact->public_id}" : '/aufgaben');
+                    : ($task->contact !== null && ! $task->contact->isDsgvoErased() && $viewer->can('update', $task->contact)
+                        ? "/kontakte/{$task->contact->public_id}"
+                        : '/aufgaben');
 
                 return [
                     'kind' => 'task',
@@ -712,29 +731,37 @@ class ReadStartOfDay
 
         if ($canSeeMoney) {
             $paid = PaymentInstallment::query()
+                ->own()
                 ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
                 ->whereNull('cancelled_at')
                 ->whereNotNull('paid_on')
                 ->whereDate('paid_on', '>=', $sinceDate)
                 ->where(fn (Builder $q) => $q
                     ->whereHas('plan', fn (Builder $plan) => $plan->whereIn('case_id', $visible))
-                    ->orWhereHas('invoice', fn (Builder $inv) => $inv->whereIn('case_id', $visible)))
-                ->with(['plan.case', 'invoice.case'])
+                    ->orWhereHas('invoice', fn (Builder $inv) => $inv
+                        ->whereNull('cancelled_at')
+                        ->where(fn (Builder $w) => $w
+                            ->whereIn('case_id', $visible)
+                            ->when($viewer->can(Capability::ViewAllCases->value), fn (Builder $free) => $free->orWhereNull('case_id')))))
+                ->with(['plan.case', 'invoice.case', 'invoice.contact'])
                 ->latest('updated_at')
                 ->limit(self::SINCE_YESTERDAY_LIMIT)
                 ->get();
 
             foreach ($paid as $rate) {
                 $case = $rate->case();
-                if ($case === null || $rate->effectivePaidAmount() <= 0) {
+                if (($case === null && $rate->invoice === null) || $rate->effectivePaidAmount() <= 0) {
                     continue;
                 }
+
+                $subtitle = $case?->name
+                    ?? ($rate->invoice !== null ? ($this->safeRecipientLabel($rate->invoice) ?? $rate->invoice->number) : '');
 
                 $entries->push([
                     'key' => "pay:{$rate->public_id}",
                     'kind' => 'payment',
                     'title' => $this->money($rate->effectivePaidAmount()).' eingegangen',
-                    'subtitle' => $case->name,
+                    'subtitle' => $subtitle,
                     'href' => $rate->invoice !== null ? "/rechnungen/{$rate->invoice->public_id}" : "/auftraege/{$case->public_id}/angebote",
                     'count' => null,
                     '_at' => $rate->updated_at?->getTimestamp() ?? $rate->paid_on->getTimestamp(),
@@ -763,27 +790,37 @@ class ReadStartOfDay
             ]);
         }
 
+        $canManageMediaGlobal = $viewer->can(Capability::ManageShoots->value);
+
         $favorites = AssetFavorite::query()
             ->where('asset_favorites.created_at', '>=', $sinceUtc)
             ->join('gallery_versions', 'gallery_versions.id', '=', 'asset_favorites.gallery_version_id')
             ->join('galleries', 'galleries.id', '=', 'gallery_versions.gallery_id')
+            ->leftJoin('cases', 'cases.id', '=', 'galleries.case_id')
             ->where(fn (Builder $q) => $q
                 ->whereIn('galleries.case_id', $visible)
-                ->when($viewer->can(Capability::ViewAllCases->value), fn (Builder $w) => $w->orWhereNull('galleries.case_id')))
-            ->groupBy('galleries.id', 'galleries.public_id', 'galleries.title')
-            ->selectRaw('galleries.public_id, galleries.title, count(*) as fav_count, max(asset_favorites.created_at) as last_at')
+                ->when($canManageMediaGlobal && $viewer->can(Capability::ViewAllCases->value), fn (Builder $w) => $w->orWhereNull('galleries.case_id')))
+            ->groupBy('galleries.id', 'galleries.public_id', 'galleries.title', 'cases.public_id')
+            ->selectRaw('galleries.public_id, galleries.title, cases.public_id as case_public_id, count(*) as fav_count, max(asset_favorites.created_at) as last_at')
             ->orderByDesc('last_at')
             ->limit(self::SINCE_YESTERDAY_LIMIT)
             ->get();
 
         foreach ($favorites as $fav) {
+            $href = $canManageMediaGlobal
+                ? "/galerien/{$fav->public_id}"
+                : ($fav->case_public_id !== null ? "/auftraege/{$fav->case_public_id}/galerien" : null);
+            if ($href === null) {
+                continue;
+            }
+
             $count = (int) $fav->fav_count;
             $entries->push([
                 'key' => "fav:{$fav->public_id}",
                 'kind' => 'favorites',
                 'title' => trans_choice('dashboard.favoritesMarked', $count, ['count' => $count]),
                 'subtitle' => (string) $fav->title,
-                'href' => "/galerien/{$fav->public_id}",
+                'href' => $href,
                 'count' => $count,
                 '_at' => CarbonImmutable::parse((string) $fav->last_at)->getTimestamp(),
             ]);
@@ -794,19 +831,26 @@ class ReadStartOfDay
             ->where('sent_at', '>=', $sinceUtc)
             ->whereHas('gallery', fn (Builder $g) => $g
                 ->whereIn('case_id', $visible)
-                ->when($viewer->can(Capability::ViewAllCases->value), fn (Builder $w) => $w->orWhereNull('case_id')))
+                ->when($canManageMediaGlobal && $viewer->can(Capability::ViewAllCases->value), fn (Builder $w) => $w->orWhereNull('case_id')))
             ->with('gallery.case')
             ->latest('sent_at')
             ->limit(self::SINCE_YESTERDAY_LIMIT)
             ->get();
 
         foreach ($selections as $list) {
+            $href = $viewer->can('manageMedia', $list->gallery)
+                ? "/galerien/{$list->gallery->public_id}/auswahl"
+                : ($list->gallery->case !== null ? "/auftraege/{$list->gallery->case->public_id}/galerien" : null);
+            if ($href === null) {
+                continue;
+            }
+
             $entries->push([
                 'key' => "list:{$list->public_id}",
                 'kind' => 'selection',
                 'title' => 'Auswahl eingereicht',
                 'subtitle' => $list->gallery->title ?: ($list->gallery->case?->name ?? ''),
-                'href' => "/galerien/{$list->gallery->public_id}/auswahl",
+                'href' => $href,
                 'count' => null,
                 '_at' => $list->sent_at->getTimestamp(),
             ]);
@@ -881,12 +925,19 @@ class ReadStartOfDay
             ->unique('gallery_id');
 
         foreach ($galleryViews as $view) {
+            $href = $viewer->can('manageMedia', $view->gallery)
+                ? "/galerien/{$view->gallery->public_id}"
+                : ($view->gallery->case !== null ? "/auftraege/{$view->gallery->case->public_id}/galerien" : null);
+            if ($href === null) {
+                continue;
+            }
+
             $entries->push([
                 'key' => "gview:{$view->gallery->public_id}",
                 'kind' => 'gallery_view',
                 'title' => __('activity.gallery.viewed'),
                 'subtitle' => $view->gallery->title ?: ($view->gallery->case?->name ?? ''),
-                'href' => "/galerien/{$view->gallery->public_id}",
+                'href' => $href,
                 'count' => null,
                 '_at' => $view->viewed_on->getTimestamp(),
             ]);
@@ -980,7 +1031,9 @@ class ReadStartOfDay
         foreach ($tasks as $task) {
             $href = $task->case !== null
                 ? "/auftraege/{$task->case->public_id}/aufgaben"
-                : ($task->contact !== null && ! $task->contact->isDsgvoErased() ? "/kontakte/{$task->contact->public_id}" : '/aufgaben');
+                : ($task->contact !== null && ! $task->contact->isDsgvoErased() && $viewer->can('update', $task->contact)
+                    ? "/kontakte/{$task->contact->public_id}"
+                    : '/aufgaben');
 
             $rows->push([
                 'date' => $task->due_on->format('Y-m-d'),
@@ -1022,25 +1075,34 @@ class ReadStartOfDay
             ->get();
 
         foreach ($galleries as $gallery) {
+            $canManageMedia = $viewer->can('manageMedia', $gallery);
+            $fallbackHref = $gallery->case !== null ? "/auftraege/{$gallery->case->public_id}/galerien" : null;
+
             if ($gallery->album_deadline_on !== null && $gallery->album_deadline_on->format('Y-m-d') >= $from && $gallery->album_deadline_on->format('Y-m-d') <= $to) {
-                $rows->push([
-                    'date' => $gallery->album_deadline_on->format('Y-m-d'),
-                    'key' => "walbum:{$gallery->public_id}",
-                    'title' => "Auswahl {$gallery->title} fällig",
-                    'time' => null,
-                    'href' => "/galerien/{$gallery->public_id}/auswahl",
-                ]);
+                $href = $canManageMedia ? "/galerien/{$gallery->public_id}/auswahl" : $fallbackHref;
+                if ($href !== null) {
+                    $rows->push([
+                        'date' => $gallery->album_deadline_on->format('Y-m-d'),
+                        'key' => "walbum:{$gallery->public_id}",
+                        'title' => "Auswahl {$gallery->title} fällig",
+                        'time' => null,
+                        'href' => $href,
+                    ]);
+                }
             }
 
             $expiresDate = $gallery->expires_at?->setTimezone($now->timezone)->toDateString();
             if ($expiresDate !== null && $expiresDate >= $from && $expiresDate <= $to) {
-                $rows->push([
-                    'date' => $expiresDate,
-                    'key' => "wgal:{$gallery->public_id}",
-                    'title' => "Galerie {$gallery->title} läuft ab",
-                    'time' => null,
-                    'href' => "/galerien/{$gallery->public_id}",
-                ]);
+                $href = $canManageMedia ? "/galerien/{$gallery->public_id}" : $fallbackHref;
+                if ($href !== null) {
+                    $rows->push([
+                        'date' => $expiresDate,
+                        'key' => "wgal:{$gallery->public_id}",
+                        'title' => "Galerie {$gallery->title} läuft ab",
+                        'time' => null,
+                        'href' => $href,
+                    ]);
+                }
             }
         }
 
@@ -1091,27 +1153,30 @@ class ReadStartOfDay
             ? $this->dormantContacts->summary($timezone)
             : null;
 
-        $candidates = [];
-        $cursor = $now->addDay()->startOfDay();
-        while (count($candidates) < 16) {
-            if ($cursor->dayOfWeekIso === 6) {
-                $candidates[] = $cursor->toDateString();
+        $freeSaturdays = [];
+        if (in_array(6, StudioSettings::current()->workingDays(), true)) {
+            $candidates = [];
+            $cursor = $now->addDay()->startOfDay();
+            while (count($candidates) < 16) {
+                if ($cursor->dayOfWeekIso === 6) {
+                    $candidates[] = $cursor->toDateString();
+                }
+                $cursor = $cursor->addDay();
             }
-            $cursor = $cursor->addDay();
+
+            $conflicts = $this->availability->forDates($candidates);
+            $canSchedule = $viewer->can(Capability::ManageShoots->value);
+
+            $freeSaturdays = collect($candidates)
+                ->filter(fn (string $date) => ($conflicts[$date] ?? []) === [])
+                ->take(self::FREE_SATURDAYS_LIMIT)
+                ->map(fn (string $date) => [
+                    'date' => $date,
+                    'href' => $canSchedule ? "/shootings/neu?datum={$date}" : null,
+                ])
+                ->values()
+                ->all();
         }
-
-        $conflicts = $this->availability->forDates($candidates);
-        $canSchedule = $viewer->can(Capability::ManageShoots->value);
-
-        $freeSaturdays = collect($candidates)
-            ->filter(fn (string $date) => ($conflicts[$date] ?? []) === [])
-            ->take(self::FREE_SATURDAYS_LIMIT)
-            ->map(fn (string $date) => [
-                'date' => $date,
-                'href' => $canSchedule ? "/shootings/neu?datum={$date}" : null,
-            ])
-            ->values()
-            ->all();
 
         return [
             'lastInquiryAt' => $lastInquiry?->toIso8601String(),
@@ -1138,6 +1203,11 @@ class ReadStartOfDay
 
     private function money(int $minorUnits): string
     {
-        return Number::currency($minorUnits / 100, in: 'EUR', locale: 'de', precision: 0);
+        return Number::currency(
+            $minorUnits / 100,
+            in: 'EUR',
+            locale: 'de',
+            precision: $minorUnits % 100 === 0 ? 0 : 2,
+        );
     }
 }
