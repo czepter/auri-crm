@@ -35,6 +35,7 @@ use App\Quotes\Notifications\QuoteFollowUp;
 use App\Quotes\Notifications\QuoteSent;
 use App\Quotes\Notifications\Studio\QuoteAccepted;
 use App\Staff\Notifications\MorningBriefing;
+use App\Staff\Notifications\StaffAdminGranted;
 use App\Staff\Notifications\StaffOwnershipTransferred;
 use App\Staff\Notifications\StudioDigest;
 use App\Staff\Notifications\StudioEmailVerification;
@@ -82,6 +83,7 @@ $mayWait = [
     QuestionnaireShared::class,
     QuoteAccepted::class,
     MorningBriefing::class,
+    StaffAdminGranted::class,
     StaffOwnershipTransferred::class,
     StudioDigest::class,
     StudioEmailVerification::class,

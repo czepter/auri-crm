@@ -17,7 +17,7 @@ import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHea
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { SlideOver, SlideOverBody, SlideOverContent, SlideOverHeader, SlideOverTitle } from '@/ui/slide-over'
-import { memberActions, teamHeadlineState } from '@/admin/lib/staffTeam'
+import { memberActions, requiresPasswordForRoleChange, teamHeadlineState } from '@/admin/lib/staffTeam'
 
 type Member = {
   id: string
@@ -73,22 +73,37 @@ function invite() {
 }
 
 const changingRole = ref<Member | null>(null)
-const roleForm = useForm({ role: 'contributor' })
+const roleForm = useForm({ role: 'contributor', current_password: '' })
+
+const needsRolePassword = computed(() =>
+  changingRole.value !== null && requiresPasswordForRoleChange(changingRole.value.role, roleForm.role),
+)
+
+watch(needsRolePassword, (needed) => {
+  if (!needed) {
+    roleForm.current_password = ''
+    roleForm.clearErrors('current_password')
+  }
+})
 
 function openRoleChange(member: Member) {
   roleForm.clearErrors()
   roleForm.role = member.role
+  roleForm.current_password = ''
   changingRole.value = member
 }
 
 function submitRoleChange() {
   if (!changingRole.value) return
-  roleForm.patch(`/team/${changingRole.value.id}/rolle`, {
-    preserveScroll: true,
-    onSuccess: () => {
-      changingRole.value = null
-    },
-  })
+  roleForm
+    .transform((data) => (needsRolePassword.value ? data : { role: data.role }))
+    .patch(`/team/${changingRole.value.id}/rolle`, {
+      preserveScroll: true,
+      onSuccess: () => {
+        roleForm.reset('current_password')
+        changingRole.value = null
+      },
+    })
 }
 
 const transferring = ref<Member | null>(null)
@@ -394,7 +409,7 @@ function actionsFor(member: Member) {
           </DialogHeader>
 
           <DialogBody>
-            <form id="team-role-form" @submit.prevent="submitRoleChange">
+            <form id="team-role-form" class="flex flex-col gap-4" @submit.prevent="submitRoleChange">
               <Field id="change-role-select" :label="$t('team.role')" :error="roleForm.errors.role">
                 <Select :model-value="roleForm.role" @update:model-value="(value) => (roleForm.role = String(value))">
                   <SelectTrigger id="change-role-select">
@@ -404,6 +419,20 @@ function actionsFor(member: Member) {
                     <SelectItem v-for="role in roles" :key="role.value" :value="role.value">{{ role.label }}</SelectItem>
                   </SelectContent>
                 </Select>
+              </Field>
+              <Field
+                v-if="needsRolePassword"
+                id="role-current-password"
+                :label="$t('profile.currentPassword')"
+                :error="roleForm.errors.current_password"
+              >
+                <Input
+                  id="role-current-password"
+                  v-model="roleForm.current_password"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                />
               </Field>
             </form>
           </DialogBody>

@@ -27,3 +27,7 @@ export function memberActions(member: {
   if (member.transferable) actions.push('transfer_ownership')
   return actions
 }
+
+export function requiresPasswordForRoleChange(currentRole: string, nextRole: string): boolean {
+  return nextRole === 'admin' && currentRole !== 'admin'
+}
