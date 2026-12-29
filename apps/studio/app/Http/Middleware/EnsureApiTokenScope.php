@@ -53,8 +53,10 @@ class EnsureApiTokenScope
 
         // Was a Contributor's token for a project nobody crewed them on; the
         // admin twin of every one of these routes goes through ClientCasePolicy.
-        if ($allowed && $principal instanceof User) {
-            $allowed = $this->mayReachBoundCases($principal, $request);
+        $user = self::userOf($principal);
+
+        if ($allowed && $user !== null) {
+            $allowed = $this->mayReachBoundCases($user, $request);
         }
 
         if (! $allowed) {
@@ -62,6 +64,15 @@ class EnsureApiTokenScope
         }
 
         return $next($request);
+    }
+
+    public static function userOf(mixed $principal): ?User
+    {
+        return match (true) {
+            $principal instanceof User => $principal,
+            $principal instanceof ApiToken => $principal->user,
+            default => null,
+        };
     }
 
     public static function allows(ApiToken|User $principal, Capability $capability): bool

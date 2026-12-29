@@ -68,7 +68,7 @@ class EnsureAudience
 
     private function handleApiToken(ApiToken $token, Request $request, Closure $next): Response
     {
-        if ($token->isRevoked()) {
+        if (! $token->isUsable()) {
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 

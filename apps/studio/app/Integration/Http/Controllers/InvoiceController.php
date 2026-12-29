@@ -7,6 +7,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Data\InvoiceDetailData;
@@ -30,9 +31,11 @@ class InvoiceController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
         $query = Invoice::query()
-            ->when($request->user('api') instanceof User, fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNull('case_id')
-                ->orWhereHas('case', fn (Builder $case) => $case->visibleTo($request->user('api')))))
+            ->when($user !== null, fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNull('case_id')
+                ->orWhereHas('case', fn (Builder $case) => $case->visibleTo($user))))
             ->with(['installments', 'creditNotes', 'contact', 'case', 'views']);
 
         return CrmReadController::page($query, $request, InvoiceRowData::class);
@@ -82,9 +85,9 @@ class InvoiceController extends Controller
         }
 
         $project = ClientCase::query()->where('public_id', $validated['case_id'])->firstOrFail();
-        $user = $request->user('api');
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
 
-        abort_if($user instanceof User && ! $user->can('managePaymentPlan', $project), 403);
+        abort_if($user !== null && ! $user->can('managePaymentPlan', $project), 403);
 
         return $project;
     }

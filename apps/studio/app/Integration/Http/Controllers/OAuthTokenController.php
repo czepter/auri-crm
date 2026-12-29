@@ -2,6 +2,7 @@
 
 namespace App\Integration\Http\Controllers;
 
+use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\AuditLogger;
@@ -53,20 +54,27 @@ class OAuthTokenController extends Controller
             return response()->json(['error' => 'invalid_grant'], 400);
         }
 
+        $roleScopes = array_map(fn (Capability $c) => $c->value, $user->role->capabilities());
+        $scopes = array_values(array_intersect($payload['scopes'], $roleScopes));
+
+        if ($scopes === []) {
+            return response()->json(['error' => 'invalid_scope'], 400);
+        }
+
         $ttl = (int) config('mcp_oauth.token_ttl');
-        $token = $user->createToken('mcp', $payload['scopes'], now()->addSeconds($ttl));
+        $token = $user->createToken('mcp', $scopes, now()->addSeconds($ttl));
         $token->accessToken->forceFill(['oauth_client_id' => $validated['client_id']])->save();
 
         AuditLogger::record('mcp_oauth.token_issued', $user, [
             'client_id' => $validated['client_id'],
-            'scopes' => $payload['scopes'],
+            'scopes' => $scopes,
         ]);
 
         return response()->json([
             'access_token' => $token->plainTextToken,
             'token_type' => 'Bearer',
             'expires_in' => $ttl,
-            'scope' => implode(' ', $payload['scopes']),
+            'scope' => implode(' ', $scopes),
         ]);
     }
 }

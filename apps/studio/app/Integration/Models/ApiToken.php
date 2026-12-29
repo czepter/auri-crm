@@ -5,10 +5,15 @@ namespace App\Integration\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Enums\Capability;
+use App\Enums\StaffRole;
+use App\Models\AuditLog;
+use App\Models\User;
 use Database\Factories\Integration\ApiTokenFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use InvalidArgumentException;
 use Laravel\Sanctum\HasApiTokens;
 
@@ -36,7 +41,9 @@ class ApiToken extends Model
     use HasFactory;
     use HasPublicId;
 
-    protected $fillable = ['name', 'scopes', 'rate_limit_per_minute'];
+    protected $fillable = ['name', 'scopes', 'rate_limit_per_minute', 'user_id'];
+
+    protected $hidden = ['user_id'];
 
     protected function casts(): array
     {
@@ -58,9 +65,55 @@ class ApiToken extends Model
         });
     }
 
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function isUsable(): bool
+    {
+        if ($this->isRevoked()) {
+            return false;
+        }
+
+        if ($this->user_id !== null) {
+            return $this->user !== null;
+        }
+
+        return $this->isLegacyTrusted();
+    }
+
     public function allows(Capability $capability): bool
     {
-        return ! $this->isRevoked() && in_array($capability->value, $this->scopes ?? [], true);
+        if (! $this->isUsable() || ! in_array($capability->value, $this->scopes ?? [], true)) {
+            return false;
+        }
+
+        return $this->user_id === null || $this->user->role->allows($capability);
+    }
+
+    private function isLegacyTrusted(): bool
+    {
+        if ($this->created_at === null) {
+            return false;
+        }
+
+        if (User::query()->exists() && ! User::query()->where('role', StaffRole::Admin->value)->exists()) {
+            return false;
+        }
+
+        return ! AuditLog::query()
+            ->where('created_at', '>=', $this->created_at)
+            ->where(function (Builder $query) {
+                $query->where('event', 'staff.ownership_transferred')
+                    ->orWhere(fn (Builder $q) => $q->where('event', 'staff.role_changed')
+                        ->whereRaw("context->>'from' = ?", [StaffRole::Admin->value]))
+                    ->orWhere(fn (Builder $q) => $q->where('event', 'staff.deleted')
+                        ->whereRaw("context->>'role' = ?", [StaffRole::Admin->value]))
+                    ->orWhere(fn (Builder $q) => $q->where('event', 'staff.deactivated')
+                        ->whereRaw("context->>'role' = ?", [StaffRole::Admin->value]));
+            })
+            ->exists();
     }
 
     public function isRevoked(): bool
