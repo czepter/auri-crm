@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { router } from '@inertiajs/vue3'
+import { router, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
@@ -18,11 +18,20 @@ import {
   SlideOverTitle,
 } from '@/ui/slide-over'
 import { formatEuros } from '@/lib/money'
-import { clockTime, dayMonth, isoDate, shortDate } from '@/admin/lib/dates'
+import { clockTime, dayMonth, shortDate, todayIn } from '@/admin/lib/dates'
+
+type RateOption = {
+  id: string
+  label: string
+  remaining: number
+  dueOn: string
+  reminded: boolean
+}
 
 type PreviewState = {
   installmentId: string | null
   installmentLabel: string | null
+  installmentRemaining: number
   amount: number
   openAmount: number
   dueOn: string | null
@@ -38,11 +47,14 @@ type PreviewState = {
   sendToken: string
   firstReminderSentAt: string | null
   secondReminderSentAt: string | null
+  lastRemindedAt: string | null
+  legacyReminded: boolean
   reminderPausedAt: string | null
   reminderEscalatedAt: string | null
   nextReminderOn: string | null
   escalateOn: string | null
   portalVisible: boolean
+  installments: RateOption[]
 }
 
 const props = defineProps<{
@@ -55,6 +67,8 @@ const emit = defineEmits<{
 
 const open = defineModel<boolean>('open', { default: false })
 const { t } = useI18n()
+const page = usePage()
+const studioTimezone = computed(() => (page.props.studioTimezone as string | undefined) ?? undefined)
 
 const loading = ref(false)
 const sending = ref(false)
@@ -69,9 +83,11 @@ const subject = ref('')
 const message = ref('')
 
 function fromRow(row: App.Payments.Data.InvoiceRowData): PreviewState {
+  const rate = row.openInstallments.find((item) => item.id === row.reminderInstallmentId) ?? row.openInstallments[0]
   return {
     installmentId: row.reminderInstallmentId,
     installmentLabel: null,
+    installmentRemaining: rate?.remaining ?? row.openAmount,
     amount: row.amount,
     openAmount: row.openAmount,
     dueOn: row.dueOn,
@@ -87,11 +103,14 @@ function fromRow(row: App.Payments.Data.InvoiceRowData): PreviewState {
     sendToken: '',
     firstReminderSentAt: row.firstReminderSentAt,
     secondReminderSentAt: row.secondReminderSentAt,
+    lastRemindedAt: row.lastRemindedAt,
+    legacyReminded: row.legacyReminded,
     reminderPausedAt: row.reminderPausedAt,
     reminderEscalatedAt: row.reminderEscalatedAt,
     nextReminderOn: row.nextReminderOn,
     escalateOn: row.escalateOn,
     portalVisible: false,
+    installments: [],
   }
 }
 
@@ -100,16 +119,19 @@ function xsrfToken(): string {
   return match ? decodeURIComponent(match[1]) : ''
 }
 
-async function loadPreview() {
+async function loadPreview(installmentId?: string) {
   loading.value = true
   error.value = null
   editing.value = false
   justSent.value = false
   mode.value = 'remind'
-  state.value = fromRow(props.invoice)
+  if (!installmentId) {
+    state.value = fromRow(props.invoice)
+  }
 
   try {
-    const response = await fetch(`/rechnungen/${props.invoice.id}/erinnerung`, {
+    const query = installmentId ? `?installment_id=${encodeURIComponent(installmentId)}` : ''
+    const response = await fetch(`/rechnungen/${props.invoice.id}/erinnerung${query}`, {
       headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
       credentials: 'same-origin',
     })
@@ -118,7 +140,13 @@ async function loadPreview() {
       return
     }
     const data = (await response.json()) as PreviewState
-    state.value = data
+    state.value = {
+      ...data,
+      installmentRemaining: data.installmentRemaining ?? data.openAmount,
+      lastRemindedAt: data.lastRemindedAt ?? data.firstReminderSentAt,
+      legacyReminded: Boolean(data.legacyReminded),
+      installments: data.installments ?? [],
+    }
     subject.value = data.subject
     message.value = data.message
   } catch {
@@ -141,7 +169,8 @@ watch(mode, (value) => {
   }
 })
 
-const reminded = computed(() => state.value.firstReminderSentAt !== null)
+const reminded = computed(() => state.value.firstReminderSentAt !== null || state.value.legacyReminded)
+const isLegacyOnly = computed(() => state.value.legacyReminded && state.value.firstReminderSentAt === null)
 const paused = computed(() => state.value.reminderPausedAt !== null)
 
 const summaryLine = computed(() => {
@@ -150,8 +179,10 @@ const summaryLine = computed(() => {
   return t('invoiceReminder.notReminded')
 })
 
+const displayAmount = computed(() => state.value.installmentRemaining || state.value.openAmount || state.value.amount)
+
 const title = computed(() => {
-  const amount = formatEuros(state.value.openAmount || state.value.amount)
+  const amount = formatEuros(displayAmount.value)
   return state.value.recipientName
     ? t('invoiceReminder.title', { amount, recipient: state.value.recipientName })
     : amount
@@ -168,20 +199,20 @@ const subtitle = computed(() => {
 })
 
 const sentSubtitle = computed(() => {
-  const amount = formatEuros(state.value.openAmount || state.value.amount)
+  const amount = formatEuros(displayAmount.value)
   return state.value.recipientName
     ? t('invoiceReminder.sentSub', { amount, recipient: state.value.recipientName, number: props.invoice.number })
     : t('invoiceReminder.sentSubNoRecipient', { amount, number: props.invoice.number })
 })
 
 const sentTimeLine = computed(() => {
-  const at = state.value.firstReminderSentAt
+  const at = state.value.firstReminderSentAt ?? state.value.lastRemindedAt
   if (!at) return ''
   const day = at.slice(0, 10)
-  const today = isoDate(new Date())
+  const today = todayIn(studioTimezone.value)
   return day === today
-    ? t('invoiceReminder.sentAtToday', { time: clockTime(at) })
-    : `${shortDate(at)}, ${clockTime(at)} Uhr`
+    ? t('invoiceReminder.sentAtToday', { time: clockTime(at, studioTimezone.value) })
+    : `${shortDate(at, studioTimezone.value)}, ${clockTime(at, studioTimezone.value)} Uhr`
 })
 
 async function sendReminder() {
@@ -291,6 +322,18 @@ async function toggleAutomation() {
         </SlideOverHeader>
 
         <SlideOverBody>
+          <div v-if="state.installments.length > 1" class="flex flex-wrap gap-2">
+            <Button
+              v-for="item in state.installments"
+              :key="item.id"
+              type="button"
+              :variant="item.id === state.installmentId ? 'default' : 'outline'"
+              @click="loadPreview(item.id)"
+            >
+              {{ item.label }} · {{ formatEuros(item.remaining) }}
+            </Button>
+          </div>
+
           <div class="rounded-[var(--r)] bg-sunk p-4 text-small text-ink-2">
             <div class="font-semibold text-foreground">{{ $t('invoiceReminder.noPayment') }}</div>
             <div>{{ summaryLine }}</div>
@@ -375,19 +418,31 @@ async function toggleAutomation() {
       <template v-else>
         <SlideOverHeader>
           <div class="flex items-center gap-2">
-            <Chip tone="success">{{ $t('invoiceReminder.sentChip') }}</Chip>
+            <Chip tone="success">{{ isLegacyOnly ? $t('invoiceReminder.legacyChip') : $t('invoiceReminder.sentChip') }}</Chip>
           </div>
           <SlideOverTitle>{{ justSent ? $t('invoiceReminder.sentTitle') : $t('invoiceReminder.statusTitle') }}</SlideOverTitle>
           <SlideOverDescription>{{ sentSubtitle }}</SlideOverDescription>
         </SlideOverHeader>
 
         <SlideOverBody>
+          <div v-if="state.installments.length > 1" class="flex flex-wrap gap-2">
+            <Button
+              v-for="item in state.installments"
+              :key="item.id"
+              type="button"
+              :variant="item.id === state.installmentId ? 'default' : 'outline'"
+              @click="loadPreview(item.id)"
+            >
+              {{ item.label }} · {{ formatEuros(item.remaining) }}
+            </Button>
+          </div>
+
           <div role="status" class="rounded-[var(--r)] bg-ok-bg p-4 text-small">
             <div class="font-semibold text-foreground">{{ $t('invoiceReminder.sentTo', { email: state.recipientEmail ?? '' }) }}</div>
             <div class="text-ink-2">{{ sentTimeLine }}</div>
           </div>
 
-          <div class="flex flex-col gap-2">
+          <div v-if="!isLegacyOnly" class="flex flex-col gap-2">
             <h3 class="m-0 text-small font-semibold text-ink-2">{{ $t('invoiceReminder.nextSteps') }}</h3>
             <ul class="m-0 flex list-none flex-col gap-4 p-0">
               <li v-if="state.dueOn" class="flex items-start gap-4">
@@ -401,7 +456,7 @@ async function toggleAutomation() {
                 <span aria-hidden="true" class="mt-1 size-3 shrink-0 rounded-full border-2 border-ring bg-ring" />
                 <div class="flex flex-col">
                   <span class="font-semibold text-foreground">{{ $t('invoiceReminder.stepFirst') }}</span>
-                  <span class="text-small text-ink-2">{{ $t('invoiceReminder.stepFirstByYou', { date: shortDate(state.firstReminderSentAt) }) }}</span>
+                  <span class="text-small text-ink-2">{{ $t('invoiceReminder.stepFirstByYou', { date: shortDate(state.firstReminderSentAt, studioTimezone) }) }}</span>
                 </div>
               </li>
               <li class="flex items-start gap-4">
@@ -414,7 +469,7 @@ async function toggleAutomation() {
                   <span class="font-semibold text-foreground">{{ $t('invoiceReminder.stepSecond') }}</span>
                   <span class="text-small text-ink-2">
                     <template v-if="state.secondReminderSentAt">
-                      {{ $t('invoiceReminder.stepSecondSent', { date: shortDate(state.secondReminderSentAt) }) }}
+                      {{ $t('invoiceReminder.stepSecondSent', { date: shortDate(state.secondReminderSentAt, studioTimezone) }) }}
                     </template>
                     <template v-else-if="paused">
                       {{ $t('invoiceReminder.stepPaused') }}
@@ -435,7 +490,7 @@ async function toggleAutomation() {
                   <span class="font-semibold text-foreground">{{ $t('invoiceReminder.stepCall') }}</span>
                   <span class="text-small text-ink-2">
                     <template v-if="state.reminderEscalatedAt">
-                      {{ $t('invoiceReminder.stepCallDate', { date: shortDate(state.reminderEscalatedAt) }) }}
+                      {{ $t('invoiceReminder.stepCallDate', { date: shortDate(state.reminderEscalatedAt, studioTimezone) }) }}
                     </template>
                     <template v-else-if="paused">
                       {{ $t('invoiceReminder.stepPaused') }}
@@ -454,7 +509,7 @@ async function toggleAutomation() {
 
         <SlideOverFooter>
           <Button
-            v-if="state.installmentId && state.openAmount > 0 && !state.reminderEscalatedAt"
+            v-if="!isLegacyOnly && state.installmentId && state.openAmount > 0 && !state.reminderEscalatedAt"
             variant="ghost"
             type="button"
             class="mr-auto max-[640px]:mr-0"

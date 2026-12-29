@@ -68,75 +68,124 @@ class DraftPaymentReminders
             ->filter(fn (PaymentInstallment $installment) => $installment->first_reminder_sent_at->setTimezone($timezone)->toDateString() <= $cutoffDate);
 
         foreach ($candidates as $candidate) {
-            try {
-                DB::transaction(function () use ($candidate, $timezone, $cutoffDate): void {
-                    $locked = PaymentInstallment::query()
-                        ->with(['invoice.contact', 'invoice.case', 'invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
-                        ->lockForUpdate()
-                        ->find($candidate->id);
+            $claim = DB::transaction(function () use ($candidate, $timezone, $cutoffDate): ?array {
+                $locked = PaymentInstallment::query()
+                    ->with(['invoice.contact', 'invoice.case', 'invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
+                    ->lockForUpdate()
+                    ->find($candidate->id);
 
-                    if ($locked === null
-                        || $locked->isCancelled()
-                        || ! in_array($locked->status, PaymentInstallmentStatus::open(), true)
-                        || $locked->remaining() <= 0
-                        || $locked->invoice === null
-                        || $locked->invoice->isCancelled()
-                        || $locked->invoice->isImported()
-                        || $locked->plan?->settled_at !== null
-                        || $locked->first_reminder_sent_at === null
-                        || $locked->first_reminder_sent_at->setTimezone($timezone)->toDateString() > $cutoffDate
-                        || $locked->second_reminder_sent_at !== null
-                        || $locked->reminder_automation_paused_at !== null
-                        || InvoicePaymentRule::hasPendingStripePayment($locked)) {
-                        return;
-                    }
+                if ($locked === null
+                    || $locked->isCancelled()
+                    || ! in_array($locked->status, PaymentInstallmentStatus::open(), true)
+                    || $locked->remaining() <= 0
+                    || $locked->invoice === null
+                    || $locked->invoice->isCancelled()
+                    || $locked->invoice->isImported()
+                    || $locked->plan?->settled_at !== null
+                    || $locked->first_reminder_sent_at === null
+                    || $locked->first_reminder_sent_at->setTimezone($timezone)->toDateString() > $cutoffDate
+                    || $locked->second_reminder_sent_at !== null
+                    || $locked->reminder_automation_paused_at !== null
+                    || InvoicePaymentRule::hasPendingStripePayment($locked)) {
+                    return null;
+                }
 
-                    $recipient = InvoiceMailRecipient::for($locked->invoice, PaymentReminderMail::class);
+                $recipient = InvoiceMailRecipient::for($locked->invoice, PaymentReminderMail::class);
 
-                    if ($recipient->blocker !== null) {
-                        return;
-                    }
+                if ($recipient->blocker !== null) {
+                    return null;
+                }
 
-                    $contact = $recipient->contact;
-                    $now = now('UTC');
-                    $draft = (new PaymentReminder($locked))->secondDraft($contact);
+                $contact = $recipient->contact;
+                $now = now('UTC');
+                $draft = (new PaymentReminder($locked))->secondDraft($contact);
 
+                $openDrafts = AutomationRun::query()
+                    ->whereMorphedTo('anchorable', $locked)
+                    ->where('status', AutomationRunStatus::AwaitingApproval)
+                    ->lockForUpdate()
+                    ->get(['id', 'subject', 'body']);
+
+                if ($openDrafts->isNotEmpty()) {
                     AutomationRun::query()
-                        ->whereMorphedTo('anchorable', $locked)
-                        ->where('status', AutomationRunStatus::AwaitingApproval)
-                        ->lockForUpdate()
+                        ->whereIn('id', $openDrafts->pluck('id'))
                         ->update([
                             'status' => AutomationRunStatus::Sent,
                             'subject' => $draft['subject'],
                             'body' => $draft['body'],
                         ]);
+                }
 
-                    $locked->forceFill([
-                        'second_reminder_sent_at' => $now,
-                        'last_reminded_at' => $now,
-                    ])->save();
+                $previousLastRemindedAt = $locked->last_reminded_at;
 
-                    $mailBody = (new PaymentReminder($locked))->withInvoiceLink($draft['body'], $contact);
-                    $this->notifications->sendNow(
-                        $contact,
-                        new PaymentReminderMail($draft['subject'], $draft['body'], $locked->invoice, $mailBody),
-                    );
+                $locked->forceFill([
+                    'second_reminder_sent_at' => $now,
+                    'last_reminded_at' => $now,
+                ])->save();
 
-                    AuditLogger::record(
-                        event: 'payments.reminder.second_sent',
-                        actor: null,
-                        context: [
-                            'number' => $locked->invoice->number,
-                            'installment' => $locked->public_id,
-                            'recipient' => $contact->email,
-                        ],
-                        subject: $locked->public_id,
-                        projectId: $locked->case()?->id,
-                    );
-                }, 3);
-            } catch (Throwable $e) {
-                report($e);
+                return [
+                    'installment' => $locked,
+                    'contact' => $contact,
+                    'draft' => $draft,
+                    'previousLastRemindedAt' => $previousLastRemindedAt,
+                    'revertedDrafts' => $openDrafts->map(fn (AutomationRun $run) => [
+                        'id' => $run->id,
+                        'subject' => $run->subject,
+                        'body' => $run->body,
+                    ])->all(),
+                ];
+            }, 3);
+
+            if ($claim === null) {
+                continue;
             }
+
+            $locked = $claim['installment'];
+            $contact = $claim['contact'];
+            $draft = $claim['draft'];
+
+            try {
+                $mailBody = (new PaymentReminder($locked))->withInvoiceLink($draft['body'], $contact);
+                $this->notifications->sendNow(
+                    $contact,
+                    new PaymentReminderMail($draft['subject'], $draft['body'], $locked->invoice, $mailBody),
+                );
+            } catch (Throwable $e) {
+                DB::transaction(function () use ($locked, $claim): void {
+                    PaymentInstallment::query()
+                        ->whereKey($locked->id)
+                        ->update([
+                            'second_reminder_sent_at' => null,
+                            'last_reminded_at' => $claim['previousLastRemindedAt'],
+                        ]);
+
+                    foreach ($claim['revertedDrafts'] as $savedDraft) {
+                        AutomationRun::query()
+                            ->whereKey($savedDraft['id'])
+                            ->update([
+                                'status' => AutomationRunStatus::AwaitingApproval,
+                                'subject' => $savedDraft['subject'],
+                                'body' => $savedDraft['body'],
+                            ]);
+                    }
+                }, 3);
+
+                report($e);
+
+                continue;
+            }
+
+            AuditLogger::record(
+                event: 'payments.reminder.second_sent',
+                actor: null,
+                context: [
+                    'number' => $locked->invoice->number,
+                    'installment' => $locked->public_id,
+                    'contact_id' => $contact->public_id,
+                ],
+                subject: $locked->public_id,
+                projectId: $locked->case()?->id,
+            );
         }
     }
 

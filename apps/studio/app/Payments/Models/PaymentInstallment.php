@@ -208,12 +208,18 @@ class PaymentInstallment extends Model
             : max(0, (int) $this->amount - (int) $this->paid_amount);
     }
 
+    /** Calendar date "today" in the studio's configured timezone, on the same midnight basis as date columns. */
+    public static function studioToday(): CarbonImmutable
+    {
+        return CarbonImmutable::parse(now(StudioSettings::current()->localTimezone())->toDateString());
+    }
+
     /** The one rule for "überfällig" in admin and portal: still owed, payable before today. */
     public function isLate(): bool
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! ($this->awaits_invoice && $this->invoice_id === null)
-            && $this->payableOn()->lt(today())
+            && $this->payableOn()->lt(self::studioToday())
             && ! $this->isCoveredByFreeInvoices();
     }
 
@@ -222,7 +228,7 @@ class PaymentInstallment extends Model
     {
         $query->whereIn('status', PaymentInstallmentStatus::open())
             ->notAwaitingInvoice()
-            ->payable('<', today()->toDateString())
+            ->payable('<', self::studioToday()->toDateString())
             ->where(fn (Builder $rate) => $rate->whereNotNull('invoice_id')->orWhere(fn (Builder $open) => $open->notInvoiced()->notCoveredByFreeInvoices()));
     }
 
@@ -283,7 +289,7 @@ class PaymentInstallment extends Model
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! $this->isInvoiced()
-            && ! $this->due_on->gt(today())
+            && ! $this->due_on->gt(self::studioToday())
             && ! $this->isCoveredByFreeInvoices();
     }
 
@@ -292,7 +298,7 @@ class PaymentInstallment extends Model
     {
         $query->whereIn('status', PaymentInstallmentStatus::open())
             ->notInvoiced()
-            ->whereDate('due_on', '<=', today()->toDateString());
+            ->whereDate('due_on', '<=', self::studioToday()->toDateString());
 
         $query->notCoveredByFreeInvoices();
     }

@@ -41,7 +41,7 @@ class RecordInvoicePayment
         ?int $expectedRemaining = null,
         bool $sendThanks = false,
     ): Invoice {
-        $result = DB::transaction(function () use ($invoice, $method, $paidOn, $reference, $actor, $amount, $expectedRemaining, $sendThanks) {
+        $result = DB::transaction(function () use ($invoice, $method, $paidOn, $reference, $actor, $amount, $expectedRemaining) {
             if ($invoice->case_id !== null) {
                 ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
             }
@@ -64,7 +64,11 @@ class RecordInvoicePayment
             $installments->each->setRelation('invoice', $lockedInvoice);
             $lockedInvoice->setRelation('installments', $installments);
 
-            if ($installments->contains(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled())) {
+            if ($method === SettledVia::Stripe) {
+                throw ValidationException::withMessages(['method' => __('payments.manualBlockedByStripe')]);
+            }
+
+            if ($installments->contains(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled() || $row->settled_via === SettledVia::Stripe)) {
                 throw ValidationException::withMessages(['installment' => __('payments.manualBlockedByStripe')]);
             }
 
@@ -122,7 +126,7 @@ class RecordInvoicePayment
                     'status' => $status,
                     'settled_via' => $method,
                     'paid_on' => $paidOn,
-                    'payment_reference' => $reference,
+                    'payment_reference' => filled($reference) ? $reference : $rate->payment_reference,
                     'paid_amount' => $paidAmount,
                 ]);
 
@@ -144,8 +148,6 @@ class RecordInvoicePayment
                 if ($status === PaymentInstallmentStatus::Paid && ! $lockedInvoice->isImported() && $rate->case() !== null) {
                     WorkflowEvent::record(WorkflowEventType::PaymentReceived, $rate->case()->id, [
                         'installment' => $rate->public_id,
-                        'source' => 'manual',
-                        'thank_you_sent' => $sendThanks,
                     ]);
                     $settledIds[] = $rate->id;
                 }

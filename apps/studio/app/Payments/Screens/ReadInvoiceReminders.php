@@ -7,9 +7,52 @@ use App\Automation\Models\AutomationRun;
 use App\Documents\Data\TimelineEntryData;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 
 class ReadInvoiceReminders
 {
+    /**
+     * Latest sent legacy AutomationRun timestamp per installment id for a collection of invoices.
+     *
+     * @param  Collection<int, Invoice>  $invoices
+     * @return array<int, CarbonImmutable>
+     */
+    public static function legacySentMap(Collection $invoices): array
+    {
+        $rateIds = $invoices
+            ->flatMap(fn (Invoice $invoice) => $invoice->installments->pluck('id'))
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($rateIds === []) {
+            return [];
+        }
+
+        $runs = AutomationRun::query()
+            ->where('anchorable_type', (new PaymentInstallment)->getMorphClass())
+            ->whereIn('anchorable_id', $rateIds)
+            ->where('status', AutomationRunStatus::Sent)
+            ->orderByDesc('updated_at')
+            ->get(['anchorable_id', 'updated_at', 'fired_at']);
+
+        $map = [];
+
+        foreach ($runs as $run) {
+            if (isset($map[$run->anchorable_id])) {
+                continue;
+            }
+
+            $at = $run->updated_at ?? $run->fired_at;
+            if ($at !== null) {
+                $map[$run->anchorable_id] = CarbonImmutable::instance($at);
+            }
+        }
+
+        return $map;
+    }
+
     /** @return list<TimelineEntryData> */
     public function __invoke(Invoice $invoice): array
     {

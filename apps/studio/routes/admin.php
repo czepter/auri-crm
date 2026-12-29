@@ -1200,6 +1200,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::get('/rechnungen/{invoice}/erinnerung', [InvoiceController::class, 'reminderPreview'])->name('invoices.reminder.preview');
         Route::post('/rechnungen/{invoice}/erinnern', [InvoiceController::class, 'sendReminder'])->name('invoices.reminder.send');
         Route::post('/rechnungen/{invoice}/zahlung', [InvoiceController::class, 'recordPayment'])->name('invoices.record-payment');
+        Route::delete('/rechnungen/{invoice}/zahlung', [InvoiceController::class, 'undoPayment'])->name('invoices.undo-payment');
 
         // #408: the only way back out of an issued invoice. #409: what money
         // already received gets instead.

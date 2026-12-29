@@ -45,7 +45,7 @@ class SendFirstPaymentReminder
         }
 
         try {
-            $outcome = DB::transaction(function () use ($invoice, $actor, $subject, $message, $installmentPublicId): array {
+            $claim = DB::transaction(function () use ($invoice, $subject, $message, $installmentPublicId): array {
                 if ($invoice->case_id !== null) {
                     ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
                 }
@@ -81,48 +81,51 @@ class SendFirstPaymentReminder
                     throw ValidationException::withMessages(['reminder' => __('payments.reminderBlockedByActiveStripe')]);
                 }
 
-                if ($target->first_reminder_sent_at !== null) {
-                    return ['sent' => false, 'installment' => $target];
+                $legacySent = AutomationRun::query()
+                    ->whereMorphedTo('anchorable', $target)
+                    ->where('status', AutomationRunStatus::Sent)
+                    ->exists();
+
+                if ($target->first_reminder_sent_at !== null || $target->last_reminded_at !== null || $legacySent) {
+                    return ['claimed' => false, 'installment' => $target];
                 }
 
                 $contact = InvoiceMailRecipient::for($lockedInvoice, PaymentReminderMail::class)->orFail('recipient');
                 $now = now('UTC');
 
                 // Transition open legacy Posteingang drafts atomically without deleting them.
-                AutomationRun::query()
+                $openDrafts = AutomationRun::query()
                     ->whereMorphedTo('anchorable', $target)
                     ->where('status', AutomationRunStatus::AwaitingApproval)
                     ->lockForUpdate()
-                    ->update([
-                        'status' => AutomationRunStatus::Sent,
-                        'subject' => $subject,
-                        'body' => $message,
-                    ]);
+                    ->get(['id', 'subject', 'body']);
+
+                if ($openDrafts->isNotEmpty()) {
+                    AutomationRun::query()
+                        ->whereIn('id', $openDrafts->pluck('id'))
+                        ->update([
+                            'status' => AutomationRunStatus::Sent,
+                            'subject' => $subject,
+                            'body' => $message,
+                        ]);
+                }
 
                 $target->forceFill([
                     'first_reminder_sent_at' => $now,
                     'last_reminded_at' => $now,
                 ])->save();
 
-                $mailBody = (new PaymentReminder($target))->withInvoiceLink($message, $contact);
-                $this->notifications->sendNow(
-                    $contact,
-                    new PaymentReminderMail($subject, $message, $lockedInvoice, $mailBody),
-                );
-
-                AuditLogger::record(
-                    event: 'payments.reminder.first_sent',
-                    actor: $actor,
-                    context: [
-                        'number' => $lockedInvoice->number,
-                        'installment' => $target->public_id,
-                        'recipient' => $contact->email,
-                    ],
-                    subject: $target->public_id,
-                    projectId: $lockedInvoice->case_id,
-                );
-
-                return ['sent' => true, 'installment' => $target->fresh()];
+                return [
+                    'claimed' => true,
+                    'invoice' => $lockedInvoice,
+                    'installment' => $target,
+                    'contact' => $contact,
+                    'revertedDrafts' => $openDrafts->map(fn (AutomationRun $run) => [
+                        'id' => $run->id,
+                        'subject' => $run->subject,
+                        'body' => $run->body,
+                    ])->all(),
+                ];
             }, 3);
         } catch (ValidationException $e) {
             if ($tokenKey !== null) {
@@ -130,21 +133,66 @@ class SendFirstPaymentReminder
             }
 
             throw $e;
+        }
+
+        if (! $claim['claimed']) {
+            return ['sent' => false, 'installment' => $claim['installment']];
+        }
+
+        $lockedInvoice = $claim['invoice'];
+        $target = $claim['installment'];
+        $contact = $claim['contact'];
+
+        try {
+            $mailBody = (new PaymentReminder($target))->withInvoiceLink($message, $contact);
+            $this->notifications->sendNow(
+                $contact,
+                new PaymentReminderMail($subject, $message, $lockedInvoice, $mailBody),
+            );
         } catch (Throwable $e) {
             if ($tokenKey !== null) {
                 Cache::forget($tokenKey);
             }
+
+            DB::transaction(function () use ($target, $claim): void {
+                PaymentInstallment::query()
+                    ->whereKey($target->id)
+                    ->update([
+                        'first_reminder_sent_at' => null,
+                        'last_reminded_at' => null,
+                    ]);
+
+                foreach ($claim['revertedDrafts'] as $draft) {
+                    AutomationRun::query()
+                        ->whereKey($draft['id'])
+                        ->update([
+                            'status' => AutomationRunStatus::AwaitingApproval,
+                            'subject' => $draft['subject'],
+                            'body' => $draft['body'],
+                        ]);
+                }
+            }, 3);
 
             report($e);
 
             throw ValidationException::withMessages(['reminder' => __('payments.reminderDeliveryFailed')]);
         }
 
-        if ($outcome['sent']) {
-            LiveUpdate::publish();
-        }
+        AuditLogger::record(
+            event: 'payments.reminder.first_sent',
+            actor: $actor,
+            context: [
+                'number' => $lockedInvoice->number,
+                'installment' => $target->public_id,
+                'contact_id' => $contact->public_id,
+            ],
+            subject: $target->public_id,
+            projectId: $lockedInvoice->case_id,
+        );
 
-        return $outcome;
+        LiveUpdate::publish();
+
+        return ['sent' => true, 'installment' => $target->fresh()];
     }
 
     private function resolveTarget(Invoice $invoice, ?string $installmentPublicId): ?PaymentInstallment
@@ -157,6 +205,8 @@ class SendFirstPaymentReminder
             return $open->firstWhere('public_id', $installmentPublicId);
         }
 
-        return $open->first(fn (PaymentInstallment $row) => $row->isLate()) ?? $open->first();
+        return $open->first(fn (PaymentInstallment $row) => $row->isLate() && $row->first_reminder_sent_at === null && $row->last_reminded_at === null)
+            ?? $open->first(fn (PaymentInstallment $row) => $row->isLate())
+            ?? $open->first();
     }
 }

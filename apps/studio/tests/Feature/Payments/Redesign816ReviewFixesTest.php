@@ -13,6 +13,7 @@ use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Notifications\AutomationReminder;
 use App\Automation\Notifications\PaymentReminderMail;
+use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Task;
 use App\Enums\Capability;
@@ -49,9 +50,9 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Stripe\ApiRequestor;
 use Tests\Support\FakeStripeHttpClient;
 
@@ -80,7 +81,7 @@ afterEach(fn () => ApiRequestor::setHttpClient(null));
 
 /**
  * @param  list<int>  $amounts
- * @return array{0: \App\Crm\Models\ClientCase, 1: Contact, 2: Invoice, 3: list<PaymentInstallment>}
+ * @return array{0: ClientCase, 1: Contact, 2: Invoice, 3: list<PaymentInstallment>}
  */
 function review816Invoice(array $amounts = [39_000], int $dueDaysOffset = -3): array
 {
@@ -626,7 +627,7 @@ it('F7a: delivers reminder SMTP outside any active DB transaction in both SendFi
     });
 
     expect(fn () => app(SendFirstPaymentReminder::class)($invoiceFail, $admin, 'E1', 'T1'))
-        ->toThrow(RuntimeException::class, 'SMTP down');
+        ->toThrow(ValidationException::class);
 
     expect($rateFail->fresh()->first_reminder_sent_at)->toBeNull()
         ->and($rateFail->fresh()->last_reminded_at)->toBeNull()

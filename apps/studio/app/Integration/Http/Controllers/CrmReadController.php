@@ -193,7 +193,7 @@ class CrmReadController extends Controller
         $prev = $paginator->previousCursor();
 
         return response()->json([
-            'data' => $paginator->through([$dataClass, 'fromModel'])->items(),
+            'data' => $paginator->through(fn ($item) => $dataClass::fromModel($item))->items(),
             'meta' => [
                 'path' => $paginator->path(),
                 'per_page' => $paginator->perPage(),

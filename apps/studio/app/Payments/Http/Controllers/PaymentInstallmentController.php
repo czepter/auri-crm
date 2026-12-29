@@ -9,6 +9,7 @@ use App\Payments\Actions\DateTickedInstallment;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\UndoInstallmentPayment;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Models\Quote;
@@ -18,6 +19,7 @@ use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -66,32 +68,53 @@ class PaymentInstallmentController extends Controller
         ]);
 
         $paused = (bool) $validated['paused'];
-        $installment->forceFill([
-            'reminder_automation_paused_at' => $paused ? now('UTC') : null,
-        ])->save();
+
+        $updated = DB::transaction(function () use ($installment, $paused): PaymentInstallment {
+            $locked = PaymentInstallment::query()
+                ->with(['invoice', 'plan'])
+                ->lockForUpdate()
+                ->findOrFail($installment->id);
+
+            if ($locked->invoice === null
+                || $locked->invoice->isImported()
+                || $locked->invoice->isCancelled()
+                || $locked->isCancelled()
+                || ! in_array($locked->status, PaymentInstallmentStatus::open(), true)
+                || $locked->remaining() <= 0
+                || $locked->plan?->settled_at !== null
+                || $locked->first_reminder_sent_at === null
+                || $locked->reminder_escalated_at !== null) {
+                throw ValidationException::withMessages(['paused' => __('payments.reminderAutomationNotActive')]);
+            }
+
+            $locked->forceFill([
+                'reminder_automation_paused_at' => $paused ? now('UTC') : null,
+            ])->save();
+
+            return $locked;
+        }, 3);
 
         AuditLogger::record(
             event: 'payments.reminder.automation_toggled',
             actor: $request->user('staff'),
             context: [
                 'paused' => $paused,
-                'number' => $installment->invoice?->number,
+                'number' => $updated->invoice?->number,
             ],
-            subject: $installment->public_id,
-            projectId: $installment->case()?->id,
+            subject: $updated->public_id,
+            projectId: $updated->case()?->id,
         );
 
         LiveUpdate::publish();
 
         if ($request->expectsJson()) {
             $timezone = StudioSettings::current()->localTimezone();
-            $fresh = $installment->fresh();
 
             return response()->json([
-                'installmentId' => $fresh->public_id,
-                'reminderPausedAt' => $fresh->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
-                'nextReminderOn' => $fresh->nextSecondReminderDate($timezone)?->toDateString(),
-                'escalateOn' => $fresh->nextEscalationDate($timezone)?->toDateString(),
+                'installmentId' => $updated->public_id,
+                'reminderPausedAt' => $updated->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
+                'nextReminderOn' => $updated->nextSecondReminderDate($timezone)?->toDateString(),
+                'escalateOn' => $updated->nextEscalationDate($timezone)?->toDateString(),
             ]);
         }
 

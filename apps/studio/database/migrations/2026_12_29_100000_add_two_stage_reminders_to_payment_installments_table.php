@@ -9,6 +9,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (DB::transactionLevel() > 0) {
+            DB::statement('set constraints all immediate');
+        }
+
         Schema::table('payment_installments', function (Blueprint $table) {
             $table->timestampTz('first_reminder_sent_at')->nullable()->after('client_reminders_sent');
             $table->timestampTz('second_reminder_sent_at')->nullable()->after('first_reminder_sent_at');
@@ -24,6 +28,11 @@ return new class extends Migration
     public function down(): void
     {
         DB::statement("update payment_installments set settled_via = 'manual' where settled_via in ('cash', 'paypal')");
+
+        if (DB::transactionLevel() > 0) {
+            DB::statement('set constraints all immediate');
+        }
+
         DB::statement('alter table payment_installments drop constraint if exists payment_installments_settled_via_check');
         DB::statement("alter table payment_installments add constraint payment_installments_settled_via_check check (settled_via in ('stripe', 'transfer', 'manual'))");
 

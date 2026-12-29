@@ -33,7 +33,7 @@ class InvoiceController extends Controller
         $query = Invoice::query()
             ->when($request->user('api') instanceof User, fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNull('case_id')
                 ->orWhereHas('case', fn (Builder $case) => $case->visibleTo($request->user('api')))))
-            ->with(['installments', 'creditNotes', 'contact', 'case', 'views']);
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views']);
 
         return CrmReadController::page($query, $request, InvoiceRowData::class);
     }

@@ -39,6 +39,7 @@ const rechnung = (
     mailRecipientName: 'Jana Rahn',
     mailRecipientEmail: 'jana.rahn@example.de',
     mailBlocker: null,
+    legacyReminded: false,
     ...row,
 })
 

@@ -21,6 +21,7 @@ return [
     'cancelledNotRemindable' => 'Stornierte Rechnung: keine Erinnerung möglich.',
     'alreadyPaidNotRemindable' => 'Rechnung ist bereits bezahlt.',
     'reminderBlockedByActiveStripe' => 'Für diese Rechnung läuft bereits eine Stripe-Zahlung.',
+    'reminderAutomationNotActive' => 'Für diese Rate läuft keine Erinnerungsautomatik.',
     'reminderDeliveryFailed' => 'Erinnerung konnte nicht versendet werden. Bitte erneut versuchen.',
     'stripeNotAllowed' => 'Online-Zahlung ist nur für den vollen, unbezahlten Rechnungsbetrag möglich.',
     'stripeProcessing' => 'Zahlung wird bereits verarbeitet.',

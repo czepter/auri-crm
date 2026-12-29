@@ -36,6 +36,7 @@ use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\RecordInvoicePayment;
 use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Actions\UndoInvoicePayment;
 use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Data\PaymentPlanData;
@@ -70,6 +71,7 @@ use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use Carbon\Carbon;
+use DomainException;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -81,6 +83,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -132,8 +135,10 @@ class InvoiceController extends Controller
                     : 0)->sum(),
             ]);
 
+        $legacySent = ReadInvoiceReminders::legacySentMap($invoices);
+
         return Inertia::render('Invoices/Index', [
-            'invoices' => LiveUpdate::live(InvoiceRowData::collect($invoices->map(InvoiceRowData::fromModel(...)))),
+            'invoices' => LiveUpdate::live(InvoiceRowData::collect($invoices->map(fn (Invoice $invoice) => InvoiceRowData::fromModel($invoice, $legacySent)))),
             'drafts' => LiveUpdate::live($drafts),
             'creditNoteDrafts' => LiveUpdate::live($creditNoteDrafts),
             // The export route is gated by ManageSettings, so the years appear only for roles it lets in.
@@ -146,9 +151,10 @@ class InvoiceController extends Controller
     public function show(Invoice $invoice, ReadInvoiceReminders $reminders): Response
     {
         self::authorizeProject($invoice->case);
+        $invoice->loadMissing('installments');
 
         return Inertia::render('Invoices/Show', [
-            'invoice' => LiveUpdate::live(InvoiceDetailData::fromModel($invoice, $reminders($invoice))),
+            'invoice' => LiveUpdate::live(InvoiceDetailData::fromModel($invoice, $reminders($invoice), ReadInvoiceReminders::legacySentMap(collect([$invoice])))),
             'hasCreditNoteDraft' => $invoice->creditNoteDraft()->exists(),
         ]);
     }
@@ -944,7 +950,7 @@ class InvoiceController extends Controller
         );
     }
 
-    public function reminderPreview(Invoice $invoice): JsonResponse
+    public function reminderPreview(Request $request, Invoice $invoice): JsonResponse
     {
         self::authorizeProject($invoice->case);
         abort_if($invoice->isImported(), 404);
@@ -959,16 +965,27 @@ class InvoiceController extends Controller
         ]);
 
         $timezone = StudioSettings::current()->localTimezone();
+        $legacySent = ReadInvoiceReminders::legacySentMap(collect([$invoice]));
         $openRates = $invoice->isCancelled()
             ? collect()
             : $invoice->installments
                 ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
+                ->sortBy(fn (PaymentInstallment $row) => [$row->payableOn()->format('Y-m-d'), $row->sort_order, $row->id])
                 ->values();
 
-        $target = $openRates->first(fn (PaymentInstallment $row) => $row->first_reminder_sent_at !== null)
-            ?? $openRates->first(fn (PaymentInstallment $row) => $row->isLate())
+        $isReminded = fn (PaymentInstallment $row): bool => $row->first_reminder_sent_at !== null
+            || $row->last_reminded_at !== null
+            || isset($legacySent[$row->id]);
+
+        $requestedInstallmentId = $request->query('installment_id');
+        $target = is_string($requestedInstallmentId) && $requestedInstallmentId !== ''
+            ? ($openRates->firstWhere('public_id', $requestedInstallmentId) ?? $invoice->installments->firstWhere('public_id', $requestedInstallmentId))
+            : null;
+
+        $target ??= $openRates->first(fn (PaymentInstallment $row) => $row->isLate() && ! $isReminded($row))
+            ?? $openRates->first($isReminded)
             ?? $openRates->first()
-            ?? $invoice->installments->first(fn (PaymentInstallment $row) => $row->first_reminder_sent_at !== null);
+            ?? $invoice->installments->first($isReminded);
 
         $recipient = self::mailRecipient($invoice, PaymentReminderMail::class);
         $hasPendingStripe = $target !== null && InvoicePaymentRule::hasPendingStripePayment($target);
@@ -985,16 +1002,22 @@ class InvoiceController extends Controller
             : ['subject' => '', 'body' => ''];
 
         $dueOn = $target?->payableOn();
+        $legacyAt = $target !== null ? ($legacySent[$target->id] ?? null) : null;
+        $lastReminded = $target?->last_reminded_at ?? $legacyAt;
+        $legacyReminded = $target !== null
+            && $target->first_reminder_sent_at === null
+            && ($target->last_reminded_at !== null || $legacyAt !== null);
 
         return response()->json([
             'installmentId' => $target?->public_id,
             'installmentLabel' => $target === null ? null : PaymentPlanData::labelForInstallment($target),
+            'installmentRemaining' => $target?->remaining() ?? 0,
             'amount' => $invoice->amount(),
             'openAmount' => $invoice->openAmount(),
             'dueOn' => $dueOn?->format('Y-m-d'),
-            'overdueDays' => $target !== null && $target->isLate() ? (int) abs($dueOn->diffInDays(today())) : null,
-            'sentOn' => $invoice->sent_at?->format('Y-m-d'),
-            'viewedOn' => $invoice->views->where('counts', true)->min('viewed_at')?->format('Y-m-d'),
+            'overdueDays' => $target !== null && $target->isLate() ? (int) abs($dueOn->diffInDays(PaymentInstallment::studioToday())) : null,
+            'sentOn' => $invoice->sent_at?->setTimezone($timezone)->format('Y-m-d'),
+            'viewedOn' => $invoice->views->where('counts', true)->min('viewed_at')?->setTimezone($timezone)->format('Y-m-d'),
             'recipientName' => $recipient->contact?->name ?? $invoice->contact?->name,
             'recipientEmail' => $recipient->blocker === null ? $recipient->contact?->email : null,
             'blocker' => $hasPendingStripe ? __('payments.reminderBlockedByActiveStripe') : $recipient->blocker,
@@ -1004,11 +1027,20 @@ class InvoiceController extends Controller
             'sendToken' => (string) Str::uuid(),
             'firstReminderSentAt' => $target?->first_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
             'secondReminderSentAt' => $target?->second_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+            'lastRemindedAt' => $lastReminded?->setTimezone($timezone)->toIso8601String(),
+            'legacyReminded' => $legacyReminded,
             'reminderPausedAt' => $target?->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
             'reminderEscalatedAt' => $target?->reminder_escalated_at?->setTimezone($timezone)->toIso8601String(),
             'nextReminderOn' => $target?->nextSecondReminderDate($timezone)?->toDateString(),
             'escalateOn' => $target?->nextEscalationDate($timezone)?->toDateString(),
             'portalVisible' => (bool) $invoice->case?->portal_visible,
+            'installments' => $openRates->map(fn (PaymentInstallment $row) => [
+                'id' => $row->public_id,
+                'label' => PaymentPlanData::labelForInstallment($row),
+                'remaining' => $row->remaining(),
+                'dueOn' => $row->payableOn()->format('Y-m-d'),
+                'reminded' => $isReminded($row),
+            ])->values()->all(),
         ]);
     }
 
@@ -1066,10 +1098,15 @@ class InvoiceController extends Controller
 
         $validated = $request->validate([
             'paid_on' => ['required', 'date', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
-            'method' => ['required', Rule::enum(SettledVia::class)],
+            'method' => ['required', Rule::in([
+                SettledVia::Transfer->value,
+                SettledVia::Cash->value,
+                SettledVia::Paypal->value,
+                SettledVia::Manual->value,
+            ])],
             'reference' => ['nullable', 'string', 'max:255'],
             'amount' => ['nullable', 'integer', 'min:1'],
-            'expected_remaining' => ['nullable', 'integer', 'min:0'],
+            'expected_remaining' => ['required', 'integer', 'min:0'],
             'send_thanks' => ['sometimes', 'boolean'],
         ]);
 
@@ -1080,9 +1117,22 @@ class InvoiceController extends Controller
             $validated['reference'] ?? null,
             auth('staff')->user(),
             $validated['amount'] ?? null,
-            $validated['expected_remaining'] ?? null,
+            (int) $validated['expected_remaining'],
             $request->boolean('send_thanks'),
         );
+
+        return back();
+    }
+
+    public function undoPayment(Invoice $invoice, UndoInvoicePayment $undo): RedirectResponse
+    {
+        self::authorizeProject($invoice->case);
+
+        try {
+            $undo($invoice, auth('staff')->user());
+        } catch (DomainException) {
+            throw ValidationException::withMessages(['installment' => __('payments.undoRefused')]);
+        }
 
         return back();
     }

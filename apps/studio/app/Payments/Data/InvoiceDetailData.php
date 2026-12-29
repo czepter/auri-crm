@@ -10,6 +10,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use Carbon\CarbonImmutable;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -41,12 +42,16 @@ class InvoiceDetailData extends Data
         // Portal-Route existiert im Admin-Prozess nicht.
         public ?string $portalUrl,
         public array $editableTicks = [],
+        public int $undoablePaymentCount = 0,
     ) {}
 
-    /** @param  list<TimelineEntryData>  $reminders  what Automation knows about this invoice, which Payments may not read itself */
-    public static function fromModel(Invoice $invoice, array $reminders = []): self
+    /**
+     * @param  list<TimelineEntryData>  $reminders  what Automation knows about this invoice, which Payments may not read itself
+     * @param  array<int, CarbonImmutable>  $legacySent
+     */
+    public static function fromModel(Invoice $invoice, array $reminders = [], array $legacySent = []): self
     {
-        $invoice->loadMissing(['items.installment', 'installments.plan', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views']);
+        $invoice->loadMissing(['items.installment', 'installments.plan', 'installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views']);
 
         $figures = InvoiceFigures::forInvoice($invoice);
         $unclear = $invoice->installments->first()?->hasUnclearQuote() === true;
@@ -69,8 +74,13 @@ class InvoiceDetailData extends Data
                 ->values()
                 ->all();
 
+        $undoableRates = $invoice->installments
+            ->filter(fn (PaymentInstallment $row) => UndoInstallmentPayment::allowed($row))
+            ->sortByDesc('paid_on')
+            ->values();
+
         return new self(
-            row: InvoiceRowData::fromModel($invoice),
+            row: InvoiceRowData::fromModel($invoice, $legacySent),
             recipient: $invoice->contact?->name,
             quoteId: $quote?->public_id,
             quoteNumber: $quote?->number,
@@ -91,12 +101,13 @@ class InvoiceDetailData extends Data
             vatRate: $figures->rateLabel(),
             taxLines: $figures->rates,
             timeline: self::timeline($invoice, $reminders),
-            undoablePaymentId: self::undoable($invoice),
+            undoablePaymentId: $undoableRates->first()?->public_id,
             undatedTickId: $invoice->installments->first->isUndatedTick()?->public_id,
             portalUrl: ! $invoice->isImported() && $invoice->case?->portal_visible
                 ? config('portal.url')."/projekte/{$invoice->case->public_id}/zahlungen/{$invoice->public_id}"
                 : null,
             editableTicks: $editableTicks,
+            undoablePaymentCount: $undoableRates->count(),
         );
     }
 
@@ -142,14 +153,5 @@ class InvoiceDetailData extends Data
         }
 
         return TimelineEntryData::newestFirst([...$entries, ...$reminders]);
-    }
-
-    /** The rate "Rückgängig" applies to: the latest payment that may still be taken back. */
-    private static function undoable(Invoice $invoice): ?string
-    {
-        return $invoice->installments
-            ->filter(fn (PaymentInstallment $row) => UndoInstallmentPayment::allowed($row))
-            ->sortByDesc('paid_on')
-            ->first()?->public_id;
     }
 }

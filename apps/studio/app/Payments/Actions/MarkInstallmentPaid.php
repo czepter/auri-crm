@@ -61,7 +61,7 @@ class MarkInstallmentPaid
     ): PaymentInstallment {
         $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
 
-        $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId, $expectedRemaining, $exactAmount, $sendThanks) {
+        $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId, $expectedRemaining, $exactAmount) {
             // IssueInvoice's order: project, invoice, rate, so locks across payment actions cannot deadlock.
             if ($caseId !== null) {
                 ClientCase::query()->whereKey($caseId)->lockForUpdate()->first();
@@ -194,6 +194,20 @@ class MarkInstallmentPaid
                 throw ValidationException::withMessages(['amount' => __('payments.paymentChanged')]);
             }
 
+            if ($checkoutSessionId === null) {
+                $siblings = $current->invoice !== null
+                    ? $current->invoice->installments
+                    : collect([$current]);
+
+                if ($method === SettledVia::Stripe) {
+                    if ($siblings->contains(fn (PaymentInstallment $row) => $row->hasRecordedPayment() && $row->settled_via !== SettledVia::Stripe)) {
+                        throw ValidationException::withMessages(['method' => __('payments.manualBlockedByStripe')]);
+                    }
+                } elseif ($siblings->contains(fn (PaymentInstallment $row) => $row->settled_via === SettledVia::Stripe)) {
+                    throw ValidationException::withMessages(['installment' => __('payments.manualBlockedByStripe')]);
+                }
+            }
+
             $booked = $amount ?? $current->remaining();
 
             if ($checkoutSessionId === null) {
@@ -229,7 +243,7 @@ class MarkInstallmentPaid
                 'status' => $status,
                 'settled_via' => $method,
                 'paid_on' => $paidOn,
-                'payment_reference' => $reference,
+                'payment_reference' => filled($reference) ? $reference : $current->payment_reference,
                 'paid_amount' => $paidAmount,
             ]);
 
@@ -251,8 +265,6 @@ class MarkInstallmentPaid
             if ($status === PaymentInstallmentStatus::Paid && ! $current->invoice?->isImported() && $current->case() !== null) {
                 WorkflowEvent::record(WorkflowEventType::PaymentReceived, $current->case()->id, [
                     'installment' => $current->public_id,
-                    'source' => $checkoutSessionId === null ? 'manual' : 'stripe',
-                    'thank_you_sent' => $sendThanks,
                 ]);
             }
 

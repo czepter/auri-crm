@@ -296,6 +296,7 @@ it('816-G4: preserves AURIC-810 conflict reporting when Stripe webhook arrives a
             'amount' => 10_000,
             'paid_on' => today()->toDateString(),
             'method' => 'cash',
+            'expected_remaining' => 0,
         ])
         ->assertStatus(422);
 });
@@ -650,6 +651,7 @@ it('816-Storno: blocks manual reminder and payment and skips 2nd reminder and es
             'amount' => 39_000,
             'paid_on' => today()->toDateString(),
             'method' => 'transfer',
+            'expected_remaining' => 39_000,
         ])
         ->assertStatus(422);
 
@@ -678,6 +680,7 @@ it('816-SEPA: blocks manual reminder, manual payment, and automatic 2nd reminder
             'amount' => 39_000,
             'paid_on' => today()->toDateString(),
             'method' => 'transfer',
+            'expected_remaining' => 39_000,
         ])
         ->assertStatus(422);
 
@@ -736,10 +739,11 @@ it('816-Data: exposes 2-stage reminder status in InvoiceRowData and ReadInvoiceR
         ])
         ->assertOk();
 
+    $studioToday = now(StudioSettings::current()->localTimezone())->startOfDay();
     $row = InvoiceRowData::fromModel($invoice->fresh(['installments', 'creditNotes', 'contact', 'case', 'views']));
     expect($row->firstReminderSentAt)->not->toBeNull()
-        ->and($row->nextReminderOn)->toBe(today()->addDays(7)->toDateString())
-        ->and($row->escalateOn)->toBe(today()->addDays(14)->toDateString())
+        ->and($row->nextReminderOn)->toBe($studioToday->copy()->addDays(7)->toDateString())
+        ->and($row->escalateOn)->toBe($studioToday->copy()->addDays(14)->toDateString())
         ->and($row->reminderPausedAt)->toBeNull();
 
     $timeline = app(ReadInvoiceReminders::class)($invoice->fresh('installments'));

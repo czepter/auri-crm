@@ -119,7 +119,7 @@ const importCreditNote = (invoice: Invoice, note?: CreditNote) => {
 
 const quick = (invoice: Invoice): 'remind' | 'send' | 'paid' | 'credit' | null => {
   if (unpaid(invoice)) {
-    if (invoice.status === 'overdue' && remindable(invoice) && !invoice.firstReminderSentAt) {
+    if (invoice.status === 'overdue' && remindable(invoice) && !invoice.firstReminderSentAt && !invoice.legacyReminded) {
       return 'remind'
     }
     if (!invoice.sentOn && !invoice.imported) {
@@ -194,6 +194,12 @@ function standInfo(invoice: Invoice): { chip?: { text: string; tone: 'danger' | 
         : invoice.nextReminderOn
           ? t('invoicesOverview.standNextReminder', { date: dayMonth(invoice.nextReminderOn) })
           : undefined,
+    }
+  }
+
+  if (invoice.legacyReminded && invoice.lastRemindedAt) {
+    return {
+      text: t('invoicesOverview.standReminded', { date: dayMonth(invoice.lastRemindedAt) }),
     }
   }
 
@@ -391,7 +397,7 @@ const shown = computed(() =>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem v-if="remindable(invoice) && quick(invoice) !== 'remind'" @select="dialog = `remind:${invoice.id}`">
-                            {{ invoice.firstReminderSentAt ? $t('invoicesOverview.reminderStatus') : $t('invoicesOverview.remind') }}
+                            {{ invoice.firstReminderSentAt || invoice.legacyReminded ? $t('invoicesOverview.reminderStatus') : $t('invoicesOverview.remind') }}
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             v-if="unpaid(invoice) && invoice.firstReminderSentAt && invoice.reminderInstallmentId && !invoice.reminderEscalatedAt"

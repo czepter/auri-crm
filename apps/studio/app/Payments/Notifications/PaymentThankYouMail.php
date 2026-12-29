@@ -8,6 +8,7 @@ use App\Crm\Data\IssuedDeepLink;
 use App\Models\StudioSettings;
 use App\Notifications\Contracts\Transactional;
 use App\Payments\Models\Invoice;
+use App\Portal\Support\PortalSettings;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Number;
@@ -63,7 +64,7 @@ class PaymentThankYouMail extends Notification implements Transactional
 
         if ($this->link !== null) {
             $message->action('Rechnung ansehen', $this->link->url)->line($this->link->validityLine());
-        } elseif ($project?->portal_visible) {
+        } elseif ($project?->portal_visible && app(PortalSettings::class)->paymentStatusEnabled($notifiable)) {
             $message->action(
                 'Rechnung ansehen',
                 config('portal.url')."/projekte/{$project->public_id}/zahlungen/{$this->invoice->public_id}",

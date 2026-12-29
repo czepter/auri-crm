@@ -81,6 +81,7 @@ function makeInvoiceRow(overrides: Partial<App.Payments.Data.InvoiceRowData> = {
     mailRecipientName: 'Meier & Kowalski',
     mailRecipientEmail: 'lena.meier@example.com',
     mailBlocker: null,
+    legacyReminded: false,
     ...overrides,
   }
 }
@@ -239,7 +240,6 @@ describe('AURIC-816 Review Fixes UI', () => {
     const legacyRow = makeInvoiceRow({
       lastRemindedAt: '2026-12-20T10:00:00+01:00',
       firstReminderSentAt: null,
-      // @ts-expect-error legacyReminded added in fix commit
       legacyReminded: true,
     })
 

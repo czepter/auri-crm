@@ -76,6 +76,7 @@ const meta = {
         mailRecipientName: 'Marie Rahn',
         mailRecipientEmail: 'marie.rahn@example.de',
         mailBlocker: null,
+        legacyReminded: false,
       },
       {
         id: 'in-15',
@@ -117,6 +118,7 @@ const meta = {
         mailRecipientName: 'Lena Brandt',
         mailRecipientEmail: 'lena.brandt@example.de',
         mailBlocker: null,
+        legacyReminded: false,
       },
       {
         id: 'in-16',
@@ -158,6 +160,7 @@ const meta = {
         mailRecipientName: 'Jonas Gast',
         mailRecipientEmail: 'jonas.gast@example.de',
         mailBlocker: null,
+        legacyReminded: false,
       },
     ],
   },

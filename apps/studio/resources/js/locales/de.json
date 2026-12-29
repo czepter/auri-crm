@@ -859,6 +859,7 @@
     "send": "Erinnerung senden",
     "alreadyPaid": "Schon bezahlt",
     "sentChip": "Gesendet",
+    "legacyChip": "Erinnert",
     "sentTitle": "Erinnerung ist unterwegs",
     "statusTitle": "Erinnerungsstand",
     "sentSub": "{amount} von {recipient}, {number}",

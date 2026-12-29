@@ -11,6 +11,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Notifications\PaymentThankYouMail;
 use App\Payments\Support\InvoiceMailRecipient;
 use App\Payments\Support\InvoicePaymentRule;
+use Carbon\CarbonImmutable;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -63,6 +64,7 @@ class InvoiceRowData extends Data
         public ?string $mailRecipientName = null,
         public ?string $mailRecipientEmail = null,
         public ?string $mailBlocker = null,
+        public bool $legacyReminded = false,
     ) {}
 
     /** Days since the earliest rate that is late; null while nothing is. */
@@ -70,10 +72,11 @@ class InvoiceRowData extends Data
     {
         $due = $invoice->installments->filter->isLate()->map->payableOn()->min();
 
-        return $due === null ? null : (int) abs($due->diffInDays(today()));
+        return $due === null ? null : (int) abs($due->diffInDays(PaymentInstallment::studioToday()));
     }
 
-    public static function fromModel(Invoice $invoice): self
+    /** @param  array<int, CarbonImmutable>  $legacySent */
+    public static function fromModel(Invoice $invoice, array $legacySent = []): self
     {
         $timezone = StudioSettings::current()->localTimezone();
 
@@ -81,12 +84,23 @@ class InvoiceRowData extends Data
             ? collect()
             : $invoice->installments
                 ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
+                ->sortBy(fn (PaymentInstallment $row) => [$row->payableOn()->format('Y-m-d'), $row->sort_order, $row->id])
                 ->values();
 
-        $reminderRate = $openRates->first(fn (PaymentInstallment $row) => $row->first_reminder_sent_at !== null)
-            ?? $openRates->first(fn (PaymentInstallment $row) => $row->isLate())
+        $isReminded = fn (PaymentInstallment $row): bool => $row->first_reminder_sent_at !== null
+            || $row->last_reminded_at !== null
+            || isset($legacySent[$row->id]);
+
+        $reminderRate = $openRates->first(fn (PaymentInstallment $row) => $row->isLate() && ! $isReminded($row))
+            ?? $openRates->first($isReminded)
             ?? $openRates->first()
-            ?? $invoice->installments->first(fn (PaymentInstallment $row) => $row->first_reminder_sent_at !== null);
+            ?? $invoice->installments->first($isReminded);
+
+        $legacyAt = $reminderRate !== null ? ($legacySent[$reminderRate->id] ?? null) : null;
+        $lastReminded = $reminderRate?->last_reminded_at ?? $legacyAt;
+        $legacyReminded = $reminderRate !== null
+            && $reminderRate->first_reminder_sent_at === null
+            && ($reminderRate->last_reminded_at !== null || $legacyAt !== null);
 
         $hasPendingStripe = ! $invoice->isCancelled()
             && $openRates->contains(fn (PaymentInstallment $row) => InvoicePaymentRule::hasPendingStripePayment($row));
@@ -98,7 +112,7 @@ class InvoiceRowData extends Data
         return new self(
             id: $invoice->public_id,
             number: $invoice->number,
-            issuedOn: $invoice->issued_at->format('Y-m-d'),
+            issuedOn: $invoice->issued_at->setTimezone($timezone)->format('Y-m-d'),
             projectId: $invoice->case?->public_id,
             projectName: $invoice->case?->name,
             contact: $invoice->contact?->name,
@@ -112,9 +126,9 @@ class InvoiceRowData extends Data
             statusLabel: __("payments.invoiceStatus.{$invoice->status()}"),
             overdueDays: self::overdueDays($invoice),
             settledOn: $invoice->settledOn()?->format('Y-m-d'),
-            cancelledOn: $invoice->cancelled_at?->format('Y-m-d'),
-            sentOn: $invoice->sent_at?->format('Y-m-d'),
-            viewedOn: $invoice->views->where('counts', true)->min('viewed_at')?->format('Y-m-d'),
+            cancelledOn: $invoice->cancelled_at?->setTimezone($timezone)->format('Y-m-d'),
+            sentOn: $invoice->sent_at?->setTimezone($timezone)->format('Y-m-d'),
+            viewedOn: $invoice->views->where('counts', true)->min('viewed_at')?->setTimezone($timezone)->format('Y-m-d'),
             views: $invoice->views->sortByDesc('viewed_at')->map(DocumentViewData::fromModel(...))->values()->all(),
             hasDocument: $invoice->pdf_path !== null || $invoice->hasFile(),
             imported: $invoice->isImported(),
@@ -128,7 +142,7 @@ class InvoiceRowData extends Data
                 'id' => $note->public_id,
                 'number' => $note->number,
                 'amount' => (int) $note->amount,
-                'issuedOn' => $note->issued_at->format('Y-m-d'),
+                'issuedOn' => $note->issued_at->setTimezone($timezone)->format('Y-m-d'),
                 'reason' => $note->reason,
                 'hasDocument' => $note->pdf_path !== null || $note->hasFile(),
                 'imported' => $note->isImported(),
@@ -138,7 +152,7 @@ class InvoiceRowData extends Data
             hasPaidInstallment: $invoice->installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid),
             firstReminderSentAt: $reminderRate?->first_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
             secondReminderSentAt: $reminderRate?->second_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
-            lastRemindedAt: $reminderRate?->last_reminded_at?->setTimezone($timezone)->toIso8601String(),
+            lastRemindedAt: $lastReminded?->setTimezone($timezone)->toIso8601String(),
             reminderPausedAt: $reminderRate?->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
             reminderEscalatedAt: $reminderRate?->reminder_escalated_at?->setTimezone($timezone)->toIso8601String(),
             nextReminderOn: $reminderRate?->nextSecondReminderDate($timezone)?->toDateString(),
@@ -148,6 +162,7 @@ class InvoiceRowData extends Data
             mailRecipientName: $recipient?->contact?->name,
             mailRecipientEmail: $recipient?->blocker === null ? $recipient?->contact?->email : null,
             mailBlocker: $recipient?->blocker,
+            legacyReminded: $legacyReminded,
         );
     }
 }

@@ -82,7 +82,7 @@ class ReadPaymentColumn
             ->filter(fn (PaymentInstallment $installment) => $installment->case() !== null)
             ->map(function (PaymentInstallment $installment) {
                 $project = $installment->case();
-                $days = max(0, (int) $installment->payableOn()->copy()->startOfDay()->diffInDays(today()));
+                $days = max(0, (int) $installment->payableOn()->copy()->startOfDay()->diffInDays(PaymentInstallment::studioToday()));
                 $phone = $project->primaryContact()?->phone ?? $installment->invoice?->contact?->phone;
 
                 return new DomainRowData(

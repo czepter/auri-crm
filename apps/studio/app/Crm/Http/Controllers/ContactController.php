@@ -32,6 +32,7 @@ use App\Notifications\NotificationService;
 use App\Notifications\Support\MailPreview;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Models\Invoice;
+use App\Payments\Screens\ReadInvoiceReminders;
 use App\Portal\Models\ClientAccess;
 use App\Portal\Notifications\PortalAccessInvitation;
 use App\Portal\Support\PortalSettings;
@@ -151,31 +152,34 @@ class ContactController extends Controller
     /** What this person still owes, for the staff who may see payments on that invoice's project. */
     private function openInvoices(Contact $contact, User $viewer)
     {
+        $invoices = Invoice::query()
+            ->where('contact_id', $contact->id)
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views'])
+            ->orderBy('issued_at')
+            ->get()
+            ->filter(fn (Invoice $invoice) => in_array($invoice->status(), ['open', 'partial', 'overdue'], true) && $this->mayBill($invoice, $viewer))
+            ->values();
+        $legacySent = ReadInvoiceReminders::legacySentMap($invoices);
+
         return InvoiceRowData::collect(
-            Invoice::query()
-                ->where('contact_id', $contact->id)
-                ->with(['installments', 'creditNotes', 'contact', 'case', 'views'])
-                ->orderBy('issued_at')
-                ->get()
-                ->filter(fn (Invoice $invoice) => in_array($invoice->status(), ['open', 'partial', 'overdue'], true) && $this->mayBill($invoice, $viewer))
-                ->map(InvoiceRowData::fromModel(...))
-                ->values()
+            $invoices->map(fn (Invoice $invoice) => InvoiceRowData::fromModel($invoice, $legacySent))->values()
         );
     }
 
     /** What this person was invoiced by the previous system, for the staff who may see payments on that invoice's project. */
     private function importedInvoices(Contact $contact, User $viewer)
     {
+        $invoices = Invoice::query()
+            ->imported()
+            ->where('contact_id', $contact->id)
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views'])
+            ->orderByDesc('issued_at')
+            ->get()
+            ->filter(fn (Invoice $invoice) => $this->mayBill($invoice, $viewer))
+            ->values();
+
         return InvoiceRowData::collect(
-            Invoice::query()
-                ->imported()
-                ->where('contact_id', $contact->id)
-                ->with(['installments', 'creditNotes', 'contact', 'case', 'views'])
-                ->orderByDesc('issued_at')
-                ->get()
-                ->filter(fn (Invoice $invoice) => $this->mayBill($invoice, $viewer))
-                ->map(InvoiceRowData::fromModel(...))
-                ->values()
+            $invoices->map(fn (Invoice $invoice) => InvoiceRowData::fromModel($invoice))->values()
         );
     }
 

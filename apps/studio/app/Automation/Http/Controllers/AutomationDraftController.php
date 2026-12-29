@@ -11,12 +11,15 @@ use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\MailPreview;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Notifications\PaymentReminder;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Support\LiveUpdate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
@@ -57,26 +60,48 @@ class AutomationDraftController extends Controller
         ]);
 
         // Claimed before sending: a second click or the new invoice reminder drawer finds nothing left to send.
-        $claimed = DB::transaction(function () use ($automationRun, $validated): int {
+        $claim = DB::transaction(function () use ($automationRun, $validated): array {
             $installment = $automationRun->anchorable instanceof PaymentInstallment
-                ? PaymentInstallment::query()->lockForUpdate()->find($automationRun->anchorable_id)
+                ? PaymentInstallment::query()
+                    ->with(['invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
+                    ->lockForUpdate()
+                    ->find($automationRun->anchorable_id)
                 : null;
 
-            if ($installment !== null && $installment->first_reminder_sent_at !== null) {
-                return 0;
+            if ($installment !== null) {
+                if ($installment->isCancelled()
+                    || $installment->invoice?->isCancelled()
+                    || ! in_array($installment->status, PaymentInstallmentStatus::open(), true)
+                    || $installment->remaining() <= 0) {
+                    return ['claimed' => 0, 'installment' => null];
+                }
+
+                if (InvoicePaymentRule::hasPendingStripePayment($installment)) {
+                    throw ValidationException::withMessages(['draft' => __('payments.reminderBlockedByActiveStripe')]);
+                }
+
+                if ($installment->first_reminder_sent_at !== null || $installment->last_reminded_at !== null) {
+                    return ['claimed' => 0, 'installment' => null];
+                }
             }
 
-            return AutomationRun::query()
+            $claimed = AutomationRun::query()
                 ->whereKey($automationRun->getKey())
                 ->where('status', AutomationRunStatus::AwaitingApproval)
                 ->update(['status' => AutomationRunStatus::Sent, 'subject' => $validated['subject'], 'body' => $validated['message']]);
-        });
 
-        if ($claimed === 0) {
+            if ($claimed === 1 && $installment !== null) {
+                $installment->forceFill(['last_reminded_at' => now('UTC')])->save();
+            }
+
+            return ['claimed' => $claimed, 'installment' => $installment];
+        }, 3);
+
+        if ($claim['claimed'] === 0) {
             WorkflowDraftController::gone();
         }
 
-        $installment = $automationRun->anchorable instanceof PaymentInstallment ? $automationRun->anchorable : null;
+        $installment = $claim['installment'];
 
         $mail = $installment === null ? AutomationReminder::class : PaymentReminderMail::class;
 
@@ -86,7 +111,16 @@ class AutomationDraftController extends Controller
                 $notifications->send($contact, new $mail($validated['subject'], $validated['message'], $installment?->invoice, $mailBody));
             }
         } catch (Throwable $e) {
-            $automationRun->update(['status' => AutomationRunStatus::Failed, 'error' => $e->getMessage()]);
+            DB::transaction(function () use ($automationRun, $installment, $e): void {
+                $automationRun->update(['status' => AutomationRunStatus::Failed, 'error' => $e->getMessage()]);
+
+                if ($installment !== null) {
+                    PaymentInstallment::query()
+                        ->whereKey($installment->id)
+                        ->whereNull('first_reminder_sent_at')
+                        ->update(['last_reminded_at' => null]);
+                }
+            }, 3);
 
             throw $e;
         }

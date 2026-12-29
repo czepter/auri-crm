@@ -52,7 +52,12 @@ const removeNote = (note: (typeof row.value.creditNotes)[number]) => {
   deleting.value = { url: `${noteUrl(note)}/hochgeladen`, kind: 'creditNote', number: note.number, hasFile: note.hasDocument }
 }
 
-const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/bezahlt`, { preserveScroll: true })
+const undo = () => {
+  const url = props.invoice.undoablePaymentCount > 1
+    ? `/rechnungen/${row.value.id}/zahlung`
+    : `/raten/${props.invoice.undoablePaymentId}/bezahlt`
+  router.delete(url, { preserveScroll: true })
+}
 const reminderOpen = ref(false)
 const paidOpen = ref(false)
 const remindable = computed(() => live.value && unpaid.value && !row.value.imported && !row.value.hasPendingStripePayment)
@@ -75,12 +80,12 @@ const remindable = computed(() => live.value && unpaid.value && !row.value.impor
               {{ $t(row.sentOn ? 'invoiceDetail.sendAgain' : 'invoicesOverview.send') }}
             </Button>
             <Button
-              v-if="remindable && (row.status === 'overdue' || row.firstReminderSentAt)"
-              :variant="row.status === 'overdue' && !row.firstReminderSentAt ? 'default' : 'outline'"
+              v-if="remindable && (row.status === 'overdue' || row.firstReminderSentAt || row.legacyReminded)"
+              :variant="row.status === 'overdue' && !row.firstReminderSentAt && !row.legacyReminded ? 'default' : 'outline'"
               type="button"
               @click="reminderOpen = true"
             >
-              {{ row.firstReminderSentAt ? $t('invoicesOverview.reminderStatus') : $t('invoicesOverview.remind') }}
+              {{ row.firstReminderSentAt || row.legacyReminded ? $t('invoicesOverview.reminderStatus') : $t('invoicesOverview.remind') }}
             </Button>
             <InstallmentPaidDialog
               v-if="live && unpaid && !row.hasPendingStripePayment"
@@ -93,7 +98,7 @@ const remindable = computed(() => live.value && unpaid.value && !row.value.impor
               :mail-blocker="row.mailBlocker"
               :imported="row.imported"
               :remaining="remaining"
-              :primary="!sendFirst && !(row.status === 'overdue' && !row.firstReminderSentAt)"
+              :primary="!sendFirst && !(row.status === 'overdue' && !row.firstReminderSentAt && !row.legacyReminded)"
             />
             <InvoiceReminderDrawer
               v-if="remindable"
