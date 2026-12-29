@@ -656,8 +656,8 @@ class ExportContactDsgvoData
         $recipientName = filled($recipient['name'] ?? null) ? mb_strtolower(trim((string) $recipient['name'])) : null;
         $contactName = filled($contact->name) ? mb_strtolower(trim($contact->name)) : null;
 
-        if ($recipientName !== null) {
-            return $contactName !== null && $recipientName === $contactName;
+        if ($recipientName !== null && ($contactName === null || $recipientName !== $contactName)) {
+            return false;
         }
 
         foreach (['street', 'postcode', 'city'] as $field) {
