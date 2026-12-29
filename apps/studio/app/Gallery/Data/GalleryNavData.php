@@ -45,15 +45,7 @@ class GalleryNavData extends Data
         // nichts; die Sets tragen ihre eigenen Zähler.
         $published = $version === null ? null : count($version->assets ?? []);
 
-        $album = GalleryList::query()
-            ->where('gallery_id', $gallery->id)
-            ->where('is_album', true)
-            ->with('items')
-            ->get()
-            ->each->setRelation('gallery', $gallery);
-        $activeAlbum = $album->first(fn (GalleryList $list) => $list->accepted_at !== null)
-            ?? $album->first(fn (GalleryList $list) => $list->sent_at !== null)
-            ?? $album->first();
+        $activeAlbum = GalleryList::activeAlbumFor($gallery);
         $albumCount = $activeAlbum !== null && $activeAlbum->pictureCount() > 0 ? $activeAlbum->pictureCount() : null;
 
         return new self(

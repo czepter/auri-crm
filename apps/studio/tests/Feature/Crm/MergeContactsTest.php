@@ -281,17 +281,15 @@ it('keeps one unnamed list and one album per gallery', function () {
     $item($theirs, 'b', 2);
     $task = Task::factory()->create(['gallery_list_id' => $theirs->id]);
 
-    $survivorAlbum = GalleryList::albumFor($both, $survivor);
-    $survivorAlbum->forceFill(['sent_at' => now()])->save();
-    $duplicateAlbum = GalleryList::albumFor($both, $duplicate);
-    $duplicateAlbum->forceFill(['sent_at' => now(), 'sent_by_contact_id' => $duplicate->id, 'accepted_at' => now()])->save();
+    $survivorAlbum = GalleryList::create(['gallery_id' => $both->id, 'contact_id' => $survivor->id, 'is_album' => true, 'name' => GalleryList::ALBUM, 'sent_at' => now()]);
+    $duplicateAlbum = GalleryList::create(['gallery_id' => $both->id, 'contact_id' => $duplicate->id, 'is_album' => true, 'name' => GalleryList::ALBUM, 'sent_at' => now(), 'sent_by_contact_id' => $duplicate->id, 'accepted_at' => now()]);
     $item($survivorAlbum, 'c', 1);
 
     $sole = GalleryList::albumFor($onlyDuplicate, $duplicate);
 
     $tied = Gallery::factory()->create();
-    $tiedDuplicate = GalleryList::albumFor($tied, $duplicate);
-    $tiedSurvivor = GalleryList::albumFor($tied, $survivor);
+    $tiedDuplicate = GalleryList::create(['gallery_id' => $tied->id, 'contact_id' => $duplicate->id, 'is_album' => true, 'name' => GalleryList::ALBUM]);
+    $tiedSurvivor = GalleryList::create(['gallery_id' => $tied->id, 'contact_id' => $survivor->id, 'is_album' => true, 'name' => GalleryList::ALBUM]);
 
     app(MergeContacts::class)($survivor, $duplicate, []);
 

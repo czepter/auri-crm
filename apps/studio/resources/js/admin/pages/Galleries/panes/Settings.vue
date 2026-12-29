@@ -25,7 +25,7 @@ import {
   type SettingsAnchor,
 } from '@/admin/lib/gallerySummary'
 import { shortDate } from '@/admin/lib/dates'
-import { formatEuros } from '@/lib/money'
+import { centsToEuros, eurosToCents, formatEuros } from '@/lib/money'
 
 const props = withDefaults(defineProps<{
   gallery: {
@@ -120,23 +120,22 @@ const downloadPin = useForm({ download_pin: props.gallery.downloadPin ?? '' })
 const home = useForm({ listed_on_home: props.gallery.listedOnHome, home_pinned: props.gallery.homePinned })
 const category = useForm({ project_type_id: props.gallery.categoryId ?? NO_CATEGORY })
 const reminder = useForm({ expiry_reminder: props.gallery.expiryReminder })
-function centsToInput(cents: number | null | undefined): string {
-  if (cents === null || cents === undefined) return ''
-  return (cents / 100).toFixed(2).replace('.', ',')
+function formatPriceField(cents: number | null | undefined): string {
+  return cents == null ? '' : centsToEuros(cents).replace('.', ',')
 }
 
-function inputToCents(raw: string): number | null {
-  const cleaned = raw.trim().replace(',', '.')
-  if (cleaned === '') return null
-  const num = Number(cleaned)
-  if (!Number.isFinite(num) || num < 0) return null
-  return Math.round(num * 100)
+function parsePriceField(raw: string): number | string | null {
+  const trimmed = raw.trim()
+  if (trimmed === '') return null
+  if (!/^\d+([.,]\d{1,2})?$/.test(trimmed)) return trimmed
+
+  return eurosToCents(trimmed)
 }
 
 const album = useForm({
   album_limit: props.gallery.albumLimit === null ? '' : String(props.gallery.albumLimit),
   album_deadline_on: props.gallery.albumDeadlineOn ?? '',
-  album_extra_price: centsToInput(props.gallery.albumExtraPriceCents),
+  album_extra_price: formatPriceField(props.gallery.albumExtraPriceCents),
 })
 const external = useForm({
   external_url: props.gallery.externalUrl ?? '',
@@ -167,6 +166,9 @@ watch(() => props.gallery.downloadSizes, (v) => (downloadSizes.value = [...v]))
 watch(() => props.gallery.permissions, (v) => (permissions.value = clonePermissions(v)), { deep: true })
 watch(() => props.gallery.introEnabled, (v) => (introEnabled.value = v))
 watch(() => props.gallery.expiresAt, (v) => (general.expires_at = v ?? ''))
+watch(() => props.gallery.albumLimit, (v) => (album.album_limit = v === null ? '' : String(v)))
+watch(() => props.gallery.albumDeadlineOn, (v) => (album.album_deadline_on = v ?? ''))
+watch(() => props.gallery.albumExtraPriceCents, (v) => (album.album_extra_price = formatPriceField(v)))
 
 const passwordTooShort = computed(() => pinValidationState(viewPasswordForm.view_password) === 'tooShort')
 const pinTooShort = computed(() => pinValidationState(downloadPin.download_pin) === 'tooShort')
@@ -226,7 +228,7 @@ function saveAlbum() {
     .transform((data) => ({
       album_limit: data.album_limit === '' ? null : Number(data.album_limit),
       album_deadline_on: data.album_deadline_on === '' ? null : data.album_deadline_on,
-      album_extra_price_cents: inputToCents(data.album_extra_price),
+      album_extra_price_cents: parsePriceField(data.album_extra_price),
     }))
     .patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
 }
@@ -664,6 +666,9 @@ const segmentClass = (active: boolean) => [
               placeholder="0,00"
               @blur="saveAlbum"
             />
+            <p v-if="(album.errors as Record<string, string | undefined>).album_extra_price_cents" class="m-0 text-small text-destructive">
+              {{ (album.errors as Record<string, string | undefined>).album_extra_price_cents }}
+            </p>
           </div>
         </div>
 

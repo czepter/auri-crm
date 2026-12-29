@@ -2,6 +2,7 @@
 
 namespace App\Privacy\Actions;
 
+use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Models\AutomationRun;
@@ -219,6 +220,7 @@ class EraseContactDsgvo
 
         $this->purgeQuotes($project);
         Thread::where('case_id', $project->id)->delete();
+        $galleryIds = $project->galleries()->pluck('id');
         $this->deleteGalleries($project);
         $this->purgeFormFiles($project);
         $project->formInstances()->delete();
@@ -231,6 +233,10 @@ class EraseContactDsgvo
 
         AutomationRun::where(fn ($q) => $q->where('anchorable_type', ClientCase::class)->where('anchorable_id', $project->id))
             ->orWhere(fn ($q) => $q->where('anchorable_type', Shoot::class)->whereIn('anchorable_id', $shootIds))
+            ->orWhere(fn ($q) => $q->where('anchorable_type', Gallery::class)
+                ->whereIn('anchorable_id', $galleryIds)
+                ->where('status', AutomationRunStatus::AwaitingApproval)
+                ->whereNull('automation_rule_id'))
             ->delete();
 
         if ($keepsProject) {
@@ -295,6 +301,36 @@ class EraseContactDsgvo
             }
 
             $draft->delete();
+        }
+
+        // Album-selection reminder drafts anchored to galleries of this contact's
+        // projects (or addressed directly to them) carry the contact's name in
+        // greeting/subject and must be removed on erasure without touching sent runs.
+        $galleryIds = Gallery::query()->whereIn('case_id', $contact->cases()->select('cases.id'))->pluck('id');
+        $galleryDrafts = AutomationRun::query()
+            ->where('anchorable_type', Gallery::class)
+            ->where('status', AutomationRunStatus::AwaitingApproval)
+            ->whereNull('automation_rule_id')
+            ->where(fn ($q) => $q->whereIn('anchorable_id', $galleryIds)
+                ->orWhereJsonContains('contact_ids', $contact->id))
+            ->with('anchorable.case')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($galleryDrafts as $run) {
+            $case = $run->anchorable instanceof Gallery ? $run->anchorable->case : null;
+            $others = $case === null
+                ? collect()
+                : $case->contacts()->whereKeyNot($contact->id)->whereNull('dsgvo_erased_at')->pluck('name');
+            $own = $names->reject(fn (string $name) => $others->contains(fn (string $other) => $occurs($name, $other)));
+            $mentions = fn (string $text) => $own->contains(fn (string $name) => $occurs($name, $text))
+                || (filled($contact->email) && $occurs(trim($contact->email), $text));
+
+            if (! in_array($contact->id, $run->contact_ids ?? [], true) && ! $mentions(($run->subject ?? '')."\n".($run->body ?? ''))) {
+                continue;
+            }
+
+            $run->delete();
         }
     }
 

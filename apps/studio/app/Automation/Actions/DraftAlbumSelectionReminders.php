@@ -6,6 +6,7 @@ use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
+use App\Models\StudioSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -13,6 +14,10 @@ class DraftAlbumSelectionReminders
 {
     public function __invoke(): int
     {
+        if (StudioSettings::current()->portal_maintenance_enabled) {
+            return 0;
+        }
+
         $drafted = 0;
 
         Gallery::query()
@@ -28,7 +33,11 @@ class DraftAlbumSelectionReminders
                 ->where(fn ($sent) => $sent->whereNotNull('sent_at')->orWhereNotNull('accepted_at')))
             ->with('case')
             ->each(function (Gallery $gallery) use (&$drafted): void {
-                if ($gallery->isExpired()) {
+                if ($gallery->isExpired() || ! $gallery->allows('favorites', true)) {
+                    return;
+                }
+
+                if ($gallery->case === null || ! $gallery->case->portal_visible) {
                     return;
                 }
 
@@ -45,8 +54,8 @@ class DraftAlbumSelectionReminders
                     return;
                 }
 
-                $contact = $gallery->case?->primaryContact();
-                if ($contact === null || blank($contact->email)) {
+                $contact = $gallery->case->primaryContact();
+                if ($contact === null || blank($contact->email) || $contact->portal_access_revoked_at !== null) {
                     return;
                 }
 

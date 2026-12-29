@@ -53,7 +53,7 @@ const moreButton = useTemplateRef<InstanceType<typeof Button>>('moreButton')
 const key = computed(() => stateKey(props.state))
 const empty = computed(() => props.state.assets === 0)
 const selectionList = computed(() => (props.area === 'auswahl' ? props.albumSelection?.list ?? null : null))
-const hasSelection = computed(() => !!selectionList.value && selectionList.value.count > 0)
+const hasSelection = computed(() => !!selectionList.value && (selectionList.value.count > 0 || selectionList.value.locked))
 
 const filenamesText = computed(() =>
   (selectionList.value?.items ?? []).map((item) => item.filename).join('\n'),
@@ -179,6 +179,7 @@ const fromMore = (name: HeadAction) => emit('action', name, moreButton.value?.$e
     <div class="flex flex-wrap items-center gap-2">
       <template v-if="hasSelection && selectionList">
         <CopyButton
+          v-if="selectionList.count > 0"
           :value="filenamesText"
           :label="$t('galleryRecord.albumPane.copyFilenames')"
           variant="secondary"
@@ -186,6 +187,7 @@ const fromMore = (name: HeadAction) => emit('action', name, moreButton.value?.$e
         />
 
         <Button
+          v-if="selectionList.count > 0"
           type="button"
           variant="secondary"
           class="max-[640px]:h-11"

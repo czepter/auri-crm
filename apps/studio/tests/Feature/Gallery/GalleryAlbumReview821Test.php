@@ -408,7 +408,7 @@ it('M3 enforces reminder preconditions and hides/blocks stale album reminder dra
 
     useSurface(Surface::ADMIN);
     $this->actingAs($admin, 'staff')
-        ->post("/posteingang/entwuerfe/auto/{$run->public_id}/senden", [
+        ->post("/posteingang/entwuerfe/{$run->public_id}/versenden", [
             'subject' => 'Erinnerung',
             'message' => 'Bitte wählen',
         ])

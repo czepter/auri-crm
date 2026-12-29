@@ -74,8 +74,30 @@ class AutomationRun extends Model
             ->filter(fn (AutomationRun $run) => $run->anchorable === null
                 ? $user->can(Capability::ViewAllCases->value)
                 : ($project = self::projectOf($run->anchorable)) === null
-                    || ($user->can('view', $project) && $run->paymentDraftOpenFor($user, $project)))
+                    || ($user->can('view', $project) && $run->draftOpenFor($user, $project)))
             ->values();
+    }
+
+    public function draftOpenFor(User $user, ClientCase $project): bool
+    {
+        return $this->paymentDraftOpenFor($user, $project)
+            && $this->albumReminderOpenFor($project);
+    }
+
+    public function albumReminderOpenFor(ClientCase $project): bool
+    {
+        if (! $this->anchorable instanceof Gallery || $this->automation_rule_id !== null) {
+            return true;
+        }
+
+        $gallery = $this->anchorable;
+
+        return ! $gallery->isWithdrawn()
+            && ! $gallery->isExpired()
+            && $gallery->view_mode !== 'locked'
+            && $project->portal_visible
+            && $gallery->allows('favorites', true)
+            && ! $gallery->hasLockedAlbum();
     }
 
     /**

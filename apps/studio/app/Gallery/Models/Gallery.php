@@ -2,6 +2,7 @@
 
 namespace App\Gallery\Models;
 
+use App\Automation\Models\AutomationRun;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
@@ -300,6 +301,14 @@ class Gallery extends Model
     public function lists(): HasMany
     {
         return $this->hasMany(GalleryList::class);
+    }
+
+    public function hasLockedAlbum(): bool
+    {
+        return $this->lists()
+            ->where('is_album', true)
+            ->where(fn (Builder $query) => $query->whereNotNull('sent_at')->orWhereNotNull('accepted_at'))
+            ->exists();
     }
 
     /** Kopierte Bilder gegen die Zahl, die die Kopie bekommen soll; null, wenn die Galerie keine Kopie ist oder fertig. */
@@ -676,6 +685,15 @@ class Gallery extends Model
     /** An external gallery (X-02) links to assets hosted elsewhere and owns no set to put them in. */
     protected static function booted(): void
     {
+        static::deleting(function (Gallery $gallery): void {
+            AutomationRun::query()
+                ->where('anchorable_type', $gallery->getMorphClass())
+                ->where('anchorable_id', $gallery->id)
+                ->where('status', 'awaiting_approval')
+                ->whereNull('automation_rule_id')
+                ->delete();
+        });
+
         // lists_enabled und comments_enabled bleiben als Summe der Matrix
         // stehen, damit jeder Leser der alten Spalten dasselbe sieht. Wer nur
         // eine Spalte schreibt (Vorlagen, API, MCP), setzt die Aktion für

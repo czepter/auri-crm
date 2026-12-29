@@ -493,7 +493,11 @@ function remove(list: List) {
   router.delete(`${actions.value}/listen/${list.listId}`, { preserveScroll: true })
 }
 
-const albumNote = ref('')
+const albumNote = ref(props.album?.submittedNote ?? '')
+
+watch(() => props.album?.submittedNote, (note) => {
+  albumNote.value = note ?? ''
+})
 
 const albumLocked = computed(() =>
   !!props.album && (props.album.locked ?? (props.album.status === 'sent' || props.album.status === 'accepted')),
@@ -514,12 +518,7 @@ function sendAlbum() {
   router.post(
     `${actions.value}/listen/album/senden`,
     { submitted_note: albumNote.value.trim() || null },
-    {
-      preserveScroll: true,
-      onSuccess: () => {
-        albumNote.value = ''
-      },
-    },
+    { preserveScroll: true },
   )
 }
 
@@ -581,7 +580,7 @@ const bursting = ref<string | null>(null)
 
 // The menu only earns its place once there is a second list to choose.
 const hasNamedLists = computed(() => !!props.lists?.some((l) => l.name !== null))
-const hasFavourites = computed(() => !!props.lists?.some((l) => l.keys.length))
+const hasFavourites = computed(() => albumLocked.value || !!props.lists?.some((l) => l.keys.length))
 
 function isHeart(key: string) {
   if (pending.value.has(key)) return pending.value.get(key)!

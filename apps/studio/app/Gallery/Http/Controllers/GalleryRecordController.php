@@ -428,6 +428,7 @@ class GalleryRecordController extends Controller
         $albumLists = GalleryList::query()
             ->where('gallery_id', $gallery->id)
             ->where('is_album', true)
+            ->orderBy('id')
             ->with(['contact', 'items', 'sentBy', 'acceptedBy'])
             ->get()
             ->each->setRelation('gallery', $gallery);

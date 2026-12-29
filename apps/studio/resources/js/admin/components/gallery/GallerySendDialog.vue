@@ -75,7 +75,7 @@ watch(open, (isOpen) => {
   includePassword.value = true
   remindAfter7Days.value = props.gallery.albumReminderAfterDays != null
     ? props.gallery.albumReminderAfterDays > 0
-    : hasAlbum.value
+    : props.publishable && hasAlbum.value
 })
 
 const title = computed(() =>

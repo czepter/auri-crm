@@ -23,8 +23,9 @@ vi.mock('@inertiajs/vue3', () => ({
       },
       patch(_url: string) {
         const snapshot: Record<string, unknown> = {}
+        const record = state as Record<string, unknown>
         for (const key of Object.keys(initial)) {
-          snapshot[key] = state[key]
+          snapshot[key] = record[key]
         }
         patches.push(transformer ? transformer(snapshot) : snapshot)
       },
@@ -60,7 +61,7 @@ function makeGallery(overrides: Record<string, unknown> = {}) {
     offers: { downloads: true, lists: true, comments: true },
     permissions: {
       client: { downloads: true, favorites: true, comments: true, hide: true, share: true },
-      guest: { downloads: true, favorites: true, comments: true, share: true },
+      guest: { downloads: true, favorites: true, comments: true, hide: false, share: true },
     },
     introEnabled: false,
     studioName: 'Nordlicht Fotografie',
